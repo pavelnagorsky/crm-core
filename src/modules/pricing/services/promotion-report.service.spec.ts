@@ -32,6 +32,15 @@ describe('PromotionReportService', () => {
     returnedRate,
   });
 
+  // LAST_30D is counted by DashboardRangeService from the system clock.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+  });
+
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     bookings.getPromotionReport.mockImplementation(
