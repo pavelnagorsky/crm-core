@@ -1,5 +1,8 @@
 name: klendo-core
 
+# No memory limits. oom_score_adj: if the whole (shared) host runs out of memory, the kernel kills these
+# containers before other projects on it.
+
 # Image: built locally (klendo-core:local) or pulled from GHCR on a server. The server .env sets
 # CORE_IMAGE=ghcr.io/pavelnagorsky/crm-core; scripts/deploy/deploy.sh writes IMAGE_TAG (commit sha) there.
 x-app: &app
@@ -7,7 +10,7 @@ x-app: &app
   init: true
   restart: unless-stopped
   stop_grace_period: 30s
-  mem_limit: 512m
+  oom_score_adj: 500
   env_file: .env
   # On a server Postgres runs on the host: DOCKER_DATABASE_URL points to host.docker.internal.
   extra_hosts: &host-gateway
@@ -126,7 +129,7 @@ services:
       - ./docker/nginx:/etc/nginx/conf.d:ro
     depends_on:
       - api
-    mem_limit: 64m
+    oom_score_adj: 500
     logging:
       driver: json-file
       options:
@@ -142,7 +145,7 @@ services:
     volumes:
       - ./docker/loki/loki.yaml:/etc/loki/loki.yaml:ro
       - loki-data:/loki
-    mem_limit: 384m
+    oom_score_adj: 500
     logging: &log-rotation
       driver: json-file
       options:
@@ -163,7 +166,7 @@ services:
       - alloy-data:/var/lib/alloy/data
     depends_on:
       - loki
-    mem_limit: 128m
+    oom_score_adj: 500
     logging: *log-rotation
     restart: unless-stopped
 
@@ -193,7 +196,7 @@ services:
     depends_on:
       - loki
       - prometheus
-    mem_limit: 256m
+    oom_score_adj: 500
     logging: *log-rotation
     restart: unless-stopped
 
@@ -215,7 +218,7 @@ services:
       - ./docker/prometheus:/etc/prometheus:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - prometheus-data:/prometheus
-    mem_limit: 512m
+    oom_score_adj: 500
     logging: *log-rotation
     restart: unless-stopped
 
@@ -229,7 +232,7 @@ services:
       postgres:
         condition: service_healthy
         required: false
-    mem_limit: 64m
+    oom_score_adj: 500
     logging: *log-rotation
     restart: unless-stopped
 
@@ -239,7 +242,7 @@ services:
       REDIS_ADDR: redis://redis:6379
     depends_on:
       - redis
-    mem_limit: 64m
+    oom_score_adj: 500
     logging: *log-rotation
     restart: unless-stopped
 
@@ -261,7 +264,7 @@ services:
       RCLONE_GCS_SERVICE_ACCOUNT_FILE: /run/secrets/backup-gcs.json
     volumes:
       - ./secrets/backup-gcs.json:/run/secrets/backup-gcs.json:ro
-    mem_limit: 256m
+    oom_score_adj: 500
     logging: *log-rotation
     restart: unless-stopped
 

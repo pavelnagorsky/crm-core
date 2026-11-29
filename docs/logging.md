@@ -131,7 +131,7 @@ claude mcp add grafana -s local \
 - Сбор — `docker/alloy/config.alloy` (только контейнеры проекта `klendo-core`).
   Том `alloy-data` хранит позиции чтения, поэтому после перезапуска Alloy строки не
   дублируются.
-- Для всех сервисов в compose задан `mem_limit`.
+- Лимитов памяти в compose нет; при нехватке памяти на хосте контейнеры завершаются первыми (`oom_score_adj`).
 
 ## Логи в файлах — только локальный `npm run start:dev`
 
