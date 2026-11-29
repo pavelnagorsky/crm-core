@@ -119,7 +119,7 @@ function setup(
     options.pricing ?? createPricingFacadeStub(),
     pricingContextStub(),
     {
-      listForBookingSetup: vi.fn().mockResolvedValue(options.promotions ?? []),
+      listForBookingSetup: vi.fn().mockResolvedValue({ promotions: options.promotions ?? [], hasPromoCodes: false }),
     } as never,
   );
   return { service, location, billing, catalog };

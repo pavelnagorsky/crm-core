@@ -16,4 +16,6 @@ export interface BookingSetup {
   prices: BookingSetupPrices;
   /** Promotions shown online now or within the online booking window, without a code. */
   promotions: PublicPromotionView[];
+  /** A promo code works online now or within the booking window. */
+  hasPromoCodes: boolean;
 }

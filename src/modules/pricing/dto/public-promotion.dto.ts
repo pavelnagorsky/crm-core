@@ -40,8 +40,38 @@ export class PublicPromotionDto {
   })
   conditions: string[];
 
+  @ApiProperty({ type: String, example: 'Скидка 5 BYN' })
+  sizeText: string;
+
+  @ApiProperty({
+    type: String,
+    example: 'на каждую услугу',
+    description: 'What the discount is taken from; continues sizeText.',
+  })
+  scopeText: string;
+
+  @ApiPrice({
+    nullable: true,
+    description: 'Visit total the promotion needs, else null.',
+  })
+  minVisitTotal: string | null;
+
+  @ApiProperty({
+    type: String,
+    isArray: true,
+    description:
+      'Conditions without the size and the minimum total, for an offer that shows them on their own.',
+  })
+  terms: string[];
+
   static fromView(view: PublicPromotionView): PublicPromotionDto {
-    const dto = new PublicPromotionDto();
+    return PublicPromotionDto.fill(new PublicPromotionDto(), view);
+  }
+
+  protected static fill<T extends PublicPromotionDto>(
+    dto: T,
+    view: PublicPromotionView,
+  ): T {
     dto.id = view.id;
     dto.publicName = view.publicName;
     dto.publicDescription = view.publicDescription;
@@ -50,6 +80,11 @@ export class PublicPromotionDto {
     dto.clientFilter = view.clientFilter;
     dto.requiresCode = view.requiresCode;
     dto.conditions = view.conditions;
+    dto.sizeText = view.sizeText;
+    dto.scopeText = view.scopeText;
+    dto.minVisitTotal =
+      view.minVisitTotal === null ? null : MoneyUtils.format(view.minVisitTotal);
+    dto.terms = view.terms;
     return dto;
   }
 }

@@ -10,7 +10,6 @@ import {
   buildPromotionConditions,
   durationText,
   PROMOTION_ONE_DISCOUNT_LINE,
-  PROMOTION_ONE_DISCOUNT_PRODUCT_LINE,
 } from './promotion-conditions.rules.js';
 import { weekdaysToMask } from './price-rule-input.rules.js';
 
@@ -56,12 +55,12 @@ describe('buildPromotionConditions: products (docs/pricing-stage7-api.md)', () =
     [
       'all services and products',
       { appliesToAllProducts: true },
-      '−10% на все услуги и товары',
+      'Скидка 10% на все услуги и товары',
     ],
     [
       'all products',
       { appliesToAllServices: false, appliesToAllProducts: true },
-      '−10% на все товары',
+      'Скидка 10% на все товары',
     ],
     [
       'all products except one',
@@ -71,7 +70,7 @@ describe('buildPromotionConditions: products (docs/pricing-stage7-api.md)', () =
         appliesToAllProducts: true,
         targets: [product('Шампунь X', true)],
       },
-      '−15% на все товары, кроме: Шампунь X',
+      'Скидка 15% на все товары, кроме: «Шампунь X»',
     ],
     [
       'services first, then products',
@@ -81,12 +80,12 @@ describe('buildPromotionConditions: products (docs/pricing-stage7-api.md)', () =
         appliesToAllServices: false,
         targets: [product('Шампунь X'), target('Маникюр')],
       },
-      '−15 BYN на Маникюр и Шампунь X',
+      'Скидка 15 BYN на «Маникюр» и «Шампунь X»',
     ],
     [
       'all services and a product',
       { targets: [product('Шампунь X')] },
-      '−10% на все услуги и на Шампунь X',
+      'Скидка 10% на все услуги и на «Шампунь X»',
     ],
     [
       'all services except one and all products except one',
@@ -94,7 +93,7 @@ describe('buildPromotionConditions: products (docs/pricing-stage7-api.md)', () =
         appliesToAllProducts: true,
         targets: [target('Окрашивание', true), product('Шампунь X', true)],
       },
-      '−10% на все услуги и товары, кроме: Окрашивание и Шампунь X',
+      'Скидка 10% на все услуги и товары, кроме: «Окрашивание» и «Шампунь X»',
     ],
   ] as const)('size: %s', (_name, overrides, line) => {
     expect(
@@ -105,25 +104,25 @@ describe('buildPromotionConditions: products (docs/pricing-stage7-api.md)', () =
     ).toBe(line);
   });
 
-  it('a promotion only on products: "Покупка от" and the product one-discount line', () => {
+  it('a promotion only on products: "При покупке от" and the product one-discount line', () => {
     const lines = buildPromotionConditions({
       ...base,
       appliesToAllServices: false,
       appliesToAllProducts: true,
       minVisitTotal: '40.00',
     });
-    expect(lines).toContain('Покупка от 40 BYN');
-    expect(lines[lines.length - 1]).toBe(PROMOTION_ONE_DISCOUNT_PRODUCT_LINE);
+    expect(lines).toContain('При покупке от 40 BYN');
+    expect(lines[lines.length - 1]).toBe(PROMOTION_ONE_DISCOUNT_LINE);
   });
 
-  it('services and products: "Визит от" and the product one-discount line', () => {
+  it('services and products: "При записи от" and the product one-discount line', () => {
     const lines = buildPromotionConditions({
       ...base,
       targets: [product('Шампунь X')],
       minVisitTotal: '40.00',
     });
-    expect(lines).toContain('Визит от 40 BYN');
-    expect(lines[lines.length - 1]).toBe(PROMOTION_ONE_DISCOUNT_PRODUCT_LINE);
+    expect(lines).toContain('При записи от 40 BYN');
+    expect(lines[lines.length - 1]).toBe(PROMOTION_ONE_DISCOUNT_LINE);
   });
 
   it('excluded products alone do not make a product promotion', () => {
@@ -138,13 +137,13 @@ describe('buildPromotionConditions: products (docs/pricing-stage7-api.md)', () =
 describe('buildPromotionConditions (docs/pricing-stage4-api.md, «Условия»)', () => {
   it('no restrictions: the size and the one-discount line', () => {
     expect(buildPromotionConditions(base)).toEqual([
-      '−10% на все услуги',
+      'Скидка 10% на все услуги',
       PROMOTION_ONE_DISCOUNT_LINE,
     ]);
   });
 
   it.each([
-    ['excluded target', { value: '15.00', targets: [target('Окрашивание', true)] }, '−15% на все услуги, кроме: Окрашивание'],
+    ['excluded target', { value: '15.00', targets: [target('Окрашивание', true)] }, 'Скидка 15% на все услуги, кроме: «Окрашивание»'],
     [
       'amount on two services',
       {
@@ -153,7 +152,7 @@ describe('buildPromotionConditions (docs/pricing-stage4-api.md, «Условия
         appliesToAllServices: false,
         targets: [target('Маникюр'), target('Педикюр')],
       },
-      '−15 BYN на Маникюр и Педикюр',
+      'Скидка 15 BYN на «Маникюр» и «Педикюр»',
     ],
     [
       'more than three targets',
@@ -161,21 +160,26 @@ describe('buildPromotionConditions (docs/pricing-stage4-api.md, «Условия
         appliesToAllServices: false,
         targets: ['A', 'B', 'C', 'D', 'E'].map((name) => target(name)),
       },
-      '−10% на A, B, C и ещё 2',
+      'Скидка 10% на «A», «B», «C» и ещё 2',
     ],
-    ['fraction percent', { value: '12.50' }, '−12,5% на все услуги'],
+    [
+      'amount on every service',
+      { valueType: PriceValueType.AMOUNT, value: '5.00' },
+      'Скидка 5 BYN на каждую услугу',
+    ],
+    ['fraction percent', { value: '12.50' }, 'Скидка 12,5% на все услуги'],
     [
       'a deleted target is left out',
       { appliesToAllServices: false, targets: [target(null), target('Стрижка')] },
-      '−10% на Стрижка',
+      'Скидка 10% на «Стрижка»',
     ],
   ] as const)('size: %s', (_name, overrides, line) => {
     expect(buildPromotionConditions({ ...base, ...overrides } as PromotionConditionsInput)[0]).toBe(line);
   });
 
   it.each([
-    ['Mon-Thu with an interval', weekdaysToMask([1, 2, 3, 4]), [[600, 780]], 'Пн-Чт, начало визита с 10:00 до 13:00'],
-    ['every day with an interval', 0, [[600, 780]], 'Каждый день, начало визита с 10:00 до 13:00'],
+    ['Mon-Thu with an interval', weekdaysToMask([1, 2, 3, 4]), [[600, 780]], 'Пн-Чт, визиты с началом с 10:00 до 13:00'],
+    ['every day with an interval', 0, [[600, 780]], 'Каждый день, визиты с началом с 10:00 до 13:00'],
     ['separate days', weekdaysToMask([1, 3, 5]), [], 'Пн, Ср, Пт'],
     ['two adjacent days are listed', weekdaysToMask([6, 7]), [], 'Сб, Вс'],
     ['mixed', weekdaysToMask([1, 2, 3, 5]), [], 'Пн-Ср, Пт'],
@@ -186,7 +190,7 @@ describe('buildPromotionConditions (docs/pricing-stage4-api.md, «Условия
         [600, 720],
         [1020, 1440],
       ],
-      'Пн-Пт, начало визита с 10:00 до 12:00 и с 17:00 до 24:00',
+      'Пн-Пт, визиты с началом с 10:00 до 12:00 и с 17:00 до 24:00',
     ],
   ] as const)('when: %s', (_name, mask, intervals, line) => {
     const lines = buildPromotionConditions({
@@ -213,19 +217,22 @@ describe('buildPromotionConditions (docs/pricing-stage4-api.md, «Условия
   });
 
   it.each([
-    ['last-minute', { maxLeadMinutes: 180 }, ['Запись не позже чем за 3 часа до визита']],
-    ['in advance', { minLeadMinutes: 10080 }, ['Запись не раньше чем за 7 дней до визита']],
+    ['last-minute', { maxLeadMinutes: 180 }, ['Если до визита не больше 3 часов']],
+    ['last-minute, one hour', { maxLeadMinutes: 60 }, ['Если до визита не больше 1 часа']],
+    ['in advance, minutes', { minLeadMinutes: 61 }, ['При записи за 61 минуту или раньше']],
+    ['in advance, one day', { minLeadMinutes: 1440 }, ['При записи за 1 день или раньше']],
+    ['in advance, seven days', { minLeadMinutes: 10080 }, ['При записи за 7 дней или раньше']],
     [
       'booking period',
       { bookingFrom: '2026-11-01', bookingTo: '2026-11-30' },
-      ['Запись с 1 по 30 ноября'],
+      ['Записаться можно с 1 по 30 ноября'],
     ],
     [
       'booking period over two months',
       { bookingFrom: '2026-11-20', bookingTo: '2026-12-05' },
-      ['Запись с 20 ноября по 5 декабря'],
+      ['Записаться можно с 20 ноября по 5 декабря'],
     ],
-    ['booking until', { bookingTo: '2026-11-30' }, ['Запись до 30 ноября']],
+    ['booking until', { bookingTo: '2026-11-30' }, ['Записаться можно до 30 ноября']],
     ['new clients', { clientFilter: PromotionClientFilter.NEW }, ['Для новых клиентов']],
     [
       'birthday',
@@ -243,30 +250,30 @@ describe('buildPromotionConditions (docs/pricing-stage4-api.md, «Условия
       ['В день рождения'],
     ],
     ['staff', { staffNames: ['Елена Соколова'] }, ['У мастеров: Елена Соколова']],
-    ['online only', { channels: [PromotionChannel.ONLINE] }, ['Только онлайн-запись']],
-    ['admin only', { channels: [PromotionChannel.ADMIN] }, ['Только у администратора']],
-    ['minimum total', { minVisitTotal: '40.00' }, ['Визит от 40 BYN']],
+    ['online only', { channels: [PromotionChannel.ONLINE] }, ['Только при онлайн-записи']],
+    ['admin only', { channels: [PromotionChannel.ADMIN] }, ['Только при записи через администратора']],
+    ['minimum total', { minVisitTotal: '40.00' }, ['При записи от 40 BYN']],
     [
       'once per client',
       { usageLimitPerClient: 1, usageLimitPeriod: PromotionLimitPeriod.ALL_TIME },
-      ['1 раз на клиента'],
+      ['Один раз на клиента'],
     ],
     [
       'once a year',
       { usageLimitPerClient: 1, usageLimitPeriod: PromotionLimitPeriod.YEAR },
-      ['1 раз в год на клиента'],
+      ['Один раз в год на клиента'],
     ],
     [
       'twice a month',
       { usageLimitPerClient: 2, usageLimitPeriod: PromotionLimitPeriod.MONTH },
-      ['2 раза в месяц на клиента'],
+      ['Не больше 2 раз в месяц на клиента'],
     ],
     ['remaining', { usageLimitTotal: 100, usageCount: 34 }, ['Осталось 66 из 100']],
     ['remaining, used up', { usageLimitTotal: 100, usageCount: 120 }, ['Осталось 0 из 100']],
     ['total limit without a count is left out', { usageLimitTotal: 100 }, []],
   ] as const)('%s', (_name, overrides, lines) => {
     expect(buildPromotionConditions({ ...base, ...overrides } as PromotionConditionsInput)).toEqual([
-      '−10% на все услуги',
+      'Скидка 10% на все услуги',
       ...lines,
       PROMOTION_ONE_DISCOUNT_LINE,
     ]);
@@ -291,16 +298,16 @@ describe('buildPromotionConditions (docs/pricing-stage4-api.md, «Условия
       usageCount: 34,
     });
     expect(lines).toEqual([
-      '−10% на все услуги',
-      'Пн-Чт, начало визита с 10:00 до 13:00',
+      'Скидка 10% на все услуги',
+      'Пн-Чт, визиты с началом с 10:00 до 13:00',
       '1-31 декабря 2026',
-      'Запись не позже чем за 3 часа до визита',
-      'Запись до 30 ноября',
+      'Если до визита не больше 3 часов',
+      'Записаться можно до 30 ноября',
       'Для новых клиентов',
       'У мастеров: Анна',
-      'Только онлайн-запись',
-      'Визит от 40,5 BYN',
-      '1 раз на клиента',
+      'Только при онлайн-записи',
+      'При записи от 40,5 BYN',
+      'Один раз на клиента',
       'Осталось 66 из 100',
       PROMOTION_ONE_DISCOUNT_LINE,
     ]);

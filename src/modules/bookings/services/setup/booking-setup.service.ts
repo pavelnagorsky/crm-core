@@ -85,14 +85,14 @@ export class BookingSetupService {
       catalogFloor: true,
     });
     const dates = onlineBookingDates(location);
-    const promotions =
+    const { promotions, hasPromoCodes } =
       book.promotionRules().length > 0
         ? await this.promotions.listForBookingSetup(
             locationId,
             dates[0],
             dates[dates.length - 1],
           )
-        : [];
+        : { promotions: [], hasPromoCodes: false };
     const prices = buildBookingSetupPrices(
       book,
       catalog,
@@ -141,6 +141,7 @@ export class BookingSetupService {
         ),
       },
       promotions,
+      hasPromoCodes,
     };
   }
 

@@ -277,7 +277,7 @@ function setup() {
     createBillingFacadeStub(),
     pricing,
     pricingContextStub(),
-    { listForBookingSetup: vi.fn().mockResolvedValue([]) } as never,
+    { listForBookingSetup: vi.fn().mockResolvedValue({ promotions: [], hasPromoCodes: false }) } as never,
   );
   const request = {
     locationId: 'location',

@@ -121,7 +121,7 @@ describe('Public booking setup products (HTTP)', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: vi.fn(async () => []) },
+          useValue: { listForBookingSetup: vi.fn(async () => ({ promotions: [], hasPromoCodes: false })) },
         },
         // Public pricing takes an optional cabinet token.
         { provide: TokenEpochGuard, useValue: { canActivate: () => true } },
@@ -196,6 +196,7 @@ describe('Public booking setup products (HTTP)', () => {
         isOnlineBookingAvailable: true,
         anyStaffEnabled: true,
         promotions: [],
+        hasPromoCodes: false,
       });
       expect(products.listForPublicCatalog).toHaveBeenCalledWith(locationId);
       expect(catalog.loadForBooking).toHaveBeenCalledWith(locationId);

@@ -36,6 +36,13 @@ export class BookingSetupResponseDto {
   })
   promotions: PublicPromotionDto[];
 
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'A promo code works online now or within the online booking window: the form asks for one.',
+  })
+  hasPromoCodes: boolean;
+
   static fromEntity(
     {
       catalog,
@@ -45,6 +52,7 @@ export class BookingSetupResponseDto {
       anyStaffEnabled,
       prices,
       promotions,
+      hasPromoCodes,
     }: BookingSetup,
     staffReviewSummaries: ReadonlyMap<string, ReviewStaffSummary> = new Map(),
   ): BookingSetupResponseDto {
@@ -77,6 +85,7 @@ export class BookingSetupResponseDto {
     dto.products = PublicProductCatalogDto.fromEntities(products);
     dto.isOnlineBookingAvailable = isOnlineBookingAvailable;
     dto.anyStaffEnabled = anyStaffEnabled;
+    dto.hasPromoCodes = hasPromoCodes;
     dto.promotions = promotions.map(PublicPromotionDto.fromView);
     return dto;
   }

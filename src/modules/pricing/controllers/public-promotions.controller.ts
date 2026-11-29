@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Param, ParseUUIDPipe } from '@nestjs/common';
+import { Controller, Get, Header, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import {
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -7,7 +7,8 @@ import {
 } from '@nestjs/swagger';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
-import { PublicPromotionDto } from '../dto/public-promotion.dto.js';
+import { PublicPromotionLinkDto } from '../dto/public-promotion-link.dto.js';
+import { PublicPromotionQueryDto } from '../dto/public-promotion-query.dto.js';
 import { PromotionPublicService } from '../services/promotion-public.service.js';
 
 /** Promotions on the booking page and in the widget (no authorization). */
@@ -20,7 +21,7 @@ export class PublicPromotionsController {
     summary:
       'A promotion for its shared link: conditions without the promo code (public)',
   })
-  @ApiOkResponse({ type: ApiResponse(PublicPromotionDto) })
+  @ApiOkResponse({ type: ApiResponse(PublicPromotionLinkDto) })
   @ApiNotFoundResponse({
     description:
       'PROMOTION_NOT_FOUND: archived, disabled, of another location or over',
@@ -30,11 +31,17 @@ export class PublicPromotionsController {
   async get(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Param('promotionId', ParseUUIDPipe) promotionId: string,
-  ): Promise<BaseResponseDto<PublicPromotionDto>> {
+    @Query() query: PublicPromotionQueryDto,
+  ): Promise<BaseResponseDto<PublicPromotionLinkDto>> {
     const today = await this.promotions.locationToday(locationId);
     return BaseResponseDto.success(
-      PublicPromotionDto.fromView(
-        await this.promotions.findPublic(locationId, promotionId, today),
+      PublicPromotionLinkDto.fromLinkView(
+        await this.promotions.findPublic(
+          locationId,
+          promotionId,
+          today,
+          query.code,
+        ),
       ),
     );
   }

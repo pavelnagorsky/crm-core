@@ -29,11 +29,13 @@ describe('PromotionPublicService', () => {
   const catalog = { nameTargets: vi.fn() };
   const locations = { getBookingSettings: vi.fn() };
   const staff = { namesByIds: vi.fn() };
+  const context = { isUsedUp: vi.fn() };
   const service = new PromotionPublicService(
     reads as never,
     catalog as never,
     locations as never,
     staff as never,
+    context as never,
   );
 
   beforeEach(() => {
@@ -49,6 +51,7 @@ describe('PromotionPublicService', () => {
       })),
     );
     staff.namesByIds.mockResolvedValue(new Map());
+    context.isUsedUp.mockResolvedValue(false);
   });
 
   it('lists the promotions clients may see in the online window', async () => {
@@ -68,7 +71,7 @@ describe('PromotionPublicService', () => {
         promotion: { bookingFrom: day('2026-12-07') },
       }),
     ]);
-    const views = await service.listForBookingSetup('location', TODAY, WINDOW_END);
+    const { promotions: views } = await service.listForBookingSetup('location', TODAY, WINDOW_END);
     expect(views.map((view) => view.id)).toEqual(['shown', 'soon']);
     expect(views[0]).toMatchObject({
       publicName: 'Акция shown',
@@ -76,8 +79,8 @@ describe('PromotionPublicService', () => {
       appliesToAllServices: false,
       targets: [{ type: 'SERVICE', id: 'nails', excluded: false }],
       conditions: [
-        '−15% на Маникюр',
-        'На услугу действует одна скидка, самая выгодная',
+        'Скидка 15% на «Маникюр»',
+        'Скидки не суммируются, применим самую выгодную',
       ],
     });
   });
@@ -89,6 +92,59 @@ describe('PromotionPublicService', () => {
     const view = await service.findPublic('location', 'coded', TODAY);
     expect(view.requiresCode).toBe(true);
     expect(JSON.stringify(view)).not.toContain('AUTUMN');
+  });
+
+  it.each([
+    ['AUTUMN', true],
+    [' autumn ', true],
+    ['SPRING', false],
+    ['  ', null],
+    [undefined, null],
+  ])('checks the code %s of the link', async (code, codeMatches) => {
+    reads.listLivePromotions.mockResolvedValue([
+      promotion('coded', { promotion: { promoCode: 'AUTUMN' } }),
+    ]);
+    expect(
+      await service.findPublic('location', 'coded', TODAY, code),
+    ).toMatchObject({ codeMatches, usedUp: false, online: true });
+  });
+
+  it('says a used up and an administrator-only promotion', async () => {
+    context.isUsedUp.mockResolvedValue(true);
+    reads.listLivePromotions.mockResolvedValue([
+      promotion('p', { promotion: { channels: [PromotionChannel.ADMIN] } }),
+    ]);
+    expect(
+      await service.findPublic('location', 'p', TODAY, 'AUTUMN'),
+    ).toMatchObject({ codeMatches: null, usedUp: true, online: false });
+  });
+
+  it.each([
+    ['live', {}, {}, true],
+    ['not shown as a promotion', { showAsPromotion: false }, {}, true],
+    ['no code', { promoCode: null }, {}, false],
+    ['administrator only', { channels: [PromotionChannel.ADMIN] }, {}, false],
+    ['over', {}, { visitTo: '2026-11-20' }, false],
+    ['after the window', {}, { visitFrom: '2026-12-10' }, false],
+    [
+      'only products',
+      {},
+      { appliesToAllServices: false, appliesToAllProducts: true },
+      false,
+    ],
+  ])('asks for a code: %s', async (_name, fields, over, expected) => {
+    reads.listLivePromotions.mockResolvedValue([
+      promotion('p', {
+        ...over,
+        promotion: { promoCode: 'AUTUMN', ...fields },
+      }),
+    ]);
+    const { hasPromoCodes } = await service.listForBookingSetup(
+      'location',
+      TODAY,
+      WINDOW_END,
+    );
+    expect(hasPromoCodes).toBe(expected);
   });
 
   it.each([
@@ -112,11 +168,11 @@ describe('PromotionPublicService', () => {
       targets: [[PriceRuleTargetType.SERVICE, 'nails']],
     });
     reads.listLivePromotions.mockResolvedValue([productsOnly, mixed]);
-    const views = await service.listForBookingSetup('location', TODAY, WINDOW_END);
+    const { promotions: views } = await service.listForBookingSetup('location', TODAY, WINDOW_END);
     expect(views.map((view) => view.id)).toEqual(['mixed']);
     expect(views[0].conditions).toEqual([
-      '−15% на все товары и на Маникюр',
-      'На услугу или товар действует одна скидка, самая выгодная',
+      'Скидка 15% на все товары и на «Маникюр»',
+      'Скидки не суммируются, применим самую выгодную',
     ]);
     await expect(
       service.findPublic('location', 'p', TODAY),

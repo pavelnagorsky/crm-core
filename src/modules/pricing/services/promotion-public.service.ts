@@ -6,15 +6,21 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { PriceRuleRecord } from '../interfaces/price-rule-record.interface.js';
+import { BookingSetupPromotions } from '../interfaces/booking-setup-promotions.interface.js';
+import { PublicPromotionLinkView } from '../interfaces/public-promotion-link-view.interface.js';
 import { PublicPromotionView } from '../interfaces/public-promotion-view.interface.js';
 import { toPricingRuleEntry } from '../rules/price-rule-entry.rules.js';
 import { isProductTarget } from '../rules/price-rule-input.rules.js';
 import { nextRuleDate } from '../rules/price-rule-schedule.rules.js';
 import {
   buildPromotionConditions,
+  buildPromotionTerms,
   promotionConditionsInput,
+  promotionScopeText,
+  promotionSizeText,
 } from '../rules/promotion-conditions.rules.js';
 import { PriceRuleCatalogService } from './price-rule-catalog.service.js';
+import { PricingContextService } from './pricing-context.service.js';
 import { PriceRuleReadService } from './price-rule-read.service.js';
 
 const dateOf = (date: Date | null): string | null =>
@@ -32,6 +38,7 @@ export class PromotionPublicService {
     private readonly catalog: PriceRuleCatalogService,
     private readonly locations: LocationService,
     private readonly staff: StaffService,
+    private readonly context: PricingContextService,
   ) {}
 
   /**
@@ -39,21 +46,29 @@ export class PromotionPublicService {
    * service or bundle and are in force today or start by `windowEnd` (the online booking
    * window): their visit dates and booking period are not over and a visit day falls in
    * [today, windowEnd]. A promotion only on products is not public (docs/pricing-stage7-api.md).
+   * `hasPromoCodes`: the same for promotions with a code, shown as promotions or not. A used
+   * up code still counts, so a guest who holds it can enter it and read why it does not work.
    */
   async listForBookingSetup(
     locationId: string,
     today: string,
     windowEnd: string,
-  ): Promise<PublicPromotionView[]> {
+  ): Promise<BookingSetupPromotions> {
     const rules = (await this.reads.listLivePromotions(locationId)).filter(
       (rule) =>
-        rule.showAsPromotion &&
-        rule.promoCode === null &&
         (rule.channels ?? []).includes(PromotionChannel.ONLINE) &&
         reachesServices(rule) &&
         isCurrent(rule, today, windowEnd),
     );
-    return this.toViews(locationId, rules);
+    return {
+      promotions: await this.toViews(
+        locationId,
+        rules.filter(
+          (rule) => rule.showAsPromotion && rule.promoCode === null,
+        ),
+      ),
+      hasPromoCodes: rules.some((rule) => rule.promoCode !== null),
+    };
   }
 
   /**
@@ -65,7 +80,8 @@ export class PromotionPublicService {
     locationId: string,
     promotionId: string,
     today: string,
-  ): Promise<PublicPromotionView> {
+    code?: string,
+  ): Promise<PublicPromotionLinkView> {
     const rule = (await this.reads.listLivePromotions(locationId)).find(
       (item) => item.id === promotionId,
     );
@@ -74,7 +90,19 @@ export class PromotionPublicService {
         ErrorCode.PROMOTION_NOT_FOUND,
         HttpStatus.NOT_FOUND,
       );
-    return (await this.toViews(locationId, [rule]))[0];
+    const [[view], usedUp] = await Promise.all([
+      this.toViews(locationId, [rule]),
+      this.context.isUsedUp(rule),
+    ]);
+    return {
+      ...view,
+      codeMatches:
+        rule.promoCode === null || !code?.trim()
+          ? null
+          : code.trim().toUpperCase() === rule.promoCode,
+      usedUp,
+      online: (rule.channels ?? []).includes(PromotionChannel.ONLINE),
+    };
   }
 
   /** The location "today", for callers that have only the location. */
@@ -107,7 +135,21 @@ export class PromotionPublicService {
     const nameOf = new Map(
       targets.map((target) => [`${target.type}:${target.id}`, target.name]),
     );
-    return rules.map((rule) => ({
+    return rules.map((rule) => {
+      const input = promotionConditionsInput(rule, {
+        targets: rule.targets.map((target) => ({
+          type: target.targetType,
+          name: nameOf.get(`${target.targetType}:${target.targetId}`) ?? null,
+          excluded: target.excluded,
+        })),
+        staffNames: rule.staff.flatMap(({ staffId }) => {
+          const name = staffNames.get(staffId);
+          return name === undefined ? [] : [name];
+        }),
+        currency,
+        usageCount: null,
+      });
+      return {
       id: rule.id,
       publicName: rule.publicName ?? rule.name,
       publicDescription: rule.publicDescription,
@@ -115,28 +157,19 @@ export class PromotionPublicService {
       value: rule.value,
       clientFilter: rule.clientFilter,
       requiresCode: rule.promoCode !== null,
-      conditions: buildPromotionConditions(
-        promotionConditionsInput(rule, {
-          targets: rule.targets.map((target) => ({
-            type: target.targetType,
-            name: nameOf.get(`${target.targetType}:${target.targetId}`) ?? null,
-            excluded: target.excluded,
-          })),
-          staffNames: rule.staff.flatMap(({ staffId }) => {
-            const name = staffNames.get(staffId);
-            return name === undefined ? [] : [name];
-          }),
-          currency,
-          usageCount: null,
-        }),
-      ),
+      sizeText: promotionSizeText(input),
+      scopeText: promotionScopeText(input),
+      minVisitTotal: rule.minVisitTotal,
+      terms: buildPromotionTerms(input),
+      conditions: buildPromotionConditions(input),
       appliesToAllServices: rule.appliesToAllServices,
       targets: rule.targets.map((target) => ({
         type: target.targetType,
         id: target.targetId,
         excluded: target.excluded,
       })),
-    }));
+      };
+    });
   }
 }
 

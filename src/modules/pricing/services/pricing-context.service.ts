@@ -161,6 +161,13 @@ export class PricingContextService {
     }
   }
 
+  /** The total limit of the promotion is used up. */
+  async isUsedUp(rule: PromotionLimitRow): Promise<boolean> {
+    if (rule.usageLimitTotal === null) return false;
+    const usage = await this.usage([rule], null, new Date(), null, null, this.db);
+    return usage[rule.id].total >= rule.usageLimitTotal;
+  }
+
   /** undefined: the client is not known (no id, unknown phone gives a new client below). */
   private async findClient(
     request: PricingContextRequest,

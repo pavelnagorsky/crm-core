@@ -318,3 +318,10 @@ bookedAt?: string (местное время записи, по умолчани
 - Позиция записи: `adjustments: [{ kind, ruleId, title, publicTitle, valueType, value, amount }]` и `discount`;
   страница записи клиента: у позиции `listPrice: string | null` и `discount: { title, amount } | null` - только для
   показываемой скидки и без своей цены.
+
+## Дополнение: промокод для клиента
+
+- `booking-setup.hasPromoCodes`: есть включённый промокод для онлайн-записи на услуги, действующий в окне записи. Показ акции и исчерпанный лимит не учитываются. Сами коды не отдаются.
+- `PublicPromotionDto` + `sizeText`, `scopeText`, `minVisitTotal`, `terms` (условия без размера и минимальной суммы).
+- `GET public/locations/:id/promotions/:promotionId?code=` -> `PublicPromotionLinkDto`: ещё `codeMatches` (null без кода), `usedUp`, `online`.
+- Тексты условий заменены: «Скидка 5 BYN на каждую услугу», «При записи от 40 BYN», «Один раз на клиента», «Если до визита не больше 3 часов» (`maxLeadMinutes`), «При записи за 7 дней или раньше» (`minLeadMinutes`), «Скидки не суммируются, применим самую выгодную».

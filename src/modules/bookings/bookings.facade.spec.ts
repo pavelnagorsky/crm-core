@@ -214,7 +214,7 @@ describe('BookingsFacade.completeElapsed', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => [] },
+          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
         },
         {
           provide: BookingRepricingService,
@@ -402,7 +402,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => [] },
+          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
         },
         {
           provide: BookingRepricingService,
@@ -501,7 +501,7 @@ describe('BookingsFacade.search', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => [] },
+          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
         },
         {
           provide: BookingRepricingService,
@@ -803,7 +803,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => [] },
+          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
         },
         {
           provide: BookingRepricingService,
@@ -1067,7 +1067,7 @@ describe('BookingsFacade catalog selection', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => [] },
+          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
         },
         {
           provide: BookingRepricingService,
@@ -1358,7 +1358,7 @@ describe('BookingsFacade.update details and item prices', () => {
         { provide: PricingContextService, useValue: pricingContext },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => [] },
+          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
         },
         { provide: BookingRepricingService, useValue: repricing },
         {
@@ -1924,7 +1924,7 @@ describe('BookingsFacade.update manual interval', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => [] },
+          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
         },
         {
           provide: BookingRepricingService,
@@ -2243,7 +2243,7 @@ describe('BookingsFacade.addProduct', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => [] },
+          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
         },
         {
           provide: BookingRepricingService,
@@ -2376,7 +2376,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => [] },
+          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
         },
         {
           provide: BookingRepricingService,

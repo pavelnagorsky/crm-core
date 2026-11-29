@@ -10,8 +10,6 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { PriceRuleRecord } from '../interfaces/price-rule-record.interface.js';
 import { PromotionConditionsInput } from '../interfaces/promotion-conditions-input.interface.js';
 
-/** Typographic minus of a discount: "−15%". */
-const MINUS = '−';
 const MINUTES_PER_HOUR = 60;
 const MINUTES_PER_DAY = 1440;
 const TARGET_NAME_LIMIT = 3;
@@ -38,10 +36,7 @@ const LIMIT_PERIOD_TEXT: Record<PromotionLimitPeriod, string> = {
   [PromotionLimitPeriod.WEEK]: ' в неделю',
 };
 export const PROMOTION_ONE_DISCOUNT_LINE =
-  'На услугу действует одна скидка, самая выгодная';
-/** The one-discount line of a promotion that reaches products. */
-export const PROMOTION_ONE_DISCOUNT_PRODUCT_LINE =
-  'На услугу или товар действует одна скидка, самая выгодная';
+  'Скидки не суммируются, применим самую выгодную';
 
 type ConditionTarget = PromotionConditionsInput['targets'][number];
 
@@ -62,15 +57,7 @@ function targetNames(
         target.excluded === excluded &&
         target.name !== null,
     )
-    .map((target) => target.name as string);
-}
-
-/** The promotion reaches products: all of them or an included product target. */
-function reachesProducts(input: PromotionConditionsInput): boolean {
-  return (
-    input.appliesToAllProducts ||
-    input.targets.some((target) => isProduct(target) && !target.excluded)
-  );
+    .map((target) => `«${target.name}»`);
 }
 
 /** The promotion reaches no service or bundle: products only. */
@@ -115,26 +102,34 @@ function nameList(names: readonly string[]): string {
   return `${names.slice(0, TARGET_NAME_LIMIT).join(', ')} и ещё ${rest}`;
 }
 
-function sizeLine(input: PromotionConditionsInput): string {
-  const size =
-    input.valueType === PriceValueType.PERCENT
-      ? `${MINUS}${formatPromotionNumber(input.value)}%`
-      : `${MINUS}${money(input.value, input.currency)}`;
+/** "Скидка 15%", "Скидка 5 BYN". */
+export function promotionSizeText(input: PromotionConditionsInput): string {
+  return input.valueType === PriceValueType.PERCENT
+    ? `Скидка ${formatPromotionNumber(input.value)}%`
+    : `Скидка ${money(input.value, input.currency)}`;
+}
+
+/**
+ * What the discount is taken from: "на все услуги", "на «Маникюр» и «Педикюр»". An amount is
+ * taken from every service or product, so it is said as "на каждую услугу".
+ */
+export function promotionScopeText(input: PromotionConditionsInput): string {
+  const each = input.valueType === PriceValueType.AMOUNT;
   const all = (what: string, excluded: readonly string[]): string =>
     excluded.length === 0 ? what : `${what}, кроме: ${nameList(excluded)}`;
   const segments: string[] = [];
   if (input.appliesToAllServices && input.appliesToAllProducts)
     segments.push(
-      all('все услуги и товары', [
+      all(each ? 'каждую услугу и каждый товар' : 'все услуги и товары', [
         ...targetNames(input, false, true),
         ...targetNames(input, true, true),
       ]),
     );
   else {
     if (input.appliesToAllServices)
-      segments.push(all('все услуги', targetNames(input, false, true)));
+      segments.push(all(each ? 'каждую услугу' : 'все услуги', targetNames(input, false, true)));
     if (input.appliesToAllProducts)
-      segments.push(all('все товары', targetNames(input, true, true)));
+      segments.push(all(each ? 'каждый товар' : 'все товары', targetNames(input, true, true)));
   }
   // Included targets: services first, then products.
   const included = [
@@ -147,7 +142,7 @@ function sizeLine(input: PromotionConditionsInput): string {
   const separator = segments.some((segment) => segment.includes('кроме:'))
     ? '; на '
     : ' и на ';
-  return `${size} на ${segments.join(separator)}`;
+  return `на ${segments.join(separator)}`;
 }
 
 /** "Пн-Чт", "Пн, Ср, Пт", "Пн-Ср, Сб-Вс". */
@@ -181,7 +176,7 @@ function whenLine(input: PromotionConditionsInput): string | null {
     (interval) =>
       `с ${TimeUtils.minutesToHHmm(interval.startMinute)} до ${TimeUtils.minutesToHHmm(interval.endMinute)}`,
   );
-  return `${days}, начало визита ${joinAnd(times)}`;
+  return `${days}, визиты с началом ${joinAnd(times)}`;
 }
 
 function parts(date: string): { year: number; month: number; day: number } {
@@ -229,32 +224,59 @@ export function durationText(minutes: number): string {
   return `${minutes} ${plural(minutes, 'минута', 'минуты', 'минут')}`;
 }
 
-/** "Запись с 1 по 30 ноября", "Запись с 1 ноября по 5 декабря", "Запись до 30 ноября". */
+/** "Записаться можно с 1 по 30 ноября", "Записаться можно до 30 ноября". */
 function bookingPeriodLine(input: PromotionConditionsInput): string | null {
   const { bookingFrom: from, bookingTo: to } = input;
   if (from && to) {
     const a = parts(from);
     const b = parts(to);
-    if (a.year !== b.year) return `Запись с ${fullDate(from)} по ${fullDate(to)}`;
-    if (a.month !== b.month) return `Запись с ${dayMonth(from)} по ${dayMonth(to)}`;
-    return `Запись с ${a.day} по ${b.day} ${MONTHS[a.month - 1]}`;
+    if (a.year !== b.year) return `Записаться можно с ${fullDate(from)} по ${fullDate(to)}`;
+    if (a.month !== b.month) return `Записаться можно с ${dayMonth(from)} по ${dayMonth(to)}`;
+    return `Записаться можно с ${a.day} по ${b.day} ${MONTHS[a.month - 1]}`;
   }
-  if (from) return `Запись с ${dayMonth(from)}`;
-  if (to) return `Запись до ${dayMonth(to)}`;
+  if (from) return `Записаться можно с ${dayMonth(from)}`;
+  if (to) return `Записаться можно до ${dayMonth(to)}`;
   return null;
+}
+
+function durationParts(minutes: number): [number, 'day' | 'hour' | 'minute'] {
+  if (minutes > 0 && minutes % MINUTES_PER_DAY === 0)
+    return [minutes / MINUTES_PER_DAY, 'day'];
+  if (minutes > 0 && minutes % MINUTES_PER_HOUR === 0)
+    return [minutes / MINUTES_PER_HOUR, 'hour'];
+  return [minutes, 'minute'];
+}
+
+/** After "не больше": "1 часа", "3 часов", "7 дней". */
+function durationGenitive(minutes: number): string {
+  const [count, unit] = durationParts(minutes);
+  const [one, many] = {
+    day: ['дня', 'дней'],
+    hour: ['часа', 'часов'],
+    minute: ['минуты', 'минут'],
+  }[unit];
+  return `${count} ${plural(count, one, many, many)}`;
+}
+
+/** After "за": "1 день", "2 часа", "1 минуту". */
+function durationAccusative(minutes: number): string {
+  const [count, unit] = durationParts(minutes);
+  return unit === 'minute'
+    ? `${count} ${plural(count, 'минуту', 'минуты', 'минут')}`
+    : durationText(minutes);
 }
 
 function leadLines(input: PromotionConditionsInput): string[] {
   const lines: string[] = [];
-  // As the contract names them: maxLead is "no later than N" (last-minute windows),
-  // minLead is "no earlier than N" (booking in advance).
+  // maxLead: at most N left before the visit (last-minute windows); minLead: at least N
+  // (booking in advance).
   if (input.maxLeadMinutes !== null)
     lines.push(
-      `Запись не позже чем за ${durationText(input.maxLeadMinutes)} до визита`,
+      `Если до визита не больше ${durationGenitive(input.maxLeadMinutes)}`,
     );
   if (input.minLeadMinutes !== null)
     lines.push(
-      `Запись не раньше чем за ${durationText(input.minLeadMinutes)} до визита`,
+      `При записи за ${durationAccusative(input.minLeadMinutes)} или раньше`,
     );
   return lines;
 }
@@ -273,23 +295,26 @@ function clientLine(input: PromotionConditionsInput): string | null {
 function channelLine(input: PromotionConditionsInput): string | null {
   const online = input.channels.includes(PromotionChannel.ONLINE);
   const admin = input.channels.includes(PromotionChannel.ADMIN);
-  if (online && !admin) return 'Только онлайн-запись';
-  if (admin && !online) return 'Только у администратора';
+  if (online && !admin) return 'Только при онлайн-записи';
+  if (admin && !online) return 'Только при записи через администратора';
   return null;
+}
+
+function minTotalLine(input: PromotionConditionsInput): string | null {
+  if (input.minVisitTotal === null) return null;
+  return `${productsOnly(input) ? 'При покупке' : 'При записи'} от ${money(input.minVisitTotal, input.currency)}`;
 }
 
 function limitLines(input: PromotionConditionsInput): string[] {
   const lines: string[] = [];
-  if (input.minVisitTotal !== null)
-    lines.push(
-      `${productsOnly(input) ? 'Покупка' : 'Визит'} от ${money(input.minVisitTotal, input.currency)}`,
-    );
   if (input.usageLimitPerClient !== null) {
     const times = input.usageLimitPerClient;
     const period =
       LIMIT_PERIOD_TEXT[input.usageLimitPeriod ?? PromotionLimitPeriod.ALL_TIME];
     lines.push(
-      `${times} ${plural(times, 'раз', 'раза', 'раз')}${period} на клиента`,
+      times === 1
+        ? `Один раз${period} на клиента`
+        : `Не больше ${times} ${plural(times, 'раза', 'раз', 'раз')}${period} на клиента`,
     );
   }
   if (input.usageLimitTotal !== null && input.usageCount !== null) {
@@ -297,6 +322,11 @@ function limitLines(input: PromotionConditionsInput): string[] {
     lines.push(`Осталось ${left} из ${input.usageLimitTotal}`);
   }
   return lines;
+}
+
+/** The conditions without the size and the minimum total, which the offer shows on their own. */
+export function buildPromotionTerms(input: PromotionConditionsInput): string[] {
+  return conditionLines(input, false);
 }
 
 /**
@@ -307,8 +337,17 @@ function limitLines(input: PromotionConditionsInput): string[] {
 export function buildPromotionConditions(
   input: PromotionConditionsInput,
 ): string[] {
+  return [
+    `${promotionSizeText(input)} ${promotionScopeText(input)}`,
+    ...conditionLines(input, true),
+  ];
+}
+
+function conditionLines(
+  input: PromotionConditionsInput,
+  withMinTotal: boolean,
+): string[] {
   const lines: (string | null)[] = [
-    sizeLine(input),
     whenLine(input),
     visitDatesLine(input),
     ...leadLines(input),
@@ -318,10 +357,9 @@ export function buildPromotionConditions(
       ? `У мастеров: ${input.staffNames.join(', ')}`
       : null,
     channelLine(input),
+    withMinTotal ? minTotalLine(input) : null,
     ...limitLines(input),
-    reachesProducts(input)
-      ? PROMOTION_ONE_DISCOUNT_PRODUCT_LINE
-      : PROMOTION_ONE_DISCOUNT_LINE,
+    PROMOTION_ONE_DISCOUNT_LINE,
   ];
   return lines.filter((line): line is string => line !== null && line !== '');
 }
