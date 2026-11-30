@@ -1,0 +1,221 @@
+import { Injectable } from '@nestjs/common';
+import { CancelledBy, Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../../database/database.service.js';
+import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
+import { MoneyUtils } from '../../../../shared/money/money.utils.js';
+import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
+import { BookingStatus } from '../../enums/booking-status.enum.js';
+import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
+import { ClientTopRow } from '../../interfaces/client-top-row.interface.js';
+import { ClientVisitCounts } from '../../interfaces/client-visit-counts.interface.js';
+import { ClientVisitRow } from '../../interfaces/client-visit-row.interface.js';
+import { ACTIVE_BOOKING_STATUSES } from '../../rules/booking-cron.rules.js';
+
+/**
+ * Bookings of one client across all active locations, for the client card. Visits are
+ * completed bookings that are not deleted; everything is per location, the caller composes
+ * brand totals.
+ */
+@Injectable()
+export class ClientBookingStatsService {
+  constructor(private readonly db: DatabaseService) {}
+
+  /** Live bookings by outcome, plus the span of the completed visits. */
+  async visitCounts(clientId: string): Promise<ClientVisitCounts> {
+    const live: Prisma.BookingWhereInput = {
+      clientId,
+      deletedAt: null,
+      location: ACTIVE_LOCATION_WHERE,
+    };
+    const [groups, span] = await Promise.all([
+      this.db.booking.groupBy({
+        by: ['status', 'cancelledBy'],
+        where: {
+          ...live,
+          status: {
+            in: [
+              BookingStatus.COMPLETED,
+              BookingStatus.NO_SHOW,
+              BookingStatus.CANCELLED,
+            ],
+          },
+        },
+        _count: { _all: true },
+      }),
+      this.db.booking.aggregate({
+        where: { ...live, status: BookingStatus.COMPLETED },
+        _min: { startAt: true },
+        _max: { startAt: true },
+      }),
+    ]);
+    const countOf = (
+      status: BookingStatus,
+      cancelledBy?: CancelledBy,
+    ): number =>
+      groups
+        .filter(
+          (group) =>
+            group.status === status &&
+            (cancelledBy === undefined || group.cancelledBy === cancelledBy),
+        )
+        .reduce((sum, group) => sum + group._count._all, 0);
+    return {
+      completed: countOf(BookingStatus.COMPLETED),
+      noShows: countOf(BookingStatus.NO_SHOW),
+      cancelled: countOf(BookingStatus.CANCELLED),
+      cancelledByClient: countOf(BookingStatus.CANCELLED, CancelledBy.CLIENT),
+      cancelledByStaff: countOf(BookingStatus.CANCELLED, CancelledBy.STAFF),
+      firstAt: span._min.startAt,
+      lastAt: span._max.startAt,
+    };
+  }
+
+  /** Locations with a live booking of the client, of any status. */
+  async bookedLocationIds(clientId: string): Promise<string[]> {
+    const rows = await this.db.booking.findMany({
+      where: { clientId, deletedAt: null, location: ACTIVE_LOCATION_WHERE },
+      distinct: ['locationId'],
+      select: { locationId: true },
+    });
+    return rows.map((row) => row.locationId);
+  }
+
+  /** The nearest PENDING or CONFIRMED booking that starts after `now`, in any location. */
+  nextBooking(clientId: string, now: Date): Promise<BookingWithItems | null> {
+    return this.db.booking.findFirst({
+      where: {
+        clientId,
+        deletedAt: null,
+        location: ACTIVE_LOCATION_WHERE,
+        status: { in: [...ACTIVE_BOOKING_STATUSES] },
+        startAt: { gt: now },
+      },
+      orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+      include: bookingWithItemsInclude,
+    });
+  }
+
+  /** Completed visits of the client, oldest first, with the services part of their money. */
+  async completedVisits(clientId: string): Promise<ClientVisitRow[]> {
+    const rows = await this.db.$queryRaw<
+      Array<{
+        bookingId: string;
+        locationId: string;
+        startAt: Date;
+        services: string;
+        discount: string;
+      }>
+    >(Prisma.sql`
+      SELECT b."id" AS "bookingId",
+             b."locationId" AS "locationId",
+             b."startAt" AS "startAt",
+             totals."services"::text AS "services",
+             totals."discount"::text AS "discount"
+      FROM "Booking" b
+      LEFT JOIN LATERAL (
+        SELECT COALESCE(SUM(COALESCE(i."customPrice", i."chargedPrice")), 0) AS "services",
+               COALESCE(SUM(CASE WHEN i."customPrice" IS NULL THEN i."discountTotal" ELSE 0 END), 0) AS "discount"
+        FROM "BookingItem" i
+        WHERE i."bookingId" = b."id"
+      ) totals ON TRUE
+      WHERE b."clientId" = ${clientId}
+        AND ${this.completedLiveSql()}
+      ORDER BY b."startAt" ASC, b."id" ASC
+    `);
+    return rows.map((row) => ({
+      bookingId: row.bookingId,
+      locationId: row.locationId,
+      startAt: new Date(row.startAt),
+      services: MoneyUtils.decimal(row.services),
+      discount: MoneyUtils.decimal(row.discount),
+    }));
+  }
+
+  /** Services of the completed visits per service and location: times taken and money. */
+  topServices(clientId: string): Promise<ClientTopRow[]> {
+    return this.topRows(
+      clientId,
+      Prisma.sql`bi."serviceId"`,
+      Prisma.sql`bi."serviceTitle"`,
+      Prisma.sql`COUNT(*)::int`,
+    );
+  }
+
+  /** Staff of the completed visits per member: visits they took part in and their money. */
+  topStaff(clientId: string): Promise<ClientTopRow[]> {
+    return this.topRows(
+      clientId,
+      Prisma.sql`bi."staffId"`,
+      Prisma.sql`bi."staffName"`,
+      Prisma.sql`COUNT(DISTINCT b."id")::int`,
+    );
+  }
+
+  /** Ids of the completed visits of the client. Embedded in order scans. */
+  clientVisitIdsSql(clientId: string): Prisma.Sql {
+    return Prisma.sql`
+      SELECT b."id"
+      FROM "Booking" b
+      WHERE b."clientId" = ${clientId}
+        AND ${this.completedLiveSql()}
+    `;
+  }
+
+  /**
+   * The booking with this id is a completed visit of a live booking in an active location
+   * (any client). False for a null id. Embedded in order scans.
+   */
+  completedVisitExistsSql(bookingId: Prisma.Sql): Prisma.Sql {
+    return Prisma.sql`EXISTS (
+      SELECT 1 FROM "Booking" b
+      WHERE b."id" = ${bookingId}
+        AND ${this.completedLiveSql()}
+    )`;
+  }
+
+  private async topRows(
+    clientId: string,
+    id: Prisma.Sql,
+    title: Prisma.Sql,
+    count: Prisma.Sql,
+  ): Promise<ClientTopRow[]> {
+    const rows = await this.db.$queryRaw<
+      Array<{
+        id: string;
+        title: string;
+        locationId: string;
+        count: number;
+        amount: string;
+        lastAt: Date;
+      }>
+    >(Prisma.sql`
+      SELECT ${id} AS "id",
+             b."locationId" AS "locationId",
+             (ARRAY_AGG(${title} ORDER BY b."startAt" DESC))[1] AS "title",
+             ${count} AS "count",
+             COALESCE(SUM(COALESCE(bi."customPrice", bi."chargedPrice")), 0)::text AS "amount",
+             MAX(b."startAt") AS "lastAt"
+      FROM "Booking" b
+      JOIN "BookingItem" bi ON bi."bookingId" = b."id"
+      WHERE b."clientId" = ${clientId}
+        AND ${this.completedLiveSql()}
+      GROUP BY ${id}, b."locationId"
+    `);
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      locationId: row.locationId,
+      count: row.count,
+      amount: MoneyUtils.decimal(row.amount),
+      lastAt: new Date(row.lastAt),
+    }));
+  }
+
+  /** Booking `b` is completed, not deleted and in an active location. */
+  private completedLiveSql(): Prisma.Sql {
+    return Prisma.sql`b."status"::text = ${BookingStatus.COMPLETED}
+      AND b."deletedAt" IS NULL
+      AND ${activeLocationSql(Prisma.sql`b."locationId"`)}`;
+  }
+}

@@ -8,6 +8,7 @@ import { ReviewsController } from './controllers/reviews.controller.js';
 import { ReviewsExportService } from './export/services/reviews-export.service.js';
 import { ReviewsFacade } from './reviews.facade.js';
 import { ReviewAggregatesService } from './services/review-aggregates.service.js';
+import { ClientReviewStatsService } from './services/client-review-stats.service.js';
 import { ReviewAuditService } from './services/review-audit.service.js';
 import { ReviewImportStoreService } from './services/review-import-store.service.js';
 import { ReviewModerationService } from './services/review-moderation.service.js';
@@ -24,7 +25,8 @@ import { ReviewsService } from './services/reviews.service.js';
     ReviewImportStoreService,
     ReviewsExportService,
     ReviewsFacade,
+    ClientReviewStatsService,
   ],
-  exports: [ReviewsFacade],
+  exports: [ReviewsFacade, ClientReviewStatsService],
 })
 export class ReviewsModule {}

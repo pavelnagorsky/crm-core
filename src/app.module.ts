@@ -19,6 +19,8 @@ import { BookingsModule } from './modules/bookings/bookings.module.js';
 import { PricingCabinetModule } from './modules/pricing/pricing-cabinet.module.js';
 import { BrandApiModule } from './modules/brand/api/brand-api.module.js';
 import { CalendarApiModule } from './modules/calendar/api/calendar-api.module.js';
+import { ClientHistoryModule } from './modules/client-card/history/client-history.module.js';
+import { ClientStatsModule } from './modules/client-card/stats/client-stats.module.js';
 import { ClientsAnalyticsModule } from './modules/clients/analytics/clients-analytics.module.js';
 import { ClientsModule } from './modules/clients/clients.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
@@ -84,6 +86,8 @@ import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.j
     CalendarApiModule,
     ClientsModule,
     ClientsAnalyticsModule,
+    ClientStatsModule,
+    ClientHistoryModule,
     BookingsModule,
     PricingCabinetModule,
     BookingChannelsModule,

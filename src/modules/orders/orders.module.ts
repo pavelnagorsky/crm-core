@@ -10,12 +10,14 @@ import { PayrollModule } from '../payroll/payroll.module.js';
 import { PricingModule } from '../pricing/pricing.module.js';
 import { ProductsModule } from '../products/products.module.js';
 import { StaffModule } from '../staff/staff.module.js';
+import { ClientOrderStatsService } from './aggregates/services/client-order-stats.service.js';
 import { OrdersAggregatesService } from './aggregates/services/orders-aggregates.service.js';
 import { OrderPricingCalculator } from './calculators/order-pricing.calculator.js';
 import { OrdersController } from './controllers/orders.controller.js';
 import { OrderPaymentsFacade } from './order-payments.facade.js';
 import { OrdersFacade } from './orders.facade.js';
 import { OrderStateRules } from './rules/order-state.rules.js';
+import { ClientOrderHistoryService } from './services/client-order-history.service.js';
 import { OrderAuditService } from './services/order-audit.service.js';
 import { OrderBookingSyncService } from './services/order-booking-sync.service.js';
 import { OrderCreationService } from './services/order-creation.service.js';
@@ -68,7 +70,15 @@ import { OrderReturnService } from './services/order-return.service.js';
     OrderPaymentTrackingService,
     OrderStateRules,
     OrdersAggregatesService,
+    ClientOrderHistoryService,
+    ClientOrderStatsService,
   ],
-  exports: [OrdersFacade, OrderPaymentsFacade, OrdersAggregatesService],
+  exports: [
+    OrdersFacade,
+    OrderPaymentsFacade,
+    OrdersAggregatesService,
+    ClientOrderHistoryService,
+    ClientOrderStatsService,
+  ],
 })
 export class OrdersModule {}

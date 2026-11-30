@@ -153,20 +153,25 @@ export class OrdersAggregatesService {
   /** Sold products of order `o`: confirmed product lines minus their posted returns. Column `net`. */
   private productsNetSql(): Prisma.Sql {
     return Prisma.sql`
-      SELECT COALESCE(SUM(
-        sold."lineTotal" - COALESCE((
-          SELECT SUM(returned."lineTotal")
-          FROM "OrderReturnItem" returned
-          JOIN "OrderReturn" product_return ON product_return."id" = returned."returnId"
-          WHERE returned."orderItemId" = sold."id"
-            AND product_return."status"::text = ${OrderReturnStatus.POSTED}
-        ), 0)
-      ), 0) AS net
+      SELECT COALESCE(SUM(${this.lineNetSql('sold')}), 0) AS net
       FROM "OrderItem" sold
       WHERE sold."orderId" = o."id"
         AND sold."type"::text = ${OrderItemType.PRODUCT}
         AND sold."status"::text = ${OrderItemStatus.CONFIRMED}
     `;
+  }
+
+  /** Line total of the order item `alias` minus its posted returns. */
+  private lineNetSql(alias: 'i' | 'sold'): Prisma.Sql {
+    const line = Prisma.raw(`${alias}."id"`);
+    const total = Prisma.raw(`${alias}."lineTotal"`);
+    return Prisma.sql`${total} - COALESCE((
+      SELECT SUM(returned."lineTotal")
+      FROM "OrderReturnItem" returned
+      JOIN "OrderReturn" product_return ON product_return."id" = returned."returnId"
+      WHERE returned."orderItemId" = ${line}
+        AND product_return."status"::text = ${OrderReturnStatus.POSTED}
+    ), 0)`;
   }
 
   async productSalesSnapshot(
@@ -413,7 +418,7 @@ export class OrdersAggregatesService {
           ${bookingClientsByBucket}
         )
         SELECT ${bucket} AS bucket,
-               COALESCE(SUM(i."lineTotal"), 0)::text AS revenue,
+               COALESCE(SUM(${this.lineNetSql('i')}), 0)::text AS revenue,
                COUNT(DISTINCT o."clientId")::bigint AS "activeClients",
                COUNT(DISTINCT o."clientId") FILTER (
                  WHERE EXISTS (
@@ -520,7 +525,7 @@ export class OrdersAggregatesService {
   private allProductItemTotalsJoin(range: ClientSalesRange): Prisma.Sql {
     return Prisma.sql`
       LEFT JOIN LATERAL (
-        SELECT COALESCE(SUM(i."lineTotal"), 0) AS revenue
+        SELECT COALESCE(SUM(${this.lineNetSql('i')}), 0) AS revenue
         FROM "OrderItem" i
         WHERE i."orderId" = o."id"
           AND i."type"::text = ${OrderItemType.PRODUCT}

@@ -1,6 +1,7 @@
 import {
   OrderItemStatus,
   OrderItemType,
+  OrderReturnStatus,
   OrderStatus,
   Prisma,
 } from '@prisma/client';
@@ -154,6 +155,36 @@ describe('OrdersAggregatesService', () => {
       sharedClients: 0,
     });
     expect(db.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('subtracts posted product returns from the revenue per client', async () => {
+    db.$queryRaw.mockResolvedValue([]);
+    await service.clientRevenue({
+      locationIds: ['location-1'],
+      from: new Date('2026-10-01T00:00:00.000Z'),
+      to: new Date('2026-10-02T00:00:00.000Z'),
+    });
+    const query = db.$queryRaw.mock.calls[0][0] as Prisma.Sql;
+    expect(query.sql).toContain('i."lineTotal" - COALESCE((');
+    expect(query.sql).toContain('FROM "OrderReturnItem" returned');
+    expect(query.sql).toContain('returned."orderItemId" = i."id"');
+    expect(query.values).toContain(OrderReturnStatus.POSTED);
+    expect(query.values).not.toContain(OrderReturnStatus.VOIDED);
+  });
+
+  it('subtracts posted product returns from each bucket of the revenue series', async () => {
+    db.$queryRaw.mockResolvedValue([]);
+    await service.clientRevenueSeries({
+      locationIds: ['location-1'],
+      from: new Date('2026-10-01T00:00:00.000Z'),
+      to: new Date('2026-10-08T00:00:00.000Z'),
+      granularity: SeriesGranularity.DAY,
+      timezone: 'UTC',
+    });
+    const query = db.$queryRaw.mock.calls[0][0] as Prisma.Sql;
+    expect(query.sql).toContain('SUM(i."lineTotal" - COALESCE((');
+    expect(query.sql).toContain('returned."orderItemId" = i."id"');
+    expect(query.values).toContain(OrderReturnStatus.POSTED);
   });
 
   it.each(['productSalesKpiSnapshot', 'productSalesKpiSeries'] as const)(

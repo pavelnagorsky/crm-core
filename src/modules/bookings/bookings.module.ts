@@ -44,6 +44,7 @@ import { BookingRescheduleService } from './services/write/booking-reschedule.se
 import { PublicBookingRateLimiter } from './services/public-booking-rate-limiter.js';
 import { BookingCalendarReadService } from './services/read/booking-calendar-read.service.js';
 import { BookingHistoryReadService } from './services/read/booking-history-read.service.js';
+import { ClientBookingHistoryService } from './services/read/client-booking-history.service.js';
 import { BookingPaymentReadService } from './services/read/booking-payment-read.service.js';
 import { BookingPriceRuleStatsService } from './services/read/booking-price-rule-stats.service.js';
 import { BookingPriceAnalyticsService } from './services/read/booking-price-analytics.service.js';
@@ -109,6 +110,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingPriceAnalyticsService,
     BookingPromotionReportService,
     BookingHistoryReadService,
+    ClientBookingHistoryService,
     BookingSetupService,
     BookingsExportService,
     PublicBookingRateLimiter,
@@ -120,6 +122,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingCreateFacade,
     BookingsFacade,
     BookingAccessService,
+    ClientBookingHistoryService,
   ],
 })
 export class BookingsModule {}
