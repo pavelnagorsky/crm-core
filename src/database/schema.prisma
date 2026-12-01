@@ -1756,6 +1756,11 @@ model Booking {
   // Services total (customPrice ?? chargedPrice) at that start, for the "was" price.
   clientNoticeFromTotal   Decimal?          @db.Decimal(10, 2)
 
+  // An online request sent without the SMS code (docs/phone-verification-api.md).
+  phoneUnverified Boolean @default(false)
+  // Only of such a request, for the limit per IP; cleared after 30 days.
+  requestIp       String? @db.VarChar(64)
+
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
@@ -2761,4 +2766,64 @@ model PriceChangeItem {
   @@index([staffId])
   @@index([bundleId])
   @@index([productLocationId])
+}
+
+/// A phone confirmed by an SMS code, for the whole platform. Not linked to clients: the same
+/// number belongs to a separate client card in every brand.
+model VerifiedPhone {
+  phone      String   @id @db.VarChar(30)
+  verifiedAt DateTime
+  /// The confirmation or the last online booking; the phone expires 12 months after it.
+  lastUsedAt DateTime
+
+  @@index([lastUsedAt])
+}
+
+enum PhoneVerificationStatus {
+  ACTIVE
+  VERIFIED
+  UNAVAILABLE
+}
+
+enum PhoneCodeSmsStatus {
+  RESERVED
+  SENT
+  UNKNOWN
+  FAILED
+}
+
+model PhoneVerification {
+  id               String                  @id @default(uuid())
+  phone            String                  @db.VarChar(30)
+  locationId       String
+  status           PhoneVerificationStatus @default(ACTIVE)
+  codeHash         String?                 @db.Char(64)
+  expiresAt        DateTime?
+  attempts         Int                     @default(0)
+  /// From this moment the guest may send a request without the code.
+  requestAllowedAt DateTime?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  messages         PhoneCodeSms[]
+
+  @@index([createdAt])
+  @@index([phone])
+}
+
+model PhoneCodeSms {
+  id             String             @id @default(uuid())
+  verificationId String
+  phone          String             @db.VarChar(30)
+  locationId     String
+  ip             String             @db.VarChar(64)
+  status         PhoneCodeSmsStatus @default(RESERVED)
+  providerId     String?            @db.VarChar(64)
+  createdAt      DateTime           @default(now())
+  verification   PhoneVerification  @relation(fields: [verificationId], references: [id], onDelete: Cascade)
+
+  @@index([phone, createdAt])
+  @@index([ip, createdAt])
+  @@index([locationId, createdAt])
+  @@index([createdAt])
+  @@index([verificationId])
 }

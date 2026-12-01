@@ -70,9 +70,16 @@ export default () => {
       // Enabled by default. CLIENT_NOTIFICATIONS_ENABLED=false (dev/stage) mutes only emails to a business's clients: those
       // environments hold fake bookings that may still carry real contacts. Emails to CRM accounts (registration,
       // password reset, invitations, staff and billing notices) and to people who wrote to Klendo (support and demo requests)
-      // are always sent.
+      // are always sent. SMS codes of online booking go to the log instead of the phone.
       clientNotificationsEnabled:
         process.env['CLIENT_NOTIFICATIONS_ENABLED'] !== 'false',
+    },
+    sms: {
+      rocketApiUrl:
+        process.env['ROCKET_SMS_API_URL'] || 'https://api.rocketsms.by/simple',
+      rocketLogin: process.env['ROCKET_SMS_LOGIN'],
+      rocketPasswordMd5: process.env['ROCKET_SMS_PASSWORD_MD5'],
+      rocketSender: process.env['ROCKET_SMS_SENDER'],
     },
     app: {
       locale: process.env['APP_LOCALE'] ?? 'ru',

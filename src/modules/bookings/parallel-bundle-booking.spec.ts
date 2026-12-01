@@ -24,6 +24,7 @@ import { createBillingFacadeStub } from '../billing/testing/billing-facade.stub.
 import { PricingFacade } from '../pricing/pricing.facade.js';
 import { PricingSnapshotService } from '../pricing/services/pricing-snapshot.service.js';
 import { ReadConsistency } from '../../shared/cache/enums/read-consistency.enum.js';
+import { phoneGuardStub } from './testing/phone-guard.stub.js';
 import { pricingContextStub } from '../pricing/testing/pricing-context.stub.js';
 
 function setup() {
@@ -262,6 +263,7 @@ function setup() {
     scheduling,
     { created: vi.fn(), notifyCreated: vi.fn() } as never,
     reservation,
+    phoneGuardStub(),
     createBillingFacadeStub(),
     { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
     {} as never,
@@ -277,7 +279,11 @@ function setup() {
     createBillingFacadeStub(),
     pricing,
     pricingContextStub(),
-    { listForBookingSetup: vi.fn().mockResolvedValue({ promotions: [], hasPromoCodes: false }) } as never,
+    {
+      listForBookingSetup: vi
+        .fn()
+        .mockResolvedValue({ promotions: [], hasPromoCodes: false }),
+    } as never,
   );
   const request = {
     locationId: 'location',

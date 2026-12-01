@@ -123,6 +123,13 @@ export class BookingResponseDto {
   @ApiProperty({
     type: Boolean,
     description:
+      'An online request sent without the SMS code: the phone of the client is not confirmed',
+  })
+  phoneUnverified: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
       'Staff email the client about this booking: the confirmation and later moves. Set at creation',
   })
   notifyClient: boolean;
@@ -183,6 +190,7 @@ export class BookingResponseDto {
     dto.notes = booking.notes;
     dto.internalNotes = booking.internalNotes;
     dto.promoCode = booking.promoCode;
+    dto.phoneUnverified = booking.phoneUnverified;
     dto.createdAt = booking.createdAt;
     dto.updatedAt = booking.updatedAt;
     return dto;

@@ -917,7 +917,8 @@ export const ErrorCode = {
   },
   PRICE_LEVEL_DEFAULT_IN_USE: {
     code: 'PRICE_LEVEL_DEFAULT_IN_USE',
-    message: 'The default price level cannot be deleted while other levels exist',
+    message:
+      'The default price level cannot be deleted while other levels exist',
   },
   PRICE_LEVEL_DEFAULT_PRICE: {
     code: 'PRICE_LEVEL_DEFAULT_PRICE',
@@ -965,7 +966,8 @@ export const ErrorCode = {
   },
   BOOKING_REPRICE_UNAVAILABLE: {
     code: 'BOOKING_REPRICE_UNAVAILABLE',
-    message: 'The booking cannot be repriced: its service or bundle has changed',
+    message:
+      'The booking cannot be repriced: its service or bundle has changed',
   },
   PRICE_LEVEL_FILL_INVALID: {
     code: 'PRICE_LEVEL_FILL_INVALID',
@@ -1038,5 +1040,29 @@ export const ErrorCode = {
   SERVICE_PRICE_IMPORT_SERVICE_ACCESS: {
     code: 'SERVICE_PRICE_IMPORT_SERVICE_ACCESS',
     message: 'Creating services from the price file requires service access',
+  },
+  PHONE_VERIFICATION_REQUIRED: {
+    code: 'PHONE_VERIFICATION_REQUIRED',
+    message: 'The phone must be confirmed with an SMS code',
+  },
+  PHONE_CODE_INVALID: {
+    code: 'PHONE_CODE_INVALID',
+    message: 'The code is wrong',
+  },
+  PHONE_CODE_EXPIRED: {
+    code: 'PHONE_CODE_EXPIRED',
+    message: 'The code is no longer valid, request a new one',
+  },
+  PHONE_CODE_TOO_EARLY: {
+    code: 'PHONE_CODE_TOO_EARLY',
+    message: 'A code was sent recently, try again later',
+  },
+  PHONE_REQUEST_NOT_ALLOWED: {
+    code: 'PHONE_REQUEST_NOT_ALLOWED',
+    message: 'A request without a code is not allowed yet',
+  },
+  PHONE_REQUEST_LIMIT: {
+    code: 'PHONE_REQUEST_LIMIT',
+    message: 'Too many requests without a code',
   },
 } as const satisfies Record<string, ErrorCodeEntry>;

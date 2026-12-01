@@ -8,6 +8,9 @@ const regularExpressions = {
   whitespace: /\s+/,
   // E.164: + followed by 7–15 digits
   phone: /^\+\d{7,15}$/,
+  // Belarusian mobile operators: the only numbers that get an SMS code
+  smsCodePhone: /^\+375(?:25|29|33|44)\d{7}$/,
+  smsCode: /^\d{4}$/,
   locationPhone: /^\+(?:375\d{9}|7\d{10})$/,
   // Every character that is not a digit, for reducing typed phones to digits
   nonDigit: /\D/g,
@@ -43,7 +46,8 @@ const regularExpressions = {
   // Percent 0–100 with up to 2 decimal places
   percent: /^(100(?:\.0{1,2})?|\d{1,2}(?:\.\d{1,2})?)$/,
   // Percent above 0 and up to 100 with up to 2 decimal places (a discount)
-  positivePercent: /^(?!0+(?:\.0{1,2})?$)(100(?:\.0{1,2})?|\d{1,2}(?:\.\d{1,2})?)$/,
+  positivePercent:
+    /^(?!0+(?:\.0{1,2})?$)(100(?:\.0{1,2})?|\d{1,2}(?:\.\d{1,2})?)$/,
   // Public booking page slug: lowercase segments separated by single hyphens
   bookingPageSlug: /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
   // Google Analytics 4 measurement ID, 32 characters at most

@@ -11,6 +11,7 @@ import { OrdersModule } from '../orders/orders.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
 import { PayrollModule } from '../payroll/payroll.module.js';
 import { ProductsModule } from '../products/products.module.js';
+import { PhoneVerificationModule } from '../phone-verification/phone-verification.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { ReviewsModule } from '../reviews/reviews.module.js';
 import { PricingModule } from '../pricing/pricing.module.js';
@@ -27,6 +28,8 @@ import { BookingClientService } from './services/booking-client.service.js';
 import { BookingAccessService } from './services/booking-access.service.js';
 import { BookingCronService } from './services/booking-cron.service.js';
 import { BookingEventsService } from './services/booking-events.service.js';
+import { BookingPhoneCronService } from './services/booking-phone-cron.service.js';
+import { BookingPhoneGuardService } from './services/booking-phone-guard.service.js';
 import { BookingReservationService } from './services/booking-reservation.service.js';
 import { BookingRepricingService } from './services/write/booking-repricing.service.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
@@ -71,6 +74,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     PaymentsModule,
     ReviewsModule,
     NotificationsModule,
+    PhoneVerificationModule,
     I18nModule,
     RateLimitModule,
   ],
@@ -83,6 +87,8 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingClientService,
     BookingAccessService,
     BookingReservationService,
+    BookingPhoneGuardService,
+    BookingPhoneCronService,
     BookingRepricingService,
     BookingSelectionService,
     BookingSchedulingService,

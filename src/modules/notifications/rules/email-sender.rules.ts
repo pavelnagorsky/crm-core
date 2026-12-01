@@ -56,6 +56,7 @@ export const EMAIL_SENDER_RULES: Record<EmailTemplate, EmailSenderRule> = {
   [EmailTemplate.SUBSCRIPTION_PAYMENT_RECEIVED]: SALES,
   [EmailTemplate.ADMIN_SUBSCRIPTION_PAYMENT_REQUESTED]: NOREPLY,
   [EmailTemplate.SMTP_TEST]: NOREPLY,
+  [EmailTemplate.PHONE_SMS_ALERT]: NOREPLY,
   [EmailTemplate.SUPPORT_REQUEST_RECEIVED]: {
     from: EmailMailbox.NOREPLY,
     replyTo: EmailReplyTo.SUPPORT,

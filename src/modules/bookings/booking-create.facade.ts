@@ -54,6 +54,7 @@ import {
 } from './rules/booking-client-notice.rules.js';
 import { BookingEventsService } from './services/booking-events.service.js';
 import { PricingContextService } from '../pricing/services/pricing-context.service.js';
+import { BookingPhoneGuardService } from './services/booking-phone-guard.service.js';
 import { BookingReservationService } from './services/booking-reservation.service.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
 import { BookingSelectionService } from './services/booking-selection.service.js';
@@ -74,6 +75,7 @@ export class BookingCreateFacade {
     private readonly scheduling: BookingSchedulingService,
     private readonly events: BookingEventsService,
     private readonly reservations: BookingReservationService,
+    private readonly phoneGuard: BookingPhoneGuardService,
     private readonly billing: BillingFacade,
     private readonly bookingPayment: BookingPaymentService,
     private readonly orders: OrdersFacade,
@@ -107,6 +109,9 @@ export class BookingCreateFacade {
             undefined,
             tx,
             request,
+            null,
+            false,
+            context.ip,
           ),
         )
       : {
@@ -120,6 +125,10 @@ export class BookingCreateFacade {
               dto,
               undefined,
               tx,
+              undefined,
+              null,
+              false,
+              context.ip,
             ),
           )),
           created: true,
@@ -215,6 +224,7 @@ export class BookingCreateFacade {
     request?: BookingCreationRequest,
     paymentPlan: VisitPaymentPlan | null = null,
     canOverridePrice = false,
+    ip = 'unknown',
   ): Promise<BookingCreationResult> {
     const location = await this.locationService.findById(locationId);
     if (!location)
@@ -247,6 +257,7 @@ export class BookingCreateFacade {
           location.brandId,
           attribution.channel,
           dto,
+          tx,
         );
     if (
       publicClient &&
@@ -428,6 +439,16 @@ export class BookingCreateFacade {
         paymentPlan,
         promoCode:
           promoCode?.status === PromoCodeStatus.APPLIED ? promoCode.code : null,
+        phoneGuard: internal
+          ? undefined
+          : (guardTx) =>
+              this.phoneGuard.admit(
+                guardTx,
+                locationId,
+                dto.phone.trim(),
+                (dto as PublicCreateBookingDto).phoneVerificationId,
+                ip,
+              ),
         limitGuard: internal
           ? (guardTx) =>
               this.pricingContext.assertLimitsHeld(
@@ -639,6 +660,7 @@ export class BookingCreateFacade {
     brandId: string,
     channel: BookingChannel,
     dto: CreateBookingDto | ManualCreateBookingDto,
+    tx?: Prisma.TransactionClient,
   ): Promise<{ client: ResolvedBookingClient; picked: Client | null }> {
     // createManualBooking has already rejected clientId together with anonymous.
     if (this.isInternalChannel(channel) && 'clientId' in dto && dto.clientId) {
@@ -677,6 +699,7 @@ export class BookingCreateFacade {
       firstName,
       dto.lastName?.trim() || '',
       dto.email,
+      tx,
     );
     return { client: this.bookingClient(found), picked: null };
   }

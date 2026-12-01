@@ -56,6 +56,17 @@ export class PublicCreateBookingDto extends CreateBookingDto {
   bookingWidgetId?: string;
 
   @ApiProperty({
+    type: String,
+    format: 'uuid',
+    required: false,
+    description:
+      'Send the booking as a request without the SMS code (PENDING). Ignored for a verified phone. Not part of the idempotency key.',
+  })
+  @IsOptional()
+  @IsUUID()
+  phoneVerificationId?: string;
+
+  @ApiProperty({
     type: () => TrafficTouchDto,
     required: false,
     description:

@@ -6,6 +6,7 @@ import { BookingTraffic } from './booking-traffic.interface.js';
 import { ResolvedBookingChannel } from './resolved-booking-channel.interface.js';
 import { ResolvedBookingClient } from './resolved-booking-client.interface.js';
 import { ResolvedBookingItem } from './resolved-booking-item.interface.js';
+import { BookingPhoneAdmission } from './booking-phone-admission.interface.js';
 import { BookingCreationRequest } from './booking-creation-request.interface.js';
 import { ClientNoticeState } from './client-notice-state.interface.js';
 import { VisitPaymentPlan } from './visit-payment-plan.interface.js';
@@ -43,4 +44,9 @@ export interface PreparedBookingReservation {
    * items and products use, when they were not counted in this transaction.
    */
   limitGuard?: (tx: Prisma.TransactionClient) => Promise<void>;
+  /**
+   * Online bookings: the phone check. Runs last, when the visit is known to be possible, so an
+   * SMS is never spent on a taken slot; a failure rolls everything back.
+   */
+  phoneGuard?: (tx: Prisma.TransactionClient) => Promise<BookingPhoneAdmission>;
 }

@@ -21,4 +21,5 @@ export enum EmailTemplate {
   SUPPORT_REQUEST_FORWARDED = 'support-request-forwarded',
   FEEDBACK_RECEIVED = 'feedback-received',
   FEEDBACK_FORWARDED = 'feedback-forwarded',
+  PHONE_SMS_ALERT = 'phone-sms-alert',
 }

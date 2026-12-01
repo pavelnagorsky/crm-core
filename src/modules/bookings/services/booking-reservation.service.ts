@@ -127,7 +127,6 @@ export class BookingReservationService {
       bundleId,
       startAt,
       endAt,
-      status,
       notes,
       internalNotes,
       products: manualProducts,
@@ -152,6 +151,9 @@ export class BookingReservationService {
         ErrorCode.BOOKING_STAFF_ASSIGNMENT_OVERLAP,
         HttpStatus.BAD_REQUEST,
       );
+
+    const admission = await input.phoneGuard?.(tx);
+    const status = admission?.unverified ? BookingStatus.PENDING : input.status;
 
     const createdItems = [];
     for (const item of items) {
@@ -203,6 +205,8 @@ export class BookingReservationService {
         notes,
         internalNotes,
         promoCode: input.promoCode ?? null,
+        phoneUnverified: admission?.unverified ?? false,
+        requestIp: admission?.requestIp ?? null,
         idempotencyKey: input.request?.idempotencyKey ?? null,
         creationRequestHash: input.request?.creationRequestHash ?? null,
         items: {

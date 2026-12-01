@@ -184,8 +184,17 @@ export class ClientsService {
     firstName: string,
     lastName: string,
     email?: string,
+    tx?: Prisma.TransactionClient,
   ): Promise<Client> {
     const where = { brandId_phone: { brandId, phone } };
+    if (tx) {
+      // No unique violation here: it would abort the caller's transaction.
+      await tx.client.createMany({
+        data: [{ brandId, firstName, lastName, phone, email: email ?? null }],
+        skipDuplicates: true,
+      });
+      return tx.client.findUniqueOrThrow({ where });
+    }
     try {
       return await this.db.client.upsert({
         where,
@@ -581,7 +590,10 @@ export class ClientsService {
    * The brand client with this phone (trimmed, as booking creation stores it), for the
    * discounts of an online visit before it is booked (docs/pricing-stage4-api.md).
    */
-  findByPhoneForBooking(brandId: string, phone: string): Promise<Client | null> {
+  findByPhoneForBooking(
+    brandId: string,
+    phone: string,
+  ): Promise<Client | null> {
     return this.db.client.findFirst({
       where: { brand: ACTIVE_BRAND_WHERE, brandId, phone: phone.trim() },
     });

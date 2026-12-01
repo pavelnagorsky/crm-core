@@ -30,6 +30,7 @@ const PLATFORM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.SUBSCRIPTION_PAYMENT_RECEIVED,
   EmailTemplate.ADMIN_SUBSCRIPTION_PAYMENT_REQUESTED,
   EmailTemplate.SMTP_TEST,
+  EmailTemplate.PHONE_SMS_ALERT,
   EmailTemplate.SUPPORT_REQUEST_RECEIVED,
   EmailTemplate.SUPPORT_REQUEST_FORWARDED,
   EmailTemplate.FEEDBACK_RECEIVED,

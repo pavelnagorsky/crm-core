@@ -37,6 +37,7 @@ import { BookingSchedulingService } from './services/booking-scheduling.service.
 import { BookingStaffLoadService } from './services/booking-staff-load.service.js';
 import { pricingContextStub } from '../pricing/testing/pricing-context.stub.js';
 import { BookingSelectionService } from './services/booking-selection.service.js';
+import { phoneGuardStub } from './testing/phone-guard.stub.js';
 import { BookingSlotLockService } from './services/booking-slot-lock.service.js';
 
 const dto: CreateBookingDto = {
@@ -214,34 +215,34 @@ function pricingSetup(priceRules: PriceRuleRecord[] = []) {
     priceVisitProducts: vi.fn().mockResolvedValue({
       lines: [
         {
-            orderItemId: null,
-            productId: 'product-1',
+          orderItemId: null,
+          productId: 'product-1',
+          productLocationId: 'pl-1',
+          title: 'Shampoo',
+          sku: 'SKU-1',
+          unit: 'MILLILITER',
+          quantity: new Prisma.Decimal(2),
+          sellerStaffId: null,
+          price: {
             productLocationId: 'pl-1',
-            title: 'Shampoo',
-            sku: 'SKU-1',
-            unit: 'MILLILITER',
-            quantity: new Prisma.Decimal(2),
-            sellerStaffId: null,
-            price: {
-              productLocationId: 'pl-1',
-              productId: 'product-1',
-              baseUnitPrice: new Prisma.Decimal(20),
-              listUnitPrice: new Prisma.Decimal(20),
-              listLineTotal: new Prisma.Decimal(40),
-              customUnitPrice: new Prisma.Decimal(15),
-              unitPrice: new Prisma.Decimal(15),
-              lineSubtotal: new Prisma.Decimal(30),
-              discountTotal: new Prisma.Decimal(0),
-              lineTotal: new Prisma.Decimal(30),
-              adjustments: [],
-              discount: null,
-              eligible: [],
-              ineligible: [],
-            },
-            promotion: null,
-            lastPurchaseUnitCost: null,
-            belowCost: false,
+            productId: 'product-1',
+            baseUnitPrice: new Prisma.Decimal(20),
+            listUnitPrice: new Prisma.Decimal(20),
+            listLineTotal: new Prisma.Decimal(40),
+            customUnitPrice: new Prisma.Decimal(15),
+            unitPrice: new Prisma.Decimal(15),
+            lineSubtotal: new Prisma.Decimal(30),
+            discountTotal: new Prisma.Decimal(0),
+            lineTotal: new Prisma.Decimal(30),
+            adjustments: [],
+            discount: null,
+            eligible: [],
+            ineligible: [],
           },
+          promotion: null,
+          lastPurchaseUnitCost: null,
+          belowCost: false,
+        },
       ],
       quote: { promoCode: null },
     }),
@@ -361,6 +362,7 @@ describe('BookingCreateFacade client ban', () => {
       dto.firstName,
       '',
       undefined,
+      expect.anything(), // the booking transaction: a refused phone leaves no client card
     );
   });
 
@@ -512,7 +514,11 @@ describe('BookingCreateFacade pricing', () => {
 
   describe('promotions (docs/pricing-stage4-api.md)', () => {
     const startAt = '2099-09-18T12:00:00';
-    const promotion = (id: string, value: string, fields: Record<string, unknown> = {}) =>
+    const promotion = (
+      id: string,
+      value: string,
+      fields: Record<string, unknown> = {},
+    ) =>
       priceRuleRecord({
         id,
         name: 'Внутр. ' + id,
@@ -607,7 +613,11 @@ describe('BookingCreateFacade pricing', () => {
       const dto = BookingPricingResponseDto.fromResult(result);
       expect(dto.items[0]).toMatchObject({
         lineTotal: '40.00',
-        discount: { ruleId: 'hidden', title: 'Внутр. hidden', publicTitle: null },
+        discount: {
+          ruleId: 'hidden',
+          title: 'Внутр. hidden',
+          publicTitle: null,
+        },
         eligible: [
           { ruleId: 'hidden', amount: '10.00', chargedPrice: '40.00' },
           { ruleId: 'ten', amount: '5.00', chargedPrice: '45.00' },
@@ -664,7 +674,11 @@ describe('BookingCreateFacade pricing', () => {
       const { service } = pricingSetup([promotion('twenty', '20.00')]);
       const result = await service.price(
         'business-1',
-        { items: [{ serviceId: 'service-1' }], startAt, bookingId: 'booking-1' },
+        {
+          items: [{ serviceId: 'service-1' }],
+          startAt,
+          bookingId: 'booking-1',
+        },
         { cabinet: true },
       );
       expect(result.items[0].lineTotal.toFixed(2)).toBe('40.00');
@@ -1410,6 +1424,7 @@ describe('BookingCreateFacade custom time', () => {
       dto.phone,
       dto.firstName,
       dto.lastName,
+      undefined,
       undefined,
     );
     expect(tx.booking.create).toHaveBeenCalled();
@@ -2232,7 +2247,9 @@ describe('BookingCreateFacade promotions (docs/pricing-stage4-api.md)', () => {
         create: {
           chargedPrice: Prisma.Decimal;
           discountTotal: Prisma.Decimal;
-          priceAdjustments: { create: { kind: string; ruleId: string | null }[] };
+          priceAdjustments: {
+            create: { kind: string; ruleId: string | null }[];
+          };
         }[];
       };
     };
@@ -2263,7 +2280,12 @@ describe('BookingCreateFacade promotions (docs/pricing-stage4-api.md)', () => {
     });
     await service.createPublicBooking(
       'business-1',
-      { ...publicDto, startAt: at, expectedTotal: '45.00', promoCode: 'AUTUMN' },
+      {
+        ...publicDto,
+        startAt: at,
+        expectedTotal: '45.00',
+        promoCode: 'AUTUMN',
+      },
       publicAttribution,
       directTraffic,
     );
@@ -2277,7 +2299,12 @@ describe('BookingCreateFacade promotions (docs/pricing-stage4-api.md)', () => {
     const error = await service
       .createPublicBooking(
         'business-1',
-        { ...publicDto, startAt: at, expectedTotal: '45.00', promoCode: 'AUTUMN' },
+        {
+          ...publicDto,
+          startAt: at,
+          expectedTotal: '45.00',
+          promoCode: 'AUTUMN',
+        },
         publicAttribution,
         directTraffic,
       )
@@ -2288,7 +2315,11 @@ describe('BookingCreateFacade promotions (docs/pricing-stage4-api.md)', () => {
     expect(error!.errorCode).toBe('PRICE_CHANGED');
     expect(error!.payload).toMatchObject({
       total: '50.00',
-      promoCode: { code: 'AUTUMN', status: 'NOT_APPLICABLE', reason: 'WRONG_CHANNEL' },
+      promoCode: {
+        code: 'AUTUMN',
+        status: 'NOT_APPLICABLE',
+        reason: 'WRONG_CHANNEL',
+      },
     });
     expect(tx.booking.create).not.toHaveBeenCalled();
   });
@@ -2684,6 +2715,7 @@ function createBookingService(
       bookingClients,
       { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
     ),
+    phoneGuardStub(),
     billing as never,
     { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
     orders,
