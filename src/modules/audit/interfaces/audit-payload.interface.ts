@@ -23,6 +23,7 @@ import { PriceRuleCreatedPayload } from './price-rule-created-payload.interface.
 import { PriceRuleStatePayload } from './price-rule-state-payload.interface.js';
 import { PriceRuleUpdatedPayload } from './price-rule-updated-payload.interface.js';
 import { ProductPackagingAuditPayload } from './product-packaging-audit-payload.interface.js';
+import { ProductsImportedPayload } from './products-imported-payload.interface.js';
 import { ReviewImportCompletedPayload } from './review-import-completed-payload.interface.js';
 import { ServiceBundleCreatedPayload } from './service-bundle-created-payload.interface.js';
 import { ServiceBundleDeletedPayload } from './service-bundle-deleted-payload.interface.js';
@@ -93,4 +94,5 @@ export type AuditPayload =
   | LocationDeletedPayload
   | PayrollPeriodAuditPayload
   | PaymentAuditPayload
-  | ReviewImportCompletedPayload;
+  | ReviewImportCompletedPayload
+  | ProductsImportedPayload;

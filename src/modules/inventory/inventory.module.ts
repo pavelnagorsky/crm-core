@@ -15,6 +15,7 @@ import { InventoryDocumentService } from './services/inventory-document.service.
 import { InventoryExportService } from './export/services/inventory-export.service.js';
 import { InventoryPurchaseCostService } from './services/inventory-purchase-cost.service.js';
 import { InventoryReadService } from './services/inventory-read.service.js';
+import { InventoryReceiptImportService } from './services/inventory-receipt-import.service.js';
 import { InventorySaleReversalService } from './services/inventory-sale-reversal.service.js';
 import { InventorySalesService } from './services/inventory-sales.service.js';
 import { InventoryStockReadService } from './services/inventory-stock-read.service.js';
@@ -35,6 +36,7 @@ import { InventoryStockReadService } from './services/inventory-stock-read.servi
     InventoryBalanceLockService,
     InventoryValuationCalculator,
     InventorySaleReversalService,
+    InventoryReceiptImportService,
     InventoryReportService,
     InventoryExportService,
   ],

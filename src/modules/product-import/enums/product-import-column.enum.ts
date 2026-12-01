@@ -1,0 +1,13 @@
+export enum ProductImportColumn {
+  NAME = 'NAME',
+  CATEGORY = 'CATEGORY',
+  SKU = 'SKU',
+  BARCODE = 'BARCODE',
+  UNIT = 'UNIT',
+  PURPOSE = 'PURPOSE',
+  PRICE = 'PRICE',
+  QUANTITY = 'QUANTITY',
+  COST = 'COST',
+  REORDER_LEVEL = 'REORDER_LEVEL',
+  DESCRIPTION = 'DESCRIPTION',
+}

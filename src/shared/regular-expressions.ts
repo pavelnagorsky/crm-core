@@ -107,6 +107,16 @@ const regularExpressions = {
   referrerHostPrefix: /^(?:www\d*|m)\./,
   // Country zone after a search engine name - ru, com, com.tr, co.uk
   searchEngineZone: /^[a-z]{2,3}(?:\.[a-z]{2,3})?$/,
+  // A number Excel turned into exponent notation - 4,81E+12
+  exponentNumber: /^\d+(?:[.,]\d+)?E\+?\d+$/i,
+  // A number of 16 and more digits that Excel cut to 15 and padded with zeros
+  roundedLongNumber: /^\d{15}0+$/,
+  // Spreadsheet formula errors
+  spreadsheetError: /^#(?:N\/A|REF!|VALUE!|NAME\?|DIV\/0!|NUM!|NULL!)$/i,
+  // SHA-256 in hex
+  sha256: /^[0-9a-f]{64}$/,
+  // Excel row numbers separated by commas, or nothing
+  rowNumbers: /^(?:\d{1,7}(?:,\d{1,7})*)?$/,
   // Express route template that starts with a wildcard and so matches any path - *path, {*path}, {/*splat}
   catchAllRoute: /^\/?\{?\/?\*/,
 };

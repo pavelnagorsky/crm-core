@@ -38,6 +38,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { OrdersModule } from './modules/orders/orders.module.js';
 import { PayrollModule } from './modules/payroll/payroll.module.js';
 import { ProductsAnalyticsModule } from './modules/products/analytics/products-analytics.module.js';
+import { ProductImportModule } from './modules/product-import/product-import.module.js';
 import { ProductsModule } from './modules/products/products.module.js';
 import { ReviewImportModule } from './modules/reviews/import/review-import.module.js';
 import { ServicesModule } from './modules/services/services.module.js';
@@ -108,6 +109,7 @@ import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.j
     SuppliersModule,
     InventoryModule,
     InventoryAnalyticsModule,
+    ProductImportModule,
     OrdersModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],

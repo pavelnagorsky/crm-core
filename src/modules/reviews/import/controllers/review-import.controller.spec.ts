@@ -17,7 +17,6 @@ import { LocationService } from '../../../location/services/location.service.js'
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { ReviewsFacade } from '../../reviews.facade.js';
 import { REVIEW_IMPORT_MAX_BYTES } from '../constants/review-import.constants.js';
-import { ReviewImportFileInterceptor } from '../interceptors/review-import-file.interceptor.js';
 import { ReviewImportService } from '../services/review-import.service.js';
 import { ReviewSheetService } from '../services/review-sheet.service.js';
 import { ReviewImportController } from './review-import.controller.js';
@@ -47,7 +46,6 @@ describe('Review import API (HTTP)', () => {
       providers: [
         ReviewImportService,
         ReviewSheetService,
-        ReviewImportFileInterceptor,
         { provide: ReviewsFacade, useValue: reviews },
         { provide: StaffService, useValue: staff },
         { provide: LocationService, useValue: locations },
