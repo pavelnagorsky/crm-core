@@ -118,3 +118,13 @@ Commit titles and branch names follow the same `type/slug` pattern:
 - `refactor/refactor-topic`
 
 Use lowercase kebab-case for the slug. The slug should be short and descriptive.
+
+## Branches and pushes
+
+`development` is always the most up-to-date branch: every commit in `stage`, `main` or any other shared branch must also be in `development`.
+
+- Every push to another shared branch (`stage`, `main`, hotfixes included) must also push `development`, in one command: `git push --atomic <remote> <commit>:<branch> development:development`.
+- Before the push, `git fetch` and check that the pushed commit is in local `development` and that `development` contains `origin/development`, `origin/stage` and `origin/main`. If not, merge them into `development` first. Never force-push to get there.
+- Never commit or merge directly into `stage` or `main` past `development`.
+- If `development` cannot be pushed, push nothing.
+- After the push, `git fetch` and check that `origin/development` contains every pushed branch.
