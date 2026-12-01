@@ -14,11 +14,13 @@ import { InventoryBalanceView } from './interfaces/inventory-balance-view.interf
 import { InventoryCountsView } from './interfaces/inventory-counts-view.interface.js';
 import { InventoryDocumentStatusCount } from './interfaces/inventory-document-status-count.interface.js';
 import { InventoryDocumentWithItems } from './interfaces/inventory-document-with-items.interface.js';
+import { InventoryReceiptLine } from './interfaces/inventory-receipt-line.interface.js';
 import { InventorySaleCost } from './interfaces/inventory-sale-cost.interface.js';
 import { InventorySaleLine } from './interfaces/inventory-sale-line.interface.js';
 import { InventoryDocumentService } from './services/inventory-document.service.js';
 import { InventoryPurchaseCostService } from './services/inventory-purchase-cost.service.js';
 import { InventoryReadService } from './services/inventory-read.service.js';
+import { InventoryReceiptImportService } from './services/inventory-receipt-import.service.js';
 import { InventorySalesService } from './services/inventory-sales.service.js';
 
 @Injectable()
@@ -28,7 +30,28 @@ export class InventoryFacade {
     private readonly read: InventoryReadService,
     private readonly sales: InventorySalesService,
     private readonly purchaseCosts: InventoryPurchaseCostService,
+    private readonly receipts: InventoryReceiptImportService,
   ) {}
+
+  /** Posted receipts of products just connected to the location; call `receiptsPosted` after commit. */
+  postReceipts(
+    locationId: string,
+    lines: readonly InventoryReceiptLine[],
+    note: string,
+    actor: AuditActor,
+    now: Date,
+    tx: Prisma.TransactionClient,
+  ): Promise<InventoryDocumentWithItems[]> {
+    return this.receipts.post(locationId, lines, note, actor, now, tx);
+  }
+
+  receiptsPosted(
+    brandId: string,
+    documents: readonly InventoryDocumentWithItems[],
+    actor: AuditActor,
+  ): void {
+    this.receipts.posted(brandId, documents, actor);
+  }
 
   /**
    * Last purchase unit cost (posted receipts) of each product line of the location, in the

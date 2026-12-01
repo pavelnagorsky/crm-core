@@ -25,3 +25,7 @@
 {{#if (eq eventType "PRODUCT_CATEGORY_DELETED")}}
 <p>{{payload.name}}</p>
 {{/if}}
+
+{{#if (eq eventType "PRODUCTS_IMPORTED")}}
+<p>{{payload.fileName}}: новых {{payload.created}}, из каталога {{payload.connected}}{{#if payload.receipts}}, приходов {{payload.receipts}}{{/if}}</p>
+{{/if}}

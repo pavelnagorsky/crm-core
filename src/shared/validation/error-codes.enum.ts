@@ -1037,6 +1037,22 @@ export const ErrorCode = {
     code: 'PRICE_IMPORT_INVALID',
     message: 'The price file has rows with errors',
   },
+  PRODUCT_IMPORT_FILE_INVALID: {
+    code: 'PRODUCT_IMPORT_FILE_INVALID',
+    message: 'The product file cannot be imported',
+  },
+  PRODUCT_IMPORT_FILE_TOO_LARGE: {
+    code: 'PRODUCT_IMPORT_FILE_TOO_LARGE',
+    message: 'The product file exceeds the maximum allowed size',
+  },
+  PRODUCT_IMPORT_NOTHING: {
+    code: 'PRODUCT_IMPORT_NOTHING',
+    message: 'The product file has nothing to import',
+  },
+  PRODUCT_IMPORT_CHANGED: {
+    code: 'PRODUCT_IMPORT_CHANGED',
+    message: 'The catalog has changed since the preview',
+  },
   SERVICE_PRICE_IMPORT_SERVICE_ACCESS: {
     code: 'SERVICE_PRICE_IMPORT_SERVICE_ACCESS',
     message: 'Creating services from the price file requires service access',

@@ -29,7 +29,12 @@ const EMPTY_SHARED_STRINGS =
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
   '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="0" uniqueCount="0"/>';
 
-type XlsxStoredColumn = { header: string; key: string; width?: number };
+type XlsxStoredColumn = {
+  header: string;
+  key: string;
+  width?: number;
+  text?: boolean;
+};
 type XlsxStoredRow = unknown[] | Record<string, unknown>;
 type XlsxStoredSheet = {
   name: string;
@@ -100,7 +105,10 @@ export class XlsxUtils {
     });
 
     const stream = new PassThrough();
-    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ stream });
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream,
+      useStyles: sheets.some((sheet) => sheet.columns?.some(({ text }) => text)),
+    });
     for (const sheet of sheets) {
       const worksheet = workbook.addWorksheet(
         sheet.name,
@@ -257,6 +265,7 @@ export class XlsxUtils {
           .join('')
           .trim();
       }
+      if ('error' in value) return String(value.error);
       if ('result' in value)
         return XlsxUtils.cellText(value.result as ExcelJS.CellValue);
       if ('text' in value && value.text != null)
@@ -310,6 +319,7 @@ export class XlsxUtils {
     return columns.map((column) => ({
       header: column.header,
       key: column.key,
+      ...(column.text ? { style: { numFmt: '@' } } : {}),
       width: XlsxUtils.fittedWidth(column.width ?? DEFAULT_COLUMN_WIDTH, [
         column.header,
         ...rows.map((row) => XlsxUtils.rowValue(row, column.key)),

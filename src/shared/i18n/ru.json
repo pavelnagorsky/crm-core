@@ -392,6 +392,7 @@
     "PAYROLL_PAID": "Зарплата выплачена",
     "PAYROLL_CORRECTED": "Корректировка зарплаты",
     "PRODUCT_CREATED": "Товар создан",
+    "PRODUCTS_IMPORTED": "Товары импортированы из Excel",
     "PRODUCT_UPDATED": "Товар изменён",
     "PRODUCT_DELETED": "Товар удалён",
     "PRODUCT_CATEGORY_CREATED": "Категория товаров создана",
