@@ -14,6 +14,8 @@ const REQUIRED_ENV = {
   EMAIL_TOKEN_SECRET: 'test-email-secret',
   BOOKING_CLIENT_TOKEN_SECRET: 'test-booking-client-secret',
   DOMAIN: 'https://klendo.test',
+  // 32 zero bytes as hex: SmsCredentialsCipher refuses to start without a valid key.
+  SMS_CREDENTIALS_KEY: '0'.repeat(64),
 };
 
 describe('Audit module dependencies', () => {
