@@ -1,11 +1,13 @@
 import { Booking, BookingItem, ClientNoticeType } from '@prisma/client';
+import { eventSendAt } from '../../client-notifications/rules/sms-night.rules.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { ClientNoticeBooking } from '../interfaces/client-notice-booking.interface.js';
+import { ClientNoticeContact } from '../interfaces/client-notice-contact.interface.js';
 import { ClientNoticeState } from '../interfaces/client-notice-state.interface.js';
 import { ACTIVE_BOOKING_STATUSES } from './booking-cron.rules.js';
 import { servicesTotal } from './booking-services-total.rules.js';
 
-/** Lets staff undo a mistaken change, or finish a series of moves, before the client hears of it. */
+/** Lets staff undo a mistaken change, or finish a series of changes, before the client hears of it. */
 export const CLIENT_NOTICE_DELAY_MS = 2 * 60 * 1000;
 
 export const NO_CLIENT_NOTICE: ClientNoticeState = {
@@ -15,27 +17,49 @@ export const NO_CLIENT_NOTICE: ClientNoticeState = {
   clientNoticeFromTotal: null,
 };
 
-/** Whether the client can still use an email about this booking: it is ahead and still on. */
-function canReachClient(
-  booking: Pick<Booking, 'status' | 'startAt' | 'clientEmail'>,
-  now: Date,
-): boolean {
-  return (
-    Boolean(booking.clientEmail) &&
-    ACTIVE_BOOKING_STATUSES.includes(booking.status as BookingStatus) &&
-    booking.startAt.getTime() > now.getTime()
+/** When a notice of a staff change goes out: after the undo window, never at night. */
+export function clientNoticeSendAt(now: Date, timezone: string): Date {
+  return eventSendAt(
+    new Date(now.getTime() + CLIENT_NOTICE_DELAY_MS),
+    timezone,
   );
 }
 
-/** The confirmation email for a booking staff just created. */
+/**
+ * Whether a message can still reach the client: the visit is ahead and some channel may carry
+ * it. Email needs the location switch and an address; SMS settings are checked when it is sent.
+ */
+function canReachClient(
+  booking: ClientNoticeContact,
+  emailEnabled: boolean,
+  now: Date,
+): boolean {
+  return (
+    booking.startAt.getTime() > now.getTime() &&
+    ((emailEnabled && Boolean(booking.clientEmail)) ||
+      Boolean(booking.clientPhone))
+  );
+}
+
+function isActive(status: string): boolean {
+  return ACTIVE_BOOKING_STATUSES.includes(status as BookingStatus);
+}
+
+/** The confirmation for a booking staff just created. */
 export function createdClientNotice(
   booking: Omit<ClientNoticeBooking, keyof ClientNoticeState>,
+  emailEnabled: boolean,
   now: Date,
+  sendAt: Date,
 ): ClientNoticeState {
-  if (!booking.notifyClient || !canReachClient(booking, now))
+  if (
+    !booking.notifyClient ||
+    !isActive(booking.status) ||
+    !canReachClient(booking, emailEnabled, now)
+  )
     return NO_CLIENT_NOTICE;
   return {
-    clientNoticeAt: new Date(now.getTime() + CLIENT_NOTICE_DELAY_MS),
+    clientNoticeAt: sendAt,
     clientNoticeType: ClientNoticeType.CREATED,
     clientNoticeFromStartAt: null,
     clientNoticeFromTotal: null,
@@ -43,8 +67,8 @@ export function createdClientNotice(
 }
 
 /**
- * The pending email after staff moved the booking. A pending creation email absorbs the move
- * and goes out later with the final time. A series of moves sends one email from the first
+ * The pending notice after staff moved the booking. A pending creation notice absorbs the move
+ * and goes out later with the final time. A series of moves sends one notice from the first
  * start, and moving back to it sends nothing. The services total at the first start is kept
  * for the "was" price, in case the series changes it.
  */
@@ -52,20 +76,20 @@ export function staffRescheduleClientNotice(
   old: ClientNoticeBooking & {
     items: readonly Pick<BookingItem, 'customPrice' | 'chargedPrice'>[];
   },
-  next: Pick<Booking, 'startAt' | 'clientEmail'>,
-  notifyOnStaffChanges: boolean,
+  next: Pick<Booking, 'startAt' | 'clientEmail' | 'clientPhone'>,
+  emailEnabled: boolean,
   now: Date,
+  sendAt: Date,
 ): ClientNoticeState {
-  const sendAt = new Date(now.getTime() + CLIENT_NOTICE_DELAY_MS);
   if (old.clientNoticeType === ClientNoticeType.CREATED)
     return { ...pendingState(old), clientNoticeAt: sendAt };
   if (next.startAt.getTime() === old.startAt.getTime())
     return pendingState(old);
   const fromStartAt = old.clientNoticeFromStartAt ?? old.startAt;
   if (
-    !notifyOnStaffChanges ||
     !old.notifyClient ||
-    !canReachClient({ ...old, ...next }, now) ||
+    !isActive(old.status) ||
+    !canReachClient(next, emailEnabled, now) ||
     next.startAt.getTime() === fromStartAt.getTime()
   )
     return NO_CLIENT_NOTICE;
@@ -80,7 +104,54 @@ export function staffRescheduleClientNotice(
   };
 }
 
-/** The client moved the booking and is told at once, so a pending staff move email is dropped. */
+/**
+ * The pending notice after staff cancelled the booking. A booking whose creation notice is
+ * still pending is unknown to the client: nothing is sent. A pending move becomes the
+ * cancellation; its first start is kept, so restoring the booking brings the move back.
+ * The per-booking opt-out covers creation and moves only, as before.
+ */
+export function staffCancelClientNotice(
+  old: ClientNoticeBooking,
+  emailEnabled: boolean,
+  now: Date,
+  sendAt: Date,
+): ClientNoticeState {
+  if (
+    old.clientNoticeType === ClientNoticeType.CREATED ||
+    !isActive(old.status) ||
+    !canReachClient(old, emailEnabled, now)
+  )
+    return NO_CLIENT_NOTICE;
+  return {
+    clientNoticeAt: sendAt,
+    clientNoticeType: ClientNoticeType.CANCELLED,
+    clientNoticeFromStartAt: old.clientNoticeFromStartAt,
+    clientNoticeFromTotal: old.clientNoticeFromTotal,
+  };
+}
+
+/**
+ * Staff restored a cancelled booking before the cancellation went out: the client is not told
+ * of it. A move pending before the cancellation is sent instead.
+ */
+export function restoredClientNotice(
+  notice: ClientNoticeState,
+  startAt: Date,
+): ClientNoticeState {
+  if (notice.clientNoticeType !== ClientNoticeType.CANCELLED)
+    return pendingState(notice);
+  if (
+    notice.clientNoticeFromStartAt === null ||
+    notice.clientNoticeFromStartAt.getTime() === startAt.getTime()
+  )
+    return NO_CLIENT_NOTICE;
+  return {
+    ...pendingState(notice),
+    clientNoticeType: ClientNoticeType.RESCHEDULED,
+  };
+}
+
+/** The client moved the booking and is told at once, so a pending staff move notice is dropped. */
 export function clientRescheduleClientNotice(
   old: ClientNoticeState,
 ): ClientNoticeState {
@@ -89,20 +160,34 @@ export function clientRescheduleClientNotice(
     : pendingState(old);
 }
 
-/** Rechecked when the cron sends: the booking may have changed since the email was queued. */
-export function isClientNoticeSendable(
+/**
+ * Rechecked when the cron sends, by the state of the booking then: what to tell the client,
+ * or null. Channels (email and SMS switches, address, phone) are decided by the caller.
+ */
+export function clientNoticeToSend(
   booking: ClientNoticeBooking,
-  notifyOnStaffChanges: boolean,
   now: Date,
-): boolean {
-  if (!booking.notifyClient || !canReachClient(booking, now)) return false;
-  if (booking.clientNoticeType === ClientNoticeType.CREATED) return true;
-  return (
-    booking.clientNoticeType === ClientNoticeType.RESCHEDULED &&
-    notifyOnStaffChanges &&
-    booking.clientNoticeFromStartAt !== null &&
-    booking.clientNoticeFromStartAt.getTime() !== booking.startAt.getTime()
-  );
+): ClientNoticeType | null {
+  if (booking.startAt.getTime() <= now.getTime()) return null;
+  switch (booking.clientNoticeType) {
+    case ClientNoticeType.CREATED:
+      return booking.notifyClient && isActive(booking.status)
+        ? ClientNoticeType.CREATED
+        : null;
+    case ClientNoticeType.RESCHEDULED:
+      return booking.notifyClient &&
+        isActive(booking.status) &&
+        booking.clientNoticeFromStartAt !== null &&
+        booking.clientNoticeFromStartAt.getTime() !== booking.startAt.getTime()
+        ? ClientNoticeType.RESCHEDULED
+        : null;
+    case ClientNoticeType.CANCELLED:
+      return booking.status === BookingStatus.CANCELLED
+        ? ClientNoticeType.CANCELLED
+        : null;
+    default:
+      return null;
+  }
 }
 
 function pendingState(booking: ClientNoticeState): ClientNoticeState {

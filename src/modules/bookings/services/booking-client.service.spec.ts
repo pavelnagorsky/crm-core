@@ -9,6 +9,7 @@ import { pricingContextStub } from '../../pricing/testing/pricing-context.stub.j
 import { BookingClientService } from './booking-client.service.js';
 import { BookingRepricingService } from './write/booking-repricing.service.js';
 import { BookingRescheduleService } from './write/booking-reschedule.service.js';
+import { clientNotificationsStub } from '../testing/client-notifications.stub.js';
 
 function setup() {
   const old = booking({
@@ -68,6 +69,7 @@ function setup() {
     } as never,
     { quoteVisitDrafts: vi.fn(async () => null) } as never,
   );
+  const clientNotifications = clientNotificationsStub();
   const reschedule = new BookingRescheduleService(
     db as never,
     calendar as never,
@@ -79,6 +81,7 @@ function setup() {
     slots as never,
     { cancelPendingForBooking: vi.fn() } as never,
     repricing,
+    clientNotifications as never,
   );
   const service = new BookingClientService(
     reschedule,
@@ -88,7 +91,18 @@ function setup() {
     {} as never,
     {} as never,
   );
-  return { service, old, calendar, slots, write, tx, events, staff, location };
+  return {
+    service,
+    old,
+    calendar,
+    slots,
+    write,
+    tx,
+    events,
+    staff,
+    location,
+    clientNotifications,
+  };
 }
 
 describe('Client booking changes', () => {
@@ -99,7 +113,17 @@ describe('Client booking changes', () => {
   afterEach(() => vi.useRealTimers());
 
   it('moves in the location timezone without changing staff, prices or duration, then audits and notifies', async () => {
-    const { service, old, tx, slots, write, events, calendar, staff } = setup();
+    const {
+      service,
+      old,
+      tx,
+      slots,
+      write,
+      events,
+      calendar,
+      staff,
+      clientNotifications,
+    } = setup();
     await service.rescheduleByClient(old, {
       startAt: '2026-10-29T14:00:00',
       expectedTotal: '42.00',
@@ -135,8 +159,6 @@ describe('Client booking changes', () => {
     expect(tx.booking.update.mock.calls[0][0].data).toEqual({
       startAt: new Date('2026-10-29T11:00:00Z'),
       endAt: new Date('2026-10-29T12:00:00Z'),
-      reminderSentAt: null,
-      reminderDueAt: new Date('2026-10-28T11:00:00Z'),
       clientNoticeAt: null,
       clientNoticeType: null,
       clientNoticeFromStartAt: null,
@@ -168,6 +190,12 @@ describe('Client booking changes', () => {
         previousServicesTotal: new Prisma.Decimal('42'),
       },
     );
+    expect(clientNotifications.queueSelfEvent).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      expect.objectContaining({ startAt: new Date('2026-10-29T11:00:00Z') }),
+      'SELF_RESCHEDULED',
+    );
+    expect(clientNotifications.emailSettings).not.toHaveBeenCalled();
     expect(events.notifyStaff).toHaveBeenCalledWith(
       expect.objectContaining({ startAt: new Date('2026-10-29T11:00:00Z') }),
       StaffBookingEvent.RESCHEDULED,
@@ -305,8 +333,8 @@ describe('Client booking changes', () => {
     expect(events.updated).toHaveBeenCalledOnce();
   });
 
-  it('does not send a new reminder or notification for an unchanged time', async () => {
-    const { service, old, tx, events } = setup();
+  it('does not send a notification or SMS for an unchanged time', async () => {
+    const { service, old, tx, events, clientNotifications } = setup();
     await expect(
       service.rescheduleByClient(old, {
         startAt: '2026-10-28T13:00:00',
@@ -317,6 +345,7 @@ describe('Client booking changes', () => {
     expect(events.updated).not.toHaveBeenCalled();
     expect(events.notifyStatus).not.toHaveBeenCalled();
     expect(events.notifyStaff).not.toHaveBeenCalled();
+    expect(clientNotifications.queueSelfEvent).not.toHaveBeenCalled();
   });
 
   it('rejects nonexistent local times instead of moving the visit to another hour', async () => {

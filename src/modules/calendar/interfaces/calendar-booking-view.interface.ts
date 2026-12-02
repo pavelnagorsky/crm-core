@@ -9,6 +9,9 @@ export interface CalendarBookingView {
   staffId: string;
   staffName: string;
   clientName: string;
+  clientPhone: string | null;
+  /** The latest SMS of the booking failed, was not delivered or its fate is unknown. */
+  smsProblem: boolean;
   serviceTitles: string[];
   price: string;
   startAt: Date;

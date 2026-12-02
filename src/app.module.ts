@@ -37,11 +37,13 @@ import { LocationModule } from './modules/location/location.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { OrdersModule } from './modules/orders/orders.module.js';
 import { PayrollModule } from './modules/payroll/payroll.module.js';
+import { ClientNotificationsModule } from './modules/client-notifications/client-notifications.module.js';
 import { ProductsAnalyticsModule } from './modules/products/analytics/products-analytics.module.js';
 import { ProductImportModule } from './modules/product-import/product-import.module.js';
 import { ProductsModule } from './modules/products/products.module.js';
 import { ReviewImportModule } from './modules/reviews/import/review-import.module.js';
 import { ServicesModule } from './modules/services/services.module.js';
+import { SmsConnectionModule } from './modules/sms-connection/sms-connection.module.js';
 import { StaffModule } from './modules/staff/staff.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
 import { CronModule } from './shared/cron/cron.module.js';
@@ -111,6 +113,8 @@ import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.j
     InventoryAnalyticsModule,
     ProductImportModule,
     OrdersModule,
+    SmsConnectionModule,
+    ClientNotificationsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })

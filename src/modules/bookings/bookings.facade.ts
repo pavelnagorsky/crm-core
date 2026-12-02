@@ -17,6 +17,8 @@ import { BookingStatus } from './enums/booking-status.enum.js';
 import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
 import { BookingTrafficDetails } from './interfaces/booking-traffic-details.interface.js';
 import { BookingMutationService } from './services/write/booking-mutation.service.js';
+import { ClientNotificationsFacade } from '../client-notifications/client-notifications.facade.js';
+import { BookingSmsDto } from '../client-notifications/dto/booking-sms.dto.js';
 import { BookingReadService } from './services/read/booking-read.service.js';
 import { BookingSetupService } from './services/setup/booking-setup.service.js';
 import { BookingHistoryReadService } from './services/read/booking-history-read.service.js';
@@ -60,6 +62,7 @@ export class BookingsFacade {
     private readonly staffingPreview: BookingStaffingPreviewService,
     private readonly pricingContext: PricingContextService,
     private readonly priceAnalytics: BookingPriceAnalyticsService,
+    private readonly clientNotifications: ClientNotificationsFacade,
   ) {}
 
   async getBookingSetup(
@@ -272,6 +275,12 @@ export class BookingsFacade {
 
   async delete(booking: BookingWithItems, actor: AuditActor): Promise<void> {
     return this.mutation.delete(booking, actor);
+  }
+
+  /** The latest SMS to the client about the booking, for its card. */
+  async recentSms(bookingId: string): Promise<BookingSmsDto[]> {
+    const summary = await this.clientNotifications.smsSummary([bookingId]);
+    return summary.get(bookingId)?.recent ?? [];
   }
 
   async getStatusCounts(

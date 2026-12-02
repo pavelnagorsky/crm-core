@@ -27,6 +27,8 @@ export interface PreparedBookingReservation {
   status: BookingStatus;
   isCustomTime: boolean;
   notifyClient: boolean;
+  /** The client booked online: a confirmed booking gets the SELF_BOOKED SMS in the same transaction. */
+  selfBooked?: boolean;
   clientNotice: ClientNoticeState;
   notes: string | null;
   internalNotes: string | null;

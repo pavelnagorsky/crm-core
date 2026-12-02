@@ -33,6 +33,7 @@ import { BookingStaffNotificationService } from './services/booking-staff-notifi
 import { BookingSlotLockService } from './services/booking-slot-lock.service.js';
 import { BookingWriteLockService } from './services/booking-write-lock.service.js';
 import { BookingCalendarReadService } from './services/read/booking-calendar-read.service.js';
+import { ClientNotificationsFacade } from '../client-notifications/client-notifications.facade.js';
 import { BookingReadService } from './services/read/booking-read.service.js';
 import { BillingFacade } from '../billing/billing.facade.js';
 import { BookingSetupService } from './services/setup/booking-setup.service.js';
@@ -61,6 +62,7 @@ import { booking } from './testing/factories/booking.factory.js';
 import { bookingItemPrices } from './testing/factories/booking-item-prices.factory.js';
 import { NO_CLIENT_NOTICE } from './rules/booking-client-notice.rules.js';
 import { NotificationsService } from '../notifications/services/notifications.service.js';
+import { clientNotificationsStub } from './testing/client-notifications.stub.js';
 
 const serviceCatalog = { loadForBooking: vi.fn() };
 const products = { listForPublicCatalog: vi.fn().mockResolvedValue([]) };
@@ -180,6 +182,10 @@ describe('BookingsFacade.completeElapsed', () => {
     businessLifecycle.acquireActiveOperationLock.mockResolvedValue(true);
     const module = await Test.createTestingModule({
       providers: [
+        {
+          provide: ClientNotificationsFacade,
+          useValue: clientNotificationsStub(),
+        },
         BookingsFacade,
         BookingMutationService,
         BookingClientLinkService,
@@ -214,7 +220,12 @@ describe('BookingsFacade.completeElapsed', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
+          useValue: {
+            listForBookingSetup: async () => ({
+              promotions: [],
+              hasPromoCodes: false,
+            }),
+          },
         },
         {
           provide: BookingRepricingService,
@@ -368,6 +379,10 @@ describe('BookingsFacade.updateStatus transactionality', () => {
 
     const module = await Test.createTestingModule({
       providers: [
+        {
+          provide: ClientNotificationsFacade,
+          useValue: clientNotificationsStub(),
+        },
         BookingsFacade,
         BookingMutationService,
         BookingClientLinkService,
@@ -402,7 +417,12 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
+          useValue: {
+            listForBookingSetup: async () => ({
+              promotions: [],
+              hasPromoCodes: false,
+            }),
+          },
         },
         {
           provide: BookingRepricingService,
@@ -422,7 +442,12 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         { provide: DatabaseService, useValue: db },
         { provide: CalendarFacade, useValue: { deleteBookingEvents: vi.fn() } },
         { provide: StaffService, useValue: {} },
-        { provide: LocationService, useValue: {} },
+        {
+          provide: LocationService,
+          useValue: {
+            getLocale: vi.fn().mockResolvedValue({ timezone: 'UTC' }),
+          },
+        },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
         { provide: StaffEarningsService, useValue: earnings },
         { provide: OrdersFacade, useValue: orders },
@@ -467,6 +492,10 @@ describe('BookingsFacade.search', () => {
     count.mockResolvedValue(0);
     const module = await Test.createTestingModule({
       providers: [
+        {
+          provide: ClientNotificationsFacade,
+          useValue: clientNotificationsStub(),
+        },
         BookingsFacade,
         BookingMutationService,
         BookingClientLinkService,
@@ -501,7 +530,12 @@ describe('BookingsFacade.search', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
+          useValue: {
+            listForBookingSetup: async () => ({
+              promotions: [],
+              hasPromoCodes: false,
+            }),
+          },
         },
         {
           provide: BookingRepricingService,
@@ -521,7 +555,12 @@ describe('BookingsFacade.search', () => {
         { provide: DatabaseService, useValue: db },
         { provide: CalendarFacade, useValue: { deleteBookingEvents: vi.fn() } },
         { provide: StaffService, useValue: {} },
-        { provide: LocationService, useValue: {} },
+        {
+          provide: LocationService,
+          useValue: {
+            getLocale: vi.fn().mockResolvedValue({ timezone: 'UTC' }),
+          },
+        },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
         { provide: StaffEarningsService, useValue: {} },
         { provide: OrdersFacade, useValue: {} },
@@ -789,11 +828,13 @@ describe('BookingCalendarReadService.listForCalendar', () => {
   };
 
   let service: BookingCalendarReadService;
+  const clientNotifications = clientNotificationsStub();
 
   beforeEach(async () => {
     vi.clearAllMocks();
     const module = await Test.createTestingModule({
       providers: [
+        { provide: ClientNotificationsFacade, useValue: clientNotifications },
         BookingCalendarReadService,
         { provide: DatabaseService, useValue: db },
         { provide: BookingPriceRuleStatsService, useValue: {} },
@@ -803,7 +844,12 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
+          useValue: {
+            listForBookingSetup: async () => ({
+              promotions: [],
+              hasPromoCodes: false,
+            }),
+          },
         },
         {
           provide: BookingRepricingService,
@@ -816,6 +862,59 @@ describe('BookingCalendarReadService.listForCalendar', () => {
       ],
     }).compile();
     service = module.get(BookingCalendarReadService);
+  });
+
+  it('gives each visit its phone and SMS problem, from one SMS summary call', async () => {
+    const row = (id: string) => {
+      const visit = booking({ id, item: { calendarEventId: null } });
+      return {
+        ...visit.items[0],
+        id: `${id}-item`,
+        booking: {
+          id,
+          status: visit.status,
+          clientFirstName: 'Anna',
+          clientLastName: 'B',
+          clientPhone: '+375291112233',
+        },
+      };
+    };
+    findMany.mockResolvedValue([row('b1'), row('b2')]);
+    clientNotifications.smsSummary.mockResolvedValueOnce(
+      new Map([
+        ['b1', { problem: false, recent: [] }],
+        ['b2', { problem: true, recent: [] }],
+      ]),
+    );
+
+    const feed = await service.listForCalendar(
+      'biz',
+      new Date('2026-09-21T00:00:00.000Z'),
+      new Date('2026-09-28T00:00:00.000Z'),
+    );
+
+    expect(clientNotifications.smsSummary).toHaveBeenCalledExactlyOnceWith([
+      'b1',
+      'b2',
+    ]);
+    expect(
+      feed.bookings.map(({ entityId, clientPhone, smsProblem }) => ({
+        entityId,
+        clientPhone,
+        smsProblem,
+      })),
+    ).toEqual([
+      {
+        entityId: 'b1',
+        clientPhone: '+375291112233',
+        smsProblem: false,
+      },
+      {
+        entityId: 'b2',
+        clientPhone: '+375291112233',
+        smsProblem: true,
+      },
+    ]);
   });
 
   it('returns visible visits and every linked block id, including cancelled', async () => {
@@ -882,6 +981,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
             status: true,
             clientFirstName: true,
             clientLastName: true,
+            clientPhone: true,
           },
         },
       },
@@ -923,6 +1023,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         status: BookingStatus.CONFIRMED,
         clientFirstName: ' Мария ',
         clientLastName: ' Иванова ',
+        clientPhone: null,
       },
     });
     findMany.mockResolvedValue([
@@ -975,6 +1076,8 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         staffId: 'anna',
         staffName: 'anna',
         clientName: 'Мария Иванова',
+        clientPhone: null,
+        smsProblem: false,
         serviceTitles: ['Стрижка', 'Окрашивание', 'Укладка'],
         price: '150.00',
         startAt: new Date('2026-09-22T07:00:00.000Z'),
@@ -988,6 +1091,8 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         staffId: 'ira',
         staffName: 'ira',
         clientName: 'Мария Иванова',
+        clientPhone: null,
+        smsProblem: false,
         serviceTitles: ['Брови'],
         price: '20.00',
         startAt: new Date('2026-09-22T07:00:00.000Z'),
@@ -1025,6 +1130,10 @@ describe('BookingsFacade catalog selection', () => {
     }));
     const module = await Test.createTestingModule({
       providers: [
+        {
+          provide: ClientNotificationsFacade,
+          useValue: clientNotificationsStub(),
+        },
         BookingsFacade,
         BookingMutationService,
         BookingClientLinkService,
@@ -1067,7 +1176,12 @@ describe('BookingsFacade catalog selection', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
+          useValue: {
+            listForBookingSetup: async () => ({
+              promotions: [],
+              hasPromoCodes: false,
+            }),
+          },
         },
         {
           provide: BookingRepricingService,
@@ -1324,6 +1438,10 @@ describe('BookingsFacade.update details and item prices', () => {
     vi.clearAllMocks();
     const module = await Test.createTestingModule({
       providers: [
+        {
+          provide: ClientNotificationsFacade,
+          useValue: clientNotificationsStub(),
+        },
         BookingsFacade,
         BookingMutationService,
         BookingClientLinkService,
@@ -1358,7 +1476,12 @@ describe('BookingsFacade.update details and item prices', () => {
         { provide: PricingContextService, useValue: pricingContext },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
+          useValue: {
+            listForBookingSetup: async () => ({
+              promotions: [],
+              hasPromoCodes: false,
+            }),
+          },
         },
         { provide: BookingRepricingService, useValue: repricing },
         {
@@ -1890,6 +2013,10 @@ describe('BookingsFacade.update manual interval', () => {
     calendar.saveBookingEvent.mockResolvedValue({ id: 'event-1' });
     const module = await Test.createTestingModule({
       providers: [
+        {
+          provide: ClientNotificationsFacade,
+          useValue: clientNotificationsStub(),
+        },
         BookingsFacade,
         BookingMutationService,
         BookingClientLinkService,
@@ -1924,7 +2051,12 @@ describe('BookingsFacade.update manual interval', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
+          useValue: {
+            listForBookingSetup: async () => ({
+              promotions: [],
+              hasPromoCodes: false,
+            }),
+          },
         },
         {
           provide: BookingRepricingService,
@@ -2209,6 +2341,10 @@ describe('BookingsFacade.addProduct', () => {
     db.booking.findFirst.mockResolvedValue(bookingRow);
     const module = await Test.createTestingModule({
       providers: [
+        {
+          provide: ClientNotificationsFacade,
+          useValue: clientNotificationsStub(),
+        },
         BookingsFacade,
         BookingMutationService,
         BookingClientLinkService,
@@ -2243,7 +2379,12 @@ describe('BookingsFacade.addProduct', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
+          useValue: {
+            listForBookingSetup: async () => ({
+              promotions: [],
+              hasPromoCodes: false,
+            }),
+          },
         },
         {
           provide: BookingRepricingService,
@@ -2263,7 +2404,12 @@ describe('BookingsFacade.addProduct', () => {
         { provide: DatabaseService, useValue: db },
         { provide: CalendarFacade, useValue: { deleteBookingEvents: vi.fn() } },
         { provide: StaffService, useValue: {} },
-        { provide: LocationService, useValue: {} },
+        {
+          provide: LocationService,
+          useValue: {
+            getLocale: vi.fn().mockResolvedValue({ timezone: 'UTC' }),
+          },
+        },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
         { provide: StaffEarningsService, useValue: {} },
         { provide: OrdersFacade, useValue: orders },
@@ -2342,6 +2488,10 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
     );
     const module = await Test.createTestingModule({
       providers: [
+        {
+          provide: ClientNotificationsFacade,
+          useValue: clientNotificationsStub(),
+        },
         BookingsFacade,
         BookingMutationService,
         BookingClientLinkService,
@@ -2376,7 +2526,12 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: async () => ({ promotions: [], hasPromoCodes: false }) },
+          useValue: {
+            listForBookingSetup: async () => ({
+              promotions: [],
+              hasPromoCodes: false,
+            }),
+          },
         },
         {
           provide: BookingRepricingService,
@@ -2396,7 +2551,12 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         { provide: DatabaseService, useValue: db },
         { provide: CalendarFacade, useValue: { deleteBookingEvents: vi.fn() } },
         { provide: StaffService, useValue: {} },
-        { provide: LocationService, useValue: {} },
+        {
+          provide: LocationService,
+          useValue: {
+            getLocale: vi.fn().mockResolvedValue({ timezone: 'UTC' }),
+          },
+        },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
         { provide: StaffEarningsService, useValue: earnings },
         { provide: OrdersFacade, useValue: orders },
@@ -2467,6 +2627,7 @@ function createMutationService(
     slots,
     { cancelPendingForBooking: vi.fn() } as never,
     repricing,
+    clientNotificationsStub() as never,
   );
   return new BookingMutationService(
     db,
@@ -2486,6 +2647,7 @@ function createMutationService(
       reschedule,
       { cancelPendingForBooking: vi.fn() } as never,
       { paidAmount: vi.fn() } as never,
+      clientNotificationsStub() as never,
     ),
     reschedule,
     new BookingClientLinkService(bookingClients as never, location),

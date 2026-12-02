@@ -18,6 +18,8 @@ function booking(
     staffId: 'staff-1',
     staffName: 'Анна',
     clientName: 'Мария Иванова',
+    clientPhone: '+375291112233',
+    smsProblem: false,
     serviceTitles: ['Стрижка'],
     price: '1500.50',
     startAt: new Date('2026-09-22T07:00:00.000Z'),
@@ -38,6 +40,8 @@ describe('CalendarEventItemDto.booking', () => {
     expect(item.price).toBe('90.00');
     expect(item.staffName).toBe('Анна');
     expect(item.clientName).toBe('Мария Иванова');
+    expect(item.clientPhone).toBe('+375291112233');
+    expect(item.smsProblem).toBe(false);
     expect(item.status).toBe(BookingStatus.CONFIRMED);
   });
 
@@ -115,11 +119,24 @@ describe('CalendarEventItemDto.block', () => {
       type: CalendarEventType.BLOCK,
       status: null,
       clientName: null,
+      clientPhone: null,
+      smsProblem: false,
       title: 'Обед',
       subtitle: null,
       price: null,
     });
     expect(empty.title).toBeNull();
+  });
+});
+
+describe('CalendarEventItemDto.booking contact', () => {
+  it('passes an SMS problem of the booking', () => {
+    const item = CalendarEventItemDto.booking(
+      booking({ smsProblem: true }),
+      'Europe/Moscow',
+    );
+
+    expect(item.smsProblem).toBe(true);
   });
 });
 
@@ -142,6 +159,8 @@ describe('CalendarEventItemDto.integration', () => {
       type: CalendarEventType.INTEGRATION,
       status: null,
       clientName: null,
+      clientPhone: null,
+      smsProblem: false,
       title: 'Созвон',
       subtitle: null,
       price: null,

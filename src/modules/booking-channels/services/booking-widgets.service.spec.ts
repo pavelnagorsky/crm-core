@@ -7,7 +7,8 @@ import { PublicBookingWidgetDetailsDto } from '../dto/public-booking-widget-deta
 import { DEFAULT_BOOKING_WIDGET_BUTTON_APPEARANCE } from '../constants/booking-widget-button.constants.js';
 import { BookingWidgetsService } from './booking-widgets.service.js';
 
-const actor = { id: 'owner', name: 'Owner', role: AuditActorRole.OWNER };
+// A platform admin: only they may turn the «Работает на» line off (rules/booking-branding.ts).
+const actor = { id: 'admin', name: 'Support', role: AuditActorRole.SUPPORT };
 const settings = {
   title: ' Widget ',
   status: 'PUBLISHED',

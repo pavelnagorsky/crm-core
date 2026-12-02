@@ -81,6 +81,10 @@ export default () => {
       rocketPasswordMd5: process.env['ROCKET_SMS_PASSWORD_MD5'],
       rocketSender: process.env['ROCKET_SMS_SENDER'],
     },
+    // Locations' own SMS services: the key that encrypts their passwords, checked at startup.
+    smsConnections: {
+      credentialsKey: process.env['SMS_CREDENTIALS_KEY'],
+    },
     app: {
       locale: process.env['APP_LOCALE'] ?? 'ru',
       role: appRole(),

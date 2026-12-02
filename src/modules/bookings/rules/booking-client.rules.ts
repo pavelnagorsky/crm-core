@@ -59,6 +59,28 @@ export function assertClientCanManageBooking(
     );
 }
 
+/** The client agrees to a pending visit, strictly before it starts. */
+export function canClientConfirmBooking(
+  booking: Pick<Booking, 'status' | 'startAt' | 'deletedAt'>,
+  now = new Date(),
+): boolean {
+  return (
+    booking.status === BookingStatus.PENDING &&
+    booking.deletedAt === null &&
+    booking.startAt > now
+  );
+}
+
+export function assertClientCanConfirmBooking(
+  booking: Pick<Booking, 'status' | 'startAt' | 'deletedAt'>,
+): void {
+  if (!canClientConfirmBooking(booking))
+    throw new AppException(
+      ErrorCode.BOOKING_CANNOT_CONFIRM,
+      HttpStatus.CONFLICT,
+    );
+}
+
 export function assertClientRescheduleTime(
   startAt: Date,
   location: ClientBookingWindow,

@@ -20,6 +20,7 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BookingChannelStatus } from '../enums/booking-channel-status.enum.js';
 import { SaveBookingWidgetDto } from '../dto/save-booking-widget.dto.js';
 import { toBookingFormColumns } from '../rendering/booking-form.js';
+import { lockedShowBranding } from '../rules/booking-branding.js';
 import {
   BookingChannelPublishService,
   publishedAtFor,
@@ -104,6 +105,7 @@ export class BookingWidgetsService {
         data: {
           locationId,
           ...this.content(dto),
+          showBranding: lockedShowBranding(actor, dto.form.showBranding, null),
           publishedAt: publishedAtFor(dto.status),
         },
       });
@@ -141,6 +143,11 @@ export class BookingWidgetsService {
         where: { id: widgetId },
         data: {
           ...this.content(dto),
+          showBranding: lockedShowBranding(
+            actor,
+            dto.form.showBranding,
+            old.showBranding,
+          ),
           ...(old.status !== dto.status
             ? { publishedAt: publishedAtFor(dto.status) }
             : {}),
@@ -272,7 +279,9 @@ export class BookingWidgetsService {
       trigger: normalizeBookingWidgetTrigger(dto.placement, dto.trigger),
       buttonPosition: dto.buttonPosition,
       buttonAppearance: { ...dto.buttonAppearance },
-      ...(dto.googleAnalyticsId !== undefined ? { googleAnalyticsId: dto.googleAnalyticsId } : {}),
+      ...(dto.googleAnalyticsId !== undefined
+        ? { googleAnalyticsId: dto.googleAnalyticsId }
+        : {}),
       ...(dto.yandexMetrikaId !== undefined
         ? { yandexMetrikaId: dto.yandexMetrikaId }
         : {}),

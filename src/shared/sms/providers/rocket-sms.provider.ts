@@ -3,15 +3,11 @@ import { SmsSendStatus } from '../enums/sms-send-status.enum.js';
 import { SmsMessage } from '../interfaces/sms-message.interface.js';
 import { SmsProvider } from '../interfaces/sms-provider.interface.js';
 import { SmsSendResult } from '../interfaces/sms-send-result.interface.js';
-
-const TIMEOUT_MS = 8_000;
-/** The request never reached the provider, so nothing was sent. */
-const NOT_CONNECTED = new Set([
-  'ECONNREFUSED',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'UND_ERR_CONNECT_TIMEOUT',
-]);
+import {
+  SMS_NOT_CONNECTED as NOT_CONNECTED,
+  SMS_TIMEOUT_MS as TIMEOUT_MS,
+  smsNetworkCode,
+} from '../sms-network.js';
 
 /** RocketSMS JSON API 1.5.0: form parameters signed with the login and the md5 of the password. */
 export class RocketSmsProvider implements SmsProvider {
@@ -102,10 +98,6 @@ export class RocketSmsProvider implements SmsProvider {
   }
 
   private networkCode(error: unknown): string {
-    const { name, cause } = error as {
-      name?: string;
-      cause?: { code?: string };
-    };
-    return cause?.code ?? name ?? 'unknown';
+    return smsNetworkCode(error);
   }
 }

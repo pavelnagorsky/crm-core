@@ -22,6 +22,8 @@ import { JwtBookingClientStrategy } from '../strategies/jwt-booking-client.strat
 import { booking } from '../testing/factories/booking.factory.js';
 import { BookingsController } from './bookings.controller.js';
 import { BookingClientController } from './booking-client.controller.js';
+import { BookingLinkController } from './booking-link.controller.js';
+import { BookingLinkTokenService } from '../services/booking-link-token.service.js';
 
 describe('Client booking API (HTTP)', () => {
   let app: INestApplication;
@@ -41,10 +43,12 @@ describe('Client booking API (HTTP)', () => {
     availableSlots: vi.fn(),
     rescheduleByClient: vi.fn(),
     cancelByClient: vi.fn(),
+    confirmByClient: vi.fn(),
     getReviewContext: vi.fn(),
     submitReview: vi.fn(),
   };
   const create = { createPublicBooking: vi.fn() };
+  const shortLinks = { resolveToken: vi.fn() };
   const attribution = { resolve: vi.fn() };
   const current = () =>
     booking({
@@ -62,6 +66,7 @@ describe('Client booking API (HTTP)', () => {
       controllers: [
         BookingsController,
         BookingClientController,
+        BookingLinkController,
         PublicBookingCreateController,
       ],
       providers: [
@@ -71,6 +76,7 @@ describe('Client booking API (HTTP)', () => {
         { provide: BookingCreateFacade, useValue: create },
         { provide: BookingClientTokenService, useValue: tokens },
         { provide: BookingClientService, useValue: client },
+        { provide: BookingLinkTokenService, useValue: shortLinks },
         { provide: BookingsExportService, useValue: {} },
         { provide: LocationService, useValue: {} },
         { provide: ReviewsFacade, useValue: {} },
@@ -104,6 +110,7 @@ describe('Client booking API (HTTP)', () => {
     bookings.findById.mockResolvedValue(current());
     bookings.findByIdInLocation.mockResolvedValue(current());
     client.cancelByClient.mockResolvedValue(current());
+    client.confirmByClient.mockResolvedValue(current());
     client.rescheduleByClient.mockResolvedValue(current());
     client.availableSlots.mockResolvedValue([]);
     client.getReviewContext.mockResolvedValue({
@@ -280,6 +287,7 @@ describe('Client booking API (HTTP)', () => {
       id,
       canCancel: true,
       canReschedule: true,
+      canConfirm: false,
       accessExpiresAt: '2026-10-31T11:00:00.000Z',
     });
     expect(body.responseValue).not.toHaveProperty('internalNotes');
@@ -421,11 +429,14 @@ describe('Client booking API (HTTP)', () => {
         '/public/bookings/me',
         '/public/bookings/me/available-slots?from=2026-10-28&to=2026-10-29',
         '/public/bookings/me/cancel',
+        '/public/bookings/me/confirm',
         '/public/bookings/me/reschedule',
         '/public/bookings/me/review',
       ]) {
         const mutation =
-          path.endsWith('/cancel') || path.endsWith('/reschedule');
+          path.endsWith('/cancel') ||
+          path.endsWith('/confirm') ||
+          path.endsWith('/reschedule');
         let req = path.endsWith('/review')
           ? request(app.getHttpServer()).put(path)
           : mutation
@@ -436,6 +447,7 @@ describe('Client booking API (HTTP)', () => {
       }
       expect(client.rescheduleByClient).not.toHaveBeenCalled();
       expect(client.cancelByClient).not.toHaveBeenCalled();
+      expect(client.confirmByClient).not.toHaveBeenCalled();
     },
   );
 
@@ -504,6 +516,45 @@ describe('Client booking API (HTTP)', () => {
     expect(client.availableSlots).not.toHaveBeenCalled();
   });
 
+  it('offers confirmation of a pending visit and confirms the token booking', async () => {
+    const pending = { ...current(), status: BookingStatus.PENDING };
+    bookings.findById.mockResolvedValue(pending);
+    client.confirmByClient.mockResolvedValue({
+      ...pending,
+      status: BookingStatus.CONFIRMED,
+    });
+    const { body: page } = await request(app.getHttpServer())
+      .get('/public/bookings/me')
+      .auth(tokens.generateClientToken(id), { type: 'bearer' })
+      .expect(200);
+    expect(page.responseValue.canConfirm).toBe(true);
+
+    const { body, headers } = await request(app.getHttpServer())
+      .post('/public/bookings/me/confirm')
+      .auth(tokens.generateClientToken(id), { type: 'bearer' })
+      .send({ bookingId: 'other' })
+      .expect(200);
+    expect(client.confirmByClient).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id }),
+    );
+    expect(body.responseValue).toMatchObject({
+      id,
+      status: BookingStatus.CONFIRMED,
+      canConfirm: false,
+    });
+    expect(headers['cache-control']).toBe('no-store');
+  });
+
+  it('opens a short link as a fresh management token', async () => {
+    shortLinks.resolveToken.mockResolvedValue('token-1');
+    const { body, headers } = await request(app.getHttpServer())
+      .get('/public/booking-links/Ab3dE7k')
+      .expect(200);
+    expect(body.responseValue).toEqual({ token: 'token-1' });
+    expect(shortLinks.resolveToken).toHaveBeenCalledExactlyOnceWith('Ab3dE7k');
+    expect(headers['cache-control']).toBe('no-store');
+  });
+
   it('keeps cancelled bookings readable with both actions disabled', async () => {
     bookings.findById.mockResolvedValue({
       ...current(),
@@ -516,6 +567,7 @@ describe('Client booking API (HTTP)', () => {
     expect(body.responseValue).toMatchObject({
       canCancel: false,
       canReschedule: false,
+      canConfirm: false,
     });
   });
 

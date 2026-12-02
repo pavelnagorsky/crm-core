@@ -1,0 +1,45 @@
+import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { SmsTextVariable } from '../constants/sms-text.constants.js';
+import { SmsTextValues } from '../interfaces/sms-text-values.interface.js';
+
+const VARIABLE = /\{([^{}]*)\}/g;
+
+/** Names of the `{...}` placeholders of a template, known or not. */
+export function smsTextVariables(template: string): string[] {
+  return [...template.matchAll(VARIABLE)].map((match) => match[1]);
+}
+
+/** Substitutes the known variables; anything else stays as written. */
+export function renderSmsText(template: string, values: SmsTextValues): string {
+  return template.replace(VARIABLE, (whole, name: string) =>
+    Object.hasOwn(values, name) ? values[name as SmsTextVariable] : whole,
+  );
+}
+
+/** `ДД.ММ` and `ЧЧ:ММ` of an instant in the location zone. */
+export function smsDateTime(
+  at: Date,
+  timezone: string,
+): { date: string; time: string } {
+  const p = TimeUtils.toZonedParts(at, timezone);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return {
+    date: `${pad(p.day)}.${pad(p.month)}`,
+    time: `${pad(p.hour)}:${pad(p.minute)}`,
+  };
+}
+
+/** "Город, адрес" of a location, or empty. */
+export function smsAddress(
+  city: string | null,
+  addressLine: string | null,
+): string {
+  return [city, addressLine].filter(Boolean).join(', ');
+}
+
+/** Staff names once each, in order. */
+export function smsStaff(names: string[]): string {
+  return [...new Set(names.map((name) => name.trim()).filter(Boolean))].join(
+    ', ',
+  );
+}

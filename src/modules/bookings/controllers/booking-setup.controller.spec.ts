@@ -37,6 +37,7 @@ import { BookingStaffingPreviewService } from '../services/booking-staffing-prev
 import { BookingPaymentService } from '../services/write/booking-payment.service.js';
 import { BookingMutationService } from '../services/write/booking-mutation.service.js';
 import { BookingsController } from './bookings.controller.js';
+import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 
 describe('Public booking setup products (HTTP)', () => {
   let app: INestApplication;
@@ -107,6 +108,7 @@ describe('Public booking setup products (HTTP)', () => {
       controllers: [BookingsController, PublicBookingChannelsController],
       providers: [
         BookingsFacade,
+        { provide: ClientNotificationsFacade, useValue: {} },
         BookingSetupService,
         { provide: PricingFacade, useValue: createPricingFacadeStub() },
         { provide: BookingHistoryReadService, useValue: {} },
@@ -121,7 +123,12 @@ describe('Public booking setup products (HTTP)', () => {
         { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
-          useValue: { listForBookingSetup: vi.fn(async () => ({ promotions: [], hasPromoCodes: false })) },
+          useValue: {
+            listForBookingSetup: vi.fn(async () => ({
+              promotions: [],
+              hasPromoCodes: false,
+            })),
+          },
         },
         // Public pricing takes an optional cabinet token.
         { provide: TokenEpochGuard, useValue: { canActivate: () => true } },

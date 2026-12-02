@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { Booking, CancelledBy, ClientNoticeType, Prisma } from '@prisma/client';
+import { Booking, CancelledBy, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import {
   ACTIVE_LOCATION_WHERE,
@@ -12,6 +12,7 @@ import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
+import { ClientNotificationsFacade } from '../../../client-notifications/client-notifications.facade.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { PaymentsFacade } from '../../../payments/payments.facade.js';
@@ -22,13 +23,21 @@ import { CancelBookingDto } from '../../dto/cancel-booking.dto.js';
 import { UpdateBookingStatusDto } from '../../dto/update-booking-status.dto.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
-import { NO_CLIENT_NOTICE } from '../../rules/booking-client-notice.rules.js';
-import { reminderDueAt } from '../../rules/booking-reminder.rules.js';
+import {
+  clientNoticeSendAt,
+  NO_CLIENT_NOTICE,
+  restoredClientNotice,
+  staffCancelClientNotice,
+} from '../../rules/booking-client-notice.rules.js';
+import { toSmsBooking } from '../../utils/sms-booking.js';
 import {
   ACTIVE_BOOKING_STATUSES,
   AUTO_COMPLETABLE_STATUSES,
 } from '../../rules/booking-cron.rules.js';
-import { assertClientCanManageBooking } from '../../rules/booking-client.rules.js';
+import {
+  assertClientCanConfirmBooking,
+  assertClientCanManageBooking,
+} from '../../rules/booking-client.rules.js';
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
@@ -48,12 +57,37 @@ export class BookingLifecycleService {
     private readonly reschedule: BookingRescheduleService,
     private readonly notifications: NotificationsService,
     private readonly payments: PaymentsFacade,
+    private readonly clientNotifications: ClientNotificationsFacade,
   ) {}
 
-  async updateStatus(
+  updateStatus(
     old: BookingWithItems,
     actor: AuditActor,
     dto: UpdateBookingStatusDto,
+  ): Promise<BookingWithItems> {
+    return this.changeStatus(old, actor, dto, false);
+  }
+
+  /** PENDING -> CONFIRMED by the client before the visit; no "confirmed" SMS or email to the client. */
+  async confirmByClient(booking: BookingWithItems): Promise<BookingWithItems> {
+    assertClientCanConfirmBooking(booking);
+    const actor: AuditActor = {
+      name: `${booking.clientFirstName} ${booking.clientLastName}`.trim(),
+      role: AuditActorRole.CLIENT,
+    };
+    return this.changeStatus(
+      booking,
+      actor,
+      { status: BookingStatus.CONFIRMED },
+      true,
+    );
+  }
+
+  private async changeStatus(
+    old: BookingWithItems,
+    actor: AuditActor,
+    dto: UpdateBookingStatusDto,
+    byClient: boolean,
   ): Promise<BookingWithItems> {
     const { locationId, id: bookingId } = old;
     const reversesCommission =
@@ -63,7 +97,9 @@ export class BookingLifecycleService {
       ? this.optionalReason(dto.reason)
       : null;
     const updated = await this.db.$transaction(async (tx) => {
-      await this.write.lockUnchangedBooking(tx, old);
+      const notice = await this.write.lockUnchangedBooking(tx, old);
+      // The visit may have started while waiting for the lock.
+      if (byClient) assertClientCanConfirmBooking(old);
       if (ACTIVE_BOOKING_STATUSES.includes(dto.status)) {
         await this.write.lockActiveLocation(locationId, tx);
         if (old.status === BookingStatus.CANCELLED) {
@@ -74,20 +110,27 @@ export class BookingLifecycleService {
         where: { id: bookingId },
         data: {
           status: dto.status,
-          ...(!ACTIVE_BOOKING_STATUSES.includes(dto.status) &&
-            NO_CLIENT_NOTICE),
-          ...(dto.status !== old.status && {
-            reminderDueAt: reminderDueAt(
-              { status: dto.status, startAt: old.startAt },
-              new Date(),
-            ),
-          }),
+          ...(ACTIVE_BOOKING_STATUSES.includes(dto.status)
+            ? old.status === BookingStatus.CANCELLED &&
+              restoredClientNotice(notice, old.startAt)
+            : NO_CLIENT_NOTICE),
           ...(old.status === BookingStatus.CANCELLED
             ? { cancelledAt: null, cancelledBy: null, cancellationReason: null }
             : {}),
         },
         include: bookingWithItemsInclude,
       });
+      // The client who confirmed needs no SMS about it.
+      if (
+        !byClient &&
+        old.status === BookingStatus.PENDING &&
+        dto.status === BookingStatus.CONFIRMED
+      )
+        await this.clientNotifications.queueSelfEvent(
+          tx,
+          toSmsBooking(result),
+          'REQUEST_CONFIRMED',
+        );
       // A pending "awaiting confirmation" or reminder email would contradict the new status.
       if (dto.status !== old.status)
         await this.notifications.cancelPendingForBooking(bookingId, tx);
@@ -122,7 +165,7 @@ export class BookingLifecycleService {
         ...(reversalReason ? { reason: reversalReason } : {}),
       },
     });
-    if (dto.status === BookingStatus.CONFIRMED)
+    if (!byClient && dto.status === BookingStatus.CONFIRMED)
       await this.events.notifyStatus(old, 'CONFIRMED');
     return updated;
   }
@@ -142,10 +185,6 @@ export class BookingLifecycleService {
       data: {
         status: BookingStatus.COMPLETED,
         ...NO_CLIENT_NOTICE,
-        reminderDueAt: reminderDueAt(
-          { status: BookingStatus.COMPLETED, startAt: booking.startAt },
-          new Date(),
-        ),
       },
       include: bookingWithItemsInclude,
     });
@@ -271,7 +310,6 @@ export class BookingLifecycleService {
         where: { id: booking.id },
         data: {
           deletedAt: new Date(),
-          reminderDueAt: null,
           ...NO_CLIENT_NOTICE,
         },
       });
@@ -337,13 +375,22 @@ export class BookingLifecycleService {
     }
     const storedReason = this.optionalReason(reason);
     let removedDraftProductItems: Record<string, unknown>[] = [];
-    let creationEmailPending = false;
+    // Staff cancellations wait out the undo window like other staff changes.
+    const staffNotice =
+      cancelledBy === CancelledBy.STAFF
+        ? {
+            emailEnabled: (
+              await this.clientNotifications.emailSettings(booking.locationId)
+            ).staffCancelled,
+            timezone: (await this.locationService.getLocale(booking.locationId))
+              .timezone,
+          }
+        : null;
     const updated = await this.db.$transaction(async (tx) => {
       const notice = await this.write.lockUnchangedBooking(tx, booking);
-      creationEmailPending =
-        notice.clientNoticeType === ClientNoticeType.CREATED;
       if (cancelledBy === CancelledBy.CLIENT)
         assertClientCanManageBooking(booking);
+      const now = new Date();
       const result = await tx.booking.update({
         where: { id: booking.id },
         data: {
@@ -351,13 +398,19 @@ export class BookingLifecycleService {
           cancelledBy,
           cancelledAt: new Date(),
           cancellationReason: storedReason,
-          reminderDueAt: null,
-          ...NO_CLIENT_NOTICE,
+          ...(staffNotice
+            ? staffCancelClientNotice(
+                { ...booking, ...notice },
+                staffNotice.emailEnabled,
+                now,
+                clientNoticeSendAt(now, staffNotice.timezone),
+              )
+            : NO_CLIENT_NOTICE),
           items: { updateMany: { where: {}, data: { calendarEventId: null } } },
         },
         include: bookingWithItemsInclude,
       });
-      // The cancellation email goes out after the commit; older pending ones would contradict it.
+      // Older pending emails would contradict the cancellation.
       await this.notifications.cancelPendingForBooking(booking.id, tx);
       await this.calendar.deleteBookingEvents(
         booking.items.flatMap((item) =>
@@ -394,11 +447,6 @@ export class BookingLifecycleService {
     this.logger.log(
       `booking cancelled: id=${booking.id} locationId=${booking.locationId} cancelledBy=${cancelledBy}`,
     );
-    // A booking whose creation email is still queued is unknown to the client: no news is right.
-    if (cancelledBy === CancelledBy.STAFF && !creationEmailPending)
-      await this.events.notifyStatus(booking, 'CANCELLED', {
-        cancellationReason: storedReason,
-      });
     if (cancelledBy === CancelledBy.CLIENT)
       this.events.notifyStaff(updated, StaffBookingEvent.CANCELLED);
     return updated;

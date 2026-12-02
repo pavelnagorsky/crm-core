@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { BookingSmsDto } from '../../client-notifications/dto/booking-sms.dto.js';
 import { ReviewResponseDto } from '../../reviews/dto/review-response.dto.js';
 import { ReviewWithStaff } from '../../reviews/interfaces/review-with-staff.interface.js';
 import { BookingTrafficDetails } from '../interfaces/booking-traffic-details.interface.js';
@@ -40,11 +41,20 @@ export class BookingDetailsResponseDto extends BookingResponseDto {
   })
   payment: BookingPaymentDto;
 
+  @ApiProperty({
+    type: () => BookingSmsDto,
+    isArray: true,
+    description:
+      'The latest SMS to the client about this booking, newest first, up to 5',
+  })
+  sms: BookingSmsDto[];
+
   static fromBooking(
     booking: BookingWithItems,
     review: ReviewWithStaff | null,
     traffic: BookingTrafficDetails,
     payment: VisitPaymentSummary,
+    sms: BookingSmsDto[],
   ): BookingDetailsResponseDto {
     return Object.assign(new BookingDetailsResponseDto(), {
       ...BookingResponseDto.fromEntity(booking),
@@ -54,6 +64,7 @@ export class BookingDetailsResponseDto extends BookingResponseDto {
         : null,
       isClientAcquisition: traffic.isClientAcquisition,
       payment: BookingPaymentDto.fromSummary(payment),
+      sms,
     });
   }
 }

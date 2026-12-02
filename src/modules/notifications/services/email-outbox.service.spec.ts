@@ -31,7 +31,7 @@ const service = new EmailOutboxService(
   locations as never,
 );
 const content = {
-  template: 'booking-reminder' as never,
+  template: 'review-request' as never,
   to: 'client@example.com',
   data: {},
 };

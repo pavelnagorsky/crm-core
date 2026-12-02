@@ -1,0 +1,25 @@
+import { ApiProperty } from '@nestjs/swagger';
+
+/** Default texts by SmsMessageKind, for «Вернуть исходный». */
+export class SmsDefaultTextsDto {
+  @ApiProperty({ type: String })
+  SELF_BOOKED: string;
+
+  @ApiProperty({ type: String })
+  SELF_RESCHEDULED: string;
+
+  @ApiProperty({ type: String })
+  REQUEST_CONFIRMED: string;
+
+  @ApiProperty({ type: String })
+  STAFF_CREATED: string;
+
+  @ApiProperty({ type: String })
+  STAFF_RESCHEDULED: string;
+
+  @ApiProperty({ type: String })
+  STAFF_CANCELLED: string;
+
+  @ApiProperty({ type: String })
+  REMINDER: string;
+}

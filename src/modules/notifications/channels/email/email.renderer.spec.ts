@@ -83,27 +83,6 @@ describe('EmailRenderer', () => {
       manageLink: 'https://example.test/booking/manage#token=t',
     };
 
-    it.each([
-      ['TOMORROW', 'Салон - Завтра в 15:00 - ваша запись', 'Ждём вас завтра!'],
-      ['TODAY', 'Салон - Сегодня в 15:00 - ваша запись', 'Ждём вас сегодня!'],
-    ])(
-      'reminds about a visit %s with a way to move or cancel it',
-      (variant, subject, body) => {
-        const email = renderer.render(EmailTemplate.BOOKING_REMINDER, {
-          ...client,
-          variant,
-        });
-        expect(email.subject).toBe(subject);
-        expect(email.html).toContain(body);
-        expect(email.html).not.toContain('через час');
-        expect(email.html).toContain(
-          `href="${Handlebars.escapeExpression(client.manageLink)}"`,
-        );
-        expect(email.html).toContain('Минск, ул. Ленина, 1');
-        expect(email.html).toContain('href="tel:+375291234567"');
-      },
-    );
-
     it('tells which way a booking moved', () => {
       const email = renderer.render(EmailTemplate.BOOKING_STATUS_CHANGED, {
         ...client,

@@ -25,6 +25,7 @@ describe('Staff booking API', () => {
     search: vi.fn(),
     getStatusCounts: vi.fn(),
     getPaymentSummary: vi.fn(),
+    recentSms: vi.fn().mockResolvedValue([]),
     pay: vi.fn(),
   };
   const staff = {

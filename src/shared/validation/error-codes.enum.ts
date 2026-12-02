@@ -239,6 +239,14 @@ export const ErrorCode = {
     message:
       'Only upcoming pending or confirmed bookings can be managed by the client',
   },
+  BOOKING_CANNOT_CONFIRM: {
+    code: 'BOOKING_CANNOT_CONFIRM',
+    message: 'Only an upcoming pending booking can be confirmed by the client',
+  },
+  BOOKING_LINK_NOT_FOUND: {
+    code: 'BOOKING_LINK_NOT_FOUND',
+    message: 'Booking link not found',
+  },
   BOOKING_INVALID_INTERVAL: {
     code: 'BOOKING_INVALID_INTERVAL',
     message: 'Booking end time must be after start time',
@@ -1056,6 +1064,44 @@ export const ErrorCode = {
   SERVICE_PRICE_IMPORT_SERVICE_ACCESS: {
     code: 'SERVICE_PRICE_IMPORT_SERVICE_ACCESS',
     message: 'Creating services from the price file requires service access',
+  },
+  // sms connection
+  SMS_AUTH_FAILED: {
+    code: 'SMS_AUTH_FAILED',
+    message: 'The SMS service refused the login',
+  },
+  SMS_PROVIDER_UNAVAILABLE: {
+    code: 'SMS_PROVIDER_UNAVAILABLE',
+    message: 'The SMS service did not answer, try again later',
+  },
+  SMS_SENDER_NOT_AVAILABLE: {
+    code: 'SMS_SENDER_NOT_AVAILABLE',
+    message: 'The sender name is not ready for sending in the SMS service',
+  },
+  // client notifications
+  SMS_NOT_READY: {
+    code: 'SMS_NOT_READY',
+    message: 'The SMS service is not connected or has no sender name',
+  },
+  SMS_TEST_LIMIT: {
+    code: 'SMS_TEST_LIMIT',
+    message: 'Too many test messages, try again later',
+  },
+  SMS_TEXT_TOO_LONG: {
+    code: 'SMS_TEXT_TOO_LONG',
+    message: 'The SMS text is too long',
+  },
+  SMS_TEXT_UNKNOWN_VARIABLE: {
+    code: 'SMS_TEXT_UNKNOWN_VARIABLE',
+    message: 'The SMS text has an unknown variable',
+  },
+  SMS_TEXT_EMPTY: {
+    code: 'SMS_TEXT_EMPTY',
+    message: 'The SMS text is empty',
+  },
+  SMS_REMINDER_DUPLICATE: {
+    code: 'SMS_REMINDER_DUPLICATE',
+    message: 'The same reminder is set twice',
   },
   PHONE_VERIFICATION_REQUIRED: {
     code: 'PHONE_VERIFICATION_REQUIRED',

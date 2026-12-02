@@ -1,0 +1,42 @@
+import { ApiProperty } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import { IsDefined, ValidateNested } from 'class-validator';
+import { UpdateSmsEventNotificationDto } from './update-sms-event-notification.dto.js';
+
+export class UpdateSmsEventNotificationsDto {
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  selfBooked: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  selfRescheduled: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  requestConfirmed: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  staffCreated: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  staffRescheduled: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  staffCancelled: UpdateSmsEventNotificationDto;
+}

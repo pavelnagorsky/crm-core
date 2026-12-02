@@ -62,6 +62,21 @@ export class CalendarEventItemDto {
     type: String,
     nullable: true,
     description:
+      'Booking client phone. Every booking in the calendar is one the caller may read (booking:read, or booking.own:read for own bookings). Null for blocks, integration events and bookings without a phone.',
+  })
+  clientPhone: string | null;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'The latest SMS of the booking failed, was not delivered or its fate is unknown. False for blocks and integration events.',
+  })
+  smsProblem: boolean;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
       'Explicit event name. Null when the card should fall back to the type label.',
   })
   title: string | null;
@@ -163,6 +178,8 @@ export class CalendarEventItemDto {
     dto.staffId = booking.staffId;
     dto.staffName = booking.staffName;
     dto.clientName = booking.clientName;
+    dto.clientPhone = booking.clientPhone;
+    dto.smsProblem = booking.smsProblem;
     dto.title = null;
     dto.subtitle = serviceSubtitle(booking.serviceTitles);
     dto.price = booking.price;
@@ -195,6 +212,8 @@ export class CalendarEventItemDto {
     dto.staffId = event.staffId;
     dto.staffName = event.staffId ? staffName : null;
     dto.clientName = null;
+    dto.clientPhone = null;
+    dto.smsProblem = false;
     dto.title = null;
     dto.subtitle = null;
     dto.price = null;

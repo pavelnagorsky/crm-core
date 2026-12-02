@@ -1,0 +1,120 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { SmsMessageKind, SmsReminderKind } from '@prisma/client';
+import { AppException } from '../../../shared/exceptions/app.exception.js';
+import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
+import { SMS_DEFAULT_TEXTS, SmsTextKind } from '../constants/sms-default-texts.js';
+import { SMS_EVENT_SETTINGS } from '../constants/sms-event-settings.constants.js';
+import { UpdateClientNotificationsDto } from '../dto/update-client-notifications.dto.js';
+import { SmsTextProblem } from '../enums/sms-text-problem.enum.js';
+import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
+import { ClientNotificationsView } from '../interfaces/client-notifications-view.interface.js';
+import { SmsLengthContext } from '../interfaces/sms-length-context.interface.js';
+import { smsTextProblem } from '../rules/sms-length.rules.js';
+import { hasDuplicateReminders } from '../rules/sms-reminder.rules.js';
+import { ClientNotificationSettingsService } from './client-notification-settings.service.js';
+import { SmsLocationService } from './sms-location.service.js';
+
+const TEXT_ERRORS = {
+  [SmsTextProblem.EMPTY]: ErrorCode.SMS_TEXT_EMPTY,
+  [SmsTextProblem.UNKNOWN_VARIABLE]: ErrorCode.SMS_TEXT_UNKNOWN_VARIABLE,
+  [SmsTextProblem.TOO_LONG]: ErrorCode.SMS_TEXT_TOO_LONG,
+};
+
+/** The «Клиентам» tab: reads and saves the settings of a location. */
+@Injectable()
+export class ClientNotificationsService {
+  constructor(
+    private readonly settings: ClientNotificationSettingsService,
+    private readonly connections: SmsConnectionFacade,
+    private readonly locations: SmsLocationService,
+  ) {}
+
+  async view(locationId: string): Promise<ClientNotificationsView> {
+    const lengthContext = await this.locations.lengthContext(locationId);
+    const [connection, row, reminders] = await Promise.all([
+      this.connections.view(locationId),
+      this.settings.get(locationId),
+      this.settings.reminders(locationId),
+    ]);
+    return { connection, row, reminders, lengthContext };
+  }
+
+  /**
+   * Replaces the settings. A text equal to the default is kept as null, so it follows the
+   * default. Errors carry `{ field }`: `sms.<event>` or `reminderText`.
+   */
+  async update(
+    locationId: string,
+    dto: UpdateClientNotificationsDto,
+  ): Promise<ClientNotificationsView> {
+    const context = await this.locations.lengthContext(locationId);
+    if (hasDuplicateReminders(dto.reminders.map(toRule)))
+      throw new AppException(ErrorCode.SMS_REMINDER_DUPLICATE);
+
+    const row: Omit<ClientNotificationsRow, 'locationId'> = {
+      emailStaffCreated: dto.email.staffCreated,
+      emailStaffRescheduled: dto.email.staffRescheduled,
+      emailStaffCancelled: dto.email.staffCancelled,
+      smsSelfBooked: false,
+      smsSelfRescheduled: false,
+      smsRequestConfirmed: false,
+      smsStaffCreated: false,
+      smsStaffRescheduled: false,
+      smsStaffCancelled: false,
+      textSelfBooked: null,
+      textSelfRescheduled: null,
+      textRequestConfirmed: null,
+      textStaffCreated: null,
+      textStaffRescheduled: null,
+      textStaffCancelled: null,
+      textReminder: storedText(
+        dto.reminderText,
+        SmsMessageKind.REMINDER,
+        context,
+        'reminderText',
+      ),
+    };
+    for (const setting of SMS_EVENT_SETTINGS) {
+      const event = dto.sms[setting.key];
+      row[setting.toggle] = event.enabled;
+      row[setting.text] = storedText(
+        event.text,
+        setting.kind,
+        context,
+        `sms.${setting.key}`,
+      );
+    }
+    await this.settings.save(locationId, row, dto.reminders.map(toRule));
+    return this.view(locationId);
+  }
+}
+
+function toRule(reminder: UpdateClientNotificationsDto['reminders'][number]) {
+  const days = reminder.kind === SmsReminderKind.DAYS_AT_TIME;
+  return {
+    enabled: reminder.enabled,
+    kind: reminder.kind,
+    days: days ? (reminder.days ?? null) : null,
+    time: days ? (reminder.time ?? null) : null,
+    hours: days ? null : (reminder.hours ?? null),
+  };
+}
+
+/** Null for the default text; throws when the text cannot be saved. */
+function storedText(
+  text: string | null | undefined,
+  kind: SmsTextKind,
+  context: SmsLengthContext,
+  field: string,
+): string | null {
+  if (text === null || text === undefined) return null;
+  const trimmed = text.trim();
+  if (trimmed === SMS_DEFAULT_TEXTS[kind]) return null;
+  const problem = smsTextProblem(trimmed, context);
+  if (problem)
+    throw new AppException(TEXT_ERRORS[problem], HttpStatus.BAD_REQUEST, {
+      field,
+    });
+  return trimmed;
+}

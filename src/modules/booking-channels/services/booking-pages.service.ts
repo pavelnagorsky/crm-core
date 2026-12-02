@@ -26,6 +26,7 @@ import { BookingPageWithCover } from '../interfaces/booking-page-with-cover.inte
 import { PublicBookingPageListResult } from '../interfaces/public-booking-page-list-result.interface.js';
 import { SlugAvailability } from '../interfaces/slug-availability.interface.js';
 import { toBookingFormColumns } from '../rendering/booking-form.js';
+import { lockedShowBranding } from '../rules/booking-branding.js';
 import { sanitizeBookingHtml } from '../rendering/booking-html.js';
 import { classifySlug } from '../rules/booking-page-slug.js';
 import { rethrowPrisma } from '../utils/rethrow-prisma.js';
@@ -125,7 +126,11 @@ export class BookingPagesService {
     const coverFileId = await this.resolveCover(locationId, dto.coverFileId);
     try {
       const page = await this.db.bookingPage.create({
-        data: { locationId, ...this.content(dto, coverFileId) },
+        data: {
+          locationId,
+          ...this.content(dto, coverFileId),
+          showBranding: lockedShowBranding(actor, dto.form.showBranding, null),
+        },
         include: pageInclude,
       });
       await this.invalidatePublicList();
@@ -155,7 +160,14 @@ export class BookingPagesService {
     try {
       const page = await this.db.bookingPage.update({
         where: { id: pageId },
-        data: this.content(dto, coverFileId),
+        data: {
+          ...this.content(dto, coverFileId),
+          showBranding: lockedShowBranding(
+            actor,
+            dto.form.showBranding,
+            old.showBranding,
+          ),
+        },
         include: pageInclude,
       });
       await this.invalidatePublicList();
@@ -346,7 +358,9 @@ export class BookingPagesService {
       html,
       metaTitle: dto.metaTitle,
       metaDescription: dto.metaDescription,
-      ...(dto.googleAnalyticsId !== undefined ? { googleAnalyticsId: dto.googleAnalyticsId } : {}),
+      ...(dto.googleAnalyticsId !== undefined
+        ? { googleAnalyticsId: dto.googleAnalyticsId }
+        : {}),
       ...(dto.yandexMetrikaId !== undefined
         ? { yandexMetrikaId: dto.yandexMetrikaId }
         : {}),

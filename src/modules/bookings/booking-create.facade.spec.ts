@@ -39,6 +39,7 @@ import { pricingContextStub } from '../pricing/testing/pricing-context.stub.js';
 import { BookingSelectionService } from './services/booking-selection.service.js';
 import { phoneGuardStub } from './testing/phone-guard.stub.js';
 import { BookingSlotLockService } from './services/booking-slot-lock.service.js';
+import { clientNotificationsStub } from './testing/client-notifications.stub.js';
 
 const dto: CreateBookingDto = {
   serviceId: 'service-1',
@@ -1235,6 +1236,7 @@ function customTimeSetup(
     syncForCompletedBooking: vi.fn().mockResolvedValue([]),
   };
   const emitter = { emit: vi.fn() };
+  const clientNotifications = clientNotificationsStub();
   const service = createBookingService(
     db as never,
     calendar as never,
@@ -1249,9 +1251,11 @@ function customTimeSetup(
     ...catalogDeps(db),
     undefined,
     options.priceRules,
+    clientNotifications,
   );
   return {
     service,
+    clientNotifications,
     tx,
     db,
     calendar,
@@ -1363,18 +1367,13 @@ describe('BookingCreateFacade custom time', () => {
   });
 
   it.each([
-    [undefined, true, true],
-    [undefined, false, false],
-    [true, false, true],
-    [false, true, false],
+    [undefined, true],
+    [true, true],
+    [false, false],
   ])(
-    'queues the client email for a manual booking when notifyClient is %s and the location setting is %s',
-    async (notifyClient, setting, queued) => {
-      const { service, tx, db, clients, emitter } = customTimeSetup();
-      db.location.findUnique.mockResolvedValue({
-        ...((await db.location.findUnique()) as object),
-        notifyClientOnStaffChanges: setting,
-      });
+    'queues the client notice for a manual booking when notifyClient is %s',
+    async (notifyClient, queued) => {
+      const { service, tx, clients, emitter } = customTimeSetup();
       clients.resolveForBooking.mockResolvedValue({
         id: 'client-1',
         firstName: 'Anna',
@@ -2460,6 +2459,67 @@ describe('BookingCreateFacade online price', () => {
     expect(tx.booking.create).toHaveBeenCalledOnce();
   });
 
+  it('queues no SMS for an online request: it waits for the salon', async () => {
+    const { service, tx, clientNotifications } = customTimeSetup();
+    await service.createPublicBooking(
+      'business-1',
+      online,
+      publicAttribution,
+      directTraffic,
+    );
+    expect(tx.booking.create.mock.calls[0][0].data.status).toBe(
+      BookingStatus.PENDING,
+    );
+    expect(clientNotifications.queueSelfEvent).not.toHaveBeenCalled();
+  });
+
+  it('queues the SELF_BOOKED SMS of a confirmed online booking in its transaction', async () => {
+    const { service, tx, db, clientNotifications } = customTimeSetup();
+    db.location.findUnique.mockResolvedValue({
+      ...((await db.location.findUnique()) as object),
+      isBookingConfirmationRequired: false,
+    });
+    await service.createPublicBooking(
+      'business-1',
+      online,
+      publicAttribution,
+      directTraffic,
+    );
+    expect(clientNotifications.queueSelfEvent).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      expect.objectContaining({ status: BookingStatus.CONFIRMED }),
+      'SELF_BOOKED',
+    );
+    expect(tx.booking.create.mock.calls[0][0].data.clientNoticeAt).toBeNull();
+  });
+
+  it('sends no SMS for a manual booking at once: its notice waits for the cron', async () => {
+    const { service, clientNotifications } = customTimeSetup();
+    await service.createManualBooking(
+      'business-1',
+      { ...dto, startAt: '2099-09-20T10:00:00' },
+      { id: 'user-1', name: 'Olga', role: AuditActorRole.OWNER },
+    );
+    expect(clientNotifications.queueSelfEvent).not.toHaveBeenCalled();
+  });
+
+  it('queues the notice of a client with a phone and no email even with staff emails off', async () => {
+    const { service, tx, clientNotifications } = customTimeSetup();
+    clientNotifications.emailSettings.mockResolvedValue({
+      staffCreated: false,
+      staffRescheduled: false,
+      staffCancelled: false,
+    });
+    await service.createManualBooking(
+      'business-1',
+      { ...dto, startAt: '2099-09-20T10:00:00' },
+      { id: 'user-1', name: 'Olga', role: AuditActorRole.OWNER },
+    );
+    expect(tx.booking.create.mock.calls[0][0].data.clientNoticeType).toBe(
+      ClientNoticeType.CREATED,
+    );
+  });
+
   it('answers 409 PRICE_CHANGED with the new total and the lines', async () => {
     const { service, tx } = customTimeSetup();
     const error = await service
@@ -2636,6 +2696,7 @@ function createBookingService(
     isOnlineBookingOpen: vi.fn().mockResolvedValue(true),
   },
   priceRules: PriceRuleRecord[] = [],
+  clientNotifications = clientNotificationsStub(),
 ): BookingCreateFacade {
   const slots = new BookingSlotLockService(staff, calendar);
   // Online booking is open unless a test says otherwise (plan section 6.2).
@@ -2714,11 +2775,13 @@ function createBookingService(
       earnings,
       bookingClients,
       { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
+      clientNotifications as never,
     ),
     phoneGuardStub(),
     billing as never,
     { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
     orders,
     pricingContextStub(),
+    clientNotifications as never,
   );
 }

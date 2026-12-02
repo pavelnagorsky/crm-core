@@ -24,6 +24,7 @@ import { ApiResponseArray } from '../../../shared/dto/api-response-array.dto.js'
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { IdResponseDto } from '../../../shared/dto/id-response.dto.js';
+import { StrictRateLimit } from '../../../shared/decorators/strict-rate-limit.decorator.js';
 import { ClientReviewDto } from '../../reviews/dto/client-review.dto.js';
 import { SubmitReviewDto } from '../../reviews/dto/submit-review.dto.js';
 import { ClientBooking } from '../decorators/client-booking.decorator.js';
@@ -99,6 +100,29 @@ export class BookingClientController {
   ): Promise<BaseResponseDto<IdResponseDto>> {
     const cancelled = await this.bookings.cancelByClient(booking, dto);
     return BaseResponseDto.success({ id: cancelled.id });
+  }
+
+  @ApiOperation({
+    summary: 'Confirm a pending booking via client management token',
+    description:
+      'PENDING -> CONFIRMED strictly before the visit starts. The client gets no "confirmed" SMS or email: they confirmed it themselves',
+  })
+  @ApiConflictResponse({
+    description:
+      'BOOKING_CANNOT_CONFIRM: the booking is not pending or the visit has started; or the booking changed concurrently',
+  })
+  @ApiOkResponse({ type: ApiResponse(ClientBookingResponseDto) })
+  @StrictRateLimit()
+  @Post('confirm')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async confirmByClientToken(
+    @ClientBooking() booking: BookingWithItems,
+  ): Promise<BaseResponseDto<ClientBookingResponseDto>> {
+    const confirmed = await this.bookings.confirmByClient(booking);
+    return BaseResponseDto.success(
+      ClientBookingResponseDto.fromBooking(confirmed),
+    );
   }
 
   @ApiOperation({

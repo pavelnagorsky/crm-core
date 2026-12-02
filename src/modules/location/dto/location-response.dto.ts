@@ -80,9 +80,6 @@ export class LocationResponseDto {
   isBookingConfirmationRequired: boolean;
 
   @ApiProperty({ type: Boolean })
-  notifyClientOnStaffChanges: boolean;
-
-  @ApiProperty({ type: Boolean })
   anyStaffEnabled: boolean;
 
   @ApiProperty({ enum: AnyStaffRule, enumName: 'AnyStaffRule' })
@@ -140,7 +137,6 @@ export class LocationResponseDto {
     dto.minimumBookingNoticeMinutes = location.minimumBookingNoticeMinutes;
     dto.bookingVisibility = location.bookingVisibility;
     dto.isBookingConfirmationRequired = location.isBookingConfirmationRequired;
-    dto.notifyClientOnStaffChanges = location.notifyClientOnStaffChanges;
     dto.anyStaffEnabled = location.anyStaffEnabled;
     dto.anyStaffRule = location.anyStaffRule;
     dto.priceRoundingStep = MoneyUtils.format(location.priceRoundingStep);

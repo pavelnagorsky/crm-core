@@ -4,6 +4,7 @@ import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { CalendarBookingFeed } from '../../../calendar/interfaces/calendar-booking-feed.interface.js';
+import { ClientNotificationsFacade } from '../../../client-notifications/client-notifications.facade.js';
 import { CalendarBookingView } from '../../../calendar/interfaces/calendar-booking-view.interface.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
@@ -35,6 +36,7 @@ const calendarItemSelect = {
       status: true,
       clientFirstName: true,
       clientLastName: true,
+      clientPhone: true,
     },
   },
 } satisfies Prisma.BookingItemSelect;
@@ -48,6 +50,7 @@ export class BookingCalendarReadService {
   constructor(
     private readonly db: DatabaseService,
     private readonly payments: BookingPaymentReadService,
+    private readonly clientNotifications: ClientNotificationsFacade,
   ) {}
 
   async listForCalendar(
@@ -72,11 +75,20 @@ export class BookingCalendarReadService {
     const visible = rows.filter((row) =>
       CALENDAR_VISIBLE_STATUSES.has(row.booking.status),
     );
-    const statuses = await this.paymentStatuses([
-      ...new Set(visible.map((row) => row.booking.id)),
+    const bookingIds = [...new Set(visible.map((row) => row.booking.id))];
+    const [statuses, sms] = await Promise.all([
+      this.paymentStatuses(bookingIds),
+      bookingIds.length
+        ? this.clientNotifications.smsSummary(bookingIds)
+        : new Map<string, { problem: boolean }>(),
     ]);
+    const smsProblems = new Set(
+      [...sms].flatMap(([bookingId, summary]) =>
+        summary.problem ? [bookingId] : [],
+      ),
+    );
     return {
-      bookings: this.toViews(visible, statuses),
+      bookings: this.toViews(visible, statuses, smsProblems),
       linkedEventIds: rows.flatMap((row) =>
         row.calendarEventId ? [row.calendarEventId] : [],
       ),
@@ -135,6 +147,7 @@ export class BookingCalendarReadService {
   private toViews(
     rows: CalendarItemRow[],
     statuses: Map<string, PaymentStatus>,
+    smsProblems: ReadonlySet<string>,
   ): CalendarBookingView[] {
     const clusters = this.clusters(rows);
     const bookingCount = new Map<string, number>();
@@ -156,6 +169,7 @@ export class BookingCalendarReadService {
       return this.toView(
         cluster,
         statuses.get(bookingId) ?? PaymentStatus.NOT_REQUIRED,
+        smsProblems.has(bookingId),
         this.cardId(
           bookingId,
           staffId,
@@ -215,6 +229,7 @@ export class BookingCalendarReadService {
   private toView(
     rows: CalendarItemRow[],
     paymentStatus: PaymentStatus,
+    smsProblem: boolean,
     id: string,
   ): CalendarBookingView {
     const ordered = [...rows].sort(
@@ -239,6 +254,8 @@ export class BookingCalendarReadService {
         .map((part) => part.trim())
         .filter(Boolean)
         .join(' '),
+      clientPhone: ordered[0].booking.clientPhone,
+      smsProblem,
       staffId: ordered[0].staffId,
       staffName:
         ordered.map((row) => row.staffName.trim()).find((name) => name) ?? '',

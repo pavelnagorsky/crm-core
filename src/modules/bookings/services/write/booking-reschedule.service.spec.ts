@@ -3,6 +3,7 @@ import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { booking } from '../../testing/factories/booking.factory.js';
 import { BookingSlotLockService } from '../booking-slot-lock.service.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
+import { clientNotificationsStub } from '../../testing/client-notifications.stub.js';
 
 function setup() {
   const first = booking({
@@ -57,6 +58,7 @@ function setup() {
     new BookingSlotLockService(staff as never, calendar as never),
     { cancelPendingForBooking: vi.fn() } as never,
     {} as never,
+    clientNotificationsStub() as never,
   );
   return { old, service, calendar, db, staff };
 }
@@ -97,35 +99,6 @@ describe('Parallel booking rescheduling', () => {
       expect.any(Date),
       ['event-a', 'event-b'],
       db,
-    );
-  });
-
-  it('resets the sent reminder when staff move the start time', async () => {
-    const { old, service, db } = setup();
-    await service.reschedule(
-      old,
-      { startAt: '2026-11-10T12:00:00' },
-      {},
-      actor,
-    );
-    expect(db.booking.update.mock.calls[0][0].data).toMatchObject({
-      reminderSentAt: null,
-    });
-    expect(db.booking.update.mock.calls[0][0].data).toHaveProperty(
-      'reminderDueAt',
-    );
-  });
-
-  it('keeps the sent reminder when only the staff change', async () => {
-    const { old, service, db } = setup();
-    await service.reschedule(
-      old,
-      { staffAssignments: [{ bookingItemId: 'second', staffId: 'carol' }] },
-      {},
-      actor,
-    );
-    expect(db.booking.update.mock.calls[0][0].data).not.toHaveProperty(
-      'reminderSentAt',
     );
   });
 

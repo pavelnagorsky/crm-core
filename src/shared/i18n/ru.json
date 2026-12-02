@@ -91,29 +91,6 @@
         "hint": "Чтобы выбрать другое время или уточнить детали, свяжитесь с салоном."
       }
     },
-    "booking-reminder": {
-      "subject": "Напоминание о записи - {{formatVisit startAt 'short'}}",
-      "chip": "Напоминание",
-      "heading": "Напоминаем о записи",
-      "TODAY": {
-        "subject": "Сегодня в {{formatTime startAt}} - ваша запись",
-        "chip": "Сегодня",
-        "day": "Сегодня",
-        "heading": "Скоро ваша запись",
-        "body": "Ждём вас сегодня!"
-      },
-      "TOMORROW": {
-        "subject": "Завтра в {{formatTime startAt}} - ваша запись",
-        "chip": "Завтра",
-        "day": "Завтра",
-        "heading": "Напоминаем о записи",
-        "body": "Ждём вас завтра!"
-      },
-      "LATER": {
-        "body": "Напоминаем о вашей записи."
-      },
-      "hint": "Если не получается прийти, перенесите или отмените запись - так время освободится для других."
-    },
     "review-request": {
       "subject": "Оцените ваш визит",
       "chip": "Визит завершён",
@@ -886,7 +863,6 @@
       "minimumBookingNoticeMinutes": "Мин. время до записи (мин)",
       "bookingVisibility": "Видимость записи",
       "isBookingConfirmationRequired": "Требуется подтверждение",
-      "notifyClientOnStaffChanges": "Сообщать клиенту о записях, созданных или перенесённых администратором",
       "paymentTrackingMode": "Учёт оплат",
       "priceRoundingStep": "Шаг округления цен"
     },

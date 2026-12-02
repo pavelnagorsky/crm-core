@@ -3,7 +3,6 @@ import { LocationService } from '../../../location/services/location.service.js'
 import { BookingNotificationData } from '../../interfaces/booking-notification-data.interface.js';
 import { AccessInvitationNotification } from '../../messages/access-invitation.notification.js';
 import { BookingConfirmedNotification } from '../../messages/booking-confirmed.notification.js';
-import { BookingReminderNotification } from '../../messages/booking-reminder.notification.js';
 import { BookingStatusChangedNotification } from '../../messages/booking-status-changed.notification.js';
 import { ConfirmEmailNotification } from '../../messages/confirm-email.notification.js';
 import { ReviewRequestNotification } from '../../messages/review-request.notification.js';
@@ -136,7 +135,6 @@ describe('Email branding', () => {
 
   it.each([
     new BookingConfirmedNotification(booking, 'https://example.com/manage'),
-    new BookingReminderNotification(booking, 'https://example.com/manage'),
     new BookingStatusChangedNotification(booking, 'RESCHEDULED'),
   ])('uses the location brand for client email %s', async (notification) => {
     await send(notification);
@@ -162,7 +160,7 @@ describe('Email branding', () => {
       brand: { name: 'Studio Brand', logoFile: null },
     });
     await send(
-      new BookingReminderNotification(booking, 'https://example.com/manage'),
+      new ReviewRequestNotification(booking, 'https://example.com/manage'),
     );
 
     const mail = sendMail.mock.calls[0][0];
@@ -174,7 +172,7 @@ describe('Email branding', () => {
   });
 
   it('renders the same email from data read back from the log', async () => {
-    const notification = new BookingReminderNotification(
+    const notification = new ReviewRequestNotification(
       booking,
       'https://example.com/manage',
     );
@@ -218,7 +216,7 @@ describe('Email branding', () => {
   });
 
   it('requires business branding rather than showing Klendo as the business', () => {
-    expect(() => renderer.render(EmailTemplate.BOOKING_REMINDER, {})).toThrow(
+    expect(() => renderer.render(EmailTemplate.REVIEW_REQUEST, {})).toThrow(
       'Brand name required',
     );
   });

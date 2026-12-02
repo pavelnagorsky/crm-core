@@ -13,6 +13,7 @@ import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { BillingFacade } from '../billing/billing.facade.js';
+import { ClientNotificationsFacade } from '../client-notifications/client-notifications.facade.js';
 import { ClientsService } from '../clients/services/clients.service.js';
 import { LocationService } from '../location/services/location.service.js';
 import { StaffBookingEvent } from '../notifications/enums/staff-booking-event.enum.js';
@@ -49,6 +50,7 @@ import { canHaveStatus } from './rules/booking-initial-status.rules.js';
 import { isSelfBookingBlocked } from './rules/client-ban.rules.js';
 import { bookingRequestHash } from './rules/booking-request-hash.js';
 import {
+  clientNoticeSendAt,
   createdClientNotice,
   NO_CLIENT_NOTICE,
 } from './rules/booking-client-notice.rules.js';
@@ -80,6 +82,7 @@ export class BookingCreateFacade {
     private readonly bookingPayment: BookingPaymentService,
     private readonly orders: OrdersFacade,
     private readonly pricingContext: PricingContextService,
+    private readonly clientNotifications: ClientNotificationsFacade,
   ) {}
 
   async createPublicBooking(
@@ -366,19 +369,23 @@ export class BookingCreateFacade {
     const emailToFill = picked && !picked.email && dto.email ? dto.email : null;
     const client = emailToFill ? { ...resolved, email: emailToFill } : resolved;
     const notifyClient = internal
-      ? (('notifyClient' in dto ? dto.notifyClient : undefined) ??
-        location.notifyClientOnStaffChanges)
+      ? (('notifyClient' in dto ? dto.notifyClient : undefined) ?? true)
       : true;
-    // Online bookings email the client at once; staff ones wait, so a mistake can be undone first.
+    // Online bookings tell the client at once; staff ones wait, so a mistake can be undone first.
+    const now = new Date();
     const clientNotice = internal
       ? createdClientNotice(
           {
             status,
             startAt: envelopeStart,
             clientEmail: client.email,
+            clientPhone: client.phone,
             notifyClient,
           },
-          new Date(),
+          (await this.clientNotifications.emailSettings(locationId))
+            .staffCreated,
+          now,
+          clientNoticeSendAt(now, location.timezone),
         )
       : NO_CLIENT_NOTICE;
 
@@ -429,6 +436,7 @@ export class BookingCreateFacade {
         status,
         isCustomTime,
         notifyClient,
+        selfBooked: !internal,
         clientNotice,
         notes: dto.notes ?? null,
         internalNotes: this.manualInternalNotes(dto, attribution.channel),

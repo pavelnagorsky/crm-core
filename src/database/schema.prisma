@@ -710,14 +710,13 @@ model Location {
   slotIntervalMinutes           Int                          @default(30)
   minimumBookingNoticeMinutes   Int                          @default(0)
   bookingVisibility             BookingVisibility            @default(PUBLIC)
-  isBookingConfirmationRequired Boolean                      @default(false)
+  isBookingConfirmationRequired Boolean                      @default(true)
   /// Online booking offers "any staff"; the rule picks the staff member and the slot price.
   anyStaffEnabled               Boolean                      @default(true)
   anyStaffRule                  AnyStaffRule                 @default(CHEAPER_AND_FREER)
   /// Step the surcharged price rounds to (docs/pricing-stage3-api.md); 0.01 means no rounding.
   priceRoundingStep             Decimal                      @default(1.00) @db.Decimal(10, 2)
   reviewsEnabled                Boolean                      @default(true)
-  notifyClientOnStaffChanges    Boolean                      @default(true)
   googleReviewUrl               String?                      @db.VarChar(2048)
   yandexReviewUrl               String?                      @db.VarChar(2048)
   paymentTrackingMode           PaymentTrackingMode          @default(MANUAL)
@@ -756,6 +755,10 @@ model Location {
   priceLevels                PriceLevel[]
   priceRules                 PriceRule[]
   priceChanges               PriceChange[]
+  smsConnection              SmsConnection?
+  clientNotifications        LocationClientNotifications?
+  smsReminders               LocationSmsReminder[]
+  smsMessages                SmsMessage[]
 
   @@index([brandId, deletedAt])
 }
@@ -1742,12 +1745,9 @@ model Booking {
   cancelledBy        CancelledBy?
   cancelledAt        DateTime?
 
-  // When to remind: a day before, or two hours before when confirmed within a day. Null: no reminder.
-  reminderDueAt       DateTime?
-  reminderSentAt      DateTime?
   reviewRequestSentAt DateTime?
 
-  // Staff may email the client about this booking (creation and reschedule). Set once at creation.
+  // Staff may notify the client about this booking (creation and reschedule). Set once at creation.
   notifyClient            Boolean           @default(true)
   // A pending email to the client, sent by the cron once this moment passes.
   clientNoticeAt          DateTime?
@@ -1777,6 +1777,8 @@ model Booking {
   orders         Order[]
   review         Review?
   trafficTouch   BookingTrafficTouch?
+  smsMessages    SmsMessage[]
+  shortLink      BookingShortLink?
 
   @@unique([locationId, idempotencyKey])
   @@index([locationId, deletedAt, startAt])
@@ -1787,7 +1789,6 @@ model Booking {
   @@index([bookingPageId])
   @@index([bookingWidgetId])
   @@index([clientNoticeAt])
-  @@index([reminderDueAt])
 }
 
 /// The touch that led to an online booking, written once with it. The click id is erased after 90 days.
@@ -1812,6 +1813,156 @@ model BookingTrafficTouch {
 enum ClientNoticeType {
   CREATED
   RESCHEDULED
+  CANCELLED
+}
+
+// Client SMS through the salon's own SMS service account (docs/client-notifications-api.md).
+enum SmsProviderKind {
+  ROCKET_SMS
+  SMS_ASSISTENT
+}
+
+enum SmsConnectionStatus {
+  ACTIVE
+  /// The service refused the login: sending stops until the credentials are entered again.
+  AUTH_FAILED
+}
+
+enum SmsMessageKind {
+  SELF_BOOKED
+  SELF_RESCHEDULED
+  REQUEST_CONFIRMED
+  STAFF_CREATED
+  STAFF_RESCHEDULED
+  STAFF_CANCELLED
+  REMINDER
+  TEST
+}
+
+enum SmsMessageStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  NOT_DELIVERED
+  /// The service refused it or it could not be sent: nothing went out.
+  FAILED
+  /// No clear answer from the service: it may have gone out, never retried.
+  UNKNOWN
+}
+
+/// The short link of a booking in client SMS: klendo.by/v/<code> opens the booking management page.
+model BookingShortLink {
+  /// 7 random characters of [0-9A-Za-z].
+  code      String   @id @db.VarChar(16)
+  bookingId String   @unique
+  createdAt DateTime @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+}
+
+enum SmsReminderKind {
+  DAYS_AT_TIME
+  HOURS_BEFORE
+}
+
+/// The location's account at an SMS service. One per location; replaced as a whole.
+model SmsConnection {
+  id            String              @id @default(uuid())
+  locationId    String              @unique
+  provider      SmsProviderKind
+  login         String              @db.VarChar(100)
+  /// AES-256-GCM, base64(iv|tag|data), key SMS_CREDENTIALS_KEY. Never leaves the server.
+  secret        String              @db.VarChar(500)
+  /// Null: no registered sender name yet, nothing is sent.
+  sender        String?             @db.VarChar(25)
+  status        SmsConnectionStatus @default(ACTIVE)
+  checkedAt     DateTime
+  connectedById String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+}
+
+/// What clients of the location hear about their bookings, by event and channel. A null text is the default one.
+model LocationClientNotifications {
+  locationId            String   @id
+  emailStaffCreated     Boolean  @default(true)
+  emailStaffRescheduled Boolean  @default(true)
+  emailStaffCancelled   Boolean  @default(true)
+  smsSelfBooked         Boolean  @default(false)
+  smsSelfRescheduled    Boolean  @default(false)
+  smsRequestConfirmed   Boolean  @default(false)
+  smsStaffCreated       Boolean  @default(false)
+  smsStaffRescheduled   Boolean  @default(false)
+  smsStaffCancelled     Boolean  @default(false)
+  textSelfBooked        String?  @db.VarChar(300)
+  textSelfRescheduled   String?  @db.VarChar(300)
+  textRequestConfirmed  String?  @db.VarChar(300)
+  textStaffCreated      String?  @db.VarChar(300)
+  textStaffRescheduled  String?  @db.VarChar(300)
+  textStaffCancelled    String?  @db.VarChar(300)
+  textReminder          String?  @db.VarChar(300)
+  updatedAt             DateTime @updatedAt
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+}
+
+/// Up to three SMS reminders of a location.
+model LocationSmsReminder {
+  id         String          @id @default(uuid())
+  locationId String
+  /// 1..3, the order on screen.
+  position   Int
+  enabled    Boolean         @default(false)
+  kind       SmsReminderKind
+  /// DAYS_AT_TIME: 1..3 days before, at `time` of the location.
+  days       Int?
+  /// DAYS_AT_TIME: "HH:MM", location time.
+  time       String?         @db.VarChar(5)
+  /// HOURS_BEFORE: 1, 2, 3, 6 or 12.
+  hours      Int?
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([locationId, position])
+}
+
+/// Every SMS to a client of a location: the queue and the log of the «Уведомления» section.
+model SmsMessage {
+  id                String           @id @default(uuid())
+  locationId        String
+  /// Null for TEST.
+  bookingId         String?
+  phone             String           @db.VarChar(30)
+  clientName        String?          @db.VarChar(201)
+  kind              SmsMessageKind
+  /// REMINDER: "<startAt ISO>|<sendAt ISO>", one reminder per moment of a visit.
+  reminderKey       String?          @db.VarChar(64)
+  text              String           @db.VarChar(1000)
+  segments          Int
+  provider          SmsProviderKind
+  sender            String?          @db.VarChar(25)
+  providerMessageId String?          @db.VarChar(64)
+  status            SmsMessageStatus
+  /// The service's code or ours (AUTH_FAILED, NO_SENDER).
+  errorCode         String?          @db.VarChar(50)
+  /// When to send, night already taken into account.
+  sendAt            DateTime
+  sentAt            DateTime?
+  finishedAt        DateTime?
+  /// The pg-boss job allowed to send it.
+  jobId             String?
+  attempts          Int              @default(0)
+  createdAt         DateTime         @default(now())
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  booking  Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@unique([bookingId, reminderKey])
+  @@index([locationId, createdAt])
+  @@index([status, sendAt])
+  @@index([bookingId, createdAt])
 }
 
 model BookingItem {

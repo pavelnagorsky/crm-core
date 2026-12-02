@@ -3,6 +3,7 @@ import { bookingWithItemsInclude } from '../constants/booking-with-items.include
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { booking } from '../testing/factories/booking.factory.js';
 import { BookingReservationService } from './booking-reservation.service.js';
+import { clientNotificationsStub } from '../testing/client-notifications.stub.js';
 
 describe('BookingReservationService idempotency', () => {
   const request = {
@@ -21,6 +22,7 @@ describe('BookingReservationService idempotency', () => {
     {} as never,
     {} as never,
     {} as never,
+    clientNotificationsStub() as never,
   );
   const create = vi.fn();
 

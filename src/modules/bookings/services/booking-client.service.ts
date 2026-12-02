@@ -87,6 +87,10 @@ export class BookingClientService {
     return this.lifecycle.cancelByClient(booking, dto);
   }
 
+  confirmByClient(booking: BookingWithItems): Promise<BookingWithItems> {
+    return this.lifecycle.confirmByClient(booking);
+  }
+
   async rescheduleByClient(
     booking: BookingWithItems,
     dto: RescheduleClientBookingDto,

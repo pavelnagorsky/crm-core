@@ -130,14 +130,15 @@ export class BookingResponseDto {
   @ApiProperty({
     type: Boolean,
     description:
-      'Staff email the client about this booking: the confirmation and later moves. Set at creation',
+      'Staff tell the client about this booking by email and SMS: the confirmation and later moves. Set at creation',
   })
   notifyClient: boolean;
 
   @ApiProperty({
     type: () => BookingClientNoticeDto,
     nullable: true,
-    description: 'An email to the client still waiting to go out',
+    description:
+      'A notice to the client (email and SMS) still waiting to go out',
   })
   clientNotice: BookingClientNoticeDto | null;
 

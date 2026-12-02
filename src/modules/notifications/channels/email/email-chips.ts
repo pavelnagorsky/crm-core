@@ -9,7 +9,6 @@ export const EMAIL_CHIP_TONES: Record<string, EmailChipTone> = {
   'booking-status-changed.CONFIRMED': EmailChipTone.SUCCESS,
   'booking-status-changed.RESCHEDULED': EmailChipTone.INFO,
   'booking-status-changed.CANCELLED': EmailChipTone.ERROR,
-  'booking-reminder': EmailChipTone.SECONDARY,
   'review-request': EmailChipTone.SUCCESS,
   'staff-booking-event.CREATED': EmailChipTone.SUCCESS,
   'staff-booking-event.REQUESTED': EmailChipTone.WARNING,

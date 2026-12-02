@@ -30,7 +30,7 @@ const create = (clientNotificationsEnabled = true) =>
 const message = (overrides: Partial<EmailMessage> = {}): EmailMessage =>
   ({
     id: 'm1',
-    template: 'booking-reminder',
+    template: 'review-request',
     audience: EmailAudience.CLIENT,
     recipient: 'client@example.com',
     payload: { locationId: 'l1', startAt: '2099-01-01T10:00:00.000Z' },

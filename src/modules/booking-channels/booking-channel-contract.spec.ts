@@ -122,7 +122,6 @@ describe('Location contacts response contract', () => {
           deletedAt: null,
           restoredAt: null,
           reviewsEnabled: true,
-          notifyClientOnStaffChanges: true,
           googleReviewUrl: null,
           yandexReviewUrl: null,
           priceRoundingStep: new Prisma.Decimal('1.00'),
@@ -472,7 +471,10 @@ describe('booking channel contract', () => {
   );
 
   it('preserves omitted analytics settings on update and clears blank IDs', async () => {
-    const existing = { googleAnalyticsId: 'G-ABC123DEF4', yandexMetrikaId: '12345678' };
+    const existing = {
+      googleAnalyticsId: 'G-ABC123DEF4',
+      yandexMetrikaId: '12345678',
+    };
     db.bookingPage.update.mockImplementationOnce(async ({ data }) => ({
       id: 'channel',
       ...existing,
@@ -501,7 +503,10 @@ describe('booking channel contract', () => {
     );
     expect(db.bookingPage.update).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ googleAnalyticsId: null, yandexMetrikaId: null }),
+        data: expect.objectContaining({
+          googleAnalyticsId: null,
+          yandexMetrikaId: null,
+        }),
       }),
     );
   });
@@ -560,7 +565,10 @@ describe('booking channel contract', () => {
     );
     expect(db.bookingWidget.update).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ googleAnalyticsId: null, yandexMetrikaId: null }),
+        data: expect.objectContaining({
+          googleAnalyticsId: null,
+          yandexMetrikaId: null,
+        }),
       }),
     );
   });

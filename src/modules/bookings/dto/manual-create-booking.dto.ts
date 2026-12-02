@@ -149,7 +149,7 @@ export class ManualCreateBookingDto extends CreateBookingDto {
     type: Boolean,
     required: false,
     description:
-      'Email the client about this booking: the confirmation now and later reschedules by staff. Defaults to the location notifyClientOnStaffChanges setting. Stored on the booking. Reminders, cancellations and status emails are not affected.',
+      'Tell the client about this booking by email and SMS: the confirmation now and later reschedules by staff, each channel by the location client notification settings. Defaults to true. Stored on the booking. Reminders, cancellations and status emails are not affected.',
   })
   @IsOptional()
   @IsBoolean()

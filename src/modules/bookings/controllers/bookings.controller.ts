@@ -382,15 +382,22 @@ export class BookingsController {
   ): Promise<BaseResponseDto<BookingDetailsResponseDto>> {
     const booking = await this.bookings.findByIdInLocation(locationId, id);
     await this.access.assertRead(token, booking);
-    const [review, traffic, payment] = await Promise.all([
+    const [review, traffic, payment, sms] = await Promise.all([
       this.access.canReadReview(token, locationId)
         ? this.reviews.findForBooking(booking.id)
         : null,
       this.bookings.findTrafficDetails(booking.id),
       this.bookings.getPaymentSummary(booking),
+      this.bookings.recentSms(booking.id),
     ]);
     return BaseResponseDto.success(
-      BookingDetailsResponseDto.fromBooking(booking, review, traffic, payment),
+      BookingDetailsResponseDto.fromBooking(
+        booking,
+        review,
+        traffic,
+        payment,
+        sms,
+      ),
     );
   }
 

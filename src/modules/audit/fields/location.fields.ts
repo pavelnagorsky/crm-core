@@ -21,9 +21,11 @@ export const LOCATION_AUDIT_FIELDS: FieldDescriptor<Location>[] = [
   { key: 'minimumBookingNoticeMinutes' },
   { key: 'bookingVisibility', i18n: 'bookingVisibility' },
   { key: 'isBookingConfirmationRequired', i18n: 'booleanValue' },
-  { key: 'notifyClientOnStaffChanges', i18n: 'booleanValue' },
   { key: 'anyStaffEnabled', i18n: 'booleanValue' },
   { key: 'anyStaffRule' },
-  { key: 'priceRoundingStep', format: (value) => MoneyUtils.format(value as Prisma.Decimal) },
+  {
+    key: 'priceRoundingStep',
+    format: (value) => MoneyUtils.format(value as Prisma.Decimal),
+  },
   { key: 'paymentTrackingMode', i18n: 'paymentTrackingMode' },
 ];

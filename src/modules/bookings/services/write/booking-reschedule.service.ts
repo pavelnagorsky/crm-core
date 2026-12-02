@@ -8,6 +8,7 @@ import { hasStaffOverlap } from '../../../../shared/scheduling/has-staff-overlap
 import { resolveItemStaffAssignments } from '../../../../shared/scheduling/resolve-item-staff-assignments.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
+import { ClientNotificationsFacade } from '../../../client-notifications/client-notifications.facade.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { StaffEarningsService } from '../../../payroll/earnings/services/staff-earnings.service.js';
@@ -24,10 +25,11 @@ import {
   resolveClientRescheduleStart,
 } from '../../rules/booking-client.rules.js';
 import {
+  clientNoticeSendAt,
   clientRescheduleClientNotice,
   staffRescheduleClientNotice,
 } from '../../rules/booking-client-notice.rules.js';
-import { reminderDueAt } from '../../rules/booking-reminder.rules.js';
+import { toSmsBooking } from '../../utils/sms-booking.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
 import { NotificationsService } from '../../../notifications/services/notifications.service.js';
 import { BookingRepricing } from '../../interfaces/booking-repricing.interface.js';
@@ -46,6 +48,7 @@ export class BookingRescheduleService {
     private readonly slots: BookingSlotLockService,
     private readonly notifications: NotificationsService,
     private readonly repricing: BookingRepricingService,
+    private readonly clientNotifications: ClientNotificationsFacade,
   ) {}
 
   /** Hooks run in the same transaction: see BookingWriteHooks. */
@@ -82,7 +85,8 @@ export class BookingRescheduleService {
       },
       beforeLock: (tx) => this.repricing.holdLimits(tx, old, priced.repricing),
       // Draft products are priced at the new visit start.
-      afterUpdate: (booking, tx) => this.orders.repriceBookingDrafts(booking, tx),
+      afterUpdate: (booking, tx) =>
+        this.orders.repriceBookingDrafts(booking, tx),
     });
   }
 
@@ -131,6 +135,10 @@ export class BookingRescheduleService {
     }
     // Prices of the new staff and time, if the caller re-prices.
     const priceWrite = (await hooks.prepare?.(items)) ?? {};
+    const emailOnMove = clientInitiated
+      ? false
+      : (await this.clientNotifications.emailSettings(old.locationId))
+          .staffRescheduled;
     return this.db.$transaction(
       async (tx) => {
         await hooks.beforeLock?.(tx);
@@ -162,6 +170,7 @@ export class BookingRescheduleService {
         const nextStartAt = new Date(
           Math.min(...items.map((item) => item.startAt.getTime())),
         );
+        const now = new Date();
         const updated = await tx.booking.update({
           where: { id: old.id },
           data: {
@@ -171,24 +180,26 @@ export class BookingRescheduleService {
             endAt: new Date(
               Math.max(...items.map((item) => item.endAt.getTime())),
             ),
-            // The reminder named the old time; the new time needs its own.
-            ...(nextStartAt.getTime() !== old.startAt.getTime() && {
-              reminderSentAt: null,
-              reminderDueAt: reminderDueAt(
-                { status: old.status, startAt: nextStartAt },
-                new Date(),
-              ),
-            }),
             ...(clientInitiated
               ? clientRescheduleClientNotice({ ...old, ...notice })
               : staffRescheduleClientNotice(
                   { ...old, ...notice },
                   {
                     startAt: nextStartAt,
-                    clientEmail: this.nextClientEmail(old, data),
+                    clientEmail: this.nextClientContact(
+                      old,
+                      data,
+                      'clientEmail',
+                    ),
+                    clientPhone: this.nextClientContact(
+                      old,
+                      data,
+                      'clientPhone',
+                    ),
                   },
-                  location.notifyClientOnStaffChanges,
-                  new Date(),
+                  emailOnMove,
+                  now,
+                  clientNoticeSendAt(now, location.timezone),
                 )),
           },
           include: bookingWithItemsInclude,
@@ -196,6 +207,12 @@ export class BookingRescheduleService {
         // Emails not yet sent name the old time.
         if (nextStartAt.getTime() !== old.startAt.getTime())
           await this.notifications.cancelPendingForBooking(old.id, tx);
+        if (clientInitiated)
+          await this.clientNotifications.queueSelfEvent(
+            tx,
+            toSmsBooking(updated),
+            'SELF_RESCHEDULED',
+          );
         if (old.status === BookingStatus.COMPLETED) {
           const order = await this.orders.syncCompletedBooking(
             updated,
@@ -234,13 +251,13 @@ export class BookingRescheduleService {
     await this.saveItemSchedule(booking.locationId, booking.items, tx);
   }
 
-  private nextClientEmail(
+  private nextClientContact(
     old: BookingWithItems,
     data: Prisma.BookingUpdateInput,
+    field: 'clientEmail' | 'clientPhone',
   ): string | null {
-    return typeof data.clientEmail === 'string' || data.clientEmail === null
-      ? data.clientEmail
-      : old.clientEmail;
+    const next = data[field];
+    return typeof next === 'string' || next === null ? next : old[field];
   }
 
   private async assignItemStaff(

@@ -6,7 +6,6 @@ export enum EmailTemplate {
   BOOKING_CONFIRMED = 'booking-confirmed',
   BOOKING_PENDING = 'booking-pending',
   BOOKING_STATUS_CHANGED = 'booking-status-changed',
-  BOOKING_REMINDER = 'booking-reminder',
   REVIEW_REQUEST = 'review-request',
   STAFF_BOOKING_EVENT = 'staff-booking-event',
   SUBSCRIPTION_TRIAL_ENDING = 'subscription-trial-ending',

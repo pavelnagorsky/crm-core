@@ -1,0 +1,48 @@
+import { SmsMessageKind } from '@prisma/client';
+import { SmsEventSetting } from '../interfaces/sms-event-setting.interface.js';
+
+/** The six event rows of the «Клиентам» table, in screen order. */
+export const SMS_EVENT_SETTINGS: readonly SmsEventSetting[] = [
+  {
+    key: 'selfBooked',
+    kind: SmsMessageKind.SELF_BOOKED,
+    toggle: 'smsSelfBooked',
+    text: 'textSelfBooked',
+  },
+  {
+    key: 'selfRescheduled',
+    kind: SmsMessageKind.SELF_RESCHEDULED,
+    toggle: 'smsSelfRescheduled',
+    text: 'textSelfRescheduled',
+  },
+  {
+    key: 'requestConfirmed',
+    kind: SmsMessageKind.REQUEST_CONFIRMED,
+    toggle: 'smsRequestConfirmed',
+    text: 'textRequestConfirmed',
+  },
+  {
+    key: 'staffCreated',
+    kind: SmsMessageKind.STAFF_CREATED,
+    toggle: 'smsStaffCreated',
+    text: 'textStaffCreated',
+  },
+  {
+    key: 'staffRescheduled',
+    kind: SmsMessageKind.STAFF_RESCHEDULED,
+    toggle: 'smsStaffRescheduled',
+    text: 'textStaffRescheduled',
+  },
+  {
+    key: 'staffCancelled',
+    kind: SmsMessageKind.STAFF_CANCELLED,
+    toggle: 'smsStaffCancelled',
+    text: 'textStaffCancelled',
+  },
+];
+
+export function smsEventSetting(kind: SmsMessageKind): SmsEventSetting {
+  const setting = SMS_EVENT_SETTINGS.find((item) => item.kind === kind);
+  if (!setting) throw new Error(`No settings row for SMS kind ${kind}`);
+  return setting;
+}

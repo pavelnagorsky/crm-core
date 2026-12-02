@@ -3,27 +3,35 @@ import { CronExpression } from '@nestjs/schedule';
 import { ExclusiveCron } from '../../../shared/cron/decorators/exclusive-cron.decorator.js';
 import { CLICK_ID_RETENTION_DAYS } from '../../../shared/traffic/constants/traffic-limits.constants.js';
 import { BookingStatus, ClientNoticeType, Prisma } from '@prisma/client';
+import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { BookingNotificationData } from '../../notifications/interfaces/booking-notification-data.interface.js';
 import { HasEmailChannel } from '../../notifications/interfaces/has-email-channel.interface.js';
 import { AbstractNotification } from '../../notifications/messages/abstract.notification.js';
-import { BookingReminderNotification } from '../../notifications/messages/booking-reminder.notification.js';
 import { ReviewRequestNotification } from '../../notifications/messages/review-request.notification.js';
 import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingsFacade } from '../bookings.facade.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import {
-  isClientNoticeSendable,
+  clientNoticeToSend,
   NO_CLIENT_NOTICE,
 } from '../rules/booking-client-notice.rules.js';
+import { toSmsBooking } from '../utils/sms-booking.js';
 import { reviewRequestWindow } from '../rules/booking-cron.rules.js';
 import { BookingClientTokenService } from './booking-client-token.service.js';
 import { BookingEventsService } from './booking-events.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The SMS of each staff change notice. */
+const STAFF_NOTICE_SMS = {
+  [ClientNoticeType.CREATED]: 'STAFF_CREATED',
+  [ClientNoticeType.RESCHEDULED]: 'STAFF_RESCHEDULED',
+  [ClientNoticeType.CANCELLED]: 'STAFF_CANCELLED',
+} as const satisfies Record<ClientNoticeType, string>;
 
 @Injectable()
 export class BookingCronService {
@@ -37,64 +45,8 @@ export class BookingCronService {
     private readonly reviews: ReviewsFacade,
     private readonly clientTokens: BookingClientTokenService,
     private readonly events: BookingEventsService,
+    private readonly clientNotifications: ClientNotificationsFacade,
   ) {}
-
-  @ExclusiveCron('0 */15 * * * *')
-  async sendReminders(): Promise<void> {
-    const now = new Date();
-
-    const bookings = await this.db.booking.findMany({
-      where: {
-        reminderDueAt: { lte: now },
-        startAt: { gt: now },
-        status: BookingStatus.CONFIRMED,
-        clientEmail: { not: null },
-        reminderSentAt: null,
-        // The pending creation or move email goes first.
-        clientNoticeAt: null,
-        deletedAt: null,
-        location: ACTIVE_LOCATION_WHERE,
-      },
-      include: { items: { orderBy: { sortOrder: 'asc' } } },
-    });
-
-    if (!bookings.length) return;
-
-    this.logger.log(`Sending reminders for ${bookings.length} booking(s)`);
-
-    const locationIds = [...new Set(bookings.map((b) => b.locationId))];
-    const locales = await this.locationService.getLocalesByIds(locationIds);
-
-    await Promise.all(
-      bookings.map(async (booking) => {
-        const locale = locales.get(booking.locationId);
-        if (!locale) return;
-        await this.claim(
-          booking,
-          {
-            where: {
-              id: booking.id,
-              deletedAt: null,
-              reminderSentAt: null,
-              clientNoticeAt: null,
-              updatedAt: booking.updatedAt,
-              status: BookingStatus.CONFIRMED,
-              location: ACTIVE_LOCATION_WHERE,
-            },
-            // Bookkeeping, not an edit: keeps the version staff hold in an open form valid.
-            data: { reminderSentAt: now, updatedAt: booking.updatedAt },
-          },
-          () =>
-            new BookingReminderNotification(
-              this.notificationData(booking, locale.timezone),
-              this.clientTokens.managementUrl(
-                this.clientTokens.generateClientToken(booking.id),
-              ),
-            ),
-        );
-      }),
-    );
-  }
 
   /** Asks clients of recently completed visits for a review, once per booking. */
   @ExclusiveCron(CronExpression.EVERY_HOUR)
@@ -162,7 +114,10 @@ export class BookingCronService {
     );
   }
 
-  /** Sends the emails queued by staff creating or moving a booking once the undo window passes. */
+  /**
+   * Sends the notices queued by staff creating, moving or cancelling a booking once the undo
+   * window passes. What to say follows the booking now; each channel follows its settings then.
+   */
   @ExclusiveCron(CronExpression.EVERY_MINUTE)
   async sendClientNotices(): Promise<void> {
     const now = new Date();
@@ -176,7 +131,7 @@ export class BookingCronService {
     });
     if (!bookings.length) return;
 
-    this.logger.log(`Sending ${bookings.length} queued client email(s)`);
+    this.logger.log(`Sending ${bookings.length} queued client notice(s)`);
 
     const settings = new Map(
       await Promise.all(
@@ -184,9 +139,10 @@ export class BookingCronService {
           async (locationId) =>
             [
               locationId,
-              await this.locationService
-                .getBookingSettings(locationId)
-                .catch(() => null),
+              await Promise.all([
+                this.locationService.getBookingSettings(locationId),
+                this.clientNotifications.emailSettings(locationId),
+              ]).catch(() => null),
             ] as const,
         ),
       ),
@@ -196,6 +152,8 @@ export class BookingCronService {
       bookings.map(async (booking) => {
         const location = settings.get(booking.locationId);
         if (!location) return;
+        const [locale, email] = location;
+        const kind = clientNoticeToSend(booking, now);
         await this.claim(
           booking,
           {
@@ -211,26 +169,44 @@ export class BookingCronService {
             data: { ...NO_CLIENT_NOTICE, updatedAt: booking.updatedAt },
           },
           () => {
-            if (
-              !isClientNoticeSendable(
-                booking,
-                location.notifyClientOnStaffChanges,
-                now,
-              )
-            )
-              return null;
-            return booking.clientNoticeType === ClientNoticeType.CREATED
-              ? this.events.createdNotification(booking, location.timezone)
-              : this.events.statusNotification(
-                  booking,
-                  'RESCHEDULED',
-                  {
-                    previousStartAt: booking.clientNoticeFromStartAt,
-                    previousServicesTotal: booking.clientNoticeFromTotal,
-                  },
-                  location,
-                );
+            switch (kind) {
+              case ClientNoticeType.CREATED:
+                return email.staffCreated
+                  ? this.events.createdNotification(booking, locale.timezone)
+                  : null;
+              case ClientNoticeType.RESCHEDULED:
+                return email.staffRescheduled
+                  ? this.events.statusNotification(
+                      booking,
+                      'RESCHEDULED',
+                      {
+                        previousStartAt: booking.clientNoticeFromStartAt,
+                        previousServicesTotal: booking.clientNoticeFromTotal,
+                      },
+                      locale,
+                    )
+                  : null;
+              case ClientNoticeType.CANCELLED:
+                return email.staffCancelled
+                  ? this.events.statusNotification(
+                      booking,
+                      'CANCELLED',
+                      { cancellationReason: booking.cancellationReason },
+                      locale,
+                    )
+                  : null;
+              default:
+                return null;
+            }
           },
+          kind
+            ? (tx) =>
+                this.clientNotifications.queueStaffNotice(
+                  tx,
+                  toSmsBooking(booking),
+                  STAFF_NOTICE_SMS[kind],
+                )
+            : undefined,
         );
       }),
     );
@@ -263,13 +239,14 @@ export class BookingCronService {
   }
 
   /**
-   * Marks the booking as notified only if it is unchanged, so each email goes out once. The email
-   * is queued in the same transaction: a booking is never marked without its email queued.
+   * Marks the booking as notified only if it is unchanged, so each message goes out once. The
+   * email and the SMS are queued in the same transaction: a booking is never marked without them.
    */
   private async claim(
     booking: Pick<BookingWithItems, 'id' | 'locationId'>,
     update: Prisma.BookingUpdateManyArgs,
     notification: () => (AbstractNotification & HasEmailChannel) | null,
+    sms?: (tx: Prisma.TransactionClient) => Promise<void>,
   ): Promise<void> {
     try {
       await this.db.$transaction(async (tx) => {
@@ -284,6 +261,7 @@ export class BookingCronService {
         if (count !== 1) return;
         const email = notification();
         if (email) await this.notifications.enqueue(email, tx);
+        await sms?.(tx);
       });
     } catch (error) {
       // Rolled back: the booking stays unmarked and the next run picks it up.

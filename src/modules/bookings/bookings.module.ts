@@ -21,10 +21,12 @@ import { BookingCreateFacade } from './booking-create.facade.js';
 import { BookingsFacade } from './bookings.facade.js';
 import { BookingsController } from './controllers/bookings.controller.js';
 import { BookingClientController } from './controllers/booking-client.controller.js';
+import { BookingLinkController } from './controllers/booking-link.controller.js';
 import { PublicSlotsController } from './controllers/public-slots.controller.js';
 import { BookingsExportService } from './export/services/bookings-export.service.js';
 import { BookingClientTokenService } from './services/booking-client-token.service.js';
 import { BookingClientService } from './services/booking-client.service.js';
+import { BookingLinkTokenService } from './services/booking-link-token.service.js';
 import { BookingAccessService } from './services/booking-access.service.js';
 import { BookingCronService } from './services/booking-cron.service.js';
 import { BookingEventsService } from './services/booking-events.service.js';
@@ -40,6 +42,7 @@ import { BookingStaffingPreviewService } from './services/booking-staffing-previ
 import { PublicSlotPricingService } from './services/public-slot-pricing.service.js';
 import { BookingWriteLockService } from './services/booking-write-lock.service.js';
 import { BookingClientLinkService } from './services/write/booking-client-link.service.js';
+import { ClientNotificationsModule } from '../client-notifications/client-notifications.module.js';
 import { BookingLifecycleService } from './services/write/booking-lifecycle.service.js';
 import { BookingMutationService } from './services/write/booking-mutation.service.js';
 import { BookingPaymentService } from './services/write/booking-payment.service.js';
@@ -74,6 +77,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     PaymentsModule,
     ReviewsModule,
     NotificationsModule,
+    ClientNotificationsModule,
     PhoneVerificationModule,
     I18nModule,
     RateLimitModule,
@@ -81,10 +85,12 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
   controllers: [
     BookingsController,
     BookingClientController,
+    BookingLinkController,
     PublicSlotsController,
   ],
   providers: [
     BookingClientService,
+    BookingLinkTokenService,
     BookingAccessService,
     BookingReservationService,
     BookingPhoneGuardService,

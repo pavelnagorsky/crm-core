@@ -26,6 +26,7 @@ import { PricingSnapshotService } from '../pricing/services/pricing-snapshot.ser
 import { ReadConsistency } from '../../shared/cache/enums/read-consistency.enum.js';
 import { phoneGuardStub } from './testing/phone-guard.stub.js';
 import { pricingContextStub } from '../pricing/testing/pricing-context.stub.js';
+import { clientNotificationsStub } from './testing/client-notifications.stub.js';
 
 function setup() {
   const services = [
@@ -253,6 +254,7 @@ function setup() {
     {} as never,
     {} as never,
     {} as never,
+    clientNotificationsStub() as never,
   );
   const clients = { resolveForBooking: vi.fn() };
   const create = new BookingCreateFacade(
@@ -268,6 +270,7 @@ function setup() {
     { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
     {} as never,
     pricingContextStub(),
+    clientNotificationsStub() as never,
   );
   const resolve = new BookingSetupService(
     catalog as never,
@@ -517,6 +520,7 @@ describe('Parallel bundle booking', () => {
         booking: { findMany: vi.fn(async () => []) },
       } as never,
       { summaries: vi.fn(async () => new Map()) } as never,
+      clientNotificationsStub() as never,
     );
     const feed = await read.listForCalendar(
       'location',

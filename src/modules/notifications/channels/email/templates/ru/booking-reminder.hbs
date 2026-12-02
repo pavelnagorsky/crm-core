@@ -1,7 +1,0 @@
-{{> greeting name=clientFirstName body=(tv "body")}}
-{{> bookingDetails}}
-{{#if manageLink}}
-{{> button href=manageLink label=(t "email" "common" "manageAction")}}
-{{/if}}
-<p style="margin: 0; font-size: 14px; line-height: 22px; color: #637381;">{{tv "hint"}}</p>
-{{#if manageLink}}{{> linkFallback href=manageLink}}{{/if}}
