@@ -19,6 +19,8 @@ import {
   REFRESH_TOKEN_TTL_MS,
 } from '../../../config/token-expiration.config.js';
 import { DatabaseService } from '../../../database/database.service.js';
+import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { normalizeEmail } from '../../../shared/decorators/normalize-email.decorator.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AccessService } from '../../access/services/access.service.js';
@@ -34,6 +36,7 @@ import { ResetPasswordRequestDto } from '../dto/reset-password-request.dto.js';
 import { ResetPasswordDto } from '../dto/reset-password.dto.js';
 import { TokenPayloadDto } from '../dto/token-payload.dto.js';
 import { LoginErrorEnum } from '../enums/login-error.enum.js';
+import { OAuthProviderEnum } from '../enums/oauth-provider.enum.js';
 import { ITokens } from '../interfaces/tokens.interface.js';
 import { loginErrorCode } from '../utils/login-error-code.js';
 import { PasswordResetService } from './password-reset.service.js';
@@ -58,11 +61,18 @@ export class AuthService {
 
   async register(dto: RegisterDto): Promise<void> {
     const existing = await this.userService.findByEmail(dto.email);
-    if (existing)
+    if (existing) {
+      // An account from social sign-in has no password: the owner sets one through password reset.
+      this.logger.warn(
+        `register rejected: userId=${existing.id} reason=${existing.passwordHash ? 'EMAIL_ALREADY_IN_USE' : 'PASSWORD_NOT_SET'}`,
+      );
       throw new AppException(
-        ErrorCode.EMAIL_ALREADY_IN_USE,
+        existing.passwordHash
+          ? ErrorCode.EMAIL_ALREADY_IN_USE
+          : ErrorCode.PASSWORD_NOT_SET,
         HttpStatus.CONFLICT,
       );
+    }
 
     if (dto.phone) {
       const existingPhone = await this.userService.findByPhone(dto.phone);
@@ -222,23 +232,56 @@ export class AuthService {
       throw new UnauthorizedException('OAuth provider email required');
     }
 
-    let user = await this.userService.findByEmail(dto.email);
-    const isNewUser = !user;
-    if (!user) {
-      user = await this.userService.create({
-        email: dto.email,
-        emailVerifiedAt: new Date(),
-      });
-      this.logger.log(
-        `oauth register: userId=${user.id} email=${user.email} provider=${dto.providerType}`,
-      );
-    } else {
+    const email = normalizeEmail(dto.email);
+    const found = await this.findOrCreateOAuthUser(email, dto.providerType);
+    let { user } = found;
+    if (!found.isNewUser) {
+      if (
+        !user.emailVerifiedAt &&
+        (await this.userService.confirmEmailByProvider(user.id))
+      ) {
+        user = await this.userService.findById(user.id);
+        this.logger.log(
+          `oauth confirmed email and dropped password: userId=${user.id} provider=${dto.providerType}`,
+        );
+      }
       this.logger.log(
         `oauth login: userId=${user.id} provider=${dto.providerType}`,
       );
     }
     const tokens = await this.issueTokens(user, userAgent);
-    return { ...tokens, isNewUser };
+    return { ...tokens, isNewUser: found.isNewUser };
+  }
+
+  private async findOrCreateOAuthUser(
+    email: string,
+    provider: OAuthProviderEnum,
+  ): Promise<{ user: User; isNewUser: boolean }> {
+    const existing = await this.userService.findByEmail(email);
+    if (existing) return { user: existing, isNewUser: false };
+    try {
+      const user = await this.userService.create({
+        email,
+        emailVerifiedAt: new Date(),
+      });
+      this.logger.log(
+        `oauth register: userId=${user.id} email=${user.email} provider=${provider}`,
+      );
+      return { user, isNewUser: true };
+    } catch (error) {
+      // A parallel first sign-in (double click, two tabs) created the account first.
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION
+      )
+        throw error;
+      const user = await this.userService.findByEmail(email);
+      if (!user) throw error;
+      this.logger.log(
+        `oauth register race: userId=${user.id} provider=${provider}`,
+      );
+      return { user, isNewUser: false };
+    }
   }
 
   private async issueTokens(

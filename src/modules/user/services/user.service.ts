@@ -77,8 +77,33 @@ export class UserService {
       where: { id, emailVerifiedAt: null },
       data: { emailVerifiedAt: new Date() },
     });
-    if (count !== 1) throw new UnauthorizedException();
+    if (count !== 1) {
+      // The link is single-use: a confirmed account gets a distinct code but no session.
+      const user = await tx.user.findUnique({
+        where: { id },
+        select: { emailVerifiedAt: true },
+      });
+      if (user?.emailVerifiedAt)
+        throw new AppException(
+          ErrorCode.EMAIL_ALREADY_CONFIRMED,
+          HttpStatus.CONFLICT,
+        );
+      throw new UnauthorizedException();
+    }
     return this.findById(id, tx);
+  }
+
+  /**
+   * Confirms the email of an unconfirmed account through a provider that verified it.
+   * Drops the password: anyone could have set it before the address was proven.
+   * Returns false when the email was already confirmed.
+   */
+  async confirmEmailByProvider(id: string): Promise<boolean> {
+    const { count } = await this.db.user.updateMany({
+      where: { id, emailVerifiedAt: null },
+      data: { emailVerifiedAt: new Date(), passwordHash: null },
+    });
+    return count === 1;
   }
 
   /** Records a confirmation email send for an unconfirmed user unless one was sent after `cutoff`. */

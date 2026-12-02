@@ -2,6 +2,7 @@ import { Body, Controller, Post, Res, UseGuards } from '@nestjs/common';
 import {
   ApiBody,
   ApiBadRequestResponse,
+  ApiConflictResponse,
   ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
@@ -45,7 +46,11 @@ import { AuthService } from '../services/auth.service.js';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  @ApiOperation({ summary: 'Register' })
+  @ApiOperation({
+    summary: 'Register',
+    description:
+      'Conflict EMAIL_ALREADY_IN_USE when the email has an account with a password, PASSWORD_NOT_SET when its account came from social sign-in and has no password (set one through password reset).',
+  })
   @ApiOkResponse({ type: ApiResponse(AuthDto) })
   @ApiOkResponse({
     type: ValidationErrorResponseDto,
@@ -113,6 +118,10 @@ export class AuthController {
       'Email confirmed successfully. Returns an access token and sets the refresh token cookie. The confirmation link can only be used once.',
   })
   @ApiUnauthorizedResponse({ type: UnauthorizedResponseDto })
+  @ApiConflictResponse({
+    description:
+      'EMAIL_ALREADY_CONFIRMED: the link is valid but the email is already confirmed (by this link, social sign-in or password reset). No session is issued.',
+  })
   @UseGuards(JwtEmailGuard)
   @StrictRateLimit()
   @Post('confirm-email')

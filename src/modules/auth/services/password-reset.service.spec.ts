@@ -55,7 +55,22 @@ describe('PasswordResetService', () => {
     password: 'NewPassword123',
   };
 
-  it('consumes the code, changes the password and revokes refresh tokens in the same transaction', async () => {
+  it('keeps the existing email confirmation date', async () => {
+    const { service, tx, users } = setup();
+    const emailVerifiedAt = new Date('2026-01-01T00:00:00Z');
+    users.findByEmail.mockResolvedValue({
+      id: 'user',
+      email: 'user@example.com',
+      emailVerifiedAt,
+    });
+    await service.reset(request);
+    expect(users.update).toHaveBeenCalledWith(
+      'user',
+      { passwordHash: expect.any(String), emailVerifiedAt },
+      tx,
+    );
+  });
+  it('consumes the code, changes the password, confirms the email and revokes refresh tokens in the same transaction', async () => {
     const { service, tx, users, epochs } = setup();
     await service.reset(request);
     expect(tx.passwordResetCode.deleteMany).toHaveBeenCalledWith({
@@ -68,7 +83,7 @@ describe('PasswordResetService', () => {
     });
     expect(users.update).toHaveBeenCalledWith(
       'user',
-      { passwordHash: expect.any(String) },
+      { passwordHash: expect.any(String), emailVerifiedAt: expect.any(Date) },
       tx,
     );
     expect(tx.refreshToken.deleteMany).toHaveBeenCalledWith({

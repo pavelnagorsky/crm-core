@@ -114,7 +114,12 @@ export class PasswordResetService {
         },
       });
       if (count !== 1) this.invalidCode();
-      await this.users.update(user.id, { passwordHash }, tx);
+      // The code came by email, so the reset also proves ownership of the address.
+      await this.users.update(
+        user.id,
+        { passwordHash, emailVerifiedAt: user.emailVerifiedAt ?? new Date() },
+        tx,
+      );
       await tx.refreshToken.deleteMany({ where: { userId: user.id } });
       await this.epochs.bump(user.id, tx);
     });

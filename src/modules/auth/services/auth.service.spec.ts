@@ -2,7 +2,7 @@ import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtService } from '@nestjs/jwt';
-import { User, UserRole } from '@prisma/client';
+import { Prisma, User, UserRole } from '@prisma/client';
 import { createHash } from 'crypto';
 import { DatabaseService } from '../../../database/database.service.js';
 import { PermissionCalculator } from '../../access/calculators/permission.calculator.js';
@@ -49,6 +49,7 @@ describe('AuthService refresh token storage', () => {
     create: vi.fn(),
     findByEmail: vi.fn().mockResolvedValue(user),
     findById: vi.fn().mockResolvedValue(user),
+    confirmEmailByProvider: vi.fn().mockResolvedValue(true),
   };
   const jwt = {
     signAsync: vi.fn(
@@ -161,6 +162,81 @@ describe('AuthService refresh token storage', () => {
       isNewUser: true,
     });
     expect(users.create).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [null, 'PASSWORD_NOT_SET'],
+    ['hash', 'EMAIL_ALREADY_IN_USE'],
+  ])(
+    'rejects registration on a taken email with passwordHash=%s as %s',
+    async (passwordHash, errorCode) => {
+      users.findByEmail.mockResolvedValueOnce({ ...user, passwordHash });
+      await expect(
+        service.register({
+          email: user.email!,
+          password: 'Password123',
+          firstName: 'Anna',
+          lastName: 'Ivanova',
+        } as never),
+      ).rejects.toMatchObject({ errorCode });
+      expect(users.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('signs in to the account a parallel first OAuth sign-in created', async () => {
+    users.findByEmail.mockResolvedValueOnce(null).mockResolvedValueOnce(user);
+    users.create.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: 'test',
+      }),
+    );
+    await expect(
+      service.handleOAuth(
+        { email: user.email!, providerType: 'GOOGLE' } as never,
+        'browser',
+      ),
+    ).resolves.toMatchObject({ isNewUser: false });
+    expect(db.refreshToken.create).toHaveBeenCalledOnce();
+  });
+
+  it('finds and creates OAuth accounts by the lowercased email', async () => {
+    users.findByEmail.mockResolvedValueOnce(null);
+    users.create.mockResolvedValueOnce(user);
+    await service.handleOAuth(
+      { email: 'Anna@Example.COM', providerType: 'GOOGLE' } as never,
+      'browser',
+    );
+    expect(users.findByEmail).toHaveBeenCalledWith('anna@example.com');
+    expect(users.create).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'anna@example.com' }),
+    );
+  });
+
+  it('signs in to an account with a confirmed email without touching it', async () => {
+    await service.handleOAuth(
+      { email: user.email!, providerType: 'GOOGLE' } as never,
+      'browser',
+    );
+    expect(users.confirmEmailByProvider).not.toHaveBeenCalled();
+    expect(users.create).not.toHaveBeenCalled();
+  });
+
+  it('confirms the email of an unconfirmed account and signs in to it', async () => {
+    users.findByEmail.mockResolvedValueOnce({
+      ...user,
+      emailVerifiedAt: null,
+      passwordHash: 'hash',
+    });
+    await expect(
+      service.handleOAuth(
+        { email: user.email!, providerType: 'GOOGLE' } as never,
+        'browser',
+      ),
+    ).resolves.toMatchObject({ isNewUser: false });
+    expect(users.confirmEmailByProvider).toHaveBeenCalledWith(user.id);
+    expect(users.create).not.toHaveBeenCalled();
+    expect(db.refreshToken.create).toHaveBeenCalledOnce();
   });
 
   it('embeds scoped permissions and memberships when issuing JWT', async () => {
@@ -330,15 +406,27 @@ describe('AuthService email confirmation', () => {
     });
   });
 
-  it('rejects an already confirmed or missing user without issuing a session', async () => {
+  it('rejects an already confirmed user with a distinct code and no session', async () => {
     const { service, tx, access } = setup();
     tx.user.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.confirmEmail(user.id, null)).rejects.toMatchObject({
+      errorCode: 'EMAIL_ALREADY_CONFIRMED',
+    });
+
+    expect(access.resolvePermissions).not.toHaveBeenCalled();
+    expect(tx.refreshToken.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a missing user without issuing a session', async () => {
+    const { service, tx, access } = setup();
+    tx.user.updateMany.mockResolvedValue({ count: 0 });
+    tx.user.findUnique.mockResolvedValue(null);
 
     await expect(service.confirmEmail(user.id, null)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
 
-    expect(tx.user.findUnique).not.toHaveBeenCalled();
     expect(access.resolvePermissions).not.toHaveBeenCalled();
     expect(tx.refreshToken.create).not.toHaveBeenCalled();
   });
@@ -359,12 +447,12 @@ describe('AuthService email confirmation', () => {
       'rejected',
     ]);
     expect(results[1]).toMatchObject({
-      reason: expect.any(UnauthorizedException),
+      reason: { errorCode: 'EMAIL_ALREADY_CONFIRMED' },
     });
     expect(tx.refreshToken.create).toHaveBeenCalledOnce();
-    await expect(service.confirmEmail(user.id, null)).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
+    await expect(service.confirmEmail(user.id, null)).rejects.toMatchObject({
+      errorCode: 'EMAIL_ALREADY_CONFIRMED',
+    });
     expect(tx.refreshToken.create).toHaveBeenCalledOnce();
   });
 

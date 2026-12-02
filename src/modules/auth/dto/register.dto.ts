@@ -7,6 +7,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { IsOptionalPhone } from '../../../shared/decorators/is-phone.decorator.js';
+import { NormalizeEmail } from '../../../shared/decorators/normalize-email.decorator.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
 
 export class RegisterDto {
@@ -23,6 +24,7 @@ export class RegisterDto {
   lastName?: string;
 
   @ApiProperty({ type: String })
+  @NormalizeEmail()
   @IsEmail()
   email: string;
 

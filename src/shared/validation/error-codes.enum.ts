@@ -35,6 +35,10 @@ export const ErrorCode = {
     code: 'EMAIL_NOT_CONFIRMED',
     message: 'Email not confirmed',
   },
+  EMAIL_ALREADY_CONFIRMED: {
+    code: 'EMAIL_ALREADY_CONFIRMED',
+    message: 'Email already confirmed',
+  },
   PASSWORD_NOT_SET: { code: 'PASSWORD_NOT_SET', message: 'Password not set' },
   INVALID_RESET_CODE: {
     code: 'INVALID_RESET_CODE',
