@@ -15,6 +15,7 @@ export function defaultClientNotifications(
     smsStaffCreated: false,
     smsStaffRescheduled: false,
     smsStaffCancelled: false,
+    smsReviewRequest: false,
     textSelfBooked: null,
     textSelfRescheduled: null,
     textRequestConfirmed: null,
@@ -22,5 +23,6 @@ export function defaultClientNotifications(
     textStaffRescheduled: null,
     textStaffCancelled: null,
     textReminder: null,
+    textReviewRequest: null,
   };
 }

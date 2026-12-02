@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JobQueueModule } from '../../shared/queue/job-queue.module.js';
 import { LocationModule } from '../location/location.module.js';
+import { ReviewsModule } from '../reviews/reviews.module.js';
 import { SmsConnectionModule } from '../sms-connection/sms-connection.module.js';
 import { StaffModule } from '../staff/staff.module.js';
 import { ClientNotificationsController } from './controllers/client-notifications.controller.js';
@@ -20,7 +21,13 @@ import { SmsTestService } from './services/sms-test.service.js';
 
 /** Client SMS: settings, texts, night, reminders, queue, log and delivery statuses. */
 @Module({
-  imports: [SmsConnectionModule, LocationModule, StaffModule, JobQueueModule],
+  imports: [
+    SmsConnectionModule,
+    LocationModule,
+    StaffModule,
+    ReviewsModule,
+    JobQueueModule,
+  ],
   controllers: [ClientNotificationsController],
   providers: [
     BookingShortLinkService,

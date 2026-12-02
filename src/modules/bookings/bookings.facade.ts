@@ -277,6 +277,11 @@ export class BookingsFacade {
     return this.mutation.delete(booking, actor);
   }
 
+  /** The short link of the booking (`klendo.by/v/<code>`), the one SMS carry. */
+  shortLink(bookingId: string): Promise<string> {
+    return this.clientNotifications.shortLink(bookingId);
+  }
+
   /** The latest SMS to the client about the booking, for its card. */
   async recentSms(bookingId: string): Promise<BookingSmsDto[]> {
     const summary = await this.clientNotifications.smsSummary([bookingId]);

@@ -39,4 +39,10 @@ export class UpdateSmsEventNotificationsDto {
   @ValidateNested()
   @Type(() => UpdateSmsEventNotificationDto)
   staffCancelled: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  reviewRequest: UpdateSmsEventNotificationDto;
 }

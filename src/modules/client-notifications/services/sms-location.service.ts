@@ -25,6 +25,11 @@ export class SmsLocationService {
     };
   }
 
+  /** «Собирать отзывы» of the location: off means no review requests at all. */
+  async reviewsEnabled(locationId: string): Promise<boolean> {
+    return (await this.locations.getBookingSettings(locationId)).reviewsEnabled;
+  }
+
   async lengthContext(locationId: string): Promise<SmsLengthContext> {
     const [profile, staff] = await Promise.all([
       this.profile(locationId),

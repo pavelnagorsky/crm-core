@@ -56,6 +56,7 @@ import { BookingPriceRuleStatsService } from './services/read/booking-price-rule
 import { BookingPriceAnalyticsService } from './services/read/booking-price-analytics.service.js';
 import { BookingPromotionReportService } from './services/read/booking-promotion-report.service.js';
 import { BookingReadService } from './services/read/booking-read.service.js';
+import { BookingReviewRequestReadService } from './services/read/booking-review-request-read.service.js';
 import { BookingSetupService } from './services/setup/booking-setup.service.js';
 import { BookingStaffNotificationService } from './services/booking-staff-notification.service.js';
 import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strategy.js';
@@ -118,6 +119,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingMutationService,
     BookingCalendarReadService,
     BookingReadService,
+    BookingReviewRequestReadService,
     BookingPriceRuleStatsService,
     BookingPriceAnalyticsService,
     BookingPromotionReportService,

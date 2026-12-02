@@ -3,8 +3,10 @@ import {
   BookingStatus,
   Prisma,
   SmsConnectionStatus,
+  SmsMessage,
   SmsMessageKind,
 } from '@prisma/client';
+import { ActiveSmsConnection } from '../sms-connection/interfaces/active-sms-connection.interface.js';
 import { SmsConnectionFacade } from '../sms-connection/sms-connection.facade.js';
 import { SMS_DEFAULT_TEXTS } from './constants/sms-default-texts.js';
 import { smsEventSetting } from './constants/sms-event-settings.constants.js';
@@ -82,6 +84,55 @@ export class ClientNotificationsFacade {
     return this.shortLinks.resolve(code);
   }
 
+  /** The short link of a booking with the scheme (`https://klendo.by/v/<code>`), created on first use. */
+  shortLink(bookingId: string): Promise<string> {
+    return this.shortLinks.absoluteUrl(bookingId);
+  }
+
+  /**
+   * SMS asking the client of a completed visit for a review, in the transaction that marks the
+   * booking asked. Goes when the event is on, SMS are connected and the client has a phone; at
+   * night it waits for 9:00. The caller checks that reviews are on and the visit is not reviewed.
+   */
+  async queueReviewRequest(
+    tx: Prisma.TransactionClient,
+    booking: SmsBooking,
+  ): Promise<void> {
+    if (
+      booking.status !== BookingStatus.COMPLETED ||
+      !booking.clientPhone?.trim()
+    )
+      return;
+    const setting = smsEventSetting(SmsMessageKind.REVIEW_REQUEST);
+    const row = await this.settings.get(booking.locationId);
+    if (!row[setting.toggle]) return;
+    const connection = await this.readyConnection(booking.locationId);
+    if (!connection) return;
+    const profile = await this.locations.profile(booking.locationId);
+    const template = row[setting.text] ?? SMS_DEFAULT_TEXTS[setting.kind];
+    await this.outbox.enqueue(
+      composeBookingSms({
+        booking,
+        kind: setting.kind,
+        template,
+        link: usesLink(template)
+          ? await this.shortLinks.url(booking.id, tx)
+          : '',
+        profile,
+        provider: connection.provider,
+        sender: connection.sender,
+        sendAt: eventSendAt(new Date(), profile.timezone),
+        reminderKey: null,
+      }),
+      tx,
+    );
+  }
+
+  /** The newest review request SMS of the booking. */
+  latestReviewRequestSms(bookingId: string): Promise<SmsMessage | null> {
+    return this.messages.latestOfKind(bookingId, SmsMessageKind.REVIEW_REQUEST);
+  }
+
   async smsSummary(
     bookingIds: string[],
   ): Promise<Map<string, BookingSmsSummary>> {
@@ -116,13 +167,8 @@ export class ClientNotificationsFacade {
     const setting = smsEventSetting(kind);
     const row = await this.settings.get(booking.locationId);
     if (!row[setting.toggle]) return;
-    const connection = await this.connections.active(booking.locationId);
-    if (
-      !connection ||
-      connection.status !== SmsConnectionStatus.ACTIVE ||
-      !connection.sender
-    )
-      return;
+    const connection = await this.readyConnection(booking.locationId);
+    if (!connection) return;
     const profile = await this.locations.profile(booking.locationId);
     // A message still waiting for the morning tells an older state.
     await this.messages.deleteWaitingEvents(booking.id, tx);
@@ -151,5 +197,19 @@ export class ClientNotificationsFacade {
       }),
       tx,
     );
+  }
+
+  /** The connection when SMS can go out: ACTIVE with a sender name. */
+  private async readyConnection(
+    locationId: string,
+  ): Promise<(ActiveSmsConnection & { sender: string }) | null> {
+    const connection = await this.connections.active(locationId);
+    if (
+      !connection ||
+      connection.status !== SmsConnectionStatus.ACTIVE ||
+      !connection.sender
+    )
+      return null;
+    return { ...connection, sender: connection.sender };
   }
 }

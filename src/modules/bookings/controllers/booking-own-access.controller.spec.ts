@@ -43,6 +43,7 @@ describe('Staff booking API', () => {
     access,
     {} as never,
     reviews as never,
+    { find: vi.fn().mockResolvedValue(null) } as never,
   );
   const review = {
     id: 'review-1',

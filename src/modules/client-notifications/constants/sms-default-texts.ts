@@ -16,6 +16,8 @@ export const SMS_DEFAULT_TEXTS: Record<SmsTextKind, string> = {
   [SmsMessageKind.STAFF_CANCELLED]:
     '{salon}: запись на {date} в {time} отменена',
   [SmsMessageKind.REMINDER]: '{salon}: ждём вас {date} в {time} {link}',
+  [SmsMessageKind.REVIEW_REQUEST]:
+    '{salon}: спасибо за визит! Оцените его: {link}',
 };
 
 /** The test SMS a staff member sends to their own phone. */

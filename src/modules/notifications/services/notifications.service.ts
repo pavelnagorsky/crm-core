@@ -1,8 +1,14 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { EmailAudience, EmailCancelReason, Prisma } from '@prisma/client';
+import {
+  EmailAudience,
+  EmailCancelReason,
+  EmailMessage,
+  Prisma,
+} from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { EmailTemplate } from '../enums/email-template.enum.js';
 import { NotificationAudience } from '../enums/notification-audience.enum.js';
 import { EmailContent } from '../interfaces/email-content.interface.js';
 import { EmailMessageMeta } from '../interfaces/email-message-meta.interface.js';
@@ -95,6 +101,11 @@ export class NotificationsService {
     this.logger.log(
       `pending client emails cancelled: bookingId=${bookingId} count=${ids.length}`,
     );
+  }
+
+  /** The newest review request email of the booking, for the booking card. */
+  latestReviewRequest(bookingId: string): Promise<EmailMessage | null> {
+    return this.log.latestForBooking(bookingId, EmailTemplate.REVIEW_REQUEST);
   }
 
   private content(notification: EmailNotification): EmailContent {

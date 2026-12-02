@@ -19,4 +19,11 @@ export class SmsEventNotificationsDto {
 
   @ApiProperty({ type: () => SmsEventNotificationDto })
   staffCancelled: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description:
+      'Review request after a completed visit; inactive while reviewsEnabled is false',
+  })
+  reviewRequest: SmsEventNotificationDto;
 }

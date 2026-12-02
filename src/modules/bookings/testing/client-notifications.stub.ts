@@ -11,6 +11,7 @@ export function clientNotificationsStub(
   return {
     queueSelfEvent: vi.fn().mockResolvedValue(undefined),
     queueStaffNotice: vi.fn().mockResolvedValue(undefined),
+    queueReviewRequest: vi.fn().mockResolvedValue(undefined),
     emailSettings: vi.fn().mockResolvedValue({
       staffCreated: true,
       staffRescheduled: true,

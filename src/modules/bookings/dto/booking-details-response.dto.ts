@@ -2,11 +2,13 @@ import { ApiProperty } from '@nestjs/swagger';
 import { BookingSmsDto } from '../../client-notifications/dto/booking-sms.dto.js';
 import { ReviewResponseDto } from '../../reviews/dto/review-response.dto.js';
 import { ReviewWithStaff } from '../../reviews/interfaces/review-with-staff.interface.js';
+import { BookingReviewRequest } from '../interfaces/booking-review-request.interface.js';
 import { BookingTrafficDetails } from '../interfaces/booking-traffic-details.interface.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { VisitPaymentSummary } from '../interfaces/visit-payment-summary.interface.js';
 import { BookingPaymentDto } from './booking-payment.dto.js';
 import { BookingResponseDto } from './booking-response.dto.js';
+import { BookingReviewRequestDto } from './booking-review-request.dto.js';
 import { BookingTrafficTouchResponseDto } from './booking-traffic-touch-response.dto.js';
 
 /** Booking card in the staff panel: the booking, its payment and the client's review. */
@@ -49,12 +51,21 @@ export class BookingDetailsResponseDto extends BookingResponseDto {
   })
   sms: BookingSmsDto[];
 
+  @ApiProperty({
+    type: () => BookingReviewRequestDto,
+    nullable: true,
+    description:
+      'Asking the client for a review. Null when reviews are off in the location, the booking is not COMPLETED or is deleted, a review already exists, or the client link expired',
+  })
+  reviewRequest: BookingReviewRequestDto | null;
+
   static fromBooking(
     booking: BookingWithItems,
     review: ReviewWithStaff | null,
     traffic: BookingTrafficDetails,
     payment: VisitPaymentSummary,
     sms: BookingSmsDto[],
+    reviewRequest: BookingReviewRequest | null,
   ): BookingDetailsResponseDto {
     return Object.assign(new BookingDetailsResponseDto(), {
       ...BookingResponseDto.fromEntity(booking),
@@ -65,6 +76,9 @@ export class BookingDetailsResponseDto extends BookingResponseDto {
       isClientAcquisition: traffic.isClientAcquisition,
       payment: BookingPaymentDto.fromSummary(payment),
       sms,
+      reviewRequest: reviewRequest
+        ? BookingReviewRequestDto.fromState(reviewRequest)
+        : null,
     });
   }
 }

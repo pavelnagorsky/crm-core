@@ -30,6 +30,15 @@ export function shortLinkHost(domain: string): string {
 }
 
 /** `klendo.by/v/Ab3dE7k`: no scheme, phones make it a link anyway. */
+/** `https://klendo.by` of the frontend domain; https when the domain has no scheme. */
+export function shortLinkOrigin(domain: string): string {
+  try {
+    return new URL(domain).origin;
+  } catch {
+    return `https://${shortLinkHost(domain)}`;
+  }
+}
+
 export function shortLinkUrl(host: string, code: string): string {
   return `${host}/v/${code}`;
 }

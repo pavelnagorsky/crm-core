@@ -258,6 +258,17 @@ export class EmailLogService {
     return tx ? run(tx) : this.db.$transaction(run);
   }
 
+  /** The newest email of this template about the booking. */
+  latestForBooking(
+    bookingId: string,
+    template: string,
+  ): Promise<EmailMessage | null> {
+    return this.db.emailMessage.findFirst({
+      where: { bookingId, template },
+      orderBy: [{ queuedAt: 'desc' }, { id: 'desc' }],
+    });
+  }
+
   async findPendingClientIds(bookingId: string, tx: Db): Promise<string[]> {
     const rows = await tx.emailMessage.findMany({
       where: {

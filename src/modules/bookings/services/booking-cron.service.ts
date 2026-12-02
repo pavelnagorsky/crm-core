@@ -48,7 +48,10 @@ export class BookingCronService {
     private readonly clientNotifications: ClientNotificationsFacade,
   ) {}
 
-  /** Asks clients of recently completed visits for a review, once per booking. */
+  /**
+   * Asks clients of recently completed visits for a review, once per booking: an email when the
+   * booking has one, an SMS by the location's notification settings when it has a phone.
+   */
   @ExclusiveCron(CronExpression.EVERY_HOUR)
   async sendReviewRequests(): Promise<void> {
     const now = new Date();
@@ -62,7 +65,7 @@ export class BookingCronService {
       where: {
         status: BookingStatus.COMPLETED,
         endAt: { gt: from, lte: to },
-        clientEmail: { not: null },
+        OR: [{ clientEmail: { not: null } }, { clientPhone: { not: null } }],
         reviewRequestSentAt: null,
         deletedAt: null,
         location: reviewableLocation,
@@ -103,11 +106,18 @@ export class BookingCronService {
             data: { reviewRequestSentAt: now },
           },
           () =>
-            new ReviewRequestNotification(
-              this.notificationData(booking, locale.timezone),
-              this.clientTokens.managementUrl(
-                this.clientTokens.generateClientToken(booking.id),
-              ),
+            booking.clientEmail
+              ? new ReviewRequestNotification(
+                  this.notificationData(booking, locale.timezone),
+                  this.clientTokens.managementUrl(
+                    this.clientTokens.generateClientToken(booking.id),
+                  ),
+                )
+              : null,
+          (tx) =>
+            this.clientNotifications.queueReviewRequest(
+              tx,
+              toSmsBooking(booking),
             ),
         );
       }),

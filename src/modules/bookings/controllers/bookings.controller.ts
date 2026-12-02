@@ -80,6 +80,7 @@ import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
 import { BookingClientTokenService } from '../services/booking-client-token.service.js';
+import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
 
 @ApiTags('Bookings')
 @Controller()
@@ -92,6 +93,7 @@ export class BookingsController {
     private readonly access: BookingAccessService,
     private readonly locations: LocationService,
     private readonly reviews: ReviewsFacade,
+    private readonly reviewRequests: BookingReviewRequestReadService,
   ) {}
 
   // ─── Public ──────────────────────────────────────────────────────────────────
@@ -382,13 +384,14 @@ export class BookingsController {
   ): Promise<BaseResponseDto<BookingDetailsResponseDto>> {
     const booking = await this.bookings.findByIdInLocation(locationId, id);
     await this.access.assertRead(token, booking);
-    const [review, traffic, payment, sms] = await Promise.all([
+    const [review, traffic, payment, sms, reviewRequest] = await Promise.all([
       this.access.canReadReview(token, locationId)
         ? this.reviews.findForBooking(booking.id)
         : null,
       this.bookings.findTrafficDetails(booking.id),
       this.bookings.getPaymentSummary(booking),
       this.bookings.recentSms(booking.id),
+      this.reviewRequests.find(booking),
     ]);
     return BaseResponseDto.success(
       BookingDetailsResponseDto.fromBooking(
@@ -397,6 +400,7 @@ export class BookingsController {
         traffic,
         payment,
         sms,
+        reviewRequest,
       ),
     );
   }
@@ -646,7 +650,10 @@ export class BookingsController {
     return BaseResponseDto.success({ id: order.id });
   }
 
-  @ApiOperation({ summary: 'Generate client management token for a booking' })
+  @ApiOperation({
+    summary:
+      'Generate client management token for a booking, with its short link',
+  })
   @ApiOkResponse({ type: ApiResponse(ClientLinkResponseDto) })
   @ApiNotFoundResponse({ description: 'Booking not found' })
   @Permissions(Write(Claim.BOOKING_CLIENT_TOKEN))
@@ -662,6 +669,7 @@ export class BookingsController {
     return BaseResponseDto.success({
       token,
       manageUrl: this.bookingClientService.managementUrl(token),
+      shortUrl: await this.bookings.shortLink(id),
     });
   }
 

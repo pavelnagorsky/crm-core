@@ -24,6 +24,7 @@ describe('Manual booking API permissions', () => {
     new BookingAccessService(new StaffAccessService(staff as never)),
     {} as never,
     {} as never,
+    {} as never,
   );
   beforeEach(() => vi.clearAllMocks());
 
@@ -121,6 +122,7 @@ describe('Booking price preview access', () => {
     {} as never,
     {} as never,
     { createStaffId: vi.fn().mockResolvedValue(undefined) } as never,
+    {} as never,
     {} as never,
     {} as never,
   );

@@ -22,4 +22,7 @@ export class SmsDefaultTextsDto {
 
   @ApiProperty({ type: String })
   REMINDER: string;
+
+  @ApiProperty({ type: String })
+  REVIEW_REQUEST: string;
 }

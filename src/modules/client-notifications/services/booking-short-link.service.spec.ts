@@ -27,6 +27,11 @@ describe('BookingShortLinkService', () => {
     expect(db.bookingShortLink.createMany).not.toHaveBeenCalled();
   });
 
+  it('absoluteUrl: the same link with the scheme of the domain', async () => {
+    const { service } = setup([{ code: 'Ab3dE7k' }]);
+    await expect(service.absoluteUrl('b1')).resolves.toBe('https://klendo.by/v/Ab3dE7k');
+  });
+
   it('creates a code, retrying a taken one', async () => {
     // Not found, insert skipped (code taken), not found, insert, found.
     const { service, db } = setup([null, null, { code: 'Zz9yX8w' }]);

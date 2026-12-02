@@ -32,12 +32,13 @@ export class ClientNotificationsService {
 
   async view(locationId: string): Promise<ClientNotificationsView> {
     const lengthContext = await this.locations.lengthContext(locationId);
-    const [connection, row, reminders] = await Promise.all([
+    const [connection, row, reminders, reviewsEnabled] = await Promise.all([
       this.connections.view(locationId),
       this.settings.get(locationId),
       this.settings.reminders(locationId),
+      this.locations.reviewsEnabled(locationId),
     ]);
-    return { connection, row, reminders, lengthContext };
+    return { connection, row, reminders, lengthContext, reviewsEnabled };
   }
 
   /**
@@ -62,12 +63,14 @@ export class ClientNotificationsService {
       smsStaffCreated: false,
       smsStaffRescheduled: false,
       smsStaffCancelled: false,
+      smsReviewRequest: false,
       textSelfBooked: null,
       textSelfRescheduled: null,
       textRequestConfirmed: null,
       textStaffCreated: null,
       textStaffRescheduled: null,
       textStaffCancelled: null,
+      textReviewRequest: null,
       textReminder: storedText(
         dto.reminderText,
         SmsMessageKind.REMINDER,

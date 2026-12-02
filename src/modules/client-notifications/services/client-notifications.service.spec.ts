@@ -22,6 +22,7 @@ function dto(
       staffCreated: event(),
       staffRescheduled: event(),
       staffCancelled: event(),
+      reviewRequest: event(),
     },
     reminders: [
       { enabled: true, kind: SmsReminderKind.DAYS_AT_TIME, days: 1, time: '12:00', hours: 5 },
@@ -45,7 +46,9 @@ function setup() {
       address: null,
       locationPhone: null,
       longestStaff: 'Ольга',
+      link: 'klendo.by/v/Ab3dE7k',
     }),
+    reviewsEnabled: vi.fn().mockResolvedValue(false),
   };
   const service = new ClientNotificationsService(
     settings as unknown as ClientNotificationSettingsService,
@@ -84,6 +87,35 @@ describe('ClientNotificationsService.update', () => {
       { enabled: true, kind: SmsReminderKind.DAYS_AT_TIME, days: 1, time: '12:00', hours: null },
       { enabled: false, kind: SmsReminderKind.HOURS_BEFORE, days: null, time: null, hours: 1 },
     ]);
+  });
+
+  it('saves the review request row and returns the reviews switch of the location', async () => {
+    const { service, settings } = setup();
+    const view = await service.update(
+      'l1',
+      dto({
+        sms: {
+          ...dto().sms,
+          reviewRequest: event(' {salon}: оцените визит {link} ', true),
+        },
+      }),
+    );
+    expect(settings.save.mock.calls[0][1]).toMatchObject({
+      smsReviewRequest: true,
+      textReviewRequest: '{salon}: оцените визит {link}',
+    });
+    expect(view.reviewsEnabled).toBe(false);
+
+    await service.update(
+      'l1',
+      dto({
+        sms: {
+          ...dto().sms,
+          reviewRequest: event(SMS_DEFAULT_TEXTS.REVIEW_REQUEST, true),
+        },
+      }),
+    );
+    expect(settings.save.mock.calls[1][1].textReviewRequest).toBeNull();
   });
 
   it('a text equal to the default is stored as null', async () => {

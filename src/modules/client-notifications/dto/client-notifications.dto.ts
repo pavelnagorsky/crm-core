@@ -20,6 +20,13 @@ export class ClientNotificationsDto {
   })
   connection: SmsConnectionDto | null;
 
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'The location collects reviews (location setting). False: the review request row is inactive and nothing is sent',
+  })
+  reviewsEnabled: boolean;
+
   @ApiProperty({ type: () => ClientEmailNotificationsDto })
   email: ClientEmailNotificationsDto;
 
@@ -55,6 +62,7 @@ export class ClientNotificationsDto {
     ) as unknown as SmsEventNotificationsDto;
     return {
       connection: view.connection,
+      reviewsEnabled: view.reviewsEnabled,
       email: {
         staffCreated: row.emailStaffCreated,
         staffRescheduled: row.emailStaffRescheduled,

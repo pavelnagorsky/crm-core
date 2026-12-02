@@ -10,6 +10,7 @@ import {
 import { INotificationsConfig } from '../../../config/interfaces/notifications-config.interface.js';
 import { SmsErrorCode } from '../../../shared/sms/enums/sms-error-code.enum.js';
 import { SmsGatewaySendStatus } from '../../../shared/sms/enums/sms-gateway-send-status.enum.js';
+import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
 import {
   SMS_ERROR_AUTH_FAILED,
@@ -19,6 +20,7 @@ import {
 import { SMS_REMINDED_STATUSES } from '../rules/sms-reminder.rules.js';
 import { SmsJobContext } from '../interfaces/sms-job-context.interface.js';
 import { SmsBookingReader } from './sms-booking-reader.service.js';
+import { SmsLocationService } from './sms-location.service.js';
 import { SmsMessageService } from './sms-message.service.js';
 
 /** Sends queued SMS: one attempt per job, or once for the test SMS. */
@@ -31,6 +33,8 @@ export class SmsDeliveryService {
     private readonly messages: SmsMessageService,
     private readonly connections: SmsConnectionFacade,
     private readonly bookings: SmsBookingReader,
+    private readonly locations: SmsLocationService,
+    private readonly reviews: ReviewsFacade,
     config: ConfigService,
   ) {
     this.enabled = config.get<INotificationsConfig>(
@@ -140,11 +144,21 @@ export class SmsDeliveryService {
     );
   }
 
-  /** The booking still is what the message says, and the visit has not started. */
+  /** The booking still is what the message says, and the visit has not started (a review request: is over). */
   private async stillWanted(message: SmsMessage): Promise<boolean> {
     if (message.kind === SmsMessageKind.TEST || !message.bookingId) return true;
     const booking = await this.bookings.find(message.bookingId);
-    if (!booking || booking.startAt <= new Date()) return false;
+    if (!booking) return false;
+    // A review request waiting for the morning: the visit is still completed and not reviewed.
+    if (message.kind === SmsMessageKind.REVIEW_REQUEST)
+      return (
+        booking.status === BookingStatus.COMPLETED &&
+        (await this.locations.reviewsEnabled(booking.locationId)) &&
+        !(await this.reviews.findReviewedBookingIds([booking.id])).has(
+          booking.id,
+        )
+      );
+    if (booking.startAt <= new Date()) return false;
     switch (message.kind) {
       case SmsMessageKind.STAFF_CANCELLED:
         return booking.status === BookingStatus.CANCELLED;

@@ -7,6 +7,7 @@ import {
   isShortLinkCode,
   shortLinkCode,
   shortLinkHost,
+  shortLinkOrigin,
   shortLinkSample,
   shortLinkUrl,
 } from '../rules/sms-link.rules.js';
@@ -20,17 +21,26 @@ const CREATE_ATTEMPTS = 5;
 @Injectable()
 export class BookingShortLinkService {
   private readonly host: string;
+  /** `https://klendo.by`: the scheme of the frontend domain for full links. */
+  private readonly origin: string;
 
   constructor(
     private readonly db: DatabaseService,
     config: ConfigService,
   ) {
-    this.host = shortLinkHost(config.get<IFrontendConfig>('frontend')!.domain);
+    const domain = config.get<IFrontendConfig>('frontend')!.domain;
+    this.host = shortLinkHost(domain);
+    this.origin = shortLinkOrigin(domain);
   }
 
   /** The `{link}` value of a booking; the code is created on first use. */
   async url(bookingId: string, tx: Db = this.db): Promise<string> {
     return shortLinkUrl(this.host, await this.getOrCreate(bookingId, tx));
+  }
+
+  /** The short link with the scheme, for a QR code and messengers; the code is created on first use. */
+  async absoluteUrl(bookingId: string): Promise<string> {
+    return shortLinkUrl(this.origin, await this.getOrCreate(bookingId));
   }
 
   /** A link of the real length for the length check. */

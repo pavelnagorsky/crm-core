@@ -1,7 +1,7 @@
 import { SmsMessageKind } from '@prisma/client';
 import { SmsEventSetting } from '../interfaces/sms-event-setting.interface.js';
 
-/** The six event rows of the «Клиентам» table, in screen order. */
+/** The event rows of the «Клиентам» table, in screen order; the review request is last. */
 export const SMS_EVENT_SETTINGS: readonly SmsEventSetting[] = [
   {
     key: 'selfBooked',
@@ -38,6 +38,12 @@ export const SMS_EVENT_SETTINGS: readonly SmsEventSetting[] = [
     kind: SmsMessageKind.STAFF_CANCELLED,
     toggle: 'smsStaffCancelled',
     text: 'textStaffCancelled',
+  },
+  {
+    key: 'reviewRequest',
+    kind: SmsMessageKind.REVIEW_REQUEST,
+    toggle: 'smsReviewRequest',
+    text: 'textReviewRequest',
   },
 ];
 

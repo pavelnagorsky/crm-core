@@ -290,3 +290,40 @@ SmsMessageDto { id; kind; status; errorCode; phone; clientName; bookingId; booki
 - Фронтенд: маршрут `/v/[code]` получает токен и переходит на `/booking/manage#token=...`; на странице управления
   кнопка «Подтвердить запись» при `canConfirm`.
 - `CalendarEventItemDto`: остаются `clientPhone` и `smsProblem`; `clientWarned` удаляется.
+
+## Просьба об отзыве по SMS (2026-12-02, миграция `20261202150000_review_request_sms`)
+
+План и решения: [review-requests-plan.md](./review-requests-plan.md).
+
+- Данные: `SmsMessageKind.REVIEW_REQUEST` (перед `TEST`), `LocationClientNotifications.smsReviewRequest Boolean @default(false)`,
+  `textReviewRequest String? @db.VarChar(300)`.
+- Текст по умолчанию `REVIEW_REQUEST`: `{salon}: спасибо за визит! Оцените его: {link}` (одна SMS при названии до 18 знаков).
+  `{date}`, `{time}`, `{staff}` - начало и мастера визита.
+- Строка `reviewRequest` - последняя в `SMS_EVENT_SETTINGS`: `ClientNotificationsDto.sms.reviewRequest`,
+  `UpdateClientNotificationsDto.sms.reviewRequest` (обязательна, как остальные строки, ошибки текста с
+  `field: "sms.reviewRequest"`), `defaults.REVIEW_REQUEST`.
+- `ClientNotificationsDto.reviewsEnabled: boolean` - «Собирать отзывы» филиала. `false`: строка неактивна, ничего не уходит;
+  переключатель всё равно сохраняется.
+- Отправка - cron `BookingCronService.sendReviewRequests` (раз в час, визиты, закончившиеся от 2 часов до 7 дней назад,
+  `COMPLETED`, не удалены, отзывы филиала включены, отзыва нет). Кандидаты - с email или телефоном. В одной транзакции
+  с отметкой `reviewRequestSentAt` (один раз на запись, отметка ставится и когда ничего не ушло): письмо - если есть
+  email; SMS - `ClientNotificationsFacade.queueReviewRequest(tx, booking)`, если `smsReviewRequest`, подключение `ACTIVE`
+  с именем и есть телефон. `sendAt = eventSendAt(now)`: ночью ждёт 9:00. `{link}` - короткая ссылка записи.
+- Доставка: ждущая `REVIEW_REQUEST` уходит, если запись всё ещё `COMPLETED`, отзывы филиала включены и отзыва нет;
+  иначе удаляется. Новое событие записи её не удаляет (`deleteWaitingEvents` её пропускает).
+- `GET /locations/:locationId/bookings/:id` (`BookingDetailsResponseDto`) получает
+  ```ts
+  reviewRequest: {
+    linkExpiresAt: string;                               // доступ клиента: 14 дней после окончания визита
+    email: { status: EmailStatus; at: string } | null;   // последнее письмо review-request; at = sentAt ?? queuedAt
+    sms: { status: SmsMessageStatus; at: string } | null; // последняя SMS REVIEW_REQUEST; at = sentAt ?? sendAt
+  } | null
+  ```
+  `null`: отзывы филиала выключены, запись не `COMPLETED` или удалена, отзыв уже есть, доступ клиента истёк.
+  Только в карточке записи, не в списках.
+- `POST /locations/:locationId/bookings/:id/client-token` (`ClientLinkResponseDto`) получает `shortUrl: string` -
+  короткая ссылка записи со схемой (`https://klendo.by/v/Ab3dE7k`) для QR-кода и мессенджеров, в SMS `{link}` та же без схемы; создаётся при первом запросе.
+  Ответ публичного создания записи (`PublicBookingCreatedResponseDto`) её не получает.
+- Фасады: `ClientNotificationsFacade.queueReviewRequest`, `latestReviewRequestSms(bookingId)`, `shortLink(bookingId)`;
+  `NotificationsService.latestReviewRequest(bookingId)`. `ClientNotificationsModule` импортирует `ReviewsModule`
+  (проверка отзыва при доставке).

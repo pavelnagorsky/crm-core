@@ -9,4 +9,6 @@ export interface ClientNotificationsView {
   row: ClientNotificationsRow;
   reminders: LocationSmsReminder[];
   lengthContext: SmsLengthContext;
+  /** The location collects reviews: the review request row is active. */
+  reviewsEnabled: boolean;
 }

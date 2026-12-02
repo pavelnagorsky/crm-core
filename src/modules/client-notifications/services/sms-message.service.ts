@@ -65,7 +65,8 @@ export class SmsMessageService {
 
   /**
    * Event SMS of the booking still waiting (a night message): a newer state replaces them.
-   * The rows are deleted; their jobs find nothing and do nothing.
+   * The rows are deleted; their jobs find nothing and do nothing. A waiting review request
+   * stays: the delivery checks it on its own.
    */
   async deleteWaitingEvents(bookingId: string, tx: Db): Promise<number> {
     const { count } = await tx.smsMessage.deleteMany({
@@ -73,10 +74,27 @@ export class SmsMessageService {
         bookingId,
         status: SmsMessageStatus.QUEUED,
         attempts: 0,
-        kind: { notIn: [SmsMessageKind.REMINDER, SmsMessageKind.TEST] },
+        kind: {
+          notIn: [
+            SmsMessageKind.REMINDER,
+            SmsMessageKind.REVIEW_REQUEST,
+            SmsMessageKind.TEST,
+          ],
+        },
       },
     });
     return count;
+  }
+
+  /** The newest message of this kind of the booking. */
+  latestOfKind(
+    bookingId: string,
+    kind: SmsMessageKind,
+  ): Promise<SmsMessage | null> {
+    return this.db.smsMessage.findFirst({
+      where: { bookingId, kind },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
   }
 
   /** A queued message no longer needed: deleted, the log never shows it. */

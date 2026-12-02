@@ -77,16 +77,24 @@ describe('worstCaseText', () => {
 });
 
 describe('smsTextProblem', () => {
-  it('default texts fit one SMS with a name up to 30 characters, the reminder with its link up to 26', () => {
+  it('default texts fit one SMS with a name up to 30 characters, the reminder with its link up to 26, the review request up to 18', () => {
     const context = { ...CONTEXT, salon: 'Я'.repeat(30) };
+    const withLink: string[] = [
+      SmsMessageKind.REMINDER,
+      SmsMessageKind.REVIEW_REQUEST,
+    ];
     for (const [kind, text] of Object.entries(SMS_DEFAULT_TEXTS)) {
       expect(smsTextProblem(text, context)).toBeNull();
-      if (kind !== SmsMessageKind.REMINDER)
+      if (!withLink.includes(kind))
         expect(smsLength(worstCaseText(text, context)).segments).toBe(1);
     }
     const reminder = SMS_DEFAULT_TEXTS[SmsMessageKind.REMINDER];
     expect(
       smsLength(worstCaseText(reminder, { ...CONTEXT, salon: 'Я'.repeat(26) })),
+    ).toMatchObject({ length: 70, segments: 1 });
+    const review = SMS_DEFAULT_TEXTS[SmsMessageKind.REVIEW_REQUEST];
+    expect(
+      smsLength(worstCaseText(review, { ...CONTEXT, salon: 'Я'.repeat(18) })),
     ).toMatchObject({ length: 70, segments: 1 });
   });
 

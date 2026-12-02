@@ -21,6 +21,7 @@ import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingsExportService } from '../export/services/bookings-export.service.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
+import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
 import { BookingClientTokenService } from '../services/booking-client-token.service.js';
 import { BookingsController } from './bookings.controller.js';
 import { PublicSlotsController } from './public-slots.controller.js';
@@ -68,6 +69,10 @@ describe('Staff assignment HTTP contract', () => {
         { provide: CalendarFacade, useValue: calendar },
         { provide: PublicSlotPricingService, useValue: slots },
         { provide: CalendarViewFacade, useValue: calendarView },
+        {
+          provide: BookingReviewRequestReadService,
+          useValue: {},
+        },
         {
           provide: BookingAccessService,
           useValue: { readStaffId: vi.fn(async () => undefined) },

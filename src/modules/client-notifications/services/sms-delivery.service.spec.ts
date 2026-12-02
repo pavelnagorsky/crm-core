@@ -10,8 +10,10 @@ import {
 import { SmsErrorCode } from '../../../shared/sms/enums/sms-error-code.enum.js';
 import { SmsGatewaySendStatus } from '../../../shared/sms/enums/sms-gateway-send-status.enum.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
+import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { SmsBookingReader } from './sms-booking-reader.service.js';
 import { SmsDeliveryService } from './sms-delivery.service.js';
+import { SmsLocationService } from './sms-location.service.js';
 import { SmsMessageService } from './sms-message.service.js';
 
 const FUTURE = new Date(Date.now() + 86_400_000);
@@ -56,9 +58,13 @@ function setup({
     error: null as SmsErrorCode | null,
     detail: null,
   },
+  reviewsEnabled = true,
+  reviewed = false,
 }: {
   row?: SmsMessage | null;
   enabled?: boolean;
+  reviewsEnabled?: boolean;
+  reviewed?: boolean;
   connection?: { status: SmsConnectionStatus; sender: string | null } | null;
   booking?: { status: BookingStatus; startAt: Date } | null;
   sendResult?: {
@@ -89,11 +95,25 @@ function setup({
       ),
     markAuthFailed: vi.fn(),
   };
-  const bookings = { find: vi.fn().mockResolvedValue(booking) };
+  const bookings = {
+    find: vi
+      .fn()
+      .mockResolvedValue(booking && { id: 'b1', locationId: 'l1', ...booking }),
+  };
+  const locations = {
+    reviewsEnabled: vi.fn().mockResolvedValue(reviewsEnabled),
+  };
+  const reviews = {
+    findReviewedBookingIds: vi
+      .fn()
+      .mockResolvedValue(new Set(reviewed ? ['b1'] : [])),
+  };
   const service = new SmsDeliveryService(
     messages as unknown as SmsMessageService,
     connections as unknown as SmsConnectionFacade,
     bookings as unknown as SmsBookingReader,
+    locations as unknown as SmsLocationService,
+    reviews as unknown as ReviewsFacade,
     new ConfigService({
       notificationsConfig: { clientNotificationsEnabled: enabled },
     }),
@@ -201,6 +221,28 @@ describe('SmsDeliveryService', () => {
     await event.service.process('m1', JOB);
     expect(event.gateway.send).not.toHaveBeenCalled();
     expect(event.messages.discard).toHaveBeenCalledWith('m1');
+  });
+
+  it('a review request goes after the visit while it is completed, reviews are on and there is no review', async () => {
+    const PAST = new Date(Date.now() - 86_400_000);
+    const row = message({ kind: SmsMessageKind.REVIEW_REQUEST, reminderKey: null });
+    const completed = { status: BookingStatus.COMPLETED, startAt: PAST };
+
+    const sent = setup({ row, booking: completed });
+    await sent.service.process('m1', JOB);
+    expect(sent.gateway.send).toHaveBeenCalled();
+
+    for (const options of [
+      { booking: { status: BookingStatus.CANCELLED, startAt: PAST } },
+      { booking: null },
+      { booking: completed, reviewsEnabled: false },
+      { booking: completed, reviewed: true },
+    ]) {
+      const { service, messages, gateway } = setup({ row, ...options });
+      await service.process('m1', JOB);
+      expect(gateway.send).not.toHaveBeenCalled();
+      expect(messages.discard).toHaveBeenCalledWith('m1');
+    }
   });
 
   it('a cancel notice needs a cancelled booking', async () => {

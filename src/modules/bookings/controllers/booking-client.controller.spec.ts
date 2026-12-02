@@ -16,6 +16,7 @@ import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingsExportService } from '../export/services/bookings-export.service.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
+import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
 import { BookingClientTokenService } from '../services/booking-client-token.service.js';
 import { BookingClientService } from '../services/booking-client.service.js';
 import { JwtBookingClientStrategy } from '../strategies/jwt-booking-client.strategy.js';
@@ -38,6 +39,7 @@ describe('Client booking API (HTTP)', () => {
   const bookings = {
     findById: vi.fn(),
     findByIdInLocation: vi.fn(),
+    shortLink: vi.fn().mockResolvedValue('https://klendo.by/v/Ab3dE7k'),
   };
   const client = {
     availableSlots: vi.fn(),
@@ -81,6 +83,7 @@ describe('Client booking API (HTTP)', () => {
         { provide: LocationService, useValue: {} },
         { provide: ReviewsFacade, useValue: {} },
         { provide: BookingAccessService, useValue: {} },
+        { provide: BookingReviewRequestReadService, useValue: {} },
         { provide: TokenEpochRegistryService, useValue: {} },
         {
           provide: BookingChannelAttributionService,
@@ -578,5 +581,7 @@ describe('Client booking API (HTTP)', () => {
     expect(response.responseValue?.manageUrl).toBe(
       tokens.managementUrl(response.responseValue!.token),
     );
+    expect(response.responseValue?.shortUrl).toBe('https://klendo.by/v/Ab3dE7k');
+    expect(bookings.shortLink).toHaveBeenCalledWith(id);
   });
 });

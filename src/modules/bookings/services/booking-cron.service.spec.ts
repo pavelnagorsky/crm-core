@@ -29,6 +29,7 @@ describe('BookingCronService.sendReviewRequests', () => {
     $transaction: vi.fn(async (callback) => callback(db)),
   };
   const reviews = { findReviewedBookingIds: vi.fn() };
+  const clientNotifications = clientNotificationsStub();
   const clientTokens = {
     generateClientToken: vi.fn().mockReturnValue('signed-token'),
     managementUrl: vi.fn(
@@ -77,7 +78,7 @@ describe('BookingCronService.sendReviewRequests', () => {
         { provide: ReviewsFacade, useValue: reviews },
         { provide: BookingClientTokenService, useValue: clientTokens },
         { provide: BookingEventsService, useValue: {} },
-        { provide: ClientNotificationsFacade, useValue: {} },
+        { provide: ClientNotificationsFacade, useValue: clientNotifications },
       ],
     }).compile();
     service = module.get(BookingCronService);
@@ -93,7 +94,7 @@ describe('BookingCronService.sendReviewRequests', () => {
     );
     expect(where).toMatchObject({
       status: BookingStatus.COMPLETED,
-      clientEmail: { not: null },
+      OR: [{ clientEmail: { not: null } }, { clientPhone: { not: null } }],
       reviewRequestSentAt: null,
       deletedAt: null,
       location: reviewableLocation,
@@ -128,11 +129,48 @@ describe('BookingCronService.sendReviewRequests', () => {
     });
   });
 
+  it('queues the review request SMS with the email, in the claim transaction', async () => {
+    await service.sendReviewRequests();
+    expect(clientNotifications.queueReviewRequest).toHaveBeenCalledTimes(1);
+    const [tx, smsBooking] =
+      clientNotifications.queueReviewRequest.mock.calls[0];
+    expect(tx).toBe(db);
+    expect(smsBooking).toMatchObject({
+      id: 'b1',
+      locationId: 'biz',
+      status: BookingStatus.COMPLETED,
+      staffNames: ['Anna'],
+    });
+  });
+
+  it('a client with a phone and no email gets only the SMS', async () => {
+    db.booking.findMany.mockResolvedValue([
+      { ...completed, clientEmail: null, clientPhone: '+375291112233' },
+    ]);
+    await service.sendReviewRequests();
+    expect(db.booking.updateMany).toHaveBeenCalledTimes(1);
+    expect(notifications.enqueue).not.toHaveBeenCalled();
+    expect(clientTokens.generateClientToken).not.toHaveBeenCalled();
+    expect(clientNotifications.queueReviewRequest).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ clientPhone: '+375291112233' }),
+    );
+  });
+
+  it('a failed SMS rolls the claim back, so the next run retries', async () => {
+    clientNotifications.queueReviewRequest.mockRejectedValueOnce(
+      new Error('db down'),
+    );
+    await expect(service.sendReviewRequests()).resolves.toBeUndefined();
+    expect(database.$transaction).toHaveBeenCalledTimes(1);
+  });
+
   it('does not ask clients who already reviewed the visit', async () => {
     reviews.findReviewedBookingIds.mockResolvedValue(new Set(['b1']));
     await service.sendReviewRequests();
     expect(db.booking.updateMany).not.toHaveBeenCalled();
     expect(notifications.enqueue).not.toHaveBeenCalled();
+    expect(clientNotifications.queueReviewRequest).not.toHaveBeenCalled();
   });
 
   it('does nothing when there are no candidates', async () => {
@@ -146,6 +184,7 @@ describe('BookingCronService.sendReviewRequests', () => {
     db.booking.updateMany.mockResolvedValue({ count: 0 });
     await service.sendReviewRequests();
     expect(notifications.enqueue).not.toHaveBeenCalled();
+    expect(clientNotifications.queueReviewRequest).not.toHaveBeenCalled();
   });
 
   it('rechecks the location state before sending', async () => {
