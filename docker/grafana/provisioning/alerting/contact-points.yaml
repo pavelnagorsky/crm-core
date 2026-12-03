@@ -1,0 +1,18 @@
+# Alert emails (docs/metrics.md). $ALERT_EMAIL and $ALERT_HOST are set by the grafana entrypoint in compose.yaml:
+# the address from .env (several: separated by ";"), the site host from DOMAIN ("local" without it).
+# The host opens the subject and the text of every email: [stage.klendo.by] Срочно: API недоступен.
+# (Grafana expands $VAR in settings, but not in the templates file: the host is added here.)
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: email
+    receivers:
+      - uid: klendo-email
+        type: email
+        disableResolveMessage: false
+        settings:
+          addresses: $ALERT_EMAIL
+          singleEmail: true
+          subject: '[$ALERT_HOST] {{ template "klendo.subject" . }}'
+          message: '[$ALERT_HOST] {{ template "klendo.message" . }}'

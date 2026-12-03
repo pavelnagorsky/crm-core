@@ -35,6 +35,29 @@ docker compose run --rm --no-deps migrate
 
 docker compose up -d --no-deps redis loki alloy prometheus postgres-exporter redis-exporter grafana lb
 
+# Server and container metrics for the disk and memory alerts: only where enabled (COMPOSE_PROFILES=host-metrics in .env).
+if docker compose config --services | grep -qx node-exporter; then
+  docker compose up -d --no-deps node-exporter cadvisor
+fi
+
+# These services read their config files at start, and compose recreates a container only when its own definition
+# changed, not when a mounted file did: restart a service when its config changed since the last deploy (or on the
+# first deploy). The hashes live outside the directories that rsync replaces.
+mkdir -p .deploy-state
+restart_if_config_changed() {
+  local service="$1"; shift
+  local hash
+  hash="$(find "$@" -type f -exec sha256sum {} + | sort -k2 | sha256sum | cut -d' ' -f1)"
+  if [ "$(cat ".deploy-state/$service" 2>/dev/null || true)" != "$hash" ]; then
+    docker compose restart "$service"
+    echo "$hash" > ".deploy-state/$service"
+  fi
+}
+restart_if_config_changed loki docker/loki
+restart_if_config_changed alloy docker/alloy
+restart_if_config_changed prometheus docker/prometheus
+restart_if_config_changed grafana docker/grafana
+
 # lb is not recreated when only docker/nginx/lb.conf changed: reload it. A broken config fails the
 # deploy here, and nginx keeps serving with the previous one.
 docker compose exec -T lb nginx -t

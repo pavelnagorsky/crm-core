@@ -69,3 +69,114 @@ loki.write "default" {
     url = "http://loki:3100/loki/api/v1/push"
   }
 }
+
+// Host nginx (ISPmanager), shared with other projects. compose.yaml mounts its fixed log directory read-only at
+// /var/log/host-nginx (locally the directory is empty and nothing is read). Only the files of our domains are read:
+// "<domain>.access.log" (nginx "combined" format) and "<domain>.error.log". Never add a wider glob: the other
+// files belong to other projects.
+local.file_match "nginx_host" {
+  path_targets = [{ "__path__" = "/var/log/host-nginx/*klendo.by.*.log" }]
+}
+
+// Labels: service, domain and log_type (access/error) from the file name. No path, no IP, no URL.
+discovery.relabel "nginx_host" {
+  targets = local.file_match.nginx_host.targets
+
+  rule {
+    target_label = "service"
+    replacement  = "nginx-host"
+  }
+
+  rule {
+    source_labels = ["__path__"]
+    regex         = "/var/log/host-nginx/(.+)\\.(access|error)\\.log"
+    target_label  = "domain"
+    replacement   = "$1"
+  }
+
+  rule {
+    source_labels = ["__path__"]
+    regex         = "/var/log/host-nginx/(.+)\\.(access|error)\\.log"
+    target_label  = "log_type"
+    replacement   = "$2"
+  }
+}
+
+loki.source.file "nginx_host" {
+  targets    = discovery.relabel.nginx_host.output
+  forward_to = [loki.process.nginx_host.receiver]
+}
+
+loki.process "nginx_host" {
+  // The file name is already in domain and log_type.
+  stage.label_drop {
+    values = ["filename"]
+  }
+
+  // 1.2.3.4 - - [03/Dec/2026:10:11:12 +0300] "GET /x HTTP/2.0" 502 150 "-" "agent"
+  // The status (low cardinality) is a label: "5xx for 5 minutes" is a count, not a text search.
+  // The time comes from the line (files are read from the start after a restart without positions).
+  stage.match {
+    selector = "{log_type=\"access\"}"
+
+    stage.regex {
+      expression = "^\\S+ \\S+ \\S+ \\[(?P<time>[^\\]]+)\\] \"[^\"]*\" (?P<status>\\d{3}) "
+    }
+
+    stage.timestamp {
+      source = "time"
+      format = "02/Jan/2006:15:04:05 -0700"
+    }
+
+    stage.labels {
+      values = { status = "" }
+    }
+  }
+
+  // Same level names as the application logs: 5xx is ERROR, 4xx is WARN.
+  stage.match {
+    selector = "{log_type=\"access\", status=~\"5..\"}"
+
+    stage.static_labels {
+      values = { level = "ERROR" }
+    }
+  }
+
+  stage.match {
+    selector = "{log_type=\"access\", status=~\"4..\"}"
+
+    stage.static_labels {
+      values = { level = "WARN" }
+    }
+  }
+
+  // 2026/12/03 10:11:12 [error] 123#123: *4 message
+  // The error log time has no zone, so the line is stored with the time it was read.
+  stage.match {
+    selector = "{log_type=\"error\"}"
+
+    stage.regex {
+      expression = "^\\d{4}/\\d{2}/\\d{2} \\d{2}:\\d{2}:\\d{2} \\[(?P<level>[a-z]+)\\]"
+    }
+
+    stage.template {
+      source   = "level"
+      template = "{{ if or (eq .Value \"emerg\") (eq .Value \"alert\") (eq .Value \"crit\") (eq .Value \"error\") }}ERROR{{ else if eq .Value \"warn\" }}WARN{{ else if eq .Value \"debug\" }}DEBUG{{ else }}INFO{{ end }}"
+    }
+
+    stage.labels {
+      values = { level = "" }
+    }
+  }
+
+  // 2xx, 3xx and lines that did not match.
+  stage.match {
+    selector = "{level=\"\"}"
+
+    stage.static_labels {
+      values = { level = "INFO" }
+    }
+  }
+
+  forward_to = [loki.write.default.receiver]
+}

@@ -35,3 +35,41 @@ scrape_configs:
   - job_name: redis
     static_configs:
       - targets: [redis-exporter:9121]
+
+  - job_name: loki
+    static_configs:
+      - targets: [loki:3100]
+
+  - job_name: alloy
+    static_configs:
+      - targets: [alloy:12345]
+
+  # node-exporter and cadvisor run only with COMPOSE_PROFILES=host-metrics (server). They are found through the docker
+  # socket, not as static targets: without the profile there is no target, so no `up == 0` and no false alert.
+  - job_name: node
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 15s
+        filters:
+          - name: label
+            values: [com.docker.compose.project=klendo-core, com.docker.compose.service=node-exporter]
+    relabel_configs:
+      - source_labels: [__meta_docker_network_ip]
+        replacement: $1:9100
+        target_label: __address__
+      - source_labels: [__meta_docker_container_label_com_docker_compose_service]
+        target_label: service
+
+  - job_name: cadvisor
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 15s
+        filters:
+          - name: label
+            values: [com.docker.compose.project=klendo-core, com.docker.compose.service=cadvisor]
+    relabel_configs:
+      - source_labels: [__meta_docker_network_ip]
+        replacement: $1:8080
+        target_label: __address__
+      - source_labels: [__meta_docker_container_label_com_docker_compose_service]
+        target_label: service

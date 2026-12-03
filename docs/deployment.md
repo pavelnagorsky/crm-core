@@ -43,7 +43,8 @@ IMAGE_TAG=<sha> bash scripts/deploy/deploy.sh
 | `worker` | Кроны (`APP_ROLE=worker`), тот же образ |
 | `lb` | nginx, балансировщик на `127.0.0.1:${APP_PORT:-3000}`; лимиты по IP; хостовый nginx (TLS) проксирует на него |
 | `redis` | Кэш, счётчики rate limit, блокировки кронов |
-| `loki`, `alloy`, `grafana`, `prometheus`, экспортеры | Логи и метрики (Grafana на `127.0.0.1:3200`, только через SSH-туннель) |
+| `loki`, `alloy`, `grafana`, `prometheus`, экспортеры | Логи, метрики и алерты (Grafana на `127.0.0.1:3200`, только через SSH-туннель; письма-алерты - `ALERT_EMAIL`). `alloy` читает и логи хостового nginx из `/var/www/httpd-logs` ([логи](logging.md)) |
+| `node-exporter`, `cadvisor` | Диск, память сервера и контейнеров для алертов (профиль `host-metrics`): [метрики](metrics.md) |
 | `migrate` | Одноразовый: применяет миграции |
 | `postgres` | Только локально (профиль `local`); на сервере БД снаружи, адрес в `DOCKER_DATABASE_URL` |
 | `backup` | Ежедневный `pg_dump` в приватный бакет GCS (профиль `backup`): [бэкапы](backups.md) |
@@ -99,6 +100,18 @@ Compose читает только `.env` в каталоге проекта. К�
 Каждый деплой записывает `.env` на сервер из секрета `ENV_FILE` (весь файл целиком), затем `deploy.sh`
 дописывает `IMAGE_TAG`. Поменять настройку: обновить секрет и перезапустить деплой.
 Новая переменная в коде - сразу в `.env.example` и в оба серверных файла.
+
+Переменные мониторинга (`docs/metrics.md`):
+
+| Переменная | Назначение |
+| --- | --- |
+| `ALERT_EMAIL` | адрес писем-алертов Grafana (несколько - через `;`); пустая - письма не уходят. SMTP тот же, что у приложения |
+| `DOMAIN` | уже есть; его хост (`stage.klendo.by`) открывает тему каждого письма-алерта |
+| `COMPOSE_PROFILES` | профили через запятую: `backup` (бэкапы), `host-metrics` (`node-exporter`, `cadvisor`; алерты диска и памяти). Пример: `backup,host-metrics` |
+
+Хостовый nginx: `alloy` монтирует `/var/www/httpd-logs` (каталог логов ISPmanager) только на чтение и читает из него
+лишь файлы `*klendo.by.*.log`. Ни переменных, ни настройки хоста не нужно; маска и путь - в `compose.yaml` и
+`docker/alloy/config.alloy`.
 
 ## Миграции
 

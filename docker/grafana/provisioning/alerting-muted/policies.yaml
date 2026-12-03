@@ -1,0 +1,25 @@
+# Used instead of alerting/policies.yaml when ALERT_EMAIL is empty (the grafana entrypoint in compose.yaml
+# copies it over): the rules are evaluated and visible, every notification is muted.
+# The root policy cannot have a mute interval, so a child route that matches every alert has it.
+apiVersion: 1
+
+muteTimes:
+  - orgId: 1
+    name: always
+    time_intervals:
+      - times:
+          - start_time: '00:00'
+            end_time: '24:00'
+
+policies:
+  - orgId: 1
+    receiver: email
+    group_by: [alertname]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h
+    routes:
+      - receiver: email
+        object_matchers:
+          - [alertname, =~, .*]
+        mute_time_intervals: [always]

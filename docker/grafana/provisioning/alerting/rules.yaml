@@ -1,0 +1,1553 @@
+# Generated shape: one rule = query (A) -> reduce -> threshold, or two queries -> math.
+# Rules and thresholds are described in docs/metrics.md. $$ is a literal $ (Grafana expands $VAR in these files).
+# noDataState: OK where "no series" means nothing to report (no traffic, exporter not started);
+# Alerting where a missing series is itself the failure (api, worker).
+# execErrState: OK everywhere except the two "Grafana не видит ..." rules, which fire on a failed query.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: Сайт и API
+    folder: Klendo
+    interval: 1m
+    rules:
+      - uid: klendo-api-down
+        title: API недоступен
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: sum(up{job="app", service="api"})
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 1
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: Alerting
+        execErrState: OK
+        for: 1m
+        annotations:
+          summary: Ни одна реплика api не отвечает. Сайт и онлайн-запись не работают.
+          check: 'На сервере: docker compose ps api и docker compose logs --tail 100 api.'
+        labels:
+          severity: critical
+        isPaused: false
+      - uid: klendo-api-replica-down
+        title: Реплика api не отвечает
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: min by (container) (up{job="app", service="api"})
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 1
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 3m
+        annotations:
+          summary: Реплика {{ $$labels.container }} не отвечает, остальные работают.
+          check: docker compose logs --tail 100 {{ $$labels.container }}; нет ли рестартов в docker compose ps api.
+        labels:
+          severity: warning
+        isPaused: false
+      - uid: klendo-http-5xx
+        title: Много ошибок 5xx
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |-
+                (sum(rate(http_server_request_duration_seconds_count{job="app", status_class="5xx"}[5m])) or vector(0)) / sum(rate(http_server_request_duration_seconds_count{job="app"}[5m]))
+                  and sum(rate(http_server_request_duration_seconds_count{job="app"}[5m])) > 0.2
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0.02
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 2m
+        annotations:
+          summary: Больше 2% ответов api за 5 минут - ошибки сервера.
+          check: 'Дашборд «Klendo - API»: какие маршруты падают; затем логи api с уровнем ERROR.'
+        labels:
+          severity: critical
+        isPaused: false
+      - uid: klendo-booking-slow
+        title: Онлайн-запись медленная
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |-
+                histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job="app", route=~"/public/locations/:locationId/bookings|/locations/:locationId/calendar/public/available-slots"}[10m])))
+                  and sum(rate(http_server_request_duration_seconds_count{job="app", route=~"/public/locations/:locationId/bookings|/locations/:locationId/calendar/public/available-slots"}[10m])) > 0.02
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 1
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 10m
+        annotations:
+          summary: 95% запросов онлайн-записи (слоты и создание записи) идут дольше 1 секунды.
+          check: 'Дашборд «Klendo - API»: самые медленные маршруты; пул БД и соединения Postgres.'
+        labels:
+          severity: warning
+        isPaused: false
+      - uid: klendo-event-loop
+        title: Приложение подвисает
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: max by (container) (nodejs_eventloop_lag_p99_seconds{job="app"})
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0.5
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 5m
+        annotations:
+          summary: Процесс {{ $$labels.container }} иногда не отвечает больше полсекунды (задержка event loop).
+          check: 'Дашборд «Klendo - API»: CPU и память реплики; тяжёлые маршруты в списке самых медленных.'
+        labels:
+          severity: warning
+        isPaused: false
+      - uid: klendo-db-pool
+        title: Пул соединений БД исчерпан
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: max by (container) (klendo_db_pool_connections{job="app", state="waiting"})
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 5m
+        annotations:
+          summary: В {{ $$labels.container }} запросы к БД ждут свободного соединения.
+          check: Дашборд «Klendo - API», панель пула; соединения Postgres в дашборде инфраструктуры; медленные запросы.
+        labels:
+          severity: warning
+        isPaused: false
+  - orgId: 1
+    name: Фоновые задачи
+    folder: Klendo
+    interval: 1m
+    rules:
+      - uid: klendo-worker-down
+        title: Worker недоступен
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: sum(up{job="app", service="worker"})
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 1
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: Alerting
+        execErrState: OK
+        for: 5m
+        annotations:
+          summary: 'Worker не отвечает: письма, SMS, напоминания и крон-задачи не выполняются.'
+          check: docker compose ps worker и docker compose logs --tail 100 worker.
+        labels:
+          severity: critical
+        isPaused: false
+      - uid: klendo-emails-failing
+        title: Письма не уходят
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |-
+                (sum(increase(klendo_email_send_duration_seconds_count{result="failed"}[15m])) or vector(0)) / sum(increase(klendo_email_send_duration_seconds_count[15m]))
+                  and sum(increase(klendo_email_send_duration_seconds_count[15m])) >= 5
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0.2
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 5m
+        annotations:
+          summary: Больше 20% писем за 15 минут не отправились.
+          check: Логи worker с уровнем ERROR по отправке писем; SMTP_HOST, EMAIL и EMAIL_PW в .env сервера; доступность почтового сервера.
+        labels:
+          severity: critical
+        isPaused: false
+      - uid: klendo-cron-stale
+        title: Крон не отработал
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |-
+                (time() - max by (cron) (klendo_cron_last_success_timestamp_seconds))
+                  > on (cron) (
+                  label_replace(vector(300), "cron", "BookingCronService.sendClientNotices", "", "")
+                  or label_replace(vector(300), "cron", "ClientRemindersCron.run", "", "")
+                  or label_replace(vector(300), "cron", "SmsStatusCron.run", "", "")
+                  or label_replace(vector(300), "cron", "SmsOutboxService.dispatchOrphans", "", "")
+                  or label_replace(vector(300), "cron", "EmailOutboxService.dispatchOrphans", "", "")
+                  or label_replace(vector(300), "cron", "StaffNotificationsCron.deliverOverdue", "", "")
+                  or label_replace(vector(1800), "cron", "BookingCronService.completeElapsed", "", "")
+                  or label_replace(vector(2700), "cron", "SubscriptionNoticesCron.sendNotices", "", "")
+                  or label_replace(vector(2700), "cron", "PriceChangeCron.applyDueChanges", "", "")
+                  or label_replace(vector(10800), "cron", "BookingCronService.sendReviewRequests", "", "")
+                  or label_replace(vector(10800), "cron", "PrivateFileCleanupService.purgeUnattached", "", "")
+                  or label_replace(vector(10800), "cron", "CertificateExpiryService.run", "", "")
+                  or label_replace(vector(10800), "cron", "SubscriptionPaymentsCron.expireDue", "", "")
+                  )
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 2m
+        annotations:
+          summary: Крон {{ $$labels.cron }} давно не завершался без ошибки.
+          check: Логи worker по имени крона; панель «С последнего успешного запуска» в дашборде фоновых задач.
+        labels:
+          severity: warning
+        isPaused: false
+      - uid: klendo-redis-down
+        title: Redis недоступен
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: min(klendo_redis_available{job="app"})
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 1
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 5m
+        annotations:
+          summary: 'Приложение работает без Redis: кэш, лимиты запросов и блокировки кронов не действуют.'
+          check: docker compose ps redis и docker compose logs --tail 100 redis.
+        labels:
+          severity: warning
+        isPaused: false
+  - orgId: 1
+    name: Сервер и мониторинг
+    folder: Klendo
+    interval: 1m
+    rules:
+      - uid: klendo-pg-connections
+        title: 'Postgres: почти все соединения заняты'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: sum(pg_stat_activity_count{datname!~"template.*|postgres"}) / max(pg_settings_max_connections)
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0.8
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 10m
+        annotations:
+          summary: Занято больше 80% соединений Postgres.
+          check: 'Дашборд инфраструктуры: соединения по состояниям; DATABASE_POOL_SIZE и число реплик (docs/deployment.md).'
+        labels:
+          severity: warning
+        isPaused: false
+      - uid: klendo-container-memory
+        title: Контейнеру не хватает памяти
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: max by (name) (container_memory_working_set_bytes{name=~"klendo-core-.+"}) / on (name) max by (name) (container_spec_memory_limit_bytes{name=~"klendo-core-.+"} > 0)
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0.9
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 10m
+        annotations:
+          summary: Контейнер {{ $$labels.name }} использует больше 90% своего лимита памяти.
+          check: docker stats; не растёт ли память постоянно (утечка); лимит mem_limit в compose.yaml.
+        labels:
+          severity: warning
+        isPaused: false
+      - uid: klendo-disk-low
+        title: Диск сервера заполняется
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: min by (device) (node_filesystem_avail_bytes{fstype=~"ext[234]|xfs|btrfs|zfs|vfat"} / node_filesystem_size_bytes{fstype=~"ext[234]|xfs|btrfs|zfs|vfat"}) < 0.15 and min by (device) (node_filesystem_avail_bytes{fstype=~"ext[234]|xfs|btrfs|zfs|vfat"} / node_filesystem_size_bytes{fstype=~"ext[234]|xfs|btrfs|zfs|vfat"}) >= 0.05
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 0.15
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 15m
+        annotations:
+          summary: На диске {{ $$labels.device }} свободно меньше 15%.
+          check: df -h; du -sh /var/lib/docker /var/log; docker system df. Чужие проекты на сервере не трогать.
+        labels:
+          severity: warning
+        isPaused: false
+      - uid: klendo-disk-critical
+        title: Диск сервера почти заполнен
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: min by (device) (node_filesystem_avail_bytes{fstype=~"ext[234]|xfs|btrfs|zfs|vfat"} / node_filesystem_size_bytes{fstype=~"ext[234]|xfs|btrfs|zfs|vfat"}) < 0.05
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 0.05
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 5m
+        annotations:
+          summary: На диске {{ $$labels.device }} свободно меньше 5%. Postgres и логи могут остановиться.
+          check: df -h; du -sh /var/lib/docker /var/log; docker system df. Чужие проекты на сервере не трогать.
+        labels:
+          severity: critical
+        isPaused: false
+      - uid: klendo-target-down
+        title: Prometheus не собирает метрики
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: min by (job) (up{job!="app"})
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 1
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 15m
+        annotations:
+          summary: Цель {{ $$labels.job }} не отвечает Prometheus 15 минут.
+          check: http://127.0.0.1:9090/targets на сервере; docker compose ps и логи этого контейнера.
+        labels:
+          severity: warning
+        isPaused: false
+      - uid: klendo-watchdog-prometheus
+        title: Grafana не видит Prometheus
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: vector(1)
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: Alerting
+        for: 5m
+        annotations:
+          summary: 'Запрос к Prometheus не проходит: алерты по метрикам не работают.'
+          check: docker compose ps prometheus и docker compose logs --tail 100 prometheus.
+        labels:
+          severity: critical
+        isPaused: false
+      - uid: klendo-watchdog-loki
+        title: Grafana не видит Loki
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: loki
+            model:
+              datasource:
+                type: loki
+                uid: loki
+              editorMode: code
+              expr: vector(1)
+              queryType: instant
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: lt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: Alerting
+        for: 5m
+        annotations:
+          summary: 'Запрос к Loki не проходит: алерты по логам и сами логи недоступны.'
+          check: docker compose ps loki и docker compose logs --tail 100 loki.
+        labels:
+          severity: warning
+        isPaused: false
+  - orgId: 1
+    name: Логи и nginx
+    folder: Klendo
+    interval: 1m
+    rules:
+      - uid: klendo-logs-missing
+        title: Логи не поступают
+        condition: E
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: loki
+            model:
+              datasource:
+                type: loki
+                uid: loki
+              editorMode: code
+              expr: sum(count_over_time({service="api"}[15m])) or vector(0)
+              queryType: instant
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: sum(up{job="app", service="api"})
+              instant: true
+              range: false
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: C
+          - refId: D
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: B
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: D
+          - refId: E
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: math
+              expression: $$C == 0 && $$D > 0
+              refId: E
+        noDataState: OK
+        execErrState: OK
+        for: 5m
+        annotations:
+          summary: Реплики api работают, но 15 минут нет ни одной строки их логов в Loki.
+          check: docker compose logs --tail 50 alloy; при зависании docker compose restart alloy.
+        labels:
+          severity: warning
+        isPaused: false
+      - uid: klendo-nginx-host-5xx
+        title: 'Хостовый nginx: всплеск 5xx'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: loki
+            model:
+              datasource:
+                type: loki
+                uid: loki
+              editorMode: code
+              expr: sum(count_over_time({service="nginx-host", log_type="access", status=~"5.."}[5m]))
+              queryType: instant
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 10
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 1m
+        annotations:
+          summary: Больше 10 ответов 5xx за 5 минут на хостовом nginx (502 и 504 - приложение не отвечает).
+          check: 'Дашборд «Klendo - логи», раздел «Хостовый nginx»: какие коды; затем docker compose ps и логи api.'
+        labels:
+          severity: critical
+        isPaused: false
+      - uid: klendo-nginx-host-400-413
+        title: 'Хостовый nginx: всплеск 400 и 413'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: loki
+            model:
+              datasource:
+                type: loki
+                uid: loki
+              editorMode: code
+              expr: sum(count_over_time({service="nginx-host", log_type="access", status=~"400|413"}[5m]))
+              queryType: instant
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 20
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 1m
+        annotations:
+          summary: 'Больше 20 ответов 400 или 413 за 5 минут: nginx отклоняет запросы до приложения.'
+          check: Строки error.log в разделе «Хостовый nginx»; client_max_body_size и размер заголовков в настройках хостового nginx.
+        labels:
+          severity: warning
+        isPaused: false
+  - orgId: 1
+    name: Бэкапы
+    folder: Klendo
+    interval: 10m
+    rules:
+      - uid: klendo-backup-missing
+        title: Бэкап не сделан
+        condition: E
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: loki
+            model:
+              datasource:
+                type: loki
+                uid: loki
+              editorMode: code
+              expr: sum(count_over_time({service="backup"} |= "[Backup] completed" [26h])) or vector(0)
+              queryType: instant
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: loki
+            model:
+              datasource:
+                type: loki
+                uid: loki
+              editorMode: code
+              expr: sum(count_over_time({service="backup"}[28d] offset 26h)) or vector(0)
+              queryType: instant
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: C
+          - refId: D
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: B
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: D
+          - refId: E
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: math
+              expression: $$C == 0 && $$D > 0
+              refId: E
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        annotations:
+          summary: Больше 26 часов нет успешного бэкапа базы.
+          check: docker compose logs --tail 50 backup; ключ secrets/backup-gcs.json и BACKUP_BUCKET; docs/backups.md.
+        labels:
+          severity: critical
+        isPaused: false
+      - uid: klendo-backup-error
+        title: Бэкап завершился ошибкой
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: loki
+            model:
+              datasource:
+                type: loki
+                uid: loki
+              editorMode: code
+              expr: 'sum(count_over_time({service="backup"} |= "ERROR: [Backup]" [3h])) or vector(0)'
+              queryType: instant
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 0s
+        annotations:
+          summary: За последние 3 часа бэкап базы записал ошибку.
+          check: 'docker compose logs --tail 50 backup; повторить: docker compose run --rm backup now.'
+        labels:
+          severity: critical
+        isPaused: false

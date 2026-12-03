@@ -1,0 +1,18 @@
+# Subject and text of alert emails. The site host in front of both comes from the contact point.
+apiVersion: 1
+
+templates:
+  - orgId: 1
+    name: klendo
+    template: |
+      {{ define "klendo.subject" -}}
+      {{ if eq .Status "resolved" }}Починено{{ else if eq .CommonLabels.severity "critical" }}Срочно{{ else }}Внимание{{ end }}: {{ .CommonLabels.alertname }}
+      {{- end }}
+
+      {{ define "klendo.message" -}}
+      {{ if eq .Status "resolved" }}Починено: {{ .CommonLabels.alertname }}{{ else }}{{ .CommonLabels.alertname }}{{ end }}
+      {{ range .Alerts }}
+      {{ .Annotations.summary }}
+      Что проверить: {{ .Annotations.check }}
+      {{ end }}
+      {{- end }}

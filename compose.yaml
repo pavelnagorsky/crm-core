@@ -164,6 +164,10 @@ services:
       - ./docker/alloy/config.alloy:/etc/alloy/config.alloy:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - alloy-data:/var/lib/alloy/data
+      # Logs of the host nginx (ISPmanager, shared with other projects): its fixed log directory. Alloy reads only
+      # the files of our domains (glob in config.alloy). Locally the directory does not exist: Docker creates an
+      # empty one and nothing is read.
+      - /var/www/httpd-logs:/var/log/host-nginx:ro
     depends_on:
       - loki
     oom_score_adj: 500
@@ -174,12 +178,26 @@ services:
     image: grafana/grafana:13.2.6
     # .env is the single source of the admin password: Grafana itself reads GF_SECURITY_ADMIN_PASSWORD only
     # when it creates its database, so the password is reset to it on every start. Without it only grafana fails.
+    # Alerts (docs/metrics.md): the provisioning directory is mounted read-only, so the entrypoint works on a copy.
+    # ALERT_HOST (the site host from DOMAIN, "local" without it) opens every alert subject. Empty ALERT_EMAIL:
+    # Grafana does not start with an email contact point without an address, so the point gets a placeholder,
+    # the notification policy mutes everything and SMTP is off; the rules are still evaluated and visible.
     entrypoint:
       - sh
       - -c
       - |
         if [ -z "$$GF_SECURITY_ADMIN_PASSWORD" ]; then echo 'GRAFANA_ADMIN_PASSWORD is not set in .env' >&2; exit 1; fi
         printf '%s' "$$GF_SECURITY_ADMIN_PASSWORD" | grafana cli --homepath "$$GF_PATHS_HOME" --config "$$GF_PATHS_CONFIG" admin reset-admin-password --password-from-stdin cfg:default.paths.data="$$GF_PATHS_DATA" >/dev/null 2>&1 || true
+        host="$${DOMAIN#*://}"; host="$${host%%/*}"; host="$${host%%:*}"
+        case "$$host" in ''|localhost|127.0.0.1) host=local ;; esac
+        export ALERT_HOST="$$host"
+        rm -rf /tmp/provisioning && cp -r /etc/grafana/provisioning /tmp/provisioning
+        if [ -z "$$ALERT_EMAIL" ]; then
+          echo 'ALERT_EMAIL is not set: alerts are evaluated, no emails are sent'
+          export ALERT_EMAIL=alerts-off@example.invalid GF_SMTP_ENABLED=false
+          cp /tmp/provisioning/alerting-muted/policies.yaml /tmp/provisioning/alerting/policies.yaml
+        fi
+        export GF_PATHS_PROVISIONING=/tmp/provisioning
         exec /run.sh
     environment:
       GF_SECURITY_ADMIN_USER: admin
@@ -188,6 +206,16 @@ services:
       GF_USERS_ALLOW_SIGN_UP: 'false'
       GF_ANALYTICS_REPORTING_ENABLED: 'false'
       GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      DOMAIN: ${DOMAIN:-}
+      ALERT_EMAIL: ${ALERT_EMAIL:-}
+      # Alert emails go through the SMTP of the app (same defaults as src/config/configuration.ts).
+      # Port 465 is implicit TLS: Grafana (like the app) switches to it by the port number.
+      GF_SMTP_ENABLED: 'true'
+      GF_SMTP_HOST: ${SMTP_HOST:-smtp.hoster.by}:${SMTP_PORT:-465}
+      GF_SMTP_USER: ${EMAIL:-}
+      GF_SMTP_PASSWORD: ${EMAIL_PW:-}
+      GF_SMTP_FROM_ADDRESS: ${EMAIL:-}
+      GF_SMTP_FROM_NAME: Klendo
     ports:
       - 127.0.0.1:3200:3000
     volumes:
@@ -242,6 +270,38 @@ services:
       REDIS_ADDR: redis://redis:6379
     depends_on:
       - redis
+    oom_score_adj: 500
+    logging: *log-rotation
+    restart: unless-stopped
+
+  # Server metrics (CPU, memory, disk) and per-container memory for the alerts in docs/metrics.md. Server only:
+  # COMPOSE_PROFILES=host-metrics in .env (they work poorly on Docker Desktop). Prometheus finds them through
+  # the docker socket, so without the profile there is nothing to scrape and no false "target down" alert.
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    profiles: [host-metrics]
+    command:
+      - --path.rootfs=/host
+    volumes:
+      - /:/host:ro,rslave
+    mem_limit: 64m
+    oom_score_adj: 500
+    logging: *log-rotation
+    restart: unless-stopped
+
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1
+    profiles: [host-metrics]
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=30s
+      - --disable_metrics=percpu,sched,tcp,udp,advtcp,process,hugetlb,referenced_memory,cpu_topology,resctrl
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    mem_limit: 256m
     oom_score_adj: 500
     logging: *log-rotation
     restart: unless-stopped

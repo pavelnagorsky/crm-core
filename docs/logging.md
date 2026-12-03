@@ -124,6 +124,29 @@ claude mcp add grafana -s local \
 `GRAFANA_URL=http://127.0.0.1:3201 GRAFANA_ADMIN_PASSWORD=<с сервера>` для скрипта,
 `GRAFANA_URL=http://host.docker.internal:3201` и именем сервера `grafana-prod`.
 
+## Логи хостового nginx
+
+Перед `lb` стоит nginx хоста (ISPmanager, общий с другими проектами). Его логи по доменам Klendo тоже идут в Loki:
+по ним видно, что отвечает хост, когда `lb` или `api` недоступны.
+
+```text
+/var/www/httpd-logs/<домен>.access.log, <домен>.error.log ──► alloy ──► loki
+```
+
+- Каталог ISPmanager `/var/www/httpd-logs` смонтирован в `alloy` только на чтение (`compose.yaml`). Локально его нет,
+  Docker создаёт пустой, и ничего не читается.
+- Читаются только файлы нашего домена: маска `*klendo.by.*.log` в `docker/alloy/config.alloy`. Логи других проектов на
+  этом хосте не читаются; маску не расширять.
+- Формат access-лога - `combined` (по умолчанию в nginx), error-лог - уровня `notice`. Файлы ротируются в полночь с
+  новым inode, `alloy` подхватывает новый файл сам. Время access-строки берётся из строки; в error-логе времени без
+  часового пояса нет, поэтому строка хранится со временем чтения.
+- Метки: `service="nginx-host"`, `domain` (из имени файла), `log_type` (`access` или `error`), `level` и для access
+  ещё `status` (код ответа: меток немного). Пути, IP и URL в метках нет. `level`: 5xx - `ERROR`, 4xx - `WARN`, остальное
+  `INFO`; в error-логе `emerg`, `alert`, `crit`, `error` - `ERROR`, `warn` - `WARN`, `notice` и `info` - `INFO`.
+- В «Klendo - логи» внизу раздел «Хостовый nginx»: ответы 4xx и 5xx по времени, счётчик 400, 413, 502, 504 и последние строки
+  `error.log`. Запросы по тексту: `{service="nginx-host", log_type="access", status="502"}`.
+- Алерты «Хостовый nginx: всплеск 5xx» и «всплеск 400 и 413» - `docs/metrics.md`.
+
 ## Хранение
 
 - Loki: 30 дней (`limits_config.retention_period: 720h`, компактор с
