@@ -16,7 +16,7 @@ import {
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { PermissionGuard } from '../../auth/guards/permission.guard.js';
-import { TokenEpochGuard } from '../../auth/guards/token-epoch.guard.js';
+import { SessionGuard } from '../../auth/guards/session.guard.js';
 import { tokenPayload } from '../../auth/testing/factories/token-payload.factory.js';
 import { ClientReadGuard } from '../guards/client-read.guard.js';
 import { ClientsController } from './clients.controller.js';
@@ -45,7 +45,7 @@ describe('Client reading for booking creators', () => {
           GUARDS_METADATA,
           ClientsController.prototype[operation],
         ),
-      ).toEqual([JwtAuthGuard, TokenEpochGuard, ClientReadGuard]);
+      ).toEqual([JwtAuthGuard, SessionGuard, ClientReadGuard]);
     },
   );
 

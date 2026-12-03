@@ -25,7 +25,6 @@ describe('LocationService price rounding step', () => {
     db as never,
     {} as never,
     {} as never,
-    {} as never,
     cache as never,
     events as never,
     createBillingFacadeStub(),

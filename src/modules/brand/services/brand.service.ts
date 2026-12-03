@@ -19,7 +19,6 @@ import { BUSINESS_AUDIT_FIELDS } from '../../audit/fields/business.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
-import { TokenEpochRegistryService } from '../../auth/services/token-epoch-registry.service.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
 import { BookingDeletionPolicyService } from '../../bookings/deletion-policy/services/booking-deletion-policy.service.js';
 import {
@@ -40,7 +39,6 @@ export class BrandService {
   constructor(
     private readonly db: DatabaseService,
     private readonly eventEmitter: EventEmitter2,
-    private readonly tokenEpochRegistry: TokenEpochRegistryService,
     private readonly bookingDeletionPolicy: BookingDeletionPolicyService,
     private readonly access: AccessService,
     private readonly cache: AppCacheService,
@@ -67,7 +65,6 @@ export class BrandService {
       include: { locations: true },
     });
     await this.access.assignInitialOwner(brand.id, userId, tx);
-    await this.tokenEpochRegistry.bump(userId, tx);
     const [origin] = brand.locations;
     await this.billing.startSubscription(
       brand.id,
@@ -294,9 +291,6 @@ export class BrandService {
     return rows.length > 0;
   }
 
-  async findMemberUserIds(brandId: string): Promise<string[]> {
-    return this.access.memberUserIds(brandId);
-  }
 }
 
 /** undefined keeps the value; null or blank clears it. */

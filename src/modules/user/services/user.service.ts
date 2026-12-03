@@ -122,27 +122,19 @@ export class UserService {
     return count === 1;
   }
 
-  async getTokenEpoch(
+  /**
+   * Rejects every access token issued before now. Whole seconds, like the token `iat`, so a token issued right
+   * after the revocation in the same second stays valid. Invalidate the user's access cache after the commit.
+   */
+  async revokeSessions(
     id: string,
     tx: Prisma.TransactionClient = this.db,
-  ): Promise<number> {
-    const user = await tx.user.findUnique({
+  ): Promise<void> {
+    await tx.user.update({
       where: { id },
-      select: { tokenEpoch: true },
+      data: {
+        sessionsRevokedAt: new Date(Math.floor(Date.now() / 1000) * 1000),
+      },
     });
-    if (!user) throw new UnauthorizedException();
-    return user.tokenEpoch;
-  }
-
-  async invalidateTokens(
-    id: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<number> {
-    const user = await tx.user.update({
-      where: { id },
-      data: { tokenEpoch: { increment: 1 } },
-      select: { tokenEpoch: true },
-    });
-    return user.tokenEpoch;
   }
 }

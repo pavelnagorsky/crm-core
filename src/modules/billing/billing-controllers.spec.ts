@@ -12,7 +12,7 @@ import {
   PERMISSIONS_KEY,
 } from '../auth/guards/permission.guard.js';
 import { PlatformAdminGuard } from '../auth/guards/platform-admin.guard.js';
-import { TokenEpochGuard } from '../auth/guards/token-epoch.guard.js';
+import { SessionGuard } from '../auth/guards/session.guard.js';
 import { AdminBillingPlansController } from './admin/controllers/admin-billing-plans.controller.js';
 import { AdminBillingSettingsController } from './admin/controllers/admin-billing-settings.controller.js';
 import { AdminSubscriptionPaymentsController } from './admin/controllers/admin-subscription-payments.controller.js';
@@ -54,10 +54,10 @@ describe('Billing controllers', () => {
   describe.each(ADMIN_CONTROLLERS.map((c) => [c.name, c] as const))(
     '%s',
     (_name, controller) => {
-      it('authenticates and checks the token epoch before the platform role', () => {
+      it('authenticates and checks the session before the platform role', () => {
         expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toEqual([
           JwtAuthGuard,
-          TokenEpochGuard,
+          SessionGuard,
           PlatformAdminGuard,
         ]);
       });
@@ -78,7 +78,7 @@ describe('Billing controllers', () => {
     it('authenticates every route', () => {
       expect(
         Reflect.getMetadata(GUARDS_METADATA, BrandSubscriptionController),
-      ).toEqual([JwtAuthGuard, TokenEpochGuard]);
+      ).toEqual([JwtAuthGuard, SessionGuard]);
     });
 
     it('requires Read(BILLING) for reads and Write(BILLING) for changes', () => {
@@ -117,7 +117,7 @@ describe('Billing controllers', () => {
     it('needs only an authenticated user', () => {
       expect(
         Reflect.getMetadata(GUARDS_METADATA, UserSubscriptionStatesController),
-      ).toEqual([JwtAuthGuard, TokenEpochGuard]);
+      ).toEqual([JwtAuthGuard, SessionGuard]);
       for (const [, handler] of routes(UserSubscriptionStatesController)) {
         expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
         expect(cacheControl(handler)).toBe('no-store');

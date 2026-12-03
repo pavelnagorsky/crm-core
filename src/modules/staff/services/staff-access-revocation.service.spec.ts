@@ -26,8 +26,11 @@ describe('Staff access revocation transaction', () => {
     staff: { findFirst: vi.fn() },
     $transaction: vi.fn(),
   };
-  const access = { lockBrand: vi.fn(), revokeStaffAccess: vi.fn() };
-  const epochs = { bump: vi.fn() };
+  const access = {
+    lockBrand: vi.fn(),
+    revokeStaffAccess: vi.fn(),
+    invalidateUsers: vi.fn(),
+  };
   const events = { emit: vi.fn() };
   const service = new StaffService(
     db as never,
@@ -35,7 +38,6 @@ describe('Staff access revocation transaction', () => {
     { findById: vi.fn().mockResolvedValue({ brandId: 'brand-1' }) } as never,
     access as never,
     { findById: vi.fn().mockResolvedValue({ role: UserRole.USER }) } as never,
-    epochs as never,
     { invalidate: vi.fn() } as never,
     createBillingFacadeStub(),
   );
@@ -60,10 +62,10 @@ describe('Staff access revocation transaction', () => {
         transactionActive = false;
       }
     });
-    epochs.bump.mockImplementation(async (_userId, client) => {
-      expect(client).toBe(tx);
-      expect(transactionActive).toBe(true);
-      return 1;
+    // The cached access is dropped after the commit, not inside the transaction.
+    access.invalidateUsers.mockImplementation(async () => {
+      expect(transactionActive).toBe(false);
+      expect(transactionCompleted).toBe(true);
     });
   });
 
@@ -78,7 +80,7 @@ describe('Staff access revocation transaction', () => {
       : service.delete('location-1', 'staff-1', actor);
 
   it.each(['deactivate', 'delete'] as const)(
-    'invalidates JWT in the same transaction used to %s the profile',
+    'invalidates the cached access of the user after the transaction that %ss the profile',
     async (operation) => {
       await revoke(operation);
 
@@ -90,7 +92,9 @@ describe('Staff access revocation transaction', () => {
         tx,
         actor.id,
       );
-      expect(epochs.bump).toHaveBeenCalledExactlyOnceWith('user-1', tx);
+      expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith([
+        'user-1',
+      ]);
       expect(transactionCompleted).toBe(true);
       if (operation === 'delete')
         expect(events.emit).toHaveBeenCalledWith(
@@ -106,20 +110,20 @@ describe('Staff access revocation transaction', () => {
   );
 
   it.each(['deactivate', 'delete'] as const)(
-    'rejects the %s transaction if token invalidation fails',
+    'keeps the cached access when the %s transaction fails',
     async (operation) => {
-      const failure = new Error('Epoch update failed');
-      epochs.bump.mockRejectedValue(failure);
+      const failure = new Error('Access revoke failed');
+      access.revokeStaffAccess.mockRejectedValue(failure);
 
       await expect(revoke(operation)).rejects.toBe(failure);
 
-      expect(epochs.bump).toHaveBeenCalledExactlyOnceWith('user-1', tx);
+      expect(access.invalidateUsers).not.toHaveBeenCalled();
       expect(transactionCompleted).toBe(false);
       expect(events.emit).not.toHaveBeenCalled();
     },
   );
 
-  it('releases the binding and invalidates tokens even when deactivation revokes no STAFF membership', async () => {
+  it('releases the binding and invalidates the cached access even when deactivation revokes no STAFF membership', async () => {
     access.revokeStaffAccess.mockResolvedValue(false);
 
     await revoke('deactivate');
@@ -128,7 +132,7 @@ describe('Staff access revocation transaction', () => {
       where: { locationId: 'location-1', userId: 'user-1' },
       data: { userId: null },
     });
-    expect(epochs.bump).toHaveBeenCalledExactlyOnceWith('user-1', tx);
+    expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith(['user-1']);
     expect(transactionCompleted).toBe(true);
   });
 
@@ -138,6 +142,7 @@ describe('Staff access revocation transaction', () => {
       const membership = { locationId: 'location-1', userId: 'user-1', role };
       let memberships = [membership];
       const accessService = new AccessService(
+        {} as never,
         {} as never,
         {} as never,
         {} as never,
@@ -175,19 +180,21 @@ describe('Staff access revocation transaction', () => {
         },
         data: { revokedAt: expect.any(Date) },
       });
-      expect(epochs.bump).toHaveBeenCalledExactlyOnceWith('user-1', tx);
+      expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith([
+        'user-1',
+      ]);
       expect(transactionCompleted).toBe(true);
     },
   );
 
-  it('does not invalidate tokens when deactivating an unbound profile', async () => {
+  it('does not invalidate any access when deactivating an unbound profile', async () => {
     tx.staff.findUniqueOrThrow.mockResolvedValue({ ...staff, userId: null });
     access.revokeStaffAccess.mockResolvedValue(false);
 
     await revoke('deactivate');
 
     expect(tx.staff.updateMany).not.toHaveBeenCalled();
-    expect(epochs.bump).not.toHaveBeenCalled();
+    expect(access.invalidateUsers).not.toHaveBeenCalled();
     expect(transactionCompleted).toBe(true);
   });
 });

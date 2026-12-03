@@ -15,6 +15,7 @@ describe('AccessService.bookingReaders', () => {
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   const here = `${PermissionScope.LOCATION}:loc`;
   const other = `${PermissionScope.LOCATION}:other`;

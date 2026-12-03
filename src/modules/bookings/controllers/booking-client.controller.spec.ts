@@ -1,11 +1,11 @@
-import { TokenEpochGuard } from '../../auth/guards/token-epoch.guard.js';
+import { SessionGuard } from '../../auth/guards/session.guard.js';
+import { AccessService } from '../../access/services/access.service.js';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { TokenEpochRegistryService } from '../../auth/services/token-epoch-registry.service.js';
 import { PublicBookingCreateController } from '../../booking-channels/controllers/public-booking-create.controller.js';
 import { BookingChannelAttributionService } from '../../booking-channels/services/booking-channel-attribution.service.js';
 import { BookingTrafficService } from '../../booking-traffic/services/booking-traffic.service.js';
@@ -73,7 +73,9 @@ describe('Client booking API (HTTP)', () => {
       ],
       providers: [
         // Public pricing takes an optional cabinet token.
-        { provide: TokenEpochGuard, useValue: { canActivate: () => true } },
+        { provide: SessionGuard, useValue: { canActivate: () => true } },
+        // Guards are built from their class: SessionGuard needs AccessService.
+        { provide: AccessService, useValue: {} },
         { provide: BookingsFacade, useValue: bookings },
         { provide: BookingCreateFacade, useValue: create },
         { provide: BookingClientTokenService, useValue: tokens },
@@ -84,7 +86,6 @@ describe('Client booking API (HTTP)', () => {
         { provide: ReviewsFacade, useValue: {} },
         { provide: BookingAccessService, useValue: {} },
         { provide: BookingReviewRequestReadService, useValue: {} },
-        { provide: TokenEpochRegistryService, useValue: {} },
         {
           provide: BookingChannelAttributionService,
           useValue: attribution,
@@ -581,7 +582,9 @@ describe('Client booking API (HTTP)', () => {
     expect(response.responseValue?.manageUrl).toBe(
       tokens.managementUrl(response.responseValue!.token),
     );
-    expect(response.responseValue?.shortUrl).toBe('https://klendo.by/v/Ab3dE7k');
+    expect(response.responseValue?.shortUrl).toBe(
+      'https://klendo.by/v/Ab3dE7k',
+    );
     expect(bookings.shortLink).toHaveBeenCalledWith(id);
   });
 });

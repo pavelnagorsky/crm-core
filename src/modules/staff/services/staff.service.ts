@@ -30,7 +30,6 @@ import { STAFF_AUDIT_FIELDS } from '../../audit/fields/staff.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
-import { TokenEpochRegistryService } from '../../auth/services/token-epoch-registry.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import {
@@ -188,7 +187,6 @@ export class StaffService {
     private readonly locationService: LocationService,
     private readonly access: AccessService,
     private readonly users: UserService,
-    private readonly epochs: TokenEpochRegistryService,
     private readonly cache: AppCacheService,
     private readonly billing: BillingFacade,
   ) {}
@@ -1039,7 +1037,7 @@ export class StaffService {
 
     const now = new Date();
     const location = await this.locationService.findById(locationId);
-    await this.db.$transaction(async (tx) => {
+    const revokedUserId = await this.db.$transaction(async (tx) => {
       await this.access.lockBrand(location.brandId, tx);
       const current = await tx.staff.findUniqueOrThrow({
         where: { id: staffId },
@@ -1057,10 +1055,8 @@ export class StaffService {
           tx,
           actor.id ?? 'system',
         );
-        if (current.userId) {
+        if (current.userId)
           await this.releaseAccessProfile(locationId, current.userId, tx);
-          await this.epochs.bump(current.userId, tx);
-        }
       }
       await tx.staff.update({
         where: { id: staffId },
@@ -1071,7 +1067,9 @@ export class StaffService {
           where: { staffId, date: { gte: now } },
         });
       }
+      return dto.status === StaffStatus.INACTIVE ? current.userId : null;
     });
+    if (revokedUserId) await this.access.invalidateUsers([revokedUserId]);
 
     await this.cache.invalidate(CacheDependency.staffDirectory(locationId));
     await this.cache.invalidate(CacheDependency.staffSchedule(locationId));
@@ -1099,7 +1097,7 @@ export class StaffService {
     const staff = await this.findInLocation(locationId, staffId);
     const location = await this.locationService.findById(locationId);
     try {
-      await this.db.$transaction(async (tx) => {
+      const removedUserId = await this.db.$transaction(async (tx) => {
         await this.access.lockBrand(location.brandId, tx);
         const current = await tx.staff.findUniqueOrThrow({
           where: { id: staffId },
@@ -1114,8 +1112,9 @@ export class StaffService {
           actor?.id ?? 'system',
         );
         await tx.staff.delete({ where: { id: staffId } });
-        if (current.userId) await this.epochs.bump(current.userId, tx);
+        return current.userId;
       });
+      if (removedUserId) await this.access.invalidateUsers([removedUserId]);
     } catch (e: any) {
       if (e?.code === PrismaErrorCode.FOREIGN_KEY_VIOLATION) {
         const constraint = String(e?.meta?.constraint ?? '');

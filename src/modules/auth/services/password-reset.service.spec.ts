@@ -29,25 +29,34 @@ describe('PasswordResetService', () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         create: vi.fn(),
       },
-      $transaction: vi.fn(async (run: (value: typeof tx) => unknown) =>
-        run(tx),
-      ),
+      $transaction: vi.fn(async (run: (value: typeof tx) => unknown) => {
+        const result = await run(tx);
+        committed = true;
+        return result;
+      }),
     };
     const users = {
       findByEmail: vi
         .fn()
         .mockResolvedValue({ id: 'user', email: 'user@example.com' }),
       update: vi.fn(),
+      revokeSessions: vi.fn(),
     };
-    const epochs = { bump: vi.fn() };
+    // The cached access is dropped only after the transaction commits.
+    let committed = false;
+    const access = {
+      invalidateUsers: vi.fn(async () => {
+        expect(committed).toBe(true);
+      }),
+    };
     const events = { emit: vi.fn() };
     const service = new PasswordResetService(
       db as never,
       users as never,
       events as never,
-      epochs as never,
+      access as never,
     );
-    return { record, tx, db, users, epochs, events, service };
+    return { record, tx, db, users, access, events, service };
   }
   const request = {
     email: 'user@example.com',
@@ -71,7 +80,7 @@ describe('PasswordResetService', () => {
     );
   });
   it('consumes the code, changes the password, confirms the email and revokes refresh tokens in the same transaction', async () => {
-    const { service, tx, users, epochs } = setup();
+    const { service, tx, users, access } = setup();
     await service.reset(request);
     expect(tx.passwordResetCode.deleteMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
@@ -89,16 +98,18 @@ describe('PasswordResetService', () => {
     expect(tx.refreshToken.deleteMany).toHaveBeenCalledWith({
       where: { userId: 'user' },
     });
-    expect(epochs.bump).toHaveBeenCalledWith('user', tx);
+    expect(users.revokeSessions).toHaveBeenCalledWith('user', tx);
+    expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith(['user']);
   });
   it('rejects a code consumed or replaced while the password was being hashed', async () => {
-    const { service, tx, users, epochs } = setup();
+    const { service, tx, users, access } = setup();
     tx.passwordResetCode.deleteMany.mockResolvedValue({ count: 0 });
     await expect(service.reset(request)).rejects.toMatchObject({
       errorCode: 'INVALID_RESET_CODE',
     });
     expect(users.update).not.toHaveBeenCalled();
-    expect(epochs.bump).not.toHaveBeenCalled();
+    expect(users.revokeSessions).not.toHaveBeenCalled();
+    expect(access.invalidateUsers).not.toHaveBeenCalled();
   });
   it('records a failed guess without changing credentials', async () => {
     const { service, db, users } = setup();
@@ -119,11 +130,12 @@ describe('PasswordResetService', () => {
     });
     expect(db.$transaction).not.toHaveBeenCalled();
   });
-  it('does not invalidate access tokens if the password transaction fails', async () => {
-    const { service, users, epochs } = setup();
+  it('does not revoke sessions or drop cached access if the password transaction fails', async () => {
+    const { service, users, access } = setup();
     users.update.mockRejectedValue(new Error('storage unavailable'));
     await expect(service.reset(request)).rejects.toThrow('storage unavailable');
-    expect(epochs.bump).not.toHaveBeenCalled();
+    expect(users.revokeSessions).not.toHaveBeenCalled();
+    expect(access.invalidateUsers).not.toHaveBeenCalled();
   });
   it('does not email a code if a concurrent request already refreshed it', async () => {
     const { service, db, events } = setup();

@@ -4,9 +4,8 @@ import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import { BusinessType, UserRole } from '@prisma/client';
 import request from 'supertest';
-import { PERMISSIONS_VERSION } from '../../access/constants/permissions-version.js';
-import { TokenEpochGuard } from '../../auth/guards/token-epoch.guard.js';
-import { TokenEpochRegistryService } from '../../auth/services/token-epoch-registry.service.js';
+import { AccessService } from '../../access/services/access.service.js';
+import { SessionGuard } from '../../auth/guards/session.guard.js';
 import { JwtAccessStrategy } from '../../auth/strategies/jwt-access.strategy.js';
 import { LocationService } from '../services/location.service.js';
 import { LocationController } from './location.controller.js';
@@ -14,7 +13,14 @@ import { LocationController } from './location.controller.js';
 describe('Location reference endpoints (HTTP)', () => {
   let app: INestApplication;
   const secret = 'location-reference-test-secret';
-  const epoch = { get: vi.fn().mockResolvedValue(0) };
+  const access = { userAccess: vi.fn() };
+  const freshAccess = {
+    role: UserRole.USER,
+    sessionsRevokedAt: null,
+    brandMemberships: [],
+    locationMemberships: [],
+    permissions: {},
+  };
   const locations = { findById: vi.fn(), findPublicProfile: vi.fn() };
   const token = new JwtService().sign(
     {
@@ -22,9 +28,6 @@ describe('Location reference endpoints (HTTP)', () => {
       role: UserRole.USER,
       brandMemberships: [],
       locationMemberships: [],
-      tokenEpoch: 0,
-      permissions: {},
-      permissionsVersion: PERMISSIONS_VERSION,
     },
     { secret, expiresIn: '1h' },
   );
@@ -43,10 +46,8 @@ describe('Location reference endpoints (HTTP)', () => {
         },
       ],
     })
-      .overrideGuard(TokenEpochGuard)
-      .useValue(
-        new TokenEpochGuard(epoch as unknown as TokenEpochRegistryService),
-      )
+      .overrideGuard(SessionGuard)
+      .useValue(new SessionGuard(access as unknown as AccessService))
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -58,7 +59,7 @@ describe('Location reference endpoints (HTTP)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    epoch.get.mockResolvedValue(0);
+    access.userAccess.mockResolvedValue(freshAccess);
   });
 
   afterAll(async () => {
@@ -157,13 +158,16 @@ describe('Location reference endpoints (HTTP)', () => {
   });
 
   it.each(['/locations/options', '/locations/business-types'])(
-    'rejects a stale token for %s',
+    'rejects a token issued before the sessions were revoked for %s',
     async (path) => {
-      epoch.get.mockResolvedValue(1);
+      access.userAccess.mockResolvedValue({
+        ...freshAccess,
+        sessionsRevokedAt: Date.now() + 60_000,
+      });
       await request(app.getHttpServer())
         .get(path)
         .auth(token, { type: 'bearer' })
-        .expect(409);
+        .expect(401);
     },
   );
 });

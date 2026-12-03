@@ -29,7 +29,6 @@ describe('BrandService first location', () => {
       update: vi.fn(),
     },
   };
-  const epoch = { bump: vi.fn() };
   const bookingDeletionPolicy = { assertBrandDeletionAllowed: vi.fn() };
   const access = { assignInitialOwner: vi.fn() };
   const events = { emit: vi.fn() };
@@ -41,7 +40,6 @@ describe('BrandService first location', () => {
   const service = new BrandService(
     db as never,
     events as never,
-    epoch as never,
     bookingDeletionPolicy as never,
     access as never,
     { invalidate: vi.fn() } as never,
@@ -124,7 +122,6 @@ describe('BrandService first location', () => {
       'user-1',
       db,
     );
-    expect(epoch.bump).toHaveBeenCalled();
     expect(billing.startSubscription).toHaveBeenCalledWith(
       'brand-1',
       'user-1',
@@ -178,7 +175,6 @@ describe('BrandService first location', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
 
       expect(db.brand.create).not.toHaveBeenCalled();
-      expect(epoch.bump).not.toHaveBeenCalled();
       expect(events.emit).not.toHaveBeenCalled();
     },
   );

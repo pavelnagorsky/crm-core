@@ -14,6 +14,7 @@ describe('Access changes in the shared audit', () => {
     {} as never,
     new AuditService({} as never, {} as never),
     users as never,
+    {} as never,
   );
   const change = {
     id: 'access-change',

@@ -60,7 +60,6 @@ describe('Cache invalidation through domain writes', () => {
       locations as never,
       {} as never,
       {} as never,
-      {} as never,
       cache,
       createBillingFacadeStub(),
     );
@@ -271,7 +270,6 @@ describe('Cache invalidation through domain writes', () => {
     const locations = new LocationService(
       db as never,
       {} as never,
-      {} as never,
       {
         assertLocationDeletionAllowed: async () => {
           throw new Error('open bookings');
@@ -290,7 +288,6 @@ describe('Cache invalidation through domain writes', () => {
     const brands = new BrandService(
       db as never,
       { emit: vi.fn() } as never,
-      {} as never,
       { assertBrandDeletionAllowed: vi.fn() } as never,
       {} as never,
       cache,

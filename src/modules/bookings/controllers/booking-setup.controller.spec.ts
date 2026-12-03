@@ -1,4 +1,5 @@
-import { TokenEpochGuard } from '../../auth/guards/token-epoch.guard.js';
+import { SessionGuard } from '../../auth/guards/session.guard.js';
+import { AccessService } from '../../access/services/access.service.js';
 import { BookingPromotionReportService } from '../services/read/booking-promotion-report.service.js';
 import { BookingPriceAnalyticsService } from '../services/read/booking-price-analytics.service.js';
 import { PricingContextService } from '../../pricing/services/pricing-context.service.js';
@@ -10,7 +11,6 @@ import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import request from 'supertest';
-import { TokenEpochRegistryService } from '../../auth/services/token-epoch-registry.service.js';
 import { PublicBookingChannelsController } from '../../booking-channels/controllers/public-booking-channels.controller.js';
 import { BookingPagesService } from '../../booking-channels/services/booking-pages.service.js';
 import { BookingWidgetsService } from '../../booking-channels/services/booking-widgets.service.js';
@@ -132,7 +132,9 @@ describe('Public booking setup products (HTTP)', () => {
           },
         },
         // Public pricing takes an optional cabinet token.
-        { provide: TokenEpochGuard, useValue: { canActivate: () => true } },
+        { provide: SessionGuard, useValue: { canActivate: () => true } },
+        // Guards are built from their class: SessionGuard needs AccessService.
+        { provide: AccessService, useValue: {} },
         {
           provide: BookingPaymentReadService,
           useValue: { summaries: vi.fn(async () => new Map()) },
@@ -150,7 +152,6 @@ describe('Public booking setup products (HTTP)', () => {
         { provide: BookingsExportService, useValue: {} },
         { provide: BookingAccessService, useValue: {} },
         { provide: BookingReviewRequestReadService, useValue: {} },
-        { provide: TokenEpochRegistryService, useValue: {} },
         {
           provide: BookingPagesService,
           useValue: { getPublishedBySlug: vi.fn().mockResolvedValue(channel) },

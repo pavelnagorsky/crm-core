@@ -11,6 +11,7 @@ import { LocationService } from './location.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
+import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 
 describe('LocationService locale and business type', () => {
   const location = {
@@ -37,16 +38,15 @@ describe('LocationService locale and business type', () => {
     findById: vi.fn().mockResolvedValue({ id: 'brand-1' }),
     findMemberUserIds: vi.fn().mockResolvedValue(['user-1']),
   };
-  const epoch = { bumpMany: vi.fn() };
+  const cache = { invalidate: vi.fn() };
   const bookingDeletionPolicy = { assertLocationDeletionAllowed: vi.fn() };
   const events = { emit: vi.fn() };
   const actor = { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER };
   const service = new LocationService(
     db as never,
     brands as never,
-    epoch as never,
     bookingDeletionPolicy as never,
-    { invalidate: vi.fn() } as never,
+    cache as never,
     events as never,
     createBillingFacadeStub(),
   );
@@ -182,7 +182,9 @@ describe('LocationService locale and business type', () => {
         actor,
       );
       const data = db.location.update.mock.calls[0][0].data;
-      expect(data).toEqual({ paymentTrackingMode: PaymentTrackingMode.DISABLED });
+      expect(data).toEqual({
+        paymentTrackingMode: PaymentTrackingMode.DISABLED,
+      });
     });
 
     it('writes no tracking fields when the mode is the same', async () => {
@@ -203,9 +205,10 @@ describe('LocationService locale and business type', () => {
         paymentTrackingMode: PaymentTrackingMode.MANUAL,
         paymentTrackingSince: since,
       });
-      await expect(service.getPaymentTracking('location-1')).resolves.toEqual(
-        { mode: PaymentTrackingMode.MANUAL, since },
-      );
+      await expect(service.getPaymentTracking('location-1')).resolves.toEqual({
+        mode: PaymentTrackingMode.MANUAL,
+        since,
+      });
       expect(db.location.findUnique).toHaveBeenCalledWith(
         expect.objectContaining({
           select: { paymentTrackingMode: true, paymentTrackingSince: true },
@@ -308,7 +311,9 @@ describe('LocationService locale and business type', () => {
         timezone: 'Europe/Minsk',
       },
     });
-    expect(epoch.bumpMany).toHaveBeenCalledWith(['user-1']);
+    expect(cache.invalidate).toHaveBeenCalledWith(
+      CacheDependency.brandAccess('brand-1'),
+    );
     expect(events.emit).toHaveBeenCalledWith(
       'audit',
       expect.objectContaining({
@@ -331,7 +336,7 @@ describe('LocationService locale and business type', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
 
     expect(db.location.create).not.toHaveBeenCalled();
-    expect(epoch.bumpMany).not.toHaveBeenCalled();
+    expect(cache.invalidate).not.toHaveBeenCalled();
   });
 
   it.each([BusinessType.BARBERSHOP, null])(

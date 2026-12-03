@@ -683,7 +683,8 @@ model User {
   phone                     String?                     @unique @db.VarChar(30)
   email                     String?                     @unique @db.VarChar(254)
   passwordHash              String?
-  tokenEpoch                Int                         @default(0)
+  /// Access tokens issued before this moment are rejected (password reset).
+  sessionsRevokedAt         DateTime?
   phoneVerifiedAt           DateTime?
   emailVerifiedAt           DateTime?
   emailConfirmationSentAt   DateTime?

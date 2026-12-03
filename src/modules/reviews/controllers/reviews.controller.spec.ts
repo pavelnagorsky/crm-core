@@ -15,7 +15,7 @@ import {
   PermissionGuard,
   PERMISSIONS_KEY,
 } from '../../auth/guards/permission.guard.js';
-import { TokenEpochGuard } from '../../auth/guards/token-epoch.guard.js';
+import { SessionGuard } from '../../auth/guards/session.guard.js';
 import { ReviewsExportService } from '../export/services/reviews-export.service.js';
 import { ReviewModerationService } from '../services/review-moderation.service.js';
 import { ReviewsController } from './reviews.controller.js';
@@ -81,7 +81,7 @@ describe('Reviews admin API (HTTP)', () => {
           return true;
         },
       })
-      .overrideGuard(TokenEpochGuard)
+      .overrideGuard(SessionGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(PermissionGuard)
       .useValue({ canActivate: () => true })

@@ -5,12 +5,12 @@ import type { PermissionClaims } from '../../access/interfaces/permission-claims
 
 export class TokenPayloadDto {
   permissions?: PermissionClaims;
-  permissionsVersion?: number;
   sub: string;
   role: UserRole;
   firstName?: string;
   lastName?: string;
   brandMemberships: BrandMembershipPayloadDto[];
   locationMemberships: LocationMembershipPayloadDto[];
-  tokenEpoch: number;
+  /** Seconds; set by the JWT library when the token is signed. */
+  iat?: number;
 }

@@ -41,7 +41,6 @@ describe('Staff schedule cache coverage', () => {
       { getBookingSettings: async () => settings } as never,
       {} as never,
       {} as never,
-      {} as never,
       cache,
       createBillingFacadeStub(),
     );
@@ -66,7 +65,6 @@ describe('Staff schedule cache coverage', () => {
     cache = createTestCache(false);
     service = new StaffService(
       { staffShift: { findMany } } as never,
-      {} as never,
       {} as never,
       {} as never,
       {} as never,

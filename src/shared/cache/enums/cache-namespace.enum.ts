@@ -13,4 +13,5 @@ export enum CacheNamespace {
   BILLING_PLANS = 'billing.plans',
   BILLING_SETTINGS = 'billing.settings',
   SUBSCRIPTION_STATE = 'billing.subscription-state',
+  USER_ACCESS = 'access.user',
 }

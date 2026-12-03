@@ -17,3 +17,12 @@ export const BILLING_CACHE_POLICY = {
   ttlMs: 5 * 60_000,
   refreshAheadMs: 60_000,
 };
+
+/**
+ * Access of a user (permissions, memberships, session revocation). Every access change invalidates it after the commit;
+ * the TTL only bounds staleness after a lost invalidation.
+ */
+export const ACCESS_CACHE_POLICY = {
+  ttlMs: 24 * 60 * 60_000,
+  refreshAheadMs: 60 * 60_000,
+};

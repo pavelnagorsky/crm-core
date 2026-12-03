@@ -40,7 +40,6 @@ import { OAuthProviderEnum } from '../enums/oauth-provider.enum.js';
 import { ITokens } from '../interfaces/tokens.interface.js';
 import { loginErrorCode } from '../utils/login-error-code.js';
 import { PasswordResetService } from './password-reset.service.js';
-import { TokenEpochRegistryService } from './token-epoch-registry.service.js';
 
 const MAX_TOKENS_PER_USER = 10;
 
@@ -54,7 +53,6 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly eventEmitter: EventEmitter2,
     private readonly config: ConfigService,
-    private readonly tokenEpochRegistry: TokenEpochRegistryService,
     private readonly access: AccessService,
     private readonly passwordReset: PasswordResetService,
   ) {}
@@ -290,7 +288,7 @@ export class AuthService {
     tx?: Prisma.TransactionClient,
   ): Promise<ITokens> {
     const [accessToken, refreshToken] = await Promise.all([
-      this.generateAccessToken(user, tx),
+      this.generateAccessToken(user),
       this.generateRefreshToken(user),
     ]);
     await this.saveRefreshToken(user.id, refreshToken, userAgent, tx);
@@ -346,7 +344,6 @@ export class AuthService {
     userId: string,
     tx?: Prisma.TransactionClient,
   ): Promise<TokenPayloadDto> {
-    const tokenEpoch = await this.tokenEpochRegistry.get(userId, tx);
     const user = await this.userService.findById(userId, tx);
     const permissions = await this.access.resolvePermissions(
       userId,
@@ -358,18 +355,23 @@ export class AuthService {
       role: user.role,
       firstName: user.firstName ?? undefined,
       lastName: user.lastName ?? undefined,
-      tokenEpoch,
       ...permissions,
     };
   }
 
-  private async generateAccessToken(
-    user: User,
-    tx?: Prisma.TransactionClient,
-  ): Promise<string> {
+  /**
+   * The token carries only who the user is. Permissions and memberships are not in it: they grow with every location
+   * and every permission, and `SessionGuard` reads them from the access cache on each request.
+   */
+  private generateAccessToken(user: User): Promise<string> {
     const cfg = this.config.get<IJwtConfig>('jwt')!;
     return this.sign(
-      { ...(await this.resolveTokenPayload(user.id, tx)) },
+      {
+        sub: user.id,
+        role: user.role,
+        firstName: user.firstName ?? undefined,
+        lastName: user.lastName ?? undefined,
+      },
       cfg.accessTokenSecret,
       jwtExpirationConfig.accessToken,
     );

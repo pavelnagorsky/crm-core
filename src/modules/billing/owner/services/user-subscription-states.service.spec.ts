@@ -21,7 +21,6 @@ function token(
     role: UserRole.USER,
     brandMemberships,
     locationMemberships,
-    tokenEpoch: 0,
   };
 }
 

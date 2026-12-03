@@ -40,7 +40,6 @@ function setup(options: { level?: { id: string; isDefault: boolean } | null }) {
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
     { invalidate } as never,
     createBillingFacadeStub(),
   );

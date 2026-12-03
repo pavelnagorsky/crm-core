@@ -16,6 +16,8 @@ export const CacheDependency = {
   publicBookingPages: () => dependency('booking-pages.public', 'all'),
   billingPlans: () => dependency('billing.plans', 'all'),
   billingSettings: () => dependency('billing.settings', 'all'),
+  userAccess: (userId: string) => dependency('access.user', userId),
+  brandAccess: (brandId: string) => dependency('access.brand', brandId),
   subscription: (brandId: string) =>
     dependency('billing.subscription', brandId),
 };

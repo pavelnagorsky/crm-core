@@ -17,7 +17,7 @@ import { UserService } from '../../user/services/user.service.js';
 import { PASSWORD_HASH_ROUNDS } from '../constants/auth.constants.js';
 import { ResetPasswordRequestDto } from '../dto/reset-password-request.dto.js';
 import { ResetPasswordDto } from '../dto/reset-password.dto.js';
-import { TokenEpochRegistryService } from './token-epoch-registry.service.js';
+import { AccessService } from '../../access/services/access.service.js';
 
 @Injectable()
 export class PasswordResetService {
@@ -26,7 +26,7 @@ export class PasswordResetService {
     private readonly db: DatabaseService,
     private readonly users: UserService,
     private readonly events: EventEmitter2,
-    private readonly epochs: TokenEpochRegistryService,
+    private readonly access: AccessService,
   ) {}
 
   async request(dto: ResetPasswordRequestDto): Promise<void> {
@@ -121,8 +121,9 @@ export class PasswordResetService {
         tx,
       );
       await tx.refreshToken.deleteMany({ where: { userId: user.id } });
-      await this.epochs.bump(user.id, tx);
+      await this.users.revokeSessions(user.id, tx);
     });
+    await this.access.invalidateUsers([user.id]);
     this.logger.log(`password reset success: userId=${user.id}`);
   }
 

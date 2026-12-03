@@ -3,6 +3,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Location, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { CountryCurrency } from '../../../../shared/geo/country-defaults.js';
+import { AccessService } from '../../../access/services/access.service.js';
 import { AUDIT_EVENT } from '../../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../../audit/enums/audit-entity.enum.js';
@@ -27,6 +28,7 @@ export class BrandOnboardingService {
     private readonly services: ServiceWriteService,
     private readonly staff: StaffService,
     private readonly events: EventEmitter2,
+    private readonly access: AccessService,
   ) {}
 
   /**
@@ -47,6 +49,7 @@ export class BrandOnboardingService {
       );
       return { brand, starter };
     });
+    await this.access.invalidateUsers([userId]);
 
     this.brands.recordCreated(brand, actor);
     this.recordStarterData(starter, actor);

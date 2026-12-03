@@ -20,7 +20,6 @@ describe('Personal service prices of staff', () => {
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
     { invalidate: vi.fn() } as never,
     createBillingFacadeStub(),
   );

@@ -483,7 +483,10 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
         };
       },
     };
-    const journal = new PaymentReadService(tx as never, { certificateCodes: async () => new Map() } as never);
+    const journal = new PaymentReadService(
+      tx as never,
+      { certificateCodes: async () => new Map() } as never,
+    );
     const payments = {
       totalsByOrders: (ids: string[]) => journal.totalsByOrders(ids, tx),
     };
@@ -546,7 +549,6 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
     ...authorizeTestToken({
       sub,
       role: UserRole.USER,
-      tokenEpoch: 0,
       brandMemberships: [],
       locationMemberships: [
         {
@@ -561,7 +563,6 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
     authorizeTestToken({
       sub: data.user.id,
       role: UserRole.USER,
-      tokenEpoch: 0,
       brandMemberships: [],
       locationMemberships: [
         {

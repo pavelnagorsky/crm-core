@@ -62,8 +62,8 @@
 | AccessService / AccessAdministrationService | Чтение эффективных прав и изменение политик/участников с проверкой полномочий. |
 | PermissionCalculator | Чистый расчёт permissions, overrides и зависимостей. |
 | AuthService / PasswordResetService | Сессии/OAuth и отдельный сценарий сброса пароля. |
-| TokenEpochRegistryService | Отзыв JWT через атомарную версию в User; состояние сохраняется между перезапусками и узлами. |
-| UserService | Пользователи и сохранённая версия токенов. |
+| SessionGuard | После проверки JWT берёт доступ пользователя из кэша доступа, отклоняет токены удалённого пользователя и выданные до отзыва сессий. |
+| UserService | Пользователи и момент отзыва сессий (`sessionsRevokedAt`). |
 | BrandService / LocationService | Бренды и филиалы. Изменения членства принадлежат AccessModule. |
 | StaffService | Сотрудники, смены, выполняемые услуги и привязка профиля к доступу. |
 | StaffAnalyticsService | Метрики сотрудников и покрытия услуг; находится в `staff/analytics`, как аналитика остальных доменов. |

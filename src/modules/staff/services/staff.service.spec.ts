@@ -16,7 +16,6 @@ describe('StaffService.search', () => {
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
     { invalidate: vi.fn() } as never,
     createBillingFacadeStub(),
   );
@@ -101,7 +100,6 @@ describe('StaffService.matchActiveByNames', () => {
   const service = new StaffService(
     { staff: { findMany } } as never,
     { emit: vi.fn() } as unknown as EventEmitter2,
-    {} as never,
     {} as never,
     {} as never,
     {} as never,

@@ -18,7 +18,11 @@ describe('Access management transactions', () => {
       },
     ),
   };
-  const access = { lockBrand: vi.fn(), affectedUserIds: vi.fn() };
+  const access = {
+    lockBrand: vi.fn(),
+    invalidateUsers: vi.fn(),
+    invalidateBrand: vi.fn(),
+  };
   const administration = {
     changePolicy: vi.fn(),
     resetPolicy: vi.fn(),
@@ -34,7 +38,6 @@ describe('Access management transactions', () => {
     replaceOwner: vi.fn(),
   };
   const auth = { resolveTokenPayload: vi.fn() };
-  const epochs = { bumpMany: vi.fn() };
   const staff = { bindAccessProfile: vi.fn(), releaseAccessProfile: vi.fn() };
   const brands = { acquireActiveOperationLock: vi.fn(), findById: vi.fn() };
   const notifications = { sendEmail: vi.fn() };
@@ -44,7 +47,6 @@ describe('Access management transactions', () => {
     access as never,
     administration as never,
     auth as never,
-    epochs as never,
     staff as never,
     {} as never,
     brands as never,
@@ -55,7 +57,7 @@ describe('Access management transactions', () => {
     notifications as never,
   );
   const signed = tokenPayload();
-  const fresh = { ...signed, tokenEpoch: 7 };
+  const fresh = { ...signed };
   const dto = {
     expectedVersion: 3,
     changes: [
@@ -76,10 +78,6 @@ describe('Access management transactions', () => {
       expect(access.lockBrand).toHaveBeenCalledWith('brand-1', tx);
       return { ...fresh, sub: userId };
     });
-    access.affectedUserIds.mockResolvedValue([
-      'brand-member',
-      'location-member',
-    ]);
     administration.membership.mockResolvedValue({
       id: 'membership',
       userId: 'employee',
@@ -87,7 +85,13 @@ describe('Access management transactions', () => {
     });
     administration.changeMembership.mockResolvedValue({ id: 'membership' });
     users.findById.mockResolvedValue({ id: 'employee', role: UserRole.USER });
-    epochs.bumpMany.mockResolvedValue(undefined);
+    // Cached access is dropped only after the commit: a reader that reloads before it would cache the old access.
+    access.invalidateUsers.mockImplementation(async () => {
+      expect(committed).toBe(true);
+    });
+    access.invalidateBrand.mockImplementation(async () => {
+      expect(committed).toBe(true);
+    });
     brands.findById.mockResolvedValue({ name: 'Brand' });
     notifications.sendEmail.mockResolvedValue(undefined);
   });
@@ -116,10 +120,11 @@ describe('Access management transactions', () => {
       'Recovery',
       tx,
     );
-    expect(epochs.bumpMany).toHaveBeenCalledExactlyOnceWith(
-      ['previous-owner', 'new-owner'],
-      tx,
-    );
+    expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith([
+      'previous-owner',
+      'new-owner',
+    ]);
+    expect(access.invalidateBrand).not.toHaveBeenCalled();
   });
 
   it.each([UserRole.USER, UserRole.ADMIN])(
@@ -136,7 +141,8 @@ describe('Access management transactions', () => {
         ),
       ).rejects.toThrow(ForbiddenException);
       expect(administration.replaceOwner).not.toHaveBeenCalled();
-      expect(epochs.bumpMany).not.toHaveBeenCalled();
+      expect(access.invalidateUsers).not.toHaveBeenCalled();
+      expect(access.invalidateBrand).not.toHaveBeenCalled();
     },
   );
 
@@ -161,7 +167,7 @@ describe('Access management transactions', () => {
     expect(administration.replaceOwner).not.toHaveBeenCalled();
   });
 
-  it('rechecks current authority under the lock and invalidates all affected tokens in the transaction', async () => {
+  it('rechecks current authority under the lock and invalidates the access of the whole brand after the commit', async () => {
     await service.updatePolicy(signed, 'brand-1', 'location-1', dto);
 
     expect(auth.resolveTokenPayload).toHaveBeenCalledExactlyOnceWith(
@@ -176,14 +182,8 @@ describe('Access management transactions', () => {
       dto.changes,
       tx,
     );
-    expect(access.affectedUserIds).toHaveBeenCalledExactlyOnceWith(
-      'brand-1',
-      tx,
-    );
-    expect(epochs.bumpMany).toHaveBeenCalledExactlyOnceWith(
-      ['brand-member', 'location-member', signed.sub],
-      tx,
-    );
+    expect(access.invalidateUsers).not.toHaveBeenCalled();
+    expect(access.invalidateBrand).toHaveBeenCalledExactlyOnceWith('brand-1');
     expect(committed).toBe(true);
   });
 
@@ -214,7 +214,8 @@ describe('Access management transactions', () => {
       tx,
     );
     expect(administration.createInvitation).not.toHaveBeenCalled();
-    expect(epochs.bumpMany).not.toHaveBeenCalled();
+    expect(access.invalidateUsers).not.toHaveBeenCalled();
+    expect(access.invalidateBrand).not.toHaveBeenCalled();
   });
 
   it('preserves a copyable link after email delivery fails', async () => {
@@ -250,7 +251,7 @@ describe('Access management transactions', () => {
     expect(notifications.sendEmail).not.toHaveBeenCalled();
   });
 
-  it('also invalidates tokens when resetting a role policy', async () => {
+  it('also invalidates cached access when resetting a role policy', async () => {
     await service.resetPolicy(
       signed,
       'brand-1',
@@ -267,18 +268,21 @@ describe('Access management transactions', () => {
       3,
       tx,
     );
-    expect(epochs.bumpMany).toHaveBeenCalledOnce();
+    expect(access.invalidateUsers).not.toHaveBeenCalled();
+    expect(access.invalidateBrand).toHaveBeenCalledExactlyOnceWith('brand-1');
     expect(committed).toBe(true);
   });
 
-  it('fails the transaction when token invalidation fails', async () => {
-    const failure = new Error('Epoch update failed');
-    epochs.bumpMany.mockRejectedValue(failure);
+  it('keeps cached access when the transaction fails', async () => {
+    const failure = new Error('Policy update failed');
+    administration.changePolicy.mockRejectedValue(failure);
 
     await expect(
       service.updatePolicy(signed, 'brand-1', undefined, dto),
     ).rejects.toBe(failure);
     expect(committed).toBe(false);
+    expect(access.invalidateUsers).not.toHaveBeenCalled();
+    expect(access.invalidateBrand).not.toHaveBeenCalled();
   });
 
   it('does not change access for a deleted brand', async () => {
@@ -288,7 +292,8 @@ describe('Access management transactions', () => {
       service.updatePolicy(signed, 'brand-1', undefined, dto),
     ).rejects.toMatchObject({ status: 404 });
     expect(administration.changePolicy).not.toHaveBeenCalled();
-    expect(epochs.bumpMany).not.toHaveBeenCalled();
+    expect(access.invalidateUsers).not.toHaveBeenCalled();
+    expect(access.invalidateBrand).not.toHaveBeenCalled();
     expect(committed).toBe(false);
   });
 
@@ -304,7 +309,7 @@ describe('Access management transactions', () => {
     expect(administration.invitationLink).not.toHaveBeenCalled();
   });
 
-  it('invalidates the recipient JWT only when an invitation is accepted for the first time', async () => {
+  it('invalidates the recipient access only when an invitation is accepted for the first time', async () => {
     const invitation = {
       id: 'invitation',
       brandId: 'brand-1',
@@ -324,11 +329,13 @@ describe('Access management transactions', () => {
       null,
       tx,
     );
-    expect(epochs.bumpMany).toHaveBeenCalledExactlyOnceWith([signed.sub], tx);
+    expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith([
+      signed.sub,
+    ]);
     expect(committed).toBe(true);
   });
 
-  it('does not revoke JWT or regrant access when retrying an already accepted invitation', async () => {
+  it('does not invalidate access or regrant access when retrying an already accepted invitation', async () => {
     const accepted = {
       id: 'invitation',
       brandId: 'brand-1',
@@ -344,13 +351,14 @@ describe('Access management transactions', () => {
     expect(administration.grantMembership).not.toHaveBeenCalled();
     expect(administration.markAccepted).not.toHaveBeenCalled();
     expect(administration.assertPending).not.toHaveBeenCalled();
-    expect(epochs.bumpMany).not.toHaveBeenCalled();
+    expect(access.invalidateUsers).not.toHaveBeenCalled();
+    expect(access.invalidateBrand).not.toHaveBeenCalled();
     expect(users.findById).not.toHaveBeenCalled();
     expect(committed).toBe(true);
   });
 
   it.each([BusinessRole.STAFF, BusinessRole.MANAGER, BusinessRole.OWNER])(
-    'releases the staff binding and invalidates only the target when revoking local %s access',
+    'releases the staff binding and invalidates the access of only the target when revoking local %s access',
     async (role) => {
       administration.membership.mockResolvedValue({
         id: 'membership',
@@ -371,8 +379,10 @@ describe('Access management transactions', () => {
         'employee',
         tx,
       );
-      expect(epochs.bumpMany).toHaveBeenCalledExactlyOnceWith(['employee'], tx);
-      expect(access.affectedUserIds).not.toHaveBeenCalled();
+      expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith([
+        'employee',
+      ]);
+      expect(access.invalidateBrand).not.toHaveBeenCalled();
       expect(committed).toBe(true);
     },
   );
@@ -395,7 +405,9 @@ describe('Access management transactions', () => {
       );
 
       expect(staff.releaseAccessProfile).not.toHaveBeenCalled();
-      expect(epochs.bumpMany).toHaveBeenCalledExactlyOnceWith(['employee'], tx);
+      expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith([
+        'employee',
+      ]);
       expect(committed).toBe(true);
     },
   );
@@ -414,7 +426,9 @@ describe('Access management transactions', () => {
     );
 
     expect(staff.releaseAccessProfile).not.toHaveBeenCalled();
-    expect(epochs.bumpMany).toHaveBeenCalledExactlyOnceWith(['employee'], tx);
+    expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith([
+      'employee',
+    ]);
   });
 
   it('checks membership authority before attempting a staff binding', async () => {
@@ -438,11 +452,12 @@ describe('Access management transactions', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
 
     expect(staff.bindAccessProfile).not.toHaveBeenCalled();
-    expect(epochs.bumpMany).not.toHaveBeenCalled();
+    expect(access.invalidateUsers).not.toHaveBeenCalled();
+    expect(access.invalidateBrand).not.toHaveBeenCalled();
     expect(committed).toBe(false);
   });
 
-  it('does not invalidate existing tokens when creating an invitation', async () => {
+  it('does not invalidate any user access when creating an invitation', async () => {
     administration.createInvitation.mockResolvedValue({
       invitation: { id: 'invitation' },
       token: 'secret',
@@ -450,8 +465,8 @@ describe('Access management transactions', () => {
 
     await service.createInvitation(signed, 'brand-1', { grants: [] });
 
-    expect(epochs.bumpMany).not.toHaveBeenCalled();
-    expect(access.affectedUserIds).not.toHaveBeenCalled();
+    expect(access.invalidateUsers).not.toHaveBeenCalled();
+    expect(access.invalidateBrand).not.toHaveBeenCalled();
     expect(notifications.sendEmail).not.toHaveBeenCalled();
     expect(committed).toBe(true);
   });

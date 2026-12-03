@@ -12,7 +12,7 @@ import {
   PermissionGuard,
   PERMISSIONS_KEY,
 } from '../../../auth/guards/permission.guard.js';
-import { TokenEpochGuard } from '../../../auth/guards/token-epoch.guard.js';
+import { SessionGuard } from '../../../auth/guards/session.guard.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { ReviewsFacade } from '../../reviews.facade.js';
@@ -65,7 +65,7 @@ describe('Review import API (HTTP)', () => {
           return true;
         },
       })
-      .overrideGuard(TokenEpochGuard)
+      .overrideGuard(SessionGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(PermissionGuard)
       .useValue({ canActivate: () => true })

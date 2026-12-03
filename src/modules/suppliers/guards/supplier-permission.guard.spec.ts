@@ -11,7 +11,7 @@ import { authorizeTestToken } from '../../auth/testing/factories/token-payload.f
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { PermissionGuard } from '../../auth/guards/permission.guard.js';
-import { TokenEpochGuard } from '../../auth/guards/token-epoch.guard.js';
+import { SessionGuard } from '../../auth/guards/session.guard.js';
 import { SuppliersController } from '../controllers/suppliers.controller.js';
 
 function payload(overrides: Partial<TokenPayloadDto> = {}): TokenPayloadDto {
@@ -20,7 +20,6 @@ function payload(overrides: Partial<TokenPayloadDto> = {}): TokenPayloadDto {
     role: UserRole.USER,
     brandMemberships: [],
     locationMemberships: [],
-    tokenEpoch: 100,
     ...overrides,
   });
 }
@@ -57,7 +56,7 @@ describe.each(operations)('PermissionGuard: %s', (operation) => {
         GUARDS_METADATA,
         SuppliersController.prototype[operation],
       ),
-    ).toEqual([JwtAuthGuard, TokenEpochGuard, PermissionGuard]);
+    ).toEqual([JwtAuthGuard, SessionGuard, PermissionGuard]);
   });
 
   it('allows a location manager in the supplier brand without brand membership', () => {

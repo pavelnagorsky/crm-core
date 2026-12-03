@@ -2,6 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { BusinessRole, Prisma, UserRole } from '@prisma/client';
 import { PERMISSIONS_VERSION } from '../constants/permissions-version.js';
 import { DatabaseService } from '../../../database/database.service.js';
+import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
+import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
+import { USER_ACCESS_CACHE } from '../cache/user-access.cache.js';
+import { UserAccess } from '../interfaces/user-access.interface.js';
 import {
   ACTIVE_BRAND_WHERE,
   ACTIVE_LOCATION_WHERE,
@@ -23,7 +27,46 @@ export class AccessService {
     private readonly compute: PermissionCalculator,
     private readonly audit: AuditService,
     private readonly users: UserService,
+    private readonly cache: AppCacheService,
   ) {}
+
+  /** Access of a signed-in user, from the shared cache; `null` when the user does not exist. */
+  userAccess(userId: string): Promise<UserAccess | null> {
+    return this.cache.getOrLoad(USER_ACCESS_CACHE, { userId }, () =>
+      this.loadUserAccess(userId),
+    );
+  }
+
+  /** Call after the commit of a change to the access of these users. */
+  async invalidateUsers(userIds: readonly string[]): Promise<void> {
+    await Promise.all(
+      [...new Set(userIds)].map((userId) =>
+        this.cache.invalidate(CacheDependency.userAccess(userId)),
+      ),
+    );
+  }
+
+  /** Call after the commit of a change that affects everyone with access to the brand. */
+  invalidateBrand(brandId: string): Promise<void> {
+    return this.cache.invalidate(CacheDependency.brandAccess(brandId));
+  }
+
+  private async loadUserAccess(userId: string): Promise<UserAccess | null> {
+    const user = await this.db.user.findUnique({
+      where: { id: userId },
+      select: { role: true, sessionsRevokedAt: true },
+    });
+    if (!user) return null;
+    const { brandMemberships, locationMemberships, permissions } =
+      await this.resolvePermissions(userId, user.role);
+    return {
+      role: user.role,
+      sessionsRevokedAt: user.sessionsRevokedAt?.getTime() ?? null,
+      brandMemberships,
+      locationMemberships,
+      permissions,
+    };
+  }
 
   async resolvePermissions(
     userId: string,
@@ -223,23 +266,6 @@ export class AccessService {
       locationId,
     );
     return revoked.count > 0;
-  }
-
-  async affectedUserIds(
-    brandId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ) {
-    const [brands, locations] = await Promise.all([
-      tx.brandMembership.findMany({
-        where: { brandId },
-        select: { userId: true },
-      }),
-      tx.locationMembership.findMany({
-        where: { location: { ...ACTIVE_LOCATION_WHERE, brandId } },
-        select: { userId: true },
-      }),
-    ]);
-    return [...new Set([...brands, ...locations].map((row) => row.userId))];
   }
 
   /**

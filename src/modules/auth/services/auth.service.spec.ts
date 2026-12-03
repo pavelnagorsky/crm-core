@@ -11,7 +11,6 @@ import { UserService } from '../../user/services/user.service.js';
 import { OAuthResponseDto } from '../dto/oauth-response.dto.js';
 import { OAuthProviderEnum } from '../enums/oauth-provider.enum.js';
 import { AuthService } from './auth.service.js';
-import { TokenEpochRegistryService } from './token-epoch-registry.service.js';
 
 const user = {
   id: 'user-1',
@@ -69,17 +68,16 @@ describe('AuthService refresh token storage', () => {
         : undefined,
     ),
   };
-  const tokenEpoch = { get: vi.fn().mockResolvedValue(0) };
   const service = new AuthService(
     db as unknown as DatabaseService,
     users as unknown as UserService,
     jwt as unknown as JwtService,
     { emit: vi.fn() } as unknown as EventEmitter2,
     config as unknown as ConfigService,
-    tokenEpoch as unknown as TokenEpochRegistryService,
     new AccessService(
       db as unknown as DatabaseService,
       new PermissionCalculator(),
+      {} as never,
       {} as never,
       {} as never,
     ),
@@ -239,7 +237,7 @@ describe('AuthService refresh token storage', () => {
     expect(db.refreshToken.create).toHaveBeenCalledOnce();
   });
 
-  it('embeds scoped permissions and memberships when issuing JWT', async () => {
+  it('signs only the identity into the access JWT, without permissions or memberships', async () => {
     await service.handleOAuth(
       { email: user.email!, providerType: 'GOOGLE' } as never,
       'browser',
@@ -247,12 +245,15 @@ describe('AuthService refresh token storage', () => {
     const call = jwt.signAsync.mock.calls.find(
       ([, options]) => options.secret === 'access-secret',
     );
-    expect(call?.[0]).toMatchObject({ sub: user.id, role: user.role });
-    expect(call?.[0]).toHaveProperty('brandMemberships', []);
-    expect(call?.[0]).toHaveProperty('locationMemberships', []);
-    expect(call?.[0]).not.toHaveProperty('access');
-    expect(call?.[0]).toHaveProperty('permissions', {});
-    expect(call?.[0]).toHaveProperty('tokenEpoch', 0);
+    expect(Object.keys(call![0]).sort()).toEqual(
+      ['firstName', 'lastName', 'role', 'sub'].sort(),
+    );
+    expect(call![0]).toEqual({
+      sub: user.id,
+      role: user.role,
+      firstName: user.firstName,
+      lastName: user.lastName,
+    });
   });
 
   it('hashes the cookie value when logging out', async () => {
@@ -267,15 +268,15 @@ describe('AuthService refresh token storage', () => {
   });
 
   it.each(['oauth', 'refresh'])(
-    'issues the global claim from the current platform role on %s',
+    'signs the current platform role without a permission claim on %s',
     async (method) => {
-      users.findById.mockResolvedValueOnce({ ...user, role: UserRole.ADMIN });
+      const admin = { ...user, role: UserRole.ADMIN };
       if (method === 'refresh') {
+        users.findById.mockResolvedValueOnce(admin);
         db.refreshToken.deleteMany.mockResolvedValueOnce({ count: 1 });
-        // Refresh reads the user before resolving the latest access-token payload.
-        users.findById.mockResolvedValueOnce({ ...user, role: UserRole.ADMIN });
         await service.refresh(user.id, 'old-refresh-token', 'browser');
       } else {
+        users.findByEmail.mockResolvedValueOnce(admin);
         await service.handleOAuth(
           { email: user.email!, providerType: 'GOOGLE' } as never,
           'browser',
@@ -284,11 +285,11 @@ describe('AuthService refresh token storage', () => {
       const call = jwt.signAsync.mock.calls.find(
         ([, options]) => options.secret === 'access-secret',
       );
-      expect(call?.[0]).toMatchObject({
+      expect(call![0]).toEqual({
+        sub: user.id,
         role: UserRole.ADMIN,
-        permissions: { '*': ['*'] },
-        brandMemberships: [],
-        locationMemberships: [],
+        firstName: user.firstName,
+        lastName: user.lastName,
       });
     },
   );
@@ -323,7 +324,7 @@ describe('AuthService refresh token storage', () => {
 
 describe('AuthService email confirmation', () => {
   function setup() {
-    const confirmedUser = { ...user, tokenEpoch: 0 };
+    const confirmedUser = { ...user };
     const tx = {
       user: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -361,7 +362,6 @@ describe('AuthService email confirmation', () => {
       jwt,
       {} as never,
       config as never,
-      new TokenEpochRegistryService(users),
       access as never,
       {} as never,
     );
@@ -378,19 +378,14 @@ describe('AuthService email confirmation', () => {
       where: { id: user.id, emailVerifiedAt: null },
       data: { emailVerifiedAt: expect.any(Date) },
     });
-    expect(access.resolvePermissions).toHaveBeenCalledWith(
-      user.id,
-      user.role,
-      tx,
-    );
-    expect(
-      jwt.verify(tokens.accessToken, { secret: 'access-secret' }),
-    ).toMatchObject({
-      sub: user.id,
-      role: user.role,
-      tokenEpoch: 0,
-      permissions: {},
+    // The access token carries no access: nothing is read from the access service while issuing it.
+    expect(access.resolvePermissions).not.toHaveBeenCalled();
+    const accessPayload = jwt.verify(tokens.accessToken, {
+      secret: 'access-secret',
     });
+    expect(accessPayload).toMatchObject({ sub: user.id, role: user.role });
+    expect(accessPayload).not.toHaveProperty('permissions');
+    expect(accessPayload).not.toHaveProperty('brandMemberships');
     expect(
       jwt.verify(tokens.refreshToken, { secret: 'refresh-secret' }),
     ).toMatchObject({
@@ -486,7 +481,6 @@ describe('AuthService confirmation email resend', () => {
     { signAsync: vi.fn().mockResolvedValue('email-token') } as never,
     events as unknown as EventEmitter2,
     config as unknown as ConfigService,
-    {} as never,
     {} as never,
     {} as never,
   );

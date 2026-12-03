@@ -9,9 +9,8 @@ import { SwaggerModule } from '@nestjs/swagger';
 import { Prisma } from '@prisma/client';
 import request from 'supertest';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
-import { TokenEpochGuard } from '../../auth/guards/token-epoch.guard.js';
+import { SessionGuard } from '../../auth/guards/session.guard.js';
 import { PermissionGuard } from '../../auth/guards/permission.guard.js';
-import { TokenEpochRegistryService } from '../../auth/services/token-epoch-registry.service.js';
 import { CalendarController } from '../../calendar/api/controllers/calendar.controller.js';
 import { CalendarViewFacade } from '../../calendar/api/calendar-view.facade.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
@@ -65,7 +64,7 @@ describe('Staff assignment HTTP contract', () => {
       ],
       providers: [
         // Public pricing takes an optional cabinet token.
-        { provide: TokenEpochGuard, useValue: { canActivate: () => true } },
+        { provide: SessionGuard, useValue: { canActivate: () => true } },
         { provide: CalendarFacade, useValue: calendar },
         { provide: PublicSlotPricingService, useValue: slots },
         { provide: CalendarViewFacade, useValue: calendarView },
@@ -84,7 +83,6 @@ describe('Staff assignment HTTP contract', () => {
           BookingsExportService,
           LocationService,
           ReviewsFacade,
-          TokenEpochRegistryService,
         ].map((provide) => ({ provide, useValue: {} })),
       ],
     })
@@ -95,7 +93,7 @@ describe('Staff assignment HTTP contract', () => {
           return true;
         },
       })
-      .overrideGuard(TokenEpochGuard)
+      .overrideGuard(SessionGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(PermissionGuard)
       .useValue({ canActivate: () => true })

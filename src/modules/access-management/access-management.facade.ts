@@ -18,7 +18,6 @@ import { AccessAdministrationService } from '../access/services/access-administr
 import { hasGlobalPermission } from '../access/utils/has-global-permission.js';
 import { TokenPayloadDto } from '../auth/dto/token-payload.dto.js';
 import { AuthService } from '../auth/services/auth.service.js';
-import { TokenEpochRegistryService } from '../auth/services/token-epoch-registry.service.js';
 import { BrandService } from '../brand/services/brand.service.js';
 import { LocationService } from '../location/services/location.service.js';
 import { AccessInvitationNotification } from '../notifications/messages/access-invitation.notification.js';
@@ -34,7 +33,6 @@ export class AccessManagementFacade {
     private readonly access: AccessService,
     private readonly administration: AccessAdministrationService,
     private readonly auth: AuthService,
-    private readonly epochs: TokenEpochRegistryService,
     private readonly staff: StaffService,
     private readonly locations: LocationService,
     private readonly brands: BrandService,
@@ -64,21 +62,20 @@ export class AccessManagementFacade {
     ) => Promise<T>,
     options: AccessChangeOptions = {},
   ): Promise<T> {
-    return this.db.$transaction(
+    const result = await this.db.$transaction(
       async (tx) => {
         if (!(await this.brands.acquireActiveOperationLock(brandId, tx)))
           throw new NotFoundException('Brand not found');
         await this.access.lockBrand(brandId, tx);
         const current = await this.auth.resolveTokenPayload(token.sub, tx);
-        const result = await operation(current, tx);
-        const affected = options.invalidateBrandTokens
-          ? [...(await this.access.affectedUserIds(brandId, tx)), token.sub]
-          : (options.affectedUserIds ?? []);
-        if (affected.length) await this.epochs.bumpMany(affected, tx);
-        return result;
+        return operation(current, tx);
       },
       { timeout: 15000 },
     );
+    if (options.invalidateBrand) await this.access.invalidateBrand(brandId);
+    if (options.affectedUserIds?.length)
+      await this.access.invalidateUsers(options.affectedUserIds);
+    return result;
   }
 
   updatePolicy(
@@ -99,7 +96,7 @@ export class AccessManagementFacade {
           dto.changes,
           tx,
         ),
-      { invalidateBrandTokens: true },
+      { invalidateBrand: true },
     );
   }
 
@@ -122,7 +119,7 @@ export class AccessManagementFacade {
           version,
           tx,
         ),
-      { invalidateBrandTokens: true },
+      { invalidateBrand: true },
     );
   }
 

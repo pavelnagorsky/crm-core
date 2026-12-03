@@ -331,7 +331,6 @@ describe('BookingsFacade.updateStatus transactionality', () => {
     role: UserRole.ADMIN,
     brandMemberships: [],
     locationMemberships: [],
-    tokenEpoch: 0,
   } as TokenPayloadDto);
   const committed = { orderChanged: false };
   const db = {
@@ -1430,7 +1429,6 @@ describe('BookingsFacade.update details and item prices', () => {
     role: UserRole.ADMIN,
     brandMemberships: [],
     locationMemberships: [],
-    tokenEpoch: 0,
   } as TokenPayloadDto);
   const orders = {
     syncCompletedBooking: vi.fn(),
@@ -2007,7 +2005,6 @@ describe('BookingsFacade.update manual interval', () => {
     role: UserRole.ADMIN,
     brandMemberships: [],
     locationMemberships: [],
-    tokenEpoch: 0,
   } as TokenPayloadDto);
   const orders = {
     syncCompletedBooking: vi.fn(),
@@ -2329,7 +2326,6 @@ describe('BookingsFacade.addProduct', () => {
     role: UserRole.ADMIN,
     brandMemberships: [],
     locationMemberships: [],
-    tokenEpoch: 0,
   } as TokenPayloadDto);
   const orders = {
     addDraftProductToBookingOrder: vi.fn().mockResolvedValue({
@@ -2456,7 +2452,6 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
     role: UserRole.ADMIN,
     brandMemberships: [],
     locationMemberships: [],
-    tokenEpoch: 0,
   } as TokenPayloadDto);
   const sourceBooking = booking({ status: BookingStatus.CONFIRMED });
   const cancelledBooking = booking({ status: BookingStatus.CANCELLED });

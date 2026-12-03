@@ -8,7 +8,6 @@ import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { resolveLocationLocale } from '../../../shared/geo/resolve-location-locale.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { TokenEpochRegistryService } from '../../auth/services/token-epoch-registry.service.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
 import { UsageResource } from '../../billing/enums/usage-resource.enum.js';
 import { BookingDeletionPolicyService } from '../../bookings/deletion-policy/services/booking-deletion-policy.service.js';
@@ -38,7 +37,6 @@ export class LocationService {
   constructor(
     private readonly db: DatabaseService,
     private readonly brandService: BrandService,
-    private readonly tokenEpochRegistry: TokenEpochRegistryService,
     private readonly bookingDeletionPolicy: BookingDeletionPolicyService,
     private readonly cache: AppCacheService,
     private readonly eventEmitter: EventEmitter2,
@@ -72,9 +70,7 @@ export class LocationService {
       actor,
       payload: { name: location.name },
     } satisfies AuditLogEvent);
-    await this.tokenEpochRegistry.bumpMany(
-      await this.brandService.findMemberUserIds(brandId),
-    );
+    await this.cache.invalidate(CacheDependency.brandAccess(brandId));
     return location;
   }
 

@@ -44,7 +44,6 @@ describe('Brand search access boundaries', () => {
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
     { invalidate: vi.fn() } as never,
     createBillingFacadeStub(),
   );

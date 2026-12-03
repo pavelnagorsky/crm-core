@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AppCacheModule } from '../../shared/cache/app-cache.module.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { UserModule } from '../user/user.module.js';
 import { PermissionCalculator } from './calculators/permission.calculator.js';
@@ -7,7 +8,7 @@ import { AccessInvitationTokenService } from './services/access-invitation-token
 import { AccessService } from './services/access.service.js';
 
 @Module({
-  imports: [AuditModule, UserModule],
+  imports: [AppCacheModule, AuditModule, UserModule],
   providers: [
     AccessService,
     PermissionCalculator,

@@ -13,10 +13,6 @@ export const ErrorCode = {
   UNAUTHORIZED: { code: 'UNAUTHORIZED', message: 'Unauthorized' },
   FORBIDDEN: { code: 'FORBIDDEN', message: 'Forbidden' },
   NOT_FOUND: { code: 'NOT_FOUND', message: 'Not found' },
-  TOKEN_PAYLOAD_STALE: {
-    code: 'TOKEN_PAYLOAD_STALE',
-    message: 'Access token payload is stale; refresh and retry the request',
-  },
 
   // auth
   EMAIL_ALREADY_IN_USE: {

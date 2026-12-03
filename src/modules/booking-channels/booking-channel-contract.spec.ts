@@ -14,7 +14,7 @@ import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { PERMISSIONS_KEY } from '../auth/guards/permission.guard.js';
-import { TokenEpochGuard } from '../auth/guards/token-epoch.guard.js';
+import { SessionGuard } from '../auth/guards/session.guard.js';
 import { BookingSetupResponseDto } from '../bookings/dto/booking-setup-response.dto.js';
 import { LocationResponseDto } from '../location/dto/location-response.dto.js';
 import { LocationPublicProfile } from '../location/interfaces/location-public-profile.interface.js';
@@ -602,7 +602,7 @@ describe('booking channel contract', () => {
     const handler = BookingPalettesController.prototype.palettes;
     expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
       JwtAuthGuard,
-      TokenEpochGuard,
+      SessionGuard,
     ]);
     expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toBeUndefined();
     const response = await new BookingPalettesController().palettes();

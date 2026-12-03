@@ -18,6 +18,7 @@ describe('BrandOnboardingService', () => {
   const users = { findById: vi.fn() };
   const cache = { invalidate: vi.fn() };
   const events = { emit: vi.fn() };
+  const access = { invalidateUsers: vi.fn() };
   const categories = new ServiceCategoriesService(
     {} as never,
     events as never,
@@ -35,7 +36,6 @@ describe('BrandOnboardingService', () => {
     {} as never,
     {} as never,
     users as never,
-    {} as never,
     cache as never,
     createBillingFacadeStub(),
   );
@@ -46,6 +46,7 @@ describe('BrandOnboardingService', () => {
     services,
     staff,
     events as never,
+    access as never,
   );
   const actor = { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER };
   const location = {
@@ -68,6 +69,7 @@ describe('BrandOnboardingService', () => {
       const result = await callback(tx);
       expect(events.emit).not.toHaveBeenCalled();
       expect(brands.recordCreated).not.toHaveBeenCalled();
+      expect(access.invalidateUsers).not.toHaveBeenCalled();
       return result;
     });
     withLocation({});
@@ -143,6 +145,8 @@ describe('BrandOnboardingService', () => {
       }),
     });
     expect(events.emit).toHaveBeenCalledTimes(6);
+    // The new owner access is cached only after the brand is committed.
+    expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith([actor.id]);
   });
 
   it.each(
@@ -191,5 +195,6 @@ describe('BrandOnboardingService', () => {
     await expect(createBrand()).rejects.toThrow('Staff insert failed');
     expect(brands.recordCreated).not.toHaveBeenCalled();
     expect(events.emit).not.toHaveBeenCalled();
+    expect(access.invalidateUsers).not.toHaveBeenCalled();
   });
 });

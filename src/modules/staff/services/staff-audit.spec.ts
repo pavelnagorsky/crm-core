@@ -28,7 +28,6 @@ describe('Staff assignments and shifts audit', () => {
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
     { invalidate: vi.fn() } as never,
     createBillingFacadeStub(),
   );
