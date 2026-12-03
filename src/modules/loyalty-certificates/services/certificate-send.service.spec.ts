@@ -98,8 +98,8 @@ describe('send', () => {
     });
     // The face value, the term, the code and the public link.
     expect(input.values).toEqual({
-      amount: '50.00 BYN',
-      balance: '35.00 BYN',
+      amount: '50 BYN',
+      balance: '35 BYN',
       validUntil: '10.12.2026',
       code: 'K7M-4QX2',
       link: 'https://klendo.by/c/Ab3dE7kQ9z',
@@ -113,6 +113,7 @@ describe('send', () => {
       locationId: 'l2',
       accountId: 'a1',
       recipientFirstName: null,
+      validUntil: '10 декабря 2026',
       code: 'K7M-4QX2',
       validAt: null,
     });

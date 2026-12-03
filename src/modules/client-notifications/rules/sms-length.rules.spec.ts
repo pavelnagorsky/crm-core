@@ -185,9 +185,9 @@ describe('smsTextProblem for a certificate text', () => {
     ).toBe(SmsTextProblem.UNKNOWN_VARIABLE);
   });
 
-  it('counts the amount as 9 digits and the currency, the link at its real length', () => {
+  it('counts the longest amount label (99 999,99) and the currency, the link at its real length', () => {
     expect(worstCaseCertificateText('{amount}|{balance}', CONTEXT)).toBe(
-      '100000.00 BYN|100000.00 BYN',
+      '99 999,99 BYN|99 999,99 BYN',
     );
     expect(worstCaseCertificateText('{validUntil}|{code}', CONTEXT)).toBe(
       '00.00.0000|XXX-XXXX',

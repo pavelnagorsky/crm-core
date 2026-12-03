@@ -42,7 +42,7 @@ export class SmsLengthContextDto {
     type: String,
     example: 'BYN',
     description:
-      'Currency of the location. Worst case of {amount} and {balance} in the certificate texts: "100000.00 <currency>"; {validUntil} is "00.00.0000", {code} is "XXX-XXXX"',
+      'Currency of the location. Worst case of {amount} and {balance} in the certificate texts: "99 999,99 <currency>" as ru-RU currency label with no-break spaces (the longest amount label: a whole amount has no fraction); {validUntil} is "00.00.0000", {code} is "XXX-XXXX"',
   })
   currency: string;
 

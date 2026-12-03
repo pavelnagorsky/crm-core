@@ -26,11 +26,11 @@ export const SMS_DEFAULT_TEXTS: Record<SmsTextKind, string> = {
   [SmsMessageKind.REVIEW_REQUEST]:
     '{salon}: спасибо за визит! Оцените его: {link}',
   [SmsMessageKind.CERTIFICATE_LINK]:
-    '{salon}: подарочный сертификат на {amount} до {validUntil}: {link}',
+    '{salon}: подарочный сертификат на {amount}, действует до {validUntil}. {link}',
   [SmsMessageKind.CERTIFICATE_REDEEMED]:
-    '{salon}: оплачено сертификатом {amount}, остаток {balance} до {validUntil}',
+    '{salon}: сертификатом оплачено {amount}, остаток {balance}',
   [SmsMessageKind.CERTIFICATE_EXPIRING]:
-    '{salon}: сертификат на {balance} действует до {validUntil}: {link}',
+    '{salon}: на сертификате {balance}, успейте потратить до {validUntil}. {link}',
 };
 
 /** The test SMS a staff member sends to their own phone. */

@@ -19,6 +19,7 @@ import { CertificateSendResult } from '../interfaces/certificate-send-result.int
 import {
   certificateAmountLabel,
   certificateDayLabel,
+  certificateEmailDayLabel,
 } from '../rules/certificate-notice.rules.js';
 import { NoticeTarget } from '../interfaces/certificate-notice-target.interface.js';
 
@@ -251,7 +252,8 @@ export class CertificateNoticesService {
       certificateName: row.name,
       amount: values.amount,
       balance: values.balance,
-      validUntil: values.validUntil,
+      usedUp: balance.lte(0),
+      validUntil: certificateEmailDayLabel(row.validUntil),
       code: values.code,
       link: values.link,
       validAtLocations: row.allLocations

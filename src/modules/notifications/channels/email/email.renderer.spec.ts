@@ -302,9 +302,10 @@ describe('EmailRenderer', () => {
       brandName: 'Салон',
       recipientFirstName: 'Ольга',
       certificateName: 'Подарок 50',
-      amount: '50.00 BYN',
-      balance: '35.00 BYN',
-      validUntil: '24.05.2027',
+      amount: '50 BYN',
+      balance: '35 BYN',
+      usedUp: false,
+      validUntil: '24 мая 2027',
       code: 'K7M-4QX2',
       link: 'https://klendo.by/c/Ab3dE7kLm2',
       validAt: null,
@@ -312,9 +313,9 @@ describe('EmailRenderer', () => {
 
     it('the link email shows the face value, the code, the term and the button', () => {
       const email = renderer.render(EmailTemplate.CERTIFICATE_LINK, certificate);
-      expect(email.subject).toBe('Салон - Подарочный сертификат на 50.00 BYN');
+      expect(email.subject).toBe('Салон - Подарочный сертификат на 50 BYN');
       expect(email.html).toContain('K7M-4QX2');
-      expect(email.html).toContain('24.05.2027');
+      expect(email.html).toContain('24 мая 2027');
       expect(email.html).toContain('href="https://klendo.by/c/Ab3dE7kLm2"');
       expect(email.html).toContain('Открыть сертификат');
       expect(email.html).toContain('>Ольга</strong>');
@@ -341,11 +342,23 @@ describe('EmailRenderer', () => {
     it('the redeemed email shows the sum paid and the balance', () => {
       const email = renderer.render(EmailTemplate.CERTIFICATE_REDEEMED, {
         ...certificate,
-        amount: '15.00 BYN',
+        amount: '15 BYN',
       });
-      expect(email.subject).toBe('Салон - Оплата сертификатом - 15.00 BYN');
-      expect(email.html).toContain('15.00 BYN');
-      expect(email.html).toContain('35.00 BYN');
+      expect(email.subject).toBe('Салон - Сертификатом оплачено 15 BYN');
+      expect(email.html).toContain('15 BYN');
+      expect(email.html).toContain('35 BYN');
+      expect(email.html).toContain('Остаток можно потратить в следующий раз.');
+    });
+
+    it('the redeemed email thanks instead of pointing at the balance when nothing is left', () => {
+      const email = renderer.render(EmailTemplate.CERTIFICATE_REDEEMED, {
+        ...certificate,
+        amount: '35 BYN',
+        balance: '0 BYN',
+        usedUp: true,
+      });
+      expect(email.html).toContain('Сертификат использован полностью.');
+      expect(email.html).not.toContain('Остаток можно потратить');
     });
 
     it('the expiring email names the last day', () => {
@@ -354,9 +367,9 @@ describe('EmailRenderer', () => {
         certificate,
       );
       expect(email.subject).toBe(
-        'Салон - Сертификат скоро истекает - до 24.05.2027',
+        'Салон - Успейте потратить сертификат до 24 мая 2027',
       );
-      expect(email.html).toContain('Сертификат действует до 24.05.2027');
+      expect(email.html).toContain('Сертификат действует до 24 мая 2027');
     });
   });
 });

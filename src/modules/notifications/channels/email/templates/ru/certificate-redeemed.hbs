@@ -1,5 +1,5 @@
 {{> greeting name=recipientFirstName body=(tv "body")}}
 {{> certificateCard primaryLabel=(tv "primaryLabel") primaryValue=amount secondaryLabel=(tv "secondaryLabel") secondaryValue=balance}}
 {{> button href=link label=(tv "action")}}
-<p style="margin: 0; font-size: 14px; line-height: 22px; color: #637381;">{{tv "hint"}}</p>
+<p style="margin: 0; font-size: 14px; line-height: 22px; color: #637381;">{{#if usedUp}}{{tv "hintUsedUp"}}{{else}}{{tv "hint"}}{{/if}}</p>
 {{> linkFallback href=link}}

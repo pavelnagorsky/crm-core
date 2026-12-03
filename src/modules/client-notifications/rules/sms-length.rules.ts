@@ -1,3 +1,4 @@
+import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import {
   SMS_BOOKING_TEXT_VARIABLES,
   SMS_CERTIFICATE_TEXT_VARIABLES,
@@ -23,8 +24,12 @@ const GSM_EXTENSION = new Set('^{}\\[~]|€\f');
 const GSM_LIMITS = { one: 160, part: 153 };
 const UCS2_LIMITS = { one: 70, part: 67 };
 
-/** The largest face value of a template, 100000.00: the worst case of `{amount}` and `{balance}`. */
-const CERTIFICATE_AMOUNT_WORST = '100000.00';
+/**
+ * The longest amount of a certificate text. The largest face value is 100000.00 and is written
+ * whole (`100 000`, 7 characters); the longest label is the largest fractional one, `99 999,99`
+ * (9 characters).
+ */
+const CERTIFICATE_AMOUNT_WORST = '99999.99';
 
 /** Cyrillic, so a Latin text with a client name counts as UCS-2: the worst case. */
 const CLIENT_NAME_WORST = 'Ж'.repeat(SMS_CLIENT_NAME_RESERVE);
@@ -67,14 +72,18 @@ export function worstCaseText(
 }
 
 /**
- * The text about a certificate with the longest values it may get: the largest face value
- * (nine characters) with the currency of the location, a full date, a code, the real link.
+ * The text about a certificate with the longest values it may get: the longest amount label
+ * (`99 999,99` and the currency of the location, written as in the real text, with no-break
+ * spaces), a full date, a code, the real link.
  */
 export function worstCaseCertificateText(
   template: string,
   context: SmsLengthContext,
 ): string {
-  const money = `${CERTIFICATE_AMOUNT_WORST} ${context.currency}`;
+  const money = MoneyUtils.formatCurrencyShort(
+    CERTIFICATE_AMOUNT_WORST,
+    context.currency,
+  );
   return renderSmsText(template, {
     salon: context.salon,
     amount: money,

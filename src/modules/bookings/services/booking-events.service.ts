@@ -277,7 +277,7 @@ export class BookingEventsService {
     const total = servicesTotal(booking.items);
     if (total.equals(previous)) return null;
     const money = (amount: Prisma.Decimal) =>
-      `${MoneyUtils.format(amount)} ${currency}`;
+      MoneyUtils.formatCurrencyShort(MoneyUtils.format(amount), currency);
     return { price: money(total), previousPrice: money(previous) };
   }
 

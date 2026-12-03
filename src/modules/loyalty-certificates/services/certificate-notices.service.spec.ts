@@ -50,8 +50,8 @@ describe('redeemed', () => {
         phone: '+375291112233',
         clientName: 'Анна Смирнова',
         values: {
-          amount: '15.00 BYN',
-          balance: '35.00 BYN',
+          amount: '15 BYN',
+          balance: '35 BYN',
           validUntil: '10.12.2026',
           code: 'K7M-4QX2',
           link: 'https://klendo.by/c/Ab3dE7kQ9z',
@@ -67,7 +67,7 @@ describe('redeemed', () => {
     expect(notification.emailTemplate).toBe(EmailTemplate.CERTIFICATE_REDEEMED);
     expect(notification.toEmail()).toMatchObject({
       to: 'anna@example.test',
-      data: { locationId: 'l2', amount: '15.00 BYN', balance: '35.00 BYN', recipientFirstName: 'Анна' },
+      data: { locationId: 'l2', validUntil: '10 декабря 2026', amount: '15 BYN', balance: '35 BYN', recipientFirstName: 'Анна' },
     });
   });
 
@@ -132,7 +132,7 @@ describe('expiring', () => {
       expect.objectContaining({
         kind: SmsMessageKind.CERTIFICATE_EXPIRING,
         locationId: 'l1',
-        values: expect.objectContaining({ amount: '35.00 BYN', balance: '35.00 BYN' }),
+        values: expect.objectContaining({ amount: '35 BYN', balance: '35 BYN' }),
       }),
       tx,
     );

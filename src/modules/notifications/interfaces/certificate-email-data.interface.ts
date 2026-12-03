@@ -1,4 +1,4 @@
-/** What an email about a gift certificate shows. Amounts and dates are formatted: `40 BYN`, `24.05.2027`. */
+/** What an email about a gift certificate shows. Amounts and dates are formatted: `40 BYN`, `24 мая 2027`. */
 export interface CertificateEmailData {
   /** The location the email is sent from: its brand name and logo. */
   locationId: string;
@@ -10,6 +10,8 @@ export interface CertificateEmailData {
   /** The face value or the sum of the payment. */
   amount: string;
   balance: string;
+  /** Nothing is left: the payment email thanks instead of pointing at the balance. */
+  usedUp: boolean;
   validUntil: string;
   /** `K7M-4QX2`. */
   code: string;

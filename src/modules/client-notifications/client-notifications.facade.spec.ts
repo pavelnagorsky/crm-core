@@ -316,8 +316,8 @@ describe('ClientNotificationsFacade', () => {
 
 describe('ClientNotificationsFacade certificate SMS', () => {
   const values = {
-    amount: '15.00 BYN',
-    balance: '35.00 BYN',
+    amount: '15 BYN',
+    balance: '35 BYN',
     validUntil: '10.12.2026',
     code: 'K7M-4QX2',
     link: 'https://klendo.by/c/Ab3dE7kQ9z',
@@ -353,7 +353,7 @@ describe('ClientNotificationsFacade certificate SMS', () => {
         locationId: 'l1',
         phone: '+375291112233',
         clientName: 'Анна Смирнова',
-        text: 'Лотос: подарочный сертификат на 15.00 BYN до 10.12.2026: https://klendo.by/c/Ab3dE7kQ9z',
+        text: 'Лотос: подарочный сертификат на 15 BYN, действует до 10.12.2026. https://klendo.by/c/Ab3dE7kQ9z',
         sender: 'Lotos',
         sendAt: minsk('2026-12-02T12:00'),
       }),
@@ -404,10 +404,10 @@ describe('ClientNotificationsFacade certificate SMS', () => {
     await facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_REDEEMED), tx);
     await facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_EXPIRING), tx);
     expect(outbox.enqueue.mock.calls[0][0].text).toBe(
-      'Лотос: оплачено сертификатом 15.00 BYN, остаток 35.00 BYN до 10.12.2026',
+      'Лотос: сертификатом оплачено 15 BYN, остаток 35 BYN',
     );
     expect(outbox.enqueue.mock.calls[1][0].text).toBe(
-      'Лотос: сертификат на 35.00 BYN действует до 10.12.2026: https://klendo.by/c/Ab3dE7kQ9z',
+      'Лотос: на сертификате 35 BYN, успейте потратить до 10.12.2026. https://klendo.by/c/Ab3dE7kQ9z',
     );
   });
 

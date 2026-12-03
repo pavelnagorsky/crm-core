@@ -26,6 +26,22 @@
 - **Never create custom exception subclasses** (`class FooException extends AppException`). `AppException` + `ErrorCode` entry is the full pattern.
 - **Never pass a message string to `AppException`** — the message lives in the `ErrorCode` entry.
 
+## Text for people
+
+Emails, SMS, the texts that the CRM and the booking page show from API answers, audit templates and exports are Russian product copy. Follow the UI copy rules in `../crm-frontend/CLAUDE.md`:
+- short and plain, one thought per sentence;
+- no filler, no officialese, no internal terms;
+- one word for one thing.
+
+Emails and SMS to salon clients speak in the salon's voice: friendly, confident and attractive.
+- Lead with what the client gets.
+- Use «вы» in lowercase.
+- No technical words.
+- No promises the product does not keep.
+- No CAPS, at most one «!» per message.
+
+Money: in emails and SMS to clients a whole amount has no kopecks («45 BYN») and a fractional one has two digits («45,50 BYN»). Staff-facing text (audit, exports, reports) always shows two digits. Use the shared formatters in `src/shared/money/money.utils.ts`, never ad hoc `toFixed`.
+
 ## Regular expressions
 
 - Never define regex patterns inline in DTOs or decorators.

@@ -113,21 +113,40 @@ export class MoneyUtils {
   }
 
   /**
-   * ru-RU currency label. `amount` is a decimal string and is not parsed with Number().
+   * ru-RU currency label with two fractional digits: `1 500,50 BYN`. For staff-facing text.
+   * `amount` is a decimal string and is not parsed with Number().
    */
   static formatCurrency(amount: string, currency: string): string {
-    const negative = amount.startsWith('-');
-    const unsigned = negative ? amount.slice(1) : amount;
+    return MoneyUtils.currencyLabel(amount, currency, false);
+  }
+
+  /**
+   * ru-RU currency label for texts to clients: a whole amount has no fraction (`45 BYN`), any
+   * other has two digits (`45,50 BYN`). `amount` is a decimal string and is not parsed with Number().
+   */
+  static formatCurrencyShort(amount: string, currency: string): string {
+    return MoneyUtils.currencyLabel(amount, currency, true);
+  }
+
+  private static currencyLabel(
+    amount: string,
+    currency: string,
+    dropWholeFraction: boolean,
+  ): string {
+    const unsigned = amount.startsWith('-') ? amount.slice(1) : amount;
     const [intRaw, fracRaw = ''] = unsigned.split('.');
     const fraction =
       fracRaw.length >= SCALE
         ? fracRaw.slice(0, SCALE)
         : fracRaw.padEnd(SCALE, '0');
+    const whole = dropWholeFraction && /^0*$/.test(fraction);
+    const negative = amount.startsWith('-') && !(whole && /^0*$/.test(intRaw));
+    const digits = whole ? 0 : SCALE;
     const formatter = new Intl.NumberFormat('ru-RU', {
       style: 'currency',
       currency,
-      minimumFractionDigits: SCALE,
-      maximumFractionDigits: SCALE,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
     });
     const group =
       formatter.formatToParts(1000).find((part) => part.type === 'group')

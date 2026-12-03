@@ -106,12 +106,12 @@ describe('Booking creation notifications', () => {
     it('shows the new price when the move changed it', () => {
       const { data, html } = render(new Prisma.Decimal('51.00'));
       expect(data.priceChange).toEqual({
-        price: '50.00 BYN',
-        previousPrice: '51.00 BYN',
+        price: '50 BYN',
+        previousPrice: '51 BYN',
       });
       expect(html).toContain('Новая цена');
-      expect(html).toContain('50.00 BYN');
-      expect(html).toContain('(было 51.00 BYN)');
+      expect(html).toContain('50 BYN');
+      expect(html).toContain('(было 51 BYN)');
     });
 
     it('stays as it was when the price did not change or is not known', () => {

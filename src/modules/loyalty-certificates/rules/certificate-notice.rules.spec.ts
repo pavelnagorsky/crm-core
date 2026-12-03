@@ -2,18 +2,28 @@ import { Prisma } from '@prisma/client';
 import {
   certificateAmountLabel,
   certificateDayLabel,
+  certificateEmailDayLabel,
   isExpiringNoticeTime,
 } from './certificate-notice.rules.js';
 
 describe('certificate notice labels', () => {
-  it('writes an amount with two digits and the currency', () => {
-    expect(certificateAmountLabel(new Prisma.Decimal('40'), 'BYN')).toBe('40.00 BYN');
-    expect(certificateAmountLabel('100000', 'BYN')).toBe('100000.00 BYN');
+  it('writes a whole amount without kopecks and a fractional one with two digits', () => {
+    const nb = ' ';
+    expect(certificateAmountLabel(new Prisma.Decimal('40'), 'BYN')).toBe(`40${nb}BYN`);
+    expect(certificateAmountLabel(new Prisma.Decimal('40.5'), 'BYN')).toBe(`40,50${nb}BYN`);
+    expect(certificateAmountLabel('99999.99', 'BYN')).toBe(`99${nb}999,99${nb}BYN`);
+    expect(certificateAmountLabel('100000', 'BYN')).toBe(`100${nb}000${nb}BYN`);
   });
 
   it('writes a day as DD.MM.YYYY', () => {
     expect(certificateDayLabel('2027-05-24')).toBe('24.05.2027');
     expect(certificateDayLabel(new Date('2027-05-24T00:00:00Z'))).toBe('24.05.2027');
+  });
+
+  it('writes a day in an email in words', () => {
+    expect(certificateEmailDayLabel('2027-05-24')).toBe('24 мая 2027');
+    expect(certificateEmailDayLabel('2027-01-05')).toBe('5 января 2027');
+    expect(certificateEmailDayLabel(new Date('2027-12-31T00:00:00Z'))).toBe('31 декабря 2027');
   });
 
   it('the expiring notice goes from 12:00 of the zone of the certificate', () => {

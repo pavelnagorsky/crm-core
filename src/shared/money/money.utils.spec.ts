@@ -73,6 +73,24 @@ describe('MoneyUtils', () => {
     );
   });
 
+  it('formats a short currency label for clients: no fraction for a whole amount', () => {
+    const nb = ' ';
+    expect(MoneyUtils.formatCurrencyShort('45.00', 'BYN')).toBe(`45${nb}BYN`);
+    expect(MoneyUtils.formatCurrencyShort('45', 'BYN')).toBe(`45${nb}BYN`);
+    expect(MoneyUtils.formatCurrencyShort('0.00', 'BYN')).toBe(`0${nb}BYN`);
+    expect(MoneyUtils.formatCurrencyShort('-0.00', 'BYN')).toBe(`0${nb}BYN`);
+    expect(MoneyUtils.formatCurrencyShort('45.50', 'BYN')).toBe(`45,50${nb}BYN`);
+    expect(MoneyUtils.formatCurrencyShort('45.5', 'BYN')).toBe(`45,50${nb}BYN`);
+    expect(MoneyUtils.formatCurrencyShort('45.05', 'BYN')).toBe(`45,05${nb}BYN`);
+    expect(MoneyUtils.formatCurrencyShort('0.01', 'BYN')).toBe(`0,01${nb}BYN`);
+    expect(MoneyUtils.formatCurrencyShort('-75.00', 'USD')).toBe(`-75${nb}$`);
+    expect(MoneyUtils.formatCurrencyShort('-75.50', 'USD')).toBe(`-75,50${nb}$`);
+    expect(MoneyUtils.formatCurrencyShort('1500.00', 'RUB')).toBe(`1${nb}500${nb}₽`);
+    expect(MoneyUtils.formatCurrencyShort('1500.50', 'RUB')).toBe(`1${nb}500,50${nb}₽`);
+    expect(MoneyUtils.formatCurrencyShort('100000.00', 'BYN')).toBe(`100${nb}000${nb}BYN`);
+    expect(MoneyUtils.formatCurrencyShort('99999.99', 'BYN')).toBe(`99${nb}999,99${nb}BYN`);
+  });
+
   it('quantizes half-up once', () => {
     expect(MoneyUtils.format(MoneyUtils.quantize('1.005'))).toBe('1.01');
     expect(MoneyUtils.format(MoneyUtils.quantize('8.995'))).toBe('9.00');
