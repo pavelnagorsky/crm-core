@@ -5,7 +5,7 @@ import { LocationService } from '../../location/services/location.service.js';
 import { ReviewWithStaff } from '../../reviews/interfaces/review-with-staff.interface.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { SubmitReviewDto } from '../../reviews/dto/submit-review.dto.js';
-import { StaffBookingEvent } from '../../notifications/enums/staff-booking-event.enum.js';
+import { StaffBookingAction } from '../../staff-notifications/enums/staff-booking-action.enum.js';
 import { ClientBookingReviewContext } from '../interfaces/client-booking-review-context.interface.js';
 import { CancelBookingDto } from '../dto/cancel-booking.dto.js';
 import { ClientBookingSlotsRequestDto } from '../dto/client-booking-slots-request.dto.js';
@@ -63,11 +63,12 @@ export class BookingClientService {
     const settings = await this.locations.getBookingSettings(
       booking.locationId,
     );
-    const { review } = await this.reviews.submitForBooking(
+    const { review, created } = await this.reviews.submitForBooking(
       booking,
       dto,
       settings.reviewsEnabled,
     );
+    if (created) this.events.notifyStaffOfReview(review.id);
     return review;
   }
 
@@ -118,9 +119,9 @@ export class BookingClientService {
         error instanceof Error ? error.stack : String(error),
       );
     }
-    this.events.notifyStaff(
-      updated,
-      StaffBookingEvent.RESCHEDULED,
+    this.events.notifyStaffOfClient(
+      updated.id,
+      StaffBookingAction.RESCHEDULED,
       booking.startAt,
     );
     return updated;

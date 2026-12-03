@@ -5,6 +5,14 @@ import { StaffBookingNotificationData } from '../interfaces/staff-booking-notifi
 import { AbstractNotification } from './abstract.notification.js';
 import { EmailTemplate } from '../enums/email-template.enum.js';
 import { EmailReference } from '../interfaces/email-reference.interface.js';
+import { StaffBookingEvent } from '../enums/staff-booking-event.enum.js';
+
+/** The visit no longer stands for the recipient: its time is struck out. */
+const STRUCK_EVENTS: ReadonlySet<StaffBookingEvent> = new Set([
+  StaffBookingEvent.CANCELLED,
+  StaffBookingEvent.CANCELLED_BY_CLIENT,
+  StaffBookingEvent.UNASSIGNED,
+]);
 
 export class StaffBookingNotification
   extends AbstractNotification
@@ -27,6 +35,9 @@ export class StaffBookingNotification
 
   toEmail(): ChannelPayload {
     const { recipientEmail, event, ...data } = this.data;
-    return { to: recipientEmail, data: { ...data, variant: event } };
+    return {
+      to: recipientEmail,
+      data: { ...data, variant: event, struck: STRUCK_EVENTS.has(event) },
+    };
   }
 }

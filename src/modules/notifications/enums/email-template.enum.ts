@@ -8,6 +8,7 @@ export enum EmailTemplate {
   BOOKING_STATUS_CHANGED = 'booking-status-changed',
   REVIEW_REQUEST = 'review-request',
   STAFF_BOOKING_EVENT = 'staff-booking-event',
+  STAFF_SMS_SERVICE_FAILED = 'staff-sms-service-failed',
   SUBSCRIPTION_TRIAL_ENDING = 'subscription-trial-ending',
   SUBSCRIPTION_PERIOD_ENDING = 'subscription-period-ending',
   SUBSCRIPTION_ACCESS_ENDED = 'subscription-access-ended',

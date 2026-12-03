@@ -16,7 +16,7 @@ import { BillingFacade } from '../billing/billing.facade.js';
 import { ClientNotificationsFacade } from '../client-notifications/client-notifications.facade.js';
 import { ClientsService } from '../clients/services/clients.service.js';
 import { LocationService } from '../location/services/location.service.js';
-import { StaffBookingEvent } from '../notifications/enums/staff-booking-event.enum.js';
+import { StaffBookingAction } from '../staff-notifications/enums/staff-booking-action.enum.js';
 import { PriceAdjustmentKind } from '../pricing/engine/enums/price-adjustment-kind.enum.js';
 import { PromoCodeStatus } from '../pricing/engine/enums/promo-code-status.enum.js';
 import { PromotionChannel } from '../pricing/engine/enums/promotion-channel.enum.js';
@@ -149,11 +149,11 @@ export class BookingCreateFacade {
     };
     this.events.created(booking, actor, currency, bundleTitle);
     this.events.notifyCreated(booking, timezone);
-    this.events.notifyStaff(
-      booking,
+    this.events.notifyStaffOfClient(
+      booking.id,
       booking.status === BookingStatus.PENDING
-        ? StaffBookingEvent.REQUESTED
-        : StaffBookingEvent.CREATED,
+        ? StaffBookingAction.REQUESTED
+        : StaffBookingAction.CREATED,
     );
     return booking;
   }
@@ -202,6 +202,7 @@ export class BookingCreateFacade {
       `booking created (manual): id=${booking.id} locationId=${locationId} channel=${booking.channel} items=${booking.items.length} bundleId=${booking.bundleId ?? '-'} actor=${actor.name}`,
     );
     this.events.created(booking, actor, currency, bundleTitle);
+    this.events.notifyStaffOfChange(booking.id, null, actor);
     if (productsAdded)
       this.orders.publishDraftProductsAdded(productsAdded, actor);
     if (payment) await this.bookingPayment.publish(payment, actor);

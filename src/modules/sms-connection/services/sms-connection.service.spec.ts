@@ -9,6 +9,8 @@ import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { createSmsGateway } from '../../../shared/sms/create-sms-gateway.js';
 import { SmsErrorCode } from '../../../shared/sms/enums/sms-error-code.enum.js';
+import { SmsServiceError } from '../../../shared/sms/enums/sms-service-error.enum.js';
+import { StaffNotificationsFacade } from '../../staff-notifications/staff-notifications.facade.js';
 import { SmsConnectionFacade } from '../sms-connection.facade.js';
 import { SmsConnectionService } from './sms-connection.service.js';
 import { SmsCredentialsCipher } from './sms-credentials-cipher.service.js';
@@ -49,9 +51,13 @@ describe('SmsConnectionService', () => {
       return match[1];
     }),
   };
+  const staffNotifications = {
+    smsServiceFailed: vi.fn().mockResolvedValue(undefined),
+  };
   const service = new SmsConnectionService(
     db as unknown as DatabaseService,
     cipher as unknown as SmsCredentialsCipher,
+    staffNotifications as unknown as StaffNotificationsFacade,
   );
   const facade = new SmsConnectionFacade(service);
 
@@ -66,6 +72,7 @@ describe('SmsConnectionService', () => {
       status: SmsConnectionStatus.ACTIVE,
       checkedAt: NOW,
       connectedById: 'user-0',
+      failureNotifiedAt: null,
       createdAt: NOW,
       updatedAt: NOW,
       ...overrides,
@@ -95,6 +102,7 @@ describe('SmsConnectionService', () => {
     );
     tx.locationSmsReminder.count.mockResolvedValue(0);
     db.smsConnection.findUnique.mockResolvedValue(null);
+    db.smsConnection.updateMany.mockResolvedValue({ count: 1 });
   });
 
   describe('check', () => {
@@ -162,8 +170,12 @@ describe('SmsConnectionService', () => {
           status: SmsConnectionStatus.ACTIVE,
           checkedAt: NOW,
           connectedById: 'user-1',
+          failureNotifiedAt: null,
         }),
-        update: expect.objectContaining({ secret: 'enc(hash2)' }),
+        update: expect.objectContaining({
+          secret: 'enc(hash2)',
+          failureNotifiedAt: null,
+        }),
       });
       expect(tx.locationSmsReminder.createMany).toHaveBeenCalledWith({
         data: [
@@ -294,13 +306,69 @@ describe('SmsConnectionService', () => {
         where: { locationId: LOCATION, status: SmsConnectionStatus.ACTIVE },
         data: { status: SmsConnectionStatus.AUTH_FAILED },
       });
+      expect(staffNotifications.smsServiceFailed).toHaveBeenCalledWith(
+        LOCATION,
+        SmsProviderKind.ROCKET_SMS,
+        SmsServiceError.AUTH_FAILED,
+      );
     });
 
-    it('markAuthFailed touches only an active connection', async () => {
-      await facade.markAuthFailed(LOCATION);
+    it('a refused login stops sending; staff hear once per breakdown', async () => {
+      await facade.serviceFailed(
+        LOCATION,
+        SmsProviderKind.ROCKET_SMS,
+        SmsServiceError.AUTH_FAILED,
+      );
       expect(db.smsConnection.updateMany).toHaveBeenCalledWith({
         where: { locationId: LOCATION, status: SmsConnectionStatus.ACTIVE },
         data: { status: SmsConnectionStatus.AUTH_FAILED },
+      });
+      expect(db.smsConnection.updateMany).toHaveBeenCalledWith({
+        where: {
+          locationId: LOCATION,
+          provider: SmsProviderKind.ROCKET_SMS,
+          failureNotifiedAt: null,
+        },
+        data: { failureNotifiedAt: expect.any(Date) },
+      });
+      expect(staffNotifications.smsServiceFailed).toHaveBeenCalledOnce();
+
+      // Another worker, or the next message: the breakdown was told already.
+      db.smsConnection.updateMany.mockResolvedValue({ count: 0 });
+      await facade.serviceFailed(
+        LOCATION,
+        SmsProviderKind.ROCKET_SMS,
+        SmsServiceError.AUTH_FAILED,
+      );
+      expect(staffNotifications.smsServiceFailed).toHaveBeenCalledOnce();
+    });
+
+    it('no money keeps the connection active and tells staff', async () => {
+      await facade.serviceFailed(
+        LOCATION,
+        SmsProviderKind.SMS_ASSISTENT,
+        SmsServiceError.NO_MONEY,
+      );
+      expect(db.smsConnection.updateMany).toHaveBeenCalledExactlyOnceWith({
+        where: {
+          locationId: LOCATION,
+          provider: SmsProviderKind.SMS_ASSISTENT,
+          failureNotifiedAt: null,
+        },
+        data: { failureNotifiedAt: expect.any(Date) },
+      });
+      expect(staffNotifications.smsServiceFailed).toHaveBeenCalledWith(
+        LOCATION,
+        SmsProviderKind.SMS_ASSISTENT,
+        SmsServiceError.NO_MONEY,
+      );
+    });
+
+    it('a message that went through ends the breakdown', async () => {
+      await facade.serviceWorks(LOCATION);
+      expect(db.smsConnection.updateMany).toHaveBeenCalledWith({
+        where: { locationId: LOCATION, failureNotifiedAt: { not: null } },
+        data: { failureNotifiedAt: null },
       });
     });
 

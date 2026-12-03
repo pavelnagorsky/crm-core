@@ -31,6 +31,7 @@ import { ManualCreateBookingDto } from './dto/manual-create-booking.dto.js';
 import { BookingChannel } from './enums/booking-channel.enum.js';
 import { BookingStatus } from './enums/booking-status.enum.js';
 import { TrafficSource } from '../../shared/traffic/enums/traffic-source.enum.js';
+import { staffNotificationsStub } from './testing/staff-notifications.stub.js';
 import { BookingEventsService } from './services/booking-events.service.js';
 import { BookingReservationService } from './services/booking-reservation.service.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
@@ -2763,9 +2764,12 @@ function createBookingService(
       staff as never,
     ),
     scheduling,
-    new BookingEventsService(emitter, clientTokens, location, {
-      notify: vi.fn(),
-    } as never),
+    new BookingEventsService(
+      emitter,
+      clientTokens,
+      location,
+      staffNotificationsStub() as never,
+    ),
     new BookingReservationService(
       db,
       location,

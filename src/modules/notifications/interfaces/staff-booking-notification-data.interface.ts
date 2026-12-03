@@ -6,15 +6,20 @@ export interface StaffBookingNotificationData {
   recipientFirstName: string | null;
   bookingId: string;
   locationId: string;
-  clientName: string;
-  clientPhone: string | null;
+  /** Named when the recipient works in more than one location. */
+  locationName: string | null;
+  /** «Анна К.» */
+  clientName: string | null;
   serviceTitle: string;
   staffName: string;
   startAt: Date;
   endAt: Date;
   timezone: string;
-  /** For a move: the start before it. */
+  /** A move: the start before it. */
   previousStartAt: Date | null;
-  cancellationReason: string | null;
+  /** A review: 1-5. */
+  rating: number | null;
+  /** SMS_FAILED: what the SMS was, e.g. «напоминание о записи». */
+  smsLabel: string | null;
   bookingUrl: string;
 }

@@ -156,15 +156,17 @@ export class SmsMessageService {
   }
 
   /** FAILED or UNKNOWN: the message is done. */
+  /** False when the message was not waiting any more. */
   async finish(
     id: string,
     status: SmsMessageStatus,
     errorCode: string | null,
-  ): Promise<void> {
-    await this.db.smsMessage.updateMany({
+  ): Promise<boolean> {
+    const { count } = await this.db.smsMessage.updateMany({
       where: { id, status: SmsMessageStatus.QUEUED },
       data: { status, errorCode, finishedAt: new Date() },
     });
+    return count === 1;
   }
 
   /** A network failure before the service took it: stays QUEUED for the next attempt. */

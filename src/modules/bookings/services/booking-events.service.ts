@@ -21,14 +21,16 @@ import {
   BookingStatusChangedStatus,
 } from '../../notifications/messages/booking-status-changed.notification.js';
 import { NOTIFICATION_EVENT } from '../../notifications/services/notifications.service.js';
-import { StaffBookingEvent } from '../../notifications/enums/staff-booking-event.enum.js';
+import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
+import { StaffBookingAction } from '../../staff-notifications/enums/staff-booking-action.enum.js';
+import { StaffNotificationsFacade } from '../../staff-notifications/staff-notifications.facade.js';
+import { toStaffNoticeSnapshot } from '../utils/staff-notice-snapshot.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { BookingAuditInput } from '../interfaces/booking-audit-input.interface.js';
 import { BookingStatusNoticeDetails } from '../interfaces/booking-status-notice-details.interface.js';
 import { servicesTotal } from '../rules/booking-services-total.rules.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { BookingClientTokenService } from './booking-client-token.service.js';
-import { BookingStaffNotificationService } from './booking-staff-notification.service.js';
 
 @Injectable()
 export class BookingEventsService {
@@ -38,7 +40,7 @@ export class BookingEventsService {
     private readonly eventEmitter: EventEmitter2,
     private readonly bookingClientService: BookingClientTokenService,
     private readonly locationService: LocationService,
-    private readonly staffNotifications: BookingStaffNotificationService,
+    private readonly staffNotifications: StaffNotificationsFacade,
   ) {}
 
   created(
@@ -114,15 +116,40 @@ export class BookingEventsService {
   }
 
   /**
-   * Tells the location's managers and the booking's staff what the client did. Runs in the
-   * background: resolving recipients must not hold up the client, and it never throws.
+   * Tells staff what the client did. Runs in the background: resolving recipients must not
+   * hold up the client, and it never throws.
    */
-  notifyStaff(
-    booking: BookingWithItems,
-    event: StaffBookingEvent,
-    previousStartAt: Date | null = null,
+  notifyStaffOfClient(
+    bookingId: string,
+    action: StaffBookingAction,
+    previousStartAt?: Date,
   ): void {
-    void this.staffNotifications.notify(booking, event, previousStartAt);
+    void this.staffNotifications.clientBookingAction(bookingId, action, {
+      previousStartAt,
+    });
+  }
+
+  /**
+   * Tells the masters what a colleague did to the booking, after it is saved: `before` is the
+   * booking as the change found it, null for a new one. A client's own actions go through
+   * `notifyStaffOfClient`.
+   */
+  notifyStaffOfChange(
+    bookingId: string,
+    before: BookingWithItems | null,
+    actor: AuditActor,
+  ): void {
+    if (actor.role === AuditActorRole.CLIENT) return;
+    void this.staffNotifications.staffBookingChange(
+      bookingId,
+      before ? toStaffNoticeSnapshot(before) : null,
+      actor.id ?? null,
+    );
+  }
+
+  /** A client left a new review of the visit. */
+  notifyStaffOfReview(reviewId: string): void {
+    void this.staffNotifications.reviewCreated(reviewId);
   }
 
   audit(params: BookingAuditInput): void {

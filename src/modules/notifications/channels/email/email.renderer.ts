@@ -40,6 +40,12 @@ const PLATFORM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
 const TEAM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.ACCESS_INVITATION,
   EmailTemplate.STAFF_BOOKING_EVENT,
+  EmailTemplate.STAFF_SMS_SERVICE_FAILED,
+]);
+/** Staff notifications come from Klendo itself, not from the salon's booking page. */
+const STAFF_NOTIFICATION_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
+  EmailTemplate.STAFF_BOOKING_EVENT,
+  EmailTemplate.STAFF_SMS_SERVICE_FAILED,
 ]);
 /** Klendo site pages linked from the footer of emails the platform sends itself. */
 const PLATFORM_FOOTER_PATHS = {
@@ -187,8 +193,7 @@ export class EmailRenderer implements OnModuleInit {
       senderInitial: Array.from(senderName)[0].toUpperCase(),
       logoUrl,
       isPlatform,
-      // Staff notifications come from Klendo itself, not from the salon's booking page.
-      platformTagline: isPlatform || template === 'staff-booking-event',
+      platformTagline: isPlatform || STAFF_NOTIFICATION_TEMPLATES.has(template),
       footerContact: contact.length
         ? [senderName, ...contact].join(' · ')
         : null,

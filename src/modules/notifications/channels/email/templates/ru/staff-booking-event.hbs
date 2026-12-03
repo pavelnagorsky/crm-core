@@ -1,4 +1,10 @@
 {{> greeting name=recipientFirstName body=(tv "body")}}
+{{#if locationName}}
+<p style="margin: -16px 0 24px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-booking-event" "location"}}: <strong style="font-weight: 600; color: #1C252E;">{{locationName}}</strong></p>
+{{/if}}
+{{#if smsLabel}}
+<p style="margin: -16px 0 24px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-booking-event" "sms"}}: <strong style="font-weight: 600; color: #1C252E;">{{smsLabel}}</strong></p>
+{{/if}}
 {{> bookingDetails}}
 {{> button href=bookingUrl label=(tv "action") last=true}}
 {{> linkFallback href=bookingUrl}}

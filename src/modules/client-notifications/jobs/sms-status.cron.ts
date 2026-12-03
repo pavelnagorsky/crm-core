@@ -3,6 +3,7 @@ import { CronExpression } from '@nestjs/schedule';
 import { SmsConnectionStatus, SmsMessageStatus } from '@prisma/client';
 import { ExclusiveCron } from '../../../shared/cron/decorators/exclusive-cron.decorator.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
+import { StaffNotificationsFacade } from '../../staff-notifications/staff-notifications.facade.js';
 import {
   SMS_STATUS_BATCH,
   SMS_STATUS_PER_LOCATION,
@@ -18,6 +19,7 @@ export class SmsStatusCron {
   constructor(
     private readonly messages: SmsMessageService,
     private readonly connections: SmsConnectionFacade,
+    private readonly staffNotifications: StaffNotificationsFacade,
   ) {}
 
   @ExclusiveCron(CronExpression.EVERY_MINUTE)
@@ -69,7 +71,10 @@ export class SmsStatusCron {
           status !== SmsMessageStatus.NOT_DELIVERED
         )
           continue;
-        if (await this.messages.markFinal(message.id, status, now)) finished++;
+        if (!(await this.messages.markFinal(message.id, status, now))) continue;
+        finished++;
+        if (status === SmsMessageStatus.NOT_DELIVERED)
+          await this.staffNotifications.smsFailed(message.id);
       }
     }
     return finished;

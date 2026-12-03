@@ -43,6 +43,7 @@ import { PublicSlotPricingService } from './services/public-slot-pricing.service
 import { BookingWriteLockService } from './services/booking-write-lock.service.js';
 import { BookingClientLinkService } from './services/write/booking-client-link.service.js';
 import { ClientNotificationsModule } from '../client-notifications/client-notifications.module.js';
+import { StaffNotificationsModule } from '../staff-notifications/staff-notifications.module.js';
 import { BookingLifecycleService } from './services/write/booking-lifecycle.service.js';
 import { BookingMutationService } from './services/write/booking-mutation.service.js';
 import { BookingPaymentService } from './services/write/booking-payment.service.js';
@@ -58,7 +59,6 @@ import { BookingPromotionReportService } from './services/read/booking-promotion
 import { BookingReadService } from './services/read/booking-read.service.js';
 import { BookingReviewRequestReadService } from './services/read/booking-review-request-read.service.js';
 import { BookingSetupService } from './services/setup/booking-setup.service.js';
-import { BookingStaffNotificationService } from './services/booking-staff-notification.service.js';
 import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strategy.js';
 
 @Module({
@@ -79,6 +79,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     ReviewsModule,
     NotificationsModule,
     ClientNotificationsModule,
+    StaffNotificationsModule,
     PhoneVerificationModule,
     I18nModule,
     RateLimitModule,
@@ -104,7 +105,6 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     PublicSlotPricingService,
     BookingStaffingPreviewService,
     BookingEventsService,
-    BookingStaffNotificationService,
     BookingWriteLockService,
     BookingLifecycleService,
     BookingRescheduleService,

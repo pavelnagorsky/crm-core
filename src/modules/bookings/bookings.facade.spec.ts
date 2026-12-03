@@ -29,7 +29,8 @@ import { BookingStatus } from './enums/booking-status.enum.js';
 import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
 import { BookingClientTokenService } from './services/booking-client-token.service.js';
 import { BookingEventsService } from './services/booking-events.service.js';
-import { BookingStaffNotificationService } from './services/booking-staff-notification.service.js';
+import { StaffNotificationsFacade } from '../staff-notifications/staff-notifications.facade.js';
+import { staffNotificationsStub } from './testing/staff-notifications.stub.js';
 import { BookingSlotLockService } from './services/booking-slot-lock.service.js';
 import { BookingWriteLockService } from './services/booking-write-lock.service.js';
 import { BookingCalendarReadService } from './services/read/booking-calendar-read.service.js';
@@ -197,8 +198,8 @@ describe('BookingsFacade.completeElapsed', () => {
         BookingWriteLockService,
         BookingEventsService,
         {
-          provide: BookingStaffNotificationService,
-          useValue: { notify: vi.fn() },
+          provide: StaffNotificationsFacade,
+          useValue: staffNotificationsStub(),
         },
         BookingSlotLockService,
         {
@@ -394,8 +395,8 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         BookingWriteLockService,
         BookingEventsService,
         {
-          provide: BookingStaffNotificationService,
-          useValue: { notify: vi.fn() },
+          provide: StaffNotificationsFacade,
+          useValue: staffNotificationsStub(),
         },
         BookingSlotLockService,
         {
@@ -507,8 +508,8 @@ describe('BookingsFacade.search', () => {
         BookingWriteLockService,
         BookingEventsService,
         {
-          provide: BookingStaffNotificationService,
-          useValue: { notify: vi.fn() },
+          provide: StaffNotificationsFacade,
+          useValue: staffNotificationsStub(),
         },
         BookingSlotLockService,
         {
@@ -1145,8 +1146,8 @@ describe('BookingsFacade catalog selection', () => {
         BookingWriteLockService,
         BookingEventsService,
         {
-          provide: BookingStaffNotificationService,
-          useValue: { notify: vi.fn() },
+          provide: StaffNotificationsFacade,
+          useValue: staffNotificationsStub(),
         },
         BookingSlotLockService,
         {
@@ -1453,8 +1454,8 @@ describe('BookingsFacade.update details and item prices', () => {
         BookingWriteLockService,
         BookingEventsService,
         {
-          provide: BookingStaffNotificationService,
-          useValue: { notify: vi.fn() },
+          provide: StaffNotificationsFacade,
+          useValue: staffNotificationsStub(),
         },
         BookingSlotLockService,
         {
@@ -2028,8 +2029,8 @@ describe('BookingsFacade.update manual interval', () => {
         BookingWriteLockService,
         BookingEventsService,
         {
-          provide: BookingStaffNotificationService,
-          useValue: { notify: vi.fn() },
+          provide: StaffNotificationsFacade,
+          useValue: staffNotificationsStub(),
         },
         BookingSlotLockService,
         {
@@ -2356,8 +2357,8 @@ describe('BookingsFacade.addProduct', () => {
         BookingWriteLockService,
         BookingEventsService,
         {
-          provide: BookingStaffNotificationService,
-          useValue: { notify: vi.fn() },
+          provide: StaffNotificationsFacade,
+          useValue: staffNotificationsStub(),
         },
         BookingSlotLockService,
         {
@@ -2503,8 +2504,8 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         BookingWriteLockService,
         BookingEventsService,
         {
-          provide: BookingStaffNotificationService,
-          useValue: { notify: vi.fn() },
+          provide: StaffNotificationsFacade,
+          useValue: staffNotificationsStub(),
         },
         BookingSlotLockService,
         {
@@ -2611,9 +2612,12 @@ function createMutationService(
   read: ConstructorParameters<typeof BookingMutationService>[3],
 ): BookingMutationService {
   const write = new BookingWriteLockService(location);
-  const events = new BookingEventsService(emitter, {} as never, location, {
-    notify: vi.fn(),
-  } as never);
+  const events = new BookingEventsService(
+    emitter,
+    {} as never,
+    location,
+    staffNotificationsStub() as never,
+  );
   const slots = new BookingSlotLockService(staff, calendar);
   const repricing = bookingRepricingStub();
   const reschedule = new BookingRescheduleService(

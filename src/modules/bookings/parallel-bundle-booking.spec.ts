@@ -263,7 +263,11 @@ function setup() {
     locations as never,
     selection,
     scheduling,
-    { created: vi.fn(), notifyCreated: vi.fn() } as never,
+    {
+      created: vi.fn(),
+      notifyCreated: vi.fn(),
+      notifyStaffOfChange: vi.fn(),
+    } as never,
     reservation,
     phoneGuardStub(),
     createBillingFacadeStub(),

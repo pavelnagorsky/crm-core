@@ -196,6 +196,9 @@ export class BookingMutationService {
     }
 
     await this.events.updated(old, updated, actor);
+    // Only time, duration, masters and services matter to the masters; nothing else here changes them.
+    if (manualIntervalChanging || slotChanging)
+      this.events.notifyStaffOfChange(old.id, old, actor);
     if (payment.outcome)
       await this.bookingPayment.publish(payment.outcome, actor);
 

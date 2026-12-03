@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
-import { StaffBookingEvent } from '../../notifications/enums/staff-booking-event.enum.js';
+import { StaffBookingAction } from '../../staff-notifications/enums/staff-booking-action.enum.js';
 import { pricingSnapshot } from '../../pricing/engine/testing/pricing-snapshot.factory.js';
 import { createPricingFacadeStub } from '../../pricing/testing/pricing-facade.stub.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
@@ -51,7 +51,7 @@ function setup() {
   const events = {
     updated: vi.fn(),
     notifyStatus: vi.fn(),
-    notifyStaff: vi.fn(),
+    notifyStaffOfClient: vi.fn(),
   };
   const staff = {
     resolveStaffForService: vi.fn().mockResolvedValue([{ id: 'anna' }]),
@@ -196,9 +196,9 @@ describe('Client booking changes', () => {
       'SELF_RESCHEDULED',
     );
     expect(clientNotifications.emailSettings).not.toHaveBeenCalled();
-    expect(events.notifyStaff).toHaveBeenCalledWith(
-      expect.objectContaining({ startAt: new Date('2026-10-29T11:00:00Z') }),
-      StaffBookingEvent.RESCHEDULED,
+    expect(events.notifyStaffOfClient).toHaveBeenCalledWith(
+      old.id,
+      StaffBookingAction.RESCHEDULED,
       old.startAt,
     );
   });
@@ -344,7 +344,7 @@ describe('Client booking changes', () => {
     expect(tx.booking.update).not.toHaveBeenCalled();
     expect(events.updated).not.toHaveBeenCalled();
     expect(events.notifyStatus).not.toHaveBeenCalled();
-    expect(events.notifyStaff).not.toHaveBeenCalled();
+    expect(events.notifyStaffOfClient).not.toHaveBeenCalled();
     expect(clientNotifications.queueSelfEvent).not.toHaveBeenCalled();
   });
 
@@ -385,15 +385,16 @@ describe('Client booking reviews', () => {
         .mockResolvedValue({ canReview: true, review: null }),
       submitForBooking: vi.fn().mockResolvedValue({ review, created: true }),
     };
+    const events = { notifyStaffOfReview: vi.fn() };
     const service = new BookingClientService(
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
+      events as never,
       reviews as never,
       locations as never,
     );
-    return { service, reviews, locations };
+    return { service, reviews, locations, events };
   }
 
   it('sends map links with the form and keeps them once reviewed', async () => {
@@ -454,10 +455,16 @@ describe('Client booking reviews', () => {
     );
   });
 
-  it('returns the saved review', async () => {
-    const { service } = reviewSetup();
+  it('returns the saved review and tells staff about a new one only', async () => {
+    const { service, reviews, events } = reviewSetup();
     expect(
       await service.submitReview(completed, { rating: 5, text: 'ok' }),
     ).toBe(review);
+    expect(events.notifyStaffOfReview).toHaveBeenCalledExactlyOnceWith(
+      'review',
+    );
+    reviews.submitForBooking.mockResolvedValue({ review, created: false });
+    await service.submitReview(completed, { rating: 4, text: 'ok' });
+    expect(events.notifyStaffOfReview).toHaveBeenCalledOnce();
   });
 });

@@ -17,7 +17,7 @@ import { LocationService } from '../../../location/services/location.service.js'
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { PaymentsFacade } from '../../../payments/payments.facade.js';
 import { StaffEarningsService } from '../../../payroll/earnings/services/staff-earnings.service.js';
-import { StaffBookingEvent } from '../../../notifications/enums/staff-booking-event.enum.js';
+import { StaffBookingAction } from '../../../staff-notifications/enums/staff-booking-action.enum.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { CancelBookingDto } from '../../dto/cancel-booking.dto.js';
 import { UpdateBookingStatusDto } from '../../dto/update-booking-status.dto.js';
@@ -165,6 +165,11 @@ export class BookingLifecycleService {
         ...(reversalReason ? { reason: reversalReason } : {}),
       },
     });
+    if (byClient)
+      this.events.notifyStaffOfClient(bookingId, StaffBookingAction.CONFIRMED);
+    // Only a restored booking matters to its masters; other statuses do not notify them.
+    else if (old.status === BookingStatus.CANCELLED)
+      this.events.notifyStaffOfChange(bookingId, old, actor);
     if (!byClient && dto.status === BookingStatus.CONFIRMED)
       await this.events.notifyStatus(old, 'CONFIRMED');
     return updated;
@@ -344,6 +349,7 @@ export class BookingLifecycleService {
     this.logger.log(
       `booking deleted: id=${booking.id} locationId=${booking.locationId}`,
     );
+    this.events.notifyStaffOfChange(booking.id, booking, actor);
   }
 
   private async syncCompletion(
@@ -448,7 +454,8 @@ export class BookingLifecycleService {
       `booking cancelled: id=${booking.id} locationId=${booking.locationId} cancelledBy=${cancelledBy}`,
     );
     if (cancelledBy === CancelledBy.CLIENT)
-      this.events.notifyStaff(updated, StaffBookingEvent.CANCELLED);
+      this.events.notifyStaffOfClient(booking.id, StaffBookingAction.CANCELLED);
+    else this.events.notifyStaffOfChange(booking.id, booking, actor);
     return updated;
   }
 }

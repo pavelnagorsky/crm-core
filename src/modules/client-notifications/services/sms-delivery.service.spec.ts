@@ -8,9 +8,11 @@ import {
   SmsProviderKind,
 } from '@prisma/client';
 import { SmsErrorCode } from '../../../shared/sms/enums/sms-error-code.enum.js';
+import { SmsServiceError } from '../../../shared/sms/enums/sms-service-error.enum.js';
 import { SmsGatewaySendStatus } from '../../../shared/sms/enums/sms-gateway-send-status.enum.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
+import { StaffNotificationsFacade } from '../../staff-notifications/staff-notifications.facade.js';
 import { SmsBookingReader } from './sms-booking-reader.service.js';
 import { SmsDeliveryService } from './sms-delivery.service.js';
 import { SmsLocationService } from './sms-location.service.js';
@@ -51,7 +53,10 @@ function setup({
     status: SmsConnectionStatus.ACTIVE as SmsConnectionStatus,
     sender: 'Lotos' as string | null,
   },
-  booking = { status: BookingStatus.CONFIRMED as BookingStatus, startAt: FUTURE },
+  booking = {
+    status: BookingStatus.CONFIRMED as BookingStatus,
+    startAt: FUTURE,
+  },
   sendResult = {
     status: SmsGatewaySendStatus.SENT,
     providerMessageId: 'p1',
@@ -78,22 +83,21 @@ function setup({
     find: vi.fn().mockResolvedValue(row),
     startAttempt: vi.fn().mockResolvedValue(true),
     markSent: vi.fn(),
-    finish: vi.fn(),
+    finish: vi.fn().mockResolvedValue(true),
     discard: vi.fn(),
     markRetrying: vi.fn(),
   };
   const gateway = { send: vi.fn().mockResolvedValue(sendResult) };
   const connections = {
-    active: vi
-      .fn()
-      .mockResolvedValue(
-        connection && {
-          ...connection,
-          gateway,
-          provider: SmsProviderKind.ROCKET_SMS,
-        },
-      ),
-    markAuthFailed: vi.fn(),
+    active: vi.fn().mockResolvedValue(
+      connection && {
+        ...connection,
+        gateway,
+        provider: SmsProviderKind.ROCKET_SMS,
+      },
+    ),
+    serviceFailed: vi.fn(),
+    serviceWorks: vi.fn(),
   };
   const bookings = {
     find: vi
@@ -108,24 +112,35 @@ function setup({
       .fn()
       .mockResolvedValue(new Set(reviewed ? ['b1'] : [])),
   };
+  const staffNotifications = {
+    smsFailed: vi.fn().mockResolvedValue(undefined),
+  };
   const service = new SmsDeliveryService(
     messages as unknown as SmsMessageService,
     connections as unknown as SmsConnectionFacade,
     bookings as unknown as SmsBookingReader,
     locations as unknown as SmsLocationService,
     reviews as unknown as ReviewsFacade,
+    staffNotifications as unknown as StaffNotificationsFacade,
     new ConfigService({
       notificationsConfig: { clientNotificationsEnabled: enabled },
     }),
   );
-  return { service, messages, gateway, connections, bookings };
+  return {
+    service,
+    messages,
+    gateway,
+    connections,
+    bookings,
+    staffNotifications,
+  };
 }
 
 const JOB = { jobId: 'j1', lastAttempt: false };
 
 describe('SmsDeliveryService', () => {
   it('sends and stores the service id', async () => {
-    const { service, messages, gateway } = setup();
+    const { service, messages, gateway, connections } = setup();
     await service.process('m1', JOB);
     expect(gateway.send).toHaveBeenCalledWith({
       phone: '+375291112233',
@@ -133,6 +148,7 @@ describe('SmsDeliveryService', () => {
       sender: 'Lotos',
     });
     expect(messages.markSent).toHaveBeenCalledWith('m1', 'p1');
+    expect(connections.serviceWorks).toHaveBeenCalledWith('l1');
   });
 
   it('ignores a job of another round and a finished message', async () => {
@@ -191,6 +207,12 @@ describe('SmsDeliveryService', () => {
       SmsMessageStatus.FAILED,
       'NO_SENDER',
     );
+    // A broken connection fails every queued message: staff are not told per message.
+    expect(auth.staffNotifications.smsFailed).not.toHaveBeenCalled();
+    expect(noSender.staffNotifications.smsFailed).not.toHaveBeenCalled();
+    // Connected without a sender on purpose, or broken already: no new breakdown to tell.
+    expect(auth.connections.serviceFailed).not.toHaveBeenCalled();
+    expect(noSender.connections.serviceFailed).not.toHaveBeenCalled();
   });
 
   it('deletes the message when the visit started, the booking is gone or changed state', async () => {
@@ -225,7 +247,10 @@ describe('SmsDeliveryService', () => {
 
   it('a review request goes after the visit while it is completed, reviews are on and there is no review', async () => {
     const PAST = new Date(Date.now() - 86_400_000);
-    const row = message({ kind: SmsMessageKind.REVIEW_REQUEST, reminderKey: null });
+    const row = message({
+      kind: SmsMessageKind.REVIEW_REQUEST,
+      reminderKey: null,
+    });
     const completed = { status: BookingStatus.COMPLETED, startAt: PAST };
 
     const sent = setup({ row, booking: completed });
@@ -261,22 +286,49 @@ describe('SmsDeliveryService', () => {
     expect(messages.markSent).toHaveBeenCalledWith('m1', null);
   });
 
-  it('a refused login fails the message and marks the connection', async () => {
-    const { service, messages, connections } = setup({
+  it.each([
+    [SmsErrorCode.AUTH_FAILED, SmsServiceError.AUTH_FAILED],
+    [SmsErrorCode.NO_MONEY, SmsServiceError.NO_MONEY],
+    [SmsErrorCode.BLOCKED, SmsServiceError.BLOCKED],
+    [SmsErrorCode.BAD_SENDER, SmsServiceError.BAD_SENDER],
+  ])(
+    'a refusal of the whole account (%s) fails the message and goes to the connection, not per message',
+    async (error, serviceError) => {
+      const { service, messages, connections, staffNotifications } = setup({
+        sendResult: {
+          status: SmsGatewaySendStatus.REJECTED,
+          providerMessageId: null,
+          error,
+          detail: '-2',
+        },
+      });
+      await service.process('m1', JOB);
+      expect(connections.serviceFailed).toHaveBeenCalledWith(
+        'l1',
+        SmsProviderKind.ROCKET_SMS,
+        serviceError,
+      );
+      expect(messages.finish).toHaveBeenCalledWith(
+        'm1',
+        SmsMessageStatus.FAILED,
+        error,
+      );
+      expect(staffNotifications.smsFailed).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a refused number fails only the message: staff hear about this SMS', async () => {
+    const { service, connections, staffNotifications } = setup({
       sendResult: {
         status: SmsGatewaySendStatus.REJECTED,
         providerMessageId: null,
-        error: SmsErrorCode.AUTH_FAILED,
-        detail: '-2',
+        error: SmsErrorCode.BAD_PHONE,
+        detail: '-5',
       },
     });
     await service.process('m1', JOB);
-    expect(connections.markAuthFailed).toHaveBeenCalledWith('l1');
-    expect(messages.finish).toHaveBeenCalledWith(
-      'm1',
-      SmsMessageStatus.FAILED,
-      SmsErrorCode.AUTH_FAILED,
-    );
+    expect(connections.serviceFailed).not.toHaveBeenCalled();
+    expect(staffNotifications.smsFailed).toHaveBeenCalledWith('m1');
   });
 
   it('UNKNOWN is final', async () => {
@@ -314,6 +366,7 @@ describe('SmsDeliveryService', () => {
       SmsMessageStatus.FAILED,
       'UNAVAILABLE',
     );
+    expect(last.connections.serviceFailed).not.toHaveBeenCalled();
   });
 
   it('an abandoned job: UNKNOWN after a started attempt, FAILED before', async () => {

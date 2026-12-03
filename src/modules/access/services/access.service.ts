@@ -11,9 +11,10 @@ import { AuditService } from '../../audit/services/audit.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
+import { BookingReadAccess } from '../interfaces/booking-read-access.interface.js';
 import { Claim } from '../enums/claim.enum.js';
 import { PermissionScope } from '../enums/permission-scope.enum.js';
-import { hasGrant, Read } from '../utils/permission.js';
+import { hasGrant, Read, Write } from '../utils/permission.js';
 
 @Injectable()
 export class AccessService {
@@ -242,52 +243,70 @@ export class AccessService {
   }
 
   /**
-   * Who hears about client actions on a booking: the location's managers, assigned to it or to
-   * the whole brand, and the booking's staff accounts. Each must still see bookings there.
-   * Owners are left out on purpose: they watch the panel, not one email per location.
+   * Users who see bookings of the location, with how much: members of the location and of its
+   * brand plus `extraUserIds` (staff accounts of a booking). Users without access are absent.
    */
-  async bookingNotificationRecipients(
+  async bookingReaders(
     locationId: string,
-    staffUserIds: string[],
-  ) {
+    extraUserIds: string[] = [],
+  ): Promise<Map<string, BookingReadAccess>> {
+    const result = new Map<string, BookingReadAccess>();
     const location = await this.db.location.findFirst({
       where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
       select: { brandId: true },
     });
-    if (!location) return [];
+    if (!location) return result;
     const [local, brand] = await Promise.all([
       this.db.locationMembership.findMany({
-        where: { locationId, role: BusinessRole.MANAGER },
+        where: { locationId },
         select: { userId: true },
       }),
       this.db.brandMembership.findMany({
-        where: { brandId: location.brandId, role: BusinessRole.MANAGER },
+        where: { brandId: location.brandId, role: { not: BusinessRole.STAFF } },
         select: { userId: true },
       }),
     ]);
     const candidates = [
       ...new Set([
         ...[...local, ...brand].map((row) => row.userId),
-        ...staffUserIds,
+        ...extraUserIds,
       ]),
     ];
-    const allowed = await Promise.all(
-      candidates.map(async (userId) => {
-        const { permissions } = await this.resolvePermissions(
-          userId,
-          UserRole.USER,
-        );
-        const grants = permissions[`${PermissionScope.LOCATION}:${locationId}`];
-        return grants &&
-          (hasGrant(grants, Read(Claim.BOOKING)) ||
-            hasGrant(grants, Read(Claim.BOOKING_OWN)))
-          ? userId
-          : null;
-      }),
+    const access = await Promise.all(
+      candidates.map((userId) => this.bookingReadAccess(userId, locationId)),
     );
-    return this.users.findAccessParticipants(
-      allowed.filter((userId): userId is string => userId !== null),
+    candidates.forEach((userId, index) => {
+      const entry = access[index];
+      if (entry) result.set(userId, entry);
+    });
+    return result;
+  }
+
+  /** The user's access to bookings of the location now; null when they see none there. */
+  async bookingReadAccess(
+    userId: string,
+    locationId: string,
+  ): Promise<BookingReadAccess | null> {
+    const { permissions } = await this.resolvePermissions(
+      userId,
+      UserRole.USER,
     );
+    const prefix = `${PermissionScope.LOCATION}:`;
+    let locationCount = 0;
+    let here: Omit<BookingReadAccess, 'locationCount'> | null = null;
+    for (const [scope, grants] of Object.entries(permissions)) {
+      if (!scope.startsWith(prefix) || !grants || Array.isArray(grants))
+        continue;
+      const all = hasGrant(grants, Read(Claim.BOOKING));
+      if (!all && !hasGrant(grants, Read(Claim.BOOKING_OWN))) continue;
+      locationCount++;
+      if (scope === `${prefix}${locationId}`)
+        here = {
+          all,
+          manageSettings: hasGrant(grants, Write(Claim.LOCATION_SETTINGS)),
+        };
+    }
+    return here && { ...here, locationCount };
   }
 
   /** Owners per brand, oldest membership first. Brands without owners are absent. */

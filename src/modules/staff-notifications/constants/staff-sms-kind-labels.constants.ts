@@ -1,0 +1,14 @@
+import { SmsMessageKind } from '@prisma/client';
+
+/** What the failed SMS was, in the staff email. */
+export const STAFF_SMS_KIND_LABELS: Record<SmsMessageKind, string> = {
+  [SmsMessageKind.SELF_BOOKED]: 'подтверждение онлайн-записи',
+  [SmsMessageKind.SELF_RESCHEDULED]: 'перенос записи',
+  [SmsMessageKind.REQUEST_CONFIRMED]: 'подтверждение заявки',
+  [SmsMessageKind.STAFF_CREATED]: 'новая запись',
+  [SmsMessageKind.STAFF_RESCHEDULED]: 'перенос записи',
+  [SmsMessageKind.STAFF_CANCELLED]: 'отмена записи',
+  [SmsMessageKind.REMINDER]: 'напоминание о записи',
+  [SmsMessageKind.REVIEW_REQUEST]: 'просьба об отзыве',
+  [SmsMessageKind.TEST]: 'тестовая SMS',
+};

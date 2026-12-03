@@ -4,7 +4,7 @@ import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingLifecycleService } from './booking-lifecycle.service.js';
 import { NO_CLIENT_NOTICE } from '../../rules/booking-client-notice.rules.js';
-import { StaffBookingEvent } from '../../../notifications/enums/staff-booking-event.enum.js';
+import { StaffBookingAction } from '../../../staff-notifications/enums/staff-booking-action.enum.js';
 import { clientNotificationsStub } from '../../testing/client-notifications.stub.js';
 
 const actor = { name: 'Owner', role: AuditActorRole.OWNER };
@@ -51,7 +51,8 @@ function setup() {
       expect(committed).toBe(true);
     }),
     notifyStatus: vi.fn(),
-    notifyStaff: vi.fn(),
+    notifyStaffOfClient: vi.fn(),
+    notifyStaffOfChange: vi.fn(),
   };
   const reschedule = { restoreBookingEvents: vi.fn() };
   const service = new BookingLifecycleService(
@@ -146,10 +147,11 @@ describe('Booking lifecycle transaction boundaries', () => {
     try {
       const { service, old, events } = setup();
       await service.cancelByClient(old, {});
-      expect(events.notifyStaff).toHaveBeenCalledWith(
-        expect.objectContaining({ status: BookingStatus.CANCELLED }),
-        StaffBookingEvent.CANCELLED,
+      expect(events.notifyStaffOfClient).toHaveBeenCalledWith(
+        old.id,
+        StaffBookingAction.CANCELLED,
       );
+      expect(events.notifyStaffOfChange).not.toHaveBeenCalled();
       expect(events.notifyStatus).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -172,6 +174,13 @@ describe('Booking lifecycle transaction boundaries', () => {
         clientNoticeType: ClientNoticeType.CANCELLED,
       });
       expect(events.notifyStatus).not.toHaveBeenCalled();
+      // The masters hear about it from the snapshot before the cancellation.
+      expect(events.notifyStaffOfChange).toHaveBeenCalledWith(
+        old.id,
+        old,
+        actor,
+      );
+      expect(events.notifyStaffOfClient).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

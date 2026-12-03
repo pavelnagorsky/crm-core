@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { SmsProviderKind } from '@prisma/client';
+import { SmsServiceError } from '../../shared/sms/enums/sms-service-error.enum.js';
 import { SmsConnectionDto } from './dto/sms-connection.dto.js';
 import { ActiveSmsConnection } from './interfaces/active-sms-connection.interface.js';
 import { SmsConnectionService } from './services/sms-connection.service.js';
@@ -13,9 +15,21 @@ export class SmsConnectionFacade {
     return this.connections.active(locationId);
   }
 
-  /** The service refused the login while sending. */
-  markAuthFailed(locationId: string): Promise<void> {
-    return this.connections.markAuthFailed(locationId);
+  /**
+   * The service refused a message for a reason that hits every message: a refused login stops
+   * sending, staff who can fix it hear once per breakdown.
+   */
+  serviceFailed(
+    locationId: string,
+    provider: SmsProviderKind,
+    error: SmsServiceError,
+  ): Promise<void> {
+    return this.connections.serviceFailed(locationId, provider, error);
+  }
+
+  /** The service took a message: a later breakdown is told again. */
+  serviceWorks(locationId: string): Promise<void> {
+    return this.connections.serviceWorks(locationId);
   }
 
   /** For GET client-notifications: with the balance, asked from the service. */

@@ -4,6 +4,7 @@ import { LocationModule } from '../location/location.module.js';
 import { ReviewsModule } from '../reviews/reviews.module.js';
 import { SmsConnectionModule } from '../sms-connection/sms-connection.module.js';
 import { StaffModule } from '../staff/staff.module.js';
+import { StaffNotificationsModule } from '../staff-notifications/staff-notifications.module.js';
 import { ClientNotificationsController } from './controllers/client-notifications.controller.js';
 import { ClientRemindersCron } from './jobs/client-reminders.cron.js';
 import { SmsStatusCron } from './jobs/sms-status.cron.js';
@@ -26,6 +27,7 @@ import { SmsTestService } from './services/sms-test.service.js';
     LocationModule,
     StaffModule,
     ReviewsModule,
+    StaffNotificationsModule,
     JobQueueModule,
   ],
   controllers: [ClientNotificationsController],

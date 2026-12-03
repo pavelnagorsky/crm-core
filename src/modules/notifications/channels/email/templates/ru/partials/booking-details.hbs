@@ -15,6 +15,8 @@
       <div style="font-size: 14px; line-height: 22px; font-weight: 600; color: #637381;">{{#if (tv "day")}}{{tv "day"}}, {{formatVisitDay startAt}}{{else}}{{capitalize (formatVisitDay startAt)}}{{/if}}</div>
       {{#if (eq variant "CANCELLED")}}
       <div style="font-size: 28px; line-height: 36px; font-weight: 700; color: #919EAB; text-decoration: line-through;">{{formatTime startAt}} - {{formatTime endAt}}</div>
+      {{else if struck}}
+      <div style="font-size: 28px; line-height: 36px; font-weight: 700; color: #919EAB; text-decoration: line-through;">{{formatTime startAt}} - {{formatTime endAt}}</div>
       {{else}}
       <div style="font-size: 28px; line-height: 36px; font-weight: 700; color: #1C252E;">{{formatTime startAt}} - {{formatTime endAt}}</div>
       {{/if}}

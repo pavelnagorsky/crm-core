@@ -619,29 +619,31 @@ enum CommissionBase {
 // ─── Models ──────────────────────────────────────────────────────────────────
 
 model User {
-  id                       String               @id @default(uuid())
-  role                     UserRole             @default(USER)
-  firstName                String?              @db.VarChar(100)
-  lastName                 String?              @db.VarChar(100)
-  phone                    String?              @unique @db.VarChar(30)
-  email                    String?              @unique @db.VarChar(254)
-  passwordHash             String?
-  tokenEpoch               Int                  @default(0)
-  phoneVerifiedAt          DateTime?
-  emailVerifiedAt          DateTime?
-  emailConfirmationSentAt  DateTime?
-  isMarketingEmailsEnabled Boolean              @default(true)
-  createdAt                DateTime             @default(now())
-  updatedAt                DateTime             @updatedAt
-  refreshTokens            RefreshToken[]
-  passwordResetCode        PasswordResetCode?
-  brandMemberships         BrandMembership[]
-  locationMemberships      LocationMembership[]
-  clients                  Client[]
-  staffProfiles            Staff[]
-  files                    File[]
-  supportRequests          SupportRequest[]
-  privateFiles             PrivateFile[]
+  id                        String                      @id @default(uuid())
+  role                      UserRole                    @default(USER)
+  firstName                 String?                     @db.VarChar(100)
+  lastName                  String?                     @db.VarChar(100)
+  phone                     String?                     @unique @db.VarChar(30)
+  email                     String?                     @unique @db.VarChar(254)
+  passwordHash              String?
+  tokenEpoch                Int                         @default(0)
+  phoneVerifiedAt           DateTime?
+  emailVerifiedAt           DateTime?
+  emailConfirmationSentAt   DateTime?
+  isMarketingEmailsEnabled  Boolean                     @default(true)
+  createdAt                 DateTime                    @default(now())
+  updatedAt                 DateTime                    @updatedAt
+  refreshTokens             RefreshToken[]
+  passwordResetCode         PasswordResetCode?
+  brandMemberships          BrandMembership[]
+  locationMemberships       LocationMembership[]
+  clients                   Client[]
+  staffProfiles             Staff[]
+  files                     File[]
+  supportRequests           SupportRequest[]
+  privateFiles              PrivateFile[]
+  staffNotifications        StaffNotification[]
+  staffNotificationSettings StaffNotificationSettings[]
 }
 
 model RefreshToken {
@@ -726,7 +728,7 @@ model Location {
   deletedAt                     DateTime?
   restoredAt                    DateTime?
 
-  brand                      Brand                   @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  brand                      Brand                        @relation(fields: [brandId], references: [id], onDelete: Cascade)
   locationMemberships        LocationMembership[]
   serviceCategories          ServiceCategory[]
   services                   Service[]
@@ -742,8 +744,8 @@ model Location {
   serviceBundles             ServiceBundle[]
   bookingItems               BookingItem[]
   productLocations           ProductLocation[]
-  inventoryDocuments         InventoryDocument[]     @relation("InventoryDocumentSource")
-  incomingInventoryTransfers InventoryDocument[]     @relation("InventoryDocumentDestination")
+  inventoryDocuments         InventoryDocument[]          @relation("InventoryDocumentSource")
+  incomingInventoryTransfers InventoryDocument[]          @relation("InventoryDocumentDestination")
   inventoryMovements         InventoryMovement[]
   orders                     Order[]
   orderOperations            OrderOperation[]
@@ -759,6 +761,8 @@ model Location {
   clientNotifications        LocationClientNotifications?
   smsReminders               LocationSmsReminder[]
   smsMessages                SmsMessage[]
+  staffNotifications         StaffNotification[]
+  staffNotificationSettings  StaffNotificationSettings[]
 
   @@index([brandId, deletedAt])
 }
@@ -1868,19 +1872,21 @@ enum SmsReminderKind {
 
 /// The location's account at an SMS service. One per location; replaced as a whole.
 model SmsConnection {
-  id            String              @id @default(uuid())
-  locationId    String              @unique
-  provider      SmsProviderKind
-  login         String              @db.VarChar(100)
+  id                String              @id @default(uuid())
+  locationId        String              @unique
+  provider          SmsProviderKind
+  login             String              @db.VarChar(100)
   /// AES-256-GCM, base64(iv|tag|data), key SMS_CREDENTIALS_KEY. Never leaves the server.
-  secret        String              @db.VarChar(500)
+  secret            String              @db.VarChar(500)
   /// Null: no registered sender name yet, nothing is sent.
-  sender        String?             @db.VarChar(25)
-  status        SmsConnectionStatus @default(ACTIVE)
-  checkedAt     DateTime
-  connectedById String?
-  createdAt     DateTime            @default(now())
-  updatedAt     DateTime            @updatedAt
+  sender            String?             @db.VarChar(25)
+  status            SmsConnectionStatus @default(ACTIVE)
+  checkedAt         DateTime
+  /// Staff were told the service refuses messages. Cleared when a message goes through or the connection is entered again.
+  failureNotifiedAt DateTime?
+  connectedById     String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
 
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
 }
@@ -1909,6 +1915,85 @@ model LocationClientNotifications {
   updatedAt             DateTime @updatedAt
 
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+}
+
+/// What happened that a staff member sees in the bell and by email (docs/staff-notifications-api.md).
+enum StaffNotificationEvent {
+  BOOKING_CREATED
+  BOOKING_REQUESTED
+  BOOKING_CHANGED
+  BOOKING_CANCELLED
+  BOOKING_UNASSIGNED
+  BOOKING_CONFIRMED_BY_CLIENT
+  REVIEW_CREATED
+  SMS_FAILED
+  /// The location's SMS service refuses every message: login, money, block or sender name.
+  SMS_SERVICE_FAILED
+}
+
+/// Rows of the «Мои» settings: CANCELLED covers BOOKING_CANCELLED and BOOKING_UNASSIGNED.
+enum StaffNotificationTopic {
+  NEW
+  REQUESTED
+  CHANGED
+  CANCELLED
+  CLIENT_CONFIRMED
+  REVIEW
+  SMS_FAILED
+  /// Only people with location.settings write get it.
+  SMS_SERVICE
+}
+
+enum StaffNotificationScope {
+  ALL
+  OWN
+}
+
+/// One notification of one person. No foreign keys to the booking or review: they may go, the row lives its 14 days.
+model StaffNotification {
+  id          String                  @id @default(uuid())
+  userId      String
+  locationId  String
+  /// Null while a colleague's change waits out its 2 minutes.
+  event       StaffNotificationEvent?
+  byClient    Boolean                 @default(false)
+  bookingId   String?
+  reviewId    String?
+  /// The text data as of the event (StaffNotificationPayload).
+  payload     Json
+  /// A colleague's change: later changes of the booking fold into this row until it is delivered.
+  coalesce    Boolean                 @default(false)
+  /// StaffNoticeBaseline: the booking before the first folded change.
+  baseline    Json?
+  deliverAt   DateTime
+  deliveredAt DateTime?
+  readAt      DateTime?
+  emailedAt   DateTime?
+  createdAt   DateTime                @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, locationId, deliveredAt])
+  @@index([userId, bookingId])
+  @@index([deliverAt])
+  @@index([createdAt])
+}
+
+/// A person's «Мои» settings in a location; no row means the defaults by current access.
+model StaffNotificationSettings {
+  userId     String
+  locationId String
+  scope      StaffNotificationScope
+  inApp      StaffNotificationTopic[]
+  email      StaffNotificationTopic[]
+  updatedAt  DateTime                 @updatedAt
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([userId, locationId])
+  @@index([locationId])
 }
 
 /// Up to three SMS reminders of a location.

@@ -6,6 +6,7 @@ import {
   SmsProviderKind,
 } from '@prisma/client';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
+import { StaffNotificationsFacade } from '../../staff-notifications/staff-notifications.facade.js';
 import { SmsMessageService } from '../services/sms-message.service.js';
 import { SmsStatusCron } from './sms-status.cron.js';
 
@@ -33,17 +34,21 @@ function setup(pending: SmsMessage[], statuses: Map<string, string>) {
       gateway,
     }),
   };
+  const staffNotifications = {
+    smsFailed: vi.fn().mockResolvedValue(undefined),
+  };
   const cron = new SmsStatusCron(
     messages as unknown as SmsMessageService,
     connections as unknown as SmsConnectionFacade,
+    staffNotifications as unknown as StaffNotificationsFacade,
   );
-  return { cron, messages, gateway };
+  return { cron, messages, gateway, staffNotifications };
 }
 
 describe('SmsStatusCron', () => {
   it('stores final statuses', async () => {
     const now = new Date('2026-12-02T10:00:00Z');
-    const { cron, messages } = setup(
+    const { cron, messages, staffNotifications } = setup(
       [sent('1'), sent('2'), sent('3', SmsMessageKind.SELF_BOOKED), sent('4')],
       new Map([
         ['p-1', SmsMessageStatus.DELIVERED],
@@ -65,6 +70,8 @@ describe('SmsStatusCron', () => {
       now,
     );
     expect(messages.markFinal).toHaveBeenCalledTimes(3);
+    expect(staffNotifications.smsFailed).toHaveBeenCalledTimes(1);
+    expect(staffNotifications.smsFailed).toHaveBeenCalledWith('2');
   });
 
   it('asks 50 ids at a time', async () => {

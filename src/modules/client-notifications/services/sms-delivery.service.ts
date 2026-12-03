@@ -6,12 +6,15 @@ import {
   SmsMessage,
   SmsMessageKind,
   SmsMessageStatus,
+  SmsProviderKind,
 } from '@prisma/client';
 import { INotificationsConfig } from '../../../config/interfaces/notifications-config.interface.js';
 import { SmsErrorCode } from '../../../shared/sms/enums/sms-error-code.enum.js';
 import { SmsGatewaySendStatus } from '../../../shared/sms/enums/sms-gateway-send-status.enum.js';
+import { smsServiceError } from '../../../shared/sms/sms-service-error.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
+import { StaffNotificationsFacade } from '../../staff-notifications/staff-notifications.facade.js';
 import {
   SMS_ERROR_AUTH_FAILED,
   SMS_ERROR_NO_SENDER,
@@ -22,6 +25,14 @@ import { SmsJobContext } from '../interfaces/sms-job-context.interface.js';
 import { SmsBookingReader } from './sms-booking-reader.service.js';
 import { SmsLocationService } from './sms-location.service.js';
 import { SmsMessageService } from './sms-message.service.js';
+
+/** Our codes of a broken connection: every queued message fails with them at once. */
+const CONNECTION_ERRORS = new Set([SMS_ERROR_AUTH_FAILED, SMS_ERROR_NO_SENDER]);
+
+/** Not about one message: the connection is broken, or the service refuses the whole account. */
+function isConnectionError(errorCode: string): boolean {
+  return CONNECTION_ERRORS.has(errorCode) || !!smsServiceError(errorCode);
+}
 
 /** Sends queued SMS: one attempt per job, or once for the test SMS. */
 @Injectable()
@@ -35,6 +46,7 @@ export class SmsDeliveryService {
     private readonly bookings: SmsBookingReader,
     private readonly locations: SmsLocationService,
     private readonly reviews: ReviewsFacade,
+    private readonly staffNotifications: StaffNotificationsFacade,
     config: ConfigService,
   ) {
     this.enabled = config.get<INotificationsConfig>(
@@ -52,22 +64,15 @@ export class SmsDeliveryService {
     if (!message || message.status !== SmsMessageStatus.QUEUED) return;
     if (job.jobId && message.jobId !== job.jobId) return;
     // An earlier attempt took the message and stopped before its result: it may have gone out.
-    if (message.attempts > 0 && message.errorCode !== SMS_ERROR_UNAVAILABLE)
-      return this.messages.finish(message.id, SmsMessageStatus.UNKNOWN, null);
+    if (message.attempts > 0 && message.errorCode !== SMS_ERROR_UNAVAILABLE) {
+      await this.messages.finish(message.id, SmsMessageStatus.UNKNOWN, null);
+      return;
+    }
 
     const connection = await this.connections.active(message.locationId);
     if (!connection || connection.status !== SmsConnectionStatus.ACTIVE)
-      return this.messages.finish(
-        message.id,
-        SmsMessageStatus.FAILED,
-        SMS_ERROR_AUTH_FAILED,
-      );
-    if (!connection.sender)
-      return this.messages.finish(
-        message.id,
-        SmsMessageStatus.FAILED,
-        SMS_ERROR_NO_SENDER,
-      );
+      return this.fail(message.id, SMS_ERROR_AUTH_FAILED);
+    if (!connection.sender) return this.fail(message.id, SMS_ERROR_NO_SENDER);
     if (!(await this.stillWanted(message)))
       return this.messages.discard(message.id);
 
@@ -94,21 +99,22 @@ export class SmsDeliveryService {
     });
     switch (result.status) {
       case SmsGatewaySendStatus.SENT:
-        return this.messages.markSent(message.id, result.providerMessageId);
+        await this.messages.markSent(message.id, result.providerMessageId);
+        await this.connections.serviceWorks(message.locationId);
+        return;
       case SmsGatewaySendStatus.UNKNOWN:
         this.logger.warn(
           `SMS fate unknown: messageId=${message.id} detail=${result.detail}`,
         );
-        return this.messages.finish(message.id, SmsMessageStatus.UNKNOWN, null);
+        await this.messages.finish(message.id, SmsMessageStatus.UNKNOWN, null);
+        return;
       case SmsGatewaySendStatus.REJECTED:
         this.logger.warn(
           `SMS rejected: messageId=${message.id} error=${result.error} detail=${result.detail}`,
         );
-        if (result.error === SmsErrorCode.AUTH_FAILED)
-          await this.connections.markAuthFailed(message.locationId);
-        return this.messages.finish(
-          message.id,
-          SmsMessageStatus.FAILED,
+        return this.refused(
+          message,
+          connection.provider,
           result.error ?? SmsErrorCode.OTHER,
         );
       case SmsGatewaySendStatus.RETRY:
@@ -116,14 +122,26 @@ export class SmsDeliveryService {
           `SMS service unavailable: messageId=${message.id} lastAttempt=${job.lastAttempt} detail=${result.detail}`,
         );
         if (job.lastAttempt)
-          return this.messages.finish(
-            message.id,
-            SmsMessageStatus.FAILED,
-            SMS_ERROR_UNAVAILABLE,
-          );
+          return this.fail(message.id, SMS_ERROR_UNAVAILABLE);
         await this.messages.markRetrying(message.id);
         throw new Error(`SMS service unavailable: ${result.detail}`);
     }
+  }
+
+  /** The service refused the message; a refusal of the whole account is reported to the connection first. */
+  private async refused(
+    message: SmsMessage,
+    provider: SmsProviderKind,
+    errorCode: SmsErrorCode,
+  ): Promise<void> {
+    const serviceError = smsServiceError(errorCode);
+    if (serviceError)
+      await this.connections.serviceFailed(
+        message.locationId,
+        provider,
+        serviceError,
+      );
+    return this.fail(message.id, errorCode);
   }
 
   /** pg-boss gave up on the job outside the worker (an attempt cut off by a restart). */
@@ -137,11 +155,24 @@ export class SmsDeliveryService {
       return;
     const interrupted =
       message.attempts > 0 && message.errorCode !== SMS_ERROR_UNAVAILABLE;
-    await this.messages.finish(
-      message.id,
-      interrupted ? SmsMessageStatus.UNKNOWN : SmsMessageStatus.FAILED,
-      interrupted ? null : SMS_ERROR_UNAVAILABLE,
+    if (interrupted)
+      await this.messages.finish(message.id, SmsMessageStatus.UNKNOWN, null);
+    else await this.fail(message.id, SMS_ERROR_UNAVAILABLE);
+  }
+
+  /**
+   * The message failed for good: staff hear about it in the background. A broken connection or a
+   * service that refuses the whole account fails every queued message, so it is not told per
+   * message: SMS_SERVICE_FAILED tells it once.
+   */
+  private async fail(messageId: string, errorCode: string): Promise<void> {
+    const finished = await this.messages.finish(
+      messageId,
+      SmsMessageStatus.FAILED,
+      errorCode,
     );
+    if (finished && !isConnectionError(errorCode))
+      void this.staffNotifications.smsFailed(messageId);
   }
 
   /** The booking still is what the message says, and the visit has not started (a review request: is over). */

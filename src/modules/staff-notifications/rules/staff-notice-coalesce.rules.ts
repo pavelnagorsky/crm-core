@@ -1,0 +1,85 @@
+import { BookingStatus, StaffNotificationEvent } from '@prisma/client';
+import { StaffNoticeBaseline } from '../interfaces/staff-notice-baseline.interface.js';
+import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
+import { StaffNoticeOutcome } from '../interfaces/staff-notice-outcome.interface.js';
+import { StaffNoticeState } from '../interfaces/staff-notice-state.interface.js';
+
+/**
+ * What one person hears about colleagues' changes of a booking, from the state before the first
+ * change (`baseline`, null: the booking did not exist) and the state now (null: deleted).
+ * Null: nothing that matters to them changed, the notification is dropped.
+ */
+export function coalescedOutcome(
+  baseline: StaffNoticeState | null,
+  current: StaffNoticeState | null,
+  userId: string,
+): StaffNoticeOutcome | null {
+  const wasMine = isMine(baseline, userId);
+  const nowMine = isMine(current, userId);
+  if (!wasMine)
+    return nowMine
+      ? { event: StaffNotificationEvent.BOOKING_CREATED, previousStartAt: null }
+      : null;
+  if (!nowMine)
+    return {
+      event:
+        current?.live && !current.staffUserIds.includes(userId)
+          ? StaffNotificationEvent.BOOKING_UNASSIGNED
+          : StaffNotificationEvent.BOOKING_CANCELLED,
+      previousStartAt: null,
+    };
+  const before = baseline!;
+  const after = current!;
+  const moved = before.startAt.getTime() !== after.startAt.getTime();
+  if (
+    !moved &&
+    before.endAt.getTime() === after.endAt.getTime() &&
+    sameSet(before.serviceIds, after.serviceIds)
+  )
+    return null;
+  return {
+    event: StaffNotificationEvent.BOOKING_CHANGED,
+    previousStartAt: moved ? before.startAt : null,
+  };
+}
+
+export function baselineState(
+  baseline: StaffNoticeBaseline | null,
+): StaffNoticeState | null {
+  if (!baseline) return null;
+  return {
+    live: baseline.status !== BookingStatus.CANCELLED,
+    startAt: new Date(baseline.startAt),
+    endAt: new Date(baseline.endAt),
+    staffUserIds: baseline.staffUserIds,
+    serviceIds: baseline.serviceIds,
+  };
+}
+
+export function bookingState(
+  booking: StaffNoticeBooking | null,
+): StaffNoticeState | null {
+  if (!booking) return null;
+  return {
+    live: !booking.deleted && booking.status !== BookingStatus.CANCELLED,
+    startAt: booking.startAt,
+    endAt: booking.endAt,
+    staffUserIds: [
+      ...new Set(booking.items.flatMap((item) => item.staffUserId ?? [])),
+    ],
+    serviceIds: booking.items.map((item) => item.serviceId),
+  };
+}
+
+function isMine(state: StaffNoticeState | null, userId: string): boolean {
+  return !!state?.live && state.staffUserIds.includes(userId);
+}
+
+function sameSet(a: string[], b: string[]): boolean {
+  const left = [...a].sort();
+  const right = [...b].sort();
+  return (
+    left.length === right.length &&
+    left.every((value, index) => value === right[index])
+  );
+}

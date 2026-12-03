@@ -1,0 +1,21 @@
+export const STAFF_NOTIFICATION_QUEUE = 'staff-notification-deliver';
+
+export const STAFF_NOTIFICATION_QUEUE_OPTIONS = {
+  /** A job only carries the notification id. */
+  deleteAfterSeconds: 24 * 60 * 60,
+  retentionSeconds: 3 * 24 * 60 * 60,
+  retryLimit: 3,
+  retryDelay: 30,
+  retryBackoff: false,
+  expireInSeconds: 60,
+};
+
+export const STAFF_NOTIFICATION_WORKER_CONCURRENCY = 3;
+
+/** A colleague's change waits this long for the next one, as CLIENT_NOTICE_DELAY_MS for clients. */
+export const STAFF_CHANGE_DELAY_MS = 2 * 60_000;
+/** An undelivered row this late had no job (the queue was down): the cron delivers it. */
+export const STAFF_NOTIFICATION_ORPHAN_AFTER_MS = 60_000;
+export const STAFF_NOTIFICATION_ORPHAN_BATCH = 100;
+/** Notifications are read within days; the audit log keeps the history. */
+export const STAFF_NOTIFICATION_RETENTION_DAYS = 14;

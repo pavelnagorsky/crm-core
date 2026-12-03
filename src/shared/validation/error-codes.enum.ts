@@ -1131,4 +1131,15 @@ export const ErrorCode = {
     code: 'PHONE_REQUEST_LIMIT',
     message: 'Too many requests without a code',
   },
+
+  // staff notifications
+  STAFF_NOTIFICATION_NOT_FOUND: {
+    code: 'STAFF_NOTIFICATION_NOT_FOUND',
+    message: 'Notification not found',
+  },
+  STAFF_NOTIFICATION_SCOPE_FORBIDDEN: {
+    code: 'STAFF_NOTIFICATION_SCOPE_FORBIDDEN',
+    message:
+      'Only someone who sees every booking of the location may follow all of them',
+  },
 } as const satisfies Record<string, ErrorCodeEntry>;

@@ -50,7 +50,7 @@ describe('EmailRenderer', () => {
   it('shows the old time of a move and the year of a visit next year', () => {
     const email = renderer.render(EmailTemplate.STAFF_BOOKING_EVENT, {
       ...visit,
-      variant: 'RESCHEDULED',
+      variant: 'RESCHEDULED_BY_CLIENT',
       startAt: new Date('2027-01-05T12:00:00Z'),
       endAt: new Date('2027-01-05T13:00:00Z'),
       previousStartAt: visit.startAt,
@@ -63,10 +63,47 @@ describe('EmailRenderer', () => {
   it('greets without a name when the recipient has none', () => {
     const email = renderer.render(EmailTemplate.STAFF_BOOKING_EVENT, {
       ...visit,
-      variant: 'CANCELLED',
+      variant: 'CANCELLED_BY_CLIENT',
       recipientFirstName: null,
     });
     expect(email.html).toContain('Здравствуйте!');
+  });
+
+  it('names the rating of a review and strikes the time of a booking taken off the master', () => {
+    const review = renderer.render(EmailTemplate.STAFF_BOOKING_EVENT, {
+      ...visit,
+      variant: 'REVIEW',
+      rating: 4,
+    });
+    expect(review.subject).toBe('Салон - Новый отзыв: 4 из 5');
+    const unassigned = renderer.render(EmailTemplate.STAFF_BOOKING_EVENT, {
+      ...visit,
+      variant: 'UNASSIGNED',
+      struck: true,
+      locationName: 'Центр',
+    });
+    expect(unassigned.html).toContain('line-through;">15:00 - 16:00');
+    expect(unassigned.html).toContain('Центр');
+  });
+
+  it('tells the managers which SMS service stopped and why, with a link to its settings', () => {
+    const email = renderer.render(EmailTemplate.STAFF_SMS_SERVICE_FAILED, {
+      brandName: 'Салон',
+      recipientFirstName: 'Ирина',
+      locationId: 'loc',
+      locationName: 'Центр',
+      providerName: 'RocketSMS',
+      error: 'NO_MONEY',
+      settingsUrl: 'https://app.example.test/app/locations/loc/notifications',
+    });
+    expect(email.subject).toBe('Салон - SMS-сервис не работает');
+    expect(email.html).toContain('SMS клиентам не уходят');
+    expect(email.html).toContain('RocketSMS');
+    expect(email.html).toContain('На балансе нет денег');
+    expect(email.html).toContain('Центр');
+    expect(email.html).toContain(
+      'href="https://app.example.test/app/locations/loc/notifications"',
+    );
   });
 
   describe('client booking emails', () => {

@@ -12,10 +12,12 @@ import {
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { createSmsGateway } from '../../../shared/sms/create-sms-gateway.js';
+import { SmsServiceError } from '../../../shared/sms/enums/sms-service-error.enum.js';
 import { SmsCredentials } from '../../../shared/sms/interfaces/sms-credentials.interface.js';
 import { SmsGateway } from '../../../shared/sms/interfaces/sms-gateway.interface.js';
 import { SmsSender } from '../../../shared/sms/interfaces/sms-sender.interface.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { StaffNotificationsFacade } from '../../staff-notifications/staff-notifications.facade.js';
 import { SMS_DEFAULT_REMINDERS } from '../constants/sms-default-reminders.constants.js';
 import { ActiveSmsConnection } from '../interfaces/active-sms-connection.interface.js';
 import { SmsConnectionInput } from '../interfaces/sms-connection-input.interface.js';
@@ -35,6 +37,7 @@ export class SmsConnectionService {
   constructor(
     private readonly db: DatabaseService,
     private readonly cipher: SmsCredentialsCipher,
+    private readonly staffNotifications: StaffNotificationsFacade,
   ) {}
 
   /** Logs in and returns the sender names; stores nothing. */
@@ -85,6 +88,8 @@ export class SmsConnectionService {
       status: SmsConnectionStatus.ACTIVE,
       checkedAt: now,
       connectedById: userId,
+      // Entered again: the next breakdown is news.
+      failureNotifiedAt: null,
     };
     const connection = await this.db.$transaction(async (tx) => {
       const saved = await tx.smsConnection.upsert({
@@ -133,6 +138,39 @@ export class SmsConnectionService {
     await this.db.smsConnection.updateMany({
       where: { locationId, status: SmsConnectionStatus.ACTIVE },
       data: { status: SmsConnectionStatus.AUTH_FAILED },
+    });
+  }
+
+  /**
+   * The service refused a message for a reason that hits every message. A refused login stops
+   * sending. Staff who can fix the connection hear once per breakdown: only the call that sets
+   * `failureNotifiedAt` tells them, so parallel workers notify once.
+   */
+  async serviceFailed(
+    locationId: string,
+    provider: SmsProviderKind,
+    error: SmsServiceError,
+    now = new Date(),
+  ): Promise<void> {
+    if (error === SmsServiceError.AUTH_FAILED)
+      await this.markAuthFailed(locationId);
+    const { count } = await this.db.smsConnection.updateMany({
+      where: { locationId, provider, failureNotifiedAt: null },
+      data: { failureNotifiedAt: now },
+    });
+    if (count)
+      void this.staffNotifications.smsServiceFailed(
+        locationId,
+        provider,
+        error,
+      );
+  }
+
+  /** The service took a message: the breakdown, if any, is over. */
+  async serviceWorks(locationId: string): Promise<void> {
+    await this.db.smsConnection.updateMany({
+      where: { locationId, failureNotifiedAt: { not: null } },
+      data: { failureNotifiedAt: null },
     });
   }
 
@@ -193,7 +231,11 @@ export class SmsConnectionService {
   ): Promise<{ connection: SmsConnection; gateway: SmsGateway }> {
     const secret = this.decrypt(connection);
     if (secret === null && connection.status === SmsConnectionStatus.ACTIVE)
-      await this.markAuthFailed(connection.locationId);
+      await this.serviceFailed(
+        connection.locationId,
+        connection.provider,
+        SmsServiceError.AUTH_FAILED,
+      );
     return {
       connection:
         secret === null
