@@ -269,6 +269,20 @@ export class EmailLogService {
     });
   }
 
+  /** An email of this template about the certificate was logged: the data of its email holds `accountId`. */
+  async existsForAccount(
+    accountId: string,
+    template: string,
+    tx: Db = this.db,
+  ): Promise<boolean> {
+    return (
+      (await tx.emailMessage.count({
+        where: { template, payload: { path: ['accountId'], equals: accountId } },
+        take: 1,
+      })) > 0
+    );
+  }
+
   async findPendingClientIds(bookingId: string, tx: Db): Promise<string[]> {
     const rows = await tx.emailMessage.findMany({
       where: {

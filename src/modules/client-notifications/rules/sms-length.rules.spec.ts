@@ -1,9 +1,18 @@
 import { SmsMessageKind } from '@prisma/client';
-import { SMS_DEFAULT_TEXTS } from '../constants/sms-default-texts.js';
+import {
+  SMS_CERTIFICATE_KINDS,
+  SMS_DEFAULT_TEXTS,
+} from '../constants/sms-default-texts.js';
+import { SmsTextFamily } from '../enums/sms-text-family.enum.js';
 import { SmsEncoding } from '../enums/sms-encoding.enum.js';
 import { SmsTextProblem } from '../enums/sms-text-problem.enum.js';
 import { SmsLengthContext } from '../interfaces/sms-length-context.interface.js';
-import { smsLength, smsTextProblem, worstCaseText } from './sms-length.rules.js';
+import {
+  smsLength,
+  smsTextProblem,
+  worstCaseCertificateText,
+  worstCaseText,
+} from './sms-length.rules.js';
 
 const CONTEXT: SmsLengthContext = {
   salon: 'Салон',
@@ -11,6 +20,8 @@ const CONTEXT: SmsLengthContext = {
   locationPhone: '+375291112233',
   longestStaff: 'Анна Иванова',
   link: 'klendo.by/v/Ab3dE7k',
+  certificateLink: 'https://klendo.by/c/Ab3dE7kLm2',
+  currency: 'BYN',
 };
 
 describe('smsLength', () => {
@@ -84,8 +95,15 @@ describe('smsTextProblem', () => {
       SmsMessageKind.REVIEW_REQUEST,
     ];
     for (const [kind, text] of Object.entries(SMS_DEFAULT_TEXTS)) {
-      expect(smsTextProblem(text, context)).toBeNull();
-      if (!withLink.includes(kind))
+      const certificate = SMS_CERTIFICATE_KINDS.some((item) => item === kind);
+      expect(
+        smsTextProblem(
+          text,
+          context,
+          certificate ? SmsTextFamily.CERTIFICATE : SmsTextFamily.BOOKING,
+        ),
+      ).toBeNull();
+      if (!withLink.includes(kind) && !certificate)
         expect(smsLength(worstCaseText(text, context)).segments).toBe(1);
     }
     const reminder = SMS_DEFAULT_TEXTS[SmsMessageKind.REMINDER];
@@ -148,6 +166,52 @@ describe('smsTextProblem', () => {
     const text = `{staff}${'я'.repeat(120)}`;
     expect(smsTextProblem(text, { ...CONTEXT, longestStaff: 'Я'.repeat(14) })).toBeNull();
     expect(smsTextProblem(text, { ...CONTEXT, longestStaff: 'Я'.repeat(15) })).toBe(
+      SmsTextProblem.TOO_LONG,
+    );
+  });
+});
+
+describe('smsTextProblem for a certificate text', () => {
+  const certificate = (template: string, context = CONTEXT) =>
+    smsTextProblem(template, context, SmsTextFamily.CERTIFICATE);
+
+  it('knows the certificate variables and not the booking ones', () => {
+    expect(
+      certificate('{salon} {amount} {balance} {validUntil} {code} {link}'),
+    ).toBeNull();
+    expect(certificate('{salon}: {date}')).toBe(SmsTextProblem.UNKNOWN_VARIABLE);
+    expect(
+      smsTextProblem('{salon}: {code}', CONTEXT, SmsTextFamily.BOOKING),
+    ).toBe(SmsTextProblem.UNKNOWN_VARIABLE);
+  });
+
+  it('counts the amount as 9 digits and the currency, the link at its real length', () => {
+    expect(worstCaseCertificateText('{amount}|{balance}', CONTEXT)).toBe(
+      '100000.00 BYN|100000.00 BYN',
+    );
+    expect(worstCaseCertificateText('{validUntil}|{code}', CONTEXT)).toBe(
+      '00.00.0000|XXX-XXXX',
+    );
+    expect(worstCaseCertificateText('{link}', CONTEXT)).toBe(
+      CONTEXT.certificateLink,
+    );
+  });
+
+  it('the default texts of a 30-character salon fit the limit', () => {
+    const context = { ...CONTEXT, salon: 'Я'.repeat(30) };
+    for (const kind of SMS_CERTIFICATE_KINDS) {
+      const text = SMS_DEFAULT_TEXTS[kind as keyof typeof SMS_DEFAULT_TEXTS];
+      expect(certificate(text, context)).toBeNull();
+    }
+  });
+
+  it('a long link leaves less room: the link of the text counts, not a placeholder', () => {
+    const latin = { ...CONTEXT, salon: 'Salon' };
+    const link = latin.certificateLink.length;
+    // Latin text, GSM-7 up to 306: salon (5) + link + filler.
+    const filler = 306 - 5 - link;
+    expect(certificate('{salon}{link}' + 'a'.repeat(filler), latin)).toBeNull();
+    expect(certificate('{salon}{link}' + 'a'.repeat(filler + 1), latin)).toBe(
       SmsTextProblem.TOO_LONG,
     );
   });

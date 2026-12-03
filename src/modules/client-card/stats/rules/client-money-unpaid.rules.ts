@@ -21,7 +21,12 @@ const UNPAID_STATUSES: readonly PaymentStatus[] = [
  */
 export function unpaidAmount(
   document: ClientMoneyDocument,
-  totals: Pick<OrderPaymentTotals, 'paidAmount' | 'hasRecords'> | undefined,
+  totals:
+    | Pick<
+        OrderPaymentTotals,
+        'paidAmount' | 'cashAmount' | 'cardAmount' | 'hasRecords'
+      >
+    | undefined,
   tracking: PaymentTracking,
 ): Prisma.Decimal {
   const due = documentDue(document);

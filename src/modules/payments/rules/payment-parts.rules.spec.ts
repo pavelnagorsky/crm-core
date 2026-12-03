@@ -5,6 +5,7 @@ import { PaymentInputMethod } from '../enums/payment-input-method.enum.js';
 import { thrownAppException } from '../testing/thrown-app-exception.js';
 import {
   assertPaymentSplit,
+  planPaymentParts,
   requiredPaymentAmount,
   resolvePaymentParts,
 } from './payment-parts.rules.js';
@@ -126,5 +127,116 @@ describe('requiredPaymentAmount', () => {
     );
     expect(error.errorCode).toBe(ErrorCode.PAYMENT_NOTHING_DUE.code);
     expect(error.getStatus()).toBe(HttpStatus.CONFLICT);
+  });
+});
+
+describe('planPaymentParts', () => {
+  const part = (accountId: string, amount: string) => ({
+    accountId,
+    amount: d(amount),
+  });
+  const request = (
+    method: PaymentInputMethod | null,
+    certificates: ReturnType<typeof part>[],
+    split: { cashAmount?: string; cardAmount?: string } = {},
+  ) => ({
+    method,
+    cashAmount: split.cashAmount ?? null,
+    cardAmount: split.cardAmount ?? null,
+    certificates,
+  });
+  const money = (plan: ReturnType<typeof planPaymentParts>) =>
+    plan.money.map((item) => [item.method, item.amount.toFixed(2)]);
+
+  it('leaves the remainder after the certificates to the method', () => {
+    const plan = planPaymentParts(
+      request(PaymentInputMethod.CASH, [part('a', '300'), part('b', '200')]),
+      d('1500'),
+      d('1500'),
+      true,
+    );
+    expect(plan.certificates).toHaveLength(2);
+    expect(money(plan)).toEqual([[PaymentMethod.CASH, '1000.00']]);
+  });
+
+  it('splits a MIXED remainder exactly', () => {
+    const plan = planPaymentParts(
+      request(PaymentInputMethod.MIXED, [part('a', '500')], {
+        cashAmount: '400',
+        cardAmount: '600',
+      }),
+      d('1500'),
+      d('1500'),
+      true,
+    );
+    expect(money(plan)).toEqual([
+      [PaymentMethod.CASH, '400.00'],
+      [PaymentMethod.CARD, '600.00'],
+    ]);
+  });
+
+  it('counts active refunds in what the payment covers', () => {
+    const plan = planPaymentParts(
+      request(PaymentInputMethod.CARD, [part('a', '500')]),
+      d('2000'),
+      d('1500'),
+      true,
+    );
+    expect(money(plan)).toEqual([[PaymentMethod.CARD, '1500.00']]);
+  });
+
+  it('refuses certificates over the remainder: 409 CERTIFICATE_AMOUNT_EXCEEDS_DUE', () => {
+    const error = thrownAppException(() =>
+      planPaymentParts(request(null, [part('a', '1500.01')]), d('1500'), d('1500'), true),
+    );
+    expect(error.errorCode).toBe(ErrorCode.CERTIFICATE_AMOUNT_EXCEEDS_DUE.code);
+    expect(error.getStatus()).toBe(HttpStatus.CONFLICT);
+    expect(error.payload).toEqual({ requiredAmount: '1500.00' });
+  });
+
+  it('takes no method when certificates cover everything', () => {
+    expect(
+      money(planPaymentParts(request(null, [part('a', '1500')]), d('1500'), d('1500'), true)),
+    ).toEqual([]);
+    const error = thrownAppException(() =>
+      planPaymentParts(
+        request(PaymentInputMethod.CASH, [part('a', '1500')]),
+        d('1500'),
+        d('1500'),
+        true,
+      ),
+    );
+    expect(error.errorCode).toBe(ErrorCode.PAYMENT_SPLIT_INVALID.code);
+  });
+
+  it('needs a method for a remainder only while money is tracked', () => {
+    const error = thrownAppException(() =>
+      planPaymentParts(request(null, [part('a', '500')]), d('1500'), d('1500'), true),
+    );
+    expect(error.errorCode).toBe(ErrorCode.PAYMENT_SPLIT_INVALID.code);
+    const untracked = planPaymentParts(
+      request(null, [part('a', '500')]),
+      d('1500'),
+      d('1500'),
+      false,
+    );
+    expect(untracked.certificates).toHaveLength(1);
+    expect(untracked.money).toEqual([]);
+  });
+
+  it('checks a MIXED split against the remainder: 409 PAYMENT_AMOUNT_MISMATCH', () => {
+    const error = thrownAppException(() =>
+      planPaymentParts(
+        request(PaymentInputMethod.MIXED, [part('a', '500')], {
+          cashAmount: '500',
+          cardAmount: '1000',
+        }),
+        d('1500'),
+        d('1500'),
+        true,
+      ),
+    );
+    expect(error.errorCode).toBe(ErrorCode.PAYMENT_AMOUNT_MISMATCH.code);
+    expect(error.payload).toEqual({ amountDue: '1500.00', requiredAmount: '1000.00' });
   });
 });

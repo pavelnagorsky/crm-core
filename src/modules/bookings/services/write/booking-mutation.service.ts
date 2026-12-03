@@ -7,6 +7,7 @@ import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { AddOrderItemsDto } from '../../../orders/dto/add-order-items.dto.js';
 import { OrderProductItemDto } from '../../../orders/dto/order-product-item.dto.js';
 import { OrderWithItems } from '../../../orders/interfaces/order-with-items.interface.js';
+import { LoyaltyFacade } from '../../../loyalty/loyalty.facade.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { StaffEarningsService } from '../../../payroll/earnings/services/staff-earnings.service.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
@@ -50,6 +51,7 @@ export class BookingMutationService {
     private readonly clientLink: BookingClientLinkService,
     private readonly bookingPayment: BookingPaymentService,
     private readonly repricing: BookingRepricingService,
+    private readonly loyalty: LoyaltyFacade,
   ) {}
 
   async update(
@@ -74,6 +76,7 @@ export class BookingMutationService {
     const trafficWrite = this.trafficWrite(old, dto);
     const pricePatches = this.pricePatches(old, dto);
     const clientLink = await this.clientLink.resolve(old, dto);
+    const certificateWrite = await this.certificateWrite(old, dto);
     // Confirming products and paying come after the edit, in the same transaction.
     const paymentPlan = await this.bookingPayment.plan(
       old.locationId,
@@ -98,6 +101,7 @@ export class BookingMutationService {
                 dto.email !== undefined ? (dto.email ?? null) : old.clientEmail,
             }),
         notes: dto.notes !== undefined ? (dto.notes ?? null) : undefined,
+        ...certificateWrite,
         internalNotes:
           dto.internalNotes !== undefined
             ? (dto.internalNotes ?? null)
@@ -294,6 +298,26 @@ export class BookingMutationService {
       dto.trafficSourceDetail,
     );
     return { trafficSource: source, trafficSourceDetail: detail };
+  }
+
+  /**
+   * The certificate code the client named: omitted keeps it, null or an empty string clears it
+   * without a check, a different code must be an ACTIVE certificate valid at the location.
+   */
+  private async certificateWrite(
+    old: BookingWithItems,
+    dto: UpdateBookingDto,
+  ): Promise<Pick<Prisma.BookingUpdateInput, 'certificateCode'>> {
+    if (dto.certificateCode === undefined) return {};
+    if (!dto.certificateCode?.trim()) return { certificateCode: null };
+    const normalized = this.loyalty.normalizeCode(dto.certificateCode);
+    if (normalized !== null && normalized === old.certificateCode) return {};
+    return {
+      certificateCode: await this.loyalty.assertCodeForBooking(
+        old.locationId,
+        dto.certificateCode,
+      ),
+    };
   }
 
   private pricePatches(

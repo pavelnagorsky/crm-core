@@ -39,6 +39,13 @@ export class ClientNotificationsDto {
   @ApiProperty({ type: () => SmsReminderTextDto })
   reminderText: SmsReminderTextDto;
 
+  @ApiProperty({
+    type: () => SmsReminderTextDto,
+    description:
+      'Text of the SMS with a link to a certificate, sent by hand from the certificate card; it has no switch',
+  })
+  certificateLinkText: SmsReminderTextDto;
+
   @ApiProperty({ type: () => SmsDefaultTextsDto })
   defaults: SmsDefaultTextsDto;
 
@@ -67,12 +74,20 @@ export class ClientNotificationsDto {
         staffCreated: row.emailStaffCreated,
         staffRescheduled: row.emailStaffRescheduled,
         staffCancelled: row.emailStaffCancelled,
+        certificateRedeemed: row.emailCertificateRedeemed,
+        certificateExpiring: row.emailCertificateExpiring,
       },
       sms,
       reminders: view.reminders.map(SmsReminderDto.fromEntity),
       reminderText: {
         text: row.textReminder ?? SMS_DEFAULT_TEXTS[SmsMessageKind.REMINDER],
         isDefault: row.textReminder === null,
+      },
+      certificateLinkText: {
+        text:
+          row.textCertificateLink ??
+          SMS_DEFAULT_TEXTS[SmsMessageKind.CERTIFICATE_LINK],
+        isDefault: row.textCertificateLink === null,
       },
       defaults: { ...SMS_DEFAULT_TEXTS },
       lengthContext: SmsLengthContextDto.fromContext(view.lengthContext),

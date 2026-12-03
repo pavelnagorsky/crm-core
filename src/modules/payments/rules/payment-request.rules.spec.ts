@@ -14,6 +14,7 @@ describe('paymentRequest', () => {
       occurredAt: at,
       expectedAmount: null,
       expectNoPayment: false,
+      certificates: [],
     });
   });
 
@@ -37,6 +38,47 @@ describe('paymentRequest', () => {
         null,
       ),
     );
+    expect(error.errorCode).toBe(ErrorCode.PAYMENT_SPLIT_INVALID.code);
+  });
+
+  it('takes certificates with or without a method', () => {
+    const request = paymentRequest(
+      { certificates: [{ accountId: 'acc-a', amount: '400.00' }] },
+      null,
+    );
+    expect(request.method).toBeNull();
+    expect(request.certificates).toEqual([
+      { accountId: 'acc-a', amount: expect.anything() },
+    ]);
+    expect(request.certificates[0].amount.toFixed(2)).toBe('400.00');
+  });
+
+  it.each([
+    ['neither a method nor a certificate', {}],
+    [
+      'the same certificate twice',
+      {
+        method: PaymentInputMethod.CASH,
+        certificates: [
+          { accountId: 'acc-a', amount: '10.00' },
+          { accountId: 'acc-a', amount: '20.00' },
+        ],
+      },
+    ],
+    [
+      'a zero certificate amount',
+      { certificates: [{ accountId: 'acc-a', amount: '0.00' }] },
+    ],
+    [
+      'certificates with a one-click expectedAmount',
+      {
+        method: PaymentInputMethod.CARD,
+        expectedAmount: '1500.00',
+        certificates: [{ accountId: 'acc-a', amount: '10.00' }],
+      },
+    ],
+  ])('refuses %s: 400 PAYMENT_SPLIT_INVALID', (_, input) => {
+    const error = thrownAppException(() => paymentRequest(input, null));
     expect(error.errorCode).toBe(ErrorCode.PAYMENT_SPLIT_INVALID.code);
   });
 });

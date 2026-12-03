@@ -30,6 +30,22 @@ export class SmsLengthContextDto {
   })
   link: string;
 
+  @ApiProperty({
+    type: String,
+    example: 'https://klendo.by/c/Ab3dE7kLmN',
+    description:
+      'A link to the public page of a certificate of the real length, for {link} of the certificate texts',
+  })
+  certificateLink: string;
+
+  @ApiProperty({
+    type: String,
+    example: 'BYN',
+    description:
+      'Currency of the location. Worst case of {amount} and {balance} in the certificate texts: "100000.00 <currency>"; {validUntil} is "00.00.0000", {code} is "XXX-XXXX"',
+  })
+  currency: string;
+
   @ApiProperty({ type: Number, example: SMS_CLIENT_NAME_RESERVE })
   clientNameReserve: number;
 
@@ -46,6 +62,8 @@ export class SmsLengthContextDto {
       locationPhone: context.locationPhone,
       longestStaff: context.longestStaff,
       link: context.link,
+      certificateLink: context.certificateLink,
+      currency: context.currency,
       clientNameReserve: SMS_CLIENT_NAME_RESERVE,
       maxUcs2: SMS_MAX_UCS2,
       maxGsm: SMS_MAX_GSM,

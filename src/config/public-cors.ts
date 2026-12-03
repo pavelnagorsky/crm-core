@@ -10,6 +10,7 @@ const publicCors: CorsOptions = {
     'Authorization',
     'X-Requested-With',
     'X-Widget-Page-Url',
+    'X-Phone-Token',
     'X-Request-Id',
   ],
   optionsSuccessStatus: 200,

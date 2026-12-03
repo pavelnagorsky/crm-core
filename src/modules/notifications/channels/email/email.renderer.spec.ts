@@ -296,4 +296,67 @@ describe('EmailRenderer', () => {
       expect(email.html).toContain('search&#x3D;KL-000123');
     });
   });
+
+  describe('gift certificate emails', () => {
+    const certificate = {
+      brandName: 'Салон',
+      recipientFirstName: 'Ольга',
+      certificateName: 'Подарок 50',
+      amount: '50.00 BYN',
+      balance: '35.00 BYN',
+      validUntil: '24.05.2027',
+      code: 'K7M-4QX2',
+      link: 'https://klendo.by/c/Ab3dE7kLm2',
+      validAt: null,
+    };
+
+    it('the link email shows the face value, the code, the term and the button', () => {
+      const email = renderer.render(EmailTemplate.CERTIFICATE_LINK, certificate);
+      expect(email.subject).toBe('Салон - Подарочный сертификат на 50.00 BYN');
+      expect(email.html).toContain('K7M-4QX2');
+      expect(email.html).toContain('24.05.2027');
+      expect(email.html).toContain('href="https://klendo.by/c/Ab3dE7kLm2"');
+      expect(email.html).toContain('Открыть сертификат');
+      expect(email.html).toContain('>Ольга</strong>');
+    });
+
+    it('greets without a name for an address that belongs to no client', () => {
+      const email = renderer.render(EmailTemplate.CERTIFICATE_LINK, {
+        ...certificate,
+        recipientFirstName: null,
+      });
+      expect(email.html).toContain('Здравствуйте!');
+    });
+
+    it('lists the locations it is valid at, or says all of them', () => {
+      const some = renderer.render(EmailTemplate.CERTIFICATE_LINK, {
+        ...certificate,
+        validAt: 'Центр, Север',
+      });
+      expect(some.html).toContain('Центр, Север');
+      const all = renderer.render(EmailTemplate.CERTIFICATE_LINK, certificate);
+      expect(all.html).toContain('Во всех филиалах');
+    });
+
+    it('the redeemed email shows the sum paid and the balance', () => {
+      const email = renderer.render(EmailTemplate.CERTIFICATE_REDEEMED, {
+        ...certificate,
+        amount: '15.00 BYN',
+      });
+      expect(email.subject).toBe('Салон - Оплата сертификатом - 15.00 BYN');
+      expect(email.html).toContain('15.00 BYN');
+      expect(email.html).toContain('35.00 BYN');
+    });
+
+    it('the expiring email names the last day', () => {
+      const email = renderer.render(
+        EmailTemplate.CERTIFICATE_EXPIRING,
+        certificate,
+      );
+      expect(email.subject).toBe(
+        'Салон - Сертификат скоро истекает - до 24.05.2027',
+      );
+      expect(email.html).toContain('Сертификат действует до 24.05.2027');
+    });
+  });
 });

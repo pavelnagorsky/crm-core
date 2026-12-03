@@ -12,6 +12,15 @@ export class BrandResponseDto {
   @ApiProperty({ type: () => FileResponseDto, nullable: true })
   logo: FileResponseDto | null;
 
+  @ApiProperty({ type: String, nullable: true })
+  legalName: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'УНП' })
+  taxId: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  legalAddress: string | null;
+
   @ApiProperty({ type: Date })
   createdAt: Date;
 
@@ -25,6 +34,9 @@ export class BrandResponseDto {
     dto.logo = brand.logoFile
       ? FileResponseDto.fromEntity(brand.logoFile)
       : null;
+    dto.legalName = brand.legalName;
+    dto.taxId = brand.taxId;
+    dto.legalAddress = brand.legalAddress;
     dto.createdAt = brand.createdAt;
     dto.updatedAt = brand.updatedAt;
     return dto;

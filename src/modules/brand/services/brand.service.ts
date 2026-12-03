@@ -112,7 +112,13 @@ export class BrandService {
     const old = await this.findById(brandId);
     const brand = await this.db.brand.update({
       where: { id: brandId, ...ACTIVE_BRAND_WHERE },
-      data: { name: dto.name, logoFileId: dto.logoFileId },
+      data: {
+        name: dto.name,
+        logoFileId: dto.logoFileId,
+        legalName: optionalText(dto.legalName),
+        taxId: optionalText(dto.taxId),
+        legalAddress: optionalText(dto.legalAddress),
+      },
     });
     await this.cache.invalidate(CacheDependency.brandProfile(brandId));
     const changes = diffFields(old, brand, BUSINESS_AUDIT_FIELDS);
@@ -129,6 +135,23 @@ export class BrandService {
       } satisfies AuditLogEvent);
     }
     return brand;
+  }
+
+  /**
+   * Takes the next certificate serial number of the brand inside the caller's transaction.
+   * The row lock of the UPDATE keeps numbers unique and without gaps until the transaction ends.
+   */
+  async nextCertificateNumber(
+    tx: Prisma.TransactionClient,
+    brandId: string,
+  ): Promise<number> {
+    const rows = await tx.$queryRaw<{ lastCertificateNumber: number }[]>`
+      UPDATE "Brand" SET "lastCertificateNumber" = "lastCertificateNumber" + 1
+      WHERE "id" = ${brandId}
+      RETURNING "lastCertificateNumber"
+    `;
+    if (!rows.length) throw new NotFoundException('Brand not found');
+    return rows[0].lastCertificateNumber;
   }
 
   async findById(brandId: string): Promise<BrandWithLogo> {
@@ -274,4 +297,12 @@ export class BrandService {
   async findMemberUserIds(brandId: string): Promise<string[]> {
     return this.access.memberUserIds(brandId);
   }
+}
+
+/** undefined keeps the value; null or blank clears it. */
+function optionalText(
+  value: string | null | undefined,
+): string | null | undefined {
+  if (value === undefined) return undefined;
+  return value?.trim() || null;
 }

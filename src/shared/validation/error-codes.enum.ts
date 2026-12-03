@@ -1087,6 +1087,10 @@ export const ErrorCode = {
     code: 'SMS_NOT_READY',
     message: 'The SMS service is not connected or has no sender name',
   },
+  SMS_NOT_CONNECTED: {
+    code: 'SMS_NOT_CONNECTED',
+    message: 'SMS are not connected at this location',
+  },
   SMS_TEST_LIMIT: {
     code: 'SMS_TEST_LIMIT',
     message: 'Too many test messages, try again later',
@@ -1141,5 +1145,87 @@ export const ErrorCode = {
     code: 'STAFF_NOTIFICATION_SCOPE_FORBIDDEN',
     message:
       'Only someone who sees every booking of the location may follow all of them',
+  },
+
+  // loyalty: gift certificates (docs/loyalty-stage1-api.md, section 12)
+  CERTIFICATE_NOT_FOUND: {
+    code: 'CERTIFICATE_NOT_FOUND',
+    message: 'Certificate not found',
+  },
+  CERTIFICATE_VOIDED: {
+    code: 'CERTIFICATE_VOIDED',
+    message: 'The certificate is voided',
+  },
+  CERTIFICATE_EXPIRED: {
+    code: 'CERTIFICATE_EXPIRED',
+    message: 'The certificate has expired',
+  },
+  CERTIFICATE_WRONG_LOCATION: {
+    code: 'CERTIFICATE_WRONG_LOCATION',
+    message: 'The certificate is not valid at this location',
+  },
+  CERTIFICATE_BALANCE_EXCEEDED: {
+    code: 'CERTIFICATE_BALANCE_EXCEEDED',
+    message: 'The amount exceeds the certificate balance',
+  },
+  CERTIFICATE_SCOPE_EXCEEDED: {
+    code: 'CERTIFICATE_SCOPE_EXCEEDED',
+    message: 'The certificate pays only for the lines it may be spent on',
+  },
+  CERTIFICATE_AMOUNT_EXCEEDS_DUE: {
+    code: 'CERTIFICATE_AMOUNT_EXCEEDS_DUE',
+    message: 'Certificates exceed the amount due',
+  },
+  CERTIFICATE_NOT_USABLE: {
+    code: 'CERTIFICATE_NOT_USABLE',
+    message: 'This certificate cannot be used',
+  },
+  CERTIFICATE_ALREADY_USED: {
+    code: 'CERTIFICATE_ALREADY_USED',
+    message: 'A certificate of the sale has been used; void the certificate instead',
+  },
+  CERTIFICATE_TEMPLATE_IN_USE: {
+    code: 'CERTIFICATE_TEMPLATE_IN_USE',
+    message: 'Certificates of this template have been sold; take it off sale instead',
+  },
+  CERTIFICATE_TEMPLATE_NOT_ON_SALE: {
+    code: 'CERTIFICATE_TEMPLATE_NOT_ON_SALE',
+    message: 'The certificate template is not on sale at this location',
+  },
+  CERTIFICATE_SALE_REQUIRES_CONFIRM: {
+    code: 'CERTIFICATE_SALE_REQUIRES_CONFIRM',
+    message: 'A certificate sale must be confirmed immediately',
+  },
+  CERTIFICATE_NOT_IN_VISIT: {
+    code: 'CERTIFICATE_NOT_IN_VISIT',
+    message: 'A certificate is sold in a separate sale',
+  },
+  CERTIFICATE_SCOPE_EMPTY: {
+    code: 'CERTIFICATE_SCOPE_EMPTY',
+    message: 'A certificate must be valid for services, products or both',
+  },
+  CERTIFICATE_CURRENCY_MIXED: {
+    code: 'CERTIFICATE_CURRENCY_MIXED',
+    message: 'Locations of the brand use different currencies',
+  },
+  CERTIFICATE_EXTEND_NOT_LATER: {
+    code: 'CERTIFICATE_EXTEND_NOT_LATER',
+    message: 'The new date must be later than the current one',
+  },
+  CERTIFICATE_REFUND_EXCEEDS_BALANCE: {
+    code: 'CERTIFICATE_REFUND_EXCEEDS_BALANCE',
+    message: 'The refund exceeds the certificate balance',
+  },
+  CERTIFICATE_REFUND_NOT_VOIDABLE: {
+    code: 'CERTIFICATE_REFUND_NOT_VOIDABLE',
+    message: 'A refund to a certificate cannot be voided',
+  },
+  ORDER_ITEM_NOT_RETURNABLE: {
+    code: 'ORDER_ITEM_NOT_RETURNABLE',
+    message: 'This order line cannot be returned',
+  },
+  PHONE_TOKEN_INVALID: {
+    code: 'PHONE_TOKEN_INVALID',
+    message: 'The phone token is invalid or expired',
   },
 } as const satisfies Record<string, ErrorCodeEntry>;

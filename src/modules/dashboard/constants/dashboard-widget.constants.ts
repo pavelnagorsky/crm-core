@@ -68,3 +68,15 @@ export const PRODUCT_SERIES_KEYS = new Set<DashboardWidgetKey>([
   DashboardWidgetKey.REVENUE_COMPLETED,
   DashboardWidgetKey.REVENUE_SERIES,
 ]);
+
+/** Widgets that add the certificate adjustment to revenue (docs/loyalty-stage1-api.md, section 10). */
+export const CERTIFICATE_SNAPSHOT_KEYS = new Set<DashboardWidgetKey>([
+  DashboardWidgetKey.REVENUE_TOTAL,
+  DashboardWidgetKey.REVENUE_COMPLETED,
+]);
+
+export const CERTIFICATE_SERIES_KEYS = new Set<DashboardWidgetKey>([
+  DashboardWidgetKey.REVENUE_TOTAL,
+  DashboardWidgetKey.REVENUE_COMPLETED,
+  DashboardWidgetKey.REVENUE_SERIES,
+]);

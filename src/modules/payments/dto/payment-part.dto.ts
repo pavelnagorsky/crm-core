@@ -11,12 +11,33 @@ export class PaymentPartDto {
   @ApiPrice({ description: 'Positive amount of this record.' })
   amount: string;
 
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: 'The certificate of a CERTIFICATE record; null for cash and card.',
+  })
+  accountId: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'K7M-4QX2',
+    description: 'Code of the certificate with the hyphen; null for cash and card.',
+  })
+  certificateCode: string | null;
+
   static fromEntity(
-    payment: Pick<Payment, 'method' | 'amount'>,
+    payment: Pick<Payment, 'method' | 'amount' | 'accountId'>,
+    certificateCodes: ReadonlyMap<string, string> = new Map(),
   ): PaymentPartDto {
     const dto = new PaymentPartDto();
     dto.method = payment.method;
     dto.amount = MoneyUtils.format(payment.amount);
+    dto.accountId = payment.accountId ?? null;
+    dto.certificateCode = payment.accountId
+      ? (certificateCodes.get(payment.accountId) ?? null)
+      : null;
     return dto;
   }
 }

@@ -14,4 +14,6 @@ export interface PaymentChange {
   previous: PaymentOperationWithPayments | null;
   amountDue: Prisma.Decimal | null;
   reason: string | null;
+  /** Displayed codes of the certificates of `operation` and `previous`, by account id. */
+  certificateCodes: ReadonlyMap<string, string>;
 }

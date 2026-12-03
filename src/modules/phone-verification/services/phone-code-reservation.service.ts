@@ -27,7 +27,6 @@ import { ReservedPhoneCode } from '../interfaces/reserved-phone-code.interface.j
 import { StartPhoneVerification } from '../interfaces/start-phone-verification.interface.js';
 import { verificationResult } from '../rules/verification-result.rules.js';
 import { PhoneCodeService } from './phone-code.service.js';
-import { VerifiedPhoneService } from './verified-phone.service.js';
 
 /** SMS that cost money or may have: a failed one takes no limit. */
 const COUNTED: Prisma.PhoneCodeSmsWhereInput = {
@@ -37,10 +36,7 @@ const COUNTED: Prisma.PhoneCodeSmsWhereInput = {
 /** Decides whether a code may be sent and takes its place in the limits. */
 @Injectable()
 export class PhoneCodeReservationService {
-  constructor(
-    private readonly codes: PhoneCodeService,
-    private readonly verified: VerifiedPhoneService,
-  ) {}
+  constructor(private readonly codes: PhoneCodeService) {}
 
   async reserve(
     input: StartPhoneVerification,
@@ -50,11 +46,7 @@ export class PhoneCodeReservationService {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('phone-code', 0))`;
     const now = new Date();
     const { phone } = input;
-    if (await this.verified.isVerified(phone, tx, now))
-      return {
-        result: verificationResult(PhoneVerificationState.ALREADY_VERIFIED),
-        sms: null,
-      };
+    // A verified phone starts a code like any other: that opens its certificates in a new browser.
     if (!regularExpressions.smsCodePhone.test(phone))
       return this.unavailable(
         input,

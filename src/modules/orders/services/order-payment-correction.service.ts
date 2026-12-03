@@ -50,7 +50,14 @@ export class OrderPaymentCorrectionService {
         );
       const change = await this.payments.void(
         tx,
-        { locationId, orderId, operationId, reason: dto.reason || null, actor },
+        {
+          locationId,
+          orderId,
+          bookingId: order.bookingId,
+          operationId,
+          reason: dto.reason || null,
+          actor,
+        },
         order.currency,
       );
       return { change, bookingId: order.bookingId };
@@ -76,6 +83,7 @@ export class OrderPaymentCorrectionService {
         {
           locationId: undo.locationId,
           orderId: order.id,
+          bookingId: undo.bookingId,
           operationId: undo.operationId,
           actor: undo.actor,
           now: undo.now,

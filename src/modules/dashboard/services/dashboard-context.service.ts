@@ -1,9 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { BookingStatus } from '@prisma/client';
+import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingsAggregatesService } from '../../bookings/aggregates/services/bookings-aggregates.service.js';
+import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { OrdersAggregatesService } from '../../orders/aggregates/services/orders-aggregates.service.js';
 import {
   BOOKING_SERIES_KEYS,
+  CERTIFICATE_SERIES_KEYS,
+  CERTIFICATE_SNAPSHOT_KEYS,
   BOOKING_SNAPSHOT_KEYS,
   PREVIOUS_BOOKING_SERIES_KEYS,
   PRODUCT_SERIES_KEYS,
@@ -21,11 +25,17 @@ import {
   windowRange,
 } from '../rules/dashboard-metrics.js';
 
+/** The bounds of a window for the journal queries. */
+function bounds(window: { from: Date; to: Date }) {
+  return { from: window.from, to: window.to };
+}
+
 @Injectable()
 export class DashboardContextService {
   constructor(
     private readonly bookingsAggregates: BookingsAggregatesService,
     private readonly ordersAggregates: OrdersAggregatesService,
+    private readonly loyalty: LoyaltyFacade,
   ) {}
   async load(
     locationId: string,
@@ -46,6 +56,14 @@ export class DashboardContextService {
     const needsPreviousProductSeries =
       compare && selected.has(DashboardWidgetKey.REVENUE_SERIES);
     const needsStaff = selected.has(DashboardWidgetKey.REVENUE_BY_STAFF);
+    // Staff, service and category filters narrow revenue to what they own: certificates are none of it.
+    const unfiltered = !dto.staffId && !dto.catalogItemId && !dto.categoryId;
+    const needsCertificateSnapshot =
+      unfiltered && wants(selected, CERTIFICATE_SNAPSHOT_KEYS);
+    const needsCertificateSeries =
+      unfiltered && wants(selected, CERTIFICATE_SERIES_KEYS);
+    const needsPreviousCertificateSeries =
+      compare && unfiltered && selected.has(DashboardWidgetKey.REVENUE_SERIES);
     const current = windowRange(locationId, dto, range.from, range.to);
     const previous = windowRange(
       locationId,
@@ -68,6 +86,10 @@ export class DashboardContextService {
       staffCompletedRows,
       productStaffRows,
       trafficTotals,
+      certificateRevenue,
+      previousCertificateRevenue,
+      certificateSeries,
+      previousCertificateSeries,
     ] = await Promise.all([
       needsBookingSnapshot || needsRevenueBySaleType
         ? this.bookingsAggregates.snapshot(current)
@@ -135,6 +157,28 @@ export class DashboardContextService {
       selected.has(DashboardWidgetKey.BOOKINGS_BY_TRAFFIC_SOURCE)
         ? this.bookingsAggregates.trafficSourceTotals(current)
         : Promise.resolve(undefined),
+      needsCertificateSnapshot
+        ? this.loyalty.certificateRevenue({ locationId, ...bounds(current) })
+        : Promise.resolve(MoneyUtils.decimal(0)),
+      needsCertificateSnapshot && compare
+        ? this.loyalty.certificateRevenue({ locationId, ...bounds(previous) })
+        : Promise.resolve(undefined),
+      needsCertificateSeries
+        ? this.loyalty.certificateRevenueSeries({
+            locationId,
+            ...bounds(current),
+            granularity: range.granularity,
+            timezone: range.timezone,
+          })
+        : Promise.resolve([]),
+      needsPreviousCertificateSeries
+        ? this.loyalty.certificateRevenueSeries({
+            locationId,
+            ...bounds(previous),
+            granularity: range.granularity,
+            timezone: range.timezone,
+          })
+        : Promise.resolve([]),
     ]);
     return {
       locationId,
@@ -154,6 +198,10 @@ export class DashboardContextService {
       staffCompletedRows,
       productStaffRows,
       trafficTotals,
+      certificateRevenue,
+      previousCertificateRevenue,
+      certificateSeries,
+      previousCertificateSeries,
     };
   }
 }

@@ -4,6 +4,7 @@ import { MoneyUtils } from '../../shared/money/money.utils.js';
 import { TrafficSource } from '../../shared/traffic/enums/traffic-source.enum.js';
 import { BookingsAggregatesService } from '../bookings/aggregates/services/bookings-aggregates.service.js';
 import { AggregateSnapshot } from '../bookings/interfaces/aggregate-snapshot.interface.js';
+import { LoyaltyFacade } from '../loyalty/loyalty.facade.js';
 import { OrdersAggregatesService } from '../orders/aggregates/services/orders-aggregates.service.js';
 import { DashboardFacade } from './dashboard.facade.js';
 import { DashboardWidgetsRequestDto } from './dto/dashboard-widgets-request.dto.js';
@@ -61,9 +62,15 @@ describe('DashboardFacade product revenue', () => {
     }),
     productSalesSeries: vi.fn().mockResolvedValue([]),
   };
+  const loyalty = {
+    certificateRevenue: vi.fn().mockResolvedValue(MoneyUtils.decimal(0)),
+    certificateRevenueSeries: vi.fn().mockResolvedValue([]),
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
+    loyalty.certificateRevenue.mockResolvedValue(MoneyUtils.decimal(0));
+    loyalty.certificateRevenueSeries.mockResolvedValue([]);
     rangeService.resolve.mockResolvedValue(range);
     bookings.snapshot.mockResolvedValue(bookingSnapshot());
     orders.productSalesSnapshot.mockResolvedValue({
@@ -83,6 +90,7 @@ describe('DashboardFacade product revenue', () => {
       new DashboardContextService(
         bookings as unknown as BookingsAggregatesService,
         orders as unknown as OrdersAggregatesService,
+        loyalty as unknown as LoyaltyFacade,
       ),
       new DashboardWidgetFactory(
         new DashboardMetricFactory(),
@@ -107,6 +115,109 @@ describe('DashboardFacade product revenue', () => {
     expect(bookings.series).toHaveBeenCalledTimes(1);
     expect(orders.productSalesSnapshot).toHaveBeenCalledTimes(1);
     expect(orders.productSalesSeries).toHaveBeenCalledTimes(1);
+  });
+
+  describe('certificates (docs/loyalty-stage1-api.md, section 10)', () => {
+    it('adds the certificate adjustment to forecast and actual revenue', async () => {
+      // 500 sold, 40 paid by certificates, 10 paid back at a void: 450.
+      loyalty.certificateRevenue.mockResolvedValue(
+        MoneyUtils.decimal('450.00'),
+      );
+
+      const result = await service().getWidgets('location-1', {
+        keys: [
+          DashboardWidgetKey.REVENUE_TOTAL,
+          DashboardWidgetKey.REVENUE_COMPLETED,
+        ],
+      } as DashboardWidgetsRequestDto);
+
+      expect(result[0].metric?.value).toBe(625);
+      expect(result[1].metric?.value).toBe(575);
+      expect(loyalty.certificateRevenue).toHaveBeenCalledWith({
+        locationId: 'location-1',
+        from: range.from,
+        to: range.to,
+      });
+    });
+
+    it('lowers revenue when more is redeemed than sold in the period', async () => {
+      loyalty.certificateRevenue.mockResolvedValue(
+        MoneyUtils.decimal('-40.00'),
+      );
+
+      const [total] = await service().getWidgets('location-1', {
+        keys: [DashboardWidgetKey.REVENUE_TOTAL],
+      } as DashboardWidgetsRequestDto);
+
+      expect(total.metric?.value).toBe(135);
+    });
+
+    it('compares with the previous period including its certificates', async () => {
+      rangeService.resolve.mockResolvedValue({
+        ...range,
+        compareWithPrevious: true,
+      });
+      loyalty.certificateRevenue
+        .mockResolvedValueOnce(MoneyUtils.decimal('100.00'))
+        .mockResolvedValueOnce(MoneyUtils.decimal('30.00'));
+
+      const [total] = await service().getWidgets('location-1', {
+        keys: [DashboardWidgetKey.REVENUE_TOTAL],
+      } as DashboardWidgetsRequestDto);
+
+      expect(total.metric?.value).toBe(275);
+      expect(total.metric?.previousValue).toBe(205);
+      expect(loyalty.certificateRevenue).toHaveBeenLastCalledWith({
+        locationId: 'location-1',
+        from: range.previousFrom,
+        to: range.previousTo,
+      });
+    });
+
+    it('puts the certificate adjustment into the buckets of the revenue series', async () => {
+      loyalty.certificateRevenueSeries.mockResolvedValue([
+        { bucket: range.from, revenue: MoneyUtils.decimal('460.00') },
+      ]);
+
+      const [series] = await service().getWidgets('location-1', {
+        keys: [DashboardWidgetKey.REVENUE_SERIES],
+      } as DashboardWidgetsRequestDto);
+
+      expect(series.series?.points[0].values.revenue).toBe(460);
+      expect(loyalty.certificateRevenue).not.toHaveBeenCalled();
+    });
+
+    it('leaves sale type split and average ticket as they are', async () => {
+      loyalty.certificateRevenue.mockResolvedValue(
+        MoneyUtils.decimal('450.00'),
+      );
+
+      const [split, ticket] = await service().getWidgets('location-1', {
+        keys: [
+          DashboardWidgetKey.REVENUE_BY_SALE_TYPE,
+          DashboardWidgetKey.AVG_TICKET,
+        ],
+      } as DashboardWidgetsRequestDto);
+
+      expect(split.breakdown?.total).toBe(125);
+      expect(ticket.metric?.value).toBe(31.25);
+      expect(loyalty.certificateRevenue).not.toHaveBeenCalled();
+      expect(loyalty.certificateRevenueSeries).not.toHaveBeenCalled();
+    });
+
+    it('adds nothing when a staff, service or category filter is set', async () => {
+      loyalty.certificateRevenue.mockResolvedValue(
+        MoneyUtils.decimal('450.00'),
+      );
+
+      const [total] = await service().getWidgets('location-1', {
+        keys: [DashboardWidgetKey.REVENUE_TOTAL],
+        staffId: 'staff-1',
+      } as DashboardWidgetsRequestDto);
+
+      expect(total.metric?.value).toBe(175);
+      expect(loyalty.certificateRevenue).not.toHaveBeenCalled();
+    });
   });
 
   it('counts a completed booking and linked product orders as one ticket', async () => {

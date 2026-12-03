@@ -5,11 +5,23 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { PaymentInputMethod } from '../enums/payment-input-method.enum.js';
 import { PaymentMethod } from '../enums/payment-method.enum.js';
+import { CertificatePart } from '../interfaces/certificate-part.interface.js';
 import { PaymentPart } from '../interfaces/payment-part.interface.js';
+import { PaymentPartsPlan } from '../interfaces/payment-parts-plan.interface.js';
 import { PaymentSplit } from '../interfaces/payment-split.interface.js';
 import { PaymentTotals } from '../interfaces/payment-totals.interface.js';
 
-/** MIXED takes two positive parts; CASH and CARD take none: their amount is the amount due. */
+function splitInvalid(): AppException {
+  return new AppException(
+    ErrorCode.PAYMENT_SPLIT_INVALID,
+    HttpStatus.BAD_REQUEST,
+  );
+}
+
+/**
+ * MIXED takes two positive parts; CASH and CARD take none: their amount is the remainder.
+ * Without a method there are no amounts either.
+ */
 export function assertPaymentSplit(split: PaymentSplit): void {
   const hasCash = split.cashAmount != null;
   const hasCard = split.cardAmount != null;
@@ -20,11 +32,7 @@ export function assertPaymentSplit(split: PaymentSplit): void {
         MoneyUtils.decimal(split.cashAmount).gt(0) &&
         MoneyUtils.decimal(split.cardAmount).gt(0)
       : !hasCash && !hasCard;
-  if (!valid)
-    throw new AppException(
-      ErrorCode.PAYMENT_SPLIT_INVALID,
-      HttpStatus.BAD_REQUEST,
-    );
+  if (!valid) throw splitInvalid();
 }
 
 /**
@@ -42,10 +50,10 @@ export function requiredPaymentAmount(
 }
 
 /**
- * Records of a payment. `requiredAmount` is what the payment must cover so that the order
- * ends up paid: the amount due plus active refunds (equal to the amount due when nothing was
- * refunded). A single method saves it as a snapshot; MIXED parts must add up to it, otherwise
- * 409 PAYMENT_AMOUNT_MISMATCH with `{ amountDue, requiredAmount }`.
+ * Money records of a payment. `requiredAmount` is what the money must cover: the amount due
+ * plus active refunds minus the certificates. A single method saves it as a snapshot; MIXED
+ * parts must add up to it, otherwise 409 PAYMENT_AMOUNT_MISMATCH with
+ * `{ amountDue, requiredAmount }`.
  */
 export function resolvePaymentParts(
   split: PaymentSplit,
@@ -57,6 +65,7 @@ export function resolvePaymentParts(
     return [{ method: PaymentMethod.CASH, amount: requiredAmount }];
   if (split.method === PaymentInputMethod.CARD)
     return [{ method: PaymentMethod.CARD, amount: requiredAmount }];
+  if (split.method !== PaymentInputMethod.MIXED) throw splitInvalid();
   const cash = MoneyUtils.decimal(split.cashAmount);
   const card = MoneyUtils.decimal(split.cardAmount);
   if (!cash.plus(card).equals(requiredAmount))
@@ -72,4 +81,50 @@ export function resolvePaymentParts(
     { method: PaymentMethod.CASH, amount: cash },
     { method: PaymentMethod.CARD, amount: card },
   ];
+}
+
+/** Σ of the certificate parts. */
+export function certificatesTotal(
+  certificates: readonly Pick<CertificatePart, 'amount'>[],
+): Prisma.Decimal {
+  return certificates.reduce(
+    (sum, part) => sum.plus(part.amount),
+    MoneyUtils.decimal(0),
+  );
+}
+
+/**
+ * All records of a payment (docs/loyalty-stage1-api.md, «Ввод»). The remainder is what the
+ * payment must cover minus the certificates:
+ * - below 0: 409 CERTIFICATE_AMOUNT_EXCEEDS_DUE `{ requiredAmount }` (no change from a certificate);
+ * - 0: no method (400 PAYMENT_SPLIT_INVALID with one);
+ * - above 0: a method takes it (as `resolvePaymentParts`, `requiredAmount` of a mismatch is the
+ *   remainder), unless money is not tracked: then the request has no method and the remainder
+ *   stays unmarked.
+ */
+export function planPaymentParts(
+  request: PaymentSplit & { certificates: readonly CertificatePart[] },
+  requiredAmount: Prisma.Decimal,
+  amountDue: Prisma.Decimal,
+  moneyTracked: boolean,
+): PaymentPartsPlan {
+  const remainder = requiredAmount.minus(
+    certificatesTotal(request.certificates),
+  );
+  if (remainder.lt(0))
+    throw new AppException(
+      ErrorCode.CERTIFICATE_AMOUNT_EXCEEDS_DUE,
+      HttpStatus.CONFLICT,
+      { requiredAmount: MoneyUtils.format(requiredAmount) },
+    );
+  const certificates = [...request.certificates];
+  if (request.method == null) {
+    if (remainder.gt(0) && moneyTracked) throw splitInvalid();
+    return { certificates, money: [] };
+  }
+  if (remainder.isZero()) throw splitInvalid();
+  return {
+    certificates,
+    money: resolvePaymentParts(request, remainder, amountDue),
+  };
 }

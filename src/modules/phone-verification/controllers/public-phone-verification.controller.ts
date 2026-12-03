@@ -33,6 +33,7 @@ import { ConfirmPhoneCodeResponseDto } from '../dto/confirm-phone-code-response.
 import { ConfirmPhoneCodeDto } from '../dto/confirm-phone-code.dto.js';
 import { PhoneVerificationResponseDto } from '../dto/phone-verification-response.dto.js';
 import { StartPhoneVerificationDto } from '../dto/start-phone-verification.dto.js';
+import { PhoneTokenService } from '../services/phone-token.service.js';
 import { PhoneVerificationService } from '../services/phone-verification.service.js';
 
 @ApiTags('Phone verification')
@@ -41,6 +42,7 @@ import { PhoneVerificationService } from '../services/phone-verification.service
 export class PublicPhoneVerificationController {
   constructor(
     private readonly verifications: PhoneVerificationService,
+    private readonly tokens: PhoneTokenService,
     private readonly locations: LocationService,
     private readonly billing: BillingFacade,
   ) {}
@@ -76,7 +78,10 @@ export class PublicPhoneVerificationController {
     );
   }
 
-  @ApiOperation({ summary: 'Confirm the phone with the code from the SMS' })
+  @ApiOperation({
+    summary:
+      'Confirm the phone with the code from the SMS; answers with a phone token. A phone confirmed before may confirm again',
+  })
   @ApiOkResponse({ type: ApiResponse(ConfirmPhoneCodeResponseDto) })
   @ApiBadRequestResponse({
     description: 'PHONE_CODE_INVALID, payload { attemptsLeft }',
@@ -99,7 +104,10 @@ export class PublicPhoneVerificationController {
       phone: dto.phone,
       code: dto.code,
     });
-    return BaseResponseDto.success({ verified: true });
+    return BaseResponseDto.success({
+      verified: true,
+      phoneToken: this.tokens.issue(dto.phone),
+    });
   }
 
   private async assertBookable(locationId: string): Promise<void> {

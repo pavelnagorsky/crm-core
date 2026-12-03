@@ -41,6 +41,7 @@ import { BookingSelectionService } from './services/booking-selection.service.js
 import { phoneGuardStub } from './testing/phone-guard.stub.js';
 import { BookingSlotLockService } from './services/booking-slot-lock.service.js';
 import { clientNotificationsStub } from './testing/client-notifications.stub.js';
+import { loyaltyStub } from './testing/loyalty.stub.js';
 
 const dto: CreateBookingDto = {
   serviceId: 'service-1',
@@ -134,7 +135,10 @@ function catalogDeps(
   ];
 }
 
-function setup(billing?: { isOnlineBookingOpen: ReturnType<typeof vi.fn> }) {
+function setup(
+  billing?: { isOnlineBookingOpen: ReturnType<typeof vi.fn> },
+  loyalty = loyaltyStub(),
+) {
   const clients = { resolveForBooking: vi.fn() };
   const staff = {
     resolveStaffForService: vi.fn().mockResolvedValue([]),
@@ -176,9 +180,93 @@ function setup(billing?: { isOnlineBookingOpen: ReturnType<typeof vi.fn> }) {
     ...commercialDeps(),
     ...catalogDeps(db),
     billing,
+    [],
+    undefined,
+    loyalty,
   );
-  return { service, clients, staff, db };
+  return { service, clients, staff, db, loyalty };
 }
+
+describe('BookingCreateFacade certificate code', () => {
+  const unusable = () =>
+    new AppException(
+      { code: 'CERTIFICATE_NOT_USABLE', message: 'not usable' },
+      HttpStatus.CONFLICT,
+      { status: 'EXPIRED' },
+    );
+
+  it('rejects an online booking with an unusable certificate before looking up staff', async () => {
+    const { service, clients, staff, loyalty } = setup(
+      undefined,
+      loyaltyStub({
+        assertCodeForBooking: vi.fn().mockRejectedValue(unusable()),
+      }),
+    );
+    clients.resolveForBooking.mockResolvedValue({ bannedAt: null });
+
+    const error = await service
+      .createPublicBooking(
+        'business-1',
+        { ...publicDto, certificateCode: 'K7M-4QX2' },
+        publicAttribution,
+        directTraffic,
+      )
+      .then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+
+    expect((error as AppException).errorCode).toBe('CERTIFICATE_NOT_USABLE');
+    expect((error as AppException).getStatus()).toBe(HttpStatus.CONFLICT);
+    expect((error as AppException).payload).toEqual({ status: 'EXPIRED' });
+    expect(loyalty.assertCodeForBooking).toHaveBeenCalledWith(
+      'business-1',
+      'K7M-4QX2',
+      expect.anything(),
+    );
+    expect(staff.resolveStaffForService).not.toHaveBeenCalled();
+  });
+
+  it('does not check a blank code: it is the same as none', async () => {
+    const { service, clients, loyalty } = setup();
+    clients.resolveForBooking.mockResolvedValue({ bannedAt: null });
+
+    await service
+      .createPublicBooking(
+        'business-1',
+        { ...publicDto, certificateCode: '   ' },
+        publicAttribution,
+        directTraffic,
+      )
+      .catch((caught: unknown) => caught);
+
+    expect(loyalty.assertCodeForBooking).not.toHaveBeenCalled();
+  });
+
+  it('checks the code of a booking made from the journal as well', async () => {
+    const { service, clients, loyalty } = setup(
+      undefined,
+      loyaltyStub({
+        assertCodeForBooking: vi.fn().mockRejectedValue(unusable()),
+      }),
+    );
+    clients.resolveForBooking.mockResolvedValue({ bannedAt: null });
+
+    const error = await service
+      .createManualBooking(
+        'business-1',
+        { ...dto, certificateCode: 'k7m4qx2' },
+        { id: 'user-1', name: 'Ольга', role: AuditActorRole.OWNER },
+      )
+      .then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+
+    expect((error as AppException).errorCode).toBe('CERTIFICATE_NOT_USABLE');
+    expect(loyalty.assertCodeForBooking).toHaveBeenCalledTimes(1);
+  });
+});
 
 /** The booking edited in the booking dialog: its service-1 item has the promotion "ten" picked. */
 const editedBookings = {
@@ -2698,6 +2786,7 @@ function createBookingService(
   },
   priceRules: PriceRuleRecord[] = [],
   clientNotifications = clientNotificationsStub(),
+  loyalty = loyaltyStub(),
 ): BookingCreateFacade {
   const slots = new BookingSlotLockService(staff, calendar);
   // Online booking is open unless a test says otherwise (plan section 6.2).
@@ -2787,5 +2876,6 @@ function createBookingService(
     orders,
     pricingContextStub(),
     clientNotifications as never,
+    loyalty,
   );
 }

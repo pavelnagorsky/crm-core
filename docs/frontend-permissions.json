@@ -511,6 +511,82 @@
         }
       }
     },
+    "loyalty": {
+      "scope": "G",
+      "group": "Лояльность",
+      "actions": {
+        "read": {
+          "label": "Просмотр сертификатов",
+          "defaultRoles": [
+            "OWNER",
+            "MANAGER"
+          ],
+          "configurableRoles": [
+            "STAFF"
+          ],
+          "description": "Раздел «Лояльность» → «Сертификаты»: список, карточка, журнал операций и сводка по бренду. Продажа сертификата - право order:write, оплата сертификатом - права оплаты заказа или визита.",
+          "dependencies": []
+        },
+        "write": {
+          "label": "Клиент сертификата и отправка ссылки",
+          "defaultRoles": [
+            "OWNER",
+            "MANAGER"
+          ],
+          "configurableRoles": [],
+          "dependencies": [
+            {
+              "claim": "loyalty",
+              "access": "read"
+            }
+          ]
+        }
+      }
+    },
+    "loyalty.settings": {
+      "scope": "G",
+      "group": "Лояльность",
+      "actions": {
+        "write": {
+          "label": "Шаблоны сертификатов",
+          "defaultRoles": [
+            "OWNER",
+            "MANAGER"
+          ],
+          "configurableRoles": [
+            "MANAGER"
+          ],
+          "dependencies": [
+            {
+              "claim": "loyalty",
+              "access": "read"
+            }
+          ]
+        }
+      }
+    },
+    "loyalty.manage": {
+      "scope": "G",
+      "group": "Лояльность",
+      "actions": {
+        "write": {
+          "label": "Продление и аннулирование сертификатов",
+          "defaultRoles": [
+            "OWNER",
+            "MANAGER"
+          ],
+          "configurableRoles": [
+            "MANAGER"
+          ],
+          "dependencies": [
+            {
+              "claim": "loyalty",
+              "access": "read"
+            }
+          ]
+        }
+      }
+    },
     "product.catalog": {
       "scope": "G",
       "group": "Товары и услуги",

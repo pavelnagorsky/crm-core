@@ -14,6 +14,7 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { InventorySaleLine } from '../../inventory/interfaces/inventory-sale-line.interface.js';
 import { InventoryFacade } from '../../inventory/inventory.facade.js';
+import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { ProductOrderCommissionLine } from '../../payroll/earnings/interfaces/product-order-commission-line.interface.js';
 import { StaffEarningsService } from '../../payroll/earnings/services/staff-earnings.service.js';
 import { ProductsService } from '../../products/services/products.service.js';
@@ -42,6 +43,7 @@ export class OrderProductTransitionService {
     private readonly persistence: OrderPersistenceService,
     private readonly orderPayments: OrderPaymentService,
     private readonly productPricing: OrderProductPricingService,
+    private readonly loyalty: LoyaltyFacade,
   ) {}
 
   async confirmItems(
@@ -149,6 +151,13 @@ export class OrderProductTransitionService {
       this.assertActive(order.status);
       this.assertStandaloneOrder(order);
       await this.orderPayments.assertNothingPaid(tx, orderId);
+      // Its certificates must be untouched (409 CERTIFICATE_ALREADY_USED { accountIds }).
+      await this.loyalty.voidForSale(tx, {
+        orderId,
+        reason,
+        occurredAt: new Date(),
+        actor,
+      });
       await this.earnings.reverseForProductOrder(
         locationId,
         orderId,

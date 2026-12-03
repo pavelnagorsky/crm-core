@@ -25,6 +25,7 @@ function message(overrides: Partial<SmsMessage> = {}): SmsMessage {
     id: 'm1',
     locationId: 'l1',
     bookingId: 'b1',
+    accountId: null,
     phone: '+375291112233',
     clientName: 'Анна',
     kind: SmsMessageKind.REMINDER,

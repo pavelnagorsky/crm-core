@@ -4,4 +4,5 @@ import { Payment } from '@prisma/client';
 export type PaymentJournalRecord = Pick<
   Payment,
   'type' | 'method' | 'amount' | 'voidedAt'
->;
+> &
+  Partial<Pick<Payment, 'accountId'>>;

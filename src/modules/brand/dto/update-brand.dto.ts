@@ -12,4 +12,41 @@ export class UpdateBrandDto {
   @IsOptional()
   @IsUUID()
   logoFileId?: string | null;
+
+  @ApiProperty({
+    type: String,
+    maxLength: 255,
+    required: false,
+    nullable: true,
+    description:
+      'Legal name printed on a certificate blank as «Исполнитель». null or blank clears it.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  legalName?: string | null;
+
+  @ApiProperty({
+    type: String,
+    maxLength: 20,
+    required: false,
+    nullable: true,
+    description: 'УНП. null or blank clears it.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  taxId?: string | null;
+
+  @ApiProperty({
+    type: String,
+    maxLength: 255,
+    required: false,
+    nullable: true,
+    description: 'Legal address. null or blank clears it.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  legalAddress?: string | null;
 }

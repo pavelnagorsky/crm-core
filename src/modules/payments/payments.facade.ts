@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma } from '@prisma/client';
 import { AUDIT_EVENT } from '../audit/constants/audit.constants.js';
@@ -8,6 +8,7 @@ import { AuditEvent } from '../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { AuditLogEvent } from '../audit/interfaces/audit-log-event.interface.js';
 import { LocationService } from '../location/services/location.service.js';
+import { LoyaltyFacade } from '../loyalty/loyalty.facade.js';
 import { PaymentChangeKind } from './enums/payment-change-kind.enum.js';
 import { OrderPaymentTotals } from './interfaces/order-payment-totals.interface.js';
 import { PaymentChange } from './interfaces/payment-change.interface.js';
@@ -19,7 +20,11 @@ import { VoidPaymentCommand } from './interfaces/void-payment-command.interface.
 import { PaymentLedgerService } from './services/payment-ledger.service.js';
 import { PaymentReadService } from './services/payment-read.service.js';
 import { paymentAuditPayload } from './rules/payment-audit.rules.js';
-import { assertPaymentTrackingEnabled } from './rules/payment-tracking.rules.js';
+import { redeemNoticeRecords } from './rules/payment-redeem-notice.rules.js';
+import {
+  assertPaymentAllowedByTracking,
+  isMoneyTracked,
+} from './rules/payment-tracking.rules.js';
 
 const AUDIT_EVENT_BY_CHANGE: Record<PaymentChangeKind, AuditEvent> = {
   [PaymentChangeKind.RECORDED]: AuditEvent.PAYMENT_RECORDED,
@@ -35,10 +40,13 @@ const AUDIT_EVENT_BY_CHANGE: Record<PaymentChangeKind, AuditEvent> = {
  */
 @Injectable()
 export class PaymentsFacade {
+  private readonly logger = new Logger(PaymentsFacade.name);
+
   constructor(
     private readonly ledger: PaymentLedgerService,
     private readonly reads: PaymentReadService,
     private readonly locations: LocationService,
+    private readonly loyalty: LoyaltyFacade,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
@@ -80,18 +88,24 @@ export class PaymentsFacade {
   }
 
   /**
-   * The single entry of new payments: 409 PAYMENT_TRACKING_DISABLED when the location does not
-   * track payments, which rolls the caller's whole write back. Refunds, voids and undos stay
-   * allowed: they fix money already on record.
+   * The single entry of new payments. When the location does not track payments only
+   * certificates are written (assertPaymentAllowedByTracking: 409 PAYMENT_TRACKING_DISABLED for
+   * a payment without them), which rolls the caller's whole write back. Refunds, voids and
+   * undos stay allowed: they fix money already on record.
    */
   async record(
     tx: Prisma.TransactionClient,
     command: PaymentCommand,
   ): Promise<PaymentChange> {
-    assertPaymentTrackingEnabled(
-      await this.locations.getPaymentTracking(command.locationId),
+    const tracking = await this.locations.getPaymentTracking(
+      command.locationId,
     );
-    return this.ledger.record(tx, command);
+    assertPaymentAllowedByTracking(tracking, command.request);
+    const { brandId } = await this.locations.findById(command.locationId, tx);
+    return this.ledger.record(tx, command, {
+      brandId,
+      moneyTracked: isMoneyTracked(tracking),
+    });
   }
 
   refund(
@@ -139,7 +153,10 @@ export class PaymentsFacade {
     return this.reads.totalsByOrders(orderIds, client);
   }
 
-  /** Order history entry of a journal write. Call after commit. */
+  /**
+   * Order history entry of a journal write and the «оплачено сертификатом» notices of its new
+   * or changed certificate amounts. Call after commit. The notices never throw.
+   */
   publish(
     change: PaymentChange,
     actor: AuditActor,
@@ -155,5 +172,23 @@ export class PaymentsFacade {
       actor,
       payload: paymentAuditPayload(change, bookingId),
     } satisfies AuditLogEvent);
+    this.notifyRedeemed(change);
+  }
+
+  private notifyRedeemed(change: PaymentChange): void {
+    for (const record of redeemNoticeRecords(change)) {
+      try {
+        this.loyalty.notifyRedeemed({
+          accountId: record.accountId!,
+          amount: record.amount,
+          locationId: change.locationId,
+          paymentOperationId: change.operation.id,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `certificate redeemed notice failed: accountId=${record.accountId} operationId=${change.operation.id} error=${String(error)}`,
+        );
+      }
+    }
   }
 }

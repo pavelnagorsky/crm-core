@@ -1,5 +1,5 @@
 import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { OrderItemType, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -10,9 +10,14 @@ import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { orderInclude } from '../constants/order-include.constant.js';
 import { CreateOrderDto } from '../dto/create-order.dto.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
+import {
+  assertCertificatesOnlyTotal,
+  withCertificatesInPriceChange,
+} from '../rules/certificate-sale-total.rules.js';
 import { saleRequestHash } from '../rules/sale-request-hash.js';
 import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.constants.js';
 import { OrderAuditService } from './order-audit.service.js';
+import { OrderCertificateSaleService } from './order-certificate-sale.service.js';
 import { OrderDraftService } from './order-draft.service.js';
 import { OrderPaymentService } from './order-payment.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
@@ -29,6 +34,7 @@ export class OrderCreationService {
     private readonly audits: OrderAuditService,
     private readonly orderPayments: OrderPaymentService,
     private readonly productPricing: OrderProductPricingService,
+    private readonly certificateSales: OrderCertificateSaleService,
   ) {}
   async create(
     locationId: string,
@@ -36,6 +42,11 @@ export class OrderCreationService {
     actor: AuditActor,
     canOverridePrice = false,
   ): Promise<OrderWithItems> {
+    if (dto.certificates?.length && !dto.confirmImmediately)
+      throw new AppException(
+        ErrorCode.CERTIFICATE_SALE_REQUIRES_CONFIRM,
+        HttpStatus.BAD_REQUEST,
+      );
     if (dto.payment && !dto.confirmImmediately) {
       throw new BadRequestException(
         'payment is accepted only with confirmImmediately',
@@ -168,9 +179,15 @@ export class OrderCreationService {
         actor,
         undefined,
         tx,
-        undefined,
+        { allowEmptyItems: !!dto.certificates?.length },
         canOverridePrice,
       );
+      const certificates = await this.certificateSales.resolve(
+        locationId,
+        dto.certificates ?? [],
+        tx,
+      );
+      const certificatesTotal = this.certificateSales.total(certificates);
       const order = await tx.order.create({
         data: {
           locationId,
@@ -187,27 +204,36 @@ export class OrderCreationService {
           createdById: actor.id ?? null,
           createdByName: actor.name,
           ...draft.totals,
-          items: { create: draft.items },
+          items: {
+            create: [
+              ...draft.items,
+              ...this.certificateSales.orderItems(
+                certificates,
+                draft.occurredAt,
+              ),
+            ],
+          },
         },
         include: orderInclude,
       });
-      const transition =
-        await this.transitions.confirmProductItemsInTransaction(
-          locationId,
-          order.id,
-          order.items.map((item) => item.id),
-          tx,
-          {
-            expectedTotal,
-            ...this.drafts.requestChoices(dto.items),
-            saleAt: order.occurredAt,
-          },
-          order.occurredAt,
-        );
+      const sold = await this.confirmSale(
+        tx,
+        order,
+        expectedTotal,
+        certificatesTotal,
+        dto,
+      );
+      await this.certificateSales.issue(
+        tx,
+        sold,
+        draft.location,
+        certificates,
+        actor,
+      );
       const payment = paymentRequest
         ? await this.orderPayments.recordInLockedSale(
             tx,
-            transition.order,
+            sold,
             paymentRequest,
             NESTED_PAYMENT_KEY_PREFIX.SALE + idempotencyKey,
             requestHash,
@@ -215,7 +241,7 @@ export class OrderCreationService {
             now,
           )
         : null;
-      return { order: transition.order, draft, created: true, payment };
+      return { order: sold, draft, created: true, payment };
     });
     if (result.created && result.draft) {
       this.audits.record(
@@ -231,4 +257,44 @@ export class OrderCreationService {
     }
     return result.order;
   }
+
+  /**
+   * Confirms the product lines of a new sale at fresh prices; the certificate lines are
+   * confirmed already. `expectedTotal` covers both: the products must add up to it minus the
+   * certificates, otherwise 409 PRICE_CHANGED with the totals of the whole sale.
+   */
+  private async confirmSale(
+    tx: Prisma.TransactionClient,
+    order: OrderWithItems,
+    expectedTotal: Prisma.Decimal,
+    certificatesTotal: Prisma.Decimal,
+    dto: CreateOrderDto,
+  ): Promise<OrderWithItems> {
+    const productIds = order.items
+      .filter((item) => item.type === OrderItemType.PRODUCT)
+      .map((item) => item.id);
+    if (!productIds.length) {
+      assertCertificatesOnlyTotal(expectedTotal, certificatesTotal);
+      return this.persistence.refreshTotals(tx, order.locationId, order.id);
+    }
+    try {
+      const transition =
+        await this.transitions.confirmProductItemsInTransaction(
+          order.locationId,
+          order.id,
+          productIds,
+          tx,
+          {
+            expectedTotal: expectedTotal.minus(certificatesTotal),
+            ...this.drafts.requestChoices(dto.items),
+            saleAt: order.occurredAt,
+          },
+          order.occurredAt,
+        );
+      return transition.order;
+    } catch (error) {
+      throw withCertificatesInPriceChange(error, certificatesTotal);
+    }
+  }
 }
+

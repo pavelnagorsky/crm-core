@@ -25,7 +25,11 @@
       "previousPrice": "было",
       "reason": "Причина отмены",
       "manageAction": "Перенести или отменить",
-      "callAction": "Позвонить в салон"
+      "callAction": "Позвонить в салон",
+      "certificateValidUntil": "Действует до",
+      "certificateCode": "Код",
+      "certificateValidAt": "Где действует",
+      "certificateAllLocations": "Во всех филиалах"
     },
     "confirm-email": {
       "subject": "Подтвердите ваш email",
@@ -98,6 +102,34 @@
       "body": "Спасибо, что выбрали нас! Расскажите, как прошёл ваш визит - это займёт меньше минуты.",
       "action": "Оставить отзыв",
       "hint": "Ссылка действует ограниченное время. Ваш отзыв поможет другим клиентам и нам стать лучше."
+    },
+    "certificate-link": {
+      "subject": "Подарочный сертификат на {{amount}}",
+      "chip": "Подарок",
+      "heading": "Подарочный сертификат",
+      "body": "Для вас подарочный сертификат. Назовите код при оплате в салоне.",
+      "primaryLabel": "Номинал",
+      "action": "Открыть сертификат",
+      "hint": "На странице сертификата - срок, филиалы и порядок погашения. Её можно распечатать."
+    },
+    "certificate-redeemed": {
+      "subject": "Оплата сертификатом - {{amount}}",
+      "chip": "Сертификат использован",
+      "heading": "Оплата сертификатом",
+      "body": "Вы оплатили визит подарочным сертификатом.",
+      "primaryLabel": "Оплачено сертификатом",
+      "secondaryLabel": "Остаток",
+      "action": "Открыть сертификат",
+      "hint": "Оставшейся суммой можно оплатить следующий визит до конца срока."
+    },
+    "certificate-expiring": {
+      "subject": "Сертификат скоро истекает - до {{validUntil}}",
+      "chip": "Скоро истекает",
+      "heading": "Сертификат действует до {{validUntil}}",
+      "body": "Срок вашего подарочного сертификата подходит к концу. Запишитесь заранее, чтобы успеть им воспользоваться.",
+      "primaryLabel": "Остаток",
+      "action": "Открыть сертификат",
+      "hint": "После окончания срока остаток сгорает."
     },
     "staff-booking-event": {
       "CREATED_ONLINE": {
@@ -460,7 +492,14 @@
     "REVIEW_REPLIED": "Ответ на отзыв сохранён",
     "REVIEW_REPLY_DELETED": "Ответ на отзыв удалён",
     "REVIEW_DELETED": "Отзыв удалён",
-    "REVIEW_IMPORT_COMPLETED": "Отзывы импортированы"
+    "REVIEW_IMPORT_COMPLETED": "Отзывы импортированы",
+    "CERTIFICATE_TEMPLATE_CREATED": "Шаблон сертификата создан",
+    "CERTIFICATE_TEMPLATE_UPDATED": "Шаблон сертификата изменён",
+    "CERTIFICATE_TEMPLATE_DELETED": "Шаблон сертификата удалён",
+    "CERTIFICATE_CLIENT_CHANGED": "Клиент сертификата изменён",
+    "CERTIFICATE_EXTENDED": "Сертификат продлён",
+    "CERTIFICATE_VOIDED": "Сертификат аннулирован",
+    "CERTIFICATE_EXPIRED": "Сертификат истёк"
   },
   "actorRole": {
     "UNKNOWN": "роль не сохранена",
@@ -659,6 +698,26 @@
       "acquisitionSource": "Источник привлечения",
       "servicesDiscountPercent": "Скидка на услуги, %",
       "productsDiscountPercent": "Скидка на товары, %"
+    },
+    "certificates": {
+      "sheet": "Сертификаты",
+      "code": "Код",
+      "serialNumber": "Номер",
+      "name": "Название",
+      "status": "Статус",
+      "statusActive": "Действует",
+      "statusExpiring": "Истекает",
+      "statusUsed": "Использован",
+      "statusExpired": "Истёк",
+      "statusVoided": "Аннулирован",
+      "initialAmount": "Номинал",
+      "balance": "Остаток",
+      "currency": "Валюта",
+      "issuedAt": "Продан",
+      "validUntil": "Действует до",
+      "soldLocation": "Филиал продажи",
+      "clientName": "Клиент",
+      "clientPhone": "Телефон клиента"
     },
     "bookings": {
       "sheet": "Записи",
@@ -897,7 +956,10 @@
     },
     "BRAND": {
       "name": "Название",
-      "logoFileId": "Логотип"
+      "logoFileId": "Логотип",
+      "legalName": "Юридическое название",
+      "taxId": "УНП",
+      "legalAddress": "Юридический адрес"
     },
     "REVIEW": {
       "rating": "Оценка",
@@ -1069,6 +1131,29 @@
       "slotIntervalMinutes": "Интервал слотов (мин)",
       "minimumBookingNoticeMinutes": "Мин. время до записи (мин)",
       "isBookingConfirmationRequired": "Требуется подтверждение"
+    },
+    "LOYALTY_ACCOUNT": {
+      "client": "Клиент",
+      "validUntil": "Действует до",
+      "balance": "Остаток",
+      "status": "Статус",
+      "reason": "Причина",
+      "refund": "Возврат денег"
+    },
+    "CERTIFICATE_TEMPLATE": {
+      "name": "Название",
+      "amountType": "Номинал",
+      "amount": "Сумма",
+      "minAmount": "Сумма от",
+      "maxAmount": "Сумма до",
+      "validityValue": "Срок действия",
+      "validityUnit": "Единица срока",
+      "forServices": "На услуги",
+      "forProducts": "На товары",
+      "allLocations": "Все филиалы",
+      "locationIds": "Филиалы",
+      "terms": "Порядок погашения",
+      "onSale": "Продаётся"
     }
   }
 }

@@ -13,6 +13,8 @@ import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 import { PromotionChoiceDto } from '../../pricing/dto/promotion-choice.dto.js';
 import { DiscountChoiceMode } from '../../pricing/engine/enums/discount-choice-mode.enum.js';
 import { postedReturns } from '../rules/order-return-allocation.rules.js';
+import { SoldCertificate } from '../../loyalty/interfaces/sold-certificate.interface.js';
+import { OrderItemCertificateDto } from './order-item-certificate.dto.js';
 import { OrderPriceAdjustmentDto } from './order-price-adjustment.dto.js';
 
 export class OrderItemResponseDto {
@@ -125,15 +127,27 @@ export class OrderItemResponseDto {
   @ApiProperty({ type: Date, nullable: true })
   occurredAt: Date | null;
 
+  @ApiProperty({
+    type: () => OrderItemCertificateDto,
+    nullable: true,
+    description:
+      'The gift certificate a CERTIFICATE line sold; null for other lines. Not returnable: a sold certificate is cancelled by voiding it.',
+  })
+  certificate: OrderItemCertificateDto | null;
+
   static fromEntity(
     entity: OrderWithItems['items'][number],
+    certificate?: SoldCertificate | null,
   ): OrderItemResponseDto {
     const returned = postedReturns(entity);
     const returnedQuantity = returned.quantity;
-    const returnableQuantity =
-      entity.status === OrderItemStatus.CONFIRMED
-        ? entity.quantity.minus(returnedQuantity)
-        : QuantityUtils.decimal(0);
+    // A sold certificate is not returned: it is voided (docs/loyalty-stage1-api.md).
+    const returnable =
+      entity.status === OrderItemStatus.CONFIRMED &&
+      entity.type !== OrderItemType.CERTIFICATE;
+    const returnableQuantity = returnable
+      ? entity.quantity.minus(returnedQuantity)
+      : QuantityUtils.decimal(0);
     const dto = new OrderItemResponseDto();
     dto.id = entity.id;
     dto.type = entity.type;
@@ -187,14 +201,15 @@ export class OrderItemResponseDto {
           });
     dto.returnedAmount = MoneyUtils.format(returned.lineTotal);
     dto.returnableAmount = MoneyUtils.format(
-      entity.status === OrderItemStatus.CONFIRMED
-        ? entity.lineTotal.minus(returned.lineTotal)
-        : 0,
+      returnable ? entity.lineTotal.minus(returned.lineTotal) : 0,
     );
     dto.sellerStaffId = entity.sellerStaffId;
     dto.sellerName = entity.sellerName;
     dto.confirmedAt = entity.confirmedAt;
     dto.occurredAt = entity.occurredAt;
+    dto.certificate = certificate
+      ? OrderItemCertificateDto.from(certificate)
+      : null;
     return dto;
   }
 }

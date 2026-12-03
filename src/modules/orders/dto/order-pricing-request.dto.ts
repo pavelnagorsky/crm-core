@@ -9,6 +9,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { OrderPromoCodeField } from '../decorators/order-promo-code-field.decorator.js';
+import { OrderCertificateItemDto } from './order-certificate-item.dto.js';
 import { OrderPricingItemDto } from './order-pricing-item.dto.js';
 
 export class OrderPricingRequestDto {
@@ -74,4 +75,18 @@ export class OrderPricingRequestDto {
   @ValidateNested({ each: true })
   @Type(() => OrderPricingItemDto)
   items: OrderPricingItemDto[];
+
+  @ApiProperty({
+    type: () => OrderCertificateItemDto,
+    isArray: true,
+    required: false,
+    description:
+      'Gift certificates of a new sale, 0..20, as in POST orders: each costs its nominal and is not priced by promotions, discounts or the promo code. With orderId or bookingId: 409 CERTIFICATE_NOT_IN_VISIT (a certificate is sold in a new sale of its own).',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => OrderCertificateItemDto)
+  certificates?: OrderCertificateItemDto[];
 }

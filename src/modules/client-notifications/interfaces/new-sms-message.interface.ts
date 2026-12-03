@@ -4,6 +4,8 @@ import { SmsMessageKind, SmsProviderKind } from '@prisma/client';
 export interface NewSmsMessage {
   locationId: string;
   bookingId: string | null;
+  /** The certificate of a CERTIFICATE_* message. */
+  accountId?: string | null;
   phone: string;
   clientName: string | null;
   kind: SmsMessageKind;

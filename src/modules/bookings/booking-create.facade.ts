@@ -16,6 +16,7 @@ import { BillingFacade } from '../billing/billing.facade.js';
 import { ClientNotificationsFacade } from '../client-notifications/client-notifications.facade.js';
 import { ClientsService } from '../clients/services/clients.service.js';
 import { LocationService } from '../location/services/location.service.js';
+import { LoyaltyFacade } from '../loyalty/loyalty.facade.js';
 import { StaffBookingAction } from '../staff-notifications/enums/staff-booking-action.enum.js';
 import { PriceAdjustmentKind } from '../pricing/engine/enums/price-adjustment-kind.enum.js';
 import { PromoCodeStatus } from '../pricing/engine/enums/promo-code-status.enum.js';
@@ -83,6 +84,7 @@ export class BookingCreateFacade {
     private readonly orders: OrdersFacade,
     private readonly pricingContext: PricingContextService,
     private readonly clientNotifications: ClientNotificationsFacade,
+    private readonly loyalty: LoyaltyFacade,
   ) {}
 
   async createPublicBooking(
@@ -269,6 +271,13 @@ export class BookingCreateFacade {
     )
       throw new AppException(ErrorCode.CLIENT_BANNED, HttpStatus.FORBIDDEN);
 
+    // The code the client names is checked before anything is priced or locked: a certificate
+    // that cannot be used is the guest's to fix first. The price of the booking does not change.
+    const certificateCode = await this.bookingCertificateCode(
+      locationId,
+      dto.certificateCode,
+      tx,
+    );
     const selection = await this.selection.resolveForBooking(locationId, dto);
     const isCustomTime =
       internal && 'isCustomTime' in dto && dto.isCustomTime === true;
@@ -440,6 +449,7 @@ export class BookingCreateFacade {
         selfBooked: !internal,
         clientNotice,
         notes: dto.notes ?? null,
+        certificateCode,
         internalNotes: this.manualInternalNotes(dto, attribution.channel),
         products,
         canOverridePrice,
@@ -733,6 +743,16 @@ export class BookingCreateFacade {
       'anonymous' in dto &&
       dto.anonymous === true
     );
+  }
+
+  /** The code to store: null without one, else normalized after the certificate is found and ACTIVE. */
+  private async bookingCertificateCode(
+    locationId: string,
+    typed: string | null | undefined,
+    tx?: Prisma.TransactionClient,
+  ): Promise<string | null> {
+    if (!typed?.trim()) return null;
+    return this.loyalty.assertCodeForBooking(locationId, typed, tx);
   }
 
   /** Plan section 6.2: a blocked brand keeps its page, but takes no online bookings. */

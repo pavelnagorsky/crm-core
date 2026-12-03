@@ -350,6 +350,8 @@ enum AuditEntity {
   PRICE_RULE
   SERVICE_PRICE_CHANGE
   PRODUCT_PRICE_CHANGE
+  CERTIFICATE_TEMPLATE
+  LOYALTY_ACCOUNT
 }
 
 enum AuditEvent {
@@ -461,6 +463,13 @@ enum AuditEvent {
   REVIEW_REPLY_DELETED
   REVIEW_DELETED
   REVIEW_IMPORT_COMPLETED
+  CERTIFICATE_TEMPLATE_CREATED
+  CERTIFICATE_TEMPLATE_UPDATED
+  CERTIFICATE_TEMPLATE_DELETED
+  CERTIFICATE_CLIENT_CHANGED
+  CERTIFICATE_EXTENDED
+  CERTIFICATE_VOIDED
+  CERTIFICATE_EXPIRED
 }
 
 enum AuditActorRole {
@@ -542,6 +551,8 @@ enum OrderItemType {
   SERVICE
   BUNDLE
   CUSTOM
+  /// A gift certificate sale (docs/loyalty-stage1-api.md); catalogItemId is the template.
+  CERTIFICATE
 }
 
 enum OrderItemStatus {
@@ -558,11 +569,57 @@ enum OrderReturnStatus {
 enum PaymentMethod {
   CASH
   CARD
+  /// Paid from a gift certificate: Payment.accountId is the certificate.
+  CERTIFICATE
 }
 
 enum PaymentType {
   PAYMENT
   REFUND
+}
+
+/// Kind of a client balance (docs/loyalty-stage1-api.md). Stage 2 adds BONUS, stage 3 ABONEMENT.
+enum LoyaltyAccountType {
+  CERTIFICATE
+}
+
+enum LoyaltyAccountStatus {
+  /// Balance > 0 and not expired.
+  ACTIVE
+  /// Balance 0 after redemptions.
+  USED
+  /// Expired: the balance was written off by an EXPIRE entry.
+  EXPIRED
+  VOIDED
+}
+
+enum LoyaltyEntryKind {
+  /// Sale: +initial amount.
+  ISSUE
+  /// Payment with the certificate: -amount.
+  REDEEM
+  /// The payment was replaced, voided or undone: +amount.
+  REDEEM_REVERSAL
+  /// Money refund of an order to the certificate: +amount.
+  REFUND
+  /// Linked to a client (first payment or by hand), amount 0; clientId null unlinks.
+  CLIENT_LINKED
+  /// Validity extended; on an expired account returns the burnt balance.
+  EXTEND
+  /// Expired: -balance.
+  EXPIRE
+  /// Voided: -balance.
+  VOID
+}
+
+enum CertificateAmountType {
+  FIXED
+  RANGE
+}
+
+enum CertificateValidityUnit {
+  DAY
+  MONTH
 }
 
 enum StaffEarningType {
@@ -669,24 +726,33 @@ model PasswordResetCode {
 }
 
 model Brand {
-  accessState         AccessState?
-  permissionOverrides BrandPermissionOverride[]
-  accessInvitations   AccessInvitation[]
-  id                  String                    @id @default(uuid())
-  name                String                    @db.VarChar(255)
-  logoFileId          String?
-  createdAt           DateTime                  @default(now())
-  updatedAt           DateTime                  @updatedAt
-  deletedAt           DateTime?
-  restoredAt          DateTime?
-  logoFile            File?                     @relation(fields: [logoFileId], references: [id], onDelete: Restrict)
-  brandMemberships    BrandMembership[]
-  clients             Client[]
-  locations           Location[]
-  productCategories   ProductCategory[]
-  products            Product[]
-  suppliers           Supplier[]
-  subscription        Subscription?
+  accessState           AccessState?
+  permissionOverrides   BrandPermissionOverride[]
+  accessInvitations     AccessInvitation[]
+  id                    String                    @id @default(uuid())
+  name                  String                    @db.VarChar(255)
+  logoFileId            String?
+  /// Requisites printed on a certificate blank as «Исполнитель» (docs/loyalty-stage1-api.md).
+  legalName             String?                   @db.VarChar(255)
+  /// УНП.
+  taxId                 String?                   @db.VarChar(20)
+  legalAddress          String?                   @db.VarChar(255)
+  /// Last certificate serial number of the brand: UPDATE ... RETURNING takes the next one.
+  lastCertificateNumber Int                       @default(0)
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+  deletedAt             DateTime?
+  restoredAt            DateTime?
+  logoFile              File?                     @relation(fields: [logoFileId], references: [id], onDelete: Restrict)
+  brandMemberships      BrandMembership[]
+  clients               Client[]
+  locations             Location[]
+  productCategories     ProductCategory[]
+  products              Product[]
+  suppliers             Supplier[]
+  subscription          Subscription?
+  certificateTemplates  CertificateTemplate[]
+  loyaltyAccounts       LoyaltyAccount[]
 
   @@index([deletedAt])
 }
@@ -728,7 +794,7 @@ model Location {
   deletedAt                     DateTime?
   restoredAt                    DateTime?
 
-  brand                      Brand                        @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  brand                      Brand                         @relation(fields: [brandId], references: [id], onDelete: Cascade)
   locationMemberships        LocationMembership[]
   serviceCategories          ServiceCategory[]
   services                   Service[]
@@ -744,8 +810,8 @@ model Location {
   serviceBundles             ServiceBundle[]
   bookingItems               BookingItem[]
   productLocations           ProductLocation[]
-  inventoryDocuments         InventoryDocument[]          @relation("InventoryDocumentSource")
-  incomingInventoryTransfers InventoryDocument[]          @relation("InventoryDocumentDestination")
+  inventoryDocuments         InventoryDocument[]           @relation("InventoryDocumentSource")
+  incomingInventoryTransfers InventoryDocument[]           @relation("InventoryDocumentDestination")
   inventoryMovements         InventoryMovement[]
   orders                     Order[]
   orderOperations            OrderOperation[]
@@ -763,6 +829,10 @@ model Location {
   smsMessages                SmsMessage[]
   staffNotifications         StaffNotification[]
   staffNotificationSettings  StaffNotificationSettings[]
+  certificateTemplates       CertificateTemplateLocation[]
+  soldLoyaltyAccounts        LoyaltyAccount[]              @relation("LoyaltyAccountSoldLocation")
+  loyaltyAccounts            LoyaltyAccountLocation[]
+  loyaltyEntries             LoyaltyEntry[]
 
   @@index([brandId, deletedAt])
 }
@@ -1038,6 +1108,8 @@ model Order {
   returns           OrderReturn[]
   paymentOperations PaymentOperation[]
   payments          Payment[]
+  loyaltyAccounts   LoyaltyAccount[]
+  loyaltyEntries    LoyaltyEntry[]
 
   @@unique([locationId, idempotencyKey])
   @@index([locationId, occurredAt])
@@ -1103,6 +1175,8 @@ model OrderItem {
   earnings           StaffEarning[]
   returnItems        OrderReturnItem[]
   priceAdjustments   OrderItemPriceAdjustment[]
+  /// The certificate sold by a CERTIFICATE line.
+  loyaltyAccount     LoyaltyAccount?
 
   @@index([orderId])
   @@index([bookingItemId])
@@ -1246,14 +1320,179 @@ model Payment {
   voidedById    String?
   voidedByName  String?       @db.VarChar(300)
   voidReason    String?       @db.VarChar(500)
+  /// The certificate of a CERTIFICATE record; required for it and only for it (CHECK).
+  accountId     String?
 
-  operation PaymentOperation @relation(fields: [operationId], references: [id], onDelete: Cascade)
-  location  Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  order     Order            @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  operation      PaymentOperation @relation(fields: [operationId], references: [id], onDelete: Cascade)
+  location       Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  order          Order            @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  account        LoyaltyAccount?  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  loyaltyEntries LoyaltyEntry[]
 
   @@index([locationId, occurredAt])
   @@index([orderId])
   @@index([operationId])
+  @@index([accountId])
+}
+
+/// A gift certificate kind the brand sells (docs/loyalty-stage1-api.md, section 2).
+model CertificateTemplate {
+  id            String                  @id @default(uuid())
+  brandId       String
+  name          String                  @db.VarChar(100)
+  amountType    CertificateAmountType
+  /// FIXED only.
+  amount        Decimal?                @db.Decimal(10, 2)
+  /// RANGE only.
+  minAmount     Decimal?                @db.Decimal(10, 2)
+  /// RANGE only.
+  maxAmount     Decimal?                @db.Decimal(10, 2)
+  /// 1-1095 days or 1-36 months.
+  validityValue Int
+  validityUnit  CertificateValidityUnit
+  forServices   Boolean
+  forProducts   Boolean
+  allLocations  Boolean                 @default(true)
+  /// «Порядок погашения», printed on the blank.
+  terms         String                  @db.VarChar(1000)
+  onSale        Boolean                 @default(true)
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+
+  brand     Brand                         @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  /// With allLocations = false: at least one.
+  locations CertificateTemplateLocation[]
+  accounts  LoyaltyAccount[]
+
+  @@index([brandId])
+}
+
+model CertificateTemplateLocation {
+  templateId String
+  locationId String
+
+  template CertificateTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  location Location            @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([templateId, locationId])
+  @@index([locationId])
+}
+
+/// A client balance: a certificate (stage 1), later a bonus account and an abonement.
+/// The balance changes only together with a LoyaltyEntry.
+model LoyaltyAccount {
+  id             String               @id @default(uuid())
+  brandId        String
+  type           LoyaltyAccountType
+  status         LoyaltyAccountStatus @default(ACTIVE)
+  /// Client of a certificate: the first one who paid with it or linked by hand; null - nobody yet.
+  /// A certificate is always to the bearer.
+  clientId       String?
+  clientLinkedAt DateTime?
+  templateId     String?
+  /// Certificate: 7 characters without a hyphen.
+  code           String?              @unique @db.VarChar(7)
+  /// Certificate: serial number in the brand, from 1.
+  serialNumber   Int?
+  /// The public page link.
+  publicToken    String?              @unique @db.VarChar(16)
+  /// Snapshot of the template name.
+  name           String               @db.VarChar(100)
+  initialAmount  Decimal              @db.Decimal(12, 2)
+  /// CHECK (balance >= 0).
+  balance        Decimal              @db.Decimal(12, 2)
+  currency       String               @db.VarChar(3)
+  /// Last valid day, inclusive.
+  validUntil     DateTime             @db.Date
+  /// Zone of the sale location: «expired» is computed in it.
+  timezone       String               @db.VarChar(64)
+  forServices    Boolean
+  forProducts    Boolean
+  allLocations   Boolean
+  terms          String               @db.VarChar(1000)
+  soldLocationId String
+  orderId        String
+  orderItemId    String               @unique
+  sellerStaffId  String?
+  /// occurredAt of the sale.
+  issuedAt       DateTime
+  voidedAt       DateTime?
+  voidReason     String?              @db.VarChar(500)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  brand        Brand                    @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  client       Client?                  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  template     CertificateTemplate?     @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  soldLocation Location                 @relation("LoyaltyAccountSoldLocation", fields: [soldLocationId], references: [id], onDelete: Restrict)
+  order        Order                    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  orderItem    OrderItem                @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  seller       Staff?                   @relation(fields: [sellerStaffId], references: [id], onDelete: SetNull)
+  /// Snapshot of the locations with allLocations = false.
+  locations    LoyaltyAccountLocation[]
+  entries      LoyaltyEntry[]
+  payments     Payment[]
+  smsMessages  SmsMessage[]
+
+  @@unique([brandId, serialNumber])
+  @@index([brandId, type, status])
+  @@index([clientId])
+  @@index([status, validUntil])
+  @@index([templateId])
+  @@index([orderId])
+}
+
+model LoyaltyAccountLocation {
+  accountId  String
+  locationId String
+
+  account  LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  location Location       @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([accountId, locationId])
+  @@index([locationId])
+}
+
+/// Balance journal of a LoyaltyAccount, append only.
+model LoyaltyEntry {
+  id             String           @id @default(uuid())
+  accountId      String
+  kind           LoyaltyEntryKind
+  /// Signed; 0 for CLIENT_LINKED and for EXTEND without a balance change.
+  amount         Decimal          @db.Decimal(12, 2)
+  balanceAfter   Decimal          @db.Decimal(12, 2)
+  /// Where it happened: sale, payment, refund.
+  locationId     String?
+  orderId        String?
+  bookingId      String?
+  /// REDEEM, REDEEM_REVERSAL, REFUND: the Payment record.
+  paymentId      String?
+  /// CLIENT_LINKED: the new client; null - unlinked.
+  clientId       String?
+  /// EXTEND.
+  validUntilFrom DateTime?        @db.Date
+  /// EXTEND.
+  validUntilTo   DateTime?        @db.Date
+  reason         String?          @db.VarChar(500)
+  /// When it happened for reports (payment date, sale date).
+  occurredAt     DateTime
+  createdById    String?
+  /// «Автоматически» for EXPIRE.
+  createdByName  String           @db.VarChar(300)
+  createdAt      DateTime         @default(now())
+
+  account  LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  location Location?      @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  order    Order?         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  booking  Booking?       @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  payment  Payment?       @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  client   Client?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([accountId, createdAt])
+  @@index([kind, occurredAt])
+  @@index([locationId, occurredAt])
+  @@index([orderId])
+  @@index([paymentId])
 }
 
 model BrandMembership {
@@ -1317,12 +1556,14 @@ model Client {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  brand              Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
-  user               User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
-  bookings           Booking[] @relation("BookingClient")
-  acquisitionBooking Booking?  @relation("ClientAcquisition", fields: [acquisitionBookingId], references: [id], onDelete: SetNull)
+  brand              Brand            @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  user               User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  bookings           Booking[]        @relation("BookingClient")
+  acquisitionBooking Booking?         @relation("ClientAcquisition", fields: [acquisitionBookingId], references: [id], onDelete: SetNull)
   orders             Order[]
   reviews            Review[]
+  loyaltyAccounts    LoyaltyAccount[]
+  loyaltyEntries     LoyaltyEntry[]
 
   @@unique([brandId, phone])
   @@index([brandId])
@@ -1578,21 +1819,22 @@ model Staff {
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
 
-  location          Location                @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  user              User?                   @relation(fields: [userId], references: [id], onDelete: SetNull)
-  avatarFile        File?                   @relation(fields: [avatarFileId], references: [id], onDelete: Restrict)
-  priceLevel        PriceLevel?             @relation(fields: [priceLevelId], references: [id], onDelete: SetNull)
-  staffServices     StaffService[]
-  shifts            StaffShift[]
-  calendarEvents    CalendarEvent[]
-  bookingItems      BookingItem[]
-  compensationPlans StaffCompensationPlan[]
-  earnings          StaffEarning[]
-  payrollResults    PayrollResult[]
-  soldOrderItems    OrderItem[]
-  reviewStaff       ReviewStaff[]
-  priceRules        PriceRuleStaff[]
-  priceChangeItems  PriceChangeItem[]
+  location            Location                @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  user                User?                   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  avatarFile          File?                   @relation(fields: [avatarFileId], references: [id], onDelete: Restrict)
+  priceLevel          PriceLevel?             @relation(fields: [priceLevelId], references: [id], onDelete: SetNull)
+  staffServices       StaffService[]
+  shifts              StaffShift[]
+  calendarEvents      CalendarEvent[]
+  bookingItems        BookingItem[]
+  compensationPlans   StaffCompensationPlan[]
+  earnings            StaffEarning[]
+  payrollResults      PayrollResult[]
+  soldOrderItems      OrderItem[]
+  soldLoyaltyAccounts LoyaltyAccount[]
+  reviewStaff         ReviewStaff[]
+  priceRules          PriceRuleStaff[]
+  priceChangeItems    PriceChangeItem[]
 
   @@unique([locationId, userId])
   @@index([locationId])
@@ -1745,6 +1987,9 @@ model Booking {
   /// Promo code the visit was priced with, upper case.
   promoCode String? @db.VarChar(32)
 
+  /// Gift certificate code from online booking, normalized (7 characters, no hyphen).
+  certificateCode String? @db.VarChar(7)
+
   cancellationReason String?      @db.VarChar(1000)
   cancelledBy        CancelledBy?
   cancelledAt        DateTime?
@@ -1783,6 +2028,7 @@ model Booking {
   trafficTouch   BookingTrafficTouch?
   smsMessages    SmsMessage[]
   shortLink      BookingShortLink?
+  loyaltyEntries LoyaltyEntry[]
 
   @@unique([locationId, idempotencyKey])
   @@index([locationId, deletedAt, startAt])
@@ -1841,6 +2087,9 @@ enum SmsMessageKind {
   STAFF_CANCELLED
   REMINDER
   REVIEW_REQUEST
+  CERTIFICATE_LINK
+  CERTIFICATE_REDEEMED
+  CERTIFICATE_EXPIRING
   TEST
 }
 
@@ -1893,26 +2142,33 @@ model SmsConnection {
 
 /// What clients of the location hear about their bookings, by event and channel. A null text is the default one.
 model LocationClientNotifications {
-  locationId            String   @id
-  emailStaffCreated     Boolean  @default(true)
-  emailStaffRescheduled Boolean  @default(true)
-  emailStaffCancelled   Boolean  @default(true)
-  smsSelfBooked         Boolean  @default(false)
-  smsSelfRescheduled    Boolean  @default(false)
-  smsRequestConfirmed   Boolean  @default(false)
-  smsStaffCreated       Boolean  @default(false)
-  smsStaffRescheduled   Boolean  @default(false)
-  smsStaffCancelled     Boolean  @default(false)
-  textSelfBooked        String?  @db.VarChar(300)
-  textSelfRescheduled   String?  @db.VarChar(300)
-  textRequestConfirmed  String?  @db.VarChar(300)
-  textStaffCreated      String?  @db.VarChar(300)
-  textStaffRescheduled  String?  @db.VarChar(300)
-  textStaffCancelled    String?  @db.VarChar(300)
-  textReminder          String?  @db.VarChar(300)
-  smsReviewRequest      Boolean  @default(false)
-  textReviewRequest     String?  @db.VarChar(300)
-  updatedAt             DateTime @updatedAt
+  locationId               String   @id
+  emailStaffCreated        Boolean  @default(true)
+  emailStaffRescheduled    Boolean  @default(true)
+  emailStaffCancelled      Boolean  @default(true)
+  smsSelfBooked            Boolean  @default(false)
+  smsSelfRescheduled       Boolean  @default(false)
+  smsRequestConfirmed      Boolean  @default(false)
+  smsStaffCreated          Boolean  @default(false)
+  smsStaffRescheduled      Boolean  @default(false)
+  smsStaffCancelled        Boolean  @default(false)
+  textSelfBooked           String?  @db.VarChar(300)
+  textSelfRescheduled      String?  @db.VarChar(300)
+  textRequestConfirmed     String?  @db.VarChar(300)
+  textStaffCreated         String?  @db.VarChar(300)
+  textStaffRescheduled     String?  @db.VarChar(300)
+  textStaffCancelled       String?  @db.VarChar(300)
+  textReminder             String?  @db.VarChar(300)
+  smsReviewRequest         Boolean  @default(false)
+  textReviewRequest        String?  @db.VarChar(300)
+  smsCertificateRedeemed   Boolean  @default(false)
+  smsCertificateExpiring   Boolean  @default(false)
+  emailCertificateRedeemed Boolean  @default(true)
+  emailCertificateExpiring Boolean  @default(true)
+  textCertificateLink      String?  @db.VarChar(300)
+  textCertificateRedeemed  String?  @db.VarChar(300)
+  textCertificateExpiring  String?  @db.VarChar(300)
+  updatedAt                DateTime @updatedAt
 
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
 }
@@ -2020,8 +2276,10 @@ model LocationSmsReminder {
 model SmsMessage {
   id                String           @id @default(uuid())
   locationId        String
-  /// Null for TEST.
+  /// Null for TEST and certificate messages.
   bookingId         String?
+  /// The certificate of a CERTIFICATE_* message.
+  accountId         String?
   phone             String           @db.VarChar(30)
   clientName        String?          @db.VarChar(201)
   kind              SmsMessageKind
@@ -2044,10 +2302,12 @@ model SmsMessage {
   attempts          Int              @default(0)
   createdAt         DateTime         @default(now())
 
-  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  booking  Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  location Location        @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  booking  Booking?        @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  account  LoyaltyAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
 
   @@unique([bookingId, reminderKey])
+  @@index([accountId, kind])
   @@index([locationId, createdAt])
   @@index([status, sendAt])
   @@index([bookingId, createdAt])

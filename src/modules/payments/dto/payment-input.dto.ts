@@ -14,7 +14,7 @@ import { PaymentDetailsDto } from './payment-details.dto.js';
 /** A payment with its own idempotency key. */
 export class PaymentInputDto extends PaymentDetailsDto {
   @IsOptionalPositivePrice(
-    'One-click payment: the amount the person saw, > 0. CASH or CARD only (with MIXED: 400 PAYMENT_SPLIT_INVALID). When it differs from what the payment must cover (amount due plus active refunds): 409 PAYMENT_AMOUNT_MISMATCH with responseValue { amountDue, requiredAmount }, nothing is written. Part of the request hash.',
+    'One-click payment: the amount the person saw, > 0. CASH or CARD only, without certificates (with MIXED or certificates: 400 PAYMENT_SPLIT_INVALID). When it differs from what the payment must cover (amount due plus active refunds): 409 PAYMENT_AMOUNT_MISMATCH with responseValue { amountDue, requiredAmount }, nothing is written. Part of the request hash.',
   )
   expectedAmount?: string | null;
 

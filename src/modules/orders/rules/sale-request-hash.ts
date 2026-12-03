@@ -39,6 +39,23 @@ export function saleRequestHash(
               : null,
           }))
           .sort((left, right) => left.productId.localeCompare(right.productId)),
+        // Only when present, so sales without certificates keep their earlier hash.
+        ...(dto.certificates?.length
+          ? {
+              certificates: dto.certificates
+                .map((item) => ({
+                  templateId: item.templateId,
+                  amount:
+                    item.amount == null
+                      ? null
+                      : new Prisma.Decimal(item.amount).toFixed(2),
+                  sellerStaffId: item.sellerStaffId ?? null,
+                }))
+                .sort((left, right) =>
+                  JSON.stringify(left).localeCompare(JSON.stringify(right)),
+                ),
+            }
+          : {}),
         // Only when present, so sales without a payment keep their earlier hash.
         ...(dto.payment ? { payment: paymentIntent(dto.payment) } : {}),
       }),

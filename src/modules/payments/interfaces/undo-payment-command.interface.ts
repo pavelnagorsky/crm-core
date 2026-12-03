@@ -4,6 +4,8 @@ import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 export interface UndoPaymentCommand {
   locationId: string;
   orderId: string;
+  /** The visit of a visit order, null for a sale. */
+  bookingId: string | null;
   operationId: string;
   actor: AuditActor;
   now: Date;

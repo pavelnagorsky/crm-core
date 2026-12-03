@@ -205,6 +205,31 @@ export const PERMISSION_REGISTRY: Readonly<
       ),
     },
   },
+  [Claim.LOYALTY]: {
+    scope: PermissionScope.SHARED,
+    actions: {
+      [PermissionAccess.READ]: action([BusinessRole.STAFF]),
+      [PermissionAccess.WRITE]: action([], [Read(Claim.LOYALTY)]),
+    },
+  },
+  [Claim.LOYALTY_SETTINGS]: {
+    scope: PermissionScope.SHARED,
+    actions: {
+      [PermissionAccess.WRITE]: action(
+        [BusinessRole.MANAGER],
+        [Read(Claim.LOYALTY)],
+      ),
+    },
+  },
+  [Claim.LOYALTY_MANAGE]: {
+    scope: PermissionScope.SHARED,
+    actions: {
+      [PermissionAccess.WRITE]: action(
+        [BusinessRole.MANAGER],
+        [Read(Claim.LOYALTY)],
+      ),
+    },
+  },
   [Claim.PRODUCT_CATALOG]: {
     scope: PermissionScope.SHARED,
     actions: {

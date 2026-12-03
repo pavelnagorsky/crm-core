@@ -6,4 +6,6 @@ export interface OrderPaymentTotals extends PaymentTotals {
   orderId: string;
   payment: PaymentOperationWithPayments | null;
   refunds: PaymentOperationWithPayments[];
+  /** Displayed codes (K7M-4QX2) of the certificates of the records, by account id. */
+  certificateCodes: ReadonlyMap<string, string>;
 }

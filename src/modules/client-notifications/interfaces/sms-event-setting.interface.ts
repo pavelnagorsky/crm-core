@@ -10,7 +10,9 @@ export interface SmsEventSetting {
     | 'staffCreated'
     | 'staffRescheduled'
     | 'staffCancelled'
-    | 'reviewRequest';
+    | 'reviewRequest'
+    | 'certificateRedeemed'
+    | 'certificateExpiring';
   kind: SmsTextKind;
   toggle: keyof LocationClientNotifications & `sms${string}`;
   text: keyof LocationClientNotifications & `text${string}`;

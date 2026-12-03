@@ -171,6 +171,19 @@ export class OrdersFacade {
     return this.bookingSync.lockBookingOrder(booking, actor, tx);
   }
 
+  /**
+   * A sale order (no visit) locked FOR UPDATE in the caller's transaction, for a money action
+   * on it such as a refund (lock order: payment key, order, journal). 404 for an unknown order.
+   */
+  async lockSaleOrder(
+    tx: Prisma.TransactionClient,
+    locationId: string,
+    orderId: string,
+  ): Promise<OrderWithItems> {
+    await this.persistence.lockOrder(tx, orderId);
+    return this.persistence.findInTransaction(tx, locationId, orderId);
+  }
+
   /** The visit order of a booking, or null. */
   findBookingOrder(
     booking: Pick<BookingWithItems, 'id' | 'locationId'>,

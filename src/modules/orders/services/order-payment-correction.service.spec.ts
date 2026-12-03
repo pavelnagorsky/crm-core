@@ -96,6 +96,7 @@ describe('OrderPaymentCorrectionService.undoVisitPayment', () => {
       {
         locationId: 'location-1',
         orderId: 'order-1',
+        bookingId: 'booking-1',
         operationId: 'op-1',
         actor,
         now,

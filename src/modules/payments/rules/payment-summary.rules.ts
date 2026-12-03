@@ -7,6 +7,7 @@ import { PaymentSummary } from '../interfaces/payment-summary.interface.js';
 import { paymentStatusOf } from './payment-state.rules.js';
 
 const METHOD_ORDER: readonly PaymentMethod[] = [
+  PaymentMethod.CERTIFICATE,
   PaymentMethod.CASH,
   PaymentMethod.CARD,
 ];

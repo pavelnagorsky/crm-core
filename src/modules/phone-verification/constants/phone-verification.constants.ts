@@ -25,3 +25,6 @@ export const LOW_CREDITS = 200;
 
 export const OPEN_REQUESTS_PER_PHONE = 2;
 export const REQUESTS_PER_IP_DAY = 20;
+
+/** A phone token kept by the guest browser lives this long. */
+export const PHONE_TOKEN_TTL_MS = 90 * DAY_MS;

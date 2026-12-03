@@ -31,6 +31,8 @@ export interface PreparedBookingReservation {
   selfBooked?: boolean;
   clientNotice: ClientNoticeState;
   notes: string | null;
+  /** Certificate code the client named, 7 characters, already checked. */
+  certificateCode?: string | null;
   internalNotes: string | null;
   products: ManualBookingProductDto[];
   /** sale.price.override:write: custom prices and discount picks of the products. */

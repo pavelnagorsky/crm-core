@@ -10,6 +10,7 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { EmailTemplate } from '../enums/email-template.enum.js';
 import { NotificationAudience } from '../enums/notification-audience.enum.js';
+import { CertificateEmailTemplate } from '../interfaces/certificate-email-template.interface.js';
 import { EmailContent } from '../interfaces/email-content.interface.js';
 import { EmailMessageMeta } from '../interfaces/email-message-meta.interface.js';
 import { HasEmailChannel } from '../interfaces/has-email-channel.interface.js';
@@ -63,8 +64,8 @@ export class NotificationsService {
   async enqueue(
     notification: EmailNotification,
     tx?: Prisma.TransactionClient,
-  ): Promise<void> {
-    await this.outbox.enqueue(
+  ): Promise<EmailMessage> {
+    return this.outbox.enqueue(
       this.content(notification),
       this.meta(notification),
       tx,
@@ -106,6 +107,15 @@ export class NotificationsService {
   /** The newest review request email of the booking, for the booking card. */
   latestReviewRequest(bookingId: string): Promise<EmailMessage | null> {
     return this.log.latestForBooking(bookingId, EmailTemplate.REVIEW_REQUEST);
+  }
+
+  /** An email of this template about the certificate was logged: the mark that a one-off notice went. */
+  hasCertificateEmail(
+    accountId: string,
+    template: CertificateEmailTemplate,
+    tx?: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    return this.log.existsForAccount(accountId, template, tx);
   }
 
   private content(notification: EmailNotification): EmailContent {

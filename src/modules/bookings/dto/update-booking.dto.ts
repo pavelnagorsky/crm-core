@@ -26,6 +26,7 @@ import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.
 import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
 import { IsPhone } from '../../../shared/decorators/is-phone.decorator.js';
 import { UpdateBookingItemPriceDto } from './update-booking-item-price.dto.js';
+import { CERTIFICATE_CODE_INPUT_MAX_LENGTH } from '../../loyalty/constants/loyalty.constants.js';
 import { PromoCodeField } from '../decorators/promo-code-field.decorator.js';
 import { MANUAL_TRAFFIC_SOURCES } from '../../../shared/traffic/constants/manual-traffic-sources.constants.js';
 import { TRAFFIC_DETAIL_MAX_LENGTH } from '../../../shared/traffic/constants/traffic-limits.constants.js';
@@ -163,6 +164,19 @@ export class UpdateBookingDto {
    */
   @PromoCodeField()
   promoCode?: string | null;
+
+  @ApiProperty({
+    type: String,
+    maxLength: CERTIFICATE_CODE_INPUT_MAX_LENGTH,
+    required: false,
+    nullable: true,
+    description:
+      'Gift certificate code the client named, as typed (hyphen, case and spaces do not matter). Omit to keep, null or an empty string to clear (no status check). A new code must belong to an ACTIVE certificate valid at the location: otherwise 409 CERTIFICATE_NOT_USABLE { status }. The same code again changes nothing. The price does not change',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(CERTIFICATE_CODE_INPUT_MAX_LENGTH)
+  certificateCode?: string | null;
 
   @ApiProperty({
     enum: BookingRepricingMode,

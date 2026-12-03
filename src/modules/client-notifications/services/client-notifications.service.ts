@@ -3,9 +3,14 @@ import { SmsMessageKind, SmsReminderKind } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
-import { SMS_DEFAULT_TEXTS, SmsTextKind } from '../constants/sms-default-texts.js';
+import {
+  SMS_CERTIFICATE_KINDS,
+  SMS_DEFAULT_TEXTS,
+  SmsTextKind,
+} from '../constants/sms-default-texts.js';
 import { SMS_EVENT_SETTINGS } from '../constants/sms-event-settings.constants.js';
 import { UpdateClientNotificationsDto } from '../dto/update-client-notifications.dto.js';
+import { SmsTextFamily } from '../enums/sms-text-family.enum.js';
 import { SmsTextProblem } from '../enums/sms-text-problem.enum.js';
 import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
 import { ClientNotificationsView } from '../interfaces/client-notifications-view.interface.js';
@@ -71,6 +76,18 @@ export class ClientNotificationsService {
       textStaffRescheduled: null,
       textStaffCancelled: null,
       textReviewRequest: null,
+      smsCertificateRedeemed: false,
+      smsCertificateExpiring: false,
+      emailCertificateRedeemed: dto.email.certificateRedeemed,
+      emailCertificateExpiring: dto.email.certificateExpiring,
+      textCertificateLink: storedText(
+        dto.certificateLinkText,
+        SmsMessageKind.CERTIFICATE_LINK,
+        context,
+        'certificateLinkText',
+      ),
+      textCertificateRedeemed: null,
+      textCertificateExpiring: null,
       textReminder: storedText(
         dto.reminderText,
         SmsMessageKind.REMINDER,
@@ -114,7 +131,13 @@ function storedText(
   if (text === null || text === undefined) return null;
   const trimmed = text.trim();
   if (trimmed === SMS_DEFAULT_TEXTS[kind]) return null;
-  const problem = smsTextProblem(trimmed, context);
+  const problem = smsTextProblem(
+    trimmed,
+    context,
+    SMS_CERTIFICATE_KINDS.includes(kind)
+      ? SmsTextFamily.CERTIFICATE
+      : SmsTextFamily.BOOKING,
+  );
   if (problem)
     throw new AppException(TEXT_ERRORS[problem], HttpStatus.BAD_REQUEST, {
       field,

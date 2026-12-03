@@ -52,4 +52,16 @@ export class UpdateClientNotificationsDto {
   @IsString()
   @MaxLength(SMS_TEMPLATE_MAX_LENGTH)
   reminderText: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    required: false,
+    description:
+      'Text of the SMS with a link to a certificate (variables {salon} {amount} {validUntil} {code} {link}); null: the default text',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(SMS_TEMPLATE_MAX_LENGTH)
+  certificateLinkText: string | null;
 }

@@ -1,10 +1,12 @@
 import {
+  SMS_BOOKING_TEXT_VARIABLES,
+  SMS_CERTIFICATE_TEXT_VARIABLES,
   SMS_CLIENT_NAME_RESERVE,
   SMS_MAX_GSM,
   SMS_MAX_UCS2,
-  SMS_TEXT_VARIABLES,
 } from '../constants/sms-text.constants.js';
 import { SmsEncoding } from '../enums/sms-encoding.enum.js';
+import { SmsTextFamily } from '../enums/sms-text-family.enum.js';
 import { SmsTextProblem } from '../enums/sms-text-problem.enum.js';
 import { SmsLength } from '../interfaces/sms-length.interface.js';
 import { SmsLengthContext } from '../interfaces/sms-length-context.interface.js';
@@ -20,6 +22,9 @@ const GSM_EXTENSION = new Set('^{}\\[~]|€\f');
 
 const GSM_LIMITS = { one: 160, part: 153 };
 const UCS2_LIMITS = { one: 70, part: 67 };
+
+/** The largest face value of a template, 100000.00: the worst case of `{amount}` and `{balance}`. */
+const CERTIFICATE_AMOUNT_WORST = '100000.00';
 
 /** Cyrillic, so a Latin text with a client name counts as UCS-2: the worst case. */
 const CLIENT_NAME_WORST = 'Ж'.repeat(SMS_CLIENT_NAME_RESERVE);
@@ -61,16 +66,43 @@ export function worstCaseText(
   });
 }
 
+/**
+ * The text about a certificate with the longest values it may get: the largest face value
+ * (nine characters) with the currency of the location, a full date, a code, the real link.
+ */
+export function worstCaseCertificateText(
+  template: string,
+  context: SmsLengthContext,
+): string {
+  const money = `${CERTIFICATE_AMOUNT_WORST} ${context.currency}`;
+  return renderSmsText(template, {
+    salon: context.salon,
+    amount: money,
+    balance: money,
+    validUntil: '00.00.0000',
+    code: 'XXX-XXXX',
+    link: context.certificateLink,
+  });
+}
+
 /** Why the template cannot be saved, or null. */
 export function smsTextProblem(
   template: string,
   context: SmsLengthContext,
+  family: SmsTextFamily = SmsTextFamily.BOOKING,
 ): SmsTextProblem | null {
   if (!template.trim()) return SmsTextProblem.EMPTY;
-  const known: readonly string[] = SMS_TEXT_VARIABLES;
+  const certificate = family === SmsTextFamily.CERTIFICATE;
+  const known: readonly string[] = certificate
+    ? SMS_CERTIFICATE_TEXT_VARIABLES
+    : SMS_BOOKING_TEXT_VARIABLES;
   if (smsTextVariables(template).some((name) => !known.includes(name)))
     return SmsTextProblem.UNKNOWN_VARIABLE;
-  const { encoding, length } = smsLength(worstCaseText(template, context));
+  const { encoding, length } = smsLength(
+    certificate
+      ? worstCaseCertificateText(template, context)
+      : worstCaseText(template, context),
+  );
   const max = encoding === SmsEncoding.GSM7 ? SMS_MAX_GSM : SMS_MAX_UCS2;
   return length > max ? SmsTextProblem.TOO_LONG : null;
 }

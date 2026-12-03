@@ -83,8 +83,8 @@ requestIp       String? @db.VarChar(64)  // только у заявки без 
 
 ```ts
 {
-  state: 'CODE_SENT' | 'UNAVAILABLE' | 'ALREADY_VERIFIED';
-  verificationId: string | null;          // null только при ALREADY_VERIFIED
+  state: 'CODE_SENT' | 'UNAVAILABLE';
+  verificationId: string | null;
   expiresAt: string | null;
   resendAt: string | null;                // раньше - PHONE_CODE_TOO_EARLY
   canRequestWithoutCodeAt: string | null; // когда можно отправить заявку
@@ -93,6 +93,7 @@ requestIp       String? @db.VarChar(64)  // только у заявки без 
 }
 ```
 
+- Подтверждённый номер запускает подтверждение как любой другой: тот же поток и лимиты.
 - Код отправляется только на `+375` 25, 29, 33, 44. Остальные номера, включая городские, - `FOREIGN_PHONE`.
 - Ответ провайдера ждём 8 секунд вне транзакции. Таймаут - `UNKNOWN`: SMS могла уйти, показываем ввод кода.
 - Новый код той же попытки отменяет прежний. Коды разных попыток независимы: посторонний не сбросит чужой код.
@@ -101,9 +102,11 @@ requestIp       String? @db.VarChar(64)  // только у заявки без 
 
 ### `POST /public/locations/:locationId/phone-verifications/:verificationId/confirm`
 
-Тело: `{ phone, code }`, `code` - 4 цифры. Ответ `{ verified: true }`. Попытка увеличивается атомарно до сравнения,
+Тело: `{ phone, code }`, `code` - 4 цифры. Ответ `{ verified: true, phoneToken: string }`: `phoneToken` - подписанный HMAC токен номера `{ phone, exp }` на 90 дней
+(ключ - HMAC от `jwt.emailTokenSecret` с меткой `phone-token:v1`), им форма читает личные данные номера
+(`X-Phone-Token`, см. `loyalty-stage1-api.md`, раздел 7). Номер, подтверждённый раньше, тоже получает код и токен. Попытка увеличивается атомарно до сравнения,
 сравнение - `timingSafeEqual`. Верный код одной транзакцией создаёт или обновляет `VerifiedPhone` и закрывает попытку.
-Повтор того же запроса после успеха в пределах 10 минут - снова `{ verified: true }`.
+Повтор того же запроса после успеха в пределах 10 минут - снова `{ verified: true, phoneToken }`.
 
 ### `POST /public/locations/:locationId/bookings`
 

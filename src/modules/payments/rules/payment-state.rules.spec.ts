@@ -5,6 +5,7 @@ import { PaymentStatus } from '../enums/payment-status.enum.js';
 import { thrownAppException } from '../testing/thrown-app-exception.js';
 import {
   activePaymentOperationId,
+  assertRefundAccount,
   assertRefundWithinLimit,
   paymentStatus,
   paymentStatusOf,
@@ -65,7 +66,26 @@ describe('paymentTotals', () => {
 });
 
 describe('paymentStatus', () => {
-  const none = { paidAmount: d(0), hasRecords: false };
+  const none = {
+    paidAmount: d(0),
+    cashAmount: d(0),
+    cardAmount: d(0),
+    hasRecords: false,
+  };
+  /** Records paying `amount` in cash. */
+  const cash = (amount: string | number) => ({
+    paidAmount: d(amount),
+    cashAmount: d(amount),
+    cardAmount: d(0),
+    hasRecords: true,
+  });
+  /** Records paying `amount` by certificates only. */
+  const certificates = (amount: string | number) => ({
+    paidAmount: d(amount),
+    cashAmount: d(0),
+    cardAmount: d(0),
+    hasRecords: true,
+  });
 
   it.each([true, false])(
     'is NOT_REQUIRED without records and nothing due (tracked: %s)',
@@ -94,7 +114,7 @@ describe('paymentStatus', () => {
       expect(
         paymentStatus(
           d('3000'),
-          { paidAmount: d('3000.00'), hasRecords: true },
+          cash('3000.00'),
           tracked,
         ),
       ).toBe(PaymentStatus.PAID);
@@ -103,7 +123,7 @@ describe('paymentStatus', () => {
 
   it('is PAID for a settled visit: paid and fully refunded, nothing due', () => {
     expect(
-      paymentStatus(d(0), { paidAmount: d(0), hasRecords: true }, true),
+      paymentStatus(d(0), cash(0), true),
     ).toBe(PaymentStatus.PAID);
   });
 
@@ -113,7 +133,7 @@ describe('paymentStatus', () => {
       expect(
         paymentStatus(
           d('3000'),
-          { paidAmount: d('2999.99'), hasRecords: true },
+          cash('2999.99'),
           tracked,
         ),
       ).toBe(PaymentStatus.UNDERPAID);
@@ -124,10 +144,34 @@ describe('paymentStatus', () => {
     'is OVERPAID when more is paid, for example a cancelled paid visit (tracked: %s)',
     (tracked) => {
       expect(
-        paymentStatus(d(0), { paidAmount: d('3000'), hasRecords: true }, tracked),
+        paymentStatus(d(0), cash('3000'), tracked),
       ).toBe(PaymentStatus.OVERPAID);
     },
   );
+
+  it('stays NOT_TRACKED for certificate records without tracking', () => {
+    expect(paymentStatus(d('100'), certificates('40'), false)).toBe(
+      PaymentStatus.NOT_TRACKED,
+    );
+    expect(paymentStatus(d('100'), certificates('100'), false)).toBe(
+      PaymentStatus.NOT_TRACKED,
+    );
+  });
+
+  it('is NOT_REQUIRED for certificate records without tracking and nothing due', () => {
+    expect(paymentStatus(d(0), certificates('40'), false)).toBe(
+      PaymentStatus.NOT_REQUIRED,
+    );
+  });
+
+  it('counts certificate records when tracked', () => {
+    expect(paymentStatus(d('100'), certificates('40'), true)).toBe(
+      PaymentStatus.UNDERPAID,
+    );
+    expect(paymentStatus(d('100'), certificates('100'), true)).toBe(
+      PaymentStatus.PAID,
+    );
+  });
 });
 
 describe('paymentStatusOf', () => {
@@ -141,38 +185,69 @@ describe('paymentStatusOf', () => {
   });
 
   it('shows records whether tracked or not', () => {
-    const totals = { paidAmount: d('1500'), hasRecords: true };
+    const totals = {
+      paidAmount: d('1500'),
+      cashAmount: d(0),
+      cardAmount: d('1500'),
+      hasRecords: true,
+    };
     expect(paymentStatusOf(d('1500'), totals, false)).toBe(PaymentStatus.PAID);
   });
 });
 
 describe('refundLimit', () => {
   it('limits a refund to what its method brought in', () => {
-    const totals = paymentTotals([
-      record(PaymentType.PAYMENT, PaymentMethod.CARD, '1000.00'),
-    ]);
-    expect(refundLimit(totals, PaymentMethod.CASH).toFixed(2)).toBe('0.00');
-    expect(refundLimit(totals, PaymentMethod.CARD).toFixed(2)).toBe('1000.00');
+    const records = [record(PaymentType.PAYMENT, PaymentMethod.CARD, '1000.00')];
+    expect(refundLimit(records, PaymentMethod.CASH).toFixed(2)).toBe('0.00');
+    expect(refundLimit(records, PaymentMethod.CARD).toFixed(2)).toBe('1000.00');
   });
 
   it('subtracts earlier refunds of the method', () => {
-    const totals = paymentTotals([
+    const records = [
       record(PaymentType.PAYMENT, PaymentMethod.CASH, '400.00'),
       record(PaymentType.PAYMENT, PaymentMethod.CARD, '600.00'),
       record(PaymentType.REFUND, PaymentMethod.CASH, '150.00'),
-    ]);
-    expect(refundLimit(totals, PaymentMethod.CASH).toFixed(2)).toBe('250.00');
-    expect(refundLimit(totals, PaymentMethod.CARD).toFixed(2)).toBe('600.00');
+    ];
+    expect(refundLimit(records, PaymentMethod.CASH).toFixed(2)).toBe('250.00');
+    expect(refundLimit(records, PaymentMethod.CARD).toFixed(2)).toBe('600.00');
   });
 
   it('never exceeds the paid amount and never goes below 0', () => {
     // Legacy data: a card refund over a cash payment left card negative.
-    const totals = paymentTotals([
+    const records = [
       record(PaymentType.PAYMENT, PaymentMethod.CASH, '100.00'),
       record(PaymentType.REFUND, PaymentMethod.CARD, '40.00'),
-    ]);
-    expect(refundLimit(totals, PaymentMethod.CASH).toFixed(2)).toBe('60.00');
-    expect(refundLimit(totals, PaymentMethod.CARD).toFixed(2)).toBe('0.00');
+    ];
+    expect(refundLimit(records, PaymentMethod.CASH).toFixed(2)).toBe('60.00');
+    expect(refundLimit(records, PaymentMethod.CARD).toFixed(2)).toBe('0.00');
+  });
+
+  it('limits a certificate refund to that certificate net of its refunds', () => {
+    const records = [
+      { ...record(PaymentType.PAYMENT, PaymentMethod.CERTIFICATE, '300.00'), accountId: 'a' },
+      { ...record(PaymentType.PAYMENT, PaymentMethod.CERTIFICATE, '200.00'), accountId: 'b' },
+      { ...record(PaymentType.REFUND, PaymentMethod.CERTIFICATE, '50.00'), accountId: 'a' },
+      record(PaymentType.PAYMENT, PaymentMethod.CASH, '100.00'),
+    ];
+    expect(refundLimit(records, PaymentMethod.CERTIFICATE, 'a').toFixed(2)).toBe('250.00');
+    expect(refundLimit(records, PaymentMethod.CERTIFICATE, 'b').toFixed(2)).toBe('200.00');
+    expect(refundLimit(records, PaymentMethod.CERTIFICATE, 'c').toFixed(2)).toBe('0.00');
+    expect(refundLimit(records, PaymentMethod.CERTIFICATE).toFixed(2)).toBe('0.00');
+  });
+});
+
+describe('assertRefundAccount', () => {
+  it('requires accountId exactly for a certificate refund', () => {
+    expect(() => assertRefundAccount(PaymentMethod.CERTIFICATE, 'a')).not.toThrow();
+    expect(() => assertRefundAccount(PaymentMethod.CASH, null)).not.toThrow();
+    for (const [method, accountId] of [
+      [PaymentMethod.CERTIFICATE, null],
+      [PaymentMethod.CARD, 'a'],
+    ] as const) {
+      const error = thrownAppException(() => assertRefundAccount(method, accountId));
+      expect(error.errorCode).toBe(ErrorCode.VALIDATION_ERROR.code);
+      expect(error.payload).toEqual({ field: 'accountId' });
+    }
   });
 });
 

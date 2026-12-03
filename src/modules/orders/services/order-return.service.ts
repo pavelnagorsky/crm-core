@@ -261,8 +261,10 @@ export class OrderReturnService {
     return this.payments.refund(tx, {
       locationId: order.locationId,
       orderId: order.id,
+      bookingId: order.bookingId,
       currency: order.currency,
       method: dto.refund.method,
+      accountId: dto.refund.accountId ?? null,
       amount,
       occurredAt: orderReturn.occurredAt,
       reason: orderReturn.reason,
@@ -294,6 +296,12 @@ export class OrderReturnService {
           HttpStatus.NOT_FOUND,
         );
       }
+      // A sold certificate is cancelled by voiding it (docs/loyalty-stage1-api.md).
+      if (orderItem.type === OrderItemType.CERTIFICATE)
+        throw new AppException(
+          ErrorCode.ORDER_ITEM_NOT_RETURNABLE,
+          HttpStatus.CONFLICT,
+        );
       if (
         orderItem.status !== OrderItemStatus.CONFIRMED ||
         orderItem.type !== OrderItemType.PRODUCT
@@ -400,7 +408,16 @@ export class OrderReturnService {
               left.orderItemId.localeCompare(right.orderItemId),
             ),
           // Only when present, so returns without a refund keep their earlier hash.
-          ...(dto.refund ? { refund: { method: dto.refund.method } } : {}),
+          ...(dto.refund
+            ? {
+                refund: {
+                  method: dto.refund.method,
+                  ...(dto.refund.accountId && {
+                    accountId: dto.refund.accountId,
+                  }),
+                },
+              }
+            : {}),
         }),
       )
       .digest('hex');

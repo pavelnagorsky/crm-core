@@ -20,10 +20,13 @@ import {
   refundRequestHash,
 } from '../../payments/rules/payment-request-hash.js';
 import { paymentRequest } from '../../payments/rules/payment-request.rules.js';
-import { assertPaymentTrackingEnabled } from '../../payments/rules/payment-tracking.rules.js';
+import { assertPaymentAllowedByTracking } from '../../payments/rules/payment-tracking.rules.js';
 import { OrderPaymentResult } from '../interfaces/order-payment-result.interface.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
-import { orderAmountDue } from '../rules/order-payment-due.rules.js';
+import {
+  certificateEligibleBase,
+  orderAmountDue,
+} from '../rules/order-payment-due.rules.js';
 import { OrderStateRules } from '../rules/order-state.rules.js';
 import { OrderLockService } from './order-lock.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
@@ -45,22 +48,25 @@ export class OrderPaymentService {
   ) {}
 
   /**
-   * Validates a payment before any lock: payment tracking (409 PAYMENT_TRACKING_DISABLED),
-   * split shape, expectations and explicit date. Returns the request with the date in UTC.
+   * Validates a payment before any lock: split shape, certificates, expectations, explicit
+   * date and payment tracking (only certificates without it, else 409 PAYMENT_TRACKING_DISABLED).
+   * Returns the request with the date in UTC.
    */
   async prepareRequest(
     locationId: string,
     details: PaymentIntentInput,
     now: Date,
   ): Promise<PaymentRequest> {
-    // Fails fast before any lock; PaymentsFacade.record checks again under the locks.
-    assertPaymentTrackingEnabled(
-      await this.locations.getPaymentTracking(locationId),
-    );
-    return paymentRequest(
+    const request = paymentRequest(
       details,
       await this.explicitPaymentDate(locationId, details.occurredAt, now),
     );
+    // Fails fast before any lock; PaymentsFacade.record checks again under the locks.
+    assertPaymentAllowedByTracking(
+      await this.locations.getPaymentTracking(locationId),
+      request,
+    );
+    return request;
   }
 
   /** Records or replaces the payment of a sale. A visit order is paid through its booking. */
@@ -119,8 +125,11 @@ export class OrderPaymentService {
     return this.payments.record(tx, {
       locationId: order.locationId,
       orderId: order.id,
+      bookingId: null,
+      clientId: order.clientId,
       currency: order.currency,
       amountDue: orderAmountDue(order),
+      eligibleBase: certificateEligibleBase(order, null),
       request,
       defaultOccurredAt: defaultSalePaymentDate(
         order.occurredAt,
@@ -170,8 +179,10 @@ export class OrderPaymentService {
       const change = await this.payments.refund(tx, {
         locationId,
         orderId,
+        bookingId: order.bookingId,
         currency: order.currency,
         method: dto.method,
+        accountId: dto.accountId ?? null,
         amount: MoneyUtils.decimal(dto.amount),
         occurredAt,
         reason: dto.reason || null,

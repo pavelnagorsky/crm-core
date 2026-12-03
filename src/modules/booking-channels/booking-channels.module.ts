@@ -45,5 +45,6 @@ import { BookingWidgetsService } from './services/booking-widgets.service.js';
     BookingChannelPublishService,
     BookingChannelAttributionService,
   ],
+  exports: [BookingPagesService],
 })
 export class BookingChannelsModule {}

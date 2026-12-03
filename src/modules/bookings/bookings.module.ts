@@ -7,6 +7,7 @@ import { BillingCoreModule } from '../billing/billing-core.module.js';
 import { CalendarModule } from '../calendar/calendar.module.js';
 import { ClientsModule } from '../clients/clients.module.js';
 import { LocationModule } from '../location/location.module.js';
+import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
 import { PayrollModule } from '../payroll/payroll.module.js';
@@ -67,6 +68,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     AccessModule,
     BillingCoreModule,
     LocationModule,
+    LoyaltyModule,
     CalendarModule,
     ClientsModule,
     StaffModule,

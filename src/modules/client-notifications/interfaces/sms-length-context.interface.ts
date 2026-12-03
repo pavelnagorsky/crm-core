@@ -8,4 +8,8 @@ export interface SmsLengthContext {
   longestStaff: string;
   /** A short link of the real length: `klendo.by/v/Ab3dE7k`. */
   link: string;
+  /** A link to the public page of a certificate of the real length: `https://klendo.by/c/Ab3dE7kLmN`. */
+  certificateLink: string;
+  /** Currency of the location: `{amount}` and `{balance}` carry it. */
+  currency: string;
 }

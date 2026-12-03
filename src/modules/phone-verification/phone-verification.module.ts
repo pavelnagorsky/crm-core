@@ -7,6 +7,7 @@ import { PhoneVerificationCron } from './jobs/phone-verification.cron.js';
 import { PhoneCodeReservationService } from './services/phone-code-reservation.service.js';
 import { PhoneCodeService } from './services/phone-code.service.js';
 import { PhoneSmsAlertService } from './services/phone-sms-alert.service.js';
+import { PhoneTokenService } from './services/phone-token.service.js';
 import { PhoneVerificationService } from './services/phone-verification.service.js';
 import { VerifiedPhoneService } from './services/verified-phone.service.js';
 
@@ -18,9 +19,10 @@ import { VerifiedPhoneService } from './services/verified-phone.service.js';
     PhoneCodeReservationService,
     VerifiedPhoneService,
     PhoneSmsAlertService,
+    PhoneTokenService,
     PhoneVerificationService,
     PhoneVerificationCron,
   ],
-  exports: [PhoneVerificationService, VerifiedPhoneService],
+  exports: [PhoneVerificationService, VerifiedPhoneService, PhoneTokenService],
 })
 export class PhoneVerificationModule {}

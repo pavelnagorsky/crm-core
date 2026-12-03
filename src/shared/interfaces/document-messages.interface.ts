@@ -49,6 +49,26 @@ export interface DocumentMessages {
   staff: {
     sheet: string;
   };
+  certificates: {
+    sheet: string;
+    code: string;
+    serialNumber: string;
+    name: string;
+    status: string;
+    statusActive: string;
+    statusExpiring: string;
+    statusUsed: string;
+    statusExpired: string;
+    statusVoided: string;
+    initialAmount: string;
+    balance: string;
+    currency: string;
+    issuedAt: string;
+    validUntil: string;
+    soldLocation: string;
+    clientName: string;
+    clientPhone: string;
+  };
   clients: {
     sheet: string;
     firstName: string;

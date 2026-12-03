@@ -483,7 +483,7 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
         };
       },
     };
-    const journal = new PaymentReadService(tx as never);
+    const journal = new PaymentReadService(tx as never, { certificateCodes: async () => new Map() } as never);
     const payments = {
       totalsByOrders: (ids: string[]) => journal.totalsByOrders(ids, tx),
     };
@@ -504,6 +504,8 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
         new BookingVisitsService(tx as never),
       ),
       payments as never,
+      { soldCertificates: async () => new Map() } as never,
+      {} as never,
     );
     const bookingHistory = new ClientBookingHistoryService(
       tx as never,

@@ -10,5 +10,8 @@ export const STAFF_SMS_KIND_LABELS: Record<SmsMessageKind, string> = {
   [SmsMessageKind.STAFF_CANCELLED]: 'отмена записи',
   [SmsMessageKind.REMINDER]: 'напоминание о записи',
   [SmsMessageKind.REVIEW_REQUEST]: 'просьба об отзыве',
+  [SmsMessageKind.CERTIFICATE_LINK]: 'ссылка на сертификат',
+  [SmsMessageKind.CERTIFICATE_REDEEMED]: 'оплата сертификатом',
+  [SmsMessageKind.CERTIFICATE_EXPIRING]: 'срок сертификата',
   [SmsMessageKind.TEST]: 'тестовая SMS',
 };

@@ -42,6 +42,8 @@ export function bookingRequestHash(
         preferredStaffIds: dto.preferredStaffIds ?? null,
         // The code changes the discount and so the price the guest agreed to.
         promoCode: dto.promoCode ?? null,
+        // The certificate the guest named is part of the request they confirmed.
+        certificateCode: dto.certificateCode?.trim() || null,
       }),
     )
     .digest('hex');

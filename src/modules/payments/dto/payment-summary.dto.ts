@@ -15,7 +15,7 @@ export class PaymentSummaryDto {
     enum: PaymentStatus,
     enumName: 'PaymentStatus',
     description:
-      'Derived from amountDue and the active records: NOT_REQUIRED (no records, nothing due), NOT_SPECIFIED (no records, something due, payment tracked), NOT_TRACKED (no records, something due, but the visit or sale is not in payment tracking: tracking is DISABLED, or the visit (by startAt) or sale (by occurredAt) is before Location.paymentTrackingSince; show nothing), PAID, UNDERPAID, OVERPAID (records exist; paidAmount compared with amountDue, regardless of tracking).',
+      'Derived from amountDue and the active records (certificates included): NOT_REQUIRED (no records, nothing due), NOT_SPECIFIED (no records, something due, payment tracked), NOT_TRACKED (no records, something due, but the visit or sale is not in payment tracking: tracking is DISABLED, or the visit (by startAt) or sale (by occurredAt) is before Location.paymentTrackingSince; show nothing), PAID, UNDERPAID, OVERPAID (records exist; paidAmount compared with amountDue, regardless of tracking).',
   })
   status: PaymentStatus;
 
@@ -23,7 +23,8 @@ export class PaymentSummaryDto {
   amountDue: string;
 
   @ApiSignedAmount({
-    description: 'Active payments minus active refunds.',
+    description:
+      'Active payments minus active refunds, certificates included (cash + card + certificateAmount).',
   })
   paidAmount: string;
 
@@ -32,6 +33,12 @@ export class PaymentSummaryDto {
 
   @ApiSignedAmount({ description: 'Net card: payments minus refunds.' })
   cardAmount: string;
+
+  @ApiSignedAmount({
+    description:
+      'Net gift certificates: payments minus refunds to certificates. Not money: reports of money take only cashAmount and cardAmount.',
+  })
+  certificateAmount: string;
 
   @ApiProperty({
     type: () => PaymentOperationDto,
@@ -59,10 +66,14 @@ export class PaymentSummaryDto {
     dto.paidAmount = MoneyUtils.format(totals?.paidAmount);
     dto.cashAmount = MoneyUtils.format(totals?.cashAmount);
     dto.cardAmount = MoneyUtils.format(totals?.cardAmount);
+    dto.certificateAmount = MoneyUtils.format(totals?.certificateAmount);
+    const codes = totals?.certificateCodes ?? new Map<string, string>();
     dto.payment = totals?.payment
-      ? PaymentOperationDto.fromEntity(totals.payment)
+      ? PaymentOperationDto.fromEntity(totals.payment, codes)
       : null;
-    dto.refunds = (totals?.refunds ?? []).map(PaymentOperationDto.fromEntity);
+    dto.refunds = (totals?.refunds ?? []).map((refund) =>
+      PaymentOperationDto.fromEntity(refund, codes),
+    );
     return dto;
   }
 }

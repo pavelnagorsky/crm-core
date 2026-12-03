@@ -59,6 +59,7 @@ const PARTIALS: Record<string, string> = {
   billingRow: 'billing-row',
   bookingDetails: 'booking-details',
   button: 'button',
+  certificateCard: 'certificate-card',
   greeting: 'greeting',
   linkFallback: 'link-fallback',
 };

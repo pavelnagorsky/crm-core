@@ -14,7 +14,8 @@ export class PhoneVerificationResponseDto {
     type: String,
     format: 'uuid',
     nullable: true,
-    description: 'Null only when the phone is already verified',
+    description:
+      'Id of the attempt; confirm and the request without a code use it',
   })
   verificationId: string | null;
 

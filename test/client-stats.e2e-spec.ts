@@ -364,7 +364,7 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
       new ClientReviewStatsService(tx as never),
       {
         totalsByOrders: (ids: string[]) =>
-          new PaymentReadService(tx as never).totalsByOrders(ids),
+          new PaymentReadService(tx as never, { certificateCodes: async () => new Map() } as never).totalsByOrders(ids),
       } as never,
       new StaffAccessService({
         resolveOwnProfile: async () => {

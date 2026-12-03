@@ -1,0 +1,373 @@
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Prisma } from '@prisma/client';
+import { LOYALTY_CERTIFICATE_REDEEMED_EVENT } from './constants/loyalty-events.constants.js';
+import { CertificateRedeemedEvent } from './interfaces/certificate-redeemed-event.interface.js';
+import { NotifyCertificateRedeemedInput } from './interfaces/notify-certificate-redeemed-input.interface.js';
+import { IFrontendConfig } from '../../config/interfaces/frontend-config.interface.js';
+import { AppException } from '../../shared/exceptions/app.exception.js';
+import { CertificateLedgerRange } from './interfaces/certificate-ledger-range.interface.js';
+import { CertificateMovement } from './interfaces/certificate-movement.interface.js';
+import { CertificateRedeemedHere } from './interfaces/certificate-redeemed-here.interface.js';
+import { CertificateRevenueSeriesRange } from './interfaces/certificate-revenue-series-range.interface.js';
+import { CertificateRevenueSeriesRow } from './interfaces/certificate-revenue-series-row.interface.js';
+import { PublicCertificateCheck } from './interfaces/public-certificate-check.interface.js';
+import { CertificateUnusableReason } from './enums/certificate-unusable-reason.enum.js';
+import { CertificateIneligibility } from './interfaces/certificate-ineligibility.interface.js';
+import { CertificateRedeemCheck } from './interfaces/certificate-redeem-check.interface.js';
+import { CertificateSaleTerms } from './interfaces/certificate-sale-terms.interface.js';
+import { ChangeCertificateClientInput } from './interfaces/change-certificate-client-input.interface.js';
+import { ExtendCertificateInput } from './interfaces/extend-certificate-input.interface.js';
+import { IssueCertificateInput } from './interfaces/issue-certificate-input.interface.js';
+import { LoyaltyAccountChange } from './interfaces/loyalty-account-change.interface.js';
+import { LoyaltyAccountWithLocations } from './interfaces/loyalty-account-with-locations.interface.js';
+import { LoyaltyEntryMeta } from './interfaces/loyalty-entry-meta.interface.js';
+import { RedeemCertificateInput } from './interfaces/redeem-certificate-input.interface.js';
+import { RedeemCertificateResult } from './interfaces/redeem-certificate-result.interface.js';
+import { RefundToCertificateInput } from './interfaces/refund-to-certificate-input.interface.js';
+import { ReverseRedeemInput } from './interfaces/reverse-redeem-input.interface.js';
+import { VoidCertificateInput } from './interfaces/void-certificate-input.interface.js';
+import { VoidSaleCertificatesInput } from './interfaces/void-sale-certificates-input.interface.js';
+import {
+  certificatePublicUrl,
+  formatCertificateCode,
+  formatCertificateSerial,
+  normalizeCertificateCode,
+} from './rules/certificate-code.rules.js';
+import {
+  certificateRedeemIneligibility,
+  certificateUnusableReason,
+  isValidAtLocation,
+} from './rules/certificate-eligibility.rules.js';
+import {
+  certificateEntryDate,
+  certificateToday,
+  isCertificateExpiringSoon,
+} from './rules/certificate-validity.rules.js';
+import { SoldCertificate } from './interfaces/sold-certificate.interface.js';
+import { CertificateOrderReadsService } from './services/certificate-order-reads.service.js';
+import { CertificateTemplatesService } from './services/certificate-templates.service.js';
+import { LoyaltyAccountsService } from './services/loyalty-accounts.service.js';
+import { LoyaltyAnalyticsService } from './services/loyalty-analytics.service.js';
+import { LoyaltyPublicService } from './services/loyalty-public.service.js';
+import { LoyaltyLedgerService } from './services/loyalty-ledger.service.js';
+
+type Tx = Prisma.TransactionClient;
+
+/**
+ * Public API of the loyalty domain (docs/loyalty-stage1-api.md). Journal writes run inside
+ * the caller's transaction and lock the accounts they change; a caller changing several
+ * accounts calls `lockAccounts` with all of them first.
+ */
+@Injectable()
+export class LoyaltyFacade {
+  private readonly frontendDomain: string;
+
+  constructor(
+    private readonly ledger: LoyaltyLedgerService,
+    private readonly accounts: LoyaltyAccountsService,
+    private readonly templates: CertificateTemplatesService,
+    private readonly publicReads: LoyaltyPublicService,
+    private readonly analytics: LoyaltyAnalyticsService,
+    private readonly orderReads: CertificateOrderReadsService,
+    config: ConfigService,
+    private readonly eventEmitter: EventEmitter2,
+  ) {
+    this.frontendDomain = config.get<IFrontendConfig>('frontend')!.domain;
+  }
+
+  // ─── Journal writes (caller's transaction) ─────────────────────────────────
+
+  /** Locks accounts with SELECT ... FOR UPDATE in id order; missing ids are absent. */
+  lockAccounts(
+    tx: Tx,
+    accountIds: readonly string[],
+  ): Promise<Map<string, LoyaltyAccountWithLocations>> {
+    return this.ledger.lockAccounts(tx, accountIds);
+  }
+
+  /** ACTIVE certificate of a confirmed CERTIFICATE line: code, serial number, link, ISSUE. */
+  issueCertificate(
+    tx: Tx,
+    input: IssueCertificateInput,
+  ): Promise<LoyaltyAccountWithLocations> {
+    return this.ledger.issueCertificate(tx, input);
+  }
+
+  /** REDEEM of a CERTIFICATE payment record; links a certificate without a client to the order client. */
+  redeem(tx: Tx, input: RedeemCertificateInput): Promise<RedeemCertificateResult> {
+    return this.ledger.redeem(tx, input);
+  }
+
+  /** REDEEM_REVERSAL of a voided CERTIFICATE record (replacement, void, undo). */
+  reverseRedeem(
+    tx: Tx,
+    input: ReverseRedeemInput,
+  ): Promise<LoyaltyAccountWithLocations> {
+    return this.ledger.reverseRedeem(tx, input);
+  }
+
+  /** REFUND of order money to the certificate. */
+  refund(
+    tx: Tx,
+    input: RefundToCertificateInput,
+  ): Promise<LoyaltyAccountWithLocations> {
+    return this.ledger.refund(tx, input);
+  }
+
+  /** Voids the untouched certificates of a voided sale; 409 CERTIFICATE_ALREADY_USED otherwise. */
+  voidForSale(
+    tx: Tx,
+    input: VoidSaleCertificatesInput,
+  ): Promise<LoyaltyAccountWithLocations[]> {
+    return this.ledger.voidForSale(tx, input);
+  }
+
+  /** Manual void of the whole balance; an already VOIDED account is returned unchanged. */
+  voidAccount(tx: Tx, input: VoidCertificateInput): Promise<LoyaltyAccountChange> {
+    return this.ledger.voidAccount(tx, input);
+  }
+
+  /** Expiry of an ACTIVE account (EXPIRE, or USED without a line at balance 0). */
+  expire(
+    tx: Tx,
+    accountId: string,
+    meta: LoyaltyEntryMeta,
+  ): Promise<LoyaltyAccountChange> {
+    return this.ledger.expire(tx, accountId, meta);
+  }
+
+  /** Later last day; an EXPIRED account gets its burnt balance back. */
+  extend(
+    tx: Tx,
+    input: ExtendCertificateInput,
+  ): Promise<LoyaltyAccountWithLocations> {
+    return this.ledger.extend(tx, input);
+  }
+
+  /** Manual client link or unlink (CLIENT_LINKED with the reason). */
+  changeClient(
+    tx: Tx,
+    input: ChangeCertificateClientInput,
+  ): Promise<LoyaltyAccountChange> {
+    return this.ledger.changeClient(tx, input);
+  }
+
+  // ─── Notifications ─────────────────────────────────────────────────────────
+
+  /**
+   * A payment spent a certificate: tells the notification side to send «оплачено сертификатом»
+   * to the client of the certificate. Call it AFTER the commit of the payment, once per
+   * certificate whose amount in this payment is new or changed (a replacement that leaves the
+   * amount as it was does not repeat the notice). Never throws: the notice must not fail a
+   * payment that is already on record.
+   */
+  notifyRedeemed(input: NotifyCertificateRedeemedInput): void {
+    const event: CertificateRedeemedEvent = {
+      accountId: input.accountId,
+      amount: new Prisma.Decimal(input.amount).toFixed(2),
+      locationId: input.locationId,
+      paymentOperationId: input.paymentOperationId,
+    };
+    this.eventEmitter.emit(LOYALTY_CERTIFICATE_REDEEMED_EVENT, event);
+  }
+
+  // ─── Templates ─────────────────────────────────────────────────────────────
+
+  /**
+   * A template sold at a location, with the amount: 404, 409 CERTIFICATE_TEMPLATE_NOT_ON_SALE
+   * `{ templateId }`, 400 VALIDATION_ERROR `amount` (RANGE out of bounds or missing).
+   */
+  resolveTemplateForSale(
+    locationId: string,
+    templateId: string,
+    amount: string | null | undefined,
+    tx?: Tx,
+  ): Promise<CertificateSaleTerms> {
+    return this.templates.resolveForSale(locationId, templateId, amount, tx);
+  }
+
+  // ─── Reads ─────────────────────────────────────────────────────────────────
+
+  findAccount(
+    accountId: string,
+    tx?: Tx,
+  ): Promise<LoyaltyAccountWithLocations | null> {
+    return this.accounts.findById(accountId, tx);
+  }
+
+  /** A certificate of the brand by an entered code; null when not found or malformed. */
+  findCertificateByCode(
+    brandId: string,
+    code: string,
+    tx?: Tx,
+  ): Promise<LoyaltyAccountWithLocations | null> {
+    return this.accounts.findByCode(brandId, code, tx);
+  }
+
+  findByPublicToken(token: string): Promise<LoyaltyAccountWithLocations | null> {
+    return this.accounts.findByPublicToken(token);
+  }
+
+  /** Displayed codes (K7M-4QX2) of certificate accounts by id, for payment parts. */
+  certificateCodes(accountIds: readonly string[]): Promise<Map<string, string>> {
+    return this.orderReads.codes(accountIds);
+  }
+
+  /** Certificates sold by CERTIFICATE order lines, by order item id. */
+  soldCertificates(
+    orderItemIds: readonly string[],
+  ): Promise<Map<string, SoldCertificate>> {
+    return this.orderReads.soldByOrderItems(orderItemIds);
+  }
+
+  // ─── Online booking ────────────────────────────────────────────────────────
+
+  /** A typed code at a location of its brand: the certificate and its status; 404 CERTIFICATE_NOT_FOUND. */
+  checkPublicCode(
+    locationId: string,
+    code: string,
+  ): Promise<PublicCertificateCheck> {
+    return this.publicReads.check(locationId, code);
+  }
+
+  /**
+   * The code to store on a booking of the location: normalized, of an ACTIVE certificate valid
+   * there. 409 CERTIFICATE_NOT_USABLE `{ status }` otherwise.
+   */
+  assertCodeForBooking(
+    locationId: string,
+    code: string,
+    tx?: Tx,
+  ): Promise<string> {
+    return this.publicReads.assertUsableForBooking(locationId, code, tx);
+  }
+
+  /** ACTIVE certificates linked to a client, valid at the location, soonest expiry first. */
+  findUsableForClient(
+    brandId: string,
+    clientId: string,
+    locationId: string,
+  ): Promise<LoyaltyAccountWithLocations[]> {
+    return this.publicReads.usableForClient(brandId, clientId, locationId);
+  }
+
+  // ─── Analytics ─────────────────────────────────────────────────────────────
+
+  /** Balance and movement of the certificates sold at the location (docs/loyalty-stage1-api.md, section 10). */
+  certificateMovement(range: CertificateLedgerRange): Promise<CertificateMovement> {
+    return this.analytics.movement(range);
+  }
+
+  /** Paid by certificates at the location in the period, whoever sold them. */
+  certificateRedeemedHere(
+    range: CertificateLedgerRange,
+  ): Promise<CertificateRedeemedHere> {
+    return this.analytics.redeemedHere(range);
+  }
+
+  /** Certificate adjustment of the dashboard revenue: sales - redemptions - money paid back at a void. */
+  certificateRevenue(range: CertificateLedgerRange): Promise<Prisma.Decimal> {
+    return this.analytics.revenue(range);
+  }
+
+  /** The same adjustment per bucket of the revenue series. */
+  certificateRevenueSeries(
+    range: CertificateRevenueSeriesRange,
+  ): Promise<CertificateRevenueSeriesRow[]> {
+    return this.analytics.revenueSeries(range);
+  }
+
+  // ─── Rules ─────────────────────────────────────────────────────────────────
+
+  /**
+   * Checks of one certificate in a payment, in the contract order: NOT_FOUND (404), VOIDED,
+   * EXPIRED, WRONG_LOCATION, BALANCE_EXCEEDED (409). Null when it may pay. The scope check
+   * (CERTIFICATE_SCOPE_EXCEEDED) needs the order and is the caller's.
+   */
+  redeemIneligibility(
+    account: LoyaltyAccountWithLocations | null,
+    check: CertificateRedeemCheck,
+  ): CertificateIneligibility | null {
+    return certificateRedeemIneligibility(account, check);
+  }
+
+  /** Throws the first failed check of `redeemIneligibility` with its responseValue. */
+  assertCanRedeem(
+    account: LoyaltyAccountWithLocations | null,
+    check: CertificateRedeemCheck,
+  ): asserts account is LoyaltyAccountWithLocations {
+    const problem = certificateRedeemIneligibility(account, check);
+    if (problem)
+      throw new AppException(problem.error, problem.status, problem.responseValue);
+  }
+
+  /** Lookup reason at the location now (WRONG_SCOPE is the caller's); null when usable. */
+  unusableReason(
+    account: LoyaltyAccountWithLocations,
+    locationId: string,
+    now: Date,
+  ): CertificateUnusableReason | null {
+    return certificateUnusableReason(
+      account,
+      locationId,
+      certificateToday(now, account.timezone),
+    );
+  }
+
+  isValidAtLocation(
+    account: LoyaltyAccountWithLocations,
+    locationId: string,
+  ): boolean {
+    return isValidAtLocation(account, locationId);
+  }
+
+  /** «Истекает»: ACTIVE and at most 14 days left in the account zone. */
+  isExpiringSoon(
+    account: Pick<LoyaltyAccountWithLocations, 'status' | 'validUntil' | 'timezone'>,
+    now: Date,
+  ): boolean {
+    return isCertificateExpiringSoon(account, now);
+  }
+
+  /** Day "YYYY-MM-DD" of a moment in the account zone (payment day, today). */
+  accountDay(account: { timezone: string }, at: Date): string {
+    return certificateToday(at, account.timezone);
+  }
+
+  /**
+   * Day of a payment with the certificate in its zone, for the validity check: the payment
+   * day, or the sale day when the payment is dated before the sale (its REDEEM is dated at the
+   * sale, see `certificateEntryDate`).
+   */
+  redeemDay(
+    account: { timezone: string; issuedAt: Date },
+    occurredAt: Date,
+  ): string {
+    return certificateToday(
+      certificateEntryDate(account, occurredAt),
+      account.timezone,
+    );
+  }
+
+  /** Stored form of an entered code, or null when it cannot be a code. */
+  normalizeCode(input: string): string | null {
+    return normalizeCertificateCode(input);
+  }
+
+  /** K7M-4QX2. */
+  formatCode(code: string): string {
+    return formatCertificateCode(code);
+  }
+
+  /** № 000124. */
+  formatSerial(serialNumber: number): string {
+    return formatCertificateSerial(serialNumber);
+  }
+
+  /** <frontend>/c/<publicToken>. */
+  publicUrl(publicToken: string): string {
+    return certificatePublicUrl(this.frontendDomain, publicToken);
+  }
+}

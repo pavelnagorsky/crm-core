@@ -26,7 +26,7 @@ import {
 } from '../../../payments/rules/payment-occurred-at.rules.js';
 import { paymentRequestHash } from '../../../payments/rules/payment-request-hash.js';
 import { paymentRequest } from '../../../payments/rules/payment-request.rules.js';
-import { assertPaymentTrackingEnabled } from '../../../payments/rules/payment-tracking.rules.js';
+import { assertPaymentAllowedByTracking } from '../../../payments/rules/payment-tracking.rules.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { PayBookingDto } from '../../dto/pay-booking.dto.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
@@ -38,6 +38,7 @@ import { VisitPaymentPlan } from '../../interfaces/visit-payment-plan.interface.
 import {
   completesOnPayment,
   visitAmountDue,
+  visitServicesDue,
 } from '../../rules/visit-payment-due.rules.js';
 import {
   assertProductsConfirmable,
@@ -285,24 +286,26 @@ export class BookingPaymentService {
       this.payments.publish(outcome.change, actor, outcome.booking.id);
   }
 
-  /** The payment of the step, validated: tracking enabled, split, expectations, date. */
+  /**
+   * The payment of the step, validated: split, certificates, expectations, date and payment
+   * tracking (only certificates without it).
+   */
   private async planPayment(
     locationId: string,
     input: PaymentInputDto,
     timezone: string,
     now: Date,
   ): Promise<NonNullable<VisitPaymentPlan['payment']>> {
-    // Fails fast before any lock; PaymentsFacade.record checks again under the locks.
-    assertPaymentTrackingEnabled(
-      await this.locations.getPaymentTracking(locationId),
-    );
-    return {
+    const request = paymentRequest(
       input,
-      request: paymentRequest(
-        input,
-        resolvePaymentDate(input.occurredAt, timezone, now),
-      ),
-    };
+      resolvePaymentDate(input.occurredAt, timezone, now),
+    );
+    // Fails fast before any lock; PaymentsFacade.record checks again under the locks.
+    assertPaymentAllowedByTracking(
+      await this.locations.getPaymentTracking(locationId),
+      request,
+    );
+    return { input, request };
   }
 
   /** `pay` after the key lock: locks the booking and checks the participant again. */
@@ -330,11 +333,19 @@ export class BookingPaymentService {
     actor: AuditActor,
   ): Promise<PaymentChange | null> {
     if (!plan.payment) return null;
+    const productsNet = this.orders.productsNet(order);
     return this.payments.record(tx, {
       locationId: booking.locationId,
       orderId: order.id,
+      bookingId: booking.id,
+      clientId: booking.clientId,
       currency: order.currency,
-      amountDue: visitAmountDue(booking, this.orders.productsNet(order)),
+      amountDue: visitAmountDue(booking, productsNet),
+      // Certificates pay the services of the visit by its booking, as the amount due.
+      eligibleBase: {
+        services: visitServicesDue(booking),
+        products: productsNet,
+      },
       request: plan.payment.request,
       defaultOccurredAt: defaultVisitPaymentDate(
         booking.startAt,

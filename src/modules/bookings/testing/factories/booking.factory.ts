@@ -63,6 +63,7 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
     notes: null,
     internalNotes: null,
     promoCode: null,
+    certificateCode: null,
     phoneUnverified: false,
     requestIp: null,
     cancellationReason: null,

@@ -6,6 +6,7 @@ import { BookingExecutionMode } from '../enums/booking-execution-mode.enum.js';
 import { BookingChannel } from '../enums/booking-channel.enum.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { formatCertificateCode } from '../../loyalty/rules/certificate-code.rules.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { BookingClientNoticeDto } from './booking-client-notice.dto.js';
 import { BookingItemResponseDto } from './booking-item-response.dto.js';
@@ -121,6 +122,15 @@ export class BookingResponseDto {
   promoCode: string | null;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'K7M-4QX2',
+    description:
+      'Gift certificate code the client named when booking, with a hyphen. Not a payment: the certificate is spent when the visit is paid',
+  })
+  certificateCode: string | null;
+
+  @ApiProperty({
     type: Boolean,
     description:
       'An online request sent without the SMS code: the phone of the client is not confirmed',
@@ -191,6 +201,9 @@ export class BookingResponseDto {
     dto.notes = booking.notes;
     dto.internalNotes = booking.internalNotes;
     dto.promoCode = booking.promoCode;
+    dto.certificateCode = booking.certificateCode
+      ? formatCertificateCode(booking.certificateCode)
+      : null;
     dto.phoneUnverified = booking.phoneUnverified;
     dto.createdAt = booking.createdAt;
     dto.updatedAt = booking.updatedAt;

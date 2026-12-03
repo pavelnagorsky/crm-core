@@ -330,6 +330,18 @@
 | `GET /locations/:locationId/public` | `findPublic` | P: `public` | — |
 | `DELETE /locations/:locationId` | `delete` | L: `location.settings:write` | — |
 
+## loyalty
+
+[Исходники](../../src/modules/loyalty/controllers/). Контракт: [сертификаты, этап 1](../loyalty-stage1-api.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /brands/:brandId/certificate-templates` | `list` | G: `loyalty:read` | `includeOffSale=false` - только продаваемые. |
+| `POST /brands/:brandId/certificate-templates` | `create` | G: `loyalty.settings:write` | - |
+| `PUT /brands/:brandId/certificate-templates/:templateId` | `update` | G: `loyalty.settings:write` | - |
+| `DELETE /brands/:brandId/certificate-templates/:templateId` | `delete` | G: `loyalty.settings:write` | - |
+| `GET /locations/:locationId/certificate-templates` | `listForSale` | L: `order:write` | Шаблоны, которые продаются в филиале. |
+
 ## orders
 
 [Исходник](../../src/modules/orders/controllers/orders.controller.ts)

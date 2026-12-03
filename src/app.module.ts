@@ -39,6 +39,10 @@ import { OrdersModule } from './modules/orders/orders.module.js';
 import { PayrollModule } from './modules/payroll/payroll.module.js';
 import { ClientNotificationsModule } from './modules/client-notifications/client-notifications.module.js';
 import { StaffNotificationsModule } from './modules/staff-notifications/staff-notifications.module.js';
+import { CertificateLookupModule } from './modules/loyalty/lookup/certificate-lookup.module.js';
+import { LoyaltyCertificatesModule } from './modules/loyalty-certificates/loyalty-certificates.module.js';
+import { LoyaltyModule } from './modules/loyalty/loyalty.module.js';
+import { LoyaltyPublicModule } from './modules/loyalty-public/loyalty-public.module.js';
 import { ProductsAnalyticsModule } from './modules/products/analytics/products-analytics.module.js';
 import { ProductImportModule } from './modules/product-import/product-import.module.js';
 import { ProductsModule } from './modules/products/products.module.js';
@@ -117,6 +121,10 @@ import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.j
     SmsConnectionModule,
     ClientNotificationsModule,
     StaffNotificationsModule,
+    LoyaltyModule,
+    LoyaltyCertificatesModule,
+    CertificateLookupModule,
+    LoyaltyPublicModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })

@@ -1,5 +1,5 @@
-/** Variables a stored SMS text may hold. */
-export const SMS_TEXT_VARIABLES = [
+/** Variables of the SMS about a booking. */
+export const SMS_BOOKING_TEXT_VARIABLES = [
   'salon',
   'date',
   'time',
@@ -8,6 +8,29 @@ export const SMS_TEXT_VARIABLES = [
   'address',
   'locationPhone',
   'link',
+] as const;
+
+/**
+ * Variables of the SMS about a certificate: {amount} is the face value or the payment
+ * ("40 BYN"), {balance} the balance, {validUntil} is "ДД.ММ.ГГГГ", {code} is "K7M-4QX2",
+ * {link} is the full link to the public page of the certificate.
+ */
+export const SMS_CERTIFICATE_TEXT_VARIABLES = [
+  'salon',
+  'amount',
+  'balance',
+  'validUntil',
+  'code',
+  'link',
+] as const;
+
+/** Variables a stored SMS text may hold. */
+export const SMS_TEXT_VARIABLES = [
+  ...SMS_BOOKING_TEXT_VARIABLES,
+  'amount',
+  'balance',
+  'validUntil',
+  'code',
 ] as const;
 
 export type SmsTextVariable = (typeof SMS_TEXT_VARIABLES)[number];

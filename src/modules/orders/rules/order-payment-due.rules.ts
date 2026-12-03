@@ -6,18 +6,29 @@ import {
   Prisma,
 } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
+import { CertificateEligibleBase } from '../../payments/interfaces/certificate-eligible-base.interface.js';
 import { OrderDueLine } from '../interfaces/order-due-line.interface.js';
 import { OrderDueSource } from '../interfaces/order-due-source.interface.js';
 import { LockedOrder } from '../interfaces/locked-order.interface.js';
 
-/** Confirmed lines minus their posted returns. Drafts are not sold, reversed lines are gone. */
+/** Lines certificates may pay for services (docs/loyalty-stage1-api.md, «На что можно тратить»). */
+const SERVICE_TYPES: readonly OrderItemType[] = [
+  OrderItemType.SERVICE,
+  OrderItemType.BUNDLE,
+  OrderItemType.CUSTOM,
+];
+
+/**
+ * Confirmed lines of the given types (all with null) minus their posted returns. Drafts are
+ * not sold, reversed lines are gone.
+ */
 function confirmedNet(
   lines: readonly OrderDueLine[],
-  productsOnly: boolean,
+  types: readonly OrderItemType[] | null,
 ): Prisma.Decimal {
   return lines.reduce((sum, line) => {
     if (line.status !== OrderItemStatus.CONFIRMED) return sum;
-    if (productsOnly && line.type !== OrderItemType.PRODUCT) return sum;
+    if (types && !types.includes(line.type)) return sum;
     const returned = line.returnItems.reduce(
       (total, item) =>
         item.return.status === OrderReturnStatus.POSTED
@@ -33,7 +44,7 @@ function confirmedNet(
 export function orderProductsNet(
   order: Pick<OrderDueSource, 'items'>,
 ): Prisma.Decimal {
-  return confirmedNet(order.items, true);
+  return confirmedNet(order.items, [OrderItemType.PRODUCT]);
 }
 
 /**
@@ -43,7 +54,24 @@ export function orderProductsNet(
  */
 export function orderAmountDue(order: OrderDueSource): Prisma.Decimal {
   if (order.status !== OrderStatus.ACTIVE) return MoneyUtils.decimal(0);
-  return confirmedNet(order.items, false);
+  return confirmedNet(order.items, null);
+}
+
+/**
+ * What certificates may pay in an order: services (for a visit order its booking services,
+ * as the amount due; for a sale its service lines) and the products net of returns. 0 for a
+ * voided order. CERTIFICATE lines are never part of it.
+ */
+export function certificateEligibleBase(
+  order: OrderDueSource,
+  visitServicesDue: Prisma.Decimal | null,
+): CertificateEligibleBase {
+  if (order.status !== OrderStatus.ACTIVE)
+    return { services: MoneyUtils.decimal(0), products: MoneyUtils.decimal(0) };
+  return {
+    services: visitServicesDue ?? confirmedNet(order.items, SERVICE_TYPES),
+    products: orderProductsNet(order),
+  };
 }
 
 /**

@@ -21,6 +21,7 @@ function journal(
       payments: active.filter((record) => record.type === PaymentType.PAYMENT),
     } as OrderPaymentTotals['payment'],
     refunds: [],
+    certificateCodes: new Map(),
   };
 }
 
@@ -100,5 +101,22 @@ describe('paymentSummary', () => {
     );
     expect(summary.status).toBe(PaymentStatus.UNDERPAID);
     expect(summary.unpaid.toFixed(2)).toBe('30.00');
+  });
+
+  it('stays NOT_TRACKED and owes nothing for certificates alone without tracking', () => {
+    const summary = paymentSummary(
+      d(120),
+      journal([
+        {
+          type: PaymentType.PAYMENT,
+          method: PaymentMethod.CERTIFICATE,
+          amount: '50.00',
+        },
+      ]),
+      false,
+    );
+    expect(summary.status).toBe(PaymentStatus.NOT_TRACKED);
+    expect(summary.unpaid.toFixed(2)).toBe('0.00');
+    expect(summary.methods).toEqual([PaymentMethod.CERTIFICATE]);
   });
 });

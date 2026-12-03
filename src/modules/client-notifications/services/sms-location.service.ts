@@ -1,4 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
+import { certificatePublicUrl } from '../../loyalty/rules/certificate-code.rules.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { SmsLengthContext } from '../interfaces/sms-length-context.interface.js';
@@ -6,19 +9,28 @@ import { SmsLocationProfile } from '../interfaces/sms-location-profile.interface
 import { smsAddress } from '../rules/sms-text.rules.js';
 import { BookingShortLinkService } from './booking-short-link.service.js';
 
+/** A public token of the real length (10 characters), for the worst-case length of `{link}` of a certificate. */
+const CERTIFICATE_LINK_SAMPLE_TOKEN = 'Ab3dE7kLmN';
+
 /** Location values SMS texts are rendered and measured with; read through the cached profiles. */
 @Injectable()
 export class SmsLocationService {
+  private readonly frontendDomain: string;
+
   constructor(
     private readonly locations: LocationService,
     private readonly staff: StaffService,
     private readonly shortLinks: BookingShortLinkService,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.frontendDomain = config.get<IFrontendConfig>('frontend')!.domain;
+  }
 
   async profile(locationId: string): Promise<SmsLocationProfile> {
     const location = await this.locations.findPublicProfile(locationId);
     return {
       timezone: location.timezone,
+      currency: location.currency,
       salon: location.brand.name,
       address: smsAddress(location.city, location.addressLine),
       locationPhone: location.phone ?? '',
@@ -44,6 +56,11 @@ export class SmsLocationService {
       locationPhone: profile.locationPhone || null,
       longestStaff,
       link: this.shortLinks.sample(),
+      certificateLink: certificatePublicUrl(
+        this.frontendDomain,
+        CERTIFICATE_LINK_SAMPLE_TOKEN,
+      ),
+      currency: profile.currency,
     };
   }
 }

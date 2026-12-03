@@ -29,6 +29,15 @@ const visit = (
 
 const paid = (amount: string) => ({
   paidAmount: dec(amount),
+  cashAmount: dec(amount),
+  cardAmount: dec('0'),
+  hasRecords: true,
+});
+
+const certificatesOnly = (amount: string) => ({
+  paidAmount: dec(amount),
+  cashAmount: dec('0'),
+  cardAmount: dec('0'),
   hasRecords: true,
 });
 
@@ -74,9 +83,25 @@ describe('unpaidAmount', () => {
     expect(
       unpaidAmount(
         visit({ services: dec('0'), products: dec('0') }),
-        { paidAmount: dec('0'), hasRecords: true },
+        paid('0'),
         tracked,
       ).toString(),
     ).toBe('0');
+  });
+
+  it('is zero for a certificate-only payment where payments are not tracked', () => {
+    const disabled: PaymentTracking = {
+      mode: PaymentTrackingMode.DISABLED,
+      since: tracked.since,
+    };
+    expect(
+      unpaidAmount(visit(), certificatesOnly('50'), disabled).toString(),
+    ).toBe('0');
+  });
+
+  it('is due minus paid for a certificate-only payment where payments are tracked', () => {
+    expect(
+      unpaidAmount(visit(), certificatesOnly('50'), tracked).toString(),
+    ).toBe('70');
   });
 });

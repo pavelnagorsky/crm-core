@@ -75,4 +75,45 @@ describe('sale request identity', () => {
       saleRequestHash('location', request),
     );
   });
+
+  describe('with certificates', () => {
+    const certificates = [
+      { templateId: 't-1', amount: '50', sellerStaffId: 'seller' },
+      { templateId: 't-2' },
+    ];
+
+    it('keeps the hash of a sale without certificates', () => {
+      expect(saleRequestHash('location', { ...request, certificates: [] })).toBe(
+        saleRequestHash('location', request),
+      );
+    });
+
+    it('normalizes certificate amounts and order', () => {
+      expect(saleRequestHash('location', { ...request, certificates })).toBe(
+        saleRequestHash('location', {
+          ...request,
+          certificates: [
+            { templateId: 't-2', amount: null, sellerStaffId: null },
+            { templateId: 't-1', amount: '50.00', sellerStaffId: 'seller' },
+          ],
+        }),
+      );
+    });
+
+    it.each([
+      ['another template', [{ templateId: 't-3' }]],
+      ['another amount', [{ templateId: 't-2', amount: '60' }]],
+      ['another seller', [{ templateId: 't-2', sellerStaffId: 'other' }]],
+    ])('tells %s apart', (_, other) => {
+      expect(
+        saleRequestHash('location', { ...request, certificates: [{ templateId: 't-2' }] }),
+      ).not.toBe(saleRequestHash('location', { ...request, certificates: other }));
+    });
+
+    it('tells a sale with a certificate from one without', () => {
+      expect(saleRequestHash('location', { ...request, certificates })).not.toBe(
+        saleRequestHash('location', request),
+      );
+    });
+  });
 });

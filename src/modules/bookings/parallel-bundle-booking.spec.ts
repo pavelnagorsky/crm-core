@@ -26,6 +26,7 @@ import { PricingSnapshotService } from '../pricing/services/pricing-snapshot.ser
 import { ReadConsistency } from '../../shared/cache/enums/read-consistency.enum.js';
 import { phoneGuardStub } from './testing/phone-guard.stub.js';
 import { pricingContextStub } from '../pricing/testing/pricing-context.stub.js';
+import { loyaltyStub } from './testing/loyalty.stub.js';
 import { clientNotificationsStub } from './testing/client-notifications.stub.js';
 
 function setup() {
@@ -275,6 +276,7 @@ function setup() {
     {} as never,
     pricingContextStub(),
     clientNotificationsStub() as never,
+    loyaltyStub(),
   );
   const resolve = new BookingSetupService(
     catalog as never,

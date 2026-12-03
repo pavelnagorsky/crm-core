@@ -23,7 +23,8 @@ type Scope = Pick<ClientHistoryQuery, 'brandId' | 'clientId'> &
 
 /**
  * Journal records of the orders of a client, read for the client card: active records only,
- * voided ones are hidden. A row shows a positive amount; the totals are payments minus refunds.
+ * voided ones are hidden. A row shows a positive amount; the totals are payments minus refunds
+ * of money only (CASH and CARD): certificate records are listed but are not money.
  */
 @Injectable()
 export class ClientPaymentHistoryService {
@@ -46,7 +47,7 @@ export class ClientPaymentHistoryService {
       this.db.$queryRaw<ClientHistorySqlTotal[]>(Prisma.sql`
         WITH ${payments}
         SELECT "currency", true AS "counted", COUNT(*)::int AS "count",
-               COALESCE(SUM("signedAmount"), 0)::text AS "amount"
+               COALESCE(SUM("signedAmount") FILTER (WHERE "method" IN ('CASH', 'CARD')), 0)::text AS "amount"
         FROM payments
         GROUP BY "currency"
       `),

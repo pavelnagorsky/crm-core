@@ -1,3 +1,4 @@
+import { CertificatePart } from './certificate-part.interface.js';
 import { PaymentExpectations } from './payment-expectations.interface.js';
 import { PaymentSplit } from './payment-split.interface.js';
 
@@ -6,5 +7,7 @@ import { PaymentSplit } from './payment-split.interface.js';
  * saw when paying in one click.
  */
 export interface PaymentRequest extends PaymentSplit, PaymentExpectations {
+  /** Distinct accounts, in the request order; empty without certificates. */
+  certificates: CertificatePart[];
   occurredAt: Date | null;
 }

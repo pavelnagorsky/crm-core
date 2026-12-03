@@ -1,0 +1,87 @@
+import { addDays, addMonths, format, subDays } from 'date-fns';
+import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { CERTIFICATE_EXPIRING_DAYS } from '../constants/loyalty.constants.js';
+import { CertificateValidityUnit } from '../enums/certificate-validity-unit.enum.js';
+import { LoyaltyAccountStatus } from '../enums/loyalty-account-status.enum.js';
+
+/** A calendar day "YYYY-MM-DD" as a local Date, for calendar arithmetic only. */
+function calendarDay(day: string): Date {
+  const [year, month, date] = day.split('-').map(Number);
+  return new Date(year, month - 1, date);
+}
+
+/**
+ * Last valid day "YYYY-MM-DD", inclusive: the sale day in the location zone plus the term,
+ * minus one day. Months go through date-fns addMonths, which clamps to the month end:
+ * 25.11.2026 + 6 months is 24.05.2027, 31.08.2026 + 6 months is 27.02.2027.
+ */
+export function certificateValidUntil(
+  issuedAt: Date,
+  timezone: string,
+  value: number,
+  unit: CertificateValidityUnit,
+): string {
+  const saleDay = calendarDay(TimeUtils.zonedDateStr(issuedAt, timezone));
+  const end =
+    unit === CertificateValidityUnit.MONTH
+      ? addMonths(saleDay, value)
+      : addDays(saleDay, value);
+  return format(subDays(end, 1), 'yyyy-MM-dd');
+}
+
+/** Today "YYYY-MM-DD" in the account zone. */
+export function certificateToday(now: Date, timezone: string): string {
+  return TimeUtils.zonedDateStr(now, timezone);
+}
+
+/** The certificate is past its last day on `day` ("YYYY-MM-DD"). */
+export function isPastValidity(validUntil: Date, day: string): boolean {
+  return TimeUtils.dateOnlyStr(validUntil) < day;
+}
+
+/** The certificate is past its last day at the moment `at`, in its own zone. */
+export function isPastValidityAt(
+  account: { validUntil: Date; timezone: string },
+  at: Date,
+): boolean {
+  return isPastValidity(
+    account.validUntil,
+    certificateToday(at, account.timezone),
+  );
+}
+
+/**
+ * Date of a journal line of the account: never before its ISSUE. A visit of a past day paid
+ * with a certificate sold later gets its REDEEM (and REDEEM_REVERSAL) at the sale moment.
+ */
+export function certificateEntryDate(
+  account: { issuedAt: Date },
+  occurredAt: Date,
+): Date {
+  return occurredAt < account.issuedAt ? account.issuedAt : occurredAt;
+}
+
+/**
+ * Date of an EXPIRE line of the expiry job: `dayAfter` (the start of the day after the last
+ * valid day in the account zone), but not before the latest line of the journal. Money
+ * credited after that day burns when it came, so a closed period stays as it was.
+ */
+export function certificateExpiryDate(
+  dayAfter: Date,
+  latestEntryAt: Date | null,
+): Date {
+  return latestEntryAt && latestEntryAt > dayAfter ? latestEntryAt : dayAfter;
+}
+
+/** «Истекает»: ACTIVE and validUntil at most 14 days from today in the account zone. */
+export function isCertificateExpiringSoon(
+  account: { status: LoyaltyAccountStatus; validUntil: Date; timezone: string },
+  now: Date,
+): boolean {
+  if (account.status !== LoyaltyAccountStatus.ACTIVE) return false;
+  const limit = TimeUtils.addDaysStr(
+    certificateToday(now, account.timezone),
+    CERTIFICATE_EXPIRING_DAYS,
+  );
+  return TimeUtils.dateOnlyStr(account.validUntil) <= limit;
+}

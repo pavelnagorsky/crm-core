@@ -39,6 +39,7 @@ import {
   requestedChoice,
   storedChoice,
 } from '../rules/order-product-price.rules.js';
+import { OrderCertificateSaleService } from './order-certificate-sale.service.js';
 import { OrderDraftService } from './order-draft.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
 import { OrderProductPricingService } from './order-product-pricing.service.js';
@@ -61,6 +62,7 @@ export class OrderPricingPreviewService {
     private readonly productPricing: OrderProductPricingService,
     private readonly visits: BookingVisitsService,
     private readonly inventory: InventoryFacade,
+    private readonly certificateSales: OrderCertificateSaleService,
   ) {}
 
   async preview(
@@ -70,6 +72,11 @@ export class OrderPricingPreviewService {
     access: PurchaseCostAccess,
   ): Promise<OrderPricingPreview> {
     this.drafts.validateItems(dto.items);
+    if (dto.certificates?.length && (dto.orderId || dto.bookingId))
+      throw new AppException(
+        ErrorCode.CERTIFICATE_NOT_IN_VISIT,
+        HttpStatus.CONFLICT,
+      );
     const location = await this.locations.findById(locationId);
     const order = await this.findOrder(locationId, dto);
     const bookingId = order?.bookingId ?? dto.bookingId ?? null;
@@ -135,19 +142,32 @@ export class OrderPricingPreviewService {
       lines.map((line, index) => ({ ...line, price: quote.lines[index] })),
       access,
     );
+    const certificates = await this.certificateSales.resolve(
+      locationId,
+      dto.certificates ?? [],
+    );
+    const certificatesTotal = this.certificateSales.total(certificates);
     return {
       currency: location.currency,
       context: scope.visit
         ? OrderPricingContext.BOOKING
         : OrderPricingContext.SALE,
       lines: views,
-      listTotalAmount: quote.listTotal,
-      subtotalAmount: quote.lines.reduce(
-        (sum, line) => sum.plus(line.lineSubtotal),
-        MoneyUtils.decimal(0),
-      ),
+      certificates: certificates.map((line) => ({
+        templateId: line.terms.templateId,
+        title: line.terms.name,
+        amount: line.terms.amount,
+        sellerStaffId: line.sellerStaffId,
+      })),
+      listTotalAmount: quote.listTotal.plus(certificatesTotal),
+      subtotalAmount: quote.lines
+        .reduce(
+          (sum, line) => sum.plus(line.lineSubtotal),
+          MoneyUtils.decimal(0),
+        )
+        .plus(certificatesTotal),
       discountTotal: quote.discountTotal,
-      totalAmount: quote.total,
+      totalAmount: quote.total.plus(certificatesTotal),
       promoCode: quote.promoCode,
     };
   }

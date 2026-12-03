@@ -27,6 +27,7 @@ import { saleRequestHash } from './rules/sale-request-hash.js';
 import { OrderAuditService } from './services/order-audit.service.js';
 import { OrderBookingSyncService } from './services/order-booking-sync.service.js';
 import { OrderCreationService } from './services/order-creation.service.js';
+import { OrderCertificateSaleService } from './services/order-certificate-sale.service.js';
 import { OrderDraftMutationService } from './services/order-draft-mutation.service.js';
 import { OrderDraftService } from './services/order-draft.service.js';
 import { OrderPersistenceService } from './services/order-persistence.service.js';
@@ -273,6 +274,7 @@ function setup() {
     persistence,
     orderPayments,
     productPricing as never,
+    { voidForSale: vi.fn() } as never,
   );
   const returns = new OrderReturnService(
     inventory as never,
@@ -293,6 +295,7 @@ function setup() {
     audits,
     orderPayments,
     productPricing as never,
+    new OrderCertificateSaleService({} as never, {} as never),
   );
   const mutations = new OrderDraftMutationService(
     locations as never,

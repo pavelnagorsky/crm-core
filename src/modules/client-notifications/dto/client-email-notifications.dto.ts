@@ -1,8 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsBoolean } from 'class-validator';
-import { ClientEmailSettings } from '../interfaces/client-email-settings.interface.js';
 
-/** Emails about staff changes; emails about the client's own actions always go. */
+/**
+ * Emails about staff changes and about certificates; emails about the client's own actions
+ * always go.
+ */
 export class ClientEmailNotificationsDto {
   @ApiProperty({ type: Boolean })
   @IsBoolean()
@@ -16,14 +18,19 @@ export class ClientEmailNotificationsDto {
   @IsBoolean()
   staffCancelled: boolean;
 
-  static fromSettings(
-    this: void,
-    settings: ClientEmailSettings,
-  ): ClientEmailNotificationsDto {
-    return {
-      staffCreated: settings.staffCreated,
-      staffRescheduled: settings.staffRescheduled,
-      staffCancelled: settings.staffCancelled,
-    };
-  }
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'Payment with a certificate, to the client of the certificate (default on)',
+  })
+  @IsBoolean()
+  certificateRedeemed: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'The certificate expires in 14 days, to the client of the certificate (default on)',
+  })
+  @IsBoolean()
+  certificateExpiring: boolean;
 }

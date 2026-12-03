@@ -1,7 +1,7 @@
 import { SmsMessageKind } from '@prisma/client';
 import { SmsEventSetting } from '../interfaces/sms-event-setting.interface.js';
 
-/** The event rows of the «Клиентам» table, in screen order; the review request is last. */
+/** The event rows of the «Клиентам» table, in screen order; the review request and the certificate rows are last. */
 export const SMS_EVENT_SETTINGS: readonly SmsEventSetting[] = [
   {
     key: 'selfBooked',
@@ -45,7 +45,22 @@ export const SMS_EVENT_SETTINGS: readonly SmsEventSetting[] = [
     toggle: 'smsReviewRequest',
     text: 'textReviewRequest',
   },
+  {
+    key: 'certificateRedeemed',
+    kind: SmsMessageKind.CERTIFICATE_REDEEMED,
+    toggle: 'smsCertificateRedeemed',
+    text: 'textCertificateRedeemed',
+  },
+  {
+    key: 'certificateExpiring',
+    kind: SmsMessageKind.CERTIFICATE_EXPIRING,
+    toggle: 'smsCertificateExpiring',
+    text: 'textCertificateExpiring',
+  },
 ];
+
+/** The link SMS is sent by hand: it has no switch, only a text. */
+export const CERTIFICATE_LINK_TEXT_FIELD = 'textCertificateLink' as const;
 
 export function smsEventSetting(kind: SmsMessageKind): SmsEventSetting {
   const setting = SMS_EVENT_SETTINGS.find((item) => item.kind === kind);

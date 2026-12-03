@@ -26,4 +26,18 @@ export class SmsEventNotificationsDto {
       'Review request after a completed visit; inactive while reviewsEnabled is false',
   })
   reviewRequest: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description:
+      'Payment with a certificate, to the client of the certificate; off by default (SMS cost money)',
+  })
+  certificateRedeemed: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description:
+      'The certificate expires in 14 days, to the client of the certificate; off by default',
+  })
+  certificateExpiring: SmsEventNotificationDto;
 }

@@ -5,4 +5,6 @@ import { PaymentMethod } from '../enums/payment-method.enum.js';
 export interface PaymentPart {
   method: PaymentMethod;
   amount: Prisma.Decimal;
+  /** The certificate of a CERTIFICATE part; absent for cash and card. */
+  accountId?: string | null;
 }

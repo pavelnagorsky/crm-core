@@ -278,6 +278,28 @@ export class BookingPagesService {
     };
   }
 
+  /**
+   * The slug of the earliest published page of each location that has one (a location may
+   * have several), by location id. Locations without a published page are absent.
+   */
+  async publishedSlugsByLocation(
+    locationIds: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (locationIds.length === 0) return new Map();
+    const pages = await this.db.bookingPage.findMany({
+      where: {
+        locationId: { in: [...locationIds] },
+        status: BookingChannelStatus.PUBLISHED,
+      },
+      select: { locationId: true, slug: true },
+      orderBy: [{ publishedAt: 'asc' }, { createdAt: 'asc' }],
+    });
+    const slugs = new Map<string, string>();
+    for (const page of pages)
+      if (!slugs.has(page.locationId)) slugs.set(page.locationId, page.slug);
+    return slugs;
+  }
+
   /** The location of a published page of an active location; 404 otherwise. */
   async getPublishedLocationId(pageId: string): Promise<string> {
     const page = await this.db.bookingPage.findFirst({

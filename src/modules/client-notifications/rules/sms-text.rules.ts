@@ -12,7 +12,9 @@ export function smsTextVariables(template: string): string[] {
 /** Substitutes the known variables; anything else stays as written. */
 export function renderSmsText(template: string, values: SmsTextValues): string {
   return template.replace(VARIABLE, (whole, name: string) =>
-    Object.hasOwn(values, name) ? values[name as SmsTextVariable] : whole,
+    Object.hasOwn(values, name)
+      ? (values[name as SmsTextVariable] ?? whole)
+      : whole,
   );
 }
 

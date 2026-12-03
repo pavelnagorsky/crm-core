@@ -206,6 +206,7 @@ export class BookingReservationService {
         notes,
         internalNotes,
         promoCode: input.promoCode ?? null,
+        certificateCode: input.certificateCode ?? null,
         phoneUnverified: admission?.unverified ?? false,
         requestIp: admission?.requestIp ?? null,
         idempotencyKey: input.request?.idempotencyKey ?? null,

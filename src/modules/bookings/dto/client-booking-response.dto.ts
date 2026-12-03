@@ -2,6 +2,7 @@ import { ApiProperty, PickType } from '@nestjs/swagger';
 import { Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ClientReviewDto } from '../../reviews/dto/client-review.dto.js';
+import { formatCertificateCode } from '../../loyalty/rules/certificate-code.rules.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import {
   canClientConfirmBooking,
@@ -31,6 +32,7 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
   'clientPhone',
   'clientEmail',
   'notes',
+  'certificateCode',
   'totalChargedPrice',
   'totalDuration',
 ] as const) {
@@ -99,6 +101,9 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
       clientPhone: booking.clientPhone,
       clientEmail: booking.clientEmail,
       notes: booking.notes,
+      certificateCode: booking.certificateCode
+        ? formatCertificateCode(booking.certificateCode)
+        : null,
       totalChargedPrice: MoneyUtils.format(
         booking.items.reduce(
           (sum, item) => sum.plus(item.customPrice ?? item.chargedPrice),

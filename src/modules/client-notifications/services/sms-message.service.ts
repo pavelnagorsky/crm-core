@@ -54,6 +54,17 @@ export class SmsMessageService {
     return this.db.smsMessage.findUnique({ where: { id } });
   }
 
+  /** A message of this kind was queued for the certificate: the mark that a one-off notice went. */
+  async existsForAccount(
+    accountId: string,
+    kind: SmsMessageKind,
+    tx: Db = this.db,
+  ): Promise<boolean> {
+    return (
+      (await tx.smsMessage.count({ where: { accountId, kind }, take: 1 })) > 0
+    );
+  }
+
   findWithBooking(
     id: string,
   ): Promise<(SmsMessage & { booking: { startAt: Date } | null }) | null> {

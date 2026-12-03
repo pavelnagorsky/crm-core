@@ -14,7 +14,13 @@ function dto(
   overrides: Partial<UpdateClientNotificationsDto> = {},
 ): UpdateClientNotificationsDto {
   return {
-    email: { staffCreated: true, staffRescheduled: false, staffCancelled: true },
+    email: {
+      staffCreated: true,
+      staffRescheduled: false,
+      staffCancelled: true,
+      certificateRedeemed: true,
+      certificateExpiring: true,
+    },
     sms: {
       selfBooked: event(null, true),
       selfRescheduled: event(),
@@ -23,12 +29,15 @@ function dto(
       staffRescheduled: event(),
       staffCancelled: event(),
       reviewRequest: event(),
+      certificateRedeemed: event(),
+      certificateExpiring: event(),
     },
     reminders: [
       { enabled: true, kind: SmsReminderKind.DAYS_AT_TIME, days: 1, time: '12:00', hours: 5 },
       { enabled: false, kind: SmsReminderKind.HOURS_BEFORE, hours: 1 },
     ],
     reminderText: null,
+    certificateLinkText: null,
     ...overrides,
   };
 }
@@ -47,6 +56,8 @@ function setup() {
       locationPhone: null,
       longestStaff: 'Ольга',
       link: 'klendo.by/v/Ab3dE7k',
+      certificateLink: 'https://klendo.by/c/Ab3dE7kLm2',
+      currency: 'BYN',
     }),
     reviewsEnabled: vi.fn().mockResolvedValue(false),
   };

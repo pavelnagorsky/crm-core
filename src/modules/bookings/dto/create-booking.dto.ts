@@ -15,6 +15,7 @@ import {
 import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';
 import { IsPhone } from '../../../shared/decorators/is-phone.decorator.js';
 import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
+import { CERTIFICATE_CODE_INPUT_MAX_LENGTH } from '../../loyalty/constants/loyalty.constants.js';
 import { PromoCodeField } from '../decorators/promo-code-field.decorator.js';
 
 /** The contact rule of the request's own DTO class; a manual booking may omit the client. */
@@ -131,6 +132,19 @@ export class CreateBookingDto {
 
   @PromoCodeField()
   promoCode?: string;
+
+  @ApiProperty({
+    type: String,
+    maxLength: CERTIFICATE_CODE_INPUT_MAX_LENGTH,
+    required: false,
+    nullable: true,
+    description:
+      'Gift certificate code as the guest typed it (K7M-4QX2, case, spaces and hyphens do not matter). Stored as 7 characters when the certificate exists and is ACTIVE at the location; otherwise 409 CERTIFICATE_NOT_USABLE { status } and nothing is created. The price of the booking does not change: the certificate is spent at payment (docs/loyalty-stage1-api.md, section 7)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(CERTIFICATE_CODE_INPUT_MAX_LENGTH)
+  certificateCode?: string | null;
 
   /** Whether firstName and phone must be sent; an online guest always gives them. */
   static requiresClientContacts(_dto: CreateBookingDto): boolean {

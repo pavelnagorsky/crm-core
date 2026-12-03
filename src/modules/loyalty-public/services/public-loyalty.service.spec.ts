@@ -1,0 +1,282 @@
+import { HttpStatus } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { AppException } from '../../../shared/exceptions/app.exception.js';
+import { LoyaltyAccountStatus } from '../../loyalty/enums/loyalty-account-status.enum.js';
+import { LoyaltyAccountType } from '../../loyalty/enums/loyalty-account-type.enum.js';
+import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
+import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
+import { PublicLoyaltyService } from './public-loyalty.service.js';
+
+const now = new Date('2026-12-03T10:00:00.000Z');
+
+function account(
+  overrides: Partial<LoyaltyAccountWithLocations> = {},
+): LoyaltyAccountWithLocations {
+  return {
+    id: 'account-1',
+    brandId: 'brand-1',
+    type: LoyaltyAccountType.CERTIFICATE,
+    status: LoyaltyAccountStatus.ACTIVE,
+    code: 'K7M4QX2',
+    name: 'Подарок',
+    initialAmount: new Prisma.Decimal('100.00'),
+    balance: new Prisma.Decimal('40.00'),
+    currency: 'BYN',
+    validUntil: new Date('2027-05-12T00:00:00.000Z'),
+    timezone: 'Europe/Minsk',
+    forServices: true,
+    forProducts: false,
+    terms: 'Порядок погашения',
+    allLocations: true,
+    locations: [],
+    ...overrides,
+  } as LoyaltyAccountWithLocations;
+}
+
+function location(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    name: `Филиал ${id}`,
+    city: 'Минск',
+    addressLine: 'пр. Независимости, 1',
+    phone: '+375291112233',
+    bookingVisibility: 'PUBLIC',
+    ...overrides,
+  };
+}
+
+function setup() {
+  const loyalty = {
+    findByPublicToken: vi.fn(),
+    findUsableForClient: vi.fn().mockResolvedValue([]),
+    formatCode: vi.fn((code: string) => `${code.slice(0, 3)}-${code.slice(3)}`),
+    isExpiringSoon: vi.fn().mockReturnValue(false),
+    isValidAtLocation: vi.fn().mockReturnValue(true),
+    accountDay: vi.fn().mockReturnValue('2026-12-03'),
+  };
+  const locations = {
+    getBookingSettings: vi.fn().mockResolvedValue({ brandId: 'brand-1' }),
+    listByBrand: vi.fn().mockResolvedValue([location('l1'), location('l2')]),
+  };
+  const brands = {
+    findPublicProfile: vi.fn().mockResolvedValue({
+      id: 'brand-1',
+      name: 'Салон',
+      logoFile: {
+        id: 'file-1',
+        fileName: 'logo.png',
+        url: 'https://cdn/logo.png',
+      },
+    }),
+  };
+  const bookingPages = {
+    publishedSlugsByLocation: vi
+      .fn()
+      .mockResolvedValue(new Map([['l1', 'salon']])),
+  };
+  const clients = { findByPhoneForBooking: vi.fn() };
+  const phoneTokens = { resolve: vi.fn().mockResolvedValue('+375291112233') };
+  const service = new PublicLoyaltyService(
+    loyalty as unknown as LoyaltyFacade,
+    locations as never,
+    brands as never,
+    bookingPages as never,
+    clients as never,
+    phoneTokens as never,
+  );
+  return {
+    service,
+    loyalty,
+    locations,
+    brands,
+    bookingPages,
+    clients,
+    phoneTokens,
+  };
+}
+
+async function rejection(promise: Promise<unknown>): Promise<AppException> {
+  const error = await promise.then(
+    () => null,
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(AppException);
+  return error as AppException;
+}
+
+describe('PublicLoyaltyService.me', () => {
+  it('lists the usable certificates of the brand client with the confirmed phone, with hyphened codes', async () => {
+    const { service, loyalty, clients, locations } = setup();
+    clients.findByPhoneForBooking.mockResolvedValue({ id: 'client-1' });
+    loyalty.findUsableForClient.mockResolvedValue([
+      account({ code: 'K7M4QX2' }),
+    ]);
+    loyalty.isExpiringSoon.mockReturnValue(true);
+
+    const me = await service.me('l1', 'token');
+
+    expect(locations.getBookingSettings).toHaveBeenCalledWith('l1');
+    expect(clients.findByPhoneForBooking).toHaveBeenCalledWith(
+      'brand-1',
+      '+375291112233',
+    );
+    expect(loyalty.findUsableForClient).toHaveBeenCalledWith(
+      'brand-1',
+      'client-1',
+      'l1',
+    );
+    expect(me).toEqual({
+      certificates: [
+        {
+          code: 'K7M-4QX2',
+          name: 'Подарок',
+          balance: '40.00',
+          initialAmount: '100.00',
+          currency: 'BYN',
+          validUntil: '2027-05-12',
+          expiringSoon: true,
+        },
+      ],
+    });
+  });
+
+  it('answers an empty list when nobody in the brand has this phone', async () => {
+    const { service, loyalty, clients } = setup();
+    clients.findByPhoneForBooking.mockResolvedValue(null);
+
+    await expect(service.me('l1', 'token')).resolves.toEqual({
+      certificates: [],
+    });
+    expect(loyalty.findUsableForClient).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing of a client without usable certificates', async () => {
+    const { service, clients } = setup();
+    clients.findByPhoneForBooking.mockResolvedValue({ id: 'client-1' });
+
+    await expect(service.me('l1', 'token')).resolves.toEqual({
+      certificates: [],
+    });
+  });
+
+  it('opens nothing without a valid phone token', async () => {
+    const { service, phoneTokens, clients, locations } = setup();
+    phoneTokens.resolve.mockRejectedValue(
+      new AppException(
+        { code: 'PHONE_TOKEN_INVALID', message: 'invalid' },
+        HttpStatus.UNAUTHORIZED,
+      ),
+    );
+
+    const error = await rejection(service.me('l1', undefined));
+
+    expect(error.errorCode).toBe('PHONE_TOKEN_INVALID');
+    expect(error.getStatus()).toBe(HttpStatus.UNAUTHORIZED);
+    expect(phoneTokens.resolve).toHaveBeenCalledWith(undefined);
+    expect(clients.findByPhoneForBooking).not.toHaveBeenCalled();
+    expect(locations.getBookingSettings).not.toHaveBeenCalled();
+  });
+
+  it('looks the client up in the brand of the location, never in another', async () => {
+    const { service, locations, clients } = setup();
+    locations.getBookingSettings.mockResolvedValue({ brandId: 'brand-2' });
+    clients.findByPhoneForBooking.mockResolvedValue(null);
+
+    await service.me('l9', 'token');
+
+    expect(clients.findByPhoneForBooking).toHaveBeenCalledWith(
+      'brand-2',
+      '+375291112233',
+    );
+  });
+});
+
+describe('PublicLoyaltyService.page', () => {
+  it('shows the certificate with its brand and where it is valid', async () => {
+    const { service, loyalty } = setup();
+    loyalty.findByPublicToken.mockResolvedValue(account());
+
+    const page = await service.page('Ab3dE7kQ9z', now);
+
+    expect(page).toMatchObject({
+      code: 'K7M-4QX2',
+      name: 'Подарок',
+      status: 'ACTIVE',
+      expiringSoon: false,
+      initialAmount: '100.00',
+      balance: '40.00',
+      currency: 'BYN',
+      validUntil: '2027-05-12',
+      forServices: true,
+      forProducts: false,
+      terms: 'Порядок погашения',
+      brand: {
+        name: 'Салон',
+        logo: { id: 'file-1', name: 'logo.png', url: 'https://cdn/logo.png' },
+      },
+    });
+    expect(page.locations).toEqual([
+      expect.objectContaining({ id: 'l1', bookingPageSlug: 'salon' }),
+      expect.objectContaining({ id: 'l2', bookingPageSlug: null }),
+    ]);
+  });
+
+  it('lists only the locations where the certificate is valid', async () => {
+    const { service, loyalty, bookingPages } = setup();
+    loyalty.findByPublicToken.mockResolvedValue(account());
+    loyalty.isValidAtLocation.mockImplementation(
+      (_account: unknown, locationId: string) => locationId === 'l2',
+    );
+
+    const page = await service.page('Ab3dE7kQ9z', now);
+
+    expect(page.locations.map((item) => item.id)).toEqual(['l2']);
+    expect(bookingPages.publishedSlugsByLocation).toHaveBeenCalledWith(['l2']);
+  });
+
+  it('gives no booking page to a location that takes no public bookings', async () => {
+    const { service, loyalty, locations, bookingPages } = setup();
+    loyalty.findByPublicToken.mockResolvedValue(account());
+    locations.listByBrand.mockResolvedValue([
+      location('l1', { bookingVisibility: 'PRIVATE' }),
+    ]);
+    bookingPages.publishedSlugsByLocation.mockResolvedValue(new Map());
+
+    const page = await service.page('Ab3dE7kQ9z', now);
+
+    expect(bookingPages.publishedSlugsByLocation).toHaveBeenCalledWith([]);
+    expect(page.locations[0].bookingPageSlug).toBeNull();
+  });
+
+  it('shows EXPIRED once the last day has passed, before the hourly job runs', async () => {
+    const { service, loyalty } = setup();
+    loyalty.findByPublicToken.mockResolvedValue(
+      account({ validUntil: new Date('2026-12-02T00:00:00.000Z') }),
+    );
+
+    expect((await service.page('Ab3dE7kQ9z', now)).status).toBe(
+      LoyaltyAccountStatus.EXPIRED,
+    );
+  });
+
+  it('keeps the stored status of a voided certificate', async () => {
+    const { service, loyalty } = setup();
+    loyalty.findByPublicToken.mockResolvedValue(
+      account({ status: LoyaltyAccountStatus.VOIDED }),
+    );
+
+    expect((await service.page('Ab3dE7kQ9z', now)).status).toBe(
+      LoyaltyAccountStatus.VOIDED,
+    );
+  });
+
+  it('answers 404 CERTIFICATE_NOT_FOUND for an unknown token', async () => {
+    const { service, loyalty } = setup();
+    loyalty.findByPublicToken.mockResolvedValue(null);
+
+    const error = await rejection(service.page('nope', now));
+
+    expect(error.errorCode).toBe('CERTIFICATE_NOT_FOUND');
+    expect(error.getStatus()).toBe(HttpStatus.NOT_FOUND);
+  });
+});

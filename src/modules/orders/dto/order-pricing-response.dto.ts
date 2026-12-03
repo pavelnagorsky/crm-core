@@ -4,6 +4,7 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { PromoCodeResultDto } from '../../pricing/dto/promo-code-result.dto.js';
 import { OrderPricingContext } from '../enums/order-pricing-context.enum.js';
 import { OrderPricingPreview } from '../interfaces/order-pricing-preview.interface.js';
+import { CertificatePricingLineDto } from './certificate-pricing-line.dto.js';
 import { ProductPricingLineDto } from './product-pricing-line.dto.js';
 
 export class OrderPricingResponseDto {
@@ -15,6 +16,14 @@ export class OrderPricingResponseDto {
 
   @ApiProperty({ type: () => ProductPricingLineDto, isArray: true })
   items: ProductPricingLineDto[];
+
+  @ApiProperty({
+    type: () => CertificatePricingLineDto,
+    isArray: true,
+    description:
+      'Certificates of the request at their nominals; included in listTotalAmount, subtotalAmount and totalAmount.',
+  })
+  certificates: CertificatePricingLineDto[];
 
   @ApiPrice()
   listTotalAmount: string;
@@ -43,6 +52,7 @@ export class OrderPricingResponseDto {
       currency: preview.currency,
       context: preview.context,
       items: preview.lines.map(ProductPricingLineDto.fromView),
+      certificates: preview.certificates.map(CertificatePricingLineDto.from),
       listTotalAmount: MoneyUtils.format(preview.listTotalAmount),
       subtotalAmount: MoneyUtils.format(preview.subtotalAmount),
       discountTotal: MoneyUtils.format(preview.discountTotal),

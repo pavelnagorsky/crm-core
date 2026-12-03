@@ -45,4 +45,16 @@ export class UpdateSmsEventNotificationsDto {
   @ValidateNested()
   @Type(() => UpdateSmsEventNotificationDto)
   reviewRequest: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  certificateRedeemed: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  certificateExpiring: UpdateSmsEventNotificationDto;
 }

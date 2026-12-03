@@ -327,3 +327,15 @@ SmsMessageDto { id; kind; status; errorCode; phone; clientName; bookingId; booki
 - Фасады: `ClientNotificationsFacade.queueReviewRequest`, `latestReviewRequestSms(bookingId)`, `shortLink(bookingId)`;
   `NotificationsService.latestReviewRequest(bookingId)`. `ClientNotificationsModule` импортирует `ReviewsModule`
   (проверка отзыва при доставке).
+
+## Подарочные сертификаты (2026-12-03)
+
+Подробности: [loyalty-stage1-api.md](./loyalty-stage1-api.md), раздел 9.
+
+- `SmsMessageKind` += `CERTIFICATE_LINK`, `CERTIFICATE_REDEEMED`, `CERTIFICATE_EXPIRING`.
+- `ClientNotificationsDto.sms` и `UpdateClientNotificationsDto.sms` получают `certificateRedeemed`, `certificateExpiring`
+  (по умолчанию выключены); `email` получает `certificateRedeemed`, `certificateExpiring`. SMS со ссылкой на сертификат
+  уходит вручную из карточки и переключателя не имеет, её текст - `certificateLinkText` (`{ text, isDefault }` в ответе,
+  `string | null` в обновлении). Нет подключения SMS при отправке - `SMS_NOT_CONNECTED`.
+- Переменные текстов сертификата: `{salon}`, `{amount}`, `{balance}`, `{validUntil}`, `{code}`, `{link}`. Длина - теми же
+  правилами (UCS-2 до 134, GSM-7 до 306), в худшем случае подставляются наибольший номинал, полная дата и реальная ссылка.

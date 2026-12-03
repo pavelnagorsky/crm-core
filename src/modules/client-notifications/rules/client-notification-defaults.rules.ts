@@ -24,5 +24,12 @@ export function defaultClientNotifications(
     textStaffCancelled: null,
     textReminder: null,
     textReviewRequest: null,
+    smsCertificateRedeemed: false,
+    smsCertificateExpiring: false,
+    emailCertificateRedeemed: true,
+    emailCertificateExpiring: true,
+    textCertificateLink: null,
+    textCertificateRedeemed: null,
+    textCertificateExpiring: null,
   };
 }

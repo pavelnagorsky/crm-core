@@ -63,6 +63,8 @@ import { booking } from './testing/factories/booking.factory.js';
 import { bookingItemPrices } from './testing/factories/booking-item-prices.factory.js';
 import { NO_CLIENT_NOTICE } from './rules/booking-client-notice.rules.js';
 import { NotificationsService } from '../notifications/services/notifications.service.js';
+import { LoyaltyFacade } from '../loyalty/loyalty.facade.js';
+import { loyaltyStub } from './testing/loyalty.stub.js';
 import { clientNotificationsStub } from './testing/client-notifications.stub.js';
 
 const serviceCatalog = { loadForBooking: vi.fn() };
@@ -189,6 +191,7 @@ describe('BookingsFacade.completeElapsed', () => {
         },
         BookingsFacade,
         BookingMutationService,
+        { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
         { provide: BookingClientTokenService, useValue: {} },
@@ -386,6 +389,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         },
         BookingsFacade,
         BookingMutationService,
+        { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
         { provide: BookingClientTokenService, useValue: {} },
@@ -499,6 +503,7 @@ describe('BookingsFacade.search', () => {
         },
         BookingsFacade,
         BookingMutationService,
+        { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
         { provide: BookingClientTokenService, useValue: {} },
@@ -1137,6 +1142,7 @@ describe('BookingsFacade catalog selection', () => {
         },
         BookingsFacade,
         BookingMutationService,
+        { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
         { provide: BookingClientTokenService, useValue: {} },
@@ -1445,6 +1451,7 @@ describe('BookingsFacade.update details and item prices', () => {
         },
         BookingsFacade,
         BookingMutationService,
+        { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
         { provide: BookingClientTokenService, useValue: {} },
@@ -2020,6 +2027,7 @@ describe('BookingsFacade.update manual interval', () => {
         },
         BookingsFacade,
         BookingMutationService,
+        { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
         { provide: BookingClientTokenService, useValue: {} },
@@ -2348,6 +2356,7 @@ describe('BookingsFacade.addProduct', () => {
         },
         BookingsFacade,
         BookingMutationService,
+        { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
         { provide: BookingClientTokenService, useValue: {} },
@@ -2495,6 +2504,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         },
         BookingsFacade,
         BookingMutationService,
+        { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
         { provide: BookingClientTokenService, useValue: {} },
@@ -2657,5 +2667,6 @@ function createMutationService(
     new BookingClientLinkService(bookingClients as never, location),
     { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
     repricing,
+    loyaltyStub(),
   );
 }

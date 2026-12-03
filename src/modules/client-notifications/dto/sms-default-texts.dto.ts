@@ -25,4 +25,13 @@ export class SmsDefaultTextsDto {
 
   @ApiProperty({ type: String })
   REVIEW_REQUEST: string;
+
+  @ApiProperty({ type: String })
+  CERTIFICATE_LINK: string;
+
+  @ApiProperty({ type: String })
+  CERTIFICATE_REDEEMED: string;
+
+  @ApiProperty({ type: String })
+  CERTIFICATE_EXPIRING: string;
 }

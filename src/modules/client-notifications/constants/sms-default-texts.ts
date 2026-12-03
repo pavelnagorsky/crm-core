@@ -3,6 +3,13 @@ import { SmsMessageKind } from '@prisma/client';
 /** Kinds of SMS a location writes the text of. */
 export type SmsTextKind = Exclude<SmsMessageKind, 'TEST'>;
 
+/** Kinds about a certificate: their texts use the certificate variables (docs/loyalty-stage1-api.md, section 9). */
+export const SMS_CERTIFICATE_KINDS: readonly SmsMessageKind[] = [
+  SmsMessageKind.CERTIFICATE_LINK,
+  SmsMessageKind.CERTIFICATE_REDEEMED,
+  SmsMessageKind.CERTIFICATE_EXPIRING,
+];
+
 /** Texts used while a location keeps its own text null (docs/client-notifications-api.md, «Тексты»). */
 export const SMS_DEFAULT_TEXTS: Record<SmsTextKind, string> = {
   [SmsMessageKind.SELF_BOOKED]: '{salon}: вы записаны на {date} в {time}',
@@ -18,6 +25,12 @@ export const SMS_DEFAULT_TEXTS: Record<SmsTextKind, string> = {
   [SmsMessageKind.REMINDER]: '{salon}: ждём вас {date} в {time} {link}',
   [SmsMessageKind.REVIEW_REQUEST]:
     '{salon}: спасибо за визит! Оцените его: {link}',
+  [SmsMessageKind.CERTIFICATE_LINK]:
+    '{salon}: подарочный сертификат на {amount} до {validUntil}: {link}',
+  [SmsMessageKind.CERTIFICATE_REDEEMED]:
+    '{salon}: оплачено сертификатом {amount}, остаток {balance} до {validUntil}',
+  [SmsMessageKind.CERTIFICATE_EXPIRING]:
+    '{salon}: сертификат на {balance} действует до {validUntil}: {link}',
 };
 
 /** The test SMS a staff member sends to their own phone. */

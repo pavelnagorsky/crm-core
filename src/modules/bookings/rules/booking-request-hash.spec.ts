@@ -144,4 +144,22 @@ describe('bookingRequestHash', () => {
       bookingRequestHash('location', { ...request, promoCode: 'AUTUMN' }, attribution),
     ).not.toBe(hash);
   });
+
+  it('includes the certificate code, ignoring blanks: it changes who pays', () => {
+    const hash = bookingRequestHash('location', request, attribution);
+    expect(
+      bookingRequestHash(
+        'location',
+        { ...request, certificateCode: 'K7M-4QX2' },
+        attribution,
+      ),
+    ).not.toBe(hash);
+    expect(
+      bookingRequestHash(
+        'location',
+        { ...request, certificateCode: '  ' },
+        attribution,
+      ),
+    ).toBe(hash);
+  });
 });

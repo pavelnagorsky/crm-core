@@ -2,7 +2,6 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
-  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsDateString,
@@ -16,6 +15,7 @@ import { IsOptionalPrice } from '../../../shared/decorators/is-price.decorator.j
 import { TrimString } from '../../../shared/transforms/trim-string.transform.js';
 import { OrderPromoCodeField } from '../decorators/order-promo-code-field.decorator.js';
 import { PaymentDetailsDto } from '../../payments/dto/payment-details.dto.js';
+import { OrderCertificateItemDto } from './order-certificate-item.dto.js';
 import { OrderProductItemDto } from './order-product-item.dto.js';
 
 export class CreateOrderDto {
@@ -75,17 +75,35 @@ export class CreateOrderDto {
   promoCode?: string | null;
 
   @IsOptionalPrice(
-    'Required with confirmImmediately (400 VALIDATION_ERROR), ignored otherwise: totalAmount of POST orders/pricing the user saw. A different total at confirmation is 409 PRICE_CHANGED { expectedTotal, total, products, promoCode }; nothing is stored. Part of the sale request hash.',
+    'Required with confirmImmediately (400 VALIDATION_ERROR), ignored otherwise: totalAmount of POST orders/pricing the user saw, certificates included. A different total at confirmation is 409 PRICE_CHANGED { expectedTotal, total, products, promoCode } (total with the certificates); nothing is stored. Part of the sale request hash.',
   )
   expectedTotal?: string | null;
 
-  @ApiProperty({ type: () => OrderProductItemDto, isArray: true })
+  @ApiProperty({
+    type: () => OrderProductItemDto,
+    isArray: true,
+    description:
+      'Products. At least one line in items or certificates (400 ORDER_QUANTITY_INVALID).',
+  })
   @IsArray()
-  @ArrayMinSize(1)
   @ArrayMaxSize(200)
   @ValidateNested({ each: true })
   @Type(() => OrderProductItemDto)
   items: OrderProductItemDto[];
+
+  @ApiProperty({
+    type: () => OrderCertificateItemDto,
+    isArray: true,
+    required: false,
+    description:
+      'Gift certificates sold to the bearer, 0-20 (docs/loyalty-stage1-api.md, section 3). Only with confirmImmediately: true (400 CERTIFICATE_SALE_REQUIRES_CONFIRM). A CERTIFICATE line costs its nominal: no promo code, promotion, client discount or custom price. Each issues an ACTIVE certificate in the same transaction, not linked to the sale client. Part of expectedTotal and of the sale request hash.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => OrderCertificateItemDto)
+  certificates?: OrderCertificateItemDto[];
 
   @ApiProperty({
     type: () => PaymentDetailsDto,
