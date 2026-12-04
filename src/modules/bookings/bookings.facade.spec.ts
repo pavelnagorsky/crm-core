@@ -29,8 +29,9 @@ import { BookingStatus } from './enums/booking-status.enum.js';
 import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
 import { BookingClientTokenService } from '../../shared/booking-client-token/booking-client-token.service.js';
 import { BookingEventsService } from './services/booking-events.service.js';
-import { StaffNotificationsFacade } from '../staff-notifications/staff-notifications.facade.js';
-import { staffNotificationsStub } from './testing/staff-notifications.stub.js';
+import { DomainEventPublisher } from '../domain-events/services/domain-event-publisher.service.js';
+import { SYSTEM_ACTOR } from '../domain-events/constants/system-actor.js';
+import { BookingCancelled, BookingCompleted } from './events/booking.events.js';
 import { BookingSlotLockService } from './services/booking-slot-lock.service.js';
 import { BookingWriteLockService } from './services/booking-write-lock.service.js';
 import { BookingCalendarReadService } from './services/read/booking-calendar-read.service.js';
@@ -169,7 +170,7 @@ describe('BookingsFacade.completeElapsed', () => {
     syncCompletedBooking: vi.fn().mockResolvedValue(order),
     repriceBookingDrafts: vi.fn(),
   };
-  const emitter = { emit: vi.fn() };
+  const publisher = { publish: vi.fn() };
 
   let service: BookingsFacade;
   const businessLifecycle = {
@@ -200,10 +201,7 @@ describe('BookingsFacade.completeElapsed', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
-        {
-          provide: StaffNotificationsFacade,
-          useValue: staffNotificationsStub(),
-        },
+        { provide: DomainEventPublisher, useValue: publisher },
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -256,7 +254,7 @@ describe('BookingsFacade.completeElapsed', () => {
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
         { provide: StaffEarningsService, useValue: earnings },
         { provide: OrdersFacade, useValue: orders },
-        { provide: EventEmitter2, useValue: emitter },
+        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
     }).compile();
     service = module.get(BookingsFacade);
@@ -283,11 +281,15 @@ describe('BookingsFacade.completeElapsed', () => {
         ...row,
         status: BookingStatus.COMPLETED,
       },
-      expect.objectContaining({ name: 'System' }),
+      SYSTEM_ACTOR,
       db,
       order,
     );
-    expect(emitter.emit).toHaveBeenCalled();
+    expect(publisher.publish).toHaveBeenCalledWith(
+      db,
+      BookingCompleted,
+      expect.objectContaining({ actor: SYSTEM_ACTOR }),
+    );
   });
 
   it('does not overwrite a status the staff already changed', async () => {
@@ -397,10 +399,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
-        {
-          provide: StaffNotificationsFacade,
-          useValue: staffNotificationsStub(),
-        },
+        { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -511,10 +510,7 @@ describe('BookingsFacade.search', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
-        {
-          provide: StaffNotificationsFacade,
-          useValue: staffNotificationsStub(),
-        },
+        { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -1150,10 +1146,7 @@ describe('BookingsFacade catalog selection', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
-        {
-          provide: StaffNotificationsFacade,
-          useValue: staffNotificationsStub(),
-        },
+        { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -1458,10 +1451,7 @@ describe('BookingsFacade.update details and item prices', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
-        {
-          provide: StaffNotificationsFacade,
-          useValue: staffNotificationsStub(),
-        },
+        { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -2033,10 +2023,7 @@ describe('BookingsFacade.update manual interval', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
-        {
-          provide: StaffNotificationsFacade,
-          useValue: staffNotificationsStub(),
-        },
+        { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -2361,10 +2348,7 @@ describe('BookingsFacade.addProduct', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
-        {
-          provide: StaffNotificationsFacade,
-          useValue: staffNotificationsStub(),
-        },
+        { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -2480,7 +2464,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
   const earnings = {
     reverseForBooking: vi.fn(),
   };
-  const emitter = { emit: vi.fn() };
+  const publisher = { publish: vi.fn() };
   let service: BookingsFacade;
 
   beforeEach(async () => {
@@ -2508,10 +2492,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
-        {
-          provide: StaffNotificationsFacade,
-          useValue: staffNotificationsStub(),
-        },
+        { provide: DomainEventPublisher, useValue: publisher },
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -2566,7 +2547,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
         { provide: StaffEarningsService, useValue: earnings },
         { provide: OrdersFacade, useValue: orders },
-        { provide: EventEmitter2, useValue: emitter },
+        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
     }).compile();
     service = module.get(BookingsFacade);
@@ -2588,11 +2569,14 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
     );
     expect(orders.reverseCompletedBookingServices).not.toHaveBeenCalled();
     expect(earnings.reverseForBooking).not.toHaveBeenCalled();
-    expect(emitter.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(publisher.publish).toHaveBeenCalledWith(
+      db,
+      BookingCancelled,
       expect.objectContaining({
-        eventType: 'BOOKING_CANCELLED',
-        payload: expect.objectContaining({ removedDraftProductItems }),
+        audit: expect.objectContaining({
+          eventType: 'BOOKING_CANCELLED',
+          payload: expect.objectContaining({ removedDraftProductItems }),
+        }),
       }),
     );
   });
@@ -2613,16 +2597,11 @@ function createMutationService(
   location: ConstructorParameters<typeof BookingRescheduleService>[3],
   earnings: ConstructorParameters<typeof BookingMutationService>[1],
   orders: ConstructorParameters<typeof BookingMutationService>[2],
-  emitter: ConstructorParameters<typeof BookingEventsService>[0],
+  publisher: ConstructorParameters<typeof BookingEventsService>[0],
   read: ConstructorParameters<typeof BookingMutationService>[3],
 ): BookingMutationService {
   const write = new BookingWriteLockService(location);
-  const events = new BookingEventsService(
-    emitter,
-    {} as never,
-    location,
-    staffNotificationsStub() as never,
-  );
+  const events = new BookingEventsService(publisher, location);
   const slots = new BookingSlotLockService(staff, calendar);
   const repricing = bookingRepricingStub();
   const reschedule = new BookingRescheduleService(
@@ -2637,6 +2616,7 @@ function createMutationService(
     { cancelPendingForBooking: vi.fn() } as never,
     repricing,
     clientNotificationsStub() as never,
+    events,
   );
   return new BookingMutationService(
     db,

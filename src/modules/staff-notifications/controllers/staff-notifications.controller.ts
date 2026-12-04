@@ -69,7 +69,7 @@ export class StaffNotificationsController {
 
   @ApiOperation({
     summary:
-      'Unread notifications per location where the user sees bookings; locations without unread are absent',
+      'Unread notifications per location where the user sees bookings: `count` of the location, `total` with the rows of its brand; locations without unread are absent',
   })
   @ApiOkResponse({ type: ApiResponse(StaffNotificationUnreadDto) })
   @Auth()
@@ -145,7 +145,7 @@ export class StaffNotificationsController {
   @ApiOkResponse({ type: ApiResponse(StaffNotificationSettingsDto) })
   @ApiBadRequestResponse({
     description:
-      'STAFF_NOTIFICATION_SCOPE_FORBIDDEN: scope ALL without booking read; VALIDATION_ERROR: topics are not every topic exactly once',
+      'STAFF_NOTIFICATION_SCOPE_FORBIDDEN: scope ALL without booking read; VALIDATION_ERROR: a topic repeats',
   })
   @Permissions(BOOKING_READ)
   @Put('locations/:locationId/staff-notification-settings')

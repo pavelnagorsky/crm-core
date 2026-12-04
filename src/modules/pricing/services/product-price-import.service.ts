@@ -141,21 +141,19 @@ export class ProductPriceImportService {
           ruleSpec: null,
           fileName,
           createdServicesCount: 0,
-          items: rows.map(
-            (row): PriceChangeItemDraft => ({
-              targetType: PriceChangeTarget.PRODUCT,
-              serviceId: null,
-              priceLevelId: null,
-              staffId: null,
-              bundleId: null,
-              productLocationId: row.productLocationId,
-              targetTitle: row.title.slice(0, 150),
-              levelName: null,
-              staffName: null,
-              beforePrice: MoneyUtils.fromMinor(row.before),
-              afterPrice: MoneyUtils.fromMinor(row.after),
-            }),
-          ),
+          items: rows.map((row): PriceChangeItemDraft => ({
+            targetType: PriceChangeTarget.PRODUCT,
+            serviceId: null,
+            priceLevelId: null,
+            staffId: null,
+            bundleId: null,
+            productLocationId: row.productLocationId,
+            targetTitle: row.title.slice(0, 150),
+            levelName: null,
+            staffName: null,
+            beforePrice: MoneyUtils.fromMinor(row.before),
+            afterPrice: MoneyUtils.fromMinor(row.after),
+          })),
           productIds: new Map(
             rows.map((row) => [row.productLocationId, row.productId]),
           ),
@@ -173,7 +171,7 @@ export class ProductPriceImportService {
       await this.writer.afterCommitDue(locationId, done.due);
       return { change: null };
     }
-    await this.writer.afterCommit(locationId, done.written, actor, true);
+    await this.writer.afterCommit(locationId, done.written);
     return { change: await this.history.findSummary(done.written.changeId) };
   }
 
@@ -249,7 +247,9 @@ export class ProductPriceImportService {
       sheet,
       new Map(refs.map((ref) => [ref.productId.toLowerCase(), ref])),
     );
-    const changed = priced.filter((product) => plan.prices.has(product.productId));
+    const changed = priced.filter((product) =>
+      plan.prices.has(product.productId),
+    );
     if (changed.length > PRICE_CHANGE_MAX_ITEMS)
       throw new AppException(
         ErrorCode.PRICE_CHANGE_TOO_LARGE,

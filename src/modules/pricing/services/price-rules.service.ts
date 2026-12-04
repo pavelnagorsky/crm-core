@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   PriceRule,
   Prisma,
@@ -14,7 +13,6 @@ import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js'
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -22,6 +20,8 @@ import { PRICE_RULE_AUDIT_FIELDS } from '../../audit/fields/price-rule.fields.js
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import {
@@ -30,6 +30,14 @@ import {
   PROMO_CODE_ATTEMPTS,
 } from '../constants/price-rule.constants.js';
 import { PRICE_RULE_INCLUDE } from '../constants/price-rule.include.js';
+import {
+  PriceRuleArchived,
+  PriceRuleCreated,
+  PriceRuleDisabled,
+  PriceRuleEnabled,
+  PriceRuleRestored,
+  PriceRuleUpdated,
+} from '../events/price-rule.events.js';
 import { PriceRuleInputDto } from '../dto/price-rule-input.dto.js';
 import { NormalizedPriceRule } from '../interfaces/normalized-price-rule.interface.js';
 import { PriceRuleHolidayFacts } from '../interfaces/price-rule-holiday-facts.interface.js';
@@ -60,7 +68,7 @@ export class PriceRulesService {
     private readonly locations: LocationService,
     private readonly staff: StaffService,
     private readonly cache: AppCacheService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   /** Archived or live rules of one kind in display order. */
@@ -104,33 +112,44 @@ export class PriceRulesService {
     await this.catalog.assertTargetsInLocation(locationId, rule.targets);
     await this.assertStaffInLocation(locationId, rule, []);
     const enabled = rule.enabled ?? true;
-    const created = await this.guardPromoCode(locationId, null, rule.promotion?.promoCode ?? null, () =>
-      this.db.$transaction(async (tx) => {
-        await lockRules(tx, locationId);
-        await this.assertNoHolidayConflict(tx, locationId, null, {
-          ...rule,
-          enabled,
-        });
-        await this.assertPromoCodeFree(
-          tx,
-          locationId,
-          null,
-          rule.promotion?.promoCode ?? null,
-        );
-        return tx.priceRule.create({
-          data: createData(locationId, rule, enabled, actor.id ?? null),
-          include: PRICE_RULE_INCLUDE,
-        });
-      }),
+    const created = await this.guardPromoCode(
+      locationId,
+      null,
+      rule.promotion?.promoCode ?? null,
+      () =>
+        this.db.$transaction(async (tx) => {
+          await lockRules(tx, locationId);
+          await this.assertNoHolidayConflict(tx, locationId, null, {
+            ...rule,
+            enabled,
+          });
+          await this.assertPromoCodeFree(
+            tx,
+            locationId,
+            null,
+            rule.promotion?.promoCode ?? null,
+          );
+          const saved = await tx.priceRule.create({
+            data: createData(locationId, rule, enabled, actor.id ?? null),
+            include: PRICE_RULE_INCLUDE,
+          });
+          await this.publish(
+            tx,
+            PriceRuleCreated,
+            locationId,
+            saved.id,
+            actor,
+            {
+              eventType: AuditEvent.PRICE_RULE_CREATED,
+              actionType: AuditActionType.CREATE,
+              payload: { name: saved.name, kind: saved.kind },
+            },
+          );
+          return saved;
+        }),
     );
     await this.cache.invalidate(CacheDependency.pricing(locationId));
-    const view = await this.viewOf(locationId, created);
-    this.emit(locationId, created.id, actor, {
-      eventType: AuditEvent.PRICE_RULE_CREATED,
-      actionType: AuditActionType.CREATE,
-      payload: { name: created.name, kind: created.kind },
-    });
-    return view;
+    return this.viewOf(locationId, created);
   }
 
   /**
@@ -157,55 +176,71 @@ export class PriceRulesService {
       rule,
       existing.staff.map((item) => item.staffId),
     );
-    const { before, after } = await this.guardPromoCode(locationId, ruleId, rule.promotion?.promoCode ?? null, () =>
-      this.db.$transaction(async (tx) => {
-        await lockRules(tx, locationId);
-        const current = await this.reads.findRule(locationId, ruleId, tx);
-        assertNotArchived(current);
-        const enabled = rule.enabled ?? current.enabled;
-        await this.assertNoHolidayConflict(tx, locationId, ruleId, {
-          ...rule,
-          enabled,
-        });
-        await this.assertPromoCodeFree(
-          tx,
-          locationId,
-          ruleId,
-          rule.promotion?.promoCode ?? null,
-        );
-        await tx.priceRuleTarget.deleteMany({ where: { ruleId } });
-        await tx.priceRuleInterval.deleteMany({ where: { ruleId } });
-        await tx.priceRuleDate.deleteMany({ where: { ruleId } });
-        await tx.priceRuleStaff.deleteMany({ where: { ruleId } });
-        const updated = await tx.priceRule.update({
-          where: { id: ruleId },
-          data: updateData(rule, enabled),
-          include: PRICE_RULE_INCLUDE,
-        });
-        return { before: current, after: updated };
-      }),
+    const { view } = await this.guardPromoCode(
+      locationId,
+      ruleId,
+      rule.promotion?.promoCode ?? null,
+      () =>
+        this.db.$transaction(async (tx) => {
+          await lockRules(tx, locationId);
+          const current = await this.reads.findRule(locationId, ruleId, tx);
+          assertNotArchived(current);
+          const enabled = rule.enabled ?? current.enabled;
+          await this.assertNoHolidayConflict(tx, locationId, ruleId, {
+            ...rule,
+            enabled,
+          });
+          await this.assertPromoCodeFree(
+            tx,
+            locationId,
+            ruleId,
+            rule.promotion?.promoCode ?? null,
+          );
+          await tx.priceRuleTarget.deleteMany({ where: { ruleId } });
+          await tx.priceRuleInterval.deleteMany({ where: { ruleId } });
+          await tx.priceRuleDate.deleteMany({ where: { ruleId } });
+          await tx.priceRuleStaff.deleteMany({ where: { ruleId } });
+          const updated = await tx.priceRule.update({
+            where: { id: ruleId },
+            data: updateData(rule, enabled),
+            include: PRICE_RULE_INCLUDE,
+          });
+          const [beforeTargets, beforeStaff] = await Promise.all([
+            this.catalog.nameTargets(locationId, refsOf(current)),
+            this.staff.namesByIds(current.staff.map((item) => item.staffId)),
+          ]);
+          const updatedView = await this.viewOf(locationId, updated);
+          const changes = diffFields(
+            priceRuleAuditSnapshot(current, beforeTargets, beforeStaff),
+            priceRuleAuditSnapshot(
+              updated,
+              updatedView.targets,
+              new Map(
+                updatedView.staff.map((item) => [
+                  item.id,
+                  item.name ?? item.id,
+                ]),
+              ),
+            ),
+            PRICE_RULE_AUDIT_FIELDS,
+          );
+          if (changes.length > 0)
+            await this.publish(
+              tx,
+              PriceRuleUpdated,
+              locationId,
+              ruleId,
+              actor,
+              {
+                eventType: AuditEvent.PRICE_RULE_UPDATED,
+                actionType: AuditActionType.MODIFY,
+                payload: { name: updated.name, kind: updated.kind, changes },
+              },
+            );
+          return { view: updatedView };
+        }),
     );
     await this.cache.invalidate(CacheDependency.pricing(locationId));
-    const [beforeTargets, beforeStaff] = await Promise.all([
-      this.catalog.nameTargets(locationId, refsOf(before)),
-      this.staff.namesByIds(before.staff.map((item) => item.staffId)),
-    ]);
-    const view = await this.viewOf(locationId, after);
-    const changes = diffFields(
-      priceRuleAuditSnapshot(before, beforeTargets, beforeStaff),
-      priceRuleAuditSnapshot(
-        after,
-        view.targets,
-        new Map(view.staff.map((item) => [item.id, item.name ?? item.id])),
-      ),
-      PRICE_RULE_AUDIT_FIELDS,
-    );
-    if (changes.length > 0)
-      this.emit(locationId, ruleId, actor, {
-        eventType: AuditEvent.PRICE_RULE_UPDATED,
-        actionType: AuditActionType.MODIFY,
-        payload: { name: after.name, kind: after.kind, changes },
-      });
     return view;
   }
 
@@ -233,18 +268,24 @@ export class PriceRulesService {
         data: { enabled },
         include: PRICE_RULE_INCLUDE,
       });
+      await this.publish(
+        tx,
+        enabled ? PriceRuleEnabled : PriceRuleDisabled,
+        locationId,
+        ruleId,
+        actor,
+        {
+          eventType: enabled
+            ? AuditEvent.PRICE_RULE_ENABLED
+            : AuditEvent.PRICE_RULE_DISABLED,
+          actionType: AuditActionType.MODIFY,
+          payload: { name: updated.name, kind: updated.kind },
+        },
+      );
       return { rule: updated, changed: true };
     });
-    if (changed) {
+    if (changed)
       await this.cache.invalidate(CacheDependency.pricing(locationId));
-      this.emit(locationId, ruleId, actor, {
-        eventType: enabled
-          ? AuditEvent.PRICE_RULE_ENABLED
-          : AuditEvent.PRICE_RULE_DISABLED,
-        actionType: AuditActionType.MODIFY,
-        payload: { name: rule.name, kind: rule.kind },
-      });
-    }
     return this.viewOf(locationId, rule);
   }
 
@@ -263,16 +304,15 @@ export class PriceRulesService {
         data: { archivedAt: new Date() },
         include: PRICE_RULE_INCLUDE,
       });
-      return { rule: updated, changed: true };
-    });
-    if (changed) {
-      await this.cache.invalidate(CacheDependency.pricing(locationId));
-      this.emit(locationId, ruleId, actor, {
+      await this.publish(tx, PriceRuleArchived, locationId, ruleId, actor, {
         eventType: AuditEvent.PRICE_RULE_ARCHIVED,
         actionType: AuditActionType.MODIFY,
-        payload: { name: rule.name, kind: rule.kind },
+        payload: { name: updated.name, kind: updated.kind },
       });
-    }
+      return { rule: updated, changed: true };
+    });
+    if (changed)
+      await this.cache.invalidate(CacheDependency.pricing(locationId));
     return this.viewOf(locationId, rule);
   }
 
@@ -285,40 +325,43 @@ export class PriceRulesService {
     ruleId: string,
     actor: AuditActor,
   ): Promise<PriceRuleView> {
-    const { rule, changed } = await this.guardPromoCode(locationId, ruleId, null, () =>
-      this.db.$transaction(async (tx) => {
-        await lockRules(tx, locationId);
-        const current = await this.reads.findRule(locationId, ruleId, tx);
-        if (current.archivedAt === null)
-          return { rule: current, changed: false };
-        await this.assertNoHolidayConflict(
-          tx,
-          locationId,
-          ruleId,
-          holidayFacts(current, current.enabled),
-        );
-        await this.assertPromoCodeFree(
-          tx,
-          locationId,
-          ruleId,
-          current.promoCode,
-        );
-        const updated = await tx.priceRule.update({
-          where: { id: ruleId },
-          data: { archivedAt: null },
-          include: PRICE_RULE_INCLUDE,
-        });
-        return { rule: updated, changed: true };
-      }),
+    const { rule, changed } = await this.guardPromoCode(
+      locationId,
+      ruleId,
+      null,
+      () =>
+        this.db.$transaction(async (tx) => {
+          await lockRules(tx, locationId);
+          const current = await this.reads.findRule(locationId, ruleId, tx);
+          if (current.archivedAt === null)
+            return { rule: current, changed: false };
+          await this.assertNoHolidayConflict(
+            tx,
+            locationId,
+            ruleId,
+            holidayFacts(current, current.enabled),
+          );
+          await this.assertPromoCodeFree(
+            tx,
+            locationId,
+            ruleId,
+            current.promoCode,
+          );
+          const updated = await tx.priceRule.update({
+            where: { id: ruleId },
+            data: { archivedAt: null },
+            include: PRICE_RULE_INCLUDE,
+          });
+          await this.publish(tx, PriceRuleRestored, locationId, ruleId, actor, {
+            eventType: AuditEvent.PRICE_RULE_RESTORED,
+            actionType: AuditActionType.MODIFY,
+            payload: { name: updated.name, kind: updated.kind },
+          });
+          return { rule: updated, changed: true };
+        }),
     );
-    if (changed) {
+    if (changed)
       await this.cache.invalidate(CacheDependency.pricing(locationId));
-      this.emit(locationId, ruleId, actor, {
-        eventType: AuditEvent.PRICE_RULE_RESTORED,
-        actionType: AuditActionType.MODIFY,
-        payload: { name: rule.name, kind: rule.kind },
-      });
-    }
     return this.viewOf(locationId, rule);
   }
 
@@ -334,7 +377,7 @@ export class PriceRulesService {
     const created = await this.db.$transaction(async (tx) => {
       await lockRules(tx, locationId);
       const source = await this.reads.findRule(locationId, ruleId, tx);
-      return tx.priceRule.create({
+      const copy = await tx.priceRule.create({
         data: {
           locationId,
           kind: source.kind,
@@ -390,15 +433,15 @@ export class PriceRulesService {
         },
         include: PRICE_RULE_INCLUDE,
       });
+      await this.publish(tx, PriceRuleCreated, locationId, copy.id, actor, {
+        eventType: AuditEvent.PRICE_RULE_CREATED,
+        actionType: AuditActionType.CREATE,
+        payload: { name: copy.name, copiedFrom: ruleId },
+      });
+      return copy;
     });
     await this.cache.invalidate(CacheDependency.pricing(locationId));
-    const view = await this.viewOf(locationId, created);
-    this.emit(locationId, created.id, actor, {
-      eventType: AuditEvent.PRICE_RULE_CREATED,
-      actionType: AuditActionType.CREATE,
-      payload: { name: created.name, copiedFrom: ruleId },
-    });
-    return view;
+    return this.viewOf(locationId, created);
   }
 
   /**
@@ -451,7 +494,9 @@ export class PriceRulesService {
     });
     if (affected.length === 0) return;
     await this.db.priceRuleTarget.deleteMany({ where });
-    const locationIds = new Set(affected.map((target) => target.rule.locationId));
+    const locationIds = new Set(
+      affected.map((target) => target.rule.locationId),
+    );
     for (const locationId of locationIds)
       await this.cache.invalidate(CacheDependency.pricing(locationId));
   }
@@ -576,7 +621,9 @@ export class PriceRulesService {
   ): Promise<PriceRuleView[]> {
     if (rules.length === 0) return [];
     const staffIds = [
-      ...new Set(rules.flatMap((rule) => rule.staff.map((item) => item.staffId))),
+      ...new Set(
+        rules.flatMap((rule) => rule.staff.map((item) => item.staffId)),
+      ),
     ];
     const [{ timezone, currency }, coverage, names, staffNames] =
       await Promise.all([
@@ -611,21 +658,21 @@ export class PriceRulesService {
     });
   }
 
-  private emit(
+  private async publish(
+    tx: Prisma.TransactionClient,
+    event: DomainEventType<{ ruleId: string }>,
     locationId: string,
     ruleId: string,
     actor: AuditActor,
-    event: Pick<AuditLogEvent, 'eventType' | 'actionType' | 'payload'>,
-  ): void {
-    const logEvent: AuditLogEvent = {
+    audit: Pick<AuditLogEvent, 'eventType' | 'actionType' | 'payload'>,
+  ): Promise<void> {
+    await this.publisher.publish(tx, event, {
       locationId,
-      entityType: AuditEntity.PRICE_RULE,
-      entityId: ruleId,
-      occurredAt: new Date(),
       actor,
-      ...event,
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, logEvent);
+      subject: { type: AuditEntity.PRICE_RULE, id: ruleId },
+      data: { ruleId },
+      audit: { entityType: AuditEntity.PRICE_RULE, entityId: ruleId, ...audit },
+    });
   }
 }
 

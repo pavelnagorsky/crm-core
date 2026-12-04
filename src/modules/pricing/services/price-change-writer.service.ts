@@ -1,29 +1,28 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   Prisma,
+  PriceChange,
   PriceChangeCatalog,
   PriceChangeSource,
   PriceChangeStatus,
 } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
-import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
-import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
-import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { PRICE_CHANGE_AUDIT } from '../constants/price-change-audit.constants.js';
 import { PRICE_CHANGE_MAX_SCHEDULED } from '../constants/price-change.constants.js';
 import { PriceChangeMode } from '../enums/price-change-mode.enum.js';
-import { PriceChangeApplied } from '../interfaces/price-change-applied.interface.js';
+import {
+  PriceChangeImported,
+  PriceChangeScheduled,
+} from '../events/price-change.events.js';
+import { PriceChangeApplyResult } from '../interfaces/price-change-apply-result.interface.js';
 import { PriceChangeConflict } from '../interfaces/price-change-conflict.interface.js';
 import { PriceChangeItemDraft } from '../interfaces/price-change-item-draft.interface.js';
 import { PriceChangeTargetIds } from '../interfaces/price-change-target-ids.interface.js';
@@ -34,10 +33,7 @@ import {
   importChangeTitle,
   ruleChangeTitle,
 } from '../rules/service-price-change-title.rules.js';
-import {
-  PRICE_CHANGE_SYSTEM_ACTOR,
-  PriceChangeApplier,
-} from './price-change-applier.service.js';
+import { PriceChangeApplier } from './price-change-applier.service.js';
 
 export type { PriceChangeItemDraft };
 
@@ -51,17 +47,16 @@ const distinct = (ids: readonly (string | null)[]): string[] => [
  * Stores a new price change of either catalog: checks the date conflicts and the limit,
  * writes it, and applies it at once when it has no date. Shared by the rule dialogs and the
  * Excel uploads of services and products. `write` runs inside the caller's transaction after
- * the location lock and `applyDue`; `afterCommit` does the cache and audit work once it has
- * committed.
+ * the location lock and `applyDue`, and publishes the audit event in that transaction;
+ * `afterCommit` drops the caches once it has committed.
  */
 @Injectable()
 export class PriceChangeWriter {
   constructor(
-    private readonly db: DatabaseService,
     private readonly applier: PriceChangeApplier,
     private readonly locations: LocationService,
     private readonly cache: AppCacheService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   /**
@@ -79,7 +74,9 @@ export class PriceChangeWriter {
     const bundleIds = targets.bundleIds ?? [];
     const productLocationIds = [...(targets.productIds?.keys() ?? [])];
     const or: Prisma.PriceChangeItemWhereInput[] = [
-      ...(serviceIds.length > 0 ? [{ serviceId: { in: [...serviceIds] } }] : []),
+      ...(serviceIds.length > 0
+        ? [{ serviceId: { in: [...serviceIds] } }]
+        : []),
       ...(bundleIds.length > 0 ? [{ bundleId: { in: [...bundleIds] } }] : []),
       ...(productLocationIds.length > 0
         ? [{ productLocationId: { in: productLocationIds } }]
@@ -190,87 +187,42 @@ export class PriceChangeWriter {
         createdById: input.actor.id ?? null,
         items: { create: items },
       },
-      select: { id: true },
     });
     const applied = input.effectiveDate === null;
-    if (applied) await this.applier.apply(tx, change.id, input.now);
+    await this.publishStored(tx, input, change, applied);
+    if (applied)
+      await this.applier.apply(tx, change.id, input.now, input.actor);
     return {
       changeId: change.id,
+      catalog: input.catalog,
       applied,
       dueApplied: this.applier.takeDueApplied(tx),
     };
   }
 
-  /**
-   * After commit: drops the caches and logs the change. A rule change logs the catalog's
-   * CREATED event when it has a date; an upload (`imported`) always logs the catalog's
-   * PRICES_IMPORTED event. An applied change also logs the catalog's APPLIED event.
-   */
+  /** After commit: drops the caches of the written change. */
   async afterCommit(
     locationId: string,
     result: PriceChangeWriteResult,
-    actor: AuditActor,
-    imported = false,
   ): Promise<void> {
     await this.afterCommitDue(locationId, result.dueApplied ?? []);
     await this.cache.invalidate(CacheDependency.pricing(locationId));
-    const change = await this.db.priceChange.findUnique({
-      where: { id: result.changeId },
-    });
-    if (!change) return;
     if (result.applied)
       await this.cache.invalidate(
-        priceChangeCatalogCache(change.catalog, locationId),
-      );
-    const audit = PRICE_CHANGE_AUDIT[change.catalog];
-    const products = change.catalog === PriceChangeCatalog.PRODUCTS;
-    const effectiveDate = TimeUtils.dateOnlyStr(change.effectiveDate);
-    if (imported)
-      this.emit(audit.entity, change.id, locationId, actor, audit.imported, {
-        title: change.title,
-        fileName: change.fileName ?? '',
-        effectiveDate: result.applied ? null : effectiveDate,
-        itemsCount: change.itemsCount,
-        ...(products
-          ? {}
-          : { createdServicesCount: change.createdServicesCount }),
-      });
-    else if (!result.applied)
-      this.emit(audit.entity, change.id, locationId, actor, audit.created, {
-        title: change.title,
-        effectiveDate,
-        ...(products
-          ? { productsCount: change.productsCount }
-          : {
-              servicesCount: change.servicesCount,
-              bundlesCount: change.bundlesCount,
-            }),
-      });
-    if (result.applied)
-      await this.applier.announce(
-        {
-          changeId: change.id,
-          locationId,
-          catalog: change.catalog,
-          title: change.title,
-          appliedCount: change.itemsCount - change.applySkippedCount,
-          applySkippedCount: change.applySkippedCount,
-        },
-        actor,
+        priceChangeCatalogCache(result.catalog, locationId),
       );
   }
 
   /**
    * After commit, for the changes `applyDue` applied in the caller's transaction when `write`
-   * gave null (nothing to store): drops the caches and logs them as made by the system.
+   * gave null (nothing to store): drops their caches.
    */
   async afterCommitDue(
     locationId: string,
-    dueApplied: readonly PriceChangeApplied[],
+    dueApplied: readonly PriceChangeApplyResult[],
   ): Promise<void> {
     if (dueApplied.length === 0) return;
-    for (const applied of dueApplied)
-      await this.applier.announce(applied, PRICE_CHANGE_SYSTEM_ACTOR);
+    for (const applied of dueApplied) await this.applier.announce(applied);
     await this.cache.invalidate(CacheDependency.pricing(locationId));
   }
 
@@ -292,24 +244,56 @@ export class PriceChangeWriter {
     );
   }
 
-  private emit(
-    entityType: AuditEntity,
-    changeId: string,
-    locationId: string,
-    actor: AuditActor,
-    eventType: AuditEvent,
-    payload: AuditLogEvent['payload'],
-  ): void {
-    const event: AuditLogEvent = {
-      locationId,
-      entityType,
-      entityId: changeId,
-      eventType,
-      actionType: AuditActionType.CREATE,
-      occurredAt: new Date(),
-      actor,
-      payload,
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
+  /**
+   * A rule change logs the catalog's CREATED event when it has a date; an upload always logs
+   * the catalog's PRICES_IMPORTED event.
+   */
+  private async publishStored(
+    tx: Prisma.TransactionClient,
+    input: PriceChangeWriteInput,
+    change: PriceChange,
+    applied: boolean,
+  ): Promise<void> {
+    const imported = input.source === PriceChangeSource.IMPORT;
+    if (!imported && applied) return;
+    const audit = PRICE_CHANGE_AUDIT[input.catalog];
+    const products = input.catalog === PriceChangeCatalog.PRODUCTS;
+    const effectiveDate = TimeUtils.dateOnlyStr(change.effectiveDate);
+    await this.publisher.publish(
+      tx,
+      imported ? PriceChangeImported : PriceChangeScheduled,
+      {
+        locationId: input.locationId,
+        actor: input.actor,
+        subject: { type: audit.entity, id: change.id },
+        data: { changeId: change.id, catalog: input.catalog },
+        audit: {
+          entityType: audit.entity,
+          entityId: change.id,
+          eventType: imported ? audit.imported : audit.created,
+          actionType: AuditActionType.CREATE,
+          payload: imported
+            ? {
+                title: change.title,
+                fileName: change.fileName ?? '',
+                effectiveDate: applied ? null : effectiveDate,
+                itemsCount: change.itemsCount,
+                ...(products
+                  ? {}
+                  : { createdServicesCount: change.createdServicesCount }),
+              }
+            : {
+                title: change.title,
+                effectiveDate,
+                ...(products
+                  ? { productsCount: change.productsCount }
+                  : {
+                      servicesCount: change.servicesCount,
+                      bundlesCount: change.bundlesCount,
+                    }),
+              },
+        },
+      },
+    );
   }
 }

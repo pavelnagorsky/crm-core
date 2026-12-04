@@ -21,7 +21,7 @@ describe('PayrollPeriodService write coordination', () => {
       ),
     };
     const locks = { lockLocation: vi.fn(), lockUnchangedPeriod: vi.fn() };
-    const events = { emit: vi.fn() };
+    const events = { publish: vi.fn() };
     const service = new PayrollPeriodService(
       db as never,
       {} as never,
@@ -61,7 +61,7 @@ describe('PayrollPeriodService write coordination', () => {
         'concurrent change',
       );
       expect(tx.payrollPeriod.update).not.toHaveBeenCalled();
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
     },
   );
 });

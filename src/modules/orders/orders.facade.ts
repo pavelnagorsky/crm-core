@@ -29,6 +29,7 @@ import { OrderTargetStatus } from './enums/order-target-status.enum.js';
 import { BookingOrderProducts } from './interfaces/booking-order-products.interface.js';
 import { DraftProductsAdded } from './interfaces/draft-products-added.interface.js';
 import { OrderStatusCount } from './interfaces/order-status-count.interface.js';
+import { OrderItemsConfirmed } from './events/order.events.js';
 import { OrderTransition } from './interfaces/order-transition.interface.js';
 import { OrderWithItems } from './interfaces/order-with-items.interface.js';
 import { orderProductsNet } from './rules/order-payment-due.rules.js';
@@ -151,12 +152,13 @@ export class OrdersFacade {
     );
   }
 
-  /** ORDER_UPDATED of draft products added to a visit order. Call after commit. */
+  /** ORDER_UPDATED of draft products added to a visit order, in the transaction of the change. */
   publishDraftProductsAdded(
+    tx: Prisma.TransactionClient,
     added: DraftProductsAdded,
     actor: AuditActor,
-  ): void {
-    this.bookingSync.publishDraftProductsAdded(added, actor);
+  ): Promise<void> {
+    return this.bookingSync.publishDraftProductsAdded(tx, added, actor);
   }
 
   /**
@@ -232,16 +234,19 @@ export class OrdersFacade {
     return this.bookingSync.repriceBookingDrafts(booking, tx);
   }
 
-  /** Order history entry of product lines confirmed with a visit. Call after commit. */
+  /** Order history entry of product lines confirmed with a visit, in the transaction of the change. */
   async recordProductsConfirmed(
+    tx: Prisma.TransactionClient,
     order: OrderWithItems,
     orderItemIds: string[],
     actor: AuditActor,
     repricedItemIds: string[] = [],
   ): Promise<void> {
     if (orderItemIds.length === 0) return;
-    const location = await this.locations.findById(order.locationId);
-    this.audits.record(
+    const location = await this.locations.findById(order.locationId, tx);
+    await this.audits.record(
+      tx,
+      OrderItemsConfirmed,
       location.brandId,
       order.locationId,
       order.id,
@@ -318,28 +323,12 @@ export class OrdersFacade {
     reason: string | undefined,
     actor: AuditActor,
   ): Promise<OrderWithItems> {
-    const location = await this.locations.findById(locationId);
     const transition = await this.transitions.void(
       locationId,
       orderId,
       reason,
       actor,
     );
-    if (transition.changed) {
-      this.audits.record(
-        location.brandId,
-        locationId,
-        orderId,
-        AuditEvent.ORDER_VOIDED,
-        AuditActionType.ACTION,
-        actor,
-        {
-          totalAmount: transition.order.totalAmount.toFixed(2),
-          currency: transition.order.currency,
-          reason: transition.order.voidReason,
-        },
-      );
-    }
     return transition.order;
   }
 
@@ -355,24 +344,6 @@ export class OrdersFacade {
       dto,
       actor,
     );
-    if (transition.changed) {
-      const location = await this.locations.findById(locationId);
-      this.audits.record(
-        location.brandId,
-        locationId,
-        orderId,
-        AuditEvent.ORDER_ITEM_CONFIRMED,
-        AuditActionType.ACTION,
-        actor,
-        {
-          orderItemIds: dto.itemIds,
-          repricedItemIds: transition.repricedItemIds ?? [],
-          totalAmount: transition.order.totalAmount.toFixed(2),
-          currency: transition.order.currency,
-        },
-      );
-    }
-    this.orderPayments.publish(transition.payment, actor);
     return transition.order;
   }
 
@@ -390,28 +361,12 @@ export class OrdersFacade {
     dto: CreateOrderReturnDto,
     actor: AuditActor,
   ): Promise<OrderWithItems> {
-    const { order, refund } = await this.returns.create(
+    const { order } = await this.returns.create(
       locationId,
       orderId,
       dto,
       actor,
     );
-    const location = await this.locations.findById(locationId);
-    this.audits.record(
-      location.brandId,
-      locationId,
-      orderId,
-      AuditEvent.ORDER_ITEM_REVERSED,
-      AuditActionType.ACTION,
-      actor,
-      {
-        itemReturns: dto.items,
-        reason: dto.reason,
-        totalAmount: order.totalAmount.toFixed(2),
-        currency: order.currency,
-      },
-    );
-    this.orderPayments.publish(refund, actor, order.bookingId);
     return order;
   }
 

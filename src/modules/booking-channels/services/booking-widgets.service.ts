@@ -1,23 +1,28 @@
 import { normalizeBookingWidgetTrigger } from '../rules/booking-widget-trigger.js';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
 import {
   auditSnapshot,
   auditSnapshotChanges,
 } from '../../audit/utils/audit-snapshot.js';
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { BookingWidget } from '@prisma/client';
+import { BookingWidget, Prisma } from '@prisma/client';
 import { BookingWidgetWithInitializationHistory } from '../interfaces/booking-widget-with-initialization-history.interface.js';
 import { DatabaseService } from '../../../database/database.service.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BookingChannelStatus } from '../enums/booking-channel-status.enum.js';
+import {
+  BookingWidgetCreated,
+  BookingWidgetDeleted,
+  BookingWidgetStatusChanged,
+  BookingWidgetUpdated,
+} from '../events/booking-channel.events.js';
 import { SaveBookingWidgetDto } from '../dto/save-booking-widget.dto.js';
 import { toBookingFormColumns } from '../rendering/booking-form.js';
 import { lockedShowBranding } from '../rules/booking-branding.js';
@@ -34,7 +39,7 @@ export class BookingWidgetsService {
   constructor(
     private readonly db: DatabaseService,
     private readonly publishService: BookingChannelPublishService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async list(
@@ -101,15 +106,30 @@ export class BookingWidgetsService {
     }
     await this.assertTitleAvailable(locationId, dto.title);
     try {
-      const widget = await this.db.bookingWidget.create({
-        data: {
-          locationId,
-          ...this.content(dto),
-          showBranding: lockedShowBranding(actor, dto.form.showBranding, null),
-          publishedAt: publishedAtFor(dto.status),
-        },
+      const widget = await this.db.$transaction(async (tx) => {
+        const created = await tx.bookingWidget.create({
+          data: {
+            locationId,
+            ...this.content(dto),
+            showBranding: lockedShowBranding(
+              actor,
+              dto.form.showBranding,
+              null,
+            ),
+            publishedAt: publishedAtFor(dto.status),
+          },
+        });
+        await this.record(
+          tx,
+          BookingWidgetCreated,
+          { widgetId: created.id },
+          AuditEvent.BOOKING_WIDGET_CREATED,
+          null,
+          created,
+          actor,
+        );
+        return created;
       });
-      this.record(AuditEvent.BOOKING_WIDGET_CREATED, null, widget, actor);
       this.logger.log(
         `booking widget created: id=${widget.id} locationId=${locationId}`,
       );
@@ -139,21 +159,32 @@ export class BookingWidgetsService {
     }
     await this.assertTitleAvailable(locationId, dto.title, widgetId);
     try {
-      const widget = await this.db.bookingWidget.update({
-        where: { id: widgetId },
-        data: {
-          ...this.content(dto),
-          showBranding: lockedShowBranding(
-            actor,
-            dto.form.showBranding,
-            old.showBranding,
-          ),
-          ...(old.status !== dto.status
-            ? { publishedAt: publishedAtFor(dto.status) }
-            : {}),
-        },
+      const widget = await this.db.$transaction(async (tx) => {
+        const saved = await tx.bookingWidget.update({
+          where: { id: widgetId },
+          data: {
+            ...this.content(dto),
+            showBranding: lockedShowBranding(
+              actor,
+              dto.form.showBranding,
+              old.showBranding,
+            ),
+            ...(old.status !== dto.status
+              ? { publishedAt: publishedAtFor(dto.status) }
+              : {}),
+          },
+        });
+        await this.record(
+          tx,
+          BookingWidgetUpdated,
+          { widgetId },
+          AuditEvent.BOOKING_WIDGET_UPDATED,
+          old,
+          saved,
+          actor,
+        );
+        return saved;
       });
-      this.record(AuditEvent.BOOKING_WIDGET_UPDATED, old, widget, actor);
       this.logger.log(
         `booking widget updated: id=${widgetId} locationId=${locationId}`,
       );
@@ -179,16 +210,22 @@ export class BookingWidgetsService {
       widget.status,
       status,
     );
-    const updated = await this.db.bookingWidget.update({
-      where: { id: widgetId },
-      data: { status, publishedAt: publishedAtFor(status) },
+    const updated = await this.db.$transaction(async (tx) => {
+      const saved = await tx.bookingWidget.update({
+        where: { id: widgetId },
+        data: { status, publishedAt: publishedAtFor(status) },
+      });
+      await this.record(
+        tx,
+        BookingWidgetStatusChanged,
+        { widgetId, status },
+        AuditEvent.BOOKING_WIDGET_STATUS_CHANGED,
+        widget,
+        saved,
+        actor,
+      );
+      return saved;
     });
-    this.record(
-      AuditEvent.BOOKING_WIDGET_STATUS_CHANGED,
-      widget,
-      updated,
-      actor,
-    );
     this.logger.log(
       `booking widget status: id=${widgetId} locationId=${locationId} status=${status}`,
     );
@@ -201,8 +238,18 @@ export class BookingWidgetsService {
     actor: AuditActor,
   ): Promise<void> {
     const old = await this.findInLocation(locationId, widgetId);
-    await this.db.bookingWidget.delete({ where: { id: widgetId } });
-    this.record(AuditEvent.BOOKING_WIDGET_DELETED, old, null, actor);
+    await this.db.$transaction(async (tx) => {
+      await tx.bookingWidget.delete({ where: { id: widgetId } });
+      await this.record(
+        tx,
+        BookingWidgetDeleted,
+        { widgetId },
+        AuditEvent.BOOKING_WIDGET_DELETED,
+        old,
+        null,
+        actor,
+      );
+    });
     this.logger.log(
       `booking widget deleted: id=${widgetId} locationId=${locationId}`,
     );
@@ -289,12 +336,15 @@ export class BookingWidgetsService {
     };
   }
 
-  private record(
+  private async record<TData>(
+    tx: Prisma.TransactionClient,
+    event: DomainEventType<TData>,
+    data: TData,
     eventType: AuditEvent,
     before: BookingWidget | null,
     after: BookingWidget | null,
     actor: AuditActor,
-  ): void {
+  ): Promise<void> {
     const entity = after ?? before!;
     const fields = [
       'title',
@@ -325,20 +375,23 @@ export class BookingWidgetsService {
           )
         : undefined;
     if (before && after && changes?.length === 0) return;
-    this.eventEmitter.emit(AUDIT_EVENT, {
+    await this.publisher.publish(tx, event, {
       locationId: entity.locationId,
-      entityType: AuditEntity.BOOKING_WIDGET,
-      entityId: entity.id,
-      eventType,
-      actionType:
-        before == null
-          ? AuditActionType.CREATE
-          : after == null
-            ? AuditActionType.DELETE
-            : AuditActionType.MODIFY,
-      occurredAt: new Date(),
       actor,
-      payload: { title: entity.title, changes },
-    } satisfies AuditLogEvent);
+      subject: { type: AuditEntity.BOOKING_WIDGET, id: entity.id },
+      data,
+      audit: {
+        entityType: AuditEntity.BOOKING_WIDGET,
+        entityId: entity.id,
+        eventType,
+        actionType:
+          before == null
+            ? AuditActionType.CREATE
+            : after == null
+              ? AuditActionType.DELETE
+              : AuditActionType.MODIFY,
+        payload: { title: entity.title, changes },
+      },
+    });
   }
 }

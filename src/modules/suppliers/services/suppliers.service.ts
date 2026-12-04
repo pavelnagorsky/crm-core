@@ -1,10 +1,7 @@
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
 import {
   auditSnapshot,
   auditSnapshotChanges,
@@ -19,10 +16,17 @@ import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { CreateSupplierDto } from '../dto/create-supplier.dto.js';
 import { SupplierOptionsRequestDto } from '../dto/supplier-options-request.dto.js';
 import { SupplierSearchRequestDto } from '../dto/supplier-search-request.dto.js';
 import { UpdateSupplierDto } from '../dto/update-supplier.dto.js';
+import {
+  SupplierCreated,
+  SupplierDeactivated,
+  SupplierUpdated,
+} from '../events/supplier.events.js';
 import { SupplierSearchOrderBy } from '../enums/supplier-search-order-by.enum.js';
 import { SupplierOption } from '../interfaces/supplier-option.interface.js';
 
@@ -32,7 +36,7 @@ const OPTION_LIMIT = 20;
 export class SuppliersService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async create(
@@ -42,21 +46,30 @@ export class SuppliersService {
   ): Promise<Supplier> {
     const name = this.requiredText(dto.name);
     try {
-      const supplier = await this.db.supplier.create({
-        data: {
-          brandId,
-          name,
-          normalizedName: this.normalizeName(name),
-          legalName: this.optionalText(dto.legalName),
-          taxId: this.optionalText(dto.taxId),
-          phone: this.optionalText(dto.phone),
-          email: this.optionalText(dto.email),
-          contactPerson: this.optionalText(dto.contactPerson),
-          notes: this.optionalText(dto.notes),
-        },
+      return await this.db.$transaction(async (tx) => {
+        const supplier = await tx.supplier.create({
+          data: {
+            brandId,
+            name,
+            normalizedName: this.normalizeName(name),
+            legalName: this.optionalText(dto.legalName),
+            taxId: this.optionalText(dto.taxId),
+            phone: this.optionalText(dto.phone),
+            email: this.optionalText(dto.email),
+            contactPerson: this.optionalText(dto.contactPerson),
+            notes: this.optionalText(dto.notes),
+          },
+        });
+        await this.record(
+          tx,
+          SupplierCreated,
+          AuditEvent.SUPPLIER_CREATED,
+          null,
+          supplier,
+          actor,
+        );
+        return supplier;
       });
-      this.record(AuditEvent.SUPPLIER_CREATED, null, supplier, actor);
-      return supplier;
     } catch (error: any) {
       this.rethrowUnique(error);
       throw error;
@@ -73,32 +86,49 @@ export class SuppliersService {
     const name =
       dto.name !== undefined ? this.requiredText(dto.name) : undefined;
     try {
-      const supplier = await this.db.supplier.update({
-        where: { id: supplierId },
-        data: {
-          name,
-          normalizedName: name ? this.normalizeName(name) : undefined,
-          legalName:
-            dto.legalName !== undefined
-              ? this.optionalText(dto.legalName)
-              : undefined,
-          taxId:
-            dto.taxId !== undefined ? this.optionalText(dto.taxId) : undefined,
-          phone:
-            dto.phone !== undefined ? this.optionalText(dto.phone) : undefined,
-          email:
-            dto.email !== undefined ? this.optionalText(dto.email) : undefined,
-          contactPerson:
-            dto.contactPerson !== undefined
-              ? this.optionalText(dto.contactPerson)
-              : undefined,
-          notes:
-            dto.notes !== undefined ? this.optionalText(dto.notes) : undefined,
-          isActive: dto.isActive,
-        },
+      return await this.db.$transaction(async (tx) => {
+        const supplier = await tx.supplier.update({
+          where: { id: supplierId },
+          data: {
+            name,
+            normalizedName: name ? this.normalizeName(name) : undefined,
+            legalName:
+              dto.legalName !== undefined
+                ? this.optionalText(dto.legalName)
+                : undefined,
+            taxId:
+              dto.taxId !== undefined
+                ? this.optionalText(dto.taxId)
+                : undefined,
+            phone:
+              dto.phone !== undefined
+                ? this.optionalText(dto.phone)
+                : undefined,
+            email:
+              dto.email !== undefined
+                ? this.optionalText(dto.email)
+                : undefined,
+            contactPerson:
+              dto.contactPerson !== undefined
+                ? this.optionalText(dto.contactPerson)
+                : undefined,
+            notes:
+              dto.notes !== undefined
+                ? this.optionalText(dto.notes)
+                : undefined,
+            isActive: dto.isActive,
+          },
+        });
+        await this.record(
+          tx,
+          SupplierUpdated,
+          AuditEvent.SUPPLIER_UPDATED,
+          old,
+          supplier,
+          actor,
+        );
+        return supplier;
       });
-      this.record(AuditEvent.SUPPLIER_UPDATED, old, supplier, actor);
-      return supplier;
     } catch (error: any) {
       this.rethrowUnique(error);
       throw error;
@@ -111,11 +141,20 @@ export class SuppliersService {
     actor: AuditActor,
   ): Promise<void> {
     const old = await this.findByIdInBrand(brandId, supplierId);
-    const supplier = await this.db.supplier.update({
-      where: { id: supplierId },
-      data: { isActive: false },
+    await this.db.$transaction(async (tx) => {
+      const supplier = await tx.supplier.update({
+        where: { id: supplierId },
+        data: { isActive: false },
+      });
+      await this.record(
+        tx,
+        SupplierDeactivated,
+        AuditEvent.SUPPLIER_DEACTIVATED,
+        old,
+        supplier,
+        actor,
+      );
     });
-    this.record(AuditEvent.SUPPLIER_DEACTIVATED, old, supplier, actor);
   }
 
   async findByIdInBrand(
@@ -231,12 +270,14 @@ export class SuppliersService {
   private normalizeName(value: string): string {
     return value.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
   }
-  private record(
+  private async record(
+    tx: Prisma.TransactionClient,
+    event: DomainEventType<{ supplierId: string }>,
     eventType: AuditEvent,
     before: Supplier | null,
     after: Supplier,
     actor: AuditActor,
-  ): void {
+  ): Promise<void> {
     const fields = [
       'name',
       'legalName',
@@ -254,15 +295,18 @@ export class SuppliersService {
         )
       : undefined;
     if (before && changes?.length === 0) return;
-    this.eventEmitter.emit(AUDIT_EVENT, {
+    await this.publisher.publish(tx, event, {
       brandId: after.brandId,
-      entityType: AuditEntity.SUPPLIER,
-      entityId: after.id,
-      eventType,
-      actionType: before ? AuditActionType.MODIFY : AuditActionType.CREATE,
-      occurredAt: new Date(),
       actor,
-      payload: { title: after.name, changes },
-    } satisfies AuditLogEvent);
+      subject: { type: AuditEntity.SUPPLIER, id: after.id },
+      data: { supplierId: after.id },
+      audit: {
+        entityType: AuditEntity.SUPPLIER,
+        entityId: after.id,
+        eventType,
+        actionType: before ? AuditActionType.MODIFY : AuditActionType.CREATE,
+        payload: { title: after.name, changes },
+      },
+    });
   }
 }

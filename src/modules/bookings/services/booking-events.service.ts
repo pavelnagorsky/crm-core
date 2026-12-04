@@ -1,63 +1,73 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { Prisma } from '@prisma/client';
+import {
+  BookingStatus as BookingStatusValue,
+  CancelledBy,
+  ClientNoticeType,
+  Prisma,
+} from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { BOOKING_AUDIT_FIELDS } from '../../audit/fields/booking.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { AuditFieldChange } from '../../audit/interfaces/audit-field-change.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { AuditPayload } from '../../audit/interfaces/audit-payload.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
+import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
+import { DomainEventAudit } from '../../domain-events/interfaces/domain-event-audit.interface.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../location/services/location.service.js';
-import { BookingNotificationData } from '../../notifications/interfaces/booking-notification-data.interface.js';
-import { BookingPriceChange } from '../../notifications/interfaces/booking-price-change.interface.js';
-import { BookingConfirmedNotification } from '../../notifications/messages/booking-confirmed.notification.js';
-import { BookingPendingNotification } from '../../notifications/messages/booking-pending.notification.js';
-import {
-  BookingStatusChangedNotification,
-  BookingStatusChangedStatus,
-} from '../../notifications/messages/booking-status-changed.notification.js';
-import { NOTIFICATION_EVENT } from '../../notifications/services/notifications.service.js';
-import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
-import { StaffBookingAction } from '../../staff-notifications/enums/staff-booking-action.enum.js';
-import { StaffNotificationsFacade } from '../../staff-notifications/staff-notifications.facade.js';
-import { toStaffNoticeSnapshot } from '../utils/staff-notice-snapshot.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
-import { BookingAuditInput } from '../interfaces/booking-audit-input.interface.js';
-import { BookingStatusNoticeDetails } from '../interfaces/booking-status-notice-details.interface.js';
-import { servicesTotal } from '../rules/booking-services-total.rules.js';
+import {
+  BookingCancelled,
+  BookingClientNoticeDue,
+  BookingCompleted,
+  BookingConfirmed,
+  BookingCreated,
+  BookingDeleted,
+  BookingPaid,
+  BookingRescheduled,
+  BookingRestored,
+  BookingReviewRequestDue,
+  BookingStatusChanged,
+  BookingUpdated,
+} from '../events/booking.events.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
-import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
+import { servicesTotal } from '../rules/booking-services-total.rules.js';
+import { toBookingBefore } from '../utils/booking-before.js';
 
+type Tx = Prisma.TransactionClient;
+type BookingRef = Pick<BookingWithItems, 'id' | 'locationId'>;
+
+/**
+ * Publishes the domain events of a booking, each in the transaction of its change and with its
+ * audit entry. One action, one event.
+ */
 @Injectable()
 export class BookingEventsService {
   private readonly logger = new Logger(BookingEventsService.name);
 
   constructor(
-    private readonly eventEmitter: EventEmitter2,
-    private readonly bookingClientService: BookingClientTokenService,
+    private readonly publisher: DomainEventPublisher,
     private readonly locationService: LocationService,
-    private readonly staffNotifications: StaffNotificationsFacade,
   ) {}
 
-  created(
+  async created(
+    tx: Tx,
     booking: BookingWithItems,
     actor: AuditActor,
     currency: string,
     bundleTitle: string | null,
-  ): void {
-    const event: AuditLogEvent = {
-      locationId: booking.locationId,
-      entityType: AuditEntity.BOOKING,
-      entityId: booking.id,
-      eventType: AuditEvent.BOOKING_CREATED,
-      actionType: AuditActionType.CREATE,
-      occurredAt: new Date(),
+  ): Promise<void> {
+    await this.publish(
+      tx,
+      booking,
       actor,
-      payload: {
+      BookingCreated,
+      { bookingId: booking.id, status: booking.status },
+      this.audit(booking, AuditEvent.BOOKING_CREATED, AuditActionType.CREATE, {
         items: booking.items.map((item) => ({
           serviceName: item.serviceTitle,
           staffName: item.staffName,
@@ -65,125 +75,23 @@ export class BookingEventsService {
         })),
         startTime: booking.startAt.toISOString(),
         endTime: booking.endAt.toISOString(),
-        totalPrice: MoneyUtils.format(
-          booking.items.reduce(
-            (sum, item) => sum.plus(item.customPrice ?? item.chargedPrice),
-            new Prisma.Decimal(0),
-          ),
-        ),
+        totalPrice: MoneyUtils.format(servicesTotal(booking.items)),
         currency,
         channel: booking.channel,
         status: booking.status,
         isCustomTime: booking.isCustomTime,
         executionMode: booking.executionMode,
         ...(bundleTitle ? { bundleTitle } : {}),
-      },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
-  }
-
-  notifyCreated(booking: BookingWithItems, timezone: string): void {
-    const notification = this.createdNotification(booking, timezone);
-    if (notification) this.eventEmitter.emit(NOTIFICATION_EVENT, notification);
-  }
-
-  /** The client's email about a new booking; null when there is no one to tell. */
-  createdNotification(
-    booking: BookingWithItems,
-    timezone: string,
-  ): BookingPendingNotification | BookingConfirmedNotification | null {
-    if (
-      booking.status !== BookingStatus.PENDING &&
-      booking.status !== BookingStatus.CONFIRMED
-    )
-      return null;
-    if (!booking.clientEmail) return null;
-    const clientToken = this.bookingClientService.generateClientToken(
-      booking.id,
-    );
-    const Notification =
-      booking.status === BookingStatus.PENDING
-        ? BookingPendingNotification
-        : BookingConfirmedNotification;
-    return new Notification(
-      {
-        ...this.notificationData(booking),
-        clientEmail: booking.clientEmail,
-        timezone,
-      },
-      this.bookingClientService.managementUrl(clientToken),
+      }),
     );
   }
 
   /**
-   * Tells staff what the client did. Runs in the background: resolving recipients must not
-   * hold up the client, and it never throws.
+   * An edit of the booking by staff or a move by the client: `BookingRescheduled` when its time
+   * changed, otherwise `BookingUpdated` when anything the journal shows changed, else nothing.
    */
-  notifyStaffOfClient(
-    bookingId: string,
-    action: StaffBookingAction,
-    previousStartAt?: Date,
-  ): void {
-    void this.staffNotifications.clientBookingAction(bookingId, action, {
-      previousStartAt,
-    });
-  }
-
-  /**
-   * Tells the masters what a colleague did to the booking, after it is saved: `before` is the
-   * booking as the change found it, null for a new one. A client's own actions go through
-   * `notifyStaffOfClient`.
-   */
-  notifyStaffOfChange(
-    bookingId: string,
-    before: BookingWithItems | null,
-    actor: AuditActor,
-  ): void {
-    if (actor.role === AuditActorRole.CLIENT) return;
-    void this.staffNotifications.staffBookingChange(
-      bookingId,
-      before ? toStaffNoticeSnapshot(before) : null,
-      actor.id ?? null,
-    );
-  }
-
-  /** A client left a new review of the visit. */
-  notifyStaffOfReview(reviewId: string): void {
-    void this.staffNotifications.reviewCreated(reviewId);
-  }
-
-  audit(params: BookingAuditInput): void {
-    const event: AuditLogEvent = {
-      locationId: params.locationId,
-      entityType: AuditEntity.BOOKING,
-      entityId: params.entityId,
-      eventType: params.eventType,
-      actionType: params.actionType,
-      occurredAt: new Date(),
-      actor: params.actor,
-      payload: params.payload,
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
-  }
-
-  private notificationData(
-    booking: BookingWithItems,
-  ): Omit<BookingNotificationData, 'clientEmail' | 'timezone'> {
-    return {
-      id: booking.id,
-      locationId: booking.locationId,
-      clientFirstName: booking.clientFirstName,
-      clientLastName: booking.clientLastName,
-      serviceTitle: booking.items.map((item) => item.serviceTitle).join(', '),
-      staffName: [...new Set(booking.items.map((item) => item.staffName))].join(
-        ', ',
-      ),
-      startAt: booking.startAt,
-      endAt: booking.endAt,
-    };
-  }
-
-  async updated(
+  async edited(
+    tx: Tx,
     old: BookingWithItems,
     updated: BookingWithItems,
     actor: AuditActor,
@@ -200,85 +108,237 @@ export class BookingEventsService {
         item.customPrice == null ? null : MoneyUtils.format(item.customPrice),
       ),
     ];
-    if (changes.length === 0) return;
+    const moved =
+      old.startAt.getTime() !== updated.startAt.getTime() ||
+      old.endAt.getTime() !== updated.endAt.getTime();
+    if (!moved && changes.length === 0) return;
     const currency = changes.some((change) => change.field === 'customPrice')
       ? (await this.locationService.getLocale(old.locationId)).currency
       : undefined;
     this.logger.log(
       `booking updated: id=${old.id} locationId=${old.locationId} fields=${changes.map((change) => change.field).join(',')}`,
     );
-    this.audit({
-      locationId: old.locationId,
-      entityId: old.id,
-      eventType: AuditEvent.BOOKING_UPDATED,
-      actionType: AuditActionType.MODIFY,
+    const audit =
+      changes.length > 0
+        ? this.audit(old, AuditEvent.BOOKING_UPDATED, AuditActionType.MODIFY, {
+            changes,
+            ...(currency ? { currency } : {}),
+          })
+        : null;
+    const before = toBookingBefore(old);
+    if (moved)
+      await this.publish(
+        tx,
+        old,
+        actor,
+        BookingRescheduled,
+        {
+          bookingId: old.id,
+          before,
+          previousServicesTotal: servicesTotal(old.items).toFixed(2),
+        },
+        audit,
+      );
+    else
+      await this.publish(
+        tx,
+        old,
+        actor,
+        BookingUpdated,
+        { bookingId: old.id, before },
+        audit,
+      );
+  }
+
+  /**
+   * A status change from the status field or the client's confirmation: a cancelled booking
+   * brought back is restored, a visit closed is completed, a request taken is confirmed.
+   */
+  statusChanged(
+    tx: Tx,
+    old: BookingWithItems,
+    to: BookingStatus,
+    actor: AuditActor,
+    reason: string | null,
+  ): Promise<void> {
+    const audit = this.audit(
+      old,
+      AuditEvent.BOOKING_STATUS_CHANGED,
+      AuditActionType.MODIFY,
+      { from: old.status, to, ...(reason ? { reason } : {}) },
+    );
+    const bookingId = old.id;
+    if (
+      old.status === BookingStatus.CANCELLED &&
+      to !== BookingStatus.CANCELLED
+    )
+      return this.publish(
+        tx,
+        old,
+        actor,
+        BookingRestored,
+        { bookingId, before: toBookingBefore(old) },
+        audit,
+      );
+    if (
+      to === BookingStatus.COMPLETED &&
+      old.status !== BookingStatus.COMPLETED
+    )
+      return this.publish(
+        tx,
+        old,
+        actor,
+        BookingCompleted,
+        { bookingId },
+        audit,
+      );
+    if (to === BookingStatus.CONFIRMED && old.status === BookingStatus.PENDING)
+      return this.publish(
+        tx,
+        old,
+        actor,
+        BookingConfirmed,
+        { bookingId, before: toBookingBefore(old) },
+        audit,
+      );
+    return this.publish(
+      tx,
+      old,
       actor,
-      payload: { changes, ...(currency ? { currency } : {}) },
+      BookingStatusChanged,
+      { bookingId, from: old.status, to: to as BookingStatusValue },
+      audit,
+    );
+  }
+
+  /** Completed by a payment or the cron; `from` is the status before. */
+  completed(
+    tx: Tx,
+    booking: BookingRef,
+    from: BookingStatus,
+    actor: AuditActor,
+  ): Promise<void> {
+    return this.publish(
+      tx,
+      booking,
+      actor,
+      BookingCompleted,
+      { bookingId: booking.id },
+      this.audit(
+        booking,
+        AuditEvent.BOOKING_STATUS_CHANGED,
+        AuditActionType.MODIFY,
+        { from, to: BookingStatus.COMPLETED },
+      ),
+    );
+  }
+
+  cancelled(
+    tx: Tx,
+    old: BookingWithItems,
+    actor: AuditActor,
+    cancelledBy: CancelledBy,
+    reason: string | null,
+    removedDraftProductItems: Record<string, unknown>[],
+  ): Promise<void> {
+    return this.publish(
+      tx,
+      old,
+      actor,
+      BookingCancelled,
+      { bookingId: old.id, before: toBookingBefore(old), reason },
+      this.audit(old, AuditEvent.BOOKING_CANCELLED, AuditActionType.MODIFY, {
+        cancelledBy,
+        reason: reason ?? undefined,
+        removedDraftProductItems,
+      }),
+    );
+  }
+
+  deleted(
+    tx: Tx,
+    old: BookingWithItems,
+    actor: AuditActor,
+    removedDraftProductItems: Record<string, unknown>[],
+  ): Promise<void> {
+    return this.publish(
+      tx,
+      old,
+      actor,
+      BookingDeleted,
+      { bookingId: old.id, before: toBookingBefore(old) },
+      this.audit(old, AuditEvent.BOOKING_DELETED, AuditActionType.DELETE, {
+        serviceTitles: old.items.map((item) => item.serviceTitle).join(', '),
+        removedDraftProductItems,
+      }),
+    );
+  }
+
+  /** A payment of the visit recorded; the payment has its own journal entry. */
+  paid(tx: Tx, booking: BookingRef, actor: AuditActor): Promise<void> {
+    return this.publish(tx, booking, actor, BookingPaid, {
+      bookingId: booking.id,
     });
   }
 
-  async notifyStatus(
-    booking: BookingWithItems,
-    status: BookingStatusChangedStatus,
-    details: BookingStatusNoticeDetails = {},
+  /** The undo window of a staff change passed: the client hears of it now. */
+  clientNoticeDue(
+    tx: Tx,
+    booking: Pick<
+      BookingWithItems,
+      | 'id'
+      | 'locationId'
+      | 'clientNoticeFromStartAt'
+      | 'clientNoticeFromTotal'
+      | 'cancellationReason'
+    >,
+    notice: ClientNoticeType,
   ): Promise<void> {
-    if (!booking.clientEmail) return;
-    const locale = await this.locationService.getLocale(booking.locationId);
-    const notification = this.statusNotification(
-      booking,
-      status,
-      details,
-      locale,
-    );
-    if (notification) this.eventEmitter.emit(NOTIFICATION_EVENT, notification);
+    return this.publish(tx, booking, SYSTEM_ACTOR, BookingClientNoticeDue, {
+      bookingId: booking.id,
+      notice,
+      previousStartAt: booking.clientNoticeFromStartAt?.toISOString() ?? null,
+      previousServicesTotal: booking.clientNoticeFromTotal?.toFixed(2) ?? null,
+      cancellationReason: booking.cancellationReason,
+    });
   }
 
-  /** The client's email about a status change; null when the booking has no email. */
-  statusNotification(
-    booking: BookingWithItems,
-    status: BookingStatusChangedStatus,
-    details: BookingStatusNoticeDetails,
-    locale: { timezone: string; currency: string },
-  ): BookingStatusChangedNotification | null {
-    if (!booking.clientEmail) return null;
-    return new BookingStatusChangedNotification(
-      {
-        ...this.notificationData(booking),
-        clientEmail: booking.clientEmail,
-        timezone: locale.timezone,
-      },
-      status,
-      {
-        cancellationReason: details.cancellationReason,
-        previousStartAt: details.previousStartAt,
-        priceChange: this.priceChange(
-          booking,
-          details.previousServicesTotal ?? null,
-          locale.currency,
-        ),
-        // A cancelled booking has nothing left to manage.
-        manageLink:
-          status === 'CANCELLED'
-            ? null
-            : this.bookingClientService.managementUrl(
-                this.bookingClientService.generateClientToken(booking.id),
-              ),
-      },
-    );
+  reviewRequestDue(tx: Tx, booking: BookingRef): Promise<void> {
+    return this.publish(tx, booking, SYSTEM_ACTOR, BookingReviewRequestDue, {
+      bookingId: booking.id,
+    });
   }
 
-  /** The new price of a move, when it differs from the total before it. */
-  private priceChange(
-    booking: BookingWithItems,
-    previous: Prisma.Decimal | null,
-    currency: string,
-  ): BookingPriceChange | null {
-    if (previous === null) return null;
-    const total = servicesTotal(booking.items);
-    if (total.equals(previous)) return null;
-    const money = (amount: Prisma.Decimal) =>
-      MoneyUtils.formatCurrencyShort(MoneyUtils.format(amount), currency);
-    return { price: money(total), previousPrice: money(previous) };
+  private async publish<TData>(
+    tx: Tx,
+    booking: BookingRef,
+    actor: AuditActor,
+    type: DomainEventType<TData>,
+    data: TData,
+    audit: DomainEventAudit | null = null,
+  ): Promise<void> {
+    await this.publisher.publish(tx, type, {
+      locationId: booking.locationId,
+      actor,
+      subject: { type: AuditEntity.BOOKING, id: booking.id },
+      data,
+      audit,
+    });
+  }
+
+  private audit(
+    booking: BookingRef,
+    eventType: AuditEvent,
+    actionType: AuditActionType,
+    payload: AuditPayload | Record<string, unknown>,
+  ): DomainEventAudit {
+    return {
+      entityType: AuditEntity.BOOKING,
+      entityId: booking.id,
+      eventType,
+      actionType,
+      payload: payload as AuditPayload,
+    };
   }
 
   private itemValueChanges(

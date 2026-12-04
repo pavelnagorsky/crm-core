@@ -255,7 +255,7 @@ function setup() {
     {} as never,
     {} as never,
     {} as never,
-    clientNotificationsStub() as never,
+    { created: vi.fn() } as never,
   );
   const clients = { resolveForBooking: vi.fn() };
   const create = new BookingCreateFacade(
@@ -264,11 +264,6 @@ function setup() {
     locations as never,
     selection,
     scheduling,
-    {
-      created: vi.fn(),
-      notifyCreated: vi.fn(),
-      notifyStaffOfChange: vi.fn(),
-    } as never,
     reservation,
     phoneGuardStub(),
     createBillingFacadeStub(),

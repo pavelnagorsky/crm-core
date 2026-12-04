@@ -1,3 +1,5 @@
+import { SYSTEM_ACTOR } from '../domain-events/constants/system-actor.js';
+import { StockFell } from './events/inventory.events.js';
 import {
   InventoryDocumentStatus,
   InventoryDocumentType,
@@ -118,6 +120,8 @@ function setup(status: InventoryDocumentStatus) {
   const products = {
     resolveForInventory: vi.fn(),
   };
+  // A new document is written in its own transaction with its event.
+  Object.assign(tx.inventoryDocument, { create: db.inventoryDocument.create });
   const suppliers = {
     resolveActiveForDocument: vi.fn(),
   };
@@ -127,8 +131,7 @@ function setup(status: InventoryDocumentStatus) {
       .fn()
       .mockResolvedValue({ id: 'location-1', brandId: 'brand-1' }),
   };
-  const events = { emit: vi.fn() };
-  const staffNotifications = { lowStock: vi.fn() };
+  const events = { publish: vi.fn().mockResolvedValue('event-1') };
   const compute = new InventoryValuationCalculator();
   const balanceLocks = new InventoryBalanceLockService();
   const saleReversals = new InventorySaleReversalService(compute, balanceLocks);
@@ -149,7 +152,6 @@ function setup(status: InventoryDocumentStatus) {
     compute,
     balanceLocks,
     saleReversals,
-    staffNotifications,
   );
   return {
     service,
@@ -159,7 +161,6 @@ function setup(status: InventoryDocumentStatus) {
     suppliers,
     packagings,
     events,
-    staffNotifications,
   };
 }
 
@@ -599,7 +600,7 @@ describe('InventoryFacade', () => {
     expect(result.status).toBe(InventoryDocumentStatus.POSTED);
     expect(tx.inventoryBalance.upsert).not.toHaveBeenCalled();
     expect(tx.inventoryMovement.create).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('rejects a write-off that would make stock negative after locking the balance', async () => {
@@ -662,10 +663,8 @@ describe('InventoryFacade', () => {
     });
   });
 
-  it('tells staff when a write-off brings the stock down to the minimum, in the same transaction', async () => {
-    const { service, tx, staffNotifications } = setup(
-      InventoryDocumentStatus.OPEN,
-    );
+  it('publishes StockFell when a write-off brings the stock down to the minimum, in the same transaction', async () => {
+    const { service, tx, events } = setup(InventoryDocumentStatus.OPEN);
     tx.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
       {
         id: 'balance-1',
@@ -681,7 +680,11 @@ describe('InventoryFacade', () => {
         id: 'product-location-1',
         locationId: 'location-1',
         reorderLevel: new Prisma.Decimal(3),
-        product: { name: 'Shampoo', unit: ProductUnit.PIECE },
+        product: {
+          id: 'product-1',
+          name: 'Shampoo',
+          unit: ProductUnit.PIECE,
+        },
       },
     ]);
     tx.inventoryDocument.update.mockResolvedValue(
@@ -694,24 +697,25 @@ describe('InventoryFacade', () => {
       actor,
     );
 
-    expect(staffNotifications.lowStock).toHaveBeenCalledWith(
-      'location-1',
-      [
-        {
-          name: 'Shampoo',
-          unit: ProductUnit.PIECE,
-          quantityOnHand: '3.000',
-          reorderLevel: '3.000',
-        },
-      ],
-      tx,
-    );
+    expect(events.publish).toHaveBeenCalledWith(tx, StockFell, {
+      locationId: 'location-1',
+      actor: SYSTEM_ACTOR,
+      data: {
+        products: [
+          {
+            productId: 'product-1',
+            name: 'Shampoo',
+            unit: ProductUnit.PIECE,
+            quantityOnHand: '3.000',
+            reorderLevel: '3.000',
+          },
+        ],
+      },
+    });
   });
 
   it('stays quiet when the stock was already at the minimum', async () => {
-    const { service, tx, staffNotifications } = setup(
-      InventoryDocumentStatus.OPEN,
-    );
+    const { service, tx, events } = setup(InventoryDocumentStatus.OPEN);
     tx.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
       {
         id: 'balance-1',
@@ -727,7 +731,11 @@ describe('InventoryFacade', () => {
         id: 'product-location-1',
         locationId: 'location-1',
         reorderLevel: new Prisma.Decimal(3),
-        product: { name: 'Shampoo', unit: ProductUnit.PIECE },
+        product: {
+          id: 'product-1',
+          name: 'Shampoo',
+          unit: ProductUnit.PIECE,
+        },
       },
     ]);
     tx.inventoryDocument.update.mockResolvedValue(
@@ -740,7 +748,11 @@ describe('InventoryFacade', () => {
       actor,
     );
 
-    expect(staffNotifications.lowStock).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalledWith(
+      tx,
+      StockFell,
+      expect.anything(),
+    );
   });
 
   it('posts a tracked sale with a frozen weighted-average cost', async () => {
@@ -873,7 +885,7 @@ describe('InventoryFacade', () => {
         {} as never,
         {} as never,
         {} as never,
-        { emit: vi.fn() } as never,
+        { publish: vi.fn() } as never,
         new InventoryValuationCalculator(),
         {} as never,
         {} as never,
@@ -1049,11 +1061,8 @@ function createInventoryService(
   compute: InventoryValuationCalculator,
   balanceLocks: InventoryBalanceLockService,
   saleReversals: InventorySaleReversalService,
-  staffNotifications: { lowStock: ReturnType<typeof vi.fn> } = {
-    lowStock: vi.fn(),
-  },
 ): InventoryFacade {
-  const lowStock = new InventoryLowStockService(staffNotifications as never);
+  const lowStock = new InventoryLowStockService(events);
   return new InventoryFacade(
     new InventoryDocumentService(
       db,

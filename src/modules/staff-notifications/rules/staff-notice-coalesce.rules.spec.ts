@@ -1,6 +1,12 @@
-import { StaffNotificationEvent } from '@prisma/client';
+import { BookingStatus, StaffNotificationKind } from '@prisma/client';
+import { BookingBefore } from '../../bookings/interfaces/booking-before.interface.js';
+import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
 import { StaffNoticeState } from '../interfaces/staff-notice-state.interface.js';
-import { coalescedOutcome } from './staff-notice-coalesce.rules.js';
+import {
+  changeSnapshot,
+  coalescedOutcome,
+  sameForStaff,
+} from './staff-notice-coalesce.rules.js';
 
 const at = (time: string) => new Date(`2026-12-05T${time}:00Z`);
 
@@ -20,7 +26,7 @@ describe('coalescedOutcome', () => {
     expect(
       coalescedOutcome(null, state({ startAt: at('11:00') }), 'olga'),
     ).toEqual({
-      event: StaffNotificationEvent.BOOKING_CREATED,
+      kind: StaffNotificationKind.BOOKING_CREATED,
       previousStartAt: null,
     });
   });
@@ -38,7 +44,7 @@ describe('coalescedOutcome', () => {
         'olga',
       ),
     ).toEqual({
-      event: StaffNotificationEvent.BOOKING_CHANGED,
+      kind: StaffNotificationKind.BOOKING_CHANGED,
       previousStartAt: at('10:00'),
     });
   });
@@ -51,7 +57,7 @@ describe('coalescedOutcome', () => {
     expect(
       coalescedOutcome(state(), state({ endAt: at('12:00') }), 'olga'),
     ).toEqual({
-      event: StaffNotificationEvent.BOOKING_CHANGED,
+      kind: StaffNotificationKind.BOOKING_CHANGED,
       previousStartAt: null,
     });
     expect(
@@ -61,7 +67,7 @@ describe('coalescedOutcome', () => {
         'olga',
       ),
     ).toEqual({
-      event: StaffNotificationEvent.BOOKING_CHANGED,
+      kind: StaffNotificationKind.BOOKING_CHANGED,
       previousStartAt: null,
     });
   });
@@ -75,7 +81,7 @@ describe('coalescedOutcome', () => {
 
   it('cancelled or deleted: cancelled for the master', () => {
     const cancelled = {
-      event: StaffNotificationEvent.BOOKING_CANCELLED,
+      kind: StaffNotificationKind.BOOKING_CANCELLED,
       previousStartAt: null,
     };
     expect(coalescedOutcome(state(), state({ live: false }), 'olga')).toEqual(
@@ -87,11 +93,11 @@ describe('coalescedOutcome', () => {
   it('reassigned from Olga to Dmitry: taken off Olga, new for Dmitry', () => {
     const after = state({ staffUserIds: ['dmitry'] });
     expect(coalescedOutcome(state(), after, 'olga')).toEqual({
-      event: StaffNotificationEvent.BOOKING_UNASSIGNED,
+      kind: StaffNotificationKind.BOOKING_UNASSIGNED,
       previousStartAt: null,
     });
     expect(coalescedOutcome(state(), after, 'dmitry')).toEqual({
-      event: StaffNotificationEvent.BOOKING_CREATED,
+      kind: StaffNotificationKind.BOOKING_CREATED,
       previousStartAt: null,
     });
   });
@@ -99,15 +105,102 @@ describe('coalescedOutcome', () => {
   it('given to Dmitry and then reassigned to Olga: Dmitry hears nothing', () => {
     expect(coalescedOutcome(null, state(), 'dmitry')).toBeNull();
     expect(coalescedOutcome(null, state(), 'olga')).toEqual({
-      event: StaffNotificationEvent.BOOKING_CREATED,
+      kind: StaffNotificationKind.BOOKING_CREATED,
       previousStartAt: null,
     });
   });
 
   it('a cancelled booking restored is new again', () => {
     expect(coalescedOutcome(state({ live: false }), state(), 'olga')).toEqual({
-      event: StaffNotificationEvent.BOOKING_CREATED,
+      kind: StaffNotificationKind.BOOKING_CREATED,
       previousStartAt: null,
     });
+  });
+});
+
+describe('changeSnapshot and sameForStaff', () => {
+  const booking: StaffNoticeBooking = {
+    id: 'b1',
+    locationId: 'loc',
+    status: BookingStatus.CONFIRMED,
+    deleted: false,
+    startAt: at('10:00'),
+    endAt: at('11:00'),
+    clientFirstName: 'Анна',
+    clientLastName: 'Козлова',
+    items: [
+      {
+        staffId: 's-olga',
+        staffName: 'Ольга',
+        staffUserId: 'olga',
+        serviceId: 'haircut',
+        serviceTitle: 'Стрижка',
+      },
+    ],
+  };
+  const before: BookingBefore = {
+    status: BookingStatus.CONFIRMED,
+    startAt: at('10:00').toISOString(),
+    endAt: at('11:00').toISOString(),
+    staffIds: ['s-olga'],
+    serviceIds: ['haircut'],
+  };
+
+  it('a new booking has nothing before', () => {
+    expect(changeSnapshot({ bookingId: 'b1' }, booking)).toBeNull();
+  });
+
+  it('a price or comment edit and a confirmed request change nothing for staff', () => {
+    const snapshot = changeSnapshot({ bookingId: 'b1', before }, booking)!;
+    expect(sameForStaff(snapshot, booking)).toBe(true);
+    const pending = changeSnapshot(
+      { bookingId: 'b1', before: { ...before, status: BookingStatus.PENDING } },
+      booking,
+    )!;
+    expect(sameForStaff(pending, booking)).toBe(true);
+  });
+
+  it('a move, another master or a cancel is a change', () => {
+    const moved = changeSnapshot(
+      {
+        bookingId: 'b1',
+        before: { ...before, startAt: at('09:00').toISOString() },
+      },
+      booking,
+    )!;
+    expect(sameForStaff(moved, booking)).toBe(false);
+    const reassigned = changeSnapshot(
+      { bookingId: 'b1', before: { ...before, staffIds: ['s-dmitry'] } },
+      booking,
+    )!;
+    expect(sameForStaff(reassigned, booking)).toBe(false);
+    expect(
+      sameForStaff(changeSnapshot({ bookingId: 'b1', before }, booking)!, {
+        ...booking,
+        status: BookingStatus.CANCELLED,
+      }),
+    ).toBe(false);
+  });
+
+  it('a status change takes the booking now with the old status', () => {
+    const restored = changeSnapshot(
+      { bookingId: 'b1', from: BookingStatus.CANCELLED },
+      booking,
+    );
+    expect(restored).toEqual({
+      status: BookingStatus.CANCELLED,
+      startAt: booking.startAt,
+      endAt: booking.endAt,
+      staffIds: ['s-olga'],
+      serviceIds: ['haircut'],
+    });
+    expect(sameForStaff(restored!, booking)).toBe(false);
+    const noShow = changeSnapshot(
+      { bookingId: 'b1', from: BookingStatus.CONFIRMED },
+      { ...booking, status: BookingStatus.NO_SHOW },
+    )!;
+    expect(
+      sameForStaff(noShow, { ...booking, status: BookingStatus.NO_SHOW }),
+    ).toBe(true);
   });
 });

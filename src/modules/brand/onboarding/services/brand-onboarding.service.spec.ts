@@ -14,25 +14,25 @@ describe('BrandOnboardingService', () => {
     staff: { create: vi.fn() },
   };
   const db = { $transaction: vi.fn() };
-  const brands = { create: vi.fn(), recordCreated: vi.fn() };
+  const brands = { create: vi.fn(), publishCreated: vi.fn() };
   const users = { findById: vi.fn() };
   const cache = { invalidate: vi.fn() };
-  const events = { emit: vi.fn() };
+  const publisher = { publish: vi.fn() };
   const access = { invalidateUsers: vi.fn() };
   const categories = new ServiceCategoriesService(
     {} as never,
-    events as never,
     cache as never,
+    publisher as never,
   );
   const services = new ServiceWriteService(
     {} as never,
-    events as never,
     {} as never,
     cache as never,
+    publisher as never,
   );
   const staff = new StaffService(
     {} as never,
-    events as never,
+    publisher as never,
     {} as never,
     {} as never,
     users as never,
@@ -45,7 +45,7 @@ describe('BrandOnboardingService', () => {
     categories,
     services,
     staff,
-    events as never,
+    publisher as never,
     access as never,
   );
   const actor = { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER };
@@ -67,8 +67,6 @@ describe('BrandOnboardingService', () => {
     vi.resetAllMocks();
     db.$transaction.mockImplementation(async (callback) => {
       const result = await callback(tx);
-      expect(events.emit).not.toHaveBeenCalled();
-      expect(brands.recordCreated).not.toHaveBeenCalled();
       expect(access.invalidateUsers).not.toHaveBeenCalled();
       return result;
     });
@@ -104,7 +102,7 @@ describe('BrandOnboardingService', () => {
     expect(brand.id).toBe('brand-1');
     expect(db.$transaction).toHaveBeenCalledOnce();
     expect(brands.create).toHaveBeenCalledWith(actor.id, dto, tx);
-    expect(brands.recordCreated).toHaveBeenCalledWith(brand, actor);
+    expect(brands.publishCreated).toHaveBeenCalledWith(tx, brand, actor);
     const data = tx.service.createManyAndReturn.mock.calls[0][0].data;
     expect(data).toEqual([
       expect.objectContaining({
@@ -144,7 +142,7 @@ describe('BrandOnboardingService', () => {
         },
       }),
     });
-    expect(events.emit).toHaveBeenCalledTimes(6);
+    expect(publisher.publish).toHaveBeenCalledTimes(6);
     // The new owner access is cached only after the brand is committed.
     expect(access.invalidateUsers).toHaveBeenCalledExactlyOnceWith([actor.id]);
   });
@@ -186,15 +184,15 @@ describe('BrandOnboardingService', () => {
           staffServices: { create: [] },
         }),
       });
-      expect(events.emit).toHaveBeenCalledTimes(1);
+      expect(publisher.publish).toHaveBeenCalledTimes(1);
     },
   );
 
-  it('rolls back the brand on a starter data failure without publishing audit events', async () => {
+  it('rolls back the brand on a starter data failure without writing audit events', async () => {
     tx.staff.create.mockRejectedValue(new Error('Staff insert failed'));
     await expect(createBrand()).rejects.toThrow('Staff insert failed');
-    expect(brands.recordCreated).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(brands.publishCreated).not.toHaveBeenCalled();
+    expect(publisher.publish).not.toHaveBeenCalled();
     expect(access.invalidateUsers).not.toHaveBeenCalled();
   });
 });

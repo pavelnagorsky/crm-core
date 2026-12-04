@@ -31,15 +31,15 @@ function setup(unit: ProductUnit = ProductUnit.PIECE) {
       .fn()
       .mockResolvedValue({ id: 'shampoo', unit }),
   };
-  const events = { emit: vi.fn() };
+  const publisher = { publish: vi.fn() };
   return {
     db,
     products,
-    events,
+    publisher,
     service: new ProductPackagingService(
       db as never,
       products as never,
-      events as never,
+      publisher as never,
     ),
   };
 }
@@ -60,8 +60,8 @@ describe('ProductPackagingService', () => {
     });
     expect(db.productPackaging.findMany).not.toHaveBeenCalled();
   });
-  it('creates product-specific packaging after verifying brand ownership and emits an audit event', async () => {
-    const { db, products, events, service } = setup();
+  it('creates product-specific packaging after verifying brand ownership and publishes a product-packaging.created event', async () => {
+    const { db, products, publisher, service } = setup();
     await service.create(
       'brand',
       'shampoo',
@@ -80,7 +80,21 @@ describe('ProductPackagingService', () => {
         quantityInBaseUnit: new Prisma.Decimal(30),
       },
     });
-    expect(events.emit).toHaveBeenCalledOnce();
+    expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
+      db,
+      expect.objectContaining({ type: 'product-packaging.created' }),
+      expect.objectContaining({
+        brandId: 'brand',
+        actor,
+        data: { productId: 'shampoo', packagingId: 'box' },
+        audit: expect.objectContaining({
+          entityId: 'shampoo',
+          eventType: 'PRODUCT_PACKAGING_CREATED',
+          actionType: 'CREATE',
+          payload: expect.objectContaining({ packagingId: 'box' }),
+        }),
+      }),
+    );
   });
 
   it.each(['0.000', '-1.000', '1.500'])(

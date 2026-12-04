@@ -9,7 +9,7 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { SuppliersService } from './suppliers.service.js';
 
 function setup() {
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const db = {
     supplier: {
       create: vi.fn(),
@@ -18,8 +18,9 @@ function setup() {
       findMany: vi.fn(),
       count: vi.fn(),
     },
-    $transaction: vi.fn((operations: Promise<unknown>[]) =>
-      Promise.all(operations),
+    $transaction: vi.fn(
+      (work: Promise<unknown>[] | ((tx: unknown) => unknown)): unknown =>
+        Array.isArray(work) ? Promise.all(work) : work(db),
     ),
   };
   return {
@@ -42,28 +43,35 @@ describe('SuppliersService', () => {
     db.supplier.findFirst.mockResolvedValue(supplier);
     db.supplier.update.mockResolvedValueOnce({ ...supplier, taxId: 'new-tax' });
     await service.update('brand', 'supplier', { taxId: 'new-tax' }, actor);
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'supplier.updated' }),
       expect.objectContaining({
         brandId: 'brand',
-        eventType: 'SUPPLIER_UPDATED',
         actor,
-        payload: {
-          title: 'Acme',
-          changes: [{ field: 'taxId', from: 'old-tax', to: 'new-tax' }],
-        },
+        data: { supplierId: 'supplier' },
+        audit: expect.objectContaining({
+          eventType: 'SUPPLIER_UPDATED',
+          payload: {
+            title: 'Acme',
+            changes: [{ field: 'taxId', from: 'old-tax', to: 'new-tax' }],
+          },
+        }),
       }),
     );
     db.supplier.update.mockResolvedValueOnce({ ...supplier, isActive: false });
     await service.deactivate('brand', 'supplier', actor);
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'supplier.deactivated' }),
       expect.objectContaining({
-        eventType: 'SUPPLIER_DEACTIVATED',
-        payload: {
-          title: 'Acme',
-          changes: [{ field: 'isActive', from: 'true', to: 'false' }],
-        },
+        audit: expect.objectContaining({
+          eventType: 'SUPPLIER_DEACTIVATED',
+          payload: {
+            title: 'Acme',
+            changes: [{ field: 'isActive', from: 'true', to: 'false' }],
+          },
+        }),
       }),
     );
   });
@@ -79,7 +87,7 @@ describe('SuppliersService', () => {
     await expect(
       service.update('brand', 'supplier', { name: 'New name' }, actor),
     ).rejects.toThrow('Save failed');
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
   it('creates a supplier with a normalized unique name key', async () => {
     const { service, db } = setup();

@@ -51,12 +51,7 @@ export class ServicePriceChangesService {
       async (tx) => {
         await this.lock.lock(tx, locationId);
         await this.applier.applyDue(tx, locationId, now);
-        const preview = await this.previews.compute(
-          locationId,
-          spec,
-          now,
-          tx,
-        );
+        const preview = await this.previews.compute(locationId, spec, now, tx);
         const selected = selectPriceChangeRows(
           preview.groups,
           dto.selectedKeys,
@@ -69,11 +64,15 @@ export class ServicePriceChangesService {
           ({ group, row, after }): PriceChangeItemDraft => ({
             targetType: row.targetType,
             serviceId:
-              group.kind === ServicePriceChangeGroupKind.SERVICE ? group.id : null,
+              group.kind === ServicePriceChangeGroupKind.SERVICE
+                ? group.id
+                : null,
             priceLevelId: row.levelId,
             staffId: row.staffId,
             bundleId:
-              group.kind === ServicePriceChangeGroupKind.BUNDLE ? group.id : null,
+              group.kind === ServicePriceChangeGroupKind.BUNDLE
+                ? group.id
+                : null,
             productLocationId: null,
             targetTitle: group.title.slice(0, 150),
             levelName: row.levelName,
@@ -107,7 +106,7 @@ export class ServicePriceChangesService {
         ErrorCode.PRICE_CHANGE_EMPTY,
         HttpStatus.BAD_REQUEST,
       );
-    await this.writer.afterCommit(locationId, result, actor);
+    await this.writer.afterCommit(locationId, result);
     return this.reads.findDetail(locationId, result.changeId);
   }
 

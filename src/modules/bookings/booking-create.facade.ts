@@ -17,7 +17,6 @@ import { ClientNotificationsFacade } from '../client-notifications/client-notifi
 import { ClientsService } from '../clients/services/clients.service.js';
 import { LocationService } from '../location/services/location.service.js';
 import { LoyaltyFacade } from '../loyalty/loyalty.facade.js';
-import { StaffBookingAction } from '../staff-notifications/enums/staff-booking-action.enum.js';
 import { PriceAdjustmentKind } from '../pricing/engine/enums/price-adjustment-kind.enum.js';
 import { PromoCodeStatus } from '../pricing/engine/enums/promo-code-status.enum.js';
 import { PromotionChannel } from '../pricing/engine/enums/promotion-channel.enum.js';
@@ -55,7 +54,6 @@ import {
   createdClientNotice,
   NO_CLIENT_NOTICE,
 } from './rules/booking-client-notice.rules.js';
-import { BookingEventsService } from './services/booking-events.service.js';
 import { PricingContextService } from '../pricing/services/pricing-context.service.js';
 import { BookingPhoneGuardService } from './services/booking-phone-guard.service.js';
 import { BookingReservationService } from './services/booking-reservation.service.js';
@@ -76,7 +74,6 @@ export class BookingCreateFacade {
     private readonly locationService: LocationService,
     private readonly selection: BookingSelectionService,
     private readonly scheduling: BookingSchedulingService,
-    private readonly events: BookingEventsService,
     private readonly reservations: BookingReservationService,
     private readonly phoneGuard: BookingPhoneGuardService,
     private readonly billing: BillingFacade,
@@ -139,23 +136,9 @@ export class BookingCreateFacade {
           created: true,
         };
     if (!result.created) return result.booking;
-    const { booking, timezone, currency, bundleTitle } = result;
+    const { booking } = result;
     this.logger.log(
       `booking created (public): id=${booking.id} locationId=${locationId} channel=${booking.channel} items=${booking.items.length} bundleId=${booking.bundleId ?? '-'} startAt=${booking.startAt.toISOString()}`,
-    );
-    const actor: AuditActor = {
-      name: [booking.clientFirstName, booking.clientLastName]
-        .filter((part) => part.trim())
-        .join(' '),
-      role: AuditActorRole.CLIENT,
-    };
-    this.events.created(booking, actor, currency, bundleTitle);
-    this.events.notifyCreated(booking, timezone);
-    this.events.notifyStaffOfClient(
-      booking.id,
-      booking.status === BookingStatus.PENDING
-        ? StaffBookingAction.REQUESTED
-        : StaffBookingAction.CREATED,
     );
     return booking;
   }
@@ -183,31 +166,25 @@ export class BookingCreateFacade {
       },
       false,
     );
-    const { booking, currency, bundleTitle, productsAdded, payment } =
-      await this.create(
-        locationId,
-        {
-          channel: BookingChannel.MANUAL,
-          bookingPageId: null,
-          bookingWidgetId: null,
-        },
-        this.manualTraffic(dto),
-        actor,
-        dto,
-        ownStaffId,
-        undefined,
-        undefined,
-        paymentPlan,
-        canOverridePrice,
-      );
+    const { booking } = await this.create(
+      locationId,
+      {
+        channel: BookingChannel.MANUAL,
+        bookingPageId: null,
+        bookingWidgetId: null,
+      },
+      this.manualTraffic(dto),
+      actor,
+      dto,
+      ownStaffId,
+      undefined,
+      undefined,
+      paymentPlan,
+      canOverridePrice,
+    );
     this.logger.log(
       `booking created (manual): id=${booking.id} locationId=${locationId} channel=${booking.channel} items=${booking.items.length} bundleId=${booking.bundleId ?? '-'} actor=${actor.name}`,
     );
-    this.events.created(booking, actor, currency, bundleTitle);
-    this.events.notifyStaffOfChange(booking.id, null, actor);
-    if (productsAdded)
-      this.orders.publishDraftProductsAdded(productsAdded, actor);
-    if (payment) await this.bookingPayment.publish(payment, actor);
     return booking;
   }
 
@@ -436,6 +413,18 @@ export class BookingCreateFacade {
         timezone: location.timezone,
         client,
         clientEmailToFill: emailToFill,
+        // A picked client exists only on manual bookings, which have an actor.
+        onClientEmailFilled:
+          picked && actor
+            ? (fillTx, email) =>
+                this.clientsService.publishEmailFilled(
+                  fillTx,
+                  location.brandId,
+                  picked,
+                  email,
+                  actor,
+                )
+            : undefined,
         items,
         attribution,
         traffic,
@@ -446,7 +435,6 @@ export class BookingCreateFacade {
         status,
         isCustomTime,
         notifyClient,
-        selfBooked: !internal,
         clientNotice,
         notes: dto.notes ?? null,
         certificateCode,
@@ -454,6 +442,15 @@ export class BookingCreateFacade {
         products,
         canOverridePrice,
         actor,
+        // Online, the client booked themselves.
+        eventActor: actor ?? {
+          name: [client.firstName, client.lastName]
+            .filter((part) => part.trim())
+            .join(' '),
+          role: AuditActorRole.CLIENT,
+        },
+        currency: location.currency,
+        bundleTitle: selection.bundleTitle,
         request,
         paymentPlan,
         promoCode:
@@ -489,14 +486,6 @@ export class BookingCreateFacade {
       },
       tx,
     );
-    // A picked client exists only on manual bookings, which commit their own transaction.
-    if (picked && emailToFill && actor && booking.clientEmail === emailToFill)
-      this.clientsService.emitEmailFilled(
-        location.brandId,
-        picked,
-        emailToFill,
-        actor,
-      );
 
     return {
       booking,

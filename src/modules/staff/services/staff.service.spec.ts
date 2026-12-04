@@ -1,4 +1,3 @@
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { StaffResponseDto } from '../dto/staff-response.dto.js';
 import { StaffSearchRequestDto } from '../dto/staff-search-request.dto.js';
 import { StaffService } from './staff.service.js';
@@ -12,7 +11,7 @@ describe('StaffService.search', () => {
       staff: { findMany, count },
       $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
     } as never,
-    { emit: vi.fn() } as unknown as EventEmitter2,
+    { publish: vi.fn() } as never,
     {} as never,
     {} as never,
     {} as never,
@@ -99,7 +98,7 @@ describe('StaffService.matchActiveByNames', () => {
   const findMany = vi.fn();
   const service = new StaffService(
     { staff: { findMany } } as never,
-    { emit: vi.fn() } as unknown as EventEmitter2,
+    { publish: vi.fn() } as never,
     {} as never,
     {} as never,
     {} as never,

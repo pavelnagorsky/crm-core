@@ -1,7 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DatabaseService } from '../../../database/database.service.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -50,12 +48,12 @@ function setup(lock = true) {
     acquireActiveOperationLock: vi.fn().mockResolvedValue(lock),
   };
   const aggregates = { invalidateLocation: vi.fn() };
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const service = new ReviewImportStoreService(
     db as unknown as DatabaseService,
     locations as unknown as LocationService,
     aggregates as unknown as ReviewAggregatesService,
-    new ReviewAuditService(events as unknown as EventEmitter2),
+    new ReviewAuditService(events as never),
   );
   return { tx, db, locations, aggregates, events, service };
 }
@@ -137,7 +135,7 @@ describe('ReviewImportStoreService', () => {
   });
 
   it('resets summaries and records one audit entry after an import with new reviews', async () => {
-    const { aggregates, events, service } = setup();
+    const { tx, aggregates, events, service } = setup();
     const completion = {
       batchId: 'batch-1',
       fileName: 'reviews.xlsx',
@@ -150,22 +148,26 @@ describe('ReviewImportStoreService', () => {
     await service.complete('loc', completion, actor);
 
     expect(aggregates.invalidateLocation).toHaveBeenCalledWith('loc');
-    expect(events.emit).toHaveBeenCalledTimes(1);
-    expect(events.emit).toHaveBeenCalledWith(
-      AUDIT_EVENT,
+    expect(events.publish).toHaveBeenCalledTimes(1);
+    expect(events.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'review.imported' }),
       expect.objectContaining({
         locationId: 'loc',
-        entityType: AuditEntity.REVIEW,
-        entityId: 'batch-1',
-        eventType: AuditEvent.REVIEW_IMPORT_COMPLETED,
         actor,
-        payload: {
-          fileName: 'reviews.xlsx',
-          totalRows: 10,
-          importedCount: 7,
-          duplicateCount: 2,
-          errorCount: 1,
-        },
+        data: { batchId: 'batch-1', importedCount: 7 },
+        audit: expect.objectContaining({
+          entityType: AuditEntity.REVIEW,
+          entityId: 'batch-1',
+          eventType: AuditEvent.REVIEW_IMPORT_COMPLETED,
+          payload: {
+            fileName: 'reviews.xlsx',
+            totalRows: 10,
+            importedCount: 7,
+            duplicateCount: 2,
+            errorCount: 1,
+          },
+        }),
       }),
     );
   });
@@ -187,6 +189,6 @@ describe('ReviewImportStoreService', () => {
     );
 
     expect(aggregates.invalidateLocation).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 });

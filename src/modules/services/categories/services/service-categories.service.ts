@@ -4,7 +4,6 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, ServiceCategory } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
@@ -13,17 +12,18 @@ import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-busine
 import { PrismaErrorCode } from '../../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
-import { CATALOG_ITEM_REMOVED_EVENT } from '../../constants/catalog-events.constants.js';
-import { CatalogItemKind } from '../../enums/catalog-item-kind.enum.js';
-import { CatalogItemRemovedEvent } from '../../interfaces/catalog-item-removed-event.interface.js';
-import { AUDIT_EVENT } from '../../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import { SERVICE_CATEGORY_AUDIT_FIELDS } from '../../../audit/fields/service-category.fields.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../../audit/interfaces/audit-log-event.interface.js';
 import { diffFields } from '../../../audit/utils/diff-fields.js';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
+import {
+  ServiceCategoryCreated,
+  ServiceCategoryDeleted,
+  ServiceCategoryUpdated,
+} from '../../events/service-category.events.js';
 import { CreateServiceCategoryDto } from '../dto/create-service-category.dto.js';
 import { UpdateServiceCategoryDto } from '../dto/update-service-category.dto.js';
 
@@ -78,8 +78,8 @@ export class ServiceCategoriesService {
   private readonly logger = new Logger(ServiceCategoriesService.name);
   constructor(
     private readonly db: DatabaseService,
-    private readonly eventEmitter: EventEmitter2,
     private readonly cache: AppCacheService,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async createCategory(
@@ -88,34 +88,39 @@ export class ServiceCategoriesService {
     actor: AuditActor,
   ): Promise<ServiceCategory> {
     try {
-      const category = await this.db.serviceCategory.create({
-        data: {
+      const category = await this.db.$transaction(async (tx) => {
+        const created = await tx.serviceCategory.create({
+          data: {
+            locationId,
+            name: dto.name,
+            description: dto.description?.trim() || null,
+            sortOrder: dto.sortOrder ?? 0,
+          },
+        });
+        await this.publisher.publish(tx, ServiceCategoryCreated, {
           locationId,
-          name: dto.name,
-          description: dto.description?.trim() || null,
-          sortOrder: dto.sortOrder ?? 0,
-        },
+          actor,
+          subject: { type: AuditEntity.SERVICE, id: created.id },
+          data: { categoryId: created.id },
+          audit: {
+            entityType: AuditEntity.SERVICE,
+            entityId: created.id,
+            eventType: AuditEvent.SERVICE_CATEGORY_CREATED,
+            actionType: AuditActionType.CREATE,
+            payload: {
+              name: created.name,
+              ...(created.description
+                ? { description: created.description }
+                : {}),
+            },
+          },
+        });
+        return created;
       });
       await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
       this.logger.log(
         `service category created: id=${category.id} locationId=${locationId}`,
       );
-      const event: AuditLogEvent = {
-        locationId,
-        entityType: AuditEntity.SERVICE,
-        entityId: category.id,
-        eventType: AuditEvent.SERVICE_CATEGORY_CREATED,
-        actionType: AuditActionType.CREATE,
-        occurredAt: new Date(),
-        actor,
-        payload: {
-          name: category.name,
-          ...(category.description
-            ? { description: category.description }
-            : {}),
-        },
-      };
-      this.eventEmitter.emit(AUDIT_EVENT, event);
       return category;
     } catch (e: any) {
       if (e?.code === PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION)
@@ -139,36 +144,41 @@ export class ServiceCategoriesService {
     if (!existing) throw new NotFoundException('Service category not found');
 
     try {
-      const category = await this.db.serviceCategory.update({
-        where: { id: categoryId },
-        data: {
-          name: dto.name,
-          description: dto.description?.trim() || null,
-          sortOrder: dto.sortOrder ?? existing.sortOrder,
-        },
+      const { category, changes } = await this.db.$transaction(async (tx) => {
+        const updated = await tx.serviceCategory.update({
+          where: { id: categoryId },
+          data: {
+            name: dto.name,
+            description: dto.description?.trim() || null,
+            sortOrder: dto.sortOrder ?? existing.sortOrder,
+          },
+        });
+        const diff = diffFields(
+          existing,
+          updated,
+          SERVICE_CATEGORY_AUDIT_FIELDS,
+        );
+        if (diff.length > 0)
+          await this.publisher.publish(tx, ServiceCategoryUpdated, {
+            locationId,
+            actor,
+            subject: { type: AuditEntity.SERVICE, id: categoryId },
+            data: { categoryId },
+            audit: {
+              entityType: AuditEntity.SERVICE,
+              entityId: categoryId,
+              eventType: AuditEvent.SERVICE_CATEGORY_UPDATED,
+              actionType: AuditActionType.MODIFY,
+              payload: { changes: diff },
+            },
+          });
+        return { category: updated, changes: diff };
       });
       await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
-      const changes = diffFields(
-        existing,
-        category,
-        SERVICE_CATEGORY_AUDIT_FIELDS,
-      );
-      if (changes.length > 0) {
+      if (changes.length > 0)
         this.logger.log(
           `service category updated: id=${categoryId} locationId=${locationId} fields=${changes.map((change) => change.field).join(',')}`,
         );
-        const event: AuditLogEvent = {
-          locationId,
-          entityType: AuditEntity.SERVICE,
-          entityId: categoryId,
-          eventType: AuditEvent.SERVICE_CATEGORY_UPDATED,
-          actionType: AuditActionType.MODIFY,
-          occurredAt: new Date(),
-          actor,
-          payload: { changes },
-        };
-        this.eventEmitter.emit(AUDIT_EVENT, event);
-      }
       return category;
     } catch (e: any) {
       if (e?.code === PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION)
@@ -221,26 +231,25 @@ export class ServiceCategoriesService {
       where: { location: ACTIVE_LOCATION_WHERE, id: categoryId, locationId },
     });
     if (!category) throw new NotFoundException('Service category not found');
-    await this.db.serviceCategory.delete({ where: { id: categoryId } });
+    await this.db.$transaction(async (tx) => {
+      await tx.serviceCategory.delete({ where: { id: categoryId } });
+      await this.publisher.publish(tx, ServiceCategoryDeleted, {
+        locationId,
+        actor,
+        subject: { type: AuditEntity.SERVICE, id: categoryId },
+        data: { categoryId },
+        audit: {
+          entityType: AuditEntity.SERVICE,
+          entityId: categoryId,
+          eventType: AuditEvent.SERVICE_CATEGORY_DELETED,
+          actionType: AuditActionType.DELETE,
+          payload: { name: category.name },
+        },
+      });
+    });
     await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
     this.logger.log(
       `service category deleted: id=${categoryId} locationId=${locationId}`,
     );
-    await this.eventEmitter.emitAsync(CATALOG_ITEM_REMOVED_EVENT, {
-      locationId,
-      kind: CatalogItemKind.CATEGORY,
-      id: categoryId,
-    } satisfies CatalogItemRemovedEvent);
-    const event: AuditLogEvent = {
-      locationId,
-      entityType: AuditEntity.SERVICE,
-      entityId: categoryId,
-      eventType: AuditEvent.SERVICE_CATEGORY_DELETED,
-      actionType: AuditActionType.DELETE,
-      occurredAt: new Date(),
-      actor,
-      payload: { name: category.name },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
   }
 }

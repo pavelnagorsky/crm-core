@@ -1,3 +1,4 @@
+import { InventoryDocumentType } from '@prisma/client';
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
 import { StockFellProduct } from '../interfaces/stock-fell-product.interface.js';
 
@@ -8,3 +9,41 @@ import { StockFellProduct } from '../interfaces/stock-fell-product.interface.js'
 export const StockFell = defineDomainEvent<{
   products: StockFellProduct[];
 }>('inventory.stock-fell');
+
+/** Facts of stock documents. Subject: `INVENTORY` (the document); location of the document. */
+
+export const InventoryDocumentCreated = defineDomainEvent<{
+  documentId: string;
+  type: InventoryDocumentType;
+}>('inventory.document-created');
+
+export const InventoryDocumentUpdated = defineDomainEvent<{
+  documentId: string;
+  type: InventoryDocumentType;
+}>('inventory.document-updated');
+
+/** Its movements are applied; a receipt import posts the receipts it creates. */
+export const InventoryDocumentPosted = defineDomainEvent<{
+  documentId: string;
+  type: InventoryDocumentType;
+  destinationLocationId: string | null;
+}>('inventory.document-posted');
+
+/** Voided, its movements reversed if it was posted. */
+export const InventoryDocumentVoided = defineDomainEvent<{
+  documentId: string;
+  type: InventoryDocumentType;
+  destinationLocationId: string | null;
+}>('inventory.document-voided');
+
+/** A transfer from another location was posted: location of the destination. */
+export const InventoryTransferReceived = defineDomainEvent<{
+  documentId: string;
+  sourceLocationId: string;
+}>('inventory.transfer-received');
+
+/** A transfer to this location was voided: location of the destination. */
+export const InventoryTransferReceiptVoided = defineDomainEvent<{
+  documentId: string;
+  sourceLocationId: string;
+}>('inventory.transfer-receipt-voided');

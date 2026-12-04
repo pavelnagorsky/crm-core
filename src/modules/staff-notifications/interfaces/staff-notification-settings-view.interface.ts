@@ -4,8 +4,7 @@ import { StaffNotificationTopicSetting } from './staff-notification-topic-settin
 export interface StaffNotificationSettingsView {
   scope: StaffNotificationScope;
   canChooseScope: boolean;
-  canManageSms: boolean;
-  canSeeInventory: boolean;
   emailAvailable: boolean;
+  /** Only the topics the person can get, in the order of StaffNotificationTopic. */
   topics: StaffNotificationTopicSetting[];
 }

@@ -1,90 +1,52 @@
-import { NotificationsService } from '../../notifications/services/notifications.service.js';
-import { Test } from '@nestjs/testing';
 import { BookingStatus, ClientNoticeType, Prisma } from '@prisma/client';
-import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
-import { clientNotificationsStub } from '../testing/client-notifications.stub.js';
-import { DatabaseService } from '../../../database/database.service.js';
-import { LocationService } from '../../location/services/location.service.js';
-import { ReviewRequestNotification } from '../../notifications/messages/review-request.notification.js';
-import { ReviewsFacade } from '../../reviews/reviews.facade.js';
-import { BookingsFacade } from '../bookings.facade.js';
 import { booking } from '../testing/factories/booking.factory.js';
 import {
   REVIEW_REQUEST_DELAY_MS,
   REVIEW_REQUEST_MAX_AGE_MS,
 } from '../rules/booking-cron.rules.js';
-import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
 import { BookingCronService } from './booking-cron.service.js';
-import { BookingEventsService } from './booking-events.service.js';
 
-describe('BookingCronService.sendReviewRequests', () => {
+function setup() {
   const db = { booking: { findMany: vi.fn(), updateMany: vi.fn() } };
-  const locations = {
-    acquireActiveOperationLock: vi.fn(),
-    getLocalesByIds: vi.fn(),
-  };
-  const notifications = { enqueue: vi.fn() };
   const database = {
     ...db,
-    $transaction: vi.fn(async (callback) => callback(db)),
-  };
-  const reviews = { findReviewedBookingIds: vi.fn() };
-  const clientNotifications = clientNotificationsStub();
-  const clientTokens = {
-    generateClientToken: vi.fn().mockReturnValue('signed-token'),
-    managementUrl: vi.fn(
-      (token: string) => `https://app.example/manage#${token}`,
+    $transaction: vi.fn(async (callback: (tx: typeof db) => unknown) =>
+      callback(db),
     ),
   };
-  const completed = {
+  const locations = { acquireActiveOperationLock: vi.fn() };
+  const reviews = { findReviewedBookingIds: vi.fn() };
+  const events = { reviewRequestDue: vi.fn(), clientNoticeDue: vi.fn() };
+  const service = new BookingCronService(
+    database as never,
+    {} as never,
+    locations as never,
+    reviews as never,
+    events as never,
+  );
+  locations.acquireActiveOperationLock.mockResolvedValue(true);
+  reviews.findReviewedBookingIds.mockResolvedValue(new Set());
+  db.booking.updateMany.mockResolvedValue({ count: 1 });
+  return { service, db, database, locations, reviews, events };
+}
+
+describe('BookingCronService.sendReviewRequests', () => {
+  const completed = booking({
     id: 'b1',
     locationId: 'biz',
     clientEmail: 'a@example.com',
-    clientFirstName: 'A',
-    clientLastName: 'B',
-    startAt: new Date('2026-09-24T10:00:00.000Z'),
-    endAt: new Date('2026-09-24T11:00:00.000Z'),
     status: BookingStatus.COMPLETED,
     updatedAt: new Date('2026-09-24T11:05:00.000Z'),
-    items: [
-      { serviceTitle: 'Haircut', staffName: 'Anna' },
-      { serviceTitle: 'Color', staffName: 'Anna' },
-    ],
-  };
+  });
   const reviewableLocation = {
     deletedAt: null,
     brand: { deletedAt: null },
     reviewsEnabled: true,
   };
 
-  let service: BookingCronService;
-
-  beforeEach(async () => {
-    vi.clearAllMocks();
-    locations.acquireActiveOperationLock.mockResolvedValue(true);
-    locations.getLocalesByIds.mockResolvedValue(
-      new Map([['biz', { timezone: 'Europe/Moscow' }]]),
-    );
-    reviews.findReviewedBookingIds.mockResolvedValue(new Set());
-    db.booking.findMany.mockResolvedValue([completed]);
-    db.booking.updateMany.mockResolvedValue({ count: 1 });
-    const module = await Test.createTestingModule({
-      providers: [
-        BookingCronService,
-        { provide: DatabaseService, useValue: database },
-        { provide: BookingsFacade, useValue: { completeElapsed: vi.fn() } },
-        { provide: NotificationsService, useValue: notifications },
-        { provide: LocationService, useValue: locations },
-        { provide: ReviewsFacade, useValue: reviews },
-        { provide: BookingClientTokenService, useValue: clientTokens },
-        { provide: BookingEventsService, useValue: {} },
-        { provide: ClientNotificationsFacade, useValue: clientNotifications },
-      ],
-    }).compile();
-    service = module.get(BookingCronService);
-  });
-
   it('selects completed visits of review-enabled locations in the request window', async () => {
+    const { service, db } = setup();
+    db.booking.findMany.mockResolvedValue([completed]);
     await service.sendReviewRequests();
     const where = db.booking.findMany.mock.calls[0][0].where;
     const from = where.endAt.gt as Date;
@@ -101,7 +63,9 @@ describe('BookingCronService.sendReviewRequests', () => {
     });
   });
 
-  it('claims the booking and emails a management link once', async () => {
+  it('claims the booking and publishes the request in the same transaction', async () => {
+    const { service, db, events } = setup();
+    db.booking.findMany.mockResolvedValue([completed]);
     await service.sendReviewRequests();
     expect(db.booking.updateMany).toHaveBeenCalledWith({
       where: {
@@ -114,113 +78,57 @@ describe('BookingCronService.sendReviewRequests', () => {
       },
       data: { reviewRequestSentAt: expect.any(Date) },
     });
-    expect(clientTokens.generateClientToken).toHaveBeenCalledWith('b1');
-    expect(notifications.enqueue).toHaveBeenCalledTimes(1);
-    const notification = notifications.enqueue.mock.calls[0][0];
-    expect(notification).toBeInstanceOf(ReviewRequestNotification);
-    expect(notification.toEmail()).toMatchObject({
-      to: 'a@example.com',
-      data: {
-        serviceTitle: 'Haircut, Color',
-        staffName: 'Anna',
-        timezone: 'Europe/Moscow',
-        manageLink: 'https://app.example/manage#signed-token',
-      },
-    });
-  });
-
-  it('queues the review request SMS with the email, in the claim transaction', async () => {
-    await service.sendReviewRequests();
-    expect(clientNotifications.queueReviewRequest).toHaveBeenCalledTimes(1);
-    const [tx, smsBooking] =
-      clientNotifications.queueReviewRequest.mock.calls[0];
-    expect(tx).toBe(db);
-    expect(smsBooking).toMatchObject({
-      id: 'b1',
-      locationId: 'biz',
-      status: BookingStatus.COMPLETED,
-      staffNames: ['Anna'],
-    });
-  });
-
-  it('a client with a phone and no email gets only the SMS', async () => {
-    db.booking.findMany.mockResolvedValue([
-      { ...completed, clientEmail: null, clientPhone: '+375291112233' },
-    ]);
-    await service.sendReviewRequests();
-    expect(db.booking.updateMany).toHaveBeenCalledTimes(1);
-    expect(notifications.enqueue).not.toHaveBeenCalled();
-    expect(clientTokens.generateClientToken).not.toHaveBeenCalled();
-    expect(clientNotifications.queueReviewRequest).toHaveBeenCalledWith(
+    expect(events.reviewRequestDue).toHaveBeenCalledExactlyOnceWith(
       db,
-      expect.objectContaining({ clientPhone: '+375291112233' }),
+      completed,
     );
   });
 
-  it('a failed SMS rolls the claim back, so the next run retries', async () => {
-    clientNotifications.queueReviewRequest.mockRejectedValueOnce(
-      new Error('db down'),
-    );
+  it('a failed publish rolls the claim back, so the next run retries', async () => {
+    const { service, db, database, events } = setup();
+    db.booking.findMany.mockResolvedValue([completed]);
+    events.reviewRequestDue.mockRejectedValueOnce(new Error('db down'));
     await expect(service.sendReviewRequests()).resolves.toBeUndefined();
     expect(database.$transaction).toHaveBeenCalledTimes(1);
   });
 
   it('does not ask clients who already reviewed the visit', async () => {
+    const { service, db, reviews, events } = setup();
+    db.booking.findMany.mockResolvedValue([completed]);
     reviews.findReviewedBookingIds.mockResolvedValue(new Set(['b1']));
     await service.sendReviewRequests();
     expect(db.booking.updateMany).not.toHaveBeenCalled();
-    expect(notifications.enqueue).not.toHaveBeenCalled();
-    expect(clientNotifications.queueReviewRequest).not.toHaveBeenCalled();
+    expect(events.reviewRequestDue).not.toHaveBeenCalled();
   });
 
   it('does nothing when there are no candidates', async () => {
+    const { service, db, reviews, events } = setup();
     db.booking.findMany.mockResolvedValue([]);
     await service.sendReviewRequests();
     expect(reviews.findReviewedBookingIds).not.toHaveBeenCalled();
-    expect(notifications.enqueue).not.toHaveBeenCalled();
+    expect(events.reviewRequestDue).not.toHaveBeenCalled();
   });
 
-  it('sends nothing when another run claimed the booking first', async () => {
+  it('publishes nothing when another run claimed the booking first', async () => {
+    const { service, db, events } = setup();
+    db.booking.findMany.mockResolvedValue([completed]);
     db.booking.updateMany.mockResolvedValue({ count: 0 });
     await service.sendReviewRequests();
-    expect(notifications.enqueue).not.toHaveBeenCalled();
-    expect(clientNotifications.queueReviewRequest).not.toHaveBeenCalled();
+    expect(events.reviewRequestDue).not.toHaveBeenCalled();
   });
 
-  it('rechecks the location state before sending', async () => {
+  it('rechecks the location state before claiming', async () => {
+    const { service, db, locations, events } = setup();
+    db.booking.findMany.mockResolvedValue([completed]);
     locations.acquireActiveOperationLock.mockResolvedValue(false);
     await service.sendReviewRequests();
     expect(db.booking.updateMany).not.toHaveBeenCalled();
-    expect(notifications.enqueue).not.toHaveBeenCalled();
-  });
-
-  it('skips locations missing from the active locale lookup', async () => {
-    locations.getLocalesByIds.mockResolvedValue(new Map());
-    await service.sendReviewRequests();
-    expect(db.booking.updateMany).not.toHaveBeenCalled();
-    expect(notifications.enqueue).not.toHaveBeenCalled();
+    expect(events.reviewRequestDue).not.toHaveBeenCalled();
   });
 });
 
 describe('BookingCronService.sendClientNotices', () => {
   const now = new Date('2026-09-20T10:00:00.000Z');
-  const db = { booking: { findMany: vi.fn(), updateMany: vi.fn() } };
-  const database = {
-    ...db,
-    $transaction: vi.fn(async (callback) => callback(db)),
-  };
-  const locations = {
-    acquireActiveOperationLock: vi.fn(),
-    getBookingSettings: vi.fn(),
-  };
-  const notifications = { enqueue: vi.fn() };
-  const clientNotifications = clientNotificationsStub();
-  const created = { kind: 'created' };
-  const moved = { kind: 'moved' };
-  const events = {
-    createdNotification: vi.fn(() => created),
-    statusNotification: vi.fn(() => moved),
-  };
   const pending = (overrides: Parameters<typeof booking>[0] = {}) =>
     booking({
       locationId: 'biz',
@@ -232,41 +140,14 @@ describe('BookingCronService.sendClientNotices', () => {
       ...overrides,
     });
 
-  let service: BookingCronService;
-
-  beforeEach(async () => {
-    vi.clearAllMocks();
+  beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(now);
-    locations.acquireActiveOperationLock.mockResolvedValue(true);
-    locations.getBookingSettings.mockResolvedValue({
-      timezone: 'Europe/Minsk',
-      currency: 'BYN',
-    });
-    clientNotifications.emailSettings.mockResolvedValue({
-      staffCreated: true,
-      staffRescheduled: true,
-      staffCancelled: true,
-    });
-    db.booking.updateMany.mockResolvedValue({ count: 1 });
-    const module = await Test.createTestingModule({
-      providers: [
-        BookingCronService,
-        { provide: DatabaseService, useValue: database },
-        { provide: BookingsFacade, useValue: {} },
-        { provide: NotificationsService, useValue: notifications },
-        { provide: LocationService, useValue: locations },
-        { provide: ReviewsFacade, useValue: {} },
-        { provide: BookingClientTokenService, useValue: {} },
-        { provide: BookingEventsService, useValue: events },
-        { provide: ClientNotificationsFacade, useValue: clientNotifications },
-      ],
-    }).compile();
-    service = module.get(BookingCronService);
   });
   afterEach(() => vi.useRealTimers());
 
-  it('sends a due creation email once and clears it without bumping the version', async () => {
+  it('clears a due notice without bumping the version and publishes it in the same transaction', async () => {
+    const { service, db, events } = setup();
     const due = pending();
     db.booking.findMany.mockResolvedValue([due]);
 
@@ -289,143 +170,62 @@ describe('BookingCronService.sendClientNotices', () => {
         updatedAt: due.updatedAt,
       },
     });
-    expect(events.createdNotification).toHaveBeenCalledWith(
-      due,
-      'Europe/Minsk',
-    );
-    expect(events.statusNotification).not.toHaveBeenCalled();
-    // Queued in the claim's transaction, the SMS too.
-    expect(notifications.enqueue).toHaveBeenCalledExactlyOnceWith(created, db);
-    expect(
-      clientNotifications.queueStaffNotice,
-    ).toHaveBeenCalledExactlyOnceWith(
+    expect(events.clientNoticeDue).toHaveBeenCalledExactlyOnceWith(
       db,
-      expect.objectContaining({ id: due.id, clientPhone: due.clientPhone }),
-      'STAFF_CREATED',
+      due,
+      ClientNoticeType.CREATED,
     );
   });
 
-  it('leaves the notice in place when the email cannot be queued', async () => {
-    db.booking.findMany.mockResolvedValue([pending()]);
-    notifications.enqueue.mockRejectedValueOnce(new Error('queue down'));
-
-    await expect(service.sendClientNotices()).resolves.toBeUndefined();
-    // The real transaction rolls back the cleared notice; the next run retries it.
-    expect(database.$transaction).toHaveBeenCalledOnce();
-  });
-
-  it('sends a due move email with the start and the price before the series', async () => {
-    const from = new Date('2026-09-21T08:00:00.000Z');
+  it('publishes a due move with the start and the price before the series', async () => {
+    const { service, db, events } = setup();
     const due = pending({
       clientNoticeType: ClientNoticeType.RESCHEDULED,
-      clientNoticeFromStartAt: from,
+      clientNoticeFromStartAt: new Date('2026-09-21T08:00:00.000Z'),
       clientNoticeFromTotal: new Prisma.Decimal('51.00'),
     });
     db.booking.findMany.mockResolvedValue([due]);
 
     await service.sendClientNotices();
 
-    expect(events.statusNotification).toHaveBeenCalledWith(
+    expect(events.clientNoticeDue).toHaveBeenCalledExactlyOnceWith(
+      db,
       due,
-      'RESCHEDULED',
-      {
-        previousStartAt: from,
-        previousServicesTotal: new Prisma.Decimal('51.00'),
-      },
-      expect.objectContaining({ timezone: 'Europe/Minsk' }),
-    );
-    expect(notifications.enqueue).toHaveBeenCalledExactlyOnceWith(moved, db);
-    expect(clientNotifications.queueStaffNotice).toHaveBeenCalledWith(
-      db,
-      expect.anything(),
-      'STAFF_RESCHEDULED',
+      ClientNoticeType.RESCHEDULED,
     );
   });
 
-  it('sends a due cancellation with the reason, by email and SMS', async () => {
-    const due = pending({
-      status: BookingStatus.CANCELLED,
-      cancellationReason: 'Мастер заболел',
-      clientNoticeType: ClientNoticeType.CANCELLED,
-    });
-    db.booking.findMany.mockResolvedValue([due]);
+  it('leaves the notice in place when the event cannot be written', async () => {
+    const { service, db, database, events } = setup();
+    db.booking.findMany.mockResolvedValue([pending()]);
+    events.clientNoticeDue.mockRejectedValueOnce(new Error('db down'));
 
-    await service.sendClientNotices();
-
-    expect(events.statusNotification).toHaveBeenCalledWith(
-      due,
-      'CANCELLED',
-      { cancellationReason: 'Мастер заболел' },
-      expect.objectContaining({ timezone: 'Europe/Minsk' }),
-    );
-    expect(notifications.enqueue).toHaveBeenCalledExactlyOnceWith(moved, db);
-    expect(clientNotifications.queueStaffNotice).toHaveBeenCalledWith(
-      db,
-      expect.anything(),
-      'STAFF_CANCELLED',
-    );
+    await expect(service.sendClientNotices()).resolves.toBeUndefined();
+    // The real transaction rolls back the cleared notice; the next run retries it.
+    expect(database.$transaction).toHaveBeenCalledOnce();
   });
 
-  it('sends only the SMS when the client has no email', async () => {
-    db.booking.findMany.mockResolvedValue([pending({ clientEmail: null })]);
-    events.createdNotification.mockReturnValueOnce(null as never);
-
-    await service.sendClientNotices();
-
-    expect(notifications.enqueue).not.toHaveBeenCalled();
-    expect(clientNotifications.queueStaffNotice).toHaveBeenCalledWith(
-      db,
-      expect.anything(),
-      'STAFF_CREATED',
-    );
-  });
-
-  it('skips the email when another worker already claimed it', async () => {
+  it('publishes nothing when another worker already claimed it', async () => {
+    const { service, db, events } = setup();
     db.booking.findMany.mockResolvedValue([pending()]);
     db.booking.updateMany.mockResolvedValue({ count: 0 });
 
     await service.sendClientNotices();
 
-    expect(events.createdNotification).not.toHaveBeenCalled();
-    expect(notifications.enqueue).not.toHaveBeenCalled();
+    expect(events.clientNoticeDue).not.toHaveBeenCalled();
   });
 
   it.each([
     ['the booking was cancelled', { status: BookingStatus.CANCELLED }],
     ['the visit has started', { startAt: new Date('2026-09-20T09:30:00Z') }],
-  ])('clears but does not send when %s', async (_case, overrides) => {
+  ])('clears but does not publish when %s', async (_case, overrides) => {
+    const { service, db, events } = setup();
     db.booking.findMany.mockResolvedValue([pending(overrides)]);
 
     await service.sendClientNotices();
 
     expect(db.booking.updateMany).toHaveBeenCalledOnce();
-    expect(events.createdNotification).not.toHaveBeenCalled();
-    expect(notifications.enqueue).not.toHaveBeenCalled();
-    expect(clientNotifications.queueStaffNotice).not.toHaveBeenCalled();
-  });
-
-  it('drops a move email once the location turned the setting off, the SMS still decides itself', async () => {
-    db.booking.findMany.mockResolvedValue([
-      pending({
-        clientNoticeType: ClientNoticeType.RESCHEDULED,
-        clientNoticeFromStartAt: new Date('2026-09-21T08:00:00.000Z'),
-      }),
-    ]);
-    clientNotifications.emailSettings.mockResolvedValue({
-      staffCreated: true,
-      staffRescheduled: false,
-      staffCancelled: true,
-    });
-
-    await service.sendClientNotices();
-
-    expect(events.statusNotification).not.toHaveBeenCalled();
-    expect(notifications.enqueue).not.toHaveBeenCalled();
-    expect(clientNotifications.queueStaffNotice).toHaveBeenCalledWith(
-      db,
-      expect.anything(),
-      'STAFF_RESCHEDULED',
-    );
+    expect(events.clientNoticeDue).not.toHaveBeenCalled();
   });
 });
 
@@ -434,9 +234,6 @@ describe('BookingCronService.purgeClickIds', () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 2 });
     const service = new BookingCronService(
       { bookingTrafficTouch: { updateMany } } as never,
-      {} as never,
-      {} as never,
-      {} as never,
       {} as never,
       {} as never,
       {} as never,

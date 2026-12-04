@@ -33,7 +33,7 @@ export class InventoryFacade {
     private readonly receipts: InventoryReceiptImportService,
   ) {}
 
-  /** Posted receipts of products just connected to the location; call `receiptsPosted` after commit. */
+  /** Posted receipts of products just connected to the location, with their events. */
   postReceipts(
     locationId: string,
     lines: readonly InventoryReceiptLine[],
@@ -43,14 +43,6 @@ export class InventoryFacade {
     tx: Prisma.TransactionClient,
   ): Promise<InventoryDocumentWithItems[]> {
     return this.receipts.post(locationId, lines, note, actor, now, tx);
-  }
-
-  receiptsPosted(
-    brandId: string,
-    documents: readonly InventoryDocumentWithItems[],
-    actor: AuditActor,
-  ): void {
-    this.receipts.posted(brandId, documents, actor);
   }
 
   /**

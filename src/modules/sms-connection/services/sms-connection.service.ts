@@ -5,6 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import {
+  Prisma,
   SmsConnection,
   SmsConnectionStatus,
   SmsProviderKind,
@@ -17,7 +18,9 @@ import { SmsCredentials } from '../../../shared/sms/interfaces/sms-credentials.i
 import { SmsGateway } from '../../../shared/sms/interfaces/sms-gateway.interface.js';
 import { SmsSender } from '../../../shared/sms/interfaces/sms-sender.interface.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { StaffNotificationsFacade } from '../../staff-notifications/staff-notifications.facade.js';
+import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
+import { SmsServiceFailed } from '../events/sms-connection.events.js';
 import { SMS_DEFAULT_REMINDERS } from '../constants/sms-default-reminders.constants.js';
 import { ActiveSmsConnection } from '../interfaces/active-sms-connection.interface.js';
 import { SmsConnectionInput } from '../interfaces/sms-connection-input.interface.js';
@@ -37,7 +40,7 @@ export class SmsConnectionService {
   constructor(
     private readonly db: DatabaseService,
     private readonly cipher: SmsCredentialsCipher,
-    private readonly staffNotifications: StaffNotificationsFacade,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   /** Logs in and returns the sender names; stores nothing. */
@@ -134,8 +137,11 @@ export class SmsConnectionService {
   }
 
   /** The service refused the login while sending: sending stops until the credentials are entered again. */
-  async markAuthFailed(locationId: string): Promise<void> {
-    await this.db.smsConnection.updateMany({
+  async markAuthFailed(
+    locationId: string,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<void> {
+    await tx.smsConnection.updateMany({
       where: { locationId, status: SmsConnectionStatus.ACTIVE },
       data: { status: SmsConnectionStatus.AUTH_FAILED },
     });
@@ -143,8 +149,8 @@ export class SmsConnectionService {
 
   /**
    * The service refused a message for a reason that hits every message. A refused login stops
-   * sending. Staff who can fix the connection hear once per breakdown: only the call that sets
-   * `failureNotifiedAt` tells them, so parallel workers notify once.
+   * sending. `SmsServiceFailed` is published once per breakdown: only the call that sets
+   * `failureNotifiedAt` publishes it, in the same transaction, so parallel workers publish once.
    */
   async serviceFailed(
     locationId: string,
@@ -152,18 +158,21 @@ export class SmsConnectionService {
     error: SmsServiceError,
     now = new Date(),
   ): Promise<void> {
-    if (error === SmsServiceError.AUTH_FAILED)
-      await this.markAuthFailed(locationId);
-    const { count } = await this.db.smsConnection.updateMany({
-      where: { locationId, provider, failureNotifiedAt: null },
-      data: { failureNotifiedAt: now },
+    await this.db.$transaction(async (tx) => {
+      if (error === SmsServiceError.AUTH_FAILED)
+        await this.markAuthFailed(locationId, tx);
+      const { count } = await tx.smsConnection.updateMany({
+        where: { locationId, provider, failureNotifiedAt: null },
+        data: { failureNotifiedAt: now },
+      });
+      if (count)
+        await this.publisher.publish(tx, SmsServiceFailed, {
+          locationId,
+          actor: SYSTEM_ACTOR,
+          data: { provider, error },
+          occurredAt: now,
+        });
     });
-    if (count)
-      void this.staffNotifications.smsServiceFailed(
-        locationId,
-        provider,
-        error,
-      );
   }
 
   /** The service took a message: the breakdown, if any, is over. */

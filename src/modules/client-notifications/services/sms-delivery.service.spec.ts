@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import {
   BookingStatus,
+  Prisma,
   SmsConnectionStatus,
   SmsMessage,
   SmsMessageKind,
@@ -12,12 +13,13 @@ import { SmsServiceError } from '../../../shared/sms/enums/sms-service-error.enu
 import { SmsGatewaySendStatus } from '../../../shared/sms/enums/sms-gateway-send-status.enum.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
-import { StaffNotificationsFacade } from '../../staff-notifications/staff-notifications.facade.js';
 import { SmsBookingReader } from './sms-booking-reader.service.js';
 import { SmsDeliveryService } from './sms-delivery.service.js';
+import { SmsFailureService } from './sms-failure.service.js';
 import { SmsLocationService } from './sms-location.service.js';
 import { SmsMessageService } from './sms-message.service.js';
 
+const tx = {} as Prisma.TransactionClient;
 const FUTURE = new Date(Date.now() + 86_400_000);
 
 function message(overrides: Partial<SmsMessage> = {}): SmsMessage {
@@ -87,6 +89,9 @@ function setup({
     finish: vi.fn().mockResolvedValue(true),
     discard: vi.fn(),
     markRetrying: vi.fn(),
+    transaction: vi.fn(
+      async (run: (client: Prisma.TransactionClient) => unknown) => run(tx),
+    ),
   };
   const gateway = { send: vi.fn().mockResolvedValue(sendResult) };
   const connections = {
@@ -113,16 +118,14 @@ function setup({
       .fn()
       .mockResolvedValue(new Set(reviewed ? ['b1'] : [])),
   };
-  const staffNotifications = {
-    smsFailed: vi.fn().mockResolvedValue(undefined),
-  };
+  const failures = { publish: vi.fn().mockResolvedValue(undefined) };
   const service = new SmsDeliveryService(
     messages as unknown as SmsMessageService,
     connections as unknown as SmsConnectionFacade,
     bookings as unknown as SmsBookingReader,
     locations as unknown as SmsLocationService,
     reviews as unknown as ReviewsFacade,
-    staffNotifications as unknown as StaffNotificationsFacade,
+    failures as unknown as SmsFailureService,
     new ConfigService({
       notificationsConfig: { clientNotificationsEnabled: enabled },
     }),
@@ -133,7 +136,7 @@ function setup({
     gateway,
     connections,
     bookings,
-    staffNotifications,
+    failures,
   };
 }
 
@@ -191,6 +194,7 @@ describe('SmsDeliveryService', () => {
       'm1',
       SmsMessageStatus.FAILED,
       'AUTH_FAILED',
+      tx,
     );
     const none = setup({ connection: null });
     await none.service.process('m1', JOB);
@@ -198,6 +202,7 @@ describe('SmsDeliveryService', () => {
       'm1',
       SmsMessageStatus.FAILED,
       'AUTH_FAILED',
+      tx,
     );
     const noSender = setup({
       connection: { status: SmsConnectionStatus.ACTIVE, sender: null },
@@ -207,10 +212,11 @@ describe('SmsDeliveryService', () => {
       'm1',
       SmsMessageStatus.FAILED,
       'NO_SENDER',
+      tx,
     );
     // A broken connection fails every queued message: staff are not told per message.
-    expect(auth.staffNotifications.smsFailed).not.toHaveBeenCalled();
-    expect(noSender.staffNotifications.smsFailed).not.toHaveBeenCalled();
+    expect(auth.failures.publish).not.toHaveBeenCalled();
+    expect(noSender.failures.publish).not.toHaveBeenCalled();
     // Connected without a sender on purpose, or broken already: no new breakdown to tell.
     expect(auth.connections.serviceFailed).not.toHaveBeenCalled();
     expect(noSender.connections.serviceFailed).not.toHaveBeenCalled();
@@ -295,7 +301,7 @@ describe('SmsDeliveryService', () => {
   ])(
     'a refusal of the whole account (%s) fails the message and goes to the connection, not per message',
     async (error, serviceError) => {
-      const { service, messages, connections, staffNotifications } = setup({
+      const { service, messages, connections, failures } = setup({
         sendResult: {
           status: SmsGatewaySendStatus.REJECTED,
           providerMessageId: null,
@@ -313,13 +319,14 @@ describe('SmsDeliveryService', () => {
         'm1',
         SmsMessageStatus.FAILED,
         error,
+        tx,
       );
-      expect(staffNotifications.smsFailed).not.toHaveBeenCalled();
+      expect(failures.publish).not.toHaveBeenCalled();
     },
   );
 
   it('a refused number fails only the message: staff hear about this SMS', async () => {
-    const { service, connections, staffNotifications } = setup({
+    const { service, connections, failures } = setup({
       sendResult: {
         status: SmsGatewaySendStatus.REJECTED,
         providerMessageId: null,
@@ -329,7 +336,10 @@ describe('SmsDeliveryService', () => {
     });
     await service.process('m1', JOB);
     expect(connections.serviceFailed).not.toHaveBeenCalled();
-    expect(staffNotifications.smsFailed).toHaveBeenCalledWith('m1');
+    expect(failures.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ id: 'm1' }),
+    );
   });
 
   it('UNKNOWN is final', async () => {
@@ -366,6 +376,7 @@ describe('SmsDeliveryService', () => {
       'm1',
       SmsMessageStatus.FAILED,
       'UNAVAILABLE',
+      tx,
     );
     expect(last.connections.serviceFailed).not.toHaveBeenCalled();
   });
@@ -384,6 +395,7 @@ describe('SmsDeliveryService', () => {
       'm1',
       SmsMessageStatus.FAILED,
       'UNAVAILABLE',
+      tx,
     );
   });
 });

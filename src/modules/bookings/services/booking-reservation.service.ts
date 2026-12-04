@@ -6,7 +6,6 @@ import { hasStaffOverlap } from '../../../shared/scheduling/has-staff-overlap.js
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
-import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { OrdersFacade } from '../../orders/orders.facade.js';
@@ -18,7 +17,7 @@ import { BookingCreationRequest } from '../interfaces/booking-creation-request.i
 import { BookingCreationResult } from '../interfaces/booking-creation-result.interface.js';
 import { BookingReservationResult } from '../interfaces/booking-reservation-result.interface.js';
 import { PreparedBookingReservation } from '../interfaces/prepared-booking-reservation.interface.js';
-import { toSmsBooking } from '../utils/sms-booking.js';
+import { BookingEventsService } from './booking-events.service.js';
 import { BookingSlotLockService } from './booking-slot-lock.service.js';
 import { BookingPaymentService } from './write/booking-payment.service.js';
 
@@ -33,7 +32,7 @@ export class BookingReservationService {
     private readonly staffEarnings: StaffEarningsService,
     private readonly clients: ClientsService,
     private readonly bookingPayment: BookingPaymentService,
-    private readonly clientNotifications: ClientNotificationsFacade,
+    private readonly events: BookingEventsService,
   ) {}
 
   async reserveOnce(
@@ -179,6 +178,8 @@ export class BookingReservationService {
             tx,
           )
         : client.email;
+    if (input.clientEmailToFill && clientEmail === input.clientEmailToFill)
+      await input.onClientEmailFilled?.(tx, clientEmail);
 
     const booking = await tx.booking.create({
       data: {
@@ -250,13 +251,13 @@ export class BookingReservationService {
         },
         tx,
       );
-    // A request waits for the salon; the client hears of it when it is confirmed.
-    if (input.selfBooked && status === BookingStatus.CONFIRMED)
-      await this.clientNotifications.queueSelfEvent(
-        tx,
-        toSmsBooking(booking),
-        'SELF_BOOKED',
-      );
+    await this.events.created(
+      tx,
+      booking,
+      input.eventActor,
+      input.currency,
+      input.bundleTitle,
+    );
     const operationActor = actor ?? {
       name: 'System',
       role: AuditActorRole.SYSTEM,
@@ -285,6 +286,12 @@ export class BookingReservationService {
             input.canOverridePrice === true,
           )
         : null;
+    if (productsAdded)
+      await this.orders.publishDraftProductsAdded(
+        tx,
+        productsAdded,
+        operationActor,
+      );
     const payment = input.paymentPlan
       ? await this.bookingPayment.applyLocked(
           tx,

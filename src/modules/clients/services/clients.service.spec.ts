@@ -1,6 +1,4 @@
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Client } from '@prisma/client';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
@@ -15,6 +13,12 @@ const actor: AuditActor = {
   name: 'Ольга',
   role: AuditActorRole.OWNER,
 };
+
+/** Runs a transaction callback on the given transaction client. */
+const runIn =
+  (tx: object) =>
+  (work: unknown): unknown =>
+    typeof work === 'function' ? work(tx) : Promise.all(work as unknown[]);
 
 const row: ClientImportRow = {
   firstName: 'Анна',
@@ -61,18 +65,19 @@ describe('ClientsService automatic booking registration', () => {
 
 describe('ClientsService.insertImported', () => {
   const createManyAndReturn = vi.fn();
-  const emit = vi.fn();
+  const publish = vi.fn();
+  const tx = { client: { createManyAndReturn } };
   const service = new ClientsService(
-    { client: { createManyAndReturn } } as never,
-    { emit } as unknown as EventEmitter2,
+    { $transaction: runIn(tx) } as never,
+    { publish } as never,
   );
 
   beforeEach(() => {
     createManyAndReturn.mockReset();
-    emit.mockReset();
+    publish.mockReset();
   });
 
-  it('writes a CLIENT_CREATED audit event for each inserted client', async () => {
+  it('publishes a client.created event with a CLIENT_CREATED audit entry for each inserted client', async () => {
     createManyAndReturn.mockResolvedValue([
       {
         id: 'c1',
@@ -86,16 +91,20 @@ describe('ClientsService.insertImported', () => {
       service.insertImported('business-1', [row], actor),
     ).resolves.toBe(1);
 
-    expect(emit).toHaveBeenCalledWith(
-      AUDIT_EVENT,
+    expect(publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'client.created' }),
       expect.objectContaining({
         brandId: 'business-1',
-        entityType: AuditEntity.CLIENT,
-        entityId: 'c1',
-        eventType: AuditEvent.CLIENT_CREATED,
-        actionType: AuditActionType.CREATE,
         actor,
-        payload: { fullName: 'Анна Иванова', phone: '+375291112233' },
+        data: { clientId: 'c1' },
+        audit: expect.objectContaining({
+          entityType: AuditEntity.CLIENT,
+          entityId: 'c1',
+          eventType: AuditEvent.CLIENT_CREATED,
+          actionType: AuditActionType.CREATE,
+          payload: { fullName: 'Анна Иванова', phone: '+375291112233' },
+        }),
       }),
     );
   });
@@ -107,7 +116,7 @@ describe('ClientsService.insertImported', () => {
       service.insertImported('business-1', [row], actor),
     ).resolves.toBe(0);
 
-    expect(emit).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
   });
 });
 
@@ -141,17 +150,18 @@ function storedClient(overrides: Partial<Client> = {}): Client {
 describe('ClientsService.setBan', () => {
   const findFirst = vi.fn();
   const update = vi.fn();
-  const emit = vi.fn();
+  const publish = vi.fn();
+  const tx = { client: { update } };
   const service = new ClientsService(
-    { client: { findFirst, update } } as never,
-    { emit } as unknown as EventEmitter2,
+    { client: { findFirst }, $transaction: runIn(tx) } as never,
+    { publish } as never,
   );
   let current: Client;
 
   beforeEach(() => {
     findFirst.mockReset();
     update.mockReset();
-    emit.mockReset();
+    publish.mockReset();
     current = storedClient();
     findFirst.mockImplementation(async () => current);
     update.mockImplementation(async (args: { data: Partial<Client> }) => ({
@@ -172,23 +182,28 @@ describe('ClientsService.setBan', () => {
       where: { id: 'c1' },
       data: { bannedAt: expect.any(Date), banReason: 'три неявки' },
     });
-    expect(emit).toHaveBeenCalledWith(
-      AUDIT_EVENT,
+    expect(publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'client.ban-changed' }),
       expect.objectContaining({
-        entityType: AuditEntity.CLIENT,
-        entityId: 'c1',
-        eventType: AuditEvent.CLIENT_UPDATED,
-        actionType: AuditActionType.MODIFY,
-        payload: {
-          changes: expect.arrayContaining([
-            expect.objectContaining({ field: 'bannedAt', from: '—' }),
-            expect.objectContaining({
-              field: 'banReason',
-              from: '—',
-              to: 'три неявки',
-            }),
-          ]),
-        },
+        actor,
+        data: { clientId: 'c1', banned: true },
+        audit: expect.objectContaining({
+          entityType: AuditEntity.CLIENT,
+          entityId: 'c1',
+          eventType: AuditEvent.CLIENT_UPDATED,
+          actionType: AuditActionType.MODIFY,
+          payload: {
+            changes: expect.arrayContaining([
+              expect.objectContaining({ field: 'bannedAt', from: '—' }),
+              expect.objectContaining({
+                field: 'banReason',
+                from: '—',
+                to: 'три неявки',
+              }),
+            ]),
+          },
+        }),
       }),
     );
   });
@@ -239,7 +254,7 @@ describe('ClientsService.setBan', () => {
       ),
     ).rejects.toMatchObject({ errorCode: 'CLIENT_BAN_ALREADY_SET' });
     expect(update).not.toHaveBeenCalled();
-    expect(emit).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it('rejects a ban without a reason', async () => {
@@ -263,7 +278,7 @@ describe('ClientsService.search ban filter', () => {
       client: { findMany, count },
       $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
     } as never,
-    { emit: vi.fn() } as unknown as EventEmitter2,
+    { publish: vi.fn() } as never,
   );
 
   beforeEach(() => {
@@ -379,7 +394,7 @@ describe('ClientsService.search by phone', () => {
       client: { findMany, count },
       $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
     } as never,
-    { emit: vi.fn() } as unknown as EventEmitter2,
+    { publish: vi.fn() } as never,
   );
   const client = (id: string) => ({ id }) as Client;
 
@@ -457,7 +472,7 @@ describe('ClientsService.search with a typed phone', () => {
         client: { findMany, count: vi.fn().mockResolvedValue(0) },
         $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
       } as never,
-      { emit: vi.fn() } as unknown as EventEmitter2,
+      { publish: vi.fn() } as never,
     );
     await service.search('business-1', {
       page: 1,
@@ -491,7 +506,7 @@ describe('ClientsService email filled while booking', () => {
     };
     const service = new ClientsService(
       {} as never,
-      { emit: vi.fn() } as unknown as EventEmitter2,
+      { publish: vi.fn() } as never,
     );
 
     expect(
@@ -503,23 +518,30 @@ describe('ClientsService email filled while booking', () => {
     });
   });
 
-  it('audits only the email change', () => {
-    const emit = vi.fn();
-    const service = new ClientsService(
-      {} as never,
-      { emit } as unknown as EventEmitter2,
+  it('audits only the email change', async () => {
+    const publish = vi.fn();
+    const tx = {};
+    const service = new ClientsService({} as never, { publish } as never);
+    await service.publishEmailFilled(
+      tx as never,
+      'business-1',
+      stored,
+      'anna@example.test',
+      actor,
     );
-    service.emitEmailFilled('business-1', stored, 'anna@example.test', actor);
-    expect(emit).toHaveBeenCalledWith(
-      AUDIT_EVENT,
+    expect(publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'client.email-filled' }),
       expect.objectContaining({
         brandId: 'business-1',
-        entityId: 'c1',
-        eventType: AuditEvent.CLIENT_UPDATED,
         actor,
-        payload: {
-          changes: [{ field: 'email', from: '—', to: 'anna@example.test' }],
-        },
+        audit: expect.objectContaining({
+          entityId: 'c1',
+          eventType: AuditEvent.CLIENT_UPDATED,
+          payload: {
+            changes: [{ field: 'email', from: '—', to: 'anna@example.test' }],
+          },
+        }),
       }),
     );
   });

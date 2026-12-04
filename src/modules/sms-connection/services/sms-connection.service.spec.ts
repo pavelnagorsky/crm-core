@@ -10,7 +10,8 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { createSmsGateway } from '../../../shared/sms/create-sms-gateway.js';
 import { SmsErrorCode } from '../../../shared/sms/enums/sms-error-code.enum.js';
 import { SmsServiceError } from '../../../shared/sms/enums/sms-service-error.enum.js';
-import { StaffNotificationsFacade } from '../../staff-notifications/staff-notifications.facade.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
+import { SmsServiceFailed } from '../events/sms-connection.events.js';
 import { SmsConnectionFacade } from '../sms-connection.facade.js';
 import { SmsConnectionService } from './sms-connection.service.js';
 import { SmsCredentialsCipher } from './sms-credentials-cipher.service.js';
@@ -29,15 +30,16 @@ describe('SmsConnectionService', () => {
     statuses: vi.fn(),
     balance: vi.fn(),
   };
+  const updateMany = vi.fn();
   const tx = {
-    smsConnection: { upsert: vi.fn() },
+    smsConnection: { upsert: vi.fn(), updateMany },
     locationSmsReminder: { count: vi.fn(), createMany: vi.fn() },
   };
   const db = {
     smsConnection: {
       findUnique: vi.fn(),
       deleteMany: vi.fn(),
-      updateMany: vi.fn(),
+      updateMany,
       count: vi.fn(),
     },
     $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => run(tx)),
@@ -51,13 +53,20 @@ describe('SmsConnectionService', () => {
       return match[1];
     }),
   };
-  const staffNotifications = {
-    smsServiceFailed: vi.fn().mockResolvedValue(undefined),
-  };
+  const publisher = { publish: vi.fn().mockResolvedValue('event-1') };
+  /** Calls of SmsServiceFailed: the location and the data. */
+  const failures = () =>
+    publisher.publish.mock.calls
+      .filter(([, type]) => type === SmsServiceFailed)
+      .map(([, , input]) => [
+        input.locationId,
+        input.data.provider,
+        input.data.error,
+      ]);
   const service = new SmsConnectionService(
     db as unknown as DatabaseService,
     cipher as unknown as SmsCredentialsCipher,
-    staffNotifications as unknown as StaffNotificationsFacade,
+    publisher as unknown as DomainEventPublisher,
   );
   const facade = new SmsConnectionFacade(service);
 
@@ -306,11 +315,9 @@ describe('SmsConnectionService', () => {
         where: { locationId: LOCATION, status: SmsConnectionStatus.ACTIVE },
         data: { status: SmsConnectionStatus.AUTH_FAILED },
       });
-      expect(staffNotifications.smsServiceFailed).toHaveBeenCalledWith(
-        LOCATION,
-        SmsProviderKind.ROCKET_SMS,
-        SmsServiceError.AUTH_FAILED,
-      );
+      expect(failures()).toEqual([
+        [LOCATION, SmsProviderKind.ROCKET_SMS, SmsServiceError.AUTH_FAILED],
+      ]);
     });
 
     it('a refused login stops sending; staff hear once per breakdown', async () => {
@@ -331,7 +338,7 @@ describe('SmsConnectionService', () => {
         },
         data: { failureNotifiedAt: expect.any(Date) },
       });
-      expect(staffNotifications.smsServiceFailed).toHaveBeenCalledOnce();
+      expect(failures()).toHaveLength(1);
 
       // Another worker, or the next message: the breakdown was told already.
       db.smsConnection.updateMany.mockResolvedValue({ count: 0 });
@@ -340,7 +347,7 @@ describe('SmsConnectionService', () => {
         SmsProviderKind.ROCKET_SMS,
         SmsServiceError.AUTH_FAILED,
       );
-      expect(staffNotifications.smsServiceFailed).toHaveBeenCalledOnce();
+      expect(failures()).toHaveLength(1);
     });
 
     it('no money keeps the connection active and tells staff', async () => {
@@ -357,11 +364,9 @@ describe('SmsConnectionService', () => {
         },
         data: { failureNotifiedAt: expect.any(Date) },
       });
-      expect(staffNotifications.smsServiceFailed).toHaveBeenCalledWith(
-        LOCATION,
-        SmsProviderKind.SMS_ASSISTENT,
-        SmsServiceError.NO_MONEY,
-      );
+      expect(failures()).toEqual([
+        [LOCATION, SmsProviderKind.SMS_ASSISTENT, SmsServiceError.NO_MONEY],
+      ]);
     });
 
     it('a message that went through ends the breakdown', async () => {

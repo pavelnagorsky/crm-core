@@ -49,7 +49,10 @@ export class OrderPaymentsFacade {
    */
   async paymentViews(
     locationId: string,
-    orders: readonly (Pick<OrderWithItems, 'id' | 'bookingId' | 'occurredAt'> & {
+    orders: readonly (Pick<
+      OrderWithItems,
+      'id' | 'bookingId' | 'occurredAt'
+    > & {
       items: readonly Pick<OrderItem, 'id' | 'type'>[];
     })[],
   ): Promise<Map<string, OrderPaymentView>> {
@@ -87,13 +90,12 @@ export class OrderPaymentsFacade {
     dto: PaymentInputDto,
     actor: AuditActor,
   ): Promise<string> {
-    const { operationId, change } = await this.orderPayments.recordSalePayment(
+    const { operationId } = await this.orderPayments.recordSalePayment(
       locationId,
       orderId,
       dto,
       actor,
     );
-    this.orderPayments.publish(change, actor);
     return operationId;
   }
 
@@ -104,13 +106,12 @@ export class OrderPaymentsFacade {
     dto: RefundInputDto,
     actor: AuditActor,
   ): Promise<string> {
-    const { operationId, change, bookingId } = await this.orderPayments.refund(
+    const { operationId } = await this.orderPayments.refund(
       locationId,
       orderId,
       dto,
       actor,
     );
-    this.orderPayments.publish(change, actor, bookingId);
     return operationId;
   }
 
@@ -122,20 +123,17 @@ export class OrderPaymentsFacade {
     dto: VoidPaymentOperationDto,
     actor: AuditActor,
   ): Promise<void> {
-    const { change, bookingId } = await this.corrections.voidOperation(
+    await this.corrections.voidOperation(
       locationId,
       orderId,
       operationId,
       dto,
       actor,
     );
-    this.orderPayments.publish(change, actor, bookingId);
   }
 
-  /** Undo of a first visit payment by its author; PAYMENT_VOIDED audit after commit. */
+  /** Undo of a first visit payment by its author. */
   async undoVisitPayment(undo: VisitPaymentUndo): Promise<void> {
-    const { change, bookingId } =
-      await this.corrections.undoVisitPayment(undo);
-    this.orderPayments.publish(change, undo.actor, bookingId);
+    await this.corrections.undoVisitPayment(undo);
   }
 }

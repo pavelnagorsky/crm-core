@@ -29,7 +29,7 @@ import {
   clientRescheduleClientNotice,
   staffRescheduleClientNotice,
 } from '../../rules/booking-client-notice.rules.js';
-import { toSmsBooking } from '../../utils/sms-booking.js';
+import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
 import { NotificationsService } from '../../../notifications/services/notifications.service.js';
 import { BookingRepricing } from '../../interfaces/booking-repricing.interface.js';
@@ -49,6 +49,7 @@ export class BookingRescheduleService {
     private readonly notifications: NotificationsService,
     private readonly repricing: BookingRepricingService,
     private readonly clientNotifications: ClientNotificationsFacade,
+    private readonly events: BookingEventsService,
   ) {}
 
   /** Hooks run in the same transaction: see BookingWriteHooks. */
@@ -207,12 +208,7 @@ export class BookingRescheduleService {
         // Emails not yet sent name the old time.
         if (nextStartAt.getTime() !== old.startAt.getTime())
           await this.notifications.cancelPendingForBooking(old.id, tx);
-        if (clientInitiated)
-          await this.clientNotifications.queueSelfEvent(
-            tx,
-            toSmsBooking(updated),
-            'SELF_RESCHEDULED',
-          );
+        await this.events.edited(tx, old, updated, actor);
         if (old.status === BookingStatus.COMPLETED) {
           const order = await this.orders.syncCompletedBooking(
             updated,

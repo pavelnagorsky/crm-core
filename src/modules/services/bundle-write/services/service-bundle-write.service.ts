@@ -4,7 +4,6 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ServiceStatus } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
@@ -14,7 +13,6 @@ import { PrismaErrorCode } from '../../../../shared/database/prisma-error-codes.
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
@@ -23,16 +21,19 @@ import {
   toServiceBundleAuditShape,
 } from '../../../audit/fields/service-bundle.fields.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../../audit/interfaces/audit-log-event.interface.js';
 import { diffFields } from '../../../audit/utils/diff-fields.js';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { ServiceBundleView } from '../../catalog/interfaces/service-bundle-view.interface.js';
 import { ServiceCatalogFacade } from '../../catalog/service-catalog.facade.js';
-import { CATALOG_ITEM_REMOVED_EVENT } from '../../constants/catalog-events.constants.js';
 import { MULTI_SERVICE_MAX_ITEMS } from '../../constants/multi-service.constants.js';
 import { BundlePricingMode } from '../../enums/bundle-pricing-mode.enum.js';
-import { CatalogItemKind } from '../../enums/catalog-item-kind.enum.js';
-import { CatalogItemRemovedEvent } from '../../interfaces/catalog-item-removed-event.interface.js';
+import {
+  ServiceBundleCreated,
+  ServiceBundleDeleted,
+  ServiceBundleStatusChanged,
+  ServiceBundleUpdated,
+} from '../../events/service-bundle.events.js';
 import { CreateServiceBundleDto } from '../dto/create-service-bundle.dto.js';
 import { UpdateServiceBundleDto } from '../dto/update-service-bundle.dto.js';
 
@@ -47,10 +48,10 @@ export class ServiceBundleWriteService {
   private readonly logger = new Logger(ServiceBundleWriteService.name);
   constructor(
     private readonly db: DatabaseService,
-    private readonly eventEmitter: EventEmitter2,
     private readonly locationService: LocationService,
     private readonly catalog: ServiceCatalogFacade,
     private readonly cache: AppCacheService,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async create(
@@ -59,54 +60,64 @@ export class ServiceBundleWriteService {
     actor: AuditActor,
   ): Promise<ServiceBundleView> {
     await this.assertBundleValid(locationId, dto);
-    const bundle = await this.db.serviceBundle.create({
-      data: {
-        locationId,
-        categoryId: dto.categoryId ?? null,
-        imageFileId: dto.imageFileId ?? null,
-        title: dto.title,
-        description: dto.description ?? null,
-        executionMode: dto.executionMode ?? 'SEQUENTIAL',
-        pricingMode: dto.pricingMode ?? BundlePricingMode.SUM,
-        fixedPrice: dto.fixedPrice ?? null,
-        status: dto.status ?? ServiceStatus.ACTIVE,
-        sortOrder: dto.sortOrder ?? 0,
-        items: {
-          create: dto.items.map((item, index) => ({
-            serviceId: item.serviceId,
-            sortOrder: item.sortOrder ?? index,
-          })),
+    const currency =
+      dto.fixedPrice == null
+        ? undefined
+        : (await this.locationService.getLocale(locationId)).currency;
+    const bundle = await this.db.$transaction(async (tx) => {
+      const created = await tx.serviceBundle.create({
+        data: {
+          locationId,
+          categoryId: dto.categoryId ?? null,
+          imageFileId: dto.imageFileId ?? null,
+          title: dto.title,
+          description: dto.description ?? null,
+          executionMode: dto.executionMode ?? 'SEQUENTIAL',
+          pricingMode: dto.pricingMode ?? BundlePricingMode.SUM,
+          fixedPrice: dto.fixedPrice ?? null,
+          status: dto.status ?? ServiceStatus.ACTIVE,
+          sortOrder: dto.sortOrder ?? 0,
+          items: {
+            create: dto.items.map((item, index) => ({
+              serviceId: item.serviceId,
+              sortOrder: item.sortOrder ?? index,
+            })),
+          },
         },
-      },
-      include: serviceBundleInclude,
+        include: serviceBundleInclude,
+      });
+      await this.publisher.publish(tx, ServiceBundleCreated, {
+        locationId,
+        actor,
+        subject: { type: AuditEntity.SERVICE, id: created.id },
+        data: { bundleId: created.id },
+        audit: {
+          entityType: AuditEntity.SERVICE,
+          entityId: created.id,
+          eventType: AuditEvent.SERVICE_BUNDLE_CREATED,
+          actionType: AuditActionType.CREATE,
+          payload: {
+            title: created.title,
+            pricingMode: created.pricingMode,
+            executionMode: created.executionMode,
+            itemTitles: created.items
+              .map((item) => item.service.title)
+              .join(', '),
+            ...(created.fixedPrice == null
+              ? {}
+              : {
+                  fixedPrice: MoneyUtils.format(created.fixedPrice),
+                  currency,
+                }),
+          },
+        },
+      });
+      return created;
     });
     await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
     this.logger.log(
       `service bundle created: id=${bundle.id} locationId=${locationId} items=${bundle.items.length}`,
     );
-    const currency =
-      bundle.fixedPrice == null
-        ? undefined
-        : (await this.locationService.getLocale(locationId)).currency;
-    const event: AuditLogEvent = {
-      locationId,
-      entityType: AuditEntity.SERVICE,
-      entityId: bundle.id,
-      eventType: AuditEvent.SERVICE_BUNDLE_CREATED,
-      actionType: AuditActionType.CREATE,
-      occurredAt: new Date(),
-      actor,
-      payload: {
-        title: bundle.title,
-        pricingMode: bundle.pricingMode,
-        executionMode: bundle.executionMode,
-        itemTitles: bundle.items.map((item) => item.service.title).join(', '),
-        ...(bundle.fixedPrice == null
-          ? {}
-          : { fixedPrice: MoneyUtils.format(bundle.fixedPrice), currency }),
-      },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
     return bundle;
   }
 
@@ -131,57 +142,71 @@ export class ServiceBundleWriteService {
           : (old.fixedPrice?.toString() ?? null),
       );
 
-    const bundle = await this.db.serviceBundle.update({
-      where: { id: bundleId },
-      data: {
-        categoryId: dto.categoryId,
-        imageFileId: dto.imageFileId,
-        title: dto.title,
-        description: dto.description,
-        executionMode: dto.executionMode,
-        pricingMode: dto.pricingMode,
-        fixedPrice: dto.fixedPrice !== undefined ? dto.fixedPrice : undefined,
-        status: dto.status,
-        sortOrder: dto.sortOrder,
-        ...(dto.items
-          ? {
-              items: {
-                deleteMany: {},
-                create: dto.items.map((item, index) => ({
-                  serviceId: item.serviceId,
-                  sortOrder: item.sortOrder ?? index,
-                })),
-              },
-            }
-          : {}),
-      },
-      include: serviceBundleInclude,
+    // The currency goes into the journal line of a fixed price change only.
+    const currency =
+      dto.fixedPrice === undefined
+        ? undefined
+        : (await this.locationService.getLocale(locationId)).currency;
+    const { bundle, changes } = await this.db.$transaction(async (tx) => {
+      const updated = await tx.serviceBundle.update({
+        where: { id: bundleId },
+        data: {
+          categoryId: dto.categoryId,
+          imageFileId: dto.imageFileId,
+          title: dto.title,
+          description: dto.description,
+          executionMode: dto.executionMode,
+          pricingMode: dto.pricingMode,
+          fixedPrice: dto.fixedPrice !== undefined ? dto.fixedPrice : undefined,
+          status: dto.status,
+          sortOrder: dto.sortOrder,
+          ...(dto.items
+            ? {
+                items: {
+                  deleteMany: {},
+                  create: dto.items.map((item, index) => ({
+                    serviceId: item.serviceId,
+                    sortOrder: item.sortOrder ?? index,
+                  })),
+                },
+              }
+            : {}),
+        },
+        include: serviceBundleInclude,
+      });
+      const diff = diffFields(
+        toServiceBundleAuditShape(old),
+        toServiceBundleAuditShape(updated),
+        SERVICE_BUNDLE_AUDIT_FIELDS,
+      );
+      if (diff.length > 0) {
+        const priceChanged = diff.some(
+          (change) => change.field === 'fixedPrice',
+        );
+        await this.publisher.publish(tx, ServiceBundleUpdated, {
+          locationId,
+          actor,
+          subject: { type: AuditEntity.SERVICE, id: bundleId },
+          data: { bundleId },
+          audit: {
+            entityType: AuditEntity.SERVICE,
+            entityId: bundleId,
+            eventType: AuditEvent.SERVICE_BUNDLE_UPDATED,
+            actionType: AuditActionType.MODIFY,
+            payload: {
+              changes: diff,
+              ...(priceChanged && currency ? { currency } : {}),
+            },
+          },
+        });
+      }
+      return { bundle: updated, changes: diff };
     });
     await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
-    const changes = diffFields(
-      toServiceBundleAuditShape(old),
-      toServiceBundleAuditShape(bundle),
-      SERVICE_BUNDLE_AUDIT_FIELDS,
-    );
-    if (changes.length > 0) {
-      const currency = changes.some((change) => change.field === 'fixedPrice')
-        ? (await this.locationService.getLocale(locationId)).currency
-        : undefined;
+    if (changes.length > 0)
       this.logger.log(
         `service bundle updated: id=${bundleId} locationId=${locationId} fields=${changes.map((change) => change.field).join(',')}`,
       );
-      const event: AuditLogEvent = {
-        locationId,
-        entityType: AuditEntity.SERVICE,
-        entityId: bundleId,
-        eventType: AuditEvent.SERVICE_BUNDLE_UPDATED,
-        actionType: AuditActionType.MODIFY,
-        occurredAt: new Date(),
-        actor,
-        payload: { changes, ...(currency ? { currency } : {}) },
-      };
-      this.eventEmitter.emit(AUDIT_EVENT, event);
-    }
     return bundle;
   }
 
@@ -197,27 +222,31 @@ export class ServiceBundleWriteService {
         ErrorCode.SERVICE_STATUS_ALREADY_SET,
         HttpStatus.CONFLICT,
       );
-    await this.db.serviceBundle.update({
-      where: { id: bundleId },
-      data: { status },
+    await this.db.$transaction(async (tx) => {
+      await tx.serviceBundle.update({
+        where: { id: bundleId },
+        data: { status },
+      });
+      await this.publisher.publish(tx, ServiceBundleStatusChanged, {
+        locationId,
+        actor,
+        subject: { type: AuditEntity.SERVICE, id: bundleId },
+        data: { bundleId, status },
+        audit: {
+          entityType: AuditEntity.SERVICE,
+          entityId: bundleId,
+          eventType: AuditEvent.SERVICE_BUNDLE_UPDATED,
+          actionType: AuditActionType.MODIFY,
+          payload: {
+            changes: [{ field: 'status', from: bundle.status, to: status }],
+          },
+        },
+      });
     });
     await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
     this.logger.log(
       `service bundle status: id=${bundleId} locationId=${locationId} status=${status}`,
     );
-    const event: AuditLogEvent = {
-      locationId,
-      entityType: AuditEntity.SERVICE,
-      entityId: bundleId,
-      eventType: AuditEvent.SERVICE_BUNDLE_UPDATED,
-      actionType: AuditActionType.MODIFY,
-      occurredAt: new Date(),
-      actor,
-      payload: {
-        changes: [{ field: 'status', from: bundle.status, to: status }],
-      },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
   }
 
   async delete(
@@ -227,7 +256,22 @@ export class ServiceBundleWriteService {
   ): Promise<void> {
     const bundle = await this.findInLocation(locationId, bundleId);
     try {
-      await this.db.serviceBundle.delete({ where: { id: bundleId } });
+      await this.db.$transaction(async (tx) => {
+        await tx.serviceBundle.delete({ where: { id: bundleId } });
+        await this.publisher.publish(tx, ServiceBundleDeleted, {
+          locationId,
+          actor,
+          subject: { type: AuditEntity.SERVICE, id: bundleId },
+          data: { bundleId },
+          audit: {
+            entityType: AuditEntity.SERVICE,
+            entityId: bundleId,
+            eventType: AuditEvent.SERVICE_BUNDLE_DELETED,
+            actionType: AuditActionType.DELETE,
+            payload: { title: bundle.title },
+          },
+        });
+      });
       await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
     } catch (e: any) {
       if (e?.code === PrismaErrorCode.FOREIGN_KEY_VIOLATION) {
@@ -238,22 +282,6 @@ export class ServiceBundleWriteService {
     this.logger.log(
       `service bundle deleted: id=${bundleId} locationId=${locationId}`,
     );
-    await this.eventEmitter.emitAsync(CATALOG_ITEM_REMOVED_EVENT, {
-      locationId,
-      kind: CatalogItemKind.BUNDLE,
-      id: bundleId,
-    } satisfies CatalogItemRemovedEvent);
-    const event: AuditLogEvent = {
-      locationId,
-      entityType: AuditEntity.SERVICE,
-      entityId: bundleId,
-      eventType: AuditEvent.SERVICE_BUNDLE_DELETED,
-      actionType: AuditActionType.DELETE,
-      occurredAt: new Date(),
-      actor,
-      payload: { title: bundle.title },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
   }
 
   private async findInLocation(

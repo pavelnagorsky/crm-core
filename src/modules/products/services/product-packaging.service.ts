@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, ProductPackaging, ProductUnit } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_BRAND_WHERE } from '../../../shared/database/active-business.where.js';
@@ -7,13 +6,17 @@ import { fitsDecimal } from '../../../shared/database/fits-decimal.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { CreateProductPackagingDto } from '../dto/create-product-packaging.dto.js';
+import {
+  ProductPackagingCreated,
+  ProductPackagingStatusChanged,
+} from '../events/product.events.js';
 import { ProductsService } from './products.service.js';
 
 @Injectable()
@@ -21,7 +24,7 @@ export class ProductPackagingService {
   constructor(
     private readonly db: DatabaseService,
     private readonly products: ProductsService,
-    private readonly events: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async create(
@@ -48,21 +51,25 @@ export class ProductPackagingService {
             HttpStatus.BAD_REQUEST,
           );
         }
-        return tx.productPackaging.create({
+        const created = await tx.productPackaging.create({
           data: {
             productId,
             name: dto.name.trim(),
             quantityInBaseUnit: factor,
           },
         });
+        await this.publish(
+          tx,
+          ProductPackagingCreated,
+          { productId, packagingId: created.id },
+          brandId,
+          productId,
+          created,
+          actor,
+          AuditEvent.PRODUCT_PACKAGING_CREATED,
+        );
+        return created;
       });
-      this.emit(
-        brandId,
-        productId,
-        packaging,
-        actor,
-        AuditEvent.PRODUCT_PACKAGING_CREATED,
-      );
       return packaging;
     } catch (error) {
       if (
@@ -94,18 +101,23 @@ export class ProductPackagingService {
     });
     if (!packaging) throw new NotFoundException('Product packaging not found');
     if (packaging.isActive === isActive) return packaging;
-    const updated = await this.db.productPackaging.update({
-      where: { id: packagingId },
-      data: { isActive },
+    return this.db.$transaction(async (tx) => {
+      const updated = await tx.productPackaging.update({
+        where: { id: packagingId },
+        data: { isActive },
+      });
+      await this.publish(
+        tx,
+        ProductPackagingStatusChanged,
+        { productId, packagingId, isActive },
+        brandId,
+        productId,
+        updated,
+        actor,
+        AuditEvent.PRODUCT_PACKAGING_STATUS_CHANGED,
+      );
+      return updated;
     });
-    this.emit(
-      brandId,
-      productId,
-      updated,
-      actor,
-      AuditEvent.PRODUCT_PACKAGING_STATUS_CHANGED,
-    );
-    return updated;
   }
 
   resolveForReceipt(
@@ -122,31 +134,37 @@ export class ProductPackagingService {
     });
   }
 
-  private emit(
+  private async publish<TData>(
+    tx: Prisma.TransactionClient,
+    event: DomainEventType<TData>,
+    data: TData,
     brandId: string,
     productId: string,
     packaging: ProductPackaging,
     actor: AuditActor,
     eventType: AuditEvent,
-  ): void {
-    this.events.emit(AUDIT_EVENT, {
+  ): Promise<void> {
+    await this.publisher.publish(tx, event, {
       brandId,
       locationId: null,
-      entityType: AuditEntity.PRODUCT,
-      entityId: productId,
-      eventType,
-      actionType:
-        eventType === AuditEvent.PRODUCT_PACKAGING_CREATED
-          ? AuditActionType.CREATE
-          : AuditActionType.MODIFY,
-      occurredAt: new Date(),
       actor,
-      payload: {
-        packagingId: packaging.id,
-        name: packaging.name,
-        quantityInBaseUnit: packaging.quantityInBaseUnit.toFixed(3),
-        isActive: packaging.isActive,
+      subject: { type: AuditEntity.PRODUCT, id: productId },
+      data,
+      audit: {
+        entityType: AuditEntity.PRODUCT,
+        entityId: productId,
+        eventType,
+        actionType:
+          eventType === AuditEvent.PRODUCT_PACKAGING_CREATED
+            ? AuditActionType.CREATE
+            : AuditActionType.MODIFY,
+        payload: {
+          packagingId: packaging.id,
+          name: packaging.name,
+          quantityInBaseUnit: packaging.quantityInBaseUnit.toFixed(3),
+          isActive: packaging.isActive,
+        },
       },
-    } satisfies AuditLogEvent);
+    });
   }
 }

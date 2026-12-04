@@ -24,21 +24,23 @@ describe('Calendar block audit', () => {
     createdAt: new Date(),
     updatedAt: new Date(),
   };
-  const tx = {
-    calendarEvent: { create: vi.fn() },
-    calendarEventCancelledOccurrence: { upsert: vi.fn(), createMany: vi.fn() },
+  const calendarEvent = {
+    findFirst: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    create: vi.fn(),
   };
+  const calendarEventCancelledOccurrence = {
+    upsert: vi.fn(),
+    createMany: vi.fn(),
+  };
+  const tx = { calendarEvent, calendarEventCancelledOccurrence };
   const db = {
     $transaction: vi.fn(),
-    calendarEvent: {
-      findFirst: vi.fn(),
-      update: vi.fn(),
-      delete: vi.fn(),
-      create: vi.fn(),
-    },
-    calendarEventCancelledOccurrence: tx.calendarEventCancelledOccurrence,
+    calendarEvent,
+    calendarEventCancelledOccurrence,
   };
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const service = new CalendarEventService(db as never, events as never);
   beforeEach(() => {
     vi.resetAllMocks();
@@ -62,14 +64,17 @@ describe('Calendar block audit', () => {
       },
       actor,
     );
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'calendar-block.created' }),
       expect.objectContaining({
-        entityType: 'CALENDAR',
-        entityId: 'block',
         locationId: 'location',
-        eventType: 'CALENDAR_BLOCK_CREATED',
         actor,
+        audit: expect.objectContaining({
+          entityType: 'CALENDAR',
+          entityId: 'block',
+          eventType: 'CALENDAR_BLOCK_CREATED',
+        }),
       }),
     );
   });
@@ -86,12 +91,15 @@ describe('Calendar block audit', () => {
       },
       actor,
     );
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'calendar-block.created' }),
       expect.objectContaining({
-        entityType: 'STAFF',
-        entityId: 'staff',
-        eventType: 'CALENDAR_BLOCK_CREATED',
+        audit: expect.objectContaining({
+          entityType: 'STAFF',
+          entityId: 'staff',
+          eventType: 'CALENDAR_BLOCK_CREATED',
+        }),
       }),
     );
   });
@@ -114,18 +122,21 @@ describe('Calendar block audit', () => {
       },
       actor,
     );
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'calendar-block.moved' }),
       expect.objectContaining({
-        eventType: 'CALENDAR_BLOCK_MOVED',
-        payload: expect.objectContaining({
-          occurrenceDate: '2026-11-11',
-          changes: expect.arrayContaining([
-            expect.objectContaining({
-              field: 'startDateTime',
-              to: '2026-11-11T11:00:00.000Z',
-            }),
-          ]),
+        audit: expect.objectContaining({
+          eventType: 'CALENDAR_BLOCK_MOVED',
+          payload: expect.objectContaining({
+            occurrenceDate: '2026-11-11',
+            changes: expect.arrayContaining([
+              expect.objectContaining({
+                field: 'startDateTime',
+                to: '2026-11-11T11:00:00.000Z',
+              }),
+            ]),
+          }),
         }),
       }),
     );
@@ -140,13 +151,16 @@ describe('Calendar block audit', () => {
         { thisOnly, occurrenceDate: thisOnly ? '2026-11-11' : undefined },
         actor,
       );
-      expect(events.emit).toHaveBeenCalledWith(
-        'audit',
+      expect(events.publish).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ type: 'calendar-block.deleted' }),
         expect.objectContaining({
-          eventType: 'CALENDAR_BLOCK_DELETED',
-          actionType: 'DELETE',
-          payload: expect.objectContaining({
-            occurrenceDate: thisOnly ? '2026-11-11' : undefined,
+          audit: expect.objectContaining({
+            eventType: 'CALENDAR_BLOCK_DELETED',
+            actionType: 'DELETE',
+            payload: expect.objectContaining({
+              occurrenceDate: thisOnly ? '2026-11-11' : undefined,
+            }),
           }),
         }),
       );
@@ -169,7 +183,7 @@ describe('Calendar block audit', () => {
         actor,
       ),
     ).rejects.toThrow('Insert failed');
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('does not report an already cancelled occurrence as a new deletion', async () => {
@@ -182,7 +196,7 @@ describe('Calendar block audit', () => {
       { thisOnly: true, occurrenceDate: '2026-11-11' },
       actor,
     );
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('records reassignment in both affected staff histories', async () => {
@@ -206,19 +220,25 @@ describe('Calendar block audit', () => {
       },
       actor,
     );
-    expect(events.emit).toHaveBeenCalledTimes(2);
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledTimes(2);
+    expect(events.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'calendar-block.updated' }),
       expect.objectContaining({
-        entityId: 'previous-staff',
-        eventType: 'CALENDAR_BLOCK_UPDATED',
+        audit: expect.objectContaining({
+          entityId: 'previous-staff',
+          eventType: 'CALENDAR_BLOCK_UPDATED',
+        }),
       }),
     );
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'calendar-block.updated' }),
       expect.objectContaining({
-        entityId: 'next-staff',
-        eventType: 'CALENDAR_BLOCK_UPDATED',
+        audit: expect.objectContaining({
+          entityId: 'next-staff',
+          eventType: 'CALENDAR_BLOCK_UPDATED',
+        }),
       }),
     );
   });

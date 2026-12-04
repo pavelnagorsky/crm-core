@@ -17,6 +17,11 @@ export interface PreparedBookingReservation {
   client: ResolvedBookingClient;
   /** Email to save to the client profile, only if it has none, in the booking transaction. */
   clientEmailToFill?: string | null;
+  /** Publishes the email saved to the profile, in the booking transaction. */
+  onClientEmailFilled?: (
+    tx: Prisma.TransactionClient,
+    email: string,
+  ) => Promise<void>;
   items: ResolvedBookingItem[];
   attribution: ResolvedBookingChannel;
   traffic: BookingTraffic;
@@ -27,8 +32,6 @@ export interface PreparedBookingReservation {
   status: BookingStatus;
   isCustomTime: boolean;
   notifyClient: boolean;
-  /** The client booked online: a confirmed booking gets the SELF_BOOKED SMS in the same transaction. */
-  selfBooked?: boolean;
   clientNotice: ClientNoticeState;
   notes: string | null;
   /** Certificate code the client named, 7 characters, already checked. */
@@ -38,6 +41,11 @@ export interface PreparedBookingReservation {
   /** sale.price.override:write: custom prices and discount picks of the products. */
   canOverridePrice?: boolean;
   actor: AuditActor | null;
+  /** Who created the booking, for `BookingCreated`: staff, or the client online. */
+  eventActor: AuditActor;
+  /** Location currency and bundle title, for the audit entry of `BookingCreated`. */
+  currency: string;
+  bundleTitle: string | null;
   request?: BookingCreationRequest;
   /** Products to confirm and the payment, after the booking in the same transaction. */
   paymentPlan?: VisitPaymentPlan | null;

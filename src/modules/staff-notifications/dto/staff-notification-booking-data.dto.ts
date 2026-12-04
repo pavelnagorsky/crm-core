@@ -1,0 +1,54 @@
+import { ApiProperty } from '@nestjs/swagger';
+import { StaffNotificationKind } from '@prisma/client';
+import type { StaffNotificationBookingKind } from '../interfaces/staff-notification-booking-kind.type.js';
+
+/** BOOKING_CREATED, BOOKING_REQUESTED, BOOKING_CHANGED, BOOKING_CANCELLED, BOOKING_UNASSIGNED, BOOKING_CONFIRMED_BY_CLIENT. */
+export class StaffNotificationBookingDataDto {
+  @ApiProperty({
+    enum: [
+      StaffNotificationKind.BOOKING_CREATED,
+      StaffNotificationKind.BOOKING_REQUESTED,
+      StaffNotificationKind.BOOKING_CHANGED,
+      StaffNotificationKind.BOOKING_CANCELLED,
+      StaffNotificationKind.BOOKING_UNASSIGNED,
+      StaffNotificationKind.BOOKING_CONFIRMED_BY_CLIENT,
+    ],
+  })
+  kind: StaffNotificationBookingKind;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'Анна К.',
+    description: 'First name and the initial of the last name',
+  })
+  clientName: string | null;
+
+  @ApiProperty({ type: String, nullable: true, example: 'Стрижка, укладка' })
+  serviceTitle: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Masters of the booking, comma-separated',
+  })
+  staffName: string | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    description: 'Start of the booking after the event',
+  })
+  startAt: string;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  endAt: string;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description: 'BOOKING_CHANGED that moved the start',
+  })
+  previousStartAt: string | null;
+}

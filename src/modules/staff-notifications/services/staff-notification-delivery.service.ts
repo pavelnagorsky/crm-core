@@ -1,46 +1,49 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { StaffNotification, StaffNotificationEvent } from '@prisma/client';
+import { StaffNotification, StaffNotificationKind } from '@prisma/client';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
 import { BookingReadAccess } from '../../access/interfaces/booking-read-access.interface.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { LocationService } from '../../location/services/location.service.js';
-import { StaffBookingNotification } from '../../notifications/messages/staff-booking.notification.js';
-import { StaffLowStockNotification } from '../../notifications/messages/staff-low-stock.notification.js';
-import { StaffSmsServiceNotification } from '../../notifications/messages/staff-sms-service.notification.js';
 import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { UserService } from '../../user/services/user.service.js';
-import { STAFF_LOW_STOCK_EMAIL_PRODUCTS } from '../constants/staff-notification-feed.constants.js';
-import { STAFF_SMS_KIND_LABELS } from '../constants/staff-sms-kind-labels.constants.js';
-import { STAFF_SMS_PROVIDER_NAMES } from '../constants/staff-sms-provider-names.constants.js';
 import { StaffNoticeBaseline } from '../interfaces/staff-notice-baseline.interface.js';
-import { StaffNotificationPayload } from '../interfaces/staff-notification-payload.interface.js';
+import { StaffNotificationData } from '../interfaces/staff-notification-data.type.js';
+import { StaffNotificationDefinition } from '../interfaces/staff-notification-definition.type.js';
+import { StaffNotificationEmail } from '../interfaces/staff-notification-email.type.js';
+import { StaffNotificationEmailMessage } from '../interfaces/staff-notification-email-message.type.js';
+import { StaffNotificationKindSpec } from '../interfaces/staff-notification-kind-spec.interface.js';
+import { StaffNotificationLink } from '../interfaces/staff-notification-link.type.js';
 import {
   baselineState,
   bookingState,
   coalescedOutcome,
 } from '../rules/staff-notice-coalesce.rules.js';
-import { staffEmailVariant } from '../rules/staff-notification-email.rules.js';
-import { bookingPayload } from '../rules/staff-notification-payload.rules.js';
-import { mayReceive } from '../rules/staff-notification-recipients.rules.js';
+import { bookingData } from '../rules/staff-notification-data.rules.js';
+import {
+  deliverySpec,
+  mayReceive,
+} from '../rules/staff-notification-registry.rules.js';
 import {
   staffNotificationPreferences,
   wantsEmail,
-  wantsEvent,
   wantsInApp,
+  wantsTopic,
 } from '../rules/staff-notification-settings.rules.js';
 import { StaffNoticeReader } from './staff-notice-reader.service.js';
 import { StaffNotificationSettingsService } from './staff-notification-settings.service.js';
 import { StaffNotificationService } from './staff-notification.service.js';
 
-/** «2», «1,5»: stock in the email as people write it. */
-const QUANTITY_FORMAT = new Intl.NumberFormat('ru-RU', {
-  maximumFractionDigits: 3,
-});
+interface Content {
+  definition: StaffNotificationDefinition;
+  spec: StaffNotificationKindSpec;
+  data: StaffNotificationData;
+}
 
 /**
  * Delivers a due notification: checks access again, works out what folded colleague changes add
- * up to, puts the row into the feed and queues the email the person wants.
+ * up to, puts the row into the feed and queues the email the person wants. What a kind needs comes
+ * from its definition.
  */
 @Injectable()
 export class StaffNotificationDeliveryService {
@@ -64,6 +67,8 @@ export class StaffNotificationDeliveryService {
   async process(id: string, now = new Date()): Promise<void> {
     const row = await this.rows.find(id);
     if (!row || row.deliveredAt || row.deliverAt > now) return;
+    // Brand rows come with a brand recipients rule; none is made yet.
+    if (!row.locationId) return this.drop(row, 'brand row');
     const access = await this.access.bookingReadAccess(
       row.userId,
       row.locationId,
@@ -75,17 +80,27 @@ export class StaffNotificationDeliveryService {
     );
     const content = await this.content(row);
     if (!content) return this.drop(row, 'nothing changed');
-    const { event, payload } = content;
-    if (!mayReceive(event, access)) return this.drop(row, 'no access');
-    if (!wantsEvent(preferences, event)) return this.drop(row, 'switched off');
-    const email = wantsEmail(preferences, event)
-      ? await this.email(row, event, payload, access)
-      : null;
-    const inApp = wantsInApp(preferences, event);
+    const { definition, spec, data } = content;
+    if (!mayReceive(definition.reach, access))
+      return this.drop(row, 'no access');
+    if (!wantsTopic(preferences, spec.topic))
+      return this.drop(row, 'switched off');
+    const email =
+      spec.email && wantsEmail(preferences, spec.topic)
+        ? await this.email(
+            row,
+            row.locationId,
+            spec.email,
+            spec.kind,
+            data,
+            access,
+          )
+        : null;
+    const inApp = wantsInApp(preferences, spec.topic);
     const delivered = await this.rows.transaction(async (tx) => {
       // Bell off, email on: nothing for the feed, only the email.
       const taken = inApp
-        ? await this.rows.markDelivered(row, event, payload, !!email, now, tx)
+        ? await this.rows.markDelivered(row, spec.kind, data, !!email, now, tx)
         : await this.rows.consume(row, tx);
       if (!taken) return false;
       if (email) await this.notifications.enqueue(email, tx);
@@ -93,22 +108,18 @@ export class StaffNotificationDeliveryService {
     });
     if (delivered)
       this.logger.log(
-        `staff notification delivered: id=${row.id} userId=${row.userId} event=${event} email=${!!email} bell=${inApp}`,
+        `staff notification delivered: id=${row.id} userId=${row.userId} kind=${spec.kind} email=${!!email} bell=${inApp}`,
       );
   }
 
-  /** The event and its text data; null when colleague changes added up to nothing. */
-  private async content(row: StaffNotification): Promise<{
-    event: StaffNotificationEvent;
-    payload: StaffNotificationPayload;
-  } | null> {
-    if (!row.coalesce)
-      return row.event
-        ? {
-            event: row.event,
-            payload: row.payload as unknown as StaffNotificationPayload,
-          }
+  /** The definition, kind and text data; null when colleague changes added up to nothing. */
+  private async content(row: StaffNotification): Promise<Content | null> {
+    if (!row.coalesce) {
+      const found = row.kind ? deliverySpec(false, row.kind) : null;
+      return found
+        ? { ...found, data: row.payload as unknown as StaffNotificationData }
         : null;
+    }
     const booking = row.bookingId
       ? await this.reader.booking(row.bookingId)
       : null;
@@ -117,114 +128,38 @@ export class StaffNotificationDeliveryService {
       bookingState(booking),
       row.userId,
     );
-    if (!outcome) return null;
+    if (!outcome || !booking) return null;
+    const found = deliverySpec(true, outcome.kind);
+    if (!found) return null;
     return {
-      event: outcome.event,
-      payload: bookingPayload(booking, {
-        previousStartAt: outcome.previousStartAt,
-      }),
+      ...found,
+      data: bookingData(outcome.kind, booking, outcome.previousStartAt),
     };
   }
 
-  /** Null when the person has no email or the notification has no visit to show. */
+  /** Null when the person has no email or the notification has nothing to send. */
   private async email(
     row: StaffNotification,
-    event: StaffNotificationEvent,
-    payload: StaffNotificationPayload,
+    locationId: string,
+    build: StaffNotificationEmail,
+    kind: StaffNotificationKind,
+    data: StaffNotificationData,
     access: BookingReadAccess,
-  ): Promise<
-    | StaffBookingNotification
-    | StaffSmsServiceNotification
-    | StaffLowStockNotification
-    | null
-  > {
-    if (event === StaffNotificationEvent.SMS_SERVICE_FAILED)
-      return this.smsServiceEmail(row, payload, access);
-    if (event === StaffNotificationEvent.LOW_STOCK)
-      return this.lowStockEmail(row, payload, access);
-    const variant = staffEmailVariant(event, row.byClient);
-    if (!variant || !row.bookingId || !payload.startAt || !payload.endAt)
-      return null;
+  ): Promise<StaffNotificationEmailMessage | null> {
     const [user] = await this.users.findAccessParticipants([row.userId]);
     if (!user?.email) return null;
-    const location = await this.locations.findById(row.locationId);
-    return new StaffBookingNotification({
-      event: variant,
+    const location = await this.locations.findById(locationId);
+    return build({
+      kind,
+      byClient: row.byClient,
+      data,
+      link: row.link as unknown as StaffNotificationLink,
+      locationId,
       recipientEmail: user.email,
       recipientFirstName: user.firstName,
-      bookingId: row.bookingId,
-      locationId: row.locationId,
       locationName: access.locationCount > 1 ? location.name : null,
-      clientName: payload.clientName,
-      serviceTitle: payload.serviceTitle ?? '',
-      staffName: payload.staffName ?? '',
-      startAt: new Date(payload.startAt),
-      endAt: new Date(payload.endAt),
       timezone: location.timezone,
-      previousStartAt: payload.previousStartAt
-        ? new Date(payload.previousStartAt)
-        : null,
-      rating: payload.rating,
-      smsLabel: payload.smsKind ? STAFF_SMS_KIND_LABELS[payload.smsKind] : null,
-      bookingUrl: new URL(
-        `/app/locations/${row.locationId}/bookings/${row.bookingId}`,
-        this.frontendDomain,
-      ).toString(),
-    });
-  }
-
-  private async smsServiceEmail(
-    row: StaffNotification,
-    payload: StaffNotificationPayload,
-    access: BookingReadAccess,
-  ): Promise<StaffSmsServiceNotification | null> {
-    if (!payload.smsProvider || !payload.smsError) return null;
-    const [user] = await this.users.findAccessParticipants([row.userId]);
-    if (!user?.email) return null;
-    const location = await this.locations.findById(row.locationId);
-    return new StaffSmsServiceNotification({
-      recipientEmail: user.email,
-      recipientFirstName: user.firstName,
-      locationId: row.locationId,
-      locationName: access.locationCount > 1 ? location.name : null,
-      providerName: STAFF_SMS_PROVIDER_NAMES[payload.smsProvider],
-      error: payload.smsError,
-      settingsUrl: new URL(
-        `/app/locations/${row.locationId}/notifications`,
-        this.frontendDomain,
-      ).toString(),
-    });
-  }
-
-  private async lowStockEmail(
-    row: StaffNotification,
-    payload: StaffNotificationPayload,
-    access: BookingReadAccess,
-  ): Promise<StaffLowStockNotification | null> {
-    const products = payload.products ?? [];
-    if (!products.length) return null;
-    const [user] = await this.users.findAccessParticipants([row.userId]);
-    if (!user?.email) return null;
-    const location = await this.locations.findById(row.locationId);
-    const listed = products.slice(0, STAFF_LOW_STOCK_EMAIL_PRODUCTS);
-    return new StaffLowStockNotification({
-      recipientEmail: user.email,
-      recipientFirstName: user.firstName,
-      locationId: row.locationId,
-      locationName: access.locationCount > 1 ? location.name : null,
-      variant: products.length > 1 ? 'MANY' : 'ONE',
-      productName: products[0].name,
-      products: listed.map((product) => ({
-        name: product.name,
-        unit: product.unit,
-        quantityOnHand: QUANTITY_FORMAT.format(Number(product.quantityOnHand)),
-        reorderLevel: QUANTITY_FORMAT.format(Number(product.reorderLevel)),
-      })),
-      moreCount: products.length - listed.length,
-      stockUrl: new URL(
-        `/app/locations/${row.locationId}/inventory?stock=low`,
-        this.frontendDomain,
-      ).toString(),
+      frontendDomain: this.frontendDomain,
     });
   }
 

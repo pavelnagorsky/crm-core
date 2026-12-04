@@ -50,7 +50,7 @@ describe('Cache invalidation through domain writes', () => {
       },
       $transaction: vi.fn(async (work: (tx: unknown) => unknown) => work(db)),
     };
-    const events = { emit: vi.fn() };
+    const events = { publish: vi.fn() };
     const locations = {
       getBookingSettings: async () => ({ brandId: 'brand' }),
     };
@@ -67,11 +67,16 @@ describe('Cache invalidation through domain writes', () => {
       (await staff.listActiveWithServices('location'))[0].staffServices,
     ).toEqual([{ serviceId: 'old' }]);
     await staff.update('location', 'anna', { serviceIds: ['new'] }, actor);
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'staff.updated' }),
       expect.objectContaining({
-        eventType: 'STAFF_UPDATED',
-        payload: { changes: [expect.objectContaining({ field: 'services' })] },
+        audit: expect.objectContaining({
+          eventType: 'STAFF_UPDATED',
+          payload: {
+            changes: [expect.objectContaining({ field: 'services' })],
+          },
+        }),
       }),
     );
     expect(
@@ -105,8 +110,8 @@ describe('Cache invalidation through domain writes', () => {
     const products = new ProductsService(
       db as never,
       { getBookingSettings: async () => ({ brandId: 'brand' }) } as never,
-      { emit: vi.fn() } as never,
       cache,
+      { publish: vi.fn() } as never,
     );
     await products.listForPublicCatalog('a');
     await products.listForPublicCatalog('b');
@@ -162,8 +167,8 @@ describe('Cache invalidation through domain writes', () => {
     const products = new ProductsService(
       db as never,
       locations as never,
-      { emit: vi.fn() } as never,
       cache,
+      { publish: vi.fn() } as never,
     );
     await products.listForPublicCatalog('a');
     await products.listForPublicCatalog('b');
@@ -220,7 +225,7 @@ describe('Cache invalidation through domain writes', () => {
       cache,
       {} as never,
     );
-    const db = {
+    const models = {
       service: {
         findFirst: vi.fn(async () => serviceRow()),
         update: vi.fn(async () => {
@@ -229,11 +234,15 @@ describe('Cache invalidation through domain writes', () => {
         }),
       },
     };
+    const db = {
+      ...models,
+      $transaction: vi.fn((run: (tx: typeof models) => unknown) => run(models)),
+    };
     const writes = new ServiceWriteService(
       db as never,
-      { emit: vi.fn() } as never,
       locations as never,
       cache,
+      { publish: vi.fn() } as never,
     );
     await catalog.loadForBooking('location');
     await writes.update('location', 'service', { price: '25' }, actor);
@@ -276,7 +285,7 @@ describe('Cache invalidation through domain writes', () => {
         },
       } as never,
       cache,
-      { emit: vi.fn() } as never,
+      { publish: vi.fn() } as never,
       createBillingFacadeStub(),
     );
     await locations.getBookingSettings('location');
@@ -287,7 +296,7 @@ describe('Cache invalidation through domain writes', () => {
     expect(db.location.findUnique).toHaveBeenCalledTimes(1);
     const brands = new BrandService(
       db as never,
-      { emit: vi.fn() } as never,
+      { publish: vi.fn() } as never,
       { assertBrandDeletionAllowed: vi.fn() } as never,
       {} as never,
       cache,

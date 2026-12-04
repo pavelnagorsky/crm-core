@@ -1,7 +1,9 @@
-import { BookingStatus, StaffNotificationEvent } from '@prisma/client';
+import { BookingStatus, StaffNotificationKind } from '@prisma/client';
+import { BookingBefore } from '../../bookings/interfaces/booking-before.interface.js';
 import { StaffNoticeBaseline } from '../interfaces/staff-notice-baseline.interface.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
 import { StaffNoticeOutcome } from '../interfaces/staff-notice-outcome.interface.js';
+import { StaffNoticeSnapshot } from '../interfaces/staff-notice-snapshot.interface.js';
 import { StaffNoticeState } from '../interfaces/staff-notice-state.interface.js';
 
 /**
@@ -18,14 +20,14 @@ export function coalescedOutcome(
   const nowMine = isMine(current, userId);
   if (!wasMine)
     return nowMine
-      ? { event: StaffNotificationEvent.BOOKING_CREATED, previousStartAt: null }
+      ? { kind: StaffNotificationKind.BOOKING_CREATED, previousStartAt: null }
       : null;
   if (!nowMine)
     return {
-      event:
+      kind:
         current?.live && !current.staffUserIds.includes(userId)
-          ? StaffNotificationEvent.BOOKING_UNASSIGNED
-          : StaffNotificationEvent.BOOKING_CANCELLED,
+          ? StaffNotificationKind.BOOKING_UNASSIGNED
+          : StaffNotificationKind.BOOKING_CANCELLED,
       previousStartAt: null,
     };
   const before = baseline!;
@@ -38,7 +40,7 @@ export function coalescedOutcome(
   )
     return null;
   return {
-    event: StaffNotificationEvent.BOOKING_CHANGED,
+    kind: StaffNotificationKind.BOOKING_CHANGED,
     previousStartAt: moved ? before.startAt : null,
   };
 }
@@ -69,6 +71,58 @@ export function bookingState(
     ],
     serviceIds: booking.items.map((item) => item.serviceId),
   };
+}
+
+/**
+ * The booking as a colleague's change found it, from the event: `before` of the change, the
+ * booking now with the old status for a status change, null for a new booking.
+ */
+export function changeSnapshot(
+  data: { bookingId: string; before?: BookingBefore; from?: BookingStatus },
+  booking: StaffNoticeBooking,
+): StaffNoticeSnapshot | null {
+  if (data.before)
+    return {
+      status: data.before.status,
+      startAt: new Date(data.before.startAt),
+      endAt: new Date(data.before.endAt),
+      staffIds: data.before.staffIds,
+      serviceIds: data.before.serviceIds,
+    };
+  if (data.from)
+    return {
+      status: data.from,
+      startAt: booking.startAt,
+      endAt: booking.endAt,
+      staffIds: booking.items.map((item) => item.staffId),
+      serviceIds: booking.items.map((item) => item.serviceId),
+    };
+  return null;
+}
+
+/**
+ * The change touched nothing a master hears about: the time, the services, the masters and whether
+ * the booking is live are as before (a price, a comment, a confirmed request).
+ */
+export function sameForStaff(
+  before: StaffNoticeSnapshot,
+  booking: StaffNoticeBooking,
+): boolean {
+  const wasLive = before.status !== BookingStatus.CANCELLED;
+  const isLive = !booking.deleted && booking.status !== BookingStatus.CANCELLED;
+  return (
+    wasLive === isLive &&
+    before.startAt.getTime() === booking.startAt.getTime() &&
+    before.endAt.getTime() === booking.endAt.getTime() &&
+    sameSet(
+      [...new Set(before.staffIds)],
+      [...new Set(booking.items.map((item) => item.staffId))],
+    ) &&
+    sameSet(
+      before.serviceIds,
+      booking.items.map((item) => item.serviceId),
+    )
+  );
 }
 
 function isMine(state: StaffNoticeState | null, userId: string): boolean {

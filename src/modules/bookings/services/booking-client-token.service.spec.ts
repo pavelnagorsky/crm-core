@@ -4,7 +4,6 @@ import { NotFoundException } from '@nestjs/common';
 import { JwtBookingClientStrategy } from '../strategies/jwt-booking-client.strategy.js';
 import { booking } from '../testing/factories/booking.factory.js';
 import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
-import { BookingEventsService } from './booking-events.service.js';
 
 describe('Booking management links', () => {
   const id = '11111111-1111-4111-8111-111111111111';
@@ -72,20 +71,8 @@ describe('Booking management links', () => {
     });
   });
 
-  it('passes a full management URL to the email notification', () => {
-    const emitter = { emit: vi.fn() };
-    const events = new BookingEventsService(
-      emitter as never,
-      tokens,
-      {} as never,
-      {} as never,
-    );
-    events.notifyCreated(
-      booking({ id, clientEmail: 'client@example.test' }),
-      'UTC',
-    );
-    const notification = emitter.emit.mock.calls[0][1];
-    const url = new URL(notification.toEmail().data.manageLink);
+  it('builds a full management URL on the frontend domain', () => {
+    const url = new URL(tokens.managementUrl(tokens.generateClientToken(id)));
     expect(url.origin).toBe('https://example.test');
     const token = new URLSearchParams(url.hash.slice(1)).get('token')!;
     expect(jwt.verify(token, { secret: 'test-booking-secret' }).bookingId).toBe(

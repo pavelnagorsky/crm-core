@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma } from '@prisma/client';
-import { LOYALTY_CERTIFICATE_REDEEMED_EVENT } from './constants/loyalty-events.constants.js';
-import { CertificateRedeemedEvent } from './interfaces/certificate-redeemed-event.interface.js';
-import { NotifyCertificateRedeemedInput } from './interfaces/notify-certificate-redeemed-input.interface.js';
+import { AuditEntity } from '../audit/enums/audit-entity.enum.js';
+import { DomainEventPublisher } from '../domain-events/services/domain-event-publisher.service.js';
+import { CertificateRedeemed } from './events/loyalty.events.js';
+import { PublishCertificateRedeemedInput } from './interfaces/publish-certificate-redeemed-input.interface.js';
 import { IFrontendConfig } from '../../config/interfaces/frontend-config.interface.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { CertificateLedgerRange } from './interfaces/certificate-ledger-range.interface.js';
@@ -72,7 +72,7 @@ export class LoyaltyFacade {
     private readonly analytics: LoyaltyAnalyticsService,
     private readonly orderReads: CertificateOrderReadsService,
     config: ConfigService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {
     this.frontendDomain = config.get<IFrontendConfig>('frontend')!.domain;
   }
@@ -96,7 +96,10 @@ export class LoyaltyFacade {
   }
 
   /** REDEEM of a CERTIFICATE payment record; links a certificate without a client to the order client. */
-  redeem(tx: Tx, input: RedeemCertificateInput): Promise<RedeemCertificateResult> {
+  redeem(
+    tx: Tx,
+    input: RedeemCertificateInput,
+  ): Promise<RedeemCertificateResult> {
     return this.ledger.redeem(tx, input);
   }
 
@@ -125,7 +128,10 @@ export class LoyaltyFacade {
   }
 
   /** Manual void of the whole balance; an already VOIDED account is returned unchanged. */
-  voidAccount(tx: Tx, input: VoidCertificateInput): Promise<LoyaltyAccountChange> {
+  voidAccount(
+    tx: Tx,
+    input: VoidCertificateInput,
+  ): Promise<LoyaltyAccountChange> {
     return this.ledger.voidAccount(tx, input);
   }
 
@@ -157,20 +163,24 @@ export class LoyaltyFacade {
   // ─── Notifications ─────────────────────────────────────────────────────────
 
   /**
-   * A payment spent a certificate: tells the notification side to send «оплачено сертификатом»
-   * to the client of the certificate. Call it AFTER the commit of the payment, once per
-   * certificate whose amount in this payment is new or changed (a replacement that leaves the
-   * amount as it was does not repeat the notice). Never throws: the notice must not fail a
-   * payment that is already on record.
+   * A payment spent a certificate: publishes `CertificateRedeemed` in the payment transaction,
+   * once per certificate whose amount in this payment is new or changed (a replacement that
+   * leaves the amount as it was does not repeat the notice).
    */
-  notifyRedeemed(input: NotifyCertificateRedeemedInput): void {
-    const event: CertificateRedeemedEvent = {
-      accountId: input.accountId,
-      amount: new Prisma.Decimal(input.amount).toFixed(2),
+  async publishRedeemed(
+    tx: Tx,
+    input: PublishCertificateRedeemedInput,
+  ): Promise<void> {
+    await this.publisher.publish(tx, CertificateRedeemed, {
       locationId: input.locationId,
-      paymentOperationId: input.paymentOperationId,
-    };
-    this.eventEmitter.emit(LOYALTY_CERTIFICATE_REDEEMED_EVENT, event);
+      actor: input.actor,
+      subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: input.accountId },
+      data: {
+        accountId: input.accountId,
+        amount: new Prisma.Decimal(input.amount).toFixed(2),
+        paymentOperationId: input.paymentOperationId,
+      },
+    });
   }
 
   // ─── Templates ─────────────────────────────────────────────────────────────
@@ -206,12 +216,16 @@ export class LoyaltyFacade {
     return this.accounts.findByCode(brandId, code, tx);
   }
 
-  findByPublicToken(token: string): Promise<LoyaltyAccountWithLocations | null> {
+  findByPublicToken(
+    token: string,
+  ): Promise<LoyaltyAccountWithLocations | null> {
     return this.accounts.findByPublicToken(token);
   }
 
   /** Displayed codes (K7M-4QX2) of certificate accounts by id, for payment parts. */
-  certificateCodes(accountIds: readonly string[]): Promise<Map<string, string>> {
+  certificateCodes(
+    accountIds: readonly string[],
+  ): Promise<Map<string, string>> {
     return this.orderReads.codes(accountIds);
   }
 
@@ -256,7 +270,9 @@ export class LoyaltyFacade {
   // ─── Analytics ─────────────────────────────────────────────────────────────
 
   /** Balance and movement of the certificates sold at the location (docs/loyalty-stage1-api.md, section 10). */
-  certificateMovement(range: CertificateLedgerRange): Promise<CertificateMovement> {
+  certificateMovement(
+    range: CertificateLedgerRange,
+  ): Promise<CertificateMovement> {
     return this.analytics.movement(range);
   }
 
@@ -300,7 +316,11 @@ export class LoyaltyFacade {
   ): asserts account is LoyaltyAccountWithLocations {
     const problem = certificateRedeemIneligibility(account, check);
     if (problem)
-      throw new AppException(problem.error, problem.status, problem.responseValue);
+      throw new AppException(
+        problem.error,
+        problem.status,
+        problem.responseValue,
+      );
   }
 
   /** Lookup reason at the location now (WRONG_SCOPE is the caller's); null when usable. */
@@ -325,7 +345,10 @@ export class LoyaltyFacade {
 
   /** «Истекает»: ACTIVE and at most 14 days left in the account zone. */
   isExpiringSoon(
-    account: Pick<LoyaltyAccountWithLocations, 'status' | 'validUntil' | 'timezone'>,
+    account: Pick<
+      LoyaltyAccountWithLocations,
+      'status' | 'validUntil' | 'timezone'
+    >,
     now: Date,
   ): boolean {
     return isCertificateExpiringSoon(account, now);

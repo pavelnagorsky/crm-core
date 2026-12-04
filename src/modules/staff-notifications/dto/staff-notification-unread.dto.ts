@@ -6,7 +6,8 @@ export class StaffNotificationUnreadDto {
   @ApiProperty({
     type: () => StaffNotificationUnreadItemDto,
     isArray: true,
-    description: 'Locations without unread notifications are absent',
+    description:
+      'Locations without unread notifications (`total` 0) are absent',
   })
   items: StaffNotificationUnreadItemDto[];
 
@@ -14,7 +15,11 @@ export class StaffNotificationUnreadDto {
     items: StaffNotificationUnread[],
   ): StaffNotificationUnreadDto {
     return {
-      items: items.map(({ locationId, count }) => ({ locationId, count })),
+      items: items.map(({ locationId, count, total }) => ({
+        locationId,
+        count,
+        total,
+      })),
     };
   }
 }

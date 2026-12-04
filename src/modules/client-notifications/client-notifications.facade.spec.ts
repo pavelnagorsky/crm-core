@@ -16,6 +16,7 @@ import { ClientNotificationSettingsService } from './services/client-notificatio
 import { SmsLocationService } from './services/sms-location.service.js';
 import { SmsMessageService } from './services/sms-message.service.js';
 import { SmsOutboxService } from './services/sms-outbox.service.js';
+import { SmsReadyConnectionService } from './services/sms-ready-connection.service.js';
 
 const MINSK = 'Europe/Minsk';
 const minsk = (local: string) => new Date(`${local}+03:00`);
@@ -37,8 +38,15 @@ function booking(overrides: Partial<SmsBooking> = {}): SmsBooking {
 }
 
 function setup({
-  row = { ...defaultClientNotifications('l1'), smsSelfBooked: true, smsStaffCancelled: true },
-  connection = { status: SmsConnectionStatus.ACTIVE, sender: 'Lotos' as string | null } as {
+  row = {
+    ...defaultClientNotifications('l1'),
+    smsSelfBooked: true,
+    smsStaffCancelled: true,
+  },
+  connection = {
+    status: SmsConnectionStatus.ACTIVE,
+    sender: 'Lotos' as string | null,
+  } as {
     status: SmsConnectionStatus;
     sender: string | null;
   } | null,
@@ -46,7 +54,11 @@ function setup({
   const settings = { get: vi.fn().mockResolvedValue(row) };
   const connections = {
     active: vi.fn().mockResolvedValue(
-      connection && { ...connection, provider: SmsProviderKind.ROCKET_SMS, gateway: {} },
+      connection && {
+        ...connection,
+        provider: SmsProviderKind.ROCKET_SMS,
+        gateway: {},
+      },
     ),
   };
   const locations = {
@@ -58,7 +70,9 @@ function setup({
     }),
   };
   const messages = {
-    transaction: vi.fn(async (run: (client: Prisma.TransactionClient) => unknown) => run(tx)),
+    transaction: vi.fn(
+      async (run: (client: Prisma.TransactionClient) => unknown) => run(tx),
+    ),
     existsForAccount: vi.fn().mockResolvedValue(false),
     deleteWaitingEvents: vi.fn(),
     recentByBookings: vi.fn(),
@@ -73,7 +87,9 @@ function setup({
   };
   const facade = new ClientNotificationsFacade(
     settings as unknown as ClientNotificationSettingsService,
-    connections as unknown as SmsConnectionFacade,
+    new SmsReadyConnectionService(
+      connections as unknown as SmsConnectionFacade,
+    ),
     locations as unknown as SmsLocationService,
     messages as unknown as SmsMessageService,
     outbox as unknown as SmsOutboxService,
@@ -85,183 +101,6 @@ function setup({
 describe('ClientNotificationsFacade', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
-
-  it('queues the event SMS now in the day, with the rendered text', async () => {
-    vi.setSystemTime(minsk('2026-12-02T12:00'));
-    const { facade, outbox, messages, shortLinks } = setup();
-    await facade.queueSelfEvent(tx, booking(), SmsMessageKind.SELF_BOOKED);
-    expect(messages.deleteWaitingEvents).toHaveBeenCalledWith('b1', tx);
-    // No {link} in the text: no code is created.
-    expect(shortLinks.url).not.toHaveBeenCalled();
-    expect(outbox.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({
-        kind: SmsMessageKind.SELF_BOOKED,
-        text: 'Лотос: вы записаны на 05.12 в 15:00',
-        clientName: 'Анна Петрова',
-        sendAt: minsk('2026-12-02T12:00'),
-        sender: 'Lotos',
-        reminderKey: null,
-      }),
-      tx,
-    );
-  });
-
-  it('at night waits for 9:00', async () => {
-    vi.setSystemTime(minsk('2026-12-02T23:10'));
-    const { facade, outbox } = setup();
-    await facade.queueSelfEvent(tx, booking(), SmsMessageKind.SELF_BOOKED);
-    expect(outbox.enqueue.mock.calls[0][0].sendAt).toEqual(
-      minsk('2026-12-03T09:00'),
-    );
-  });
-
-  it('a night message for a visit before 9:00 is not sent', async () => {
-    vi.setSystemTime(minsk('2026-12-02T23:10'));
-    const { facade, outbox } = setup();
-    await facade.queueSelfEvent(
-      tx,
-      booking({ startAt: minsk('2026-12-03T08:30') }),
-      SmsMessageKind.SELF_BOOKED,
-    );
-    expect(outbox.enqueue).not.toHaveBeenCalled();
-  });
-
-  it('nothing for a request, without a phone, switched off or without a sender', async () => {
-    vi.setSystemTime(minsk('2026-12-02T12:00'));
-    const cases = [
-      { ...setup(), b: booking({ status: BookingStatus.PENDING }) },
-      { ...setup(), b: booking({ clientPhone: null }) },
-      { ...setup({ row: defaultClientNotifications('l1') }), b: booking() },
-      {
-        ...setup({ connection: { status: SmsConnectionStatus.ACTIVE, sender: null } }),
-        b: booking(),
-      },
-      {
-        ...setup({ connection: { status: SmsConnectionStatus.AUTH_FAILED, sender: 'Lotos' } }),
-        b: booking(),
-      },
-      { ...setup({ connection: null }), b: booking() },
-    ];
-    for (const { facade, outbox, b } of cases) {
-      await facade.queueSelfEvent(tx, b, SmsMessageKind.SELF_BOOKED);
-      expect(outbox.enqueue).not.toHaveBeenCalled();
-    }
-  });
-
-  it('a staff cancel needs a cancelled booking', async () => {
-    vi.setSystemTime(minsk('2026-12-02T12:00'));
-    const confirmed = setup();
-    await confirmed.facade.queueStaffNotice(tx, booking(), SmsMessageKind.STAFF_CANCELLED);
-    expect(confirmed.outbox.enqueue).not.toHaveBeenCalled();
-    const cancelled = setup();
-    await cancelled.facade.queueStaffNotice(
-      tx,
-      booking({ status: BookingStatus.CANCELLED }),
-      SmsMessageKind.STAFF_CANCELLED,
-    );
-    expect(cancelled.outbox.enqueue.mock.calls[0][0].text).toBe(
-      'Лотос: запись на 05.12 в 15:00 отменена',
-    );
-  });
-
-  it('a staff notice sent late at night still waits for 9:00', async () => {
-    vi.setSystemTime(minsk('2026-12-02T21:01'));
-    const { facade, outbox } = setup({
-      row: { ...defaultClientNotifications('l1'), smsStaffCreated: true, textStaffCreated: '{salon}, {staff}: {time}' },
-    });
-    await facade.queueStaffNotice(tx, booking(), SmsMessageKind.STAFF_CREATED);
-    expect(outbox.enqueue.mock.calls[0][0]).toMatchObject({
-      sendAt: minsk('2026-12-03T09:00'),
-      text: 'Лотос, Ольга: 15:00',
-    });
-  });
-
-  it('renders {link} with the short link of the booking, in the same transaction', async () => {
-    vi.setSystemTime(minsk('2026-12-02T12:00'));
-    const { facade, outbox, shortLinks } = setup({
-      row: {
-        ...defaultClientNotifications('l1'),
-        smsSelfBooked: true,
-        textSelfBooked: '{salon}: {date} {link}',
-      },
-    });
-    await facade.queueSelfEvent(tx, booking(), SmsMessageKind.SELF_BOOKED);
-    expect(shortLinks.url).toHaveBeenCalledWith('b1', tx);
-    expect(outbox.enqueue.mock.calls[0][0].text).toBe(
-      'Лотос: 05.12 klendo.by/v/Ab3dE7k',
-    );
-  });
-
-  describe('queueReviewRequest', () => {
-    const done = () =>
-      booking({
-        status: BookingStatus.COMPLETED,
-        startAt: minsk('2026-12-02T10:00'),
-      });
-    const reviewRow = {
-      ...defaultClientNotifications('l1'),
-      smsReviewRequest: true,
-    };
-
-    it('queues the default text with the short link, after the visit', async () => {
-      vi.setSystemTime(minsk('2026-12-02T14:00'));
-      const { facade, outbox, messages, shortLinks } = setup({ row: reviewRow });
-      await facade.queueReviewRequest(tx, done());
-      expect(shortLinks.url).toHaveBeenCalledWith('b1', tx);
-      // Waiting event SMS of the booking are left alone.
-      expect(messages.deleteWaitingEvents).not.toHaveBeenCalled();
-      expect(outbox.enqueue).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: SmsMessageKind.REVIEW_REQUEST,
-          bookingId: 'b1',
-          text: 'Лотос: спасибо за визит! Оцените его: klendo.by/v/Ab3dE7k',
-          sendAt: minsk('2026-12-02T14:00'),
-          reminderKey: null,
-        }),
-        tx,
-      );
-    });
-
-    it('at night waits for 9:00', async () => {
-      vi.setSystemTime(minsk('2026-12-02T22:00'));
-      const { facade, outbox } = setup({ row: reviewRow });
-      await facade.queueReviewRequest(tx, done());
-      expect(outbox.enqueue.mock.calls[0][0].sendAt).toEqual(
-        minsk('2026-12-03T09:00'),
-      );
-    });
-
-    it('uses the saved text', async () => {
-      vi.setSystemTime(minsk('2026-12-02T14:00'));
-      const { facade, outbox, shortLinks } = setup({
-        row: { ...reviewRow, textReviewRequest: '{clientName}, оцените {salon}' },
-      });
-      await facade.queueReviewRequest(tx, done());
-      expect(shortLinks.url).not.toHaveBeenCalled();
-      expect(outbox.enqueue.mock.calls[0][0].text).toBe('Анна, оцените Лотос');
-    });
-
-    it('nothing when switched off, without a phone, not completed or without a sender', async () => {
-      vi.setSystemTime(minsk('2026-12-02T14:00'));
-      const cases = [
-        { ...setup(), b: done() },
-        { ...setup({ row: reviewRow }), b: { ...done(), clientPhone: ' ' } },
-        { ...setup({ row: reviewRow }), b: { ...done(), status: BookingStatus.CONFIRMED } },
-        {
-          ...setup({
-            row: reviewRow,
-            connection: { status: SmsConnectionStatus.ACTIVE, sender: null },
-          }),
-          b: done(),
-        },
-        { ...setup({ row: reviewRow, connection: null }), b: done() },
-      ];
-      for (const { facade, outbox, b } of cases) {
-        await facade.queueReviewRequest(tx, b);
-        expect(outbox.enqueue).not.toHaveBeenCalled();
-      }
-    });
-  });
 
   it('latestReviewRequestSms reads the newest review request SMS', async () => {
     const { facade, messages } = setup();
@@ -276,7 +115,9 @@ describe('ClientNotificationsFacade', () => {
 
   it('shortLink returns the short link of the booking with the scheme', async () => {
     const { facade, shortLinks } = setup();
-    await expect(facade.shortLink('b1')).resolves.toBe('https://klendo.by/v/Ab3dE7k');
+    await expect(facade.shortLink('b1')).resolves.toBe(
+      'https://klendo.by/v/Ab3dE7k',
+    );
     expect(shortLinks.absoluteUrl).toHaveBeenCalledWith('b1');
   });
 
@@ -300,10 +141,21 @@ describe('ClientNotificationsFacade', () => {
   it('smsSummary flags a problem by the last SMS', async () => {
     const { facade, messages } = setup();
     const sms = (status: SmsMessageStatus) =>
-      ({ kind: SmsMessageKind.REMINDER, status, sentAt: null, finishedAt: null }) as SmsMessage;
+      ({
+        kind: SmsMessageKind.REMINDER,
+        status,
+        sentAt: null,
+        finishedAt: null,
+      }) as SmsMessage;
     messages.recentByBookings.mockResolvedValue(
       new Map([
-        ['b1', [sms(SmsMessageStatus.NOT_DELIVERED), sms(SmsMessageStatus.DELIVERED)]],
+        [
+          'b1',
+          [
+            sms(SmsMessageStatus.NOT_DELIVERED),
+            sms(SmsMessageStatus.DELIVERED),
+          ],
+        ],
         ['b2', [sms(SmsMessageStatus.DELIVERED), sms(SmsMessageStatus.FAILED)]],
       ]),
     );
@@ -344,7 +196,10 @@ describe('ClientNotificationsFacade certificate SMS', () => {
 
   it('the link SMS has no switch: it is queued with the default text and the log of the account', async () => {
     const { facade, outbox } = setup();
-    await facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_LINK), tx);
+    await facade.queueCertificateSms(
+      input(SmsMessageKind.CERTIFICATE_LINK),
+      tx,
+    );
     expect(outbox.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: SmsMessageKind.CERTIFICATE_LINK,
@@ -365,8 +220,13 @@ describe('ClientNotificationsFacade certificate SMS', () => {
     const { facade, outbox } = setup({
       row: rowWith({ textCertificateLink: '{salon}: ваш подарок {code}' }),
     });
-    await facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_LINK), tx);
-    expect(outbox.enqueue.mock.calls[0][0].text).toBe('Лотос: ваш подарок K7M-4QX2');
+    await facade.queueCertificateSms(
+      input(SmsMessageKind.CERTIFICATE_LINK),
+      tx,
+    );
+    expect(outbox.enqueue.mock.calls[0][0].text).toBe(
+      'Лотос: ваш подарок K7M-4QX2',
+    );
   });
 
   it('the link SMS without a connection is 409 SMS_NOT_CONNECTED and queues nothing', async () => {
@@ -389,20 +249,35 @@ describe('ClientNotificationsFacade certificate SMS', () => {
   it('the automatic SMS are off by default: nothing is queued', async () => {
     const { facade, outbox } = setup();
     expect(
-      await facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_REDEEMED), tx),
+      await facade.queueCertificateSms(
+        input(SmsMessageKind.CERTIFICATE_REDEEMED),
+        tx,
+      ),
     ).toBeNull();
     expect(
-      await facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_EXPIRING), tx),
+      await facade.queueCertificateSms(
+        input(SmsMessageKind.CERTIFICATE_EXPIRING),
+        tx,
+      ),
     ).toBeNull();
     expect(outbox.enqueue).not.toHaveBeenCalled();
   });
 
   it('an automatic SMS that is on goes with its default text', async () => {
     const { facade, outbox } = setup({
-      row: rowWith({ smsCertificateRedeemed: true, smsCertificateExpiring: true }),
+      row: rowWith({
+        smsCertificateRedeemed: true,
+        smsCertificateExpiring: true,
+      }),
     });
-    await facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_REDEEMED), tx);
-    await facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_EXPIRING), tx);
+    await facade.queueCertificateSms(
+      input(SmsMessageKind.CERTIFICATE_REDEEMED),
+      tx,
+    );
+    await facade.queueCertificateSms(
+      input(SmsMessageKind.CERTIFICATE_EXPIRING),
+      tx,
+    );
     expect(outbox.enqueue.mock.calls[0][0].text).toBe(
       'Лотос: сертификатом оплачено 15 BYN, остаток 35 BYN',
     );
@@ -417,16 +292,26 @@ describe('ClientNotificationsFacade certificate SMS', () => {
       connection: null,
     });
     expect(
-      await facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_REDEEMED), tx),
+      await facade.queueCertificateSms(
+        input(SmsMessageKind.CERTIFICATE_REDEEMED),
+        tx,
+      ),
     ).toBeNull();
     expect(outbox.enqueue).not.toHaveBeenCalled();
   });
 
   it('at night waits for 9:00', async () => {
     vi.setSystemTime(minsk('2026-12-02T23:10'));
-    const { facade, outbox } = setup({ row: rowWith({ smsCertificateRedeemed: true }) });
-    await facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_REDEEMED), tx);
-    expect(outbox.enqueue.mock.calls[0][0].sendAt).toEqual(minsk('2026-12-03T09:00'));
+    const { facade, outbox } = setup({
+      row: rowWith({ smsCertificateRedeemed: true }),
+    });
+    await facade.queueCertificateSms(
+      input(SmsMessageKind.CERTIFICATE_REDEEMED),
+      tx,
+    );
+    expect(outbox.enqueue.mock.calls[0][0].sendAt).toEqual(
+      minsk('2026-12-03T09:00'),
+    );
   });
 
   it('without a transaction of the caller it opens its own', async () => {
@@ -440,7 +325,11 @@ describe('ClientNotificationsFacade certificate SMS', () => {
     const { facade, messages } = setup();
     messages.existsForAccount.mockResolvedValue(true);
     expect(
-      await facade.hasCertificateSms('a1', SmsMessageKind.CERTIFICATE_EXPIRING, tx),
+      await facade.hasCertificateSms(
+        'a1',
+        SmsMessageKind.CERTIFICATE_EXPIRING,
+        tx,
+      ),
     ).toBe(true);
     expect(messages.existsForAccount).toHaveBeenCalledWith(
       'a1',
@@ -456,9 +345,22 @@ describe('ClientNotificationsFacade certificate SMS', () => {
 
   it('the email switches are read from the settings of the location', async () => {
     const { facade } = setup({
-      row: rowWith({ emailCertificateRedeemed: false, emailCertificateExpiring: true }),
+      row: rowWith({
+        emailCertificateRedeemed: false,
+        emailCertificateExpiring: true,
+      }),
     });
-    expect(await facade.certificateEmailEnabled('l1', SmsMessageKind.CERTIFICATE_REDEEMED)).toBe(false);
-    expect(await facade.certificateEmailEnabled('l1', SmsMessageKind.CERTIFICATE_EXPIRING)).toBe(true);
+    expect(
+      await facade.certificateEmailEnabled(
+        'l1',
+        SmsMessageKind.CERTIFICATE_REDEEMED,
+      ),
+    ).toBe(false);
+    expect(
+      await facade.certificateEmailEnabled(
+        'l1',
+        SmsMessageKind.CERTIFICATE_EXPIRING,
+      ),
+    ).toBe(true);
   });
 });

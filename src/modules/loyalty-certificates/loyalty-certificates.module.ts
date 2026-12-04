@@ -12,7 +12,7 @@ import { PaymentsModule } from '../payments/payments.module.js';
 import { CertificatesController } from './controllers/certificates.controller.js';
 import { ClientCertificatesController } from './controllers/client-certificates.controller.js';
 import { LocationCertificatesController } from './controllers/location-certificates.controller.js';
-import { CertificateAuditService } from './services/certificate-audit.service.js';
+import { CertificateEventsService } from './services/certificate-events.service.js';
 import { CertificateExpiryService } from './services/certificate-expiry.service.js';
 import { CertificateExportService } from './services/certificate-export.service.js';
 import { CertificateNoticesService } from './services/certificate-notices.service.js';
@@ -44,7 +44,7 @@ import { CertificateSendService } from './services/certificate-send.service.js';
     ClientCertificatesController,
   ],
   providers: [
-    CertificateAuditService,
+    CertificateEventsService,
     CertificateReadService,
     CertificateOperationsService,
     CertificateNoticesService,

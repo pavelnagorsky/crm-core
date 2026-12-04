@@ -4,6 +4,8 @@ import { DatabaseService } from '../../../database/database.service.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
+import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { ReviewCreated, ReviewUpdated } from '../events/review.events.js';
 import { ReviewListFilter } from '../interfaces/review-list-filter.interface.js';
 import { ReviewPage } from '../interfaces/review-page.interface.js';
 import { ReviewWithStaff } from '../interfaces/review-with-staff.interface.js';
@@ -81,51 +83,60 @@ export class ReviewsService {
     assertBookingReviewable(booking, reviewsEnabled);
 
     const existing = await this.findByBookingId(booking.id);
+    const actor = clientAuditActor(booking);
     const result = existing
-      ? await this.edit(existing, input)
-      : await this.createOrEdit(booking, input);
+      ? await this.edit(existing, input, actor)
+      : await this.createOrEdit(booking, input, actor);
 
-    if (result.changed) {
+    if (result.changed)
       await this.aggregates.invalidateLocation(booking.locationId);
-      this.audit.emit({
-        actor: clientAuditActor(booking),
-        eventType: result.before
-          ? AuditEvent.REVIEW_UPDATED
-          : AuditEvent.REVIEW_CREATED,
-        actionType: result.before
-          ? AuditActionType.MODIFY
-          : AuditActionType.CREATE,
-        before: result.before,
-        after: result.review,
-      });
-    }
     return { review: result.review, created: result.before == null };
   }
 
   private async createOrEdit(
     booking: ReviewableBooking,
     input: SubmitReviewInput,
+    actor: AuditActor,
   ) {
     try {
-      const review = await this.db.review.create({
-        data: {
-          locationId: booking.locationId,
-          bookingId: booking.id,
-          clientId: booking.clientId,
-          rating: input.rating,
-          text: input.text,
-          authorFirstName: authorSnapshot(booking.clientFirstName),
-          authorLastName: authorSnapshot(booking.clientLastName),
-          reviewedAt: new Date(),
-          staff: {
-            create: [
-              ...new Map(
-                booking.items.map((item) => [item.staffId, item.staffName]),
-              ),
-            ].map(([staffId, staffName]) => ({ staffId, staffName })),
+      const review = await this.db.$transaction(async (tx) => {
+        const created = await tx.review.create({
+          data: {
+            locationId: booking.locationId,
+            bookingId: booking.id,
+            clientId: booking.clientId,
+            rating: input.rating,
+            text: input.text,
+            authorFirstName: authorSnapshot(booking.clientFirstName),
+            authorLastName: authorSnapshot(booking.clientLastName),
+            reviewedAt: new Date(),
+            staff: {
+              create: [
+                ...new Map(
+                  booking.items.map((item) => [item.staffId, item.staffName]),
+                ),
+              ].map(([staffId, staffName]) => ({ staffId, staffName })),
+            },
           },
-        },
-        include: { staff: true },
+          include: { staff: true },
+        });
+        await this.audit.publish(
+          tx,
+          ReviewCreated,
+          {
+            reviewId: created.id,
+            bookingId: created.bookingId,
+            rating: created.rating,
+          },
+          {
+            actor,
+            eventType: AuditEvent.REVIEW_CREATED,
+            actionType: AuditActionType.CREATE,
+            before: null,
+            after: created,
+          },
+        );
+        return created;
       });
       return { review, before: null, changed: true };
     } catch (error) {
@@ -137,17 +148,36 @@ export class ReviewsService {
       // A concurrent request created the review first: apply this one as an edit.
       const existing = await this.findByBookingId(booking.id);
       if (!existing) throw error;
-      return this.edit(existing, input);
+      return this.edit(existing, input, actor);
     }
   }
 
-  private async edit(before: ReviewWithStaff, input: SubmitReviewInput) {
+  private async edit(
+    before: ReviewWithStaff,
+    input: SubmitReviewInput,
+    actor: AuditActor,
+  ) {
     if (before.rating === input.rating && before.text === input.text)
       return { review: before, before, changed: false };
-    const review = await this.db.review.update({
-      where: { id: before.id },
-      data: { rating: input.rating, text: input.text },
-      include: { staff: true },
+    const review = await this.db.$transaction(async (tx) => {
+      const updated = await tx.review.update({
+        where: { id: before.id },
+        data: { rating: input.rating, text: input.text },
+        include: { staff: true },
+      });
+      await this.audit.publish(
+        tx,
+        ReviewUpdated,
+        { reviewId: updated.id },
+        {
+          actor,
+          eventType: AuditEvent.REVIEW_UPDATED,
+          actionType: AuditActionType.MODIFY,
+          before,
+          after: updated,
+        },
+      );
+      return updated;
     });
     return { review, before, changed: true };
   }

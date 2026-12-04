@@ -44,7 +44,6 @@ import { PublicSlotPricingService } from './services/public-slot-pricing.service
 import { BookingWriteLockService } from './services/booking-write-lock.service.js';
 import { BookingClientLinkService } from './services/write/booking-client-link.service.js';
 import { ClientNotificationsModule } from '../client-notifications/client-notifications.module.js';
-import { StaffNotificationsModule } from '../staff-notifications/staff-notifications.module.js';
 import { BookingLifecycleService } from './services/write/booking-lifecycle.service.js';
 import { BookingMutationService } from './services/write/booking-mutation.service.js';
 import { BookingPaymentService } from './services/write/booking-payment.service.js';
@@ -82,7 +81,6 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     ReviewsModule,
     NotificationsModule,
     ClientNotificationsModule,
-    StaffNotificationsModule,
     PhoneVerificationModule,
     I18nModule,
     RateLimitModule,

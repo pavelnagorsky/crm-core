@@ -1,17 +1,22 @@
 import { Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { AuditPayload } from '../../audit/interfaces/audit-payload.interface.js';
 import { ServicePricesUpdatedPayload } from '../../audit/interfaces/service-prices-updated-payload.interface.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import { StaffService } from '../../staff/services/staff.service.js';
+import {
+  ServicePricesUpdated,
+  StaffPricesUpdated,
+} from '../events/service-price.events.js';
 import { SetServiceLevelPricesDto } from '../dto/set-service-level-prices.dto.js';
 import { SetServiceStaffPricesDto } from '../dto/set-service-staff-prices.dto.js';
 import { SetStaffServicePricesDto } from '../dto/set-staff-service-prices.dto.js';
@@ -35,7 +40,7 @@ export class ServicePricesService {
     private readonly staff: StaffService,
     private readonly catalog: ServiceCatalogFacade,
     private readonly cache: AppCacheService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async getServicePrices(
@@ -66,25 +71,25 @@ export class ServicePricesService {
     actor: AuditActor,
   ): Promise<ServicePricesView> {
     const service = await this.catalog.findServiceById(locationId, serviceId);
-    const { before, names } = await this.db.$transaction((tx) =>
-      this.levelsWrite.setServiceLevelPrices(
+    await this.db.$transaction(async (tx) => {
+      const { before, names } = await this.levelsWrite.setServiceLevelPrices(
         locationId,
         serviceId,
         dto.items,
         tx,
-      ),
-    );
+      );
+      const levelChanges = priceChanges(
+        names,
+        before,
+        new Map(dto.items.map((item) => [item.levelId, item.price])),
+      );
+      if (levelChanges.length > 0)
+        await this.publishServicePrices(tx, locationId, serviceId, actor, {
+          title: service.title,
+          levelChanges,
+        });
+    });
     await this.cache.invalidate(CacheDependency.pricing(locationId));
-    const levelChanges = priceChanges(
-      names,
-      before,
-      new Map(dto.items.map((item) => [item.levelId, item.price])),
-    );
-    if (levelChanges.length > 0)
-      this.emitServicePrices(locationId, serviceId, actor, {
-        title: service.title,
-        levelChanges,
-      });
     return this.getServicePrices(locationId, serviceId);
   }
 
@@ -97,20 +102,25 @@ export class ServicePricesService {
     const service = await this.catalog.findServiceById(locationId, serviceId);
     const rows = await this.staff.listServicePriceRows(locationId, serviceId);
     const prices = new Map(dto.items.map((item) => [item.staffId, item.price]));
-    const before = await this.db.$transaction((tx) =>
-      this.staff.setPricesForService(locationId, serviceId, prices, tx),
-    );
+    await this.db.$transaction(async (tx) => {
+      const before = await this.staff.setPricesForService(
+        locationId,
+        serviceId,
+        prices,
+        tx,
+      );
+      const staffChanges = priceChanges(
+        new Map(rows.map(({ staff }) => [staff.id, staff.name])),
+        before,
+        prices,
+      );
+      if (staffChanges.length > 0)
+        await this.publishServicePrices(tx, locationId, serviceId, actor, {
+          title: service.title,
+          staffChanges,
+        });
+    });
     await this.cache.invalidate(CacheDependency.pricing(locationId));
-    const staffChanges = priceChanges(
-      new Map(rows.map(({ staff }) => [staff.id, staff.name])),
-      before,
-      prices,
-    );
-    if (staffChanges.length > 0)
-      this.emitServicePrices(locationId, serviceId, actor, {
-        title: service.title,
-        staffChanges,
-      });
     return this.getServicePrices(locationId, serviceId);
   }
 
@@ -146,51 +156,78 @@ export class ServicePricesService {
     const prices = new Map(
       dto.items.map((item) => [item.serviceId, item.price]),
     );
-    const before = await this.db.$transaction((tx) =>
-      this.staff.setServicePrices(locationId, staffId, prices, tx),
-    );
-    await this.cache.invalidate(CacheDependency.pricing(locationId));
-    const [services, staffName] = await Promise.all([
-      this.catalog.findServicePriceEntries(locationId, [...prices.keys()]),
-      this.staff.namesByIds([staffId]),
-    ]);
-    const changes = priceChanges(
-      new Map(services.map((service) => [service.id, service.title])),
-      before,
-      prices,
-    );
-    if (changes.length > 0) {
-      const event: AuditLogEvent = {
+    await this.db.$transaction(async (tx) => {
+      const before = await this.staff.setServicePrices(
         locationId,
-        entityType: AuditEntity.STAFF,
-        entityId: staffId,
-        eventType: AuditEvent.STAFF_PRICES_UPDATED,
-        actionType: AuditActionType.MODIFY,
-        occurredAt: new Date(),
-        actor,
-        payload: { title: staffName.get(staffId) ?? staffId, changes },
-      };
-      this.eventEmitter.emit(AUDIT_EVENT, event);
-    }
+        staffId,
+        prices,
+        tx,
+      );
+      const [services, staffName] = await Promise.all([
+        this.catalog.findServicePriceEntries(locationId, [...prices.keys()]),
+        this.staff.namesByIds([staffId]),
+      ]);
+      const changes = priceChanges(
+        new Map(services.map((service) => [service.id, service.title])),
+        before,
+        prices,
+      );
+      if (changes.length > 0)
+        await this.publish(
+          tx,
+          StaffPricesUpdated,
+          { staffId },
+          locationId,
+          { type: AuditEntity.STAFF, id: staffId },
+          actor,
+          {
+            eventType: AuditEvent.STAFF_PRICES_UPDATED,
+            payload: { title: staffName.get(staffId) ?? staffId, changes },
+          },
+        );
+    });
+    await this.cache.invalidate(CacheDependency.pricing(locationId));
     return this.getStaffServicePrices(locationId, staffId);
   }
 
-  private emitServicePrices(
+  private publishServicePrices(
+    tx: Prisma.TransactionClient,
     locationId: string,
     serviceId: string,
     actor: AuditActor,
     payload: ServicePricesUpdatedPayload,
-  ): void {
-    const event: AuditLogEvent = {
+  ): Promise<void> {
+    return this.publish(
+      tx,
+      ServicePricesUpdated,
+      { serviceId },
       locationId,
-      entityType: AuditEntity.SERVICE,
-      entityId: serviceId,
-      eventType: AuditEvent.SERVICE_PRICES_UPDATED,
-      actionType: AuditActionType.MODIFY,
-      occurredAt: new Date(),
+      { type: AuditEntity.SERVICE, id: serviceId },
       actor,
-      payload,
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
+      { eventType: AuditEvent.SERVICE_PRICES_UPDATED, payload },
+    );
+  }
+
+  private async publish<TData>(
+    tx: Prisma.TransactionClient,
+    event: DomainEventType<TData>,
+    data: TData,
+    locationId: string,
+    subject: { type: AuditEntity; id: string },
+    actor: AuditActor,
+    audit: { eventType: AuditEvent; payload: AuditPayload },
+  ): Promise<void> {
+    await this.publisher.publish(tx, event, {
+      locationId,
+      actor,
+      subject,
+      data,
+      audit: {
+        entityType: subject.type,
+        entityId: subject.id,
+        actionType: AuditActionType.MODIFY,
+        ...audit,
+      },
+    });
   }
 }

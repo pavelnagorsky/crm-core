@@ -8,8 +8,6 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
-import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { OrderWithItems } from '../../../orders/interfaces/order-with-items.interface.js';
@@ -149,7 +147,6 @@ export class BookingPaymentService {
     if (result.replay)
       return { orderId: result.replay.orderId, operationId: result.replay.id };
     const outcome = result.outcome!;
-    await this.publish(outcome, actor);
     return { orderId: outcome.order!.id, operationId: outcome.operationId! };
   }
 
@@ -234,7 +231,16 @@ export class BookingPaymentService {
           )
         : null;
     const order = confirmation?.order ?? locked;
+    if (confirmation)
+      await this.orders.recordProductsConfirmed(
+        tx,
+        order,
+        confirmedItemIds,
+        actor,
+        confirmation.repricedItemIds,
+      );
     const change = await this.recordPayment(tx, current, order, plan, actor);
+    if (change) await this.events.paid(tx, current, actor);
     return {
       booking: current,
       completedFrom: completes ? (booking.status as BookingStatus) : null,
@@ -266,24 +272,6 @@ export class BookingPaymentService {
       now,
       participantStaffId,
     });
-  }
-
-  /** Audit of the step. Call after commit. */
-  async publish(
-    outcome: VisitPaymentOutcome,
-    actor: AuditActor,
-  ): Promise<void> {
-    if (outcome.completedFrom)
-      this.publishCompleted(outcome.booking, outcome.completedFrom, actor);
-    if (outcome.order && outcome.confirmedItemIds.length > 0)
-      await this.orders.recordProductsConfirmed(
-        outcome.order,
-        outcome.confirmedItemIds,
-        actor,
-        outcome.repricedItemIds,
-      );
-    if (outcome.change)
-      this.payments.publish(outcome.change, actor, outcome.booking.id);
   }
 
   /**
@@ -356,24 +344,6 @@ export class BookingPaymentService {
       requestHash: this.requestHash(booking.id, plan),
       actor,
       canReplace: plan.canReplace,
-    });
-  }
-
-  private publishCompleted(
-    booking: BookingWithItems,
-    from: BookingStatus,
-    actor: AuditActor,
-  ): void {
-    this.logger.log(
-      `booking status: id=${booking.id} locationId=${booking.locationId} from=${from} to=${BookingStatus.COMPLETED} (payment)`,
-    );
-    this.events.audit({
-      locationId: booking.locationId,
-      entityId: booking.id,
-      eventType: AuditEvent.BOOKING_STATUS_CHANGED,
-      actionType: AuditActionType.MODIFY,
-      actor,
-      payload: { from, to: BookingStatus.COMPLETED },
     });
   }
 

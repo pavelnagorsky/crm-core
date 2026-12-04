@@ -59,7 +59,7 @@ const invalidField = async (promise: Promise<unknown>) => {
 };
 
 describe('PriceRulesService', () => {
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const cache = { invalidate: vi.fn() };
   const reads = {
     listRules: vi.fn(),
@@ -96,8 +96,16 @@ describe('PriceRulesService', () => {
     events as never,
   );
 
+  /** The audit entry of each published event with its location and actor. */
   const emitted = () =>
-    events.emit.mock.calls.map(([, event]) => event as Record<string, unknown>);
+    events.publish.mock.calls.map(
+      ([, , published]) =>
+        ({
+          locationId: published.locationId,
+          actor: published.actor,
+          ...published.audit,
+        }) as Record<string, unknown>,
+    );
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -148,6 +156,15 @@ describe('PriceRulesService', () => {
 
     it('audits the creation', async () => {
       await service.create('location', input(), actor);
+      expect(events.publish).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ type: 'price-rule.created' }),
+        expect.objectContaining({
+          actor,
+          data: { ruleId: 'new' },
+          subject: { type: 'PRICE_RULE', id: 'new' },
+        }),
+      );
       expect(emitted()).toEqual([
         expect.objectContaining({
           locationId: 'location',
@@ -193,7 +210,7 @@ describe('PriceRulesService', () => {
       ).toBe('weekdays');
       expect(db.$transaction).not.toHaveBeenCalled();
       expect(cache.invalidate).not.toHaveBeenCalled();
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
     });
 
     it('rejects targets that are not in the location', async () => {
@@ -231,7 +248,7 @@ describe('PriceRulesService', () => {
         });
         expect(tx.priceRule.create).not.toHaveBeenCalled();
         expect(cache.invalidate).not.toHaveBeenCalled();
-        expect(events.emit).not.toHaveBeenCalled();
+        expect(events.publish).not.toHaveBeenCalled();
       });
 
       it('checks under the same lock transaction, for the saved location', async () => {
@@ -349,7 +366,7 @@ describe('PriceRulesService', () => {
     it('does not audit a save that changes nothing', async () => {
       tx.priceRule.update.mockResolvedValue(current);
       await service.update('location', 'rule-1', input(), actor);
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
     });
 
     it('answers 409 for an archived rule and writes nothing', async () => {
@@ -433,7 +450,7 @@ describe('PriceRulesService', () => {
       reads.findRule.mockResolvedValue(priceRuleRecord());
       await service.setEnabled('location', 'rule-1', true, actor);
       expect(tx.priceRule.update).not.toHaveBeenCalled();
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
       expect(cache.invalidate).not.toHaveBeenCalled();
     });
 
@@ -493,7 +510,7 @@ describe('PriceRulesService', () => {
       reads.findRule.mockResolvedValue(priceRuleRecord({ archivedAt }));
       await service.archive('location', 'rule-1', actor);
       expect(tx.priceRule.update).not.toHaveBeenCalled();
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
       expect(cache.invalidate).not.toHaveBeenCalled();
     });
 
@@ -514,7 +531,7 @@ describe('PriceRulesService', () => {
       reads.findRule.mockResolvedValue(priceRuleRecord());
       await service.restore('location', 'rule-1', actor);
       expect(tx.priceRule.update).not.toHaveBeenCalled();
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
     });
 
     it('answers 409 when the restored holiday hits another exclusive holiday', async () => {
@@ -623,8 +640,17 @@ describe('PriceRulesService', () => {
         ],
         bundles: [],
       });
-      const [view] = await service.list('location', false, PriceRuleKind.SURCHARGE, NOW);
-      expect(reads.listRules).toHaveBeenCalledWith('location', false, PriceRuleKind.SURCHARGE);
+      const [view] = await service.list(
+        'location',
+        false,
+        PriceRuleKind.SURCHARGE,
+        NOW,
+      );
+      expect(reads.listRules).toHaveBeenCalledWith(
+        'location',
+        false,
+        PriceRuleKind.SURCHARGE,
+      );
       expect(view).toMatchObject({
         status: PriceRuleStatus.ACTIVE,
         nextDate: '2026-11-27',
@@ -635,8 +661,14 @@ describe('PriceRulesService', () => {
 
     it('lists the archived rules on request', async () => {
       reads.listRules.mockResolvedValue([]);
-      expect(await service.list('location', true, PriceRuleKind.SURCHARGE, NOW)).toEqual([]);
-      expect(reads.listRules).toHaveBeenCalledWith('location', true, PriceRuleKind.SURCHARGE);
+      expect(
+        await service.list('location', true, PriceRuleKind.SURCHARGE, NOW),
+      ).toEqual([]);
+      expect(reads.listRules).toHaveBeenCalledWith(
+        'location',
+        true,
+        PriceRuleKind.SURCHARGE,
+      );
       expect(locations.getBookingSettings).not.toHaveBeenCalled();
     });
 
@@ -646,7 +678,12 @@ describe('PriceRulesService', () => {
       ]);
       // 23:30 UTC on the 23rd is already the 24th in Minsk (UTC+3).
       const lateNow = new Date('2026-11-23T23:30:00.000Z');
-      const [view] = await service.list('location', false, PriceRuleKind.SURCHARGE, lateNow);
+      const [view] = await service.list(
+        'location',
+        false,
+        PriceRuleKind.SURCHARGE,
+        lateNow,
+      );
       expect(view.status).toBe(PriceRuleStatus.ACTIVE);
       expect(view.nextDate).toBe('2026-11-24');
     });
@@ -658,7 +695,12 @@ describe('PriceRulesService', () => {
           targets: [[PriceRuleTargetType.BUNDLE, 'gone']],
         }),
       ]);
-      const [view] = await service.list('location', false, PriceRuleKind.SURCHARGE, NOW);
+      const [view] = await service.list(
+        'location',
+        false,
+        PriceRuleKind.SURCHARGE,
+        NOW,
+      );
       expect(view.targets[0].name).toBeNull();
     });
 
@@ -722,8 +764,12 @@ describe('PriceRulesService', () => {
       );
       expect(db.priceRuleTarget.deleteMany).toHaveBeenCalledWith({ where });
       expect(cache.invalidate).toHaveBeenCalledTimes(2);
-      expect(cache.invalidate).toHaveBeenCalledWith(CacheDependency.pricing('a'));
-      expect(cache.invalidate).toHaveBeenCalledWith(CacheDependency.pricing('b'));
+      expect(cache.invalidate).toHaveBeenCalledWith(
+        CacheDependency.pricing('a'),
+      );
+      expect(cache.invalidate).toHaveBeenCalledWith(
+        CacheDependency.pricing('b'),
+      );
     });
 
     it('does nothing when no rule targeted it', async () => {
@@ -791,7 +837,10 @@ describe('PriceRulesService', () => {
     });
 
     it('answers 409 PROMO_CODE_TAKEN with the other promotion', async () => {
-      reads.findPromoCodeOwner.mockResolvedValue({ id: 'other', name: 'Осень' });
+      reads.findPromoCodeOwner.mockResolvedValue({
+        id: 'other',
+        name: 'Осень',
+      });
       await expect(
         service.create('location', promo({ promoCode: 'AUTUMN' }), actor),
       ).rejects.toMatchObject({
@@ -887,7 +936,10 @@ describe('PriceRulesService', () => {
           promotion: { promoCode: 'AUTUMN' },
         }),
       );
-      reads.findPromoCodeOwner.mockResolvedValue({ id: 'other', name: 'Осень' });
+      reads.findPromoCodeOwner.mockResolvedValue({
+        id: 'other',
+        name: 'Осень',
+      });
       await expect(
         service.restore('location', 'rule-1', actor),
       ).rejects.toMatchObject({ errorCode: 'PROMO_CODE_TAKEN' });

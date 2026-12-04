@@ -34,7 +34,6 @@ import { PricingPreviewController } from './controllers/pricing-preview.controll
 import { PricingSettingsController } from './controllers/pricing-settings.controller.js';
 import { PublicPromotionsController } from './controllers/public-promotions.controller.js';
 import { ServicePricesController } from './controllers/service-prices.controller.js';
-import { PriceRuleTargetCleanupListener } from './listeners/price-rule-target-cleanup.listener.js';
 import { PricingFacade } from './pricing.facade.js';
 import { PriceLevelFillService } from './services/price-level-fill.service.js';
 import { PriceLevelMatrixService } from './services/price-level-matrix.service.js';
@@ -54,6 +53,7 @@ import { ServicePriceExportService } from './services/service-price-export.servi
 import { ServicePriceImportService } from './services/service-price-import.service.js';
 import { ServicePriceSheetService } from './services/service-price-sheet.service.js';
 import { ServicePricesService } from './services/service-prices.service.js';
+import { PriceRuleTargetCleanupSubscriber } from './subscribers/price-rule-target-cleanup.subscriber.js';
 
 /** Prices and promotions (docs/pricing-plan.md). Depends on no booking or order module. */
 @Module({
@@ -110,7 +110,7 @@ import { ServicePricesService } from './services/service-prices.service.js';
     PriceRuleReadService,
     PriceRuleCatalogService,
     PriceRulesService,
-    PriceRuleTargetCleanupListener,
+    PriceRuleTargetCleanupSubscriber,
     ServicePricesService,
     ServicePriceSheetService,
     ServicePriceExportService,

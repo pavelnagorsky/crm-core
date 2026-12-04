@@ -166,14 +166,14 @@ export class SmsMessageService {
     });
   }
 
-  /** FAILED or UNKNOWN: the message is done. */
-  /** False when the message was not waiting any more. */
+  /** FAILED or UNKNOWN: the message is done. False when the message was not waiting any more. */
   async finish(
     id: string,
     status: SmsMessageStatus,
     errorCode: string | null,
+    tx: Db = this.db,
   ): Promise<boolean> {
-    const { count } = await this.db.smsMessage.updateMany({
+    const { count } = await tx.smsMessage.updateMany({
       where: { id, status: SmsMessageStatus.QUEUED },
       data: { status, errorCode, finishedAt: new Date() },
     });
@@ -262,8 +262,9 @@ export class SmsMessageService {
     id: string,
     status: SmsMessageStatus,
     finishedAt: Date,
+    tx: Db = this.db,
   ): Promise<boolean> {
-    const { count } = await this.db.smsMessage.updateMany({
+    const { count } = await tx.smsMessage.updateMany({
       where: { id, status: SmsMessageStatus.SENT },
       data: { status, finishedAt },
     });

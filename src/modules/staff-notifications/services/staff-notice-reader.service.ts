@@ -3,7 +3,6 @@ import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
 import { StaffNoticeReview } from '../interfaces/staff-notice-review.interface.js';
-import { StaffNoticeSms } from '../interfaces/staff-notice-sms.interface.js';
 
 const BOOKING_SELECT = {
   id: true,
@@ -27,10 +26,9 @@ const BOOKING_SELECT = {
 } satisfies Prisma.BookingSelect;
 
 /**
- * Read-only view of bookings, reviews, staff accounts and SMS for staff notifications.
- * `bookings`, `reviews`, `staff` and `client-notifications` import this module (they call the
- * facade) or sit on a path that does, so their services cannot be injected here without a
- * cycle; this reads the few columns the notifications need and never writes them.
+ * Read-only view of bookings, reviews, staff accounts and location brands for staff notifications.
+ * The subscriber needs a few columns of other domains as of the delivery of an event; this reads
+ * them and never writes them, so the module depends on none of those modules.
  */
 @Injectable()
 export class StaffNoticeReader {
@@ -103,10 +101,13 @@ export class StaffNoticeReader {
     };
   }
 
-  sms(id: string): Promise<StaffNoticeSms | null> {
-    return this.db.smsMessage.findUnique({
-      where: { id },
-      select: { id: true, locationId: true, bookingId: true, kind: true },
+  /** Brand of each location, deleted locations too; unknown ids are absent. */
+  async locationBrands(locationIds: string[]): Promise<Map<string, string>> {
+    if (!locationIds.length) return new Map();
+    const rows = await this.db.location.findMany({
+      where: { id: { in: [...new Set(locationIds)] } },
+      select: { id: true, brandId: true },
     });
+    return new Map(rows.map((row) => [row.id, row.brandId]));
   }
 }

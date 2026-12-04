@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   InventoryDocumentStatus,
   InventoryDocumentType,
@@ -8,12 +7,16 @@ import {
   Prisma,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { AuditPayload } from '../../audit/interfaces/audit-payload.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
+import {
+  InventoryDocumentCreated,
+  InventoryDocumentPosted,
+} from '../events/inventory.events.js';
 import { InventoryDocumentItemCalculator } from '../calculators/inventory-document-item.calculator.js';
 import { InventoryValuationCalculator } from '../calculators/inventory-valuation.calculator.js';
 import { documentInclude } from '../constants/inventory-document.include.js';
@@ -30,7 +33,7 @@ export class InventoryReceiptImportService {
   constructor(
     private readonly items: InventoryDocumentItemCalculator,
     private readonly valuation: InventoryValuationCalculator,
-    private readonly events: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async post(
@@ -57,34 +60,43 @@ export class InventoryReceiptImportService {
     return documents;
   }
 
-  /** After commit. */
-  posted(
-    brandId: string,
-    documents: readonly InventoryDocumentWithItems[],
+  /** A receipt is created posted: its two journal entries, as for a document posted by hand. */
+  private async publish(
+    tx: Prisma.TransactionClient,
+    document: InventoryDocumentWithItems,
     actor: AuditActor,
-  ): void {
-    for (const document of documents) {
-      const event = {
-        brandId,
-        locationId: document.locationId,
+  ): Promise<void> {
+    const subject = { type: AuditEntity.INVENTORY, id: document.id };
+    const snapshot = inventoryDocumentAudit(document);
+    await this.publisher.publish(tx, InventoryDocumentCreated, {
+      locationId: document.locationId,
+      actor,
+      subject,
+      data: { documentId: document.id, type: document.type },
+      audit: {
         entityType: AuditEntity.INVENTORY,
         entityId: document.id,
-        occurredAt: new Date(),
-        actor,
-      };
-      const snapshot = inventoryDocumentAudit(document);
-      this.events.emit(AUDIT_EVENT, {
-        ...event,
         eventType: AuditEvent.INVENTORY_DOCUMENT_CREATED,
         actionType: AuditActionType.CREATE,
         payload: {
           type: document.type,
           itemCount: document.items.length,
           snapshot,
-        } as Record<string, unknown> as AuditLogEvent['payload'],
-      } satisfies AuditLogEvent);
-      this.events.emit(AUDIT_EVENT, {
-        ...event,
+        } as Record<string, unknown> as AuditPayload,
+      },
+    });
+    await this.publisher.publish(tx, InventoryDocumentPosted, {
+      locationId: document.locationId,
+      actor,
+      subject,
+      data: {
+        documentId: document.id,
+        type: document.type,
+        destinationLocationId: null,
+      },
+      audit: {
+        entityType: AuditEntity.INVENTORY,
+        entityId: document.id,
         eventType: AuditEvent.INVENTORY_DOCUMENT_POSTED,
         actionType: AuditActionType.ACTION,
         payload: {
@@ -93,9 +105,9 @@ export class InventoryReceiptImportService {
           snapshot,
           sourceLocationId: document.locationId,
           destinationLocationId: null,
-        } as Record<string, unknown> as AuditLogEvent['payload'],
-      } satisfies AuditLogEvent);
-    }
+        } as Record<string, unknown> as AuditPayload,
+      },
+    });
   }
 
   private async postDocument(
@@ -186,9 +198,11 @@ export class InventoryReceiptImportService {
         idempotencyKey: `${id}:post:${itemId}:${line.productLocationId}`,
       })),
     });
-    return tx.inventoryDocument.findUniqueOrThrow({
+    const document = await tx.inventoryDocument.findUniqueOrThrow({
       where: { id },
       include: documentInclude,
     });
+    await this.publish(tx, document, actor);
+    return document;
   }
 }

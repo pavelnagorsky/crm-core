@@ -1,12 +1,13 @@
-import { StaffNotificationEvent } from '@prisma/client';
-import { StaffNotificationPayload } from './staff-notification-payload.interface.js';
+import { StaffNotificationData } from './staff-notification-data.type.js';
+import { StaffNotificationLink } from './staff-notification-link.type.js';
 
-/** One event for the people it reaches, delivered at once. */
+/** What an event tells, before the recipients are known. */
 export interface StaffNotificationDraft {
   locationId: string;
-  event: StaffNotificationEvent;
-  byClient: boolean;
   bookingId: string | null;
   reviewId: string | null;
-  payload: StaffNotificationPayload;
+  /** Masters: the «Мои записи» subscription. */
+  ownUserIds: string[];
+  data: StaffNotificationData;
+  link: StaffNotificationLink;
 }

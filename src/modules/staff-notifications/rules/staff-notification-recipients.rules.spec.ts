@@ -1,15 +1,20 @@
 import {
-  StaffNotificationEvent,
   StaffNotificationScope,
   StaffNotificationSettings,
   StaffNotificationTopic,
 } from '@prisma/client';
 import { BookingReadAccess } from '../../access/interfaces/booking-read-access.interface.js';
 import { STAFF_NOTIFICATION_TOPICS } from '../constants/staff-notification-topics.constants.js';
-import {
-  mayReceive,
-  staffNotificationRecipients,
-} from './staff-notification-recipients.rules.js';
+import { clientBookingCancelled } from '../definitions/client-booking-cancelled.definition.js';
+import { clientBookingRequested } from '../definitions/client-booking-requested.definition.js';
+import { colleagueBookingChange } from '../definitions/colleague-booking-change.definition.js';
+import { lowStock } from '../definitions/low-stock.definition.js';
+import { reviewCreated } from '../definitions/review-created.definition.js';
+import { smsFailed } from '../definitions/sms-failed.definition.js';
+import { smsServiceFailed } from '../definitions/sms-service-failed.definition.js';
+import { StaffInstantNotificationDefinition } from '../interfaces/staff-instant-notification-definition.interface.js';
+import { staffNotificationRecipients } from './staff-notification-recipients.rules.js';
+import { mayReceive } from './staff-notification-registry.rules.js';
 
 const owner: BookingReadAccess = {
   all: true,
@@ -53,23 +58,39 @@ function settings(
   };
 }
 
-describe('staffNotificationRecipients', () => {
+function recipients(
+  definition: StaffInstantNotificationDefinition,
+  ownUserIds: string[],
+  saved = new Map<string, StaffNotificationSettings>(),
+  actorUserId: string | null = null,
+  people = readers,
+): string[] {
+  return staffNotificationRecipients(
+    definition.reach,
+    definition.spec.topic,
+    ownUserIds,
+    actorUserId,
+    people,
+    saved,
+  ).sort();
+}
+
+describe('staffNotificationRecipients by the definitions', () => {
   it('an online request reaches its master and everyone following the location', () => {
-    expect(
-      staffNotificationRecipients(
-        StaffNotificationEvent.BOOKING_REQUESTED,
-        { ownUserIds: ['olga'], toAll: true, actorUserId: null },
-        readers,
-        new Map(),
-      ).sort(),
-    ).toEqual(['irina', 'maria', 'olga']);
+    expect(recipients(clientBookingRequested, ['olga'])).toEqual([
+      'irina',
+      'maria',
+      'olga',
+    ]);
   });
 
   it("a colleague's change reaches only the masters, never its author", () => {
     expect(
       staffNotificationRecipients(
-        StaffNotificationEvent.BOOKING_CREATED,
-        { ownUserIds: ['dmitry', 'maria'], toAll: false, actorUserId: 'maria' },
+        colleagueBookingChange.reach,
+        StaffNotificationTopic.NEW,
+        ['dmitry', 'maria'],
+        'maria',
         readers,
         new Map(),
       ),
@@ -77,28 +98,14 @@ describe('staffNotificationRecipients', () => {
   });
 
   it('a failed SMS reaches the location followers but not the master', () => {
-    expect(
-      staffNotificationRecipients(
-        StaffNotificationEvent.SMS_FAILED,
-        { ownUserIds: [], toAll: true, actorUserId: null },
-        readers,
-        new Map(),
-      ).sort(),
-    ).toEqual(['irina', 'maria']);
+    expect(recipients(smsFailed, ['olga'])).toEqual(['irina', 'maria']);
   });
 
   it('a broken SMS service reaches those who can fix it, whatever their scope', () => {
     const saved = new Map([
       ['irina', settings('irina', { scope: StaffNotificationScope.OWN })],
     ]);
-    expect(
-      staffNotificationRecipients(
-        StaffNotificationEvent.SMS_SERVICE_FAILED,
-        { ownUserIds: [], toAll: false, actorUserId: null, byAccess: true },
-        readers,
-        saved,
-      ),
-    ).toEqual(['irina']);
+    expect(recipients(smsServiceFailed, [], saved)).toEqual(['irina']);
   });
 
   it('a broken SMS service skips someone who switched it off in both channels', () => {
@@ -111,39 +118,21 @@ describe('staffNotificationRecipients', () => {
         }),
       ],
     ]);
-    expect(
-      staffNotificationRecipients(
-        StaffNotificationEvent.SMS_SERVICE_FAILED,
-        { ownUserIds: [], toAll: false, actorUserId: null, byAccess: true },
-        readers,
-        saved,
-      ),
-    ).toEqual([]);
+    expect(recipients(smsServiceFailed, [], saved)).toEqual([]);
   });
 
-  it('only a broken SMS service needs location.settings write at delivery', () => {
-    expect(mayReceive(StaffNotificationEvent.SMS_SERVICE_FAILED, all)).toBe(
-      false,
-    );
-    expect(mayReceive(StaffNotificationEvent.SMS_SERVICE_FAILED, owner)).toBe(
-      true,
-    );
-    expect(mayReceive(StaffNotificationEvent.SMS_FAILED, own)).toBe(true);
-    expect(mayReceive(StaffNotificationEvent.LOW_STOCK, own)).toBe(false);
+  it('only access-bound notifications are checked by access at delivery', () => {
+    expect(mayReceive(smsServiceFailed.reach, all)).toBe(false);
+    expect(mayReceive(smsServiceFailed.reach, owner)).toBe(true);
+    expect(mayReceive(smsFailed.reach, own)).toBe(true);
+    expect(mayReceive(lowStock.reach, own)).toBe(false);
   });
 
   it('low stock reaches everyone who sees the stock, whatever their scope', () => {
     const saved = new Map([
       ['maria', settings('maria', { scope: StaffNotificationScope.OWN })],
     ]);
-    expect(
-      staffNotificationRecipients(
-        StaffNotificationEvent.LOW_STOCK,
-        { ownUserIds: [], toAll: false, actorUserId: null, byAccess: true },
-        readers,
-        saved,
-      ),
-    ).toEqual(['irina', 'maria']);
+    expect(recipients(lowStock, [], saved)).toEqual(['irina', 'maria']);
   });
 
   it('low stock skips someone who switched it off in both channels', () => {
@@ -153,28 +142,17 @@ describe('staffNotificationRecipients', () => {
         settings('maria', { inApp: [StaffNotificationTopic.NEW], email: [] }),
       ],
     ]);
-    expect(
-      staffNotificationRecipients(
-        StaffNotificationEvent.LOW_STOCK,
-        { ownUserIds: [], toAll: false, actorUserId: null, byAccess: true },
-        readers,
-        saved,
-      ),
-    ).toEqual(['irina']);
+    expect(recipients(lowStock, [], saved)).toEqual(['irina']);
   });
 
   it('a master of the booking who also follows the location gets it once', () => {
-    expect(
-      staffNotificationRecipients(
-        StaffNotificationEvent.BOOKING_CANCELLED,
-        { ownUserIds: ['maria'], toAll: true, actorUserId: null },
-        readers,
-        new Map(),
-      ).sort(),
-    ).toEqual(['irina', 'maria']);
+    expect(recipients(clientBookingCancelled, ['maria'])).toEqual([
+      'irina',
+      'maria',
+    ]);
   });
 
-  it('«Только мои» leaves out other bookings; both channels off leaves out the event', () => {
+  it('«Только мои» leaves out other bookings; both channels off leaves out the topic', () => {
     const saved = new Map([
       ['irina', settings('irina', { scope: StaffNotificationScope.OWN })],
       [
@@ -193,35 +171,24 @@ describe('staffNotificationRecipients', () => {
         }),
       ],
     ]);
-    expect(
-      staffNotificationRecipients(
-        StaffNotificationEvent.BOOKING_UNASSIGNED,
-        { ownUserIds: ['olga'], toAll: true, actorUserId: null },
-        readers,
-        saved,
-      ),
-    ).toEqual(['olga']);
+    expect(recipients(clientBookingCancelled, ['olga'], saved)).toEqual([
+      'olga',
+    ]);
   });
 
   it('a saved «Все записи филиала» does not reach someone who lost booking read', () => {
     expect(
-      staffNotificationRecipients(
-        StaffNotificationEvent.REVIEW_CREATED,
-        { ownUserIds: [], toAll: true, actorUserId: null },
-        new Map([['olga', own]]),
+      recipients(
+        reviewCreated,
+        [],
         new Map([['olga', settings('olga', {})]]),
+        null,
+        new Map([['olga', own]]),
       ),
     ).toEqual([]);
   });
 
   it('people without access to the bookings are not readers and get nothing', () => {
-    expect(
-      staffNotificationRecipients(
-        StaffNotificationEvent.BOOKING_CREATED,
-        { ownUserIds: ['gone'], toAll: true, actorUserId: null },
-        readers,
-        new Map(),
-      ),
-    ).not.toContain('gone');
+    expect(recipients(clientBookingCancelled, ['gone'])).not.toContain('gone');
   });
 });

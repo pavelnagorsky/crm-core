@@ -12,6 +12,7 @@ import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 import { ResolvedOrderDraft } from '../interfaces/resolved-order-draft.interface.js';
 import { OrderStateRules } from '../rules/order-state.rules.js';
 import { orderItemSnapshot } from '../utils/order-item-snapshot.js';
+import { OrderDeleted, OrderUpdated } from '../events/order.events.js';
 import { OrderAuditService } from './order-audit.service.js';
 import { OrderDraftService } from './order-draft.service.js';
 import { OrderProductPricingService } from './order-product-pricing.service.js';
@@ -116,23 +117,18 @@ export class OrderDraftMutationService {
         { incrementVersion: false },
       );
       const itemChanges = this.buildUpdateItemChanges(locked, dto.items, order);
-      return {
+      await this.recordUpdated(
+        tx,
+        draft.location.brandId,
         order,
-        brandId: draft.location.brandId,
+        actor,
         itemChanges,
-        promoCode:
-          locked.promoCode === order.promoCode
-            ? undefined
-            : { before: locked.promoCode, after: order.promoCode },
-      };
+        locked.promoCode === order.promoCode
+          ? undefined
+          : { before: locked.promoCode, after: order.promoCode },
+      );
+      return { order };
     });
-    this.recordUpdated(
-      result.brandId,
-      result.order,
-      actor,
-      result.itemChanges,
-      result.promoCode,
-    );
     return result.order;
   }
 
@@ -185,28 +181,29 @@ export class OrderDraftMutationService {
         locationId,
         orderId,
       );
-      return {
-        order: updated,
-        itemChanges: draftAdditionChanges(resolved, updated),
-      };
+      await this.recordUpdated(
+        tx,
+        location.brandId,
+        updated,
+        actor,
+        draftAdditionChanges(resolved, updated),
+      );
+      return { order: updated };
     });
-    this.recordUpdated(
-      location.brandId,
-      result.order,
-      actor,
-      result.itemChanges,
-    );
     return result.order;
   }
 
-  private recordUpdated(
+  private async recordUpdated(
+    tx: Prisma.TransactionClient,
     brandId: string,
     order: OrderWithItems,
     actor: AuditActor,
     itemChanges: Record<string, unknown>,
     promoCode?: { before: string | null; after: string | null },
-  ): void {
-    this.audits.record(
+  ): Promise<void> {
+    await this.audits.record(
+      tx,
+      OrderUpdated,
       brandId,
       order.locationId,
       order.id,
@@ -228,7 +225,7 @@ export class OrderDraftMutationService {
     actor: AuditActor,
   ): Promise<void> {
     const location = await this.locations.findById(locationId);
-    const deleted = await this.persistence.inTransaction(async (tx) => {
+    await this.persistence.inTransaction(async (tx) => {
       await this.persistence.lockOrder(tx, orderId);
       const order = await this.persistence.findInTransaction(
         tx,
@@ -244,20 +241,21 @@ export class OrderDraftMutationService {
           HttpStatus.CONFLICT,
         );
       await tx.order.delete({ where: { id: orderId } });
-      return order;
+      await this.audits.record(
+        tx,
+        OrderDeleted,
+        location.brandId,
+        locationId,
+        orderId,
+        AuditEvent.ORDER_DELETED,
+        AuditActionType.DELETE,
+        actor,
+        {
+          totalAmount: order.totalAmount.toFixed(2),
+          currency: order.currency,
+        },
+      );
     });
-    this.audits.record(
-      location.brandId,
-      locationId,
-      orderId,
-      AuditEvent.ORDER_DELETED,
-      AuditActionType.DELETE,
-      actor,
-      {
-        totalAmount: deleted.totalAmount.toFixed(2),
-        currency: deleted.currency,
-      },
-    );
   }
 
   private assertEditableUpdateItems(

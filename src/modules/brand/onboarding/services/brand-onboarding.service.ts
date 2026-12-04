@@ -1,15 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Location, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { CountryCurrency } from '../../../../shared/geo/country-defaults.js';
 import { AccessService } from '../../../access/services/access.service.js';
-import { AUDIT_EVENT } from '../../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
+import { ServiceCategoryCreated } from '../../../services/events/service-category.events.js';
+import { ServiceCreated } from '../../../services/events/service.events.js';
+import { StaffCreated } from '../../../staff/events/staff.events.js';
 import { ServiceCategoriesService } from '../../../services/categories/services/service-categories.service.js';
 import { ServiceWriteService } from '../../../services/service-write/services/service-write.service.js';
 import { STARTER_CATALOG } from '../../../services/starter-catalog/constants/starter-catalog.constants.js';
@@ -27,7 +28,7 @@ export class BrandOnboardingService {
     private readonly categories: ServiceCategoriesService,
     private readonly services: ServiceWriteService,
     private readonly staff: StaffService,
-    private readonly events: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
     private readonly access: AccessService,
   ) {}
 
@@ -40,19 +41,18 @@ export class BrandOnboardingService {
     dto: CreateBrandDto,
     actor: AuditActor,
   ): Promise<BrandWithLocations> {
-    const { brand, starter } = await this.db.$transaction(async (tx) => {
+    const brand = await this.db.$transaction(async (tx) => {
       const brand = await this.brands.create(userId, dto, tx);
       const starter = await this.createStarterData(
         brand.locations[0],
         userId,
         tx,
       );
-      return { brand, starter };
+      await this.brands.publishCreated(tx, brand, actor);
+      await this.publishStarterData(tx, starter, actor);
+      return brand;
     });
     await this.access.invalidateUsers([userId]);
-
-    this.brands.recordCreated(brand, actor);
-    this.recordStarterData(starter, actor);
     return brand;
   }
 
@@ -101,49 +101,63 @@ export class BrandOnboardingService {
     return { location, categories, services, staff };
   }
 
-  private recordStarterData(
+  private async publishStarterData(
+    tx: Prisma.TransactionClient,
     { location, categories, services, staff }: BrandStarterData,
     actor: AuditActor,
-  ): void {
+  ): Promise<void> {
     const base = {
       brandId: location.brandId,
       locationId: location.id,
       actor,
-      actionType: AuditActionType.CREATE,
-      occurredAt: new Date(),
     };
-    this.events.emit(AUDIT_EVENT, {
+    await this.publisher.publish(tx, StaffCreated, {
       ...base,
-      entityType: AuditEntity.STAFF,
-      entityId: staff.id,
-      eventType: AuditEvent.STAFF_CREATED,
-      payload: { name: staff.name },
-    } satisfies AuditLogEvent);
+      subject: { type: AuditEntity.STAFF, id: staff.id },
+      data: { staffId: staff.id },
+      audit: {
+        entityType: AuditEntity.STAFF,
+        entityId: staff.id,
+        eventType: AuditEvent.STAFF_CREATED,
+        actionType: AuditActionType.CREATE,
+        payload: { name: staff.name },
+      },
+    });
     for (const category of categories) {
-      this.events.emit(AUDIT_EVENT, {
+      await this.publisher.publish(tx, ServiceCategoryCreated, {
         ...base,
-        entityType: AuditEntity.SERVICE,
-        entityId: category.id,
-        eventType: AuditEvent.SERVICE_CATEGORY_CREATED,
-        payload: { name: category.name },
-      } satisfies AuditLogEvent);
+        subject: { type: AuditEntity.SERVICE, id: category.id },
+        data: { categoryId: category.id },
+        audit: {
+          entityType: AuditEntity.SERVICE,
+          entityId: category.id,
+          eventType: AuditEvent.SERVICE_CATEGORY_CREATED,
+          actionType: AuditActionType.CREATE,
+          payload: { name: category.name },
+        },
+      });
     }
     for (const service of services) {
-      this.events.emit(AUDIT_EVENT, {
+      await this.publisher.publish(tx, ServiceCreated, {
         ...base,
-        entityType: AuditEntity.SERVICE,
-        entityId: service.id,
-        eventType: AuditEvent.SERVICE_CREATED,
-        payload: {
-          title: service.title,
-          price: service.price.toString(),
-          durationMinutes: service.durationMinutes,
-          currency: location.currency,
-          categoryName: categories.find(
-            (category) => category.id === service.categoryId,
-          )?.name,
+        subject: { type: AuditEntity.SERVICE, id: service.id },
+        data: { serviceId: service.id },
+        audit: {
+          entityType: AuditEntity.SERVICE,
+          entityId: service.id,
+          eventType: AuditEvent.SERVICE_CREATED,
+          actionType: AuditActionType.CREATE,
+          payload: {
+            title: service.title,
+            price: service.price.toString(),
+            durationMinutes: service.durationMinutes,
+            currency: location.currency,
+            categoryName: categories.find(
+              (category) => category.id === service.categoryId,
+            )?.name,
+          },
         },
-      } satisfies AuditLogEvent);
+      });
     }
   }
 }

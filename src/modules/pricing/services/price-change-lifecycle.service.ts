@@ -1,10 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import {
-  Prisma,
-  PriceChangeCatalog,
-  PriceChangeStatus,
-} from '@prisma/client';
+import { Prisma, PriceChangeCatalog, PriceChangeStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -12,13 +7,17 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
+import { AuditPayload } from '../../audit/interfaces/audit-payload.interface.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { PRICE_CHANGE_AUDIT } from '../constants/price-change-audit.constants.js';
 import { PRICE_CHANGE_TX_TIMEOUT_MS } from '../constants/price-change.constants.js';
+import {
+  PriceChangeCancelled,
+  PriceChangeRolledBack,
+} from '../events/price-change.events.js';
 import { PriceChangeItemMark } from '../interfaces/price-change-item-mark.interface.js';
 import { PriceChangeRollbackOutcome } from '../interfaces/price-change-rollback-outcome.interface.js';
 import { PriceChangeWrite } from '../interfaces/price-change-write.interface.js';
@@ -45,7 +44,7 @@ export class PriceChangeLifecycleService {
     private readonly writer: PriceChangeWriter,
     private readonly store: PriceChangeStore,
     private readonly cache: AppCacheService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   /** SCHEDULED to CANCELLED; the prices are not touched. 409 PRICE_CHANGE_NOT_SCHEDULED otherwise. */
@@ -56,11 +55,16 @@ export class PriceChangeLifecycleService {
     actor: AuditActor,
     now = new Date(),
   ): Promise<void> {
-    const { title, effectiveDate, dueApplied } = await this.db.$transaction(
+    const { dueApplied } = await this.db.$transaction(
       async (tx) => {
         await this.lock.lock(tx, locationId);
         await this.applier.applyDue(tx, locationId, now);
-        const change = await this.findInLocation(tx, locationId, catalog, changeId);
+        const change = await this.findInLocation(
+          tx,
+          locationId,
+          catalog,
+          changeId,
+        );
         if (change.status !== PriceChangeStatus.SCHEDULED)
           throw new AppException(
             ErrorCode.PRICE_CHANGE_NOT_SCHEDULED,
@@ -75,20 +79,25 @@ export class PriceChangeLifecycleService {
             cancelledById: actor.id ?? null,
           },
         });
-        return {
-          title: change.title,
-          effectiveDate: TimeUtils.dateOnlyStr(change.effectiveDate),
-          dueApplied: this.applier.takeDueApplied(tx),
-        };
+        await this.publish(
+          tx,
+          PriceChangeCancelled,
+          catalog,
+          changeId,
+          locationId,
+          actor,
+          PRICE_CHANGE_AUDIT[catalog].cancelled,
+          {
+            title: change.title,
+            effectiveDate: TimeUtils.dateOnlyStr(change.effectiveDate),
+          },
+        );
+        return { dueApplied: this.applier.takeDueApplied(tx) };
       },
       { timeout: PRICE_CHANGE_TX_TIMEOUT_MS },
     );
     await this.writer.afterCommitDue(locationId, dueApplied);
     await this.cache.invalidate(CacheDependency.pricing(locationId));
-    this.emit(catalog, changeId, locationId, actor, PRICE_CHANGE_AUDIT[catalog].cancelled, {
-      title,
-      effectiveDate,
-    });
   }
 
   /**
@@ -106,7 +115,12 @@ export class PriceChangeLifecycleService {
       async (tx) => {
         await this.lock.lock(tx, locationId);
         await this.applier.applyDue(tx, locationId, now);
-        const found = await this.findInLocation(tx, locationId, catalog, changeId);
+        const found = await this.findInLocation(
+          tx,
+          locationId,
+          catalog,
+          changeId,
+        );
         if (found.status !== PriceChangeStatus.APPLIED)
           throw new AppException(
             ErrorCode.PRICE_CHANGE_NOT_APPLIED,
@@ -134,9 +148,19 @@ export class PriceChangeLifecycleService {
           currents.set(item.id, state.current);
           if (decision.kind === 'RESTORE') {
             writes.push({ itemId: item.id, price: decision.price });
-            marks.push({ itemId: item.id, before: null, skip: null, rolledBack: true });
+            marks.push({
+              itemId: item.id,
+              before: null,
+              skip: null,
+              rolledBack: true,
+            });
           } else
-            marks.push({ itemId: item.id, before: null, skip: decision.skip, rolledBack: false });
+            marks.push({
+              itemId: item.id,
+              before: null,
+              skip: decision.skip,
+              rolledBack: false,
+            });
         }
         await this.store.writePrices(
           tx,
@@ -154,10 +178,22 @@ export class PriceChangeLifecycleService {
             rollbackSkippedCount,
           },
         });
+        await this.publish(
+          tx,
+          PriceChangeRolledBack,
+          catalog,
+          changeId,
+          locationId,
+          actor,
+          PRICE_CHANGE_AUDIT[catalog].rolledBack,
+          {
+            title: found.title,
+            restoredCount: writes.length,
+            rollbackSkippedCount,
+          },
+        );
         return {
-          title: found.title,
           restoredCount: writes.length,
-          rollbackSkippedCount,
           currents,
           dueApplied: this.applier.takeDueApplied(tx),
         };
@@ -169,11 +205,6 @@ export class PriceChangeLifecycleService {
       this.cache.invalidate(CacheDependency.pricing(locationId)),
       this.cache.invalidate(priceChangeCatalogCache(catalog, locationId)),
     ]);
-    this.emit(catalog, changeId, locationId, actor, PRICE_CHANGE_AUDIT[catalog].rolledBack, {
-      title: done.title,
-      restoredCount: done.restoredCount,
-      rollbackSkippedCount: done.rollbackSkippedCount,
-    });
     return { restoredCount: done.restoredCount, currents: done.currents };
   }
 
@@ -194,24 +225,29 @@ export class PriceChangeLifecycleService {
     return change;
   }
 
-  private emit(
+  private async publish(
+    tx: Prisma.TransactionClient,
+    event: typeof PriceChangeCancelled,
     catalog: PriceChangeCatalog,
     changeId: string,
     locationId: string,
     actor: AuditActor,
     eventType: AuditEvent,
-    payload: AuditLogEvent['payload'],
-  ): void {
-    const event: AuditLogEvent = {
+    payload: AuditPayload,
+  ): Promise<void> {
+    const { entity } = PRICE_CHANGE_AUDIT[catalog];
+    await this.publisher.publish(tx, event, {
       locationId,
-      entityType: PRICE_CHANGE_AUDIT[catalog].entity,
-      entityId: changeId,
-      eventType,
-      actionType: AuditActionType.ACTION,
-      occurredAt: new Date(),
       actor,
-      payload,
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
+      subject: { type: entity, id: changeId },
+      data: { changeId, catalog },
+      audit: {
+        entityType: entity,
+        entityId: changeId,
+        eventType,
+        actionType: AuditActionType.ACTION,
+        payload,
+      },
+    });
   }
 }

@@ -1,24 +1,41 @@
-import { ApiProperty } from '@nestjs/swagger';
-import {
-  ProductUnit,
-  SmsMessageKind,
-  SmsProviderKind,
-  StaffNotification,
-  StaffNotificationEvent,
-} from '@prisma/client';
-import { SmsServiceError } from '../../../shared/sms/enums/sms-service-error.enum.js';
-import { StaffNotificationPayload } from '../interfaces/staff-notification-payload.interface.js';
+import { ApiExtraModels, ApiProperty, getSchemaPath } from '@nestjs/swagger';
+import { StaffNotification, StaffNotificationKind } from '@prisma/client';
+import { StaffNotificationLinkType } from '../enums/staff-notification-link-type.enum.js';
+import type { StaffNotificationData } from '../interfaces/staff-notification-data.type.js';
+import type { StaffNotificationLink } from '../interfaces/staff-notification-link.type.js';
+import { StaffNotificationBookingDataDto } from './staff-notification-booking-data.dto.js';
+import { StaffNotificationBookingLinkDto } from './staff-notification-booking-link.dto.js';
+import { StaffNotificationInventoryLinkDto } from './staff-notification-inventory-link.dto.js';
+import { StaffNotificationLowStockDataDto } from './staff-notification-low-stock-data.dto.js';
+import { StaffNotificationReviewDataDto } from './staff-notification-review-data.dto.js';
+import { StaffNotificationReviewsLinkDto } from './staff-notification-reviews-link.dto.js';
+import { StaffNotificationSmsConnectionLinkDto } from './staff-notification-sms-connection-link.dto.js';
+import { StaffNotificationSmsFailedDataDto } from './staff-notification-sms-failed-data.dto.js';
+import { StaffNotificationSmsServiceDataDto } from './staff-notification-sms-service-data.dto.js';
 
-/** A row of the bell feed; the front builds the text from the event and the fields. */
+const BOOKING_DATA = getSchemaPath(StaffNotificationBookingDataDto);
+
+/** A row of the bell feed; the front builds the text from `kind`, `byClient` and `data`. */
+@ApiExtraModels(
+  StaffNotificationBookingDataDto,
+  StaffNotificationReviewDataDto,
+  StaffNotificationSmsFailedDataDto,
+  StaffNotificationSmsServiceDataDto,
+  StaffNotificationLowStockDataDto,
+  StaffNotificationBookingLinkDto,
+  StaffNotificationReviewsLinkDto,
+  StaffNotificationInventoryLinkDto,
+  StaffNotificationSmsConnectionLinkDto,
+)
 export class StaffNotificationDto {
   @ApiProperty({ type: String, format: 'uuid' })
   id: string;
 
   @ApiProperty({
-    enum: StaffNotificationEvent,
-    enumName: 'StaffNotificationEvent',
+    enum: StaffNotificationKind,
+    enumName: 'StaffNotificationKind',
   })
-  event: StaffNotificationEvent;
+  kind: StaffNotificationKind;
 
   @ApiProperty({
     type: Boolean,
@@ -32,119 +49,72 @@ export class StaffNotificationDto {
     format: 'uuid',
     nullable: true,
     description:
-      'Where a click leads; for a review, the booking of the review. Null for SMS_SERVICE_FAILED and LOW_STOCK',
+      'Null: a notification of the whole brand, shown in every location of it',
   })
-  bookingId: string | null;
+  locationId: string | null;
 
   @ApiProperty({
-    type: String,
-    nullable: true,
-    example: 'Анна К.',
-    description: 'First name and the initial of the last name',
+    description: 'Where a click leads',
+    oneOf: [
+      { $ref: getSchemaPath(StaffNotificationBookingLinkDto) },
+      { $ref: getSchemaPath(StaffNotificationReviewsLinkDto) },
+      { $ref: getSchemaPath(StaffNotificationInventoryLinkDto) },
+      { $ref: getSchemaPath(StaffNotificationSmsConnectionLinkDto) },
+    ],
+    discriminator: {
+      propertyName: 'type',
+      mapping: {
+        [StaffNotificationLinkType.BOOKING]: getSchemaPath(
+          StaffNotificationBookingLinkDto,
+        ),
+        [StaffNotificationLinkType.REVIEWS]: getSchemaPath(
+          StaffNotificationReviewsLinkDto,
+        ),
+        [StaffNotificationLinkType.INVENTORY_LOW_STOCK]: getSchemaPath(
+          StaffNotificationInventoryLinkDto,
+        ),
+        [StaffNotificationLinkType.SMS_CONNECTION]: getSchemaPath(
+          StaffNotificationSmsConnectionLinkDto,
+        ),
+      },
+    },
   })
-  clientName: string | null;
-
-  @ApiProperty({ type: String, nullable: true, example: 'Стрижка, укладка' })
-  serviceTitle: string | null;
+  link: StaffNotificationLink;
 
   @ApiProperty({
-    type: String,
-    nullable: true,
-    description: 'Masters of the booking, comma-separated',
+    description: 'The text data as of the event, by `kind`',
+    oneOf: [
+      { $ref: BOOKING_DATA },
+      { $ref: getSchemaPath(StaffNotificationReviewDataDto) },
+      { $ref: getSchemaPath(StaffNotificationSmsFailedDataDto) },
+      { $ref: getSchemaPath(StaffNotificationSmsServiceDataDto) },
+      { $ref: getSchemaPath(StaffNotificationLowStockDataDto) },
+    ],
+    discriminator: {
+      propertyName: 'kind',
+      mapping: {
+        [StaffNotificationKind.BOOKING_CREATED]: BOOKING_DATA,
+        [StaffNotificationKind.BOOKING_REQUESTED]: BOOKING_DATA,
+        [StaffNotificationKind.BOOKING_CHANGED]: BOOKING_DATA,
+        [StaffNotificationKind.BOOKING_CANCELLED]: BOOKING_DATA,
+        [StaffNotificationKind.BOOKING_UNASSIGNED]: BOOKING_DATA,
+        [StaffNotificationKind.BOOKING_CONFIRMED_BY_CLIENT]: BOOKING_DATA,
+        [StaffNotificationKind.REVIEW_CREATED]: getSchemaPath(
+          StaffNotificationReviewDataDto,
+        ),
+        [StaffNotificationKind.SMS_FAILED]: getSchemaPath(
+          StaffNotificationSmsFailedDataDto,
+        ),
+        [StaffNotificationKind.SMS_SERVICE_FAILED]: getSchemaPath(
+          StaffNotificationSmsServiceDataDto,
+        ),
+        [StaffNotificationKind.LOW_STOCK]: getSchemaPath(
+          StaffNotificationLowStockDataDto,
+        ),
+      },
+    },
   })
-  staffName: string | null;
-
-  @ApiProperty({
-    type: String,
-    format: 'date-time',
-    nullable: true,
-    description: 'Start of the booking after the event',
-  })
-  startAt: string | null;
-
-  @ApiProperty({ type: String, format: 'date-time', nullable: true })
-  endAt: string | null;
-
-  @ApiProperty({
-    type: String,
-    format: 'date-time',
-    nullable: true,
-    description: 'BOOKING_CHANGED that moved the start, client reschedule',
-  })
-  previousStartAt: string | null;
-
-  @ApiProperty({
-    type: Number,
-    nullable: true,
-    minimum: 1,
-    maximum: 5,
-    description: 'REVIEW_CREATED',
-  })
-  rating: number | null;
-
-  @ApiProperty({
-    enum: SmsMessageKind,
-    enumName: 'SmsMessageKind',
-    nullable: true,
-    description: 'SMS_FAILED',
-  })
-  smsKind: SmsMessageKind | null;
-
-  @ApiProperty({
-    enum: SmsProviderKind,
-    enumName: 'SmsProviderKind',
-    nullable: true,
-    description: 'SMS_SERVICE_FAILED: the service of the location',
-  })
-  smsProvider: SmsProviderKind | null;
-
-  @ApiProperty({
-    enum: SmsServiceError,
-    enumName: 'SmsServiceError',
-    nullable: true,
-    description: 'SMS_SERVICE_FAILED: why the service refuses every message',
-  })
-  smsError: SmsServiceError | null;
-
-  @ApiProperty({
-    type: String,
-    nullable: true,
-    description: 'LOW_STOCK: the first product by name',
-  })
-  productName: string | null;
-
-  @ApiProperty({
-    type: Number,
-    nullable: true,
-    minimum: 1,
-    description:
-      'LOW_STOCK: how many products fell to or below their minimum in one operation',
-  })
-  productCount: number | null;
-
-  @ApiProperty({
-    enum: ProductUnit,
-    enumName: 'ProductUnit',
-    nullable: true,
-    description: 'LOW_STOCK: unit of the first product',
-  })
-  productUnit: ProductUnit | null;
-
-  @ApiProperty({
-    type: String,
-    nullable: true,
-    example: '2.000',
-    description: 'LOW_STOCK: stock of the first product after the operation',
-  })
-  quantityOnHand: string | null;
-
-  @ApiProperty({
-    type: String,
-    nullable: true,
-    example: '5.000',
-    description: 'LOW_STOCK: minimum of the first product',
-  })
-  reorderLevel: string | null;
+  data: StaffNotificationData;
 
   @ApiProperty({ type: String, format: 'date-time' })
   deliveredAt: string;
@@ -152,29 +122,15 @@ export class StaffNotificationDto {
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   readAt: string | null;
 
+  /** Rows of the feed are delivered: they have a kind and data. */
   static fromEntity(row: StaffNotification): StaffNotificationDto {
-    const payload = row.payload as unknown as StaffNotificationPayload;
-    const product = payload.products?.[0];
     return {
       id: row.id,
-      event: row.event!,
+      kind: row.kind!,
       byClient: row.byClient,
-      bookingId: row.bookingId,
-      clientName: payload.clientName ?? null,
-      serviceTitle: payload.serviceTitle ?? null,
-      staffName: payload.staffName ?? null,
-      startAt: payload.startAt ?? null,
-      endAt: payload.endAt ?? null,
-      previousStartAt: payload.previousStartAt ?? null,
-      rating: payload.rating ?? null,
-      smsKind: payload.smsKind ?? null,
-      smsProvider: payload.smsProvider ?? null,
-      smsError: payload.smsError ?? null,
-      productName: product?.name ?? null,
-      productCount: payload.products?.length || null,
-      productUnit: product?.unit ?? null,
-      quantityOnHand: product?.quantityOnHand ?? null,
-      reorderLevel: product?.reorderLevel ?? null,
+      locationId: row.locationId,
+      link: row.link as unknown as StaffNotificationLink,
+      data: row.payload as unknown as StaffNotificationData,
       deliveredAt: row.deliveredAt!.toISOString(),
       readAt: row.readAt?.toISOString() ?? null,
     };

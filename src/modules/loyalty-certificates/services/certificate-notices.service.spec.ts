@@ -9,7 +9,9 @@ function setup(row = certificateRow()) {
     loyaltyAccount: { findUnique: vi.fn().mockResolvedValue(row) },
     $transaction: vi.fn(),
   };
-  const loyalty = { publicUrl: vi.fn((token: string) => `https://klendo.by/c/${token}`) };
+  const loyalty = {
+    publicUrl: vi.fn((token: string) => `https://klendo.by/c/${token}`),
+  };
   const clientNotifications = {
     queueCertificateSms: vi.fn().mockResolvedValue({ id: 'sms1' }),
     certificateEmailEnabled: vi.fn().mockResolvedValue(true),
@@ -67,7 +69,13 @@ describe('redeemed', () => {
     expect(notification.emailTemplate).toBe(EmailTemplate.CERTIFICATE_REDEEMED);
     expect(notification.toEmail()).toMatchObject({
       to: 'anna@example.test',
-      data: { locationId: 'l2', validUntil: '10 декабря 2026', amount: '15 BYN', balance: '35 BYN', recipientFirstName: 'Анна' },
+      data: {
+        locationId: 'l2',
+        validUntil: '10 декабря 2026',
+        amount: '15 BYN',
+        balance: '35 BYN',
+        recipientFirstName: 'Анна',
+      },
     });
   });
 
@@ -103,23 +111,69 @@ describe('redeemed', () => {
   it('a client without an email gets no email, one without a phone no SMS', async () => {
     const withoutEmail = setup(
       certificateRow({
-        client: { id: 'c1', firstName: 'Анна', lastName: 'С', phone: '+375291112233', email: null },
+        client: {
+          id: 'c1',
+          firstName: 'Анна',
+          lastName: 'С',
+          phone: '+375291112233',
+          email: null,
+        },
       }),
     );
-    expect(await withoutEmail.service.redeemed(event)).toEqual({ sms: true, email: false });
+    expect(await withoutEmail.service.redeemed(event)).toEqual({
+      sms: true,
+      email: false,
+    });
     const withoutPhone = setup(
       certificateRow({
-        client: { id: 'c1', firstName: 'Анна', lastName: 'С', phone: '', email: 'a@b.by' },
+        client: {
+          id: 'c1',
+          firstName: 'Анна',
+          lastName: 'С',
+          phone: '',
+          email: 'a@b.by',
+        },
       }),
     );
-    expect(await withoutPhone.service.redeemed(event)).toEqual({ sms: false, email: true });
-    expect(withoutPhone.clientNotifications.queueCertificateSms).not.toHaveBeenCalled();
+    expect(await withoutPhone.service.redeemed(event)).toEqual({
+      sms: false,
+      email: true,
+    });
+    expect(
+      withoutPhone.clientNotifications.queueCertificateSms,
+    ).not.toHaveBeenCalled();
   });
 
-  it('the listener never throws: the payment is on record already', async () => {
-    const { service, db } = setup();
-    db.loyaltyAccount.findUnique.mockRejectedValue(new Error('db down'));
-    await expect(service.onRedeemed(event)).resolves.toBeUndefined();
+  it('the subscriber queues the notice in one transaction at the payment location', async () => {
+    const { service, db, tx, clientNotifications } = setup();
+    db.$transaction.mockImplementation(
+      async (run: (client: typeof tx) => unknown) => run(tx),
+    );
+    db.loyaltyAccount.findUnique.mockRejectedValue(new Error('not the tx'));
+    (tx as Record<string, unknown>).loyaltyAccount = {
+      findUnique: vi.fn().mockResolvedValue(certificateRow()),
+    };
+    await service.onRedeemed({
+      locationId: 'l2',
+      data: { accountId: 'a1', amount: '15.00', paymentOperationId: 'op1' },
+    } as never);
+    expect(clientNotifications.queueCertificateSms).toHaveBeenCalled();
+  });
+
+  it('a failure rejects, so the queue delivers the event again', async () => {
+    const { service, db, tx } = setup();
+    db.$transaction.mockImplementation(
+      async (run: (client: typeof tx) => unknown) => run(tx),
+    );
+    (tx as Record<string, unknown>).loyaltyAccount = {
+      findUnique: vi.fn().mockRejectedValue(new Error('db down')),
+    };
+    await expect(
+      service.onRedeemed({
+        locationId: 'l2',
+        data: { accountId: 'a1', amount: '15.00', paymentOperationId: 'op1' },
+      } as never),
+    ).rejects.toThrow('db down');
   });
 });
 
@@ -127,12 +181,18 @@ describe('expiring', () => {
   it('goes from the sale location with the balance, inside the transaction', async () => {
     const { service, tx, clientNotifications, notifications } = setup();
     const row = certificateRow({ balance: d('35.00'), soldLocationId: 'l1' });
-    expect(await service.expiring(row, tx as never)).toEqual({ sms: true, email: true });
+    expect(await service.expiring(row, tx as never)).toEqual({
+      sms: true,
+      email: true,
+    });
     expect(clientNotifications.queueCertificateSms).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: SmsMessageKind.CERTIFICATE_EXPIRING,
         locationId: 'l1',
-        values: expect.objectContaining({ amount: '35 BYN', balance: '35 BYN' }),
+        values: expect.objectContaining({
+          amount: '35 BYN',
+          balance: '35 BYN',
+        }),
       }),
       tx,
     );
@@ -145,14 +205,20 @@ describe('expiring', () => {
   it('once per certificate: an earlier SMS or email is the mark', async () => {
     const bySms = setup();
     bySms.clientNotifications.hasCertificateSms.mockResolvedValue(true);
-    expect(await bySms.service.expiring(certificateRow(), bySms.tx as never)).toEqual({
+    expect(
+      await bySms.service.expiring(certificateRow(), bySms.tx as never),
+    ).toEqual({
       sms: false,
       email: false,
     });
-    expect(bySms.clientNotifications.queueCertificateSms).not.toHaveBeenCalled();
+    expect(
+      bySms.clientNotifications.queueCertificateSms,
+    ).not.toHaveBeenCalled();
     const byEmail = setup();
     byEmail.notifications.hasCertificateEmail.mockResolvedValue(true);
-    expect(await byEmail.service.expiring(certificateRow(), byEmail.tx as never)).toEqual({
+    expect(
+      await byEmail.service.expiring(certificateRow(), byEmail.tx as never),
+    ).toEqual({
       sms: false,
       email: false,
     });
@@ -167,10 +233,16 @@ describe('expiring', () => {
   it('a certificate without a client, or no longer ACTIVE, gets nothing', async () => {
     const { service, tx, clientNotifications } = setup();
     expect(
-      await service.expiring(certificateRow({ client: null, clientId: null }), tx as never),
+      await service.expiring(
+        certificateRow({ client: null, clientId: null }),
+        tx as never,
+      ),
     ).toEqual({ sms: false, email: false });
     expect(
-      await service.expiring(certificateRow({ status: LoyaltyAccountStatus.USED }), tx as never),
+      await service.expiring(
+        certificateRow({ status: LoyaltyAccountStatus.USED }),
+        tx as never,
+      ),
     ).toEqual({ sms: false, email: false });
     expect(clientNotifications.queueCertificateSms).not.toHaveBeenCalled();
   });

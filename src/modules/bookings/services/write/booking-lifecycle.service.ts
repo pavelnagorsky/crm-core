@@ -7,17 +7,15 @@ import {
 } from '../../../../shared/database/active-business.where.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
-import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
-import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
 import { ClientNotificationsFacade } from '../../../client-notifications/client-notifications.facade.js';
+import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { PaymentsFacade } from '../../../payments/payments.facade.js';
 import { StaffEarningsService } from '../../../payroll/earnings/services/staff-earnings.service.js';
-import { StaffBookingAction } from '../../../staff-notifications/enums/staff-booking-action.enum.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { CancelBookingDto } from '../../dto/cancel-booking.dto.js';
 import { UpdateBookingStatusDto } from '../../dto/update-booking-status.dto.js';
@@ -29,7 +27,6 @@ import {
   restoredClientNotice,
   staffCancelClientNotice,
 } from '../../rules/booking-client-notice.rules.js';
-import { toSmsBooking } from '../../utils/sms-booking.js';
 import {
   ACTIVE_BOOKING_STATUSES,
   AUTO_COMPLETABLE_STATUSES,
@@ -120,17 +117,6 @@ export class BookingLifecycleService {
         },
         include: bookingWithItemsInclude,
       });
-      // The client who confirmed needs no SMS about it.
-      if (
-        !byClient &&
-        old.status === BookingStatus.PENDING &&
-        dto.status === BookingStatus.CONFIRMED
-      )
-        await this.clientNotifications.queueSelfEvent(
-          tx,
-          toSmsBooking(result),
-          'REQUEST_CONFIRMED',
-        );
       // A pending "awaiting confirmation" or reminder email would contradict the new status.
       if (dto.status !== old.status)
         await this.notifications.cancelPendingForBooking(bookingId, tx);
@@ -148,37 +134,25 @@ export class BookingLifecycleService {
           tx,
         );
       }
+      await this.events.statusChanged(
+        tx,
+        old,
+        dto.status,
+        actor,
+        reversalReason,
+      );
       return result;
     });
     this.logger.log(
       `booking status: id=${bookingId} locationId=${old.locationId} from=${old.status} to=${dto.status}`,
     );
-    this.events.audit({
-      locationId: old.locationId,
-      entityId: bookingId,
-      eventType: AuditEvent.BOOKING_STATUS_CHANGED,
-      actionType: AuditActionType.MODIFY,
-      actor,
-      payload: {
-        from: old.status,
-        to: dto.status,
-        ...(reversalReason ? { reason: reversalReason } : {}),
-      },
-    });
-    if (byClient)
-      this.events.notifyStaffOfClient(bookingId, StaffBookingAction.CONFIRMED);
-    // Only a restored booking matters to its masters; other statuses do not notify them.
-    else if (old.status === BookingStatus.CANCELLED)
-      this.events.notifyStaffOfChange(bookingId, old, actor);
-    if (!byClient && dto.status === BookingStatus.CONFIRMED)
-      await this.events.notifyStatus(old, 'CONFIRMED');
     return updated;
   }
 
   /**
    * Completes a PENDING or CONFIRMED visit inside the caller's transaction, as PATCH status
-   * does: status, order services, staff earnings. The caller holds the booking lock and
-   * publishes BOOKING_STATUS_CHANGED after commit.
+   * does: status, order services, staff earnings and `BookingCompleted`. The caller holds the
+   * booking lock.
    */
   async completeInTransaction(
     booking: BookingWithItems,
@@ -194,6 +168,15 @@ export class BookingLifecycleService {
       include: bookingWithItemsInclude,
     });
     await this.syncCompletion(result, actor, tx);
+    await this.events.completed(
+      tx,
+      booking,
+      booking.status as BookingStatus,
+      actor,
+    );
+    this.logger.log(
+      `booking status: id=${booking.id} locationId=${booking.locationId} from=${booking.status} to=${BookingStatus.COMPLETED} (payment)`,
+    );
     return result;
   }
 
@@ -212,7 +195,7 @@ export class BookingLifecycleService {
       ...new Set(due.map((booking) => booking.locationId)),
     ]);
     let completed = 0;
-    const actor: AuditActor = { name: 'System', role: AuditActorRole.SYSTEM };
+    const actor = SYSTEM_ACTOR;
 
     for (const booking of due) {
       if (!cutoffs.has(booking.locationId)) continue;
@@ -251,17 +234,15 @@ export class BookingLifecycleService {
           tx,
           order,
         );
+        await this.events.completed(
+          tx,
+          booking,
+          booking.status as BookingStatus,
+          actor,
+        );
         return true;
       });
       if (!didComplete) continue;
-      this.events.audit({
-        locationId: booking.locationId,
-        entityId: booking.id,
-        eventType: AuditEvent.BOOKING_STATUS_CHANGED,
-        actionType: AuditActionType.MODIFY,
-        actor,
-        payload: { from: booking.status, to: BookingStatus.COMPLETED },
-      });
       completed += 1;
     }
 
@@ -300,7 +281,6 @@ export class BookingLifecycleService {
   }
 
   async delete(booking: BookingWithItems, actor: AuditActor): Promise<void> {
-    let removedDraftProductItems: Record<string, unknown>[] = [];
     await this.db.$transaction(async (tx) => {
       await this.write.lockUnchangedBooking(tx, booking);
       // Deleting fixes a mistake; money on record is voided or refunded first. Only writes
@@ -328,28 +308,16 @@ export class BookingLifecycleService {
       if (booking.status === BookingStatus.COMPLETED) {
         await this.orders.reverseCompletedBookingServices(booking, tx);
         await this.staffEarnings.reverseForBooking(booking, null, actor, tx);
-      } else {
-        removedDraftProductItems =
-          await this.orders.removeDraftProductsForBooking(booking, tx);
       }
-    });
-    this.events.audit({
-      locationId: booking.locationId,
-      entityId: booking.id,
-      eventType: AuditEvent.BOOKING_DELETED,
-      actionType: AuditActionType.DELETE,
-      actor,
-      payload: {
-        serviceTitles: booking.items
-          .map((item) => item.serviceTitle)
-          .join(', '),
-        removedDraftProductItems,
-      },
+      const removedDraftProductItems =
+        booking.status === BookingStatus.COMPLETED
+          ? []
+          : await this.orders.removeDraftProductsForBooking(booking, tx);
+      await this.events.deleted(tx, booking, actor, removedDraftProductItems);
     });
     this.logger.log(
       `booking deleted: id=${booking.id} locationId=${booking.locationId}`,
     );
-    this.events.notifyStaffOfChange(booking.id, booking, actor);
   }
 
   private async syncCompletion(
@@ -436,26 +404,19 @@ export class BookingLifecycleService {
         removedDraftProductItems =
           await this.orders.removeDraftProductsForBooking(result, tx);
       }
-      return result;
-    });
-    this.events.audit({
-      locationId: booking.locationId,
-      entityId: booking.id,
-      eventType: AuditEvent.BOOKING_CANCELLED,
-      actionType: AuditActionType.MODIFY,
-      actor,
-      payload: {
+      await this.events.cancelled(
+        tx,
+        booking,
+        actor,
         cancelledBy,
-        reason: storedReason ?? undefined,
+        storedReason,
         removedDraftProductItems,
-      },
+      );
+      return result;
     });
     this.logger.log(
       `booking cancelled: id=${booking.id} locationId=${booking.locationId} cancelledBy=${cancelledBy}`,
     );
-    if (cancelledBy === CancelledBy.CLIENT)
-      this.events.notifyStaffOfClient(booking.id, StaffBookingAction.CANCELLED);
-    else this.events.notifyStaffOfChange(booking.id, booking, actor);
     return updated;
   }
 }

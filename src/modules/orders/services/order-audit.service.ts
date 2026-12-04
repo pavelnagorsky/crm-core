@@ -1,34 +1,43 @@
 import { Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
+import { Prisma } from '@prisma/client';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
+import { OrderEventData } from '../interfaces/order-event-data.interface.js';
 
+/** Publishes an order fact with its order history entry in the transaction of the change. */
 @Injectable()
 export class OrderAuditService {
-  constructor(private readonly eventEmitter: EventEmitter2) {}
-  record(
-    brandId: string,
+  constructor(private readonly publisher: DomainEventPublisher) {}
+
+  async record(
+    tx: Prisma.TransactionClient,
+    type: DomainEventType<OrderEventData>,
+    /** Null: the publisher takes the brand of the location. */
+    brandId: string | null,
     locationId: string,
-    entityId: string,
+    orderId: string,
     eventType: AuditEvent,
     actionType: AuditActionType,
     actor: AuditActor,
     payload: Record<string, unknown>,
-  ): void {
-    this.eventEmitter.emit(AUDIT_EVENT, {
+  ): Promise<void> {
+    await this.publisher.publish(tx, type, {
       brandId,
       locationId,
-      entityType: AuditEntity.ORDER,
-      entityId,
-      eventType,
-      actionType,
-      occurredAt: new Date(),
       actor,
-      payload,
-    } satisfies AuditLogEvent);
+      subject: { type: AuditEntity.ORDER, id: orderId },
+      data: { orderId },
+      audit: {
+        entityType: AuditEntity.ORDER,
+        entityId: orderId,
+        eventType,
+        actionType,
+        payload,
+      },
+    });
   }
 }

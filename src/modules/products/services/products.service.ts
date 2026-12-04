@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   Prisma,
   Product,
@@ -22,16 +21,15 @@ import { PaginatedResult } from '../../../shared/interfaces/paginated-result.int
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { QuantityUtils } from '../../../shared/quantity/quantity.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { BRAND_PRODUCT_CATALOG_CACHE } from '../cache/brand-product-catalog.cache.js';
 import { LOCATION_PRODUCT_OFFERS_CACHE } from '../cache/location-product-offers.cache.js';
-import { PRODUCT_CATALOG_ITEM_REMOVED_EVENT } from '../constants/product-catalog-events.constants.js';
 import {
   PUBLIC_PRODUCT_CATEGORY_SELECT,
   PUBLIC_PRODUCT_OFFER_SELECT,
@@ -45,7 +43,16 @@ import { ProductStatusCountsRequestDto } from '../dto/product-status-counts-requ
 import { UpdateProductCategoryDto } from '../dto/update-product-category.dto.js';
 import { UpdateProductDto } from '../dto/update-product.dto.js';
 import { UpsertProductLocationDto } from '../dto/upsert-product-location.dto.js';
-import { ProductCatalogItemKind } from '../enums/product-catalog-item-kind.enum.js';
+import {
+  ProductCategoryCreated,
+  ProductCategoryDeleted,
+  ProductCategoryUpdated,
+  ProductCreated,
+  ProductDeleted,
+  ProductLocationUpdated,
+  ProductStatusChanged,
+  ProductUpdated,
+} from '../events/product.events.js';
 import { ProductLocationSearchOrderBy } from '../enums/product-location-search-order-by.enum.js';
 import { ProductPurpose } from '../enums/product-purpose.enum.js';
 import { ProductSearchOrderBy } from '../enums/product-search-order-by.enum.js';
@@ -53,7 +60,6 @@ import { BrandProductCatalog } from '../interfaces/brand-product-catalog.interfa
 import { LocationProductRef } from '../interfaces/location-product-ref.interface.js';
 import { LocationProductView } from '../interfaces/location-product-view.interface.js';
 import { PricedLocationProduct } from '../interfaces/priced-location-product.interface.js';
-import { ProductCatalogItemRemovedEvent } from '../interfaces/product-catalog-item-removed-event.interface.js';
 import { ProductPurposeFlags } from '../interfaces/product-purpose-flags.interface.js';
 import { ProductStatusCount } from '../interfaces/product-status-count.interface.js';
 import { ProductWithDetails } from '../interfaces/product-with-details.interface.js';
@@ -118,8 +124,8 @@ export class ProductsService {
   constructor(
     private readonly db: DatabaseService,
     private readonly locations: LocationService,
-    private readonly eventEmitter: EventEmitter2,
     private readonly cache: AppCacheService,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async createCategory(
@@ -128,27 +134,33 @@ export class ProductsService {
     actor: AuditActor,
   ): Promise<ProductCategory> {
     try {
-      const category = await this.db.productCategory.create({
-        data: {
+      const category = await this.db.$transaction(async (tx) => {
+        const created = await tx.productCategory.create({
+          data: {
+            brandId,
+            name: dto.name.trim(),
+            description: this.optionalText(dto.description),
+            sortOrder: dto.sortOrder ?? 0,
+          },
+        });
+        await this.publishAudit(
+          tx,
+          ProductCategoryCreated,
+          { categoryId: created.id },
           brandId,
-          name: dto.name.trim(),
-          description: this.optionalText(dto.description),
-          sortOrder: dto.sortOrder ?? 0,
-        },
+          null,
+          created.id,
+          AuditEvent.PRODUCT_CATEGORY_CREATED,
+          AuditActionType.CREATE,
+          actor,
+          {
+            name: created.name,
+            description: created.description,
+          },
+        );
+        return created;
       });
       await this.cache.invalidate(CacheDependency.brandProducts(brandId));
-      this.emit(
-        brandId,
-        null,
-        category.id,
-        AuditEvent.PRODUCT_CATEGORY_CREATED,
-        AuditActionType.CREATE,
-        actor,
-        {
-          name: category.name,
-          description: category.description,
-        },
-      );
       return category;
     } catch (error: any) {
       this.rethrowUnique(error, ErrorCode.PRODUCT_CATEGORY_NAME_EXISTS);
@@ -171,28 +183,34 @@ export class ProductsService {
   ): Promise<ProductCategory> {
     const old = await this.findCategory(brandId, categoryId);
     try {
-      const category = await this.db.productCategory.update({
-        where: { id: categoryId },
-        data: {
-          name: dto.name?.trim(),
-          description:
-            dto.description !== undefined
-              ? this.optionalText(dto.description)
-              : undefined,
-          sortOrder: dto.sortOrder,
-        },
+      const category = await this.db.$transaction(async (tx) => {
+        const updated = await tx.productCategory.update({
+          where: { id: categoryId },
+          data: {
+            name: dto.name?.trim(),
+            description:
+              dto.description !== undefined
+                ? this.optionalText(dto.description)
+                : undefined,
+            sortOrder: dto.sortOrder,
+          },
+        });
+        await this.publishChanges(
+          tx,
+          ProductCategoryUpdated,
+          { categoryId },
+          brandId,
+          null,
+          updated.id,
+          AuditEvent.PRODUCT_CATEGORY_UPDATED,
+          actor,
+          old,
+          updated,
+          ['name', 'description', 'sortOrder'],
+        );
+        return updated;
       });
       await this.cache.invalidate(CacheDependency.brandProducts(brandId));
-      this.emitChanges(
-        brandId,
-        null,
-        category.id,
-        AuditEvent.PRODUCT_CATEGORY_UPDATED,
-        actor,
-        old,
-        category,
-        ['name', 'description', 'sortOrder'],
-      );
       return category;
     } catch (error: any) {
       this.rethrowUnique(error, ErrorCode.PRODUCT_CATEGORY_NAME_EXISTS);
@@ -206,20 +224,24 @@ export class ProductsService {
     actor: AuditActor,
   ): Promise<void> {
     const category = await this.findCategory(brandId, categoryId);
-    await this.db.productCategory.delete({ where: { id: categoryId } });
+    await this.db.$transaction(async (tx) => {
+      await tx.productCategory.delete({ where: { id: categoryId } });
+      await this.publishAudit(
+        tx,
+        ProductCategoryDeleted,
+        { categoryId },
+        brandId,
+        null,
+        category.id,
+        AuditEvent.PRODUCT_CATEGORY_DELETED,
+        AuditActionType.DELETE,
+        actor,
+        {
+          name: category.name,
+        },
+      );
+    });
     await this.cache.invalidate(CacheDependency.brandProducts(brandId));
-    await this.emitRemoved(brandId, ProductCatalogItemKind.CATEGORY, categoryId);
-    this.emit(
-      brandId,
-      null,
-      category.id,
-      AuditEvent.PRODUCT_CATEGORY_DELETED,
-      AuditActionType.DELETE,
-      actor,
-      {
-        name: category.name,
-      },
-    );
   }
 
   async create(
@@ -233,37 +255,43 @@ export class ProductsService {
       dto.isForInternalUse ?? false,
     );
     try {
-      const product = await this.db.product.create({
-        data: {
+      const product = await this.db.$transaction(async (tx) => {
+        const created = await tx.product.create({
+          data: {
+            brandId,
+            categoryId: dto.categoryId ?? null,
+            imageFileId: dto.imageFileId ?? null,
+            name: dto.name.trim(),
+            description: this.optionalText(dto.description),
+            sku: this.optionalCode(dto.sku),
+            barcode: this.optionalCode(dto.barcode),
+            unit: dto.unit,
+            status: dto.status,
+            ...purpose,
+          },
+        });
+        await this.publishAudit(
+          tx,
+          ProductCreated,
+          { productId: created.id },
           brandId,
-          categoryId: dto.categoryId ?? null,
-          imageFileId: dto.imageFileId ?? null,
-          name: dto.name.trim(),
-          description: this.optionalText(dto.description),
-          sku: this.optionalCode(dto.sku),
-          barcode: this.optionalCode(dto.barcode),
-          unit: dto.unit,
-          status: dto.status,
-          ...purpose,
-        },
+          null,
+          created.id,
+          AuditEvent.PRODUCT_CREATED,
+          AuditActionType.CREATE,
+          actor,
+          {
+            name: created.name,
+            sku: created.sku,
+            barcode: created.barcode,
+            unit: created.unit,
+            isForSale: created.isForSale,
+            isForInternalUse: created.isForInternalUse,
+          },
+        );
+        return created;
       });
       await this.cache.invalidate(CacheDependency.brandProducts(brandId));
-      this.emit(
-        brandId,
-        null,
-        product.id,
-        AuditEvent.PRODUCT_CREATED,
-        AuditActionType.CREATE,
-        actor,
-        {
-          name: product.name,
-          sku: product.sku,
-          barcode: product.barcode,
-          unit: product.unit,
-          isForSale: product.isForSale,
-          isForInternalUse: product.isForInternalUse,
-        },
-      );
       return product;
     } catch (error: any) {
       this.rethrowProductUnique(error);
@@ -308,7 +336,7 @@ export class ProductsService {
               HttpStatus.CONFLICT,
             );
         }
-        return tx.product.update({
+        const updated = await tx.product.update({
           where: { id: productId },
           data: {
             name: dto.name?.trim(),
@@ -333,28 +361,32 @@ export class ProductsService {
             ...purpose,
           },
         });
+        await this.publishChanges(
+          tx,
+          ProductUpdated,
+          { productId },
+          brandId,
+          null,
+          updated.id,
+          AuditEvent.PRODUCT_UPDATED,
+          actor,
+          old,
+          updated,
+          [
+            'name',
+            'description',
+            'categoryId',
+            'imageFileId',
+            'sku',
+            'barcode',
+            'unit',
+            'isForSale',
+            'isForInternalUse',
+          ],
+        );
+        return updated;
       });
       await this.cache.invalidate(CacheDependency.brandProducts(brandId));
-      this.emitChanges(
-        brandId,
-        null,
-        product.id,
-        AuditEvent.PRODUCT_UPDATED,
-        actor,
-        old,
-        product,
-        [
-          'name',
-          'description',
-          'categoryId',
-          'imageFileId',
-          'sku',
-          'barcode',
-          'unit',
-          'isForSale',
-          'isForInternalUse',
-        ],
-      );
       return product;
     } catch (error: any) {
       this.rethrowProductUnique(error);
@@ -375,21 +407,27 @@ export class ProductsService {
         HttpStatus.CONFLICT,
       );
     }
-    const updated = await this.db.product.update({
-      where: { id: productId },
-      data: { status },
+    const updated = await this.db.$transaction(async (tx) => {
+      const saved = await tx.product.update({
+        where: { id: productId },
+        data: { status },
+      });
+      await this.publishChanges(
+        tx,
+        ProductStatusChanged,
+        { productId, status },
+        brandId,
+        null,
+        productId,
+        AuditEvent.PRODUCT_UPDATED,
+        actor,
+        product,
+        { ...product, status },
+        ['status'],
+      );
+      return saved;
     });
     await this.cache.invalidate(CacheDependency.brandProducts(brandId));
-    this.emitChanges(
-      brandId,
-      null,
-      productId,
-      AuditEvent.PRODUCT_UPDATED,
-      actor,
-      product,
-      { ...product, status },
-      ['status'],
-    );
     return updated;
   }
 
@@ -400,7 +438,23 @@ export class ProductsService {
   ): Promise<void> {
     const product = await this.findProductForMutation(brandId, productId);
     try {
-      await this.db.product.delete({ where: { id: productId } });
+      await this.db.$transaction(async (tx) => {
+        await tx.product.delete({ where: { id: productId } });
+        await this.publishAudit(
+          tx,
+          ProductDeleted,
+          { productId },
+          brandId,
+          null,
+          productId,
+          AuditEvent.PRODUCT_DELETED,
+          AuditActionType.DELETE,
+          actor,
+          {
+            name: product.name,
+          },
+        );
+      });
     } catch (error: any) {
       if (error?.code === PrismaErrorCode.FOREIGN_KEY_VIOLATION) {
         throw new AppException(ErrorCode.PRODUCT_IN_USE, HttpStatus.CONFLICT);
@@ -408,18 +462,6 @@ export class ProductsService {
       throw error;
     }
     await this.cache.invalidate(CacheDependency.brandProducts(brandId));
-    await this.emitRemoved(brandId, ProductCatalogItemKind.PRODUCT, productId);
-    this.emit(
-      brandId,
-      null,
-      productId,
-      AuditEvent.PRODUCT_DELETED,
-      AuditActionType.DELETE,
-      actor,
-      {
-        name: product.name,
-      },
-    );
   }
 
   async upsertLocation(
@@ -430,7 +472,7 @@ export class ProductsService {
   ): Promise<ProductLocation> {
     const location = await this.locations.findById(locationId);
     await this.findProductForMutation(location.brandId, productId);
-    const { product, old, row } = await this.db.$transaction(async (tx) => {
+    const row = await this.db.$transaction(async (tx) => {
       // Locked so a concurrent purpose change cannot slip between the check and the write.
       const product = await this.lockProduct(location.brandId, productId, tx);
       const old = await tx.productLocation.findUnique({
@@ -457,27 +499,30 @@ export class ProductsService {
         create: { productId, locationId, ...values },
         update: values,
       });
-      return { product, old, row };
+      await this.publishAudit(
+        tx,
+        ProductLocationUpdated,
+        { productId, locationId },
+        product.brandId,
+        locationId,
+        productId,
+        AuditEvent.PRODUCT_LOCATION_UPDATED,
+        AuditActionType.MODIFY,
+        actor,
+        {
+          productName: product.name,
+          currency: location.currency,
+          changes: this.changes(old, row, [
+            'retailPrice',
+            'status',
+            'trackInventory',
+            'reorderLevel',
+          ]),
+        },
+      );
+      return row;
     });
     await this.cache.invalidate(CacheDependency.locationProducts(locationId));
-    this.emit(
-      product.brandId,
-      locationId,
-      productId,
-      AuditEvent.PRODUCT_LOCATION_UPDATED,
-      AuditActionType.MODIFY,
-      actor,
-      {
-        productName: product.name,
-        currency: location.currency,
-        changes: this.changes(old, row, [
-          'retailPrice',
-          'status',
-          'trackInventory',
-          'reorderLevel',
-        ]),
-      },
-    );
     return row;
   }
 
@@ -806,7 +851,10 @@ export class ProductsService {
    */
   async setRetailPrices(
     tx: Prisma.TransactionClient,
-    prices: readonly { productLocationId: string; retailPrice: Prisma.Decimal }[],
+    prices: readonly {
+      productLocationId: string;
+      retailPrice: Prisma.Decimal;
+    }[],
   ): Promise<void> {
     if (prices.length === 0) return;
     const json = JSON.stringify(
@@ -1087,7 +1135,11 @@ export class ProductsService {
     return value;
   }
 
-  private emitChanges(
+  /** Publishes the event with a MODIFY audit entry of the changed fields; nothing changed, nothing published. */
+  private async publishChanges<TData>(
+    tx: Prisma.TransactionClient,
+    event: DomainEventType<TData>,
+    data: TData,
     brandId: string,
     locationId: string | null,
     entityId: string,
@@ -1096,10 +1148,13 @@ export class ProductsService {
     oldValue: Record<string, unknown>,
     newValue: Record<string, unknown>,
     fields: string[],
-  ): void {
+  ): Promise<void> {
     const changes = this.changes(oldValue, newValue, fields);
     if (changes.length === 0) return;
-    this.emit(
+    await this.publishAudit(
+      tx,
+      event,
+      data,
       brandId,
       locationId,
       entityId,
@@ -1110,7 +1165,10 @@ export class ProductsService {
     );
   }
 
-  private emit(
+  private async publishAudit<TData>(
+    tx: Prisma.TransactionClient,
+    event: DomainEventType<TData>,
+    data: TData,
     brandId: string,
     locationId: string | null,
     entityId: string,
@@ -1118,27 +1176,20 @@ export class ProductsService {
     actionType: AuditActionType,
     actor: AuditActor,
     payload: Record<string, unknown>,
-  ): void {
-    this.eventEmitter.emit(AUDIT_EVENT, {
-      brandId,
-      locationId: locationId ?? undefined,
-      entityType: AuditEntity.PRODUCT,
-      entityId,
-      eventType,
-      actionType,
-      occurredAt: new Date(),
-      actor,
-      payload,
-    } satisfies AuditLogEvent);
-  }
-
-  /** Lets modules that keep ids of the deleted product or category without a foreign key clean up. */
-  private async emitRemoved(
-    brandId: string,
-    kind: ProductCatalogItemKind,
-    id: string,
   ): Promise<void> {
-    const event: ProductCatalogItemRemovedEvent = { brandId, kind, id };
-    await this.eventEmitter.emitAsync(PRODUCT_CATALOG_ITEM_REMOVED_EVENT, event);
+    await this.publisher.publish(tx, event, {
+      brandId,
+      locationId,
+      actor,
+      subject: { type: AuditEntity.PRODUCT, id: entityId },
+      data,
+      audit: {
+        entityType: AuditEntity.PRODUCT,
+        entityId,
+        eventType,
+        actionType,
+        payload,
+      },
+    });
   }
 }

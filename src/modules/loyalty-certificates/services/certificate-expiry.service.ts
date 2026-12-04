@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { CronExpression } from '@nestjs/schedule';
-import { LoyaltyAccountStatus, LoyaltyAccountType, Prisma } from '@prisma/client';
+import {
+  LoyaltyAccountStatus,
+  LoyaltyAccountType,
+  Prisma,
+} from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ExclusiveCron } from '../../../shared/cron/decorators/exclusive-cron.decorator.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -9,6 +13,7 @@ import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { LOYALTY_SYSTEM_ACTOR_NAME } from '../../loyalty/constants/loyalty.constants.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
+import { CertificateExpired } from '../../loyalty/events/loyalty.events.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { isPastValidity } from '../../loyalty/rules/certificate-validity.rules.js';
 import { CERTIFICATE_ROW_INCLUDE } from '../constants/certificate-row.include.js';
@@ -17,7 +22,7 @@ import { CertificateExpiryResult } from '../interfaces/certificate-expiry-result
 import { expiredPayload } from '../rules/certificate-audit.rules.js';
 import { isExpiringNoticeTime } from '../rules/certificate-notice.rules.js';
 import { expiringWhere } from '../rules/certificate-search.rules.js';
-import { CertificateAuditService } from './certificate-audit.service.js';
+import { CertificateEventsService } from './certificate-events.service.js';
 import { CertificateNoticesService } from './certificate-notices.service.js';
 
 const SYSTEM_ACTOR: AuditActor = {
@@ -41,7 +46,7 @@ export class CertificateExpiryService {
     private readonly db: DatabaseService,
     private readonly loyalty: LoyaltyFacade,
     private readonly notices: CertificateNoticesService,
-    private readonly audit: CertificateAuditService,
+    private readonly events: CertificateEventsService,
   ) {}
 
   @ExclusiveCron(CronExpression.EVERY_HOUR)
@@ -61,7 +66,11 @@ export class CertificateExpiryService {
   }
 
   async runOnce(now: Date): Promise<CertificateExpiryResult> {
-    const result: CertificateExpiryResult = { expired: 0, used: 0, notified: 0 };
+    const result: CertificateExpiryResult = {
+      expired: 0,
+      used: 0,
+      notified: 0,
+    };
     await this.expirePassed(now, result);
     await this.warnExpiring(now, result);
     return result;
@@ -87,15 +96,8 @@ export class CertificateExpiryService {
     await this.forEachBatch(where, async (id) => {
       const before = await this.expireOne(id, now);
       if (!before) return;
-      if (before.balance.gt(0)) {
-        result.expired += 1;
-        this.audit.record(
-          AuditEvent.CERTIFICATE_EXPIRED,
-          before,
-          SYSTEM_ACTOR,
-          expiredPayload(before),
-        );
-      } else result.used += 1;
+      if (before.balance.gt(0)) result.expired += 1;
+      else result.used += 1;
     });
   }
 
@@ -111,7 +113,10 @@ export class CertificateExpiryService {
       if (
         !account ||
         account.status !== LoyaltyAccountStatus.ACTIVE ||
-        !isPastValidity(account.validUntil, this.loyalty.accountDay(account, now))
+        !isPastValidity(
+          account.validUntil,
+          this.loyalty.accountDay(account, now),
+        )
       )
         return null;
       // The balance burns at the start of the day after the last valid day, in the account zone.
@@ -123,7 +128,19 @@ export class CertificateExpiryService {
         occurredAt,
         actor: SYSTEM_ACTOR,
       });
-      return change.changed ? account : null;
+      if (!change.changed) return null;
+      // A balance that burns is a fact for the journal; a used up one only closes.
+      if (account.balance.gt(0))
+        await this.events.publish(
+          tx,
+          CertificateExpired,
+          { accountId },
+          AuditEvent.CERTIFICATE_EXPIRED,
+          account,
+          SYSTEM_ACTOR,
+          expiredPayload(account),
+        );
+      return account;
     }, TRANSACTION);
   }
 
@@ -150,7 +167,10 @@ export class CertificateExpiryService {
           locked.status !== LoyaltyAccountStatus.ACTIVE ||
           !locked.clientId ||
           locked.balance.lte(0) ||
-          isPastValidity(locked.validUntil, this.loyalty.accountDay(locked, now))
+          isPastValidity(
+            locked.validUntil,
+            this.loyalty.accountDay(locked, now),
+          )
         )
           return false;
         const row = await tx.loyaltyAccount.findUniqueOrThrow({

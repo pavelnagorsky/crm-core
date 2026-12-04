@@ -1,125 +1,167 @@
-import { ConfigService } from '@nestjs/config';
-import { Prisma } from '@prisma/client';
-import Handlebars from 'handlebars';
-import { EmailRenderer } from '../../notifications/channels/email/email.renderer.js';
+import { CancelledBy, ClientNoticeType, Prisma } from '@prisma/client';
+import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
+import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
+import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
+import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
+import {
+  BookingCancelled,
+  BookingClientNoticeDue,
+  BookingCompleted,
+  BookingConfirmed,
+  BookingCreated,
+  BookingRescheduled,
+  BookingRestored,
+  BookingStatusChanged,
+  BookingUpdated,
+} from '../events/booking.events.js';
 import { booking } from '../testing/factories/booking.factory.js';
 import { BookingEventsService } from './booking-events.service.js';
 
-describe('Booking creation notifications', () => {
-  const emitter = { emit: vi.fn() };
-  const tokens = {
-    generateClientToken: vi.fn(() => 'token'),
-    managementUrl: vi.fn(
-      () => 'https://example.test/booking/manage#token=token',
-    ),
+const actor = { id: 'u1', name: 'Olga', role: AuditActorRole.OWNER };
+const tx = { marker: 'tx' } as never;
+
+function setup() {
+  const publisher = { publish: vi.fn() };
+  const locations = {
+    getLocale: vi.fn().mockResolvedValue({ timezone: 'UTC', currency: 'BYN' }),
   };
   const service = new BookingEventsService(
-    emitter as never,
-    tokens as never,
-    {} as never,
-    {} as never,
+    publisher as never,
+    locations as never,
   );
-  const renderer = new EmailRenderer(
-    new ConfigService({
-      app: { locale: 'ru' },
-      frontend: { domain: 'https://klendo.by' },
-    }),
-  );
-  beforeAll(() => renderer.onModuleInit());
-  beforeEach(() => vi.clearAllMocks());
+  const published = () =>
+    publisher.publish.mock.calls.map(([client, type, input]) => ({
+      client,
+      type,
+      input,
+    }));
+  return { service, publisher, published };
+}
 
-  it.each([
-    [BookingStatus.PENDING, 'booking-pending', 'Заявка принята'],
-    [BookingStatus.CONFIRMED, 'booking-confirmed', 'Запись подтверждена'],
-  ])(
-    'sends the correct email for %s with a management link',
-    (status, template, subject) => {
-      service.notifyCreated(
-        booking({ status, clientEmail: 'client@example.test' }),
-        'Europe/Minsk',
-      );
-      expect(emitter.emit).toHaveBeenCalledTimes(1);
-      const notification = emitter.emit.mock.calls[0][1];
-      expect(notification.emailTemplate).toBe(template);
-      const payload = notification.toEmail();
-      expect(payload.to).toBe('client@example.test');
-      const email = renderer.render(notification.emailTemplate, {
-        ...payload.data,
-        brandName: 'Salon',
-      });
-      expect(email.subject).toContain(subject);
-      expect(payload.data.manageLink).toBe(tokens.managementUrl());
-      expect(email.html).toContain(
-        `href="${Handlebars.escapeExpression(tokens.managementUrl())}"`,
-      );
-      if (status === BookingStatus.PENDING) {
-        expect(email.html).toContain('свяжется с вами, чтобы подтвердить');
-        expect(email.html).not.toContain('Ваша запись подтверждена');
-      }
-    },
-  );
-
-  it.each([
-    BookingStatus.COMPLETED,
-    BookingStatus.CANCELLED,
-    BookingStatus.NO_SHOW,
-  ])('does not send a creation email for %s', (status) => {
-    service.notifyCreated(
-      booking({ status, clientEmail: 'client@example.test' }),
-      'UTC',
-    );
-    expect(emitter.emit).not.toHaveBeenCalled();
-    expect(tokens.generateClientToken).not.toHaveBeenCalled();
-  });
-
-  it('does not generate an email link for a client without email', () => {
-    service.notifyCreated(booking(), 'UTC');
-    expect(emitter.emit).not.toHaveBeenCalled();
-    expect(tokens.generateClientToken).not.toHaveBeenCalled();
-  });
-
-  describe('a move email', () => {
-    const locale = { timezone: 'Europe/Minsk', currency: 'BYN' };
-    // The booking costs 50 after the move.
-    const moved = booking({ clientEmail: 'client@example.test' });
-    const render = (previousServicesTotal: Prisma.Decimal | null) => {
-      const notification = service.statusNotification(
-        moved,
-        'RESCHEDULED',
-        {
-          previousStartAt: new Date('2026-09-23T10:00:00Z'),
-          previousServicesTotal,
-        },
-        locale,
-      );
-      const payload = notification!.toEmail();
-      return {
-        data: payload.data,
-        html: renderer.render(notification!.emailTemplate, {
-          ...payload.data,
-          brandName: 'Salon',
-        }).html,
-      };
-    };
-
-    it('shows the new price when the move changed it', () => {
-      const { data, html } = render(new Prisma.Decimal('51.00'));
-      expect(data.priceChange).toEqual({
-        price: '50 BYN',
-        previousPrice: '51 BYN',
-      });
-      expect(html).toContain('Новая цена');
-      expect(html).toContain('50 BYN');
-      expect(html).toContain('(было 51 BYN)');
+describe('Booking events', () => {
+  it('publishes the creation with its journal entry, in the given transaction', async () => {
+    const { service, published } = setup();
+    const created = booking({ status: BookingStatus.PENDING });
+    await service.created(tx, created, actor, 'BYN', null);
+    const [event] = published();
+    expect(event.client).toBe(tx);
+    expect(event.type).toBe(BookingCreated);
+    expect(event.input).toMatchObject({
+      locationId: created.locationId,
+      actor,
+      subject: { type: AuditEntity.BOOKING, id: created.id },
+      data: { bookingId: created.id, status: BookingStatus.PENDING },
+      audit: {
+        eventType: AuditEvent.BOOKING_CREATED,
+        payload: expect.objectContaining({
+          status: BookingStatus.PENDING,
+          currency: 'BYN',
+          totalPrice: '50.00',
+        }),
+      },
     });
+  });
 
-    it('stays as it was when the price did not change or is not known', () => {
-      for (const previous of [new Prisma.Decimal('50'), null]) {
-        const { data, html } = render(previous);
-        expect(data.priceChange).toBeNull();
-        expect(html).not.toContain('Новая цена');
-      }
+  it('publishes a move as rescheduled, with the state before and the old services total', async () => {
+    const { service, published } = setup();
+    const old = booking();
+    const moved = booking({
+      startAt: new Date('2026-09-25T10:00:00Z'),
+      endAt: new Date('2026-09-25T11:00:00Z'),
+    });
+    await service.edited(tx, old, moved, actor);
+    expect(published()).toHaveLength(1);
+    const [event] = published();
+    expect(event.type).toBe(BookingRescheduled);
+    expect(event.input.data).toEqual({
+      bookingId: old.id,
+      before: {
+        status: old.status,
+        startAt: old.startAt.toISOString(),
+        endAt: old.endAt.toISOString(),
+        staffIds: ['anna'],
+        serviceIds: ['haircut'],
+      },
+      previousServicesTotal: '50.00',
+    });
+    expect(event.input.audit.eventType).toBe(AuditEvent.BOOKING_UPDATED);
+  });
+
+  it('publishes an edit without a move as updated, and nothing when nothing changed', async () => {
+    const { service, published } = setup();
+    const old = booking();
+    await service.edited(tx, old, booking(), actor);
+    expect(published()).toHaveLength(0);
+    await service.edited(
+      tx,
+      old,
+      booking({ item: { customPrice: new Prisma.Decimal('40.00') } }),
+      actor,
+    );
+    const [event] = published();
+    expect(event.type).toBe(BookingUpdated);
+    expect(event.input.audit.payload).toMatchObject({
+      changes: [{ field: 'customPrice', from: '-', to: '40.00' }],
+      currency: 'BYN',
+    });
+  });
+
+  it.each([
+    [BookingStatus.CANCELLED, BookingStatus.CONFIRMED, BookingRestored],
+    [BookingStatus.CANCELLED, BookingStatus.COMPLETED, BookingRestored],
+    [BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingConfirmed],
+    [BookingStatus.CONFIRMED, BookingStatus.COMPLETED, BookingCompleted],
+    [BookingStatus.CONFIRMED, BookingStatus.NO_SHOW, BookingStatusChanged],
+    [BookingStatus.NO_SHOW, BookingStatus.CONFIRMED, BookingStatusChanged],
+  ])('publishes exactly one event for %s -> %s', async (from, to, type) => {
+    const { service, published } = setup();
+    await service.statusChanged(tx, booking({ status: from }), to, actor, null);
+    expect(published()).toHaveLength(1);
+    const [event] = published();
+    expect(event.type).toBe(type);
+    expect(event.input.audit).toMatchObject({
+      eventType: AuditEvent.BOOKING_STATUS_CHANGED,
+      payload: { from, to },
+    });
+  });
+
+  it('publishes a cancellation with the reason and the state before', async () => {
+    const { service, published } = setup();
+    const old = booking();
+    await service.cancelled(tx, old, actor, CancelledBy.STAFF, 'Болеет', []);
+    const [event] = published();
+    expect(event.type).toBe(BookingCancelled);
+    expect(event.input.data).toMatchObject({
+      bookingId: old.id,
+      reason: 'Болеет',
+      before: expect.objectContaining({ status: BookingStatus.CONFIRMED }),
+    });
+    expect(event.input.audit).toMatchObject({
+      eventType: AuditEvent.BOOKING_CANCELLED,
+      payload: { cancelledBy: CancelledBy.STAFF, reason: 'Болеет' },
+    });
+  });
+
+  it('publishes a due client notice by the system, without a journal entry', async () => {
+    const { service, published } = setup();
+    const due = booking({
+      clientNoticeFromStartAt: new Date('2026-09-23T10:00:00Z'),
+      clientNoticeFromTotal: new Prisma.Decimal('45'),
+    });
+    await service.clientNoticeDue(tx, due, ClientNoticeType.RESCHEDULED);
+    const [event] = published();
+    expect(event.type).toBe(BookingClientNoticeDue);
+    expect(event.input).toMatchObject({
+      actor: SYSTEM_ACTOR,
+      audit: null,
+      data: {
+        bookingId: due.id,
+        notice: ClientNoticeType.RESCHEDULED,
+        previousStartAt: '2026-09-23T10:00:00.000Z',
+        previousServicesTotal: '45.00',
+        cancellationReason: null,
+      },
     });
   });
 });

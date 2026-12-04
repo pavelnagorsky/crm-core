@@ -12,6 +12,11 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
 import { LocationService } from '../../location/services/location.service.js';
+import {
+  CertificateClientChanged,
+  CertificateExtended,
+  CertificateVoided,
+} from '../../loyalty/events/loyalty.events.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import { OrdersFacade } from '../../orders/orders.facade.js';
@@ -30,8 +35,11 @@ import {
   voidedPayload,
 } from '../rules/certificate-audit.rules.js';
 import { assertExtendTarget } from '../rules/certificate-extend.rules.js';
-import { assertRefundWithinBalance, voidRequestHash } from '../rules/certificate-void.rules.js';
-import { CertificateAuditService } from './certificate-audit.service.js';
+import {
+  assertRefundWithinBalance,
+  voidRequestHash,
+} from '../rules/certificate-void.rules.js';
+import { CertificateEventsService } from './certificate-events.service.js';
 import { CertificateReadService } from './certificate-read.service.js';
 import { VoidOutcome } from '../interfaces/certificate-void-outcome.interface.js';
 
@@ -48,7 +56,7 @@ export class CertificateOperationsService {
     private readonly payments: PaymentsFacade,
     private readonly locations: LocationService,
     private readonly reads: CertificateReadService,
-    private readonly audit: CertificateAuditService,
+    private readonly events: CertificateEventsService,
   ) {}
 
   /**
@@ -66,7 +74,7 @@ export class CertificateOperationsService {
       ? await this.clients.findInBrand(brandId, dto.clientId)
       : null;
     const reason = dto.reason?.trim() || null;
-    const outcome = await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async (tx) => {
       const before = await this.lockOwned(tx, brandId, accountId);
       const previous = before.clientId
         ? await tx.client.findUnique({
@@ -81,15 +89,17 @@ export class CertificateOperationsService {
         occurredAt: new Date(),
         actor,
       });
-      return { before, previous, changed: change.changed };
+      if (change.changed)
+        await this.events.publish(
+          tx,
+          CertificateClientChanged,
+          { accountId, clientId: client?.id ?? null },
+          AuditEvent.CERTIFICATE_CLIENT_CHANGED,
+          before,
+          actor,
+          clientChangedPayload(before, previous, client, reason),
+        );
     }, TRANSACTION);
-    if (outcome.changed)
-      this.audit.record(
-        AuditEvent.CERTIFICATE_CLIENT_CHANGED,
-        outcome.before,
-        actor,
-        clientChangedPayload(outcome.before, outcome.previous, client, reason),
-      );
     return this.reads.detail(brandId, accountId);
   }
 
@@ -107,23 +117,25 @@ export class CertificateOperationsService {
     const now = new Date();
     assertExtendTarget(dto.validUntil, this.loyalty.accountDay(account, now));
     const reason = dto.reason.trim();
-    const { before, after } = await this.db.$transaction(async (tx) => {
-      const locked = await this.lockOwned(tx, brandId, accountId);
-      const extended = await this.loyalty.extend(tx, {
+    await this.db.$transaction(async (tx) => {
+      const before = await this.lockOwned(tx, brandId, accountId);
+      const after = await this.loyalty.extend(tx, {
         accountId,
         validUntil: dto.validUntil,
         reason,
         occurredAt: now,
         actor,
       });
-      return { before: locked, after: extended };
+      await this.events.publish(
+        tx,
+        CertificateExtended,
+        { accountId, validUntil: dto.validUntil },
+        AuditEvent.CERTIFICATE_EXTENDED,
+        before,
+        actor,
+        extendedPayload(before, after, reason),
+      );
     }, TRANSACTION);
-    this.audit.record(
-      AuditEvent.CERTIFICATE_EXTENDED,
-      before,
-      actor,
-      extendedPayload(before, after, reason),
-    );
     return this.reads.detail(brandId, accountId);
   }
 
@@ -148,7 +160,9 @@ export class CertificateOperationsService {
       assertPaymentTrackingEnabled(
         await this.locations.getPaymentTracking(account.soldLocationId),
       );
-      const { timezone } = await this.locations.getLocale(account.soldLocationId);
+      const { timezone } = await this.locations.getLocale(
+        account.soldLocationId,
+      );
       refundAt = resolvePaymentDate(refund.occurredAt, timezone, now) ?? now;
     }
     const requestHash = voidRequestHash({
@@ -162,39 +176,42 @@ export class CertificateOperationsService {
           }
         : null,
     });
-    const outcome = await this.db.$transaction(
-      (tx): Promise<VoidOutcome> =>
-        this.voidInTransaction(tx, account, {
-          brandId,
-          reason,
-          refund: refund && amount ? { ...refund, amount } : null,
-          refundAt,
-          now,
-          requestHash,
-          idempotencyKey: dto.idempotencyKey,
-          actor,
-        }),
-      TRANSACTION,
-    );
-    if (outcome.changed && outcome.before) {
-      if (outcome.refund) this.payments.publish(outcome.refund, actor, null);
-      this.audit.record(
-        AuditEvent.CERTIFICATE_VOIDED,
-        outcome.before,
+    await this.db.$transaction(async (tx): Promise<VoidOutcome> => {
+      const result = await this.voidInTransaction(tx, account, {
+        brandId,
+        reason,
+        refund: refund && amount ? { ...refund, amount } : null,
+        refundAt,
+        now,
+        requestHash,
+        idempotencyKey: dto.idempotencyKey,
         actor,
-        voidedPayload(
-          outcome.before,
-          reason,
-          amount ? { amount, currency: account.currency } : null,
-        ),
-      );
-    }
+      });
+      if (result.changed && result.before)
+        await this.events.publish(
+          tx,
+          CertificateVoided,
+          { accountId },
+          AuditEvent.CERTIFICATE_VOIDED,
+          result.before,
+          actor,
+          voidedPayload(
+            result.before,
+            reason,
+            amount ? { amount, currency: account.currency } : null,
+          ),
+        );
+      return result;
+    }, TRANSACTION);
     return this.reads.detail(brandId, accountId);
   }
 
   private async voidInTransaction(
     tx: Prisma.TransactionClient,
-    account: Pick<LoyaltyAccount, 'id' | 'soldLocationId' | 'orderId' | 'currency'>,
+    account: Pick<
+      LoyaltyAccount,
+      'id' | 'soldLocationId' | 'orderId' | 'currency'
+    >,
     command: {
       brandId: string;
       reason: string;
@@ -219,9 +236,13 @@ export class CertificateOperationsService {
         command.idempotencyKey,
         command.requestHash,
       );
-      if (replay) return { changed: false, before: null, refund: null };
+      if (replay) return { changed: false, before: null };
       currency = (
-        await this.orders.lockSaleOrder(tx, account.soldLocationId, account.orderId)
+        await this.orders.lockSaleOrder(
+          tx,
+          account.soldLocationId,
+          account.orderId,
+        )
       ).currency;
     }
     const before = await this.lockOwned(tx, command.brandId, account.id);
@@ -234,28 +255,27 @@ export class CertificateOperationsService {
       locationId: null,
       actor: command.actor,
     });
-    if (!voided.changed) return { changed: false, before, refund: null };
-    const change = refund
-      ? await this.payments.refund(tx, {
-          locationId: account.soldLocationId,
-          orderId: account.orderId,
-          bookingId: null,
-          currency,
-          method:
-            refund.method === CertificateRefundMethod.CASH
-              ? PaymentMethod.CASH
-              : PaymentMethod.CARD,
-          accountId: null,
-          amount: refund.amount,
-          occurredAt: command.refundAt,
-          reason: command.reason,
-          idempotencyKey: command.idempotencyKey,
-          requestHash: command.requestHash,
-          orderReturnId: null,
-          actor: command.actor,
-        })
-      : null;
-    return { changed: true, before, refund: change };
+    if (!voided.changed) return { changed: false, before };
+    if (refund)
+      await this.payments.refund(tx, {
+        locationId: account.soldLocationId,
+        orderId: account.orderId,
+        bookingId: null,
+        currency,
+        method:
+          refund.method === CertificateRefundMethod.CASH
+            ? PaymentMethod.CASH
+            : PaymentMethod.CARD,
+        accountId: null,
+        amount: refund.amount,
+        occurredAt: command.refundAt,
+        reason: command.reason,
+        idempotencyKey: command.idempotencyKey,
+        requestHash: command.requestHash,
+        orderReturnId: null,
+        actor: command.actor,
+      });
+    return { changed: true, before };
   }
 
   /** The account locked FOR UPDATE; 404 for an unknown one or another brand's. */

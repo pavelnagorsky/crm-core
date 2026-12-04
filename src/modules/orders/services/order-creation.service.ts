@@ -16,6 +16,7 @@ import {
 } from '../rules/certificate-sale-total.rules.js';
 import { saleRequestHash } from '../rules/sale-request-hash.js';
 import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.constants.js';
+import { OrderCreated } from '../events/order.events.js';
 import { OrderAuditService } from './order-audit.service.js';
 import { OrderCertificateSaleService } from './order-certificate-sale.service.js';
 import { OrderDraftService } from './order-draft.service.js';
@@ -60,60 +61,60 @@ export class OrderCreationService {
         canOverridePrice,
       );
     }
-    const { order, draft } = await this.persistence.inTransaction(
-      async (tx) => {
-        const draft = await this.drafts.resolveDraft(
+    const { order } = await this.persistence.inTransaction(async (tx) => {
+      const draft = await this.drafts.resolveDraft(
+        locationId,
+        dto,
+        actor,
+        undefined,
+        tx,
+        undefined,
+        canOverridePrice,
+      );
+      const created = await tx.order.create({
+        data: {
           locationId,
-          dto,
-          actor,
-          undefined,
-          tx,
-          undefined,
-          canOverridePrice,
-        );
-        const created = await tx.order.create({
-          data: {
-            locationId,
-            bookingId: draft.bookingId,
-            clientId: draft.clientId,
-            clientName: draft.clientName,
-            clientPhone: draft.clientPhone,
-            currency: draft.location.currency,
-            occurredAt: draft.occurredAt,
-            note: draft.note,
-            promoCode: draft.promoCode,
-            createdById: actor.id ?? null,
-            createdByName: actor.name,
-            ...draft.totals,
-            items: { create: draft.items },
-          },
-          select: { id: true },
-        });
-        // The draft shows the price of now: promotions, the client discount, the promo code.
-        await this.productPricing.repriceDrafts(
-          tx,
-          locationId,
-          created.id,
-          this.drafts.requestChoices(dto.items),
-        );
-        const order = await this.persistence.refreshTotals(
-          tx,
-          locationId,
-          created.id,
-          { incrementVersion: false },
-        );
-        return { order, draft };
-      },
-    );
-    this.audits.record(
-      draft.location.brandId,
-      locationId,
-      order.id,
-      AuditEvent.ORDER_CREATED,
-      AuditActionType.CREATE,
-      actor,
-      this.createdPayload(order),
-    );
+          bookingId: draft.bookingId,
+          clientId: draft.clientId,
+          clientName: draft.clientName,
+          clientPhone: draft.clientPhone,
+          currency: draft.location.currency,
+          occurredAt: draft.occurredAt,
+          note: draft.note,
+          promoCode: draft.promoCode,
+          createdById: actor.id ?? null,
+          createdByName: actor.name,
+          ...draft.totals,
+          items: { create: draft.items },
+        },
+        select: { id: true },
+      });
+      // The draft shows the price of now: promotions, the client discount, the promo code.
+      await this.productPricing.repriceDrafts(
+        tx,
+        locationId,
+        created.id,
+        this.drafts.requestChoices(dto.items),
+      );
+      const order = await this.persistence.refreshTotals(
+        tx,
+        locationId,
+        created.id,
+        { incrementVersion: false },
+      );
+      await this.audits.record(
+        tx,
+        OrderCreated,
+        draft.location.brandId,
+        locationId,
+        order.id,
+        AuditEvent.ORDER_CREATED,
+        AuditActionType.CREATE,
+        actor,
+        this.createdPayload(order),
+      );
+      return { order };
+    });
     return order;
   }
 
@@ -230,6 +231,17 @@ export class OrderCreationService {
         certificates,
         actor,
       );
+      await this.audits.record(
+        tx,
+        OrderCreated,
+        draft.location.brandId,
+        locationId,
+        sold.id,
+        AuditEvent.ORDER_CREATED,
+        AuditActionType.CREATE,
+        actor,
+        this.createdPayload(sold),
+      );
       const payment = paymentRequest
         ? await this.orderPayments.recordInLockedSale(
             tx,
@@ -243,18 +255,6 @@ export class OrderCreationService {
         : null;
       return { order: sold, draft, created: true, payment };
     });
-    if (result.created && result.draft) {
-      this.audits.record(
-        result.draft.location.brandId,
-        locationId,
-        result.order.id,
-        AuditEvent.ORDER_CREATED,
-        AuditActionType.CREATE,
-        actor,
-        this.createdPayload(result.order),
-      );
-      this.orderPayments.publish(result.payment, actor);
-    }
     return result.order;
   }
 
@@ -297,4 +297,3 @@ export class OrderCreationService {
     }
   }
 }
-

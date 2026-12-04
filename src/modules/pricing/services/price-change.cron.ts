@@ -8,7 +8,7 @@ import {
   PRICE_CHANGE_CRON,
   PRICE_CHANGE_TX_TIMEOUT_MS,
 } from '../constants/price-change.constants.js';
-import { PriceChangeApplied } from '../interfaces/price-change-applied.interface.js';
+import { PriceChangeApplyResult } from '../interfaces/price-change-apply-result.interface.js';
 import {
   PRICE_CHANGE_SYSTEM_ACTOR,
   PriceChangeApplier,
@@ -77,12 +77,12 @@ export class PriceChangeCron {
       select: { id: true },
     });
     for (const { id } of due) {
-      let applied: PriceChangeApplied | null;
+      let applied: PriceChangeApplyResult | null;
       try {
         applied = await this.db.$transaction(
           async (tx) => {
             await this.lock.lock(tx, locationId);
-            return this.applier.apply(tx, id, now);
+            return this.applier.apply(tx, id, now, PRICE_CHANGE_SYSTEM_ACTOR);
           },
           { timeout: PRICE_CHANGE_TX_TIMEOUT_MS },
         );
@@ -97,7 +97,7 @@ export class PriceChangeCron {
       if (!applied) continue;
       // The change is committed: a failed announcement does not hold the next ones back.
       try {
-        await this.applier.announce(applied, PRICE_CHANGE_SYSTEM_ACTOR);
+        await this.applier.announce(applied);
       } catch (error) {
         this.logger.error(
           `Announcing price change ${id} failed`,

@@ -1,4 +1,3 @@
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Client, Prisma } from '@prisma/client';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { UpdateClientDto } from '../dto/update-client.dto.js';
@@ -54,10 +53,14 @@ describe('ClientsService personal discount (docs/pricing-stage7-api.md)', () => 
   const findFirst = vi.fn();
   const update = vi.fn();
   const create = vi.fn();
-  const emit = vi.fn();
+  const publish = vi.fn();
+  const tx = { client: { update, create } };
   const service = new ClientsService(
-    { client: { findFirst, update, create } } as never,
-    { emit } as unknown as EventEmitter2,
+    {
+      client: { findFirst },
+      $transaction: (work: (client: typeof tx) => unknown) => work(tx),
+    } as never,
+    { publish } as never,
   );
   let current: Client;
 
@@ -96,7 +99,7 @@ describe('ClientsService personal discount (docs/pricing-stage7-api.md)', () => 
     const data = update.mock.calls[0][0].data;
     expect(data).not.toHaveProperty('servicesDiscountPercent');
     expect(data).not.toHaveProperty('productsDiscountPercent');
-    expect(emit).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it('clears services with null, keeps products and audits the change', async () => {
@@ -104,7 +107,7 @@ describe('ClientsService personal discount (docs/pricing-stage7-api.md)', () => 
     const data = update.mock.calls[0][0].data;
     expect(data.servicesDiscountPercent).toBeNull();
     expect(data).not.toHaveProperty('productsDiscountPercent');
-    expect(emit.mock.calls[0][1].payload.changes).toEqual([
+    expect(publish.mock.calls[0][2].audit.payload.changes).toEqual([
       { field: 'servicesDiscountPercent', from: '10', to: '—' },
     ]);
   });
@@ -114,7 +117,7 @@ describe('ClientsService personal discount (docs/pricing-stage7-api.md)', () => 
     const data = update.mock.calls[0][0].data;
     expect(data.servicesDiscountPercent).toBe('15.50');
     expect(data.productsDiscountPercent).toBeNull();
-    expect(emit.mock.calls[0][1].payload.changes).toEqual([
+    expect(publish.mock.calls[0][2].audit.payload.changes).toEqual([
       { field: 'servicesDiscountPercent', from: '10', to: '15.5' },
       { field: 'productsDiscountPercent', from: '5', to: '—' },
     ]);

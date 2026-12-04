@@ -47,6 +47,7 @@ function setup() {
     $transaction: vi.fn(async (callback) => callback(db)),
   };
   const location = { findById: vi.fn(async () => ({ timezone: 'UTC' })) };
+  const events = { edited: vi.fn() };
   const service = new BookingRescheduleService(
     db as never,
     calendar as never,
@@ -59,15 +60,16 @@ function setup() {
     { cancelPendingForBooking: vi.fn() } as never,
     {} as never,
     clientNotificationsStub() as never,
+    events as never,
   );
-  return { old, service, calendar, db, staff };
+  return { old, service, calendar, db, staff, events };
 }
 
 describe('Parallel booking rescheduling', () => {
   const actor = { name: 'Admin', role: AuditActorRole.OWNER };
 
   it('shifts the entire team with independent durations and excludes all old events', async () => {
-    const { old, service, calendar, db } = setup();
+    const { old, service, calendar, db, events } = setup();
     await service.reschedule(
       old,
       { startAt: '2026-11-10T12:00:00' },
@@ -100,6 +102,8 @@ describe('Parallel booking rescheduling', () => {
       ['event-a', 'event-b'],
       db,
     );
+    // The move is published in its own transaction.
+    expect(events.edited).toHaveBeenCalledExactlyOnceWith(db, old, old, actor);
   });
 
   it('changes only the specified saved item and preserves all prices', async () => {

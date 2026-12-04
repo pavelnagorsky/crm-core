@@ -754,6 +754,7 @@ model Brand {
   subscription          Subscription?
   certificateTemplates  CertificateTemplate[]
   loyaltyAccounts       LoyaltyAccount[]
+  staffNotifications    StaffNotification[]
 
   @@index([deletedAt])
 }
@@ -2141,6 +2142,14 @@ model SmsConnection {
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
 }
 
+/// Domain events client notifications already handled: a redelivered event sends nothing twice.
+model ClientNotificationEvent {
+  eventId   String   @id
+  handledAt DateTime @default(now())
+
+  @@index([handledAt])
+}
+
 /// What clients of the location hear about their bookings, by event and channel. A null text is the default one.
 model LocationClientNotifications {
   locationId               String   @id
@@ -2174,8 +2183,8 @@ model LocationClientNotifications {
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
 }
 
-/// What happened that a staff member sees in the bell and by email (docs/staff-notifications-api.md).
-enum StaffNotificationEvent {
+/// What a staff member sees in the bell and by email (docs/staff-notifications-api.md); the front builds the text from it and `data`.
+enum StaffNotificationKind {
   BOOKING_CREATED
   BOOKING_REQUESTED
   BOOKING_CHANGED
@@ -2212,30 +2221,39 @@ enum StaffNotificationScope {
 
 /// One notification of one person. No foreign keys to the booking or review: they may go, the row lives its 14 days.
 model StaffNotification {
-  id          String                  @id @default(uuid())
-  userId      String
-  locationId  String
+  id            String                 @id @default(uuid())
+  userId        String
+  brandId       String
+  /// Null: a notification of the whole brand, shown in the feed of every location of it.
+  locationId    String?
   /// Null while a colleague's change waits out its 2 minutes.
-  event       StaffNotificationEvent?
-  byClient    Boolean                 @default(false)
-  bookingId   String?
-  reviewId    String?
-  /// The text data as of the event (StaffNotificationPayload).
-  payload     Json
+  kind          StaffNotificationKind?
+  /// The domain event that created the row; a redelivered event creates nothing new. Null in rows made before events.
+  sourceEventId String?
+  byClient      Boolean                @default(false)
+  bookingId     String?
+  reviewId      String?
+  /// StaffNotificationData by kind; empty while a colleague's change waits.
+  payload       Json
+  /// StaffNotificationLink: where a click leads.
+  link          Json
   /// A colleague's change: later changes of the booking fold into this row until it is delivered.
-  coalesce    Boolean                 @default(false)
+  coalesce      Boolean                @default(false)
   /// StaffNoticeBaseline: the booking before the first folded change.
-  baseline    Json?
-  deliverAt   DateTime
-  deliveredAt DateTime?
-  readAt      DateTime?
-  emailedAt   DateTime?
-  createdAt   DateTime                @default(now())
+  baseline      Json?
+  deliverAt     DateTime
+  deliveredAt   DateTime?
+  readAt        DateTime?
+  emailedAt     DateTime?
+  createdAt     DateTime               @default(now())
 
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brand    Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  location Location? @relation(fields: [locationId], references: [id], onDelete: Cascade)
 
+  @@unique([sourceEventId, userId, kind])
   @@index([userId, locationId, deliveredAt])
+  @@index([userId, brandId, deliveredAt])
   @@index([userId, bookingId])
   @@index([deliverAt])
   @@index([createdAt])

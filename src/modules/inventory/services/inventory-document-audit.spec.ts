@@ -53,7 +53,14 @@ describe('Inventory document audit', () => {
   };
   const db = { $transaction: vi.fn() };
   const drafts = { prepare: vi.fn() };
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
+  /** The audit entries published, with the brand and location of their event. */
+  const audits = () =>
+    events.publish.mock.calls.map(([, , input]) => ({
+      brandId: input.brandId,
+      locationId: input.locationId,
+      ...input.audit,
+    }));
   const movements = { applyDocumentMovement: vi.fn() };
   const locations = { findById: vi.fn(), acquireActiveOperationLock: vi.fn() };
   const products = { resolveForInventory: vi.fn() };
@@ -74,11 +81,8 @@ describe('Inventory document audit', () => {
     locations.findById.mockResolvedValue({ id: 'source', brandId: 'brand' });
     locations.acquireActiveOperationLock.mockResolvedValue(true);
     tx.inventoryDocument.findFirst.mockResolvedValue(document);
-    db.$transaction.mockImplementation(async (operation) => {
-      const result = await operation(tx);
-      expect(events.emit).not.toHaveBeenCalled();
-      return result;
-    });
+    db.$transaction.mockImplementation(async (operation) => operation(tx));
+    events.publish.mockResolvedValue('event');
   });
 
   it('retains item quantities and costs when the item count is unchanged', async () => {
@@ -109,7 +113,8 @@ describe('Inventory document audit', () => {
       },
       actor,
     );
-    const audit = events.emit.mock.calls[0][1];
+    expect(events.publish.mock.calls[0][0]).toBe(tx);
+    const audit = audits()[0];
     const items = audit.payload.changes.find(
       (change: { field: string }) => change.field === 'items',
     );
@@ -119,7 +124,7 @@ describe('Inventory document audit', () => {
     expect(audit.payload.itemCount).toBe(1);
   });
 
-  it('records a posted transfer in both locations after the transaction commits', async () => {
+  it('records a posted transfer in both locations in the transaction', async () => {
     products.resolveForInventory.mockResolvedValue([
       { id: 'destination-product', productId: 'product' },
     ]);
@@ -141,9 +146,11 @@ describe('Inventory document audit', () => {
       InventoryDocumentTargetStatus.POSTED,
       actor,
     );
-    expect(events.emit).toHaveBeenCalledTimes(2);
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledTimes(2);
+    expect(events.publish.mock.calls.every(([client]) => client === tx)).toBe(
+      true,
+    );
+    expect(audits()).toContainEqual(
       expect.objectContaining({
         brandId: 'brand',
         locationId: 'source',
@@ -151,8 +158,7 @@ describe('Inventory document audit', () => {
         eventType: 'INVENTORY_DOCUMENT_POSTED',
       }),
     );
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(audits()).toContainEqual(
       expect.objectContaining({
         brandId: 'brand',
         locationId: 'destination',
@@ -185,6 +191,6 @@ describe('Inventory document audit', () => {
         actor,
       ),
     ).rejects.toThrow('Save failed');
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 });

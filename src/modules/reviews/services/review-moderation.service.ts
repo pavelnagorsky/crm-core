@@ -7,7 +7,14 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { BookingVisitsService } from '../../bookings/visits/services/booking-visits.service.js';
+import {
+  ReviewDeleted,
+  ReviewReplied,
+  ReviewReplyDeleted,
+  ReviewVisibilityChanged,
+} from '../events/review.events.js';
 import { ReviewSearchRequestDto } from '../dto/review-search-request.dto.js';
 import { ReviewSummaryRequestDto } from '../dto/review-summary-request.dto.js';
 import { UpdateReviewVisibilityDto } from '../dto/update-review-visibility.dto.js';
@@ -96,6 +103,8 @@ export class ReviewModerationService {
           hiddenAt: hiding ? (before.hiddenAt ?? new Date()) : null,
           hiddenReason: reason,
         },
+        ReviewVisibilityChanged,
+        { reviewId: id, status: dto.status },
         AuditEvent.REVIEW_VISIBILITY_CHANGED,
         actor,
       ),
@@ -114,6 +123,8 @@ export class ReviewModerationService {
       await this.apply(
         before,
         { replyText: text, repliedAt: new Date(), repliedByName: actor.name },
+        ReviewReplied,
+        { reviewId: id },
         AuditEvent.REVIEW_REPLIED,
         actor,
       ),
@@ -134,6 +145,8 @@ export class ReviewModerationService {
     await this.apply(
       before,
       { replyText: null, repliedAt: null, repliedByName: null },
+      ReviewReplyDeleted,
+      { reviewId: id },
       AuditEvent.REVIEW_REPLY_DELETED,
       actor,
     );
@@ -147,44 +160,56 @@ export class ReviewModerationService {
   ): Promise<void> {
     const before = await this.findOwned(locationId, id);
     try {
-      await this.db.review.delete({ where: { id } });
+      await this.db.$transaction(async (tx) => {
+        await tx.review.delete({ where: { id } });
+        await this.audit.publish(
+          tx,
+          ReviewDeleted,
+          { reviewId: id },
+          {
+            actor,
+            eventType: AuditEvent.REVIEW_DELETED,
+            actionType: AuditActionType.DELETE,
+            before,
+            after: null,
+          },
+        );
+      });
     } catch (error) {
       throw this.mapNotFound(error);
     }
     await this.aggregates.invalidateLocation(locationId);
-    this.audit.emit({
-      actor,
-      eventType: AuditEvent.REVIEW_DELETED,
-      actionType: AuditActionType.DELETE,
-      before,
-      after: null,
-    });
   }
 
-  private async apply(
+  private async apply<TData>(
     before: ReviewWithStaff,
     data: Prisma.ReviewUpdateInput,
+    event: DomainEventType<TData>,
+    eventData: TData,
     eventType: AuditEvent,
     actor: AuditActor,
   ): Promise<ReviewWithStaff> {
     let review: ReviewWithStaff;
     try {
-      review = await this.db.review.update({
-        where: { id: before.id },
-        data,
-        include: { staff: true },
+      review = await this.db.$transaction(async (tx) => {
+        const updated = await tx.review.update({
+          where: { id: before.id },
+          data,
+          include: { staff: true },
+        });
+        await this.audit.publish(tx, event, eventData, {
+          actor,
+          eventType,
+          actionType: AuditActionType.MODIFY,
+          before,
+          after: updated,
+        });
+        return updated;
       });
     } catch (error) {
       throw this.mapNotFound(error);
     }
     await this.aggregates.invalidateLocation(review.locationId);
-    this.audit.emit({
-      actor,
-      eventType,
-      actionType: AuditActionType.MODIFY,
-      before,
-      after: review,
-    });
     return review;
   }
 

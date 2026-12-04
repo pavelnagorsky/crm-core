@@ -31,7 +31,7 @@ describe('Staff access revocation transaction', () => {
     revokeStaffAccess: vi.fn(),
     invalidateUsers: vi.fn(),
   };
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const service = new StaffService(
     db as never,
     events as never,
@@ -97,13 +97,16 @@ describe('Staff access revocation transaction', () => {
       ]);
       expect(transactionCompleted).toBe(true);
       if (operation === 'delete')
-        expect(events.emit).toHaveBeenCalledWith(
-          'audit',
+        expect(events.publish).toHaveBeenCalledWith(
+          tx,
+          expect.objectContaining({ type: 'staff.deleted' }),
           expect.objectContaining({
-            eventType: 'STAFF_DELETED',
-            entityId: 'staff-1',
             locationId: 'location-1',
             actor,
+            audit: expect.objectContaining({
+              eventType: 'STAFF_DELETED',
+              entityId: 'staff-1',
+            }),
           }),
         );
     },
@@ -119,7 +122,7 @@ describe('Staff access revocation transaction', () => {
 
       expect(access.invalidateUsers).not.toHaveBeenCalled();
       expect(transactionCompleted).toBe(false);
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
     },
   );
 

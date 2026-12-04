@@ -102,12 +102,10 @@ export class ServicePriceImportService {
           ),
       effectiveDate === null
         ? Promise.resolve([])
-        : this.writer.findConflicts(
-            this.db,
-            locationId,
-            effectiveDate,
-            { serviceIds: change.serviceIds, bundleIds: change.bundleIds },
-          ),
+        : this.writer.findConflicts(this.db, locationId, effectiveDate, {
+            serviceIds: change.serviceIds,
+            bundleIds: change.bundleIds,
+          }),
     ]);
     const counts = this.counts(plan, change);
     return {
@@ -120,8 +118,7 @@ export class ServicePriceImportService {
       affectedBookingsCount,
       conflicts,
       canApply:
-        plan.errors.length === 0 &&
-        (counts.newServices > 0 || counts.rows > 0),
+        plan.errors.length === 0 && (counts.newServices > 0 || counts.rows > 0),
     };
   }
 
@@ -175,6 +172,12 @@ export class ServicePriceImportService {
             categoryName: item.categoryName,
           })),
         );
+        await this.serviceImport.publishCreated(
+          tx,
+          locationId,
+          creation,
+          actor,
+        );
         const levelRows = creation.services.flatMap(({ service }, index) =>
           plan.newServices[index].levelPrices.map((level) => ({
             serviceId: service.id,
@@ -206,12 +209,14 @@ export class ServicePriceImportService {
       { timeout: PRICE_CHANGE_TX_TIMEOUT_MS },
     );
 
-    await this.afterCommit(locationId, done, actor);
+    await this.afterCommit(locationId, done);
     return {
       change: await this.summary(done.written),
       createdServicesCount: done.creation.services.length,
       createdCategoriesCount: done.creation.categories.length,
-      createdServiceIds: done.creation.services.map(({ service }) => service.id),
+      createdServiceIds: done.creation.services.map(
+        ({ service }) => service.id,
+      ),
     };
   }
 
@@ -222,16 +227,9 @@ export class ServicePriceImportService {
       written: PriceChangeWriteResult | null;
       due: PriceChangeWriteResult['dueApplied'];
     },
-    actor: AuditActor,
   ): Promise<void> {
-    await this.serviceImport.afterCommit(locationId, done.creation, actor);
-    if (done.written)
-      await this.writer.afterCommit(
-        locationId,
-        done.written,
-        actor,
-        true,
-      );
+    await this.serviceImport.afterCommit(locationId, done.creation);
+    if (done.written) await this.writer.afterCommit(locationId, done.written);
     else await this.writer.afterCommitDue(locationId, done.due ?? []);
     if (done.creation.services.length > 0)
       await this.cache.invalidate(CacheDependency.pricing(locationId));

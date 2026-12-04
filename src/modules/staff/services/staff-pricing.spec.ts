@@ -1,4 +1,3 @@
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { HttpStatus } from '@nestjs/common';
 import { StaffService } from './staff.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -36,7 +35,7 @@ function setup(options: { level?: { id: string; isDefault: boolean } | null }) {
   const invalidate = vi.fn().mockResolvedValue(undefined);
   const service = new StaffService(
     { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) } as never,
-    { emit: vi.fn() } as unknown as EventEmitter2,
+    { publish: vi.fn() } as never,
     {} as never,
     {} as never,
     {} as never,

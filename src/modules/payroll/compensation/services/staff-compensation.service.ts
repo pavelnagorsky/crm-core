@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, StaffCompensationPlan } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
@@ -7,15 +6,15 @@ import { PrismaErrorCode } from '../../../../shared/database/prisma-error-codes.
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { ServiceCatalogFacade } from '../../../services/catalog/service-catalog.facade.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
+import { StaffCompensationUpdated } from '../../events/staff-compensation.events.js';
 import { ReplaceCompensationPlanDto } from '../dto/replace-compensation-plan.dto.js';
 import { CommissionBase } from '../enums/commission-base.enum.js';
 import { CompensationSalaryMode } from '../enums/compensation-salary-mode.enum.js';
@@ -29,7 +28,7 @@ export class StaffCompensationService {
     private readonly staffService: StaffService,
     private readonly serviceCatalog: ServiceCatalogFacade,
     private readonly locationService: LocationService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async listHistory(staffId: string): Promise<CompensationPlanWithRates[]> {
@@ -127,7 +126,8 @@ export class StaffCompensationService {
     assertCompensationVersionStart(latest, effectiveFrom);
     const serviceRates = this.nextServiceRates(dto, latest);
 
-    const plan = await this.db.$transaction(async (tx) => {
+    const { currency } = await this.locationService.getLocale(staff.locationId);
+    return this.db.$transaction(async (tx) => {
       if (latest && latest.effectiveTo === null) {
         await tx.staffCompensationPlan.update({
           where: { id: latest.id },
@@ -135,8 +135,9 @@ export class StaffCompensationService {
         });
       }
 
+      let plan: StaffCompensationPlan;
       try {
-        return await tx.staffCompensationPlan.create({
+        plan = await tx.staffCompensationPlan.create({
           data: {
             locationId: staff.locationId,
             staffId,
@@ -168,30 +169,30 @@ export class StaffCompensationService {
         }
         throw e;
       }
+      await this.publisher.publish(tx, StaffCompensationUpdated, {
+        locationId: staff.locationId,
+        actor,
+        subject: { type: AuditEntity.STAFF, id: staffId },
+        data: { staffId, planId: plan.id },
+        audit: {
+          entityType: AuditEntity.STAFF,
+          entityId: staffId,
+          eventType: AuditEvent.STAFF_COMPENSATION_UPDATED,
+          actionType: AuditActionType.MODIFY,
+          payload: {
+            effectiveFrom: dto.effectiveFrom,
+            serviceCommissionPercent: dto.serviceCommissionPercent ?? null,
+            productCommissionPercent: dto.productCommissionPercent ?? null,
+            fixedSalaryAmount: dto.fixedSalaryAmount ?? null,
+            hourlyRate: dto.hourlyRate ?? null,
+            salaryMode: plan.salaryMode,
+            commissionBase: plan.commissionBase,
+            currency,
+          },
+        },
+      });
+      return plan;
     });
-
-    const { currency } = await this.locationService.getLocale(staff.locationId);
-    const event: AuditLogEvent = {
-      locationId: staff.locationId,
-      entityType: AuditEntity.STAFF,
-      entityId: staffId,
-      eventType: AuditEvent.STAFF_COMPENSATION_UPDATED,
-      actionType: AuditActionType.MODIFY,
-      occurredAt: new Date(),
-      actor,
-      payload: {
-        effectiveFrom: dto.effectiveFrom,
-        serviceCommissionPercent: dto.serviceCommissionPercent ?? null,
-        productCommissionPercent: dto.productCommissionPercent ?? null,
-        fixedSalaryAmount: dto.fixedSalaryAmount ?? null,
-        hourlyRate: dto.hourlyRate ?? null,
-        salaryMode: plan.salaryMode,
-        commissionBase: plan.commissionBase,
-        currency,
-      },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
-    return plan;
   }
 
   private nextServiceRates(

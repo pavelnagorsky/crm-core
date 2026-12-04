@@ -4,7 +4,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, Staff, StaffShift, StaffStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
@@ -22,13 +21,19 @@ import regularExpressions from '../../../shared/regular-expressions.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AccessService } from '../../access/services/access.service.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { STAFF_AUDIT_FIELDS } from '../../audit/fields/staff.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
+import {
+  StaffCreated,
+  StaffDeleted,
+  StaffShiftsUpdated,
+  StaffStatusChanged,
+  StaffUpdated,
+} from '../events/staff.events.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { UserService } from '../../user/services/user.service.js';
@@ -183,7 +188,7 @@ export class StaffService {
   }
   constructor(
     private readonly db: DatabaseService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
     private readonly locationService: LocationService,
     private readonly access: AccessService,
     private readonly users: UserService,
@@ -493,7 +498,7 @@ export class StaffService {
         dto.priceLevelId,
         tx,
       );
-      return tx.staff.create({
+      const created = await tx.staff.create({
         data: {
           locationId,
           name: dto.name,
@@ -514,21 +519,24 @@ export class StaffService {
         },
         include: { avatarFile: true },
       });
+      await this.publisher.publish(tx, StaffCreated, {
+        locationId,
+        actor,
+        subject: { type: AuditEntity.STAFF, id: created.id },
+        data: { staffId: created.id },
+        audit: {
+          entityType: AuditEntity.STAFF,
+          entityId: created.id,
+          eventType: AuditEvent.STAFF_CREATED,
+          actionType: AuditActionType.CREATE,
+          payload: { name: created.name },
+        },
+      });
+      return created;
     });
     await this.cache.invalidate(CacheDependency.staffDirectory(locationId));
     if (staff.priceLevelId || dto.serviceIds?.length)
       await this.cache.invalidate(CacheDependency.pricing(locationId));
-    const event: AuditLogEvent = {
-      locationId,
-      entityType: AuditEntity.STAFF,
-      entityId: staff.id,
-      eventType: AuditEvent.STAFF_CREATED,
-      actionType: AuditActionType.CREATE,
-      occurredAt: new Date(),
-      actor,
-      payload: { name: staff.name },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
     return staff;
   }
 
@@ -547,63 +555,67 @@ export class StaffService {
         actor,
       );
     }
-    const staff = await this.db.$transaction(async (tx) => {
-      const priceLevelId = await this.resolvePriceLevelId(
-        locationId,
-        dto.priceLevelId,
-        tx,
-      );
-      if (dto.serviceIds !== undefined)
-        await this.syncServices(tx, staffId, dto.serviceIds);
-      return tx.staff.update({
-        where: { id: staffId },
-        data: {
-          name: dto.name,
-          roleTitle: dto.roleTitle,
-          description: this.normalizeDescription(dto.description),
-          phone: dto.phone,
-          email: dto.email,
-          avatarFileId: dto.avatarFileId,
-          employmentType: dto.employmentType,
-          taxId: dto.taxId,
-          employeeNumber: dto.employeeNumber,
-          payoutMethod: dto.payoutMethod,
-          payoutNote: dto.payoutNote,
-          priceLevelId,
-        },
-        include: { avatarFile: true },
-      });
-    });
+    const { saved: staff, servicesChanged } = await this.db.$transaction(
+      async (tx) => {
+        const priceLevelId = await this.resolvePriceLevelId(
+          locationId,
+          dto.priceLevelId,
+          tx,
+        );
+        if (dto.serviceIds !== undefined)
+          await this.syncServices(tx, staffId, dto.serviceIds);
+        const saved = await tx.staff.update({
+          where: { id: staffId },
+          data: {
+            name: dto.name,
+            roleTitle: dto.roleTitle,
+            description: this.normalizeDescription(dto.description),
+            phone: dto.phone,
+            email: dto.email,
+            avatarFileId: dto.avatarFileId,
+            employmentType: dto.employmentType,
+            taxId: dto.taxId,
+            employeeNumber: dto.employeeNumber,
+            payoutMethod: dto.payoutMethod,
+            payoutNote: dto.payoutNote,
+            priceLevelId,
+          },
+          include: { avatarFile: true },
+        });
+        const changes = diffFields(old, saved, STAFF_AUDIT_FIELDS).filter(
+          (change) => change.field !== 'status',
+        );
+        if (dto.serviceIds !== undefined) {
+          const before = JSON.stringify(
+            old.staffServices.map((item) => item.serviceId).sort(),
+          );
+          const after = JSON.stringify([...new Set(dto.serviceIds)].sort());
+          if (before !== after)
+            changes.push({ field: 'services', from: before, to: after });
+        }
+        if (changes.length > 0)
+          await this.publisher.publish(tx, StaffUpdated, {
+            locationId,
+            actor,
+            subject: { type: AuditEntity.STAFF, id: staffId },
+            data: { staffId },
+            audit: {
+              entityType: AuditEntity.STAFF,
+              entityId: staffId,
+              eventType: AuditEvent.STAFF_UPDATED,
+              actionType: AuditActionType.MODIFY,
+              payload: { changes },
+            },
+          });
+        return {
+          saved,
+          servicesChanged: changes.some((c) => c.field === 'services'),
+        };
+      },
+    );
     await this.cache.invalidate(CacheDependency.staffDirectory(locationId));
-    const changes = diffFields(old, staff, STAFF_AUDIT_FIELDS).filter(
-      (change) => change.field !== 'status',
-    );
-    if (dto.serviceIds !== undefined) {
-      const before = JSON.stringify(
-        old.staffServices.map((item) => item.serviceId).sort(),
-      );
-      const after = JSON.stringify([...new Set(dto.serviceIds)].sort());
-      if (before !== after)
-        changes.push({ field: 'services', from: before, to: after });
-    }
-    const servicesChanged = changes.some(
-      (change) => change.field === 'services',
-    );
     if (servicesChanged || old.priceLevelId !== staff.priceLevelId)
       await this.cache.invalidate(CacheDependency.pricing(locationId));
-    if (changes.length > 0) {
-      const event: AuditLogEvent = {
-        locationId,
-        entityType: AuditEntity.STAFF,
-        entityId: staffId,
-        eventType: AuditEvent.STAFF_UPDATED,
-        actionType: AuditActionType.MODIFY,
-        occurredAt: new Date(),
-        actor,
-        payload: { changes },
-      };
-      this.eventEmitter.emit(AUDIT_EVENT, event);
-    }
     return staff;
   }
 
@@ -706,7 +718,11 @@ export class StaffService {
         price: true,
         staff: { select: { name: true } },
       },
-      orderBy: [{ staff: { name: 'asc' } }, { staffId: 'asc' }, { serviceId: 'asc' }],
+      orderBy: [
+        { staff: { name: 'asc' } },
+        { staffId: 'asc' },
+        { serviceId: 'asc' },
+      ],
     });
     return rows.map(({ staffId, serviceId, price, staff }) => ({
       staffId,
@@ -1067,26 +1083,28 @@ export class StaffService {
           where: { staffId, date: { gte: now } },
         });
       }
+      await this.publisher.publish(tx, StaffStatusChanged, {
+        locationId,
+        actor,
+        subject: { type: AuditEntity.STAFF, id: staffId },
+        data: { staffId, status: dto.status },
+        audit: {
+          entityType: AuditEntity.STAFF,
+          entityId: staffId,
+          eventType: AuditEvent.STAFF_UPDATED,
+          actionType: AuditActionType.MODIFY,
+          payload: {
+            changes: [{ field: 'status', from: staff.status, to: dto.status }],
+          },
+        },
+        occurredAt: now,
+      });
       return dto.status === StaffStatus.INACTIVE ? current.userId : null;
     });
     if (revokedUserId) await this.access.invalidateUsers([revokedUserId]);
 
     await this.cache.invalidate(CacheDependency.staffDirectory(locationId));
     await this.cache.invalidate(CacheDependency.staffSchedule(locationId));
-
-    const event: AuditLogEvent = {
-      locationId,
-      entityType: AuditEntity.STAFF,
-      entityId: staffId,
-      eventType: AuditEvent.STAFF_UPDATED,
-      actionType: AuditActionType.MODIFY,
-      occurredAt: now,
-      actor,
-      payload: {
-        changes: [{ field: 'status', from: staff.status, to: dto.status }],
-      },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
   }
 
   async delete(
@@ -1112,6 +1130,20 @@ export class StaffService {
           actor?.id ?? 'system',
         );
         await tx.staff.delete({ where: { id: staffId } });
+        await this.publisher.publish(tx, StaffDeleted, {
+          brandId: location.brandId,
+          locationId,
+          actor,
+          subject: { type: AuditEntity.STAFF, id: staffId },
+          data: { staffId },
+          audit: {
+            entityType: AuditEntity.STAFF,
+            entityId: staffId,
+            eventType: AuditEvent.STAFF_DELETED,
+            actionType: AuditActionType.DELETE,
+            payload: { name: staff.name },
+          },
+        });
         return current.userId;
       });
       if (removedUserId) await this.access.invalidateUsers([removedUserId]);
@@ -1129,17 +1161,6 @@ export class StaffService {
     }
     await this.cache.invalidate(CacheDependency.staffDirectory(locationId));
     await this.cache.invalidate(CacheDependency.staffSchedule(locationId));
-    this.eventEmitter.emit(AUDIT_EVENT, {
-      brandId: location.brandId,
-      locationId,
-      entityType: AuditEntity.STAFF,
-      entityId: staffId,
-      eventType: AuditEvent.STAFF_DELETED,
-      actionType: AuditActionType.DELETE,
-      occurredAt: new Date(),
-      actor,
-      payload: { name: staff.name },
-    } satisfies AuditLogEvent);
   }
 
   private async protectPlatformAccount(
@@ -1208,7 +1229,10 @@ export class StaffService {
         where: { staffId, date: { gte: from, lte: to } },
       });
 
-      if (dto.shifts.length === 0) return { before, after: [] as StaffShift[] };
+      if (dto.shifts.length === 0) {
+        await this.publishShifts(tx, staff, dto, actor, before, []);
+        return { before, after: [] as StaffShift[] };
+      }
 
       await tx.staffShift.createMany({
         data: dto.shifts.map((s) => ({
@@ -1227,36 +1251,45 @@ export class StaffService {
         },
         orderBy: { date: 'asc' },
       });
+      await this.publishShifts(tx, staff, dto, actor, before, after);
       return { before, after };
     });
 
     await this.cache.invalidate(CacheDependency.staffSchedule(locationId));
-
-    const event: AuditLogEvent = {
-      locationId: staff.locationId,
-      entityType: AuditEntity.STAFF,
-      entityId: staffId,
-      eventType: AuditEvent.STAFF_SHIFTS_UPDATED,
-      actionType: AuditActionType.MODIFY,
-      occurredAt: new Date(),
-      actor,
-      payload: {
-        startDate: dto.from,
-        endDate: dto.to,
-        before: result.before.map((shift) => ({
-          date: TimeUtils.dateOnlyStr(shift.date),
-          startTime: shift.startTime.toISOString().slice(11, 16),
-          endTime: shift.endTime.toISOString().slice(11, 16),
-        })),
-        after: result.after.map((shift) => ({
-          date: TimeUtils.dateOnlyStr(shift.date),
-          startTime: shift.startTime.toISOString().slice(11, 16),
-          endTime: shift.endTime.toISOString().slice(11, 16),
-        })),
-      },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
     return result.after;
+  }
+
+  private async publishShifts(
+    tx: Prisma.TransactionClient,
+    staff: Staff,
+    dto: ReplaceShiftsRequestDto,
+    actor: AuditActor,
+    before: StaffShift[],
+    after: StaffShift[],
+  ): Promise<void> {
+    const toItem = (shift: StaffShift) => ({
+      date: TimeUtils.dateOnlyStr(shift.date),
+      startTime: shift.startTime.toISOString().slice(11, 16),
+      endTime: shift.endTime.toISOString().slice(11, 16),
+    });
+    await this.publisher.publish(tx, StaffShiftsUpdated, {
+      locationId: staff.locationId,
+      actor,
+      subject: { type: AuditEntity.STAFF, id: staff.id },
+      data: { staffId: staff.id, from: dto.from, to: dto.to },
+      audit: {
+        entityType: AuditEntity.STAFF,
+        entityId: staff.id,
+        eventType: AuditEvent.STAFF_SHIFTS_UPDATED,
+        actionType: AuditActionType.MODIFY,
+        payload: {
+          startDate: dto.from,
+          endDate: dto.to,
+          before: before.map(toItem),
+          after: after.map(toItem),
+        },
+      },
+    });
   }
 }
 

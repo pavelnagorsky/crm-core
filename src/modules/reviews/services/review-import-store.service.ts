@@ -68,7 +68,7 @@ export class ReviewImportStoreService {
     });
   }
 
-  /** Called once per import: resets cached summaries and records one audit entry. */
+  /** Called once per import: resets cached summaries and records one audit entry in its own transaction. */
   async complete(
     locationId: string,
     completion: ReviewImportCompletion,
@@ -76,6 +76,8 @@ export class ReviewImportStoreService {
   ): Promise<void> {
     if (completion.importedCount === 0) return;
     await this.aggregates.invalidateLocation(locationId);
-    this.audit.emitImport(locationId, completion, actor);
+    await this.db.$transaction((tx) =>
+      this.audit.publishImport(tx, locationId, completion, actor),
+    );
   }
 }

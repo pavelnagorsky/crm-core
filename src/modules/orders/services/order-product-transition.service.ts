@@ -11,6 +11,8 @@ import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js'
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
+import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { InventorySaleLine } from '../../inventory/interfaces/inventory-sale-line.interface.js';
 import { InventoryFacade } from '../../inventory/inventory.facade.js';
@@ -26,6 +28,8 @@ import { OrderTransition } from '../interfaces/order-transition.interface.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.constants.js';
 import { paymentIntent } from '../../payments/rules/payment-request-hash.js';
+import { OrderItemsConfirmed, OrderVoided } from '../events/order.events.js';
+import { OrderAuditService } from './order-audit.service.js';
 import { OrderPaymentService } from './order-payment.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
 import { OrderProductPricingService } from './order-product-pricing.service.js';
@@ -44,6 +48,7 @@ export class OrderProductTransitionService {
     private readonly orderPayments: OrderPaymentService,
     private readonly productPricing: OrderProductPricingService,
     private readonly loyalty: LoyaltyFacade,
+    private readonly audits: OrderAuditService,
   ) {}
 
   async confirmItems(
@@ -106,6 +111,23 @@ export class OrderProductTransitionService {
               now,
             )
           : null;
+        if (transition.changed)
+          await this.audits.record(
+            tx,
+            OrderItemsConfirmed,
+            null,
+            locationId,
+            orderId,
+            AuditEvent.ORDER_ITEM_CONFIRMED,
+            AuditActionType.ACTION,
+            actor,
+            {
+              orderItemIds: dto.itemIds,
+              repricedItemIds: transition.repricedItemIds ?? [],
+              totalAmount: transition.order.totalAmount.toFixed(2),
+              currency: transition.order.currency,
+            },
+          );
         return { ...transition, payment };
       });
     } catch (error) {
@@ -183,6 +205,21 @@ export class OrderProductTransitionService {
         },
         include: orderInclude,
       });
+      await this.audits.record(
+        tx,
+        OrderVoided,
+        null,
+        locationId,
+        orderId,
+        AuditEvent.ORDER_VOIDED,
+        AuditActionType.ACTION,
+        actor,
+        {
+          totalAmount: voided.totalAmount.toFixed(2),
+          currency: voided.currency,
+          reason: voided.voidReason,
+        },
+      );
       return { order: voided, changed: true };
     });
   }

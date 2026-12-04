@@ -26,9 +26,9 @@ describe('levelFillPrice', () => {
   });
 
   it('adds a signed percent, half up, then rounds to the nearest step', () => {
-    expect(levelFillPrice(4990, spec(PriceLevelFillMode.PERCENT, 1500))).toEqual(
-      { price: 5739, invalid: false },
-    );
+    expect(
+      levelFillPrice(4990, spec(PriceLevelFillMode.PERCENT, 1500)),
+    ).toEqual({ price: 5739, invalid: false });
     expect(
       levelFillPrice(4990, spec(PriceLevelFillMode.PERCENT, 1500, 500)),
     ).toEqual({ price: 5500, invalid: false });
@@ -38,9 +38,9 @@ describe('levelFillPrice', () => {
   });
 
   it('adds a signed amount', () => {
-    expect(levelFillPrice(5000, spec(PriceLevelFillMode.AMOUNT, -1000))).toEqual(
-      { price: 4000, invalid: false },
-    );
+    expect(
+      levelFillPrice(5000, spec(PriceLevelFillMode.AMOUNT, -1000)),
+    ).toEqual({ price: 4000, invalid: false });
   });
 
   it('marks a price that is zero or below, also after rounding, as invalid', () => {
@@ -64,7 +64,7 @@ describe('levelFillPrice', () => {
 });
 
 describe('PriceLevelFillService', () => {
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const cache = { invalidate: vi.fn() };
   const levels = { findLevel: vi.fn(), listLevelPricesOfLevel: vi.fn() };
   const levelsWrite = { writeLevelPrices: vi.fn() };
@@ -183,12 +183,15 @@ describe('PriceLevelFillService', () => {
         tx,
       );
       expect(cache.invalidate).toHaveBeenCalledTimes(1);
-      expect(events.emit).toHaveBeenCalledWith(
-        expect.any(String),
+      expect(events.publish).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ type: 'price-level.prices-filled' }),
         expect.objectContaining({
-          eventType: AuditEvent.LEVEL_PRICES_FILLED,
-          entityId: 'top',
-          payload: { name: 'Top', updated: 2 },
+          audit: expect.objectContaining({
+            eventType: AuditEvent.LEVEL_PRICES_FILLED,
+            entityId: 'top',
+            payload: { name: 'Top', updated: 2 },
+          }),
         }),
       );
     });
@@ -202,7 +205,7 @@ describe('PriceLevelFillService', () => {
       );
       expect(updated).toBe(0);
       expect(db.$transaction).not.toHaveBeenCalled();
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
     });
 
     it('clears prices for BASE', async () => {
@@ -258,14 +261,24 @@ describe('PriceLevelFillService', () => {
       );
       expect(levelsWrite.writeLevelPrices).toHaveBeenCalled();
       await expect(
-        service.apply('location', 'top', { ...fill, serviceIds: ['gone'] }, actor),
+        service.apply(
+          'location',
+          'top',
+          { ...fill, serviceIds: ['gone'] },
+          actor,
+        ),
       ).rejects.toBeDefined();
     });
 
     it('refuses the default level', async () => {
       levels.findLevel.mockResolvedValueOnce({ id: 'std', isDefault: true });
       await expect(
-        service.apply('location', 'std', { ...fill, serviceIds: ['cut'] }, actor),
+        service.apply(
+          'location',
+          'std',
+          { ...fill, serviceIds: ['cut'] },
+          actor,
+        ),
       ).rejects.toMatchObject({ errorCode: 'PRICE_LEVEL_DEFAULT_PRICE' });
     });
   });

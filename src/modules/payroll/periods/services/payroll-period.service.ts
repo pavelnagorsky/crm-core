@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   PayrollPeriod,
   PayrollPeriodStatus,
@@ -17,15 +16,22 @@ import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../../audit/interfaces/audit-log-event.interface.js';
 import { AuditPayload } from '../../../audit/interfaces/audit-payload.interface.js';
+import { DomainEventType } from '../../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { StaffEarningsService } from '../../earnings/services/staff-earnings.service.js';
+import {
+  PayrollPeriodApproved,
+  PayrollPeriodCalculated,
+  PayrollPeriodCreated,
+  PayrollPeriodDeleted,
+  PayrollPeriodPaid,
+} from '../../events/payroll-period.events.js';
 import { CreatePayrollCorrectionDto } from '../dto/create-payroll-correction.dto.js';
 import { CreatePayrollPeriodDto } from '../dto/create-payroll-period.dto.js';
 import { PayrollPeriodSearchRequestDto } from '../dto/payroll-period-search-request.dto.js';
@@ -46,7 +52,7 @@ export class PayrollPeriodService {
     private readonly db: DatabaseService,
     private readonly earnings: StaffEarningsService,
     private readonly locationService: LocationService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
     private readonly calculations: PayrollCalculationService,
     private readonly locks: PayrollPeriodLockService,
   ) {}
@@ -79,7 +85,7 @@ export class PayrollPeriodService {
           ErrorCode.PAYROLL_PERIOD_OVERLAP,
           HttpStatus.CONFLICT,
         );
-      return tx.payrollPeriod.create({
+      const created = await tx.payrollPeriod.create({
         data: {
           locationId,
           name: dto.name ?? null,
@@ -88,15 +94,19 @@ export class PayrollPeriodService {
           currency,
         },
       });
+      await this.publishPayrollAudit(
+        tx,
+        PayrollPeriodCreated,
+        { periodId: created.id },
+        locationId,
+        created.id,
+        AuditEvent.PAYROLL_PERIOD_CREATED,
+        AuditActionType.CREATE,
+        actor,
+        { startDate: dto.startDate, endDate: dto.endDate },
+      );
+      return created;
     });
-    this.emitPayrollAudit(
-      locationId,
-      period.id,
-      AuditEvent.PAYROLL_PERIOD_CREATED,
-      AuditActionType.CREATE,
-      actor,
-      { startDate: dto.startDate, endDate: dto.endDate },
-    );
     return period;
   }
 
@@ -185,15 +195,18 @@ export class PayrollPeriodService {
         tx,
       );
       await tx.payrollPeriod.delete({ where: { id: periodId } });
+      await this.publishPayrollAudit(
+        tx,
+        PayrollPeriodDeleted,
+        { periodId },
+        period.locationId,
+        periodId,
+        AuditEvent.PAYROLL_PERIOD_DELETED,
+        AuditActionType.DELETE,
+        actor,
+        {},
+      );
     });
-    this.emitPayrollAudit(
-      period.locationId,
-      periodId,
-      AuditEvent.PAYROLL_PERIOD_DELETED,
-      AuditActionType.DELETE,
-      actor,
-      {},
-    );
   }
 
   async calculate(
@@ -206,16 +219,19 @@ export class PayrollPeriodService {
         ErrorCode.PAYROLL_PERIOD_INVALID_STATUS,
         HttpStatus.CONFLICT,
       );
-    const updated = await this.calculations.calculate(period);
-    this.emitPayrollAudit(
-      period.locationId,
-      periodId,
-      AuditEvent.PAYROLL_CALCULATED,
-      AuditActionType.ACTION,
-      actor,
-      { staffCount: updated.results.length },
+    return this.calculations.calculate(period, (tx, updated) =>
+      this.publishPayrollAudit(
+        tx,
+        PayrollPeriodCalculated,
+        { periodId, staffCount: updated.results.length },
+        period.locationId,
+        periodId,
+        AuditEvent.PAYROLL_CALCULATED,
+        AuditActionType.ACTION,
+        actor,
+        { staffCount: updated.results.length },
+      ),
     );
-    return updated;
   }
 
   async approve(periodId: string, actor: AuditActor): Promise<PayrollPeriod> {
@@ -228,7 +244,7 @@ export class PayrollPeriodService {
     }
     const updated = await this.db.$transaction(async (tx) => {
       await this.locks.lockUnchangedPeriod(period, tx);
-      return tx.payrollPeriod.update({
+      const saved = await tx.payrollPeriod.update({
         where: { id: periodId },
         data: {
           status: PayrollPeriodStatus.APPROVED,
@@ -237,15 +253,19 @@ export class PayrollPeriodService {
           approvedByName: actor.name,
         },
       });
+      await this.publishPayrollAudit(
+        tx,
+        PayrollPeriodApproved,
+        { periodId },
+        period.locationId,
+        periodId,
+        AuditEvent.PAYROLL_APPROVED,
+        AuditActionType.ACTION,
+        actor,
+        {},
+      );
+      return saved;
     });
-    this.emitPayrollAudit(
-      period.locationId,
-      periodId,
-      AuditEvent.PAYROLL_APPROVED,
-      AuditActionType.ACTION,
-      actor,
-      {},
-    );
     return updated;
   }
 
@@ -259,7 +279,7 @@ export class PayrollPeriodService {
     }
     const updated = await this.db.$transaction(async (tx) => {
       await this.locks.lockUnchangedPeriod(period, tx);
-      return tx.payrollPeriod.update({
+      const saved = await tx.payrollPeriod.update({
         where: { id: periodId },
         data: {
           status: PayrollPeriodStatus.PAID,
@@ -268,15 +288,19 @@ export class PayrollPeriodService {
           paidByName: actor.name,
         },
       });
+      await this.publishPayrollAudit(
+        tx,
+        PayrollPeriodPaid,
+        { periodId },
+        period.locationId,
+        periodId,
+        AuditEvent.PAYROLL_PAID,
+        AuditActionType.ACTION,
+        actor,
+        {},
+      );
+      return saved;
     });
-    this.emitPayrollAudit(
-      period.locationId,
-      periodId,
-      AuditEvent.PAYROLL_PAID,
-      AuditActionType.ACTION,
-      actor,
-      {},
-    );
     return updated;
   }
 
@@ -351,24 +375,29 @@ export class PayrollPeriodService {
     return result;
   }
 
-  private emitPayrollAudit(
+  private async publishPayrollAudit<TData>(
+    tx: Prisma.TransactionClient,
+    type: DomainEventType<TData>,
+    data: TData,
     locationId: string,
     entityId: string,
     eventType: AuditEvent,
     actionType: AuditActionType,
     actor: AuditActor,
     payload: AuditPayload,
-  ): void {
-    const event: AuditLogEvent = {
+  ): Promise<void> {
+    await this.publisher.publish(tx, type, {
       locationId,
-      entityType: AuditEntity.PAYROLL,
-      entityId,
-      eventType,
-      actionType,
-      occurredAt: new Date(),
       actor,
-      payload,
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
+      subject: { type: AuditEntity.PAYROLL, id: entityId },
+      data,
+      audit: {
+        entityType: AuditEntity.PAYROLL,
+        entityId,
+        eventType,
+        actionType,
+        payload,
+      },
+    });
   }
 }

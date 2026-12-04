@@ -1,12 +1,10 @@
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { ReviewSearchOrderBy } from '../enums/review-search-order-by.enum.js';
 import { HttpStatus } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BookingStatus, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { ReviewableBooking } from '../interfaces/reviewable-booking.interface.js';
 import { ReviewAggregatesService } from './review-aggregates.service.js';
@@ -48,13 +46,14 @@ function setup(existing: unknown = null) {
       create: vi.fn(async ({ data }) => ({ ...stored, ...data, staff: [] })),
       update: vi.fn(async ({ data }) => ({ ...stored, ...data })),
     },
+    $transaction: vi.fn((run: (tx: unknown) => unknown) => run(db)),
   };
   const aggregates = { invalidateLocation: vi.fn() };
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const service = new ReviewsService(
     db as unknown as DatabaseService,
     aggregates as unknown as ReviewAggregatesService,
-    new ReviewAuditService(events as unknown as EventEmitter2),
+    new ReviewAuditService(events as never),
   );
   return { db, aggregates, events, service };
 }
@@ -101,11 +100,15 @@ describe('ReviewsService.submitForBooking', () => {
       { staffId: 's2', staffName: 'Мастер 2' },
     ]);
     expect(aggregates.invalidateLocation).toHaveBeenCalledWith('loc');
-    expect(events.emit).toHaveBeenCalledWith(
-      AUDIT_EVENT,
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'review.created' }),
       expect.objectContaining({
-        eventType: AuditEvent.REVIEW_CREATED,
         actor: expect.objectContaining({ role: 'CLIENT' }),
+        data: expect.objectContaining({ bookingId: 'booking', rating: 5 }),
+        audit: expect.objectContaining({
+          eventType: AuditEvent.REVIEW_CREATED,
+        }),
       }),
     );
   });
@@ -124,7 +127,8 @@ describe('ReviewsService.submitForBooking', () => {
     });
     expect(db.review.create).not.toHaveBeenCalled();
     expect(aggregates.invalidateLocation).toHaveBeenCalledOnce();
-    expect(events.emit.mock.calls[0][1]).toMatchObject({
+    expect(events.publish.mock.calls[0][1].type).toBe('review.updated');
+    expect(events.publish.mock.calls[0][2].audit).toMatchObject({
       eventType: AuditEvent.REVIEW_UPDATED,
       payload: { changes: [{ field: 'rating', from: '4', to: '2' }] },
     });
@@ -139,7 +143,7 @@ describe('ReviewsService.submitForBooking', () => {
     );
     expect(db.review.update).not.toHaveBeenCalled();
     expect(aggregates.invalidateLocation).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('applies a concurrent duplicate create as an edit', async () => {
@@ -160,7 +164,7 @@ describe('ReviewsService.submitForBooking', () => {
     );
     expect(result.created).toBe(false);
     expect(db.review.update).toHaveBeenCalledOnce();
-    expect(events.emit.mock.calls[0][1].eventType).toBe(
+    expect(events.publish.mock.calls[0][2].audit.eventType).toBe(
       AuditEvent.REVIEW_UPDATED,
     );
   });

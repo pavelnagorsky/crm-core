@@ -3,7 +3,6 @@ import { StaffNotificationScope } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
-  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsEnum,
@@ -25,10 +24,10 @@ export class UpdateStaffNotificationSettingsDto {
   @ApiProperty({
     type: () => UpdateStaffNotificationTopicDto,
     isArray: true,
-    description: 'Every topic exactly once',
+    description:
+      'Any of the topics of the settings, each once; topics the user cannot get and topics left out keep their saved values',
   })
   @IsArray()
-  @ArrayMinSize(STAFF_NOTIFICATION_TOPICS.length)
   @ArrayMaxSize(STAFF_NOTIFICATION_TOPICS.length)
   @ArrayUnique((row: UpdateStaffNotificationTopicDto) => row.topic)
   @ValidateNested({ each: true })

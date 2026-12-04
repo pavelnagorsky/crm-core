@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   Prisma,
   StaffEarning,
@@ -16,20 +15,25 @@ import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../../audit/interfaces/audit-log-event.interface.js';
 import { AuditPayload } from '../../../audit/interfaces/audit-payload.interface.js';
 import { BookingWithItems } from '../../../bookings/interfaces/booking-with-items.interface.js';
+import { DomainEventType } from '../../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { OrderWithItems } from '../../../orders/interfaces/order-with-items.interface.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { CompensationPlanWithRates } from '../../compensation/interfaces/compensation-plan-with-rates.interface.js';
 import { StaffCompensationService } from '../../compensation/services/staff-compensation.service.js';
 import { EarningCalculator } from '../calculators/earning.calculator.js';
+import { PayrollResultCorrected } from '../../events/payroll-period.events.js';
+import {
+  StaffEarningAdded,
+  StaffEarningReversed,
+} from '../../events/staff-earning.events.js';
 import { CreateManualEarningDto } from '../dto/create-manual-earning.dto.js';
 import { PayrollPeriodEarningsRequestDto } from '../dto/payroll-period-earnings-request.dto.js';
 import { RecordProductSaleDto } from '../dto/record-product-sale.dto.js';
@@ -48,7 +52,7 @@ export class StaffEarningsService {
     private readonly calculator: EarningCalculator,
     private readonly staffService: StaffService,
     private readonly locationService: LocationService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
     private readonly writer: StaffEarningWriterService,
     private readonly productSaleReversals: ProductSaleEarningReversalService,
   ) {}
@@ -189,33 +193,40 @@ export class StaffEarningsService {
     await this.writer.assertDateUnlocked(locationId, earnedOn);
 
     const amount = this.calculator.manualAmount(dto.type, dto.amount);
-    const earning = await this.writer.insert({
-      locationId,
-      staffId,
-      type: dto.type,
-      source: StaffEarningSource.MANUAL,
-      earnedOn,
-      amount,
-      currency,
-      reason: dto.reason,
-      actorId: actor.id ?? null,
-      actorName: actor.name,
-      idempotencyKey: this.writer.idempotencyKey({ kind: 'manual' }),
+    return this.db.$transaction(async (tx) => {
+      const earning = await this.writer.insert(
+        {
+          locationId,
+          staffId,
+          type: dto.type,
+          source: StaffEarningSource.MANUAL,
+          earnedOn,
+          amount,
+          currency,
+          reason: dto.reason,
+          actorId: actor.id ?? null,
+          actorName: actor.name,
+          idempotencyKey: this.writer.idempotencyKey({ kind: 'manual' }),
+        },
+        tx,
+      );
+      await this.publishEarningAudit(
+        tx,
+        StaffEarningAdded,
+        { earningId: earning.id, staffId, type: dto.type },
+        locationId,
+        staffId,
+        AuditEvent.STAFF_EARNING_ADDED,
+        actor,
+        {
+          type: dto.type,
+          amount: MoneyUtils.format(amount),
+          currency,
+          reason: dto.reason,
+        },
+      );
+      return earning;
     });
-
-    this.emitEarningAudit(
-      locationId,
-      staffId,
-      AuditEvent.STAFF_EARNING_ADDED,
-      actor,
-      {
-        type: dto.type,
-        amount: MoneyUtils.format(amount),
-        currency,
-        reason: dto.reason,
-      },
-    );
-    return earning;
   }
 
   async recordProductSale(
@@ -240,40 +251,51 @@ export class StaffEarningsService {
       dto.amount,
       plan.productCommissionPercent,
     );
-    const earning = await this.writer.insert({
-      locationId,
-      staffId: staff.id,
-      type: StaffEarningType.PRODUCT_COMMISSION,
-      source: StaffEarningSource.PRODUCT_SALE,
-      earnedOn,
-      amount,
-      currency,
-      baseAmount: MoneyUtils.decimal(dto.amount),
-      ratePercent: MoneyUtils.decimal(plan.productCommissionPercent),
-      description: dto.description,
-      actorId: actor.id ?? null,
-      actorName: actor.name,
-      idempotencyKey: this.writer.idempotencyKey({
-        kind: 'product',
-        externalId: dto.externalId,
-      }),
-      compensationPlanId: plan.id,
-      externalId: dto.externalId,
+    return this.db.$transaction(async (tx) => {
+      const earning = await this.writer.insert(
+        {
+          locationId,
+          staffId: staff.id,
+          type: StaffEarningType.PRODUCT_COMMISSION,
+          source: StaffEarningSource.PRODUCT_SALE,
+          earnedOn,
+          amount,
+          currency,
+          baseAmount: MoneyUtils.decimal(dto.amount),
+          ratePercent: MoneyUtils.decimal(plan.productCommissionPercent),
+          description: dto.description,
+          actorId: actor.id ?? null,
+          actorName: actor.name,
+          idempotencyKey: this.writer.idempotencyKey({
+            kind: 'product',
+            externalId: dto.externalId,
+          }),
+          compensationPlanId: plan.id,
+          externalId: dto.externalId,
+        },
+        tx,
+      );
+      await this.publishEarningAudit(
+        tx,
+        StaffEarningAdded,
+        {
+          earningId: earning.id,
+          staffId: staff.id,
+          type: StaffEarningType.PRODUCT_COMMISSION,
+        },
+        locationId,
+        staff.id,
+        AuditEvent.STAFF_EARNING_ADDED,
+        actor,
+        {
+          type: StaffEarningType.PRODUCT_COMMISSION,
+          amount: MoneyUtils.format(amount),
+          currency,
+          externalId: dto.externalId,
+        },
+      );
+      return earning;
     });
-
-    this.emitEarningAudit(
-      locationId,
-      staff.id,
-      AuditEvent.STAFF_EARNING_ADDED,
-      actor,
-      {
-        type: StaffEarningType.PRODUCT_COMMISSION,
-        amount: MoneyUtils.format(amount),
-        currency,
-        externalId: dto.externalId,
-      },
-    );
-    return earning;
   }
 
   async recordForProductOrder(
@@ -481,38 +503,50 @@ export class StaffEarningsService {
     reason: string;
     actor: AuditActor;
   }): Promise<StaffEarning> {
-    const earning = await this.writer.insert({
-      locationId: params.locationId,
-      staffId: params.staffId,
-      type: StaffEarningType.CORRECTION,
-      source: StaffEarningSource.PAYROLL,
-      earnedOn: params.earnedOn,
-      amount: params.amount,
-      currency: params.currency,
-      reason: params.reason,
-      actorId: params.actor.id ?? null,
-      actorName: params.actor.name,
-      idempotencyKey: this.writer.idempotencyKey({
-        kind: 'correction',
-        resultId: params.resultId,
-      }),
-      correctsPayrollResultId: params.resultId,
+    return this.db.$transaction(async (tx) => {
+      const earning = await this.writer.insert(
+        {
+          locationId: params.locationId,
+          staffId: params.staffId,
+          type: StaffEarningType.CORRECTION,
+          source: StaffEarningSource.PAYROLL,
+          earnedOn: params.earnedOn,
+          amount: params.amount,
+          currency: params.currency,
+          reason: params.reason,
+          actorId: params.actor.id ?? null,
+          actorName: params.actor.name,
+          idempotencyKey: this.writer.idempotencyKey({
+            kind: 'correction',
+            resultId: params.resultId,
+          }),
+          correctsPayrollResultId: params.resultId,
+        },
+        tx,
+      );
+      await this.publishEarningAudit(
+        tx,
+        PayrollResultCorrected,
+        {
+          resultId: params.resultId,
+          earningId: earning.id,
+          staffId: params.staffId,
+        },
+        params.locationId,
+        params.resultId,
+        AuditEvent.PAYROLL_CORRECTED,
+        params.actor,
+        {
+          staffId: params.staffId,
+          type: StaffEarningType.CORRECTION,
+          amount: MoneyUtils.format(params.amount),
+          currency: params.currency,
+          reason: params.reason,
+        },
+        AuditEntity.PAYROLL,
+      );
+      return earning;
     });
-    this.emitEarningAudit(
-      params.locationId,
-      params.resultId,
-      AuditEvent.PAYROLL_CORRECTED,
-      params.actor,
-      {
-        staffId: params.staffId,
-        type: StaffEarningType.CORRECTION,
-        amount: MoneyUtils.format(params.amount),
-        currency: params.currency,
-        reason: params.reason,
-      },
-      AuditEntity.PAYROLL,
-    );
-    return earning;
   }
 
   async search(
@@ -736,6 +770,11 @@ export class StaffEarningsService {
     actor?: AuditActor,
     tx?: Prisma.TransactionClient,
   ): Promise<StaffEarning[]> {
+    // The journal entry of a reversal joins the transaction of the change.
+    if (!tx)
+      return this.db.$transaction((inner) =>
+        this.reverseBookingCommission(booking, reason, actor, inner),
+      );
     const db = this.store(tx);
     const itemIds = booking.items.map((item) => item.id);
     const originals = await db.staffEarning.findMany({
@@ -793,7 +832,15 @@ export class StaffEarningsService {
       reversals.push(reversal);
 
       if (actor) {
-        this.emitEarningAudit(
+        await this.publishEarningAudit(
+          tx,
+          StaffEarningReversed,
+          {
+            earningId: reversal.id,
+            reversesEarningId: original.id,
+            staffId: original.staffId,
+            bookingId: booking.id,
+          },
           booking.locationId,
           original.staffId,
           AuditEvent.STAFF_EARNING_REVERSED,
@@ -824,27 +871,32 @@ export class StaffEarningsService {
     return tx ?? this.db;
   }
 
-  private emitEarningAudit(
+  private async publishEarningAudit<TData>(
+    tx: Prisma.TransactionClient,
+    type: DomainEventType<TData>,
+    data: TData,
     locationId: string,
     entityId: string,
     eventType: AuditEvent,
     actor: AuditActor,
     payload: AuditPayload,
     entityType: AuditEntity = AuditEntity.STAFF,
-  ): void {
-    const event: AuditLogEvent = {
+  ): Promise<void> {
+    await this.publisher.publish(tx, type, {
       locationId,
-      entityType,
-      entityId,
-      eventType,
-      actionType:
-        eventType === AuditEvent.STAFF_EARNING_REVERSED
-          ? AuditActionType.MODIFY
-          : AuditActionType.CREATE,
-      occurredAt: new Date(),
       actor,
-      payload,
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
+      subject: { type: entityType, id: entityId },
+      data,
+      audit: {
+        entityType,
+        entityId,
+        eventType,
+        actionType:
+          eventType === AuditEvent.STAFF_EARNING_REVERSED
+            ? AuditActionType.MODIFY
+            : AuditActionType.CREATE,
+        payload,
+      },
+    });
   }
 }

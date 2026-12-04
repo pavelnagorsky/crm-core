@@ -1,15 +1,21 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { AUDIT_EVENT } from '../audit/constants/audit.constants.js';
 import { AuditActionType } from '../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventType } from '../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../location/services/location.service.js';
 import { LoyaltyFacade } from '../loyalty/loyalty.facade.js';
 import { PaymentChangeKind } from './enums/payment-change-kind.enum.js';
+import {
+  PaymentRecorded,
+  PaymentRefunded,
+  PaymentReplaced,
+  PaymentVoided,
+} from './events/payment.events.js';
+import { PaymentEventData } from './interfaces/payment-event-data.interface.js';
 import { OrderPaymentTotals } from './interfaces/order-payment-totals.interface.js';
 import { PaymentChange } from './interfaces/payment-change.interface.js';
 import { PaymentCommand } from './interfaces/payment-command.interface.js';
@@ -33,21 +39,30 @@ const AUDIT_EVENT_BY_CHANGE: Record<PaymentChangeKind, AuditEvent> = {
   [PaymentChangeKind.REFUNDED]: AuditEvent.PAYMENT_REFUNDED,
 };
 
+const DOMAIN_EVENT_BY_CHANGE: Record<
+  PaymentChangeKind,
+  DomainEventType<PaymentEventData>
+> = {
+  [PaymentChangeKind.RECORDED]: PaymentRecorded,
+  [PaymentChangeKind.REPLACED]: PaymentReplaced,
+  [PaymentChangeKind.VOIDED]: PaymentVoided,
+  [PaymentChangeKind.REFUNDED]: PaymentRefunded,
+};
+
 /**
  * Money journal of orders. An order id is an opaque reference here; the caller passes the
  * currency and the amount due. Write methods take the caller's transaction and require the
- * caller to hold the order lock. Lock order: payment key, booking, order, journal.
+ * caller to hold the order lock. Lock order: payment key, booking, order, journal. Every write
+ * publishes its payment event, with the order history entry, in the caller's transaction.
  */
 @Injectable()
 export class PaymentsFacade {
-  private readonly logger = new Logger(PaymentsFacade.name);
-
   constructor(
     private readonly ledger: PaymentLedgerService,
     private readonly reads: PaymentReadService,
     private readonly locations: LocationService,
     private readonly loyalty: LoyaltyFacade,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   /**
@@ -102,34 +117,44 @@ export class PaymentsFacade {
     );
     assertPaymentAllowedByTracking(tracking, command.request);
     const { brandId } = await this.locations.findById(command.locationId, tx);
-    return this.ledger.record(tx, command, {
+    const change = await this.ledger.record(tx, command, {
       brandId,
       moneyTracked: isMoneyTracked(tracking),
     });
+    await this.publishChange(tx, change, command.actor, command.bookingId);
+    return change;
   }
 
-  refund(
+  async refund(
     tx: Prisma.TransactionClient,
     command: RefundCommand,
   ): Promise<PaymentChange> {
-    return this.ledger.refund(tx, command);
+    const change = await this.ledger.refund(tx, command);
+    await this.publishChange(tx, change, command.actor, command.bookingId);
+    return change;
   }
 
-  void(
+  async void(
     tx: Prisma.TransactionClient,
     command: VoidPaymentCommand,
     currency: string,
   ): Promise<PaymentChange | null> {
-    return this.ledger.void(tx, command, currency);
+    const change = await this.ledger.void(tx, command, currency);
+    if (change)
+      await this.publishChange(tx, change, command.actor, command.bookingId);
+    return change;
   }
 
   /** Undo of a first payment by its author within minutes. Null when nothing is active. */
-  undo(
+  async undo(
     tx: Prisma.TransactionClient,
     command: UndoPaymentCommand,
     currency: string,
   ): Promise<PaymentChange | null> {
-    return this.ledger.undo(tx, command, currency);
+    const change = await this.ledger.undo(tx, command, currency);
+    if (change)
+      await this.publishChange(tx, change, command.actor, command.bookingId);
+    return change;
   }
 
   paidAmount(
@@ -153,42 +178,34 @@ export class PaymentsFacade {
     return this.reads.totalsByOrders(orderIds, client);
   }
 
-  /**
-   * Order history entry of a journal write and the «оплачено сертификатом» notices of its new
-   * or changed certificate amounts. Call after commit. The notices never throw.
-   */
-  publish(
+  /** Order history entry and certificate notices of a journal write, in the transaction of the write. */
+  private async publishChange(
+    tx: Prisma.TransactionClient,
     change: PaymentChange,
     actor: AuditActor,
-    bookingId: string | null = null,
-  ): void {
-    this.eventEmitter.emit(AUDIT_EVENT, {
+    bookingId: string | null,
+  ): Promise<void> {
+    await this.publisher.publish(tx, DOMAIN_EVENT_BY_CHANGE[change.kind], {
       locationId: change.locationId,
-      entityType: AuditEntity.ORDER,
-      entityId: change.orderId,
-      eventType: AUDIT_EVENT_BY_CHANGE[change.kind],
-      actionType: AuditActionType.ACTION,
-      occurredAt: new Date(),
       actor,
-      payload: paymentAuditPayload(change, bookingId),
-    } satisfies AuditLogEvent);
-    this.notifyRedeemed(change);
-  }
-
-  private notifyRedeemed(change: PaymentChange): void {
-    for (const record of redeemNoticeRecords(change)) {
-      try {
-        this.loyalty.notifyRedeemed({
-          accountId: record.accountId!,
-          amount: record.amount,
-          locationId: change.locationId,
-          paymentOperationId: change.operation.id,
-        });
-      } catch (error) {
-        this.logger.warn(
-          `certificate redeemed notice failed: accountId=${record.accountId} operationId=${change.operation.id} error=${String(error)}`,
-        );
-      }
-    }
+      subject: { type: AuditEntity.ORDER, id: change.orderId },
+      data: { orderId: change.orderId, operationId: change.operation.id },
+      audit: {
+        entityType: AuditEntity.ORDER,
+        entityId: change.orderId,
+        eventType: AUDIT_EVENT_BY_CHANGE[change.kind],
+        actionType: AuditActionType.ACTION,
+        payload: paymentAuditPayload(change, bookingId),
+      },
+    });
+    // The «оплачено сертификатом» notice of each new or changed certificate amount.
+    for (const record of redeemNoticeRecords(change))
+      await this.loyalty.publishRedeemed(tx, {
+        accountId: record.accountId!,
+        amount: record.amount,
+        locationId: change.locationId,
+        paymentOperationId: change.operation.id,
+        actor,
+      });
   }
 }

@@ -62,9 +62,15 @@ function fixture() {
       .mockImplementation(async ({ data }) => (saved = { ...saved, ...data })),
   };
   const publish = { assertTransition: vi.fn() };
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
+  const db = {
+    bookingWidget: repo,
+    $transaction: vi.fn((run: (tx: unknown) => unknown) =>
+      run({ bookingWidget: repo }),
+    ),
+  };
   const service = new BookingWidgetsService(
-    { bookingWidget: repo } as never,
+    db as never,
     publish as never,
     events as never,
   );
@@ -117,20 +123,20 @@ describe('booking widget persistence', () => {
     expect(publish.assertTransition).not.toHaveBeenCalled();
   });
 
-  it('does not save settings or emit an audit event when publication fails', async () => {
+  it('does not save settings or publish an event when publication fails', async () => {
     const { service, repo, publish, events, dto } = fixture();
     await service.create(
       'location',
       dto({ ...settings, status: 'DRAFT' }),
       actor,
     );
-    events.emit.mockClear();
+    events.publish.mockClear();
     publish.assertTransition.mockRejectedValue(new Error('Closed'));
     await expect(
       service.update('location', 'widget', dto(), actor),
     ).rejects.toThrow('Closed');
     expect(repo.update).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
     await expect(service.create('location', dto(), actor)).rejects.toThrow(
       'Closed',
     );

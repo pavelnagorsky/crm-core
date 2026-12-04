@@ -1,14 +1,11 @@
-/** Who an event goes to before access and settings are applied. */
-export interface StaffNotificationAudience {
+import { BookingReadAccess } from '../../access/interfaces/booking-read-access.interface.js';
+
+/** Who a notification goes to before access and settings; the author of the event never gets it. */
+export interface StaffNotificationAudience<TSource> {
   /** Accounts of the masters: the «Мои записи» subscription. */
-  ownUserIds: string[];
+  own?: (source: TSource) => string[];
   /** The «Все записи филиала» subscription takes it too. */
-  toAll: boolean;
-  /** Never told about their own action. */
-  actorUserId: string | null;
-  /**
-   * Instead of the subscriptions: everyone whose access lets them act on the event, whatever the
-   * scope (`mayReceive`): who can fix the SMS connection, who sees the stock.
-   */
-  byAccess?: boolean;
+  toAll?: boolean;
+  /** Instead of the subscriptions: everyone whose access passes, whatever their scope. */
+  byAccess?: (access: BookingReadAccess) => boolean;
 }

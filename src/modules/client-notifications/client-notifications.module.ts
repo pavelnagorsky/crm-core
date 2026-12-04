@@ -1,47 +1,64 @@
 import { Module } from '@nestjs/common';
+import { BookingClientTokenModule } from '../../shared/booking-client-token/booking-client-token.module.js';
 import { JobQueueModule } from '../../shared/queue/job-queue.module.js';
 import { LocationModule } from '../location/location.module.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { ReviewsModule } from '../reviews/reviews.module.js';
 import { SmsConnectionModule } from '../sms-connection/sms-connection.module.js';
 import { StaffModule } from '../staff/staff.module.js';
-import { StaffNotificationsModule } from '../staff-notifications/staff-notifications.module.js';
 import { ClientNotificationsController } from './controllers/client-notifications.controller.js';
 import { ClientRemindersCron } from './jobs/client-reminders.cron.js';
 import { SmsStatusCron } from './jobs/sms-status.cron.js';
+import { BookingEmailService } from './services/booking-email.service.js';
 import { BookingShortLinkService } from './services/booking-short-link.service.js';
+import { BookingSmsService } from './services/booking-sms.service.js';
+import { ClientNotificationInbox } from './services/client-notification-inbox.service.js';
 import { ClientNotificationSettingsService } from './services/client-notification-settings.service.js';
 import { ClientNotificationsFacade } from './client-notifications.facade.js';
 import { ClientNotificationsService } from './services/client-notifications.service.js';
 import { SmsBookingReader } from './services/sms-booking-reader.service.js';
 import { SmsDeliveryService } from './services/sms-delivery.service.js';
+import { SmsFailureService } from './services/sms-failure.service.js';
 import { SmsLocationService } from './services/sms-location.service.js';
 import { SmsMessageService } from './services/sms-message.service.js';
 import { SmsOutboxService } from './services/sms-outbox.service.js';
 import { SmsQueueService } from './services/sms-queue.service.js';
+import { SmsReadyConnectionService } from './services/sms-ready-connection.service.js';
 import { SmsTestService } from './services/sms-test.service.js';
+import { BookingEventsSubscriber } from './subscribers/booking-events.subscriber.js';
 
-/** Client SMS: settings, texts, night, reminders, queue, log and delivery statuses. */
+/**
+ * Client SMS and booking emails: settings, texts, night, reminders, queue, log and delivery
+ * statuses. Booking events reach the client through `BookingEventsSubscriber`.
+ */
 @Module({
   imports: [
     SmsConnectionModule,
     LocationModule,
     StaffModule,
     ReviewsModule,
-    StaffNotificationsModule,
+    NotificationsModule,
+    BookingClientTokenModule,
     JobQueueModule,
   ],
   controllers: [ClientNotificationsController],
   providers: [
+    BookingEmailService,
+    BookingEventsSubscriber,
     BookingShortLinkService,
+    BookingSmsService,
+    ClientNotificationInbox,
     ClientNotificationSettingsService,
     ClientNotificationsService,
     ClientNotificationsFacade,
     SmsBookingReader,
     SmsDeliveryService,
+    SmsFailureService,
     SmsLocationService,
     SmsMessageService,
     SmsOutboxService,
     SmsQueueService,
+    SmsReadyConnectionService,
     SmsTestService,
     ClientRemindersCron,
     SmsStatusCron,

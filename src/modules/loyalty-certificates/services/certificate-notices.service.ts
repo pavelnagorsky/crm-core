@@ -1,12 +1,21 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { OnEvent } from '@nestjs/event-emitter';
-import { LoyaltyAccountStatus, Prisma, SmsMessage, SmsMessageKind } from '@prisma/client';
+import {
+  LoyaltyAccountStatus,
+  Prisma,
+  SmsMessage,
+  SmsMessageKind,
+} from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { CertificateSmsValues } from '../../client-notifications/interfaces/certificate-sms-values.interface.js';
+import {
+  DomainEventSubscriber,
+  OnDomainEvent,
+} from '../../domain-events/decorators/on-domain-event.decorator.js';
+import type { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
+import type { DomainEventData } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { LocationService } from '../../location/services/location.service.js';
-import { LOYALTY_CERTIFICATE_REDEEMED_EVENT } from '../../loyalty/constants/loyalty-events.constants.js';
-import type { CertificateRedeemedEvent } from '../../loyalty/interfaces/certificate-redeemed-event.interface.js';
+import { CertificateRedeemed } from '../../loyalty/events/loyalty.events.js';
 import { formatCertificateCode } from '../../loyalty/rules/certificate-code.rules.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { EmailTemplate } from '../../notifications/enums/email-template.enum.js';
@@ -22,6 +31,7 @@ import {
   certificateEmailDayLabel,
 } from '../rules/certificate-notice.rules.js';
 import { NoticeTarget } from '../interfaces/certificate-notice-target.interface.js';
+import { CertificateRedeemedNotice } from '../interfaces/certificate-redeemed-notice.interface.js';
 
 /**
  * Notices about a gift certificate: the link an administrator sends, the payment with it, and
@@ -29,6 +39,7 @@ import { NoticeTarget } from '../interfaces/certificate-notice-target.interface.
  * from the salon. The automatic ones go only to the client of the certificate.
  */
 @Injectable()
+@DomainEventSubscriber('loyalty-certificates.events')
 export class CertificateNoticesService {
   private readonly logger = new Logger(CertificateNoticesService.name);
 
@@ -99,36 +110,41 @@ export class CertificateNoticesService {
   }
 
   /**
-   * `loyalty.certificate.redeemed`: the client of the certificate learns that a payment spent
-   * it. Without a client nothing goes. Never throws: the payment is on record already.
+   * `CertificateRedeemed`: the client of the certificate learns that a payment spent it. Without
+   * a client nothing goes. The SMS and the email are queued in one transaction, so a failed
+   * attempt queues nothing and its retry does not send twice.
    */
-  @OnEvent(LOYALTY_CERTIFICATE_REDEEMED_EVENT, { suppressErrors: true })
-  async onRedeemed(event: CertificateRedeemedEvent): Promise<void> {
-    try {
-      await this.redeemed(event);
-    } catch (error) {
-      this.logger.error(
-        `certificate redeemed notice failed: accountId=${event.accountId} operationId=${event.paymentOperationId}`,
-        error instanceof Error ? error.stack : String(error),
-      );
-    }
+  @OnDomainEvent(CertificateRedeemed)
+  async onRedeemed(
+    message: DomainEventMessage<DomainEventData<typeof CertificateRedeemed>>,
+  ): Promise<void> {
+    const { accountId, amount, paymentOperationId } = message.data;
+    if (!message.locationId) return;
+    const locationId = message.locationId;
+    const sent = await this.db.$transaction((tx) =>
+      this.redeemed({ accountId, amount, locationId }, tx),
+    );
+    this.logger.log(
+      `certificate redeemed notice: accountId=${accountId} operationId=${paymentOperationId} sms=${sent.sms} email=${sent.email}`,
+    );
   }
 
   /** The redeemed notice by every channel that is on; which channels went. */
   async redeemed(
-    event: CertificateRedeemedEvent,
+    notice: CertificateRedeemedNotice,
+    tx?: Prisma.TransactionClient,
   ): Promise<{ sms: boolean; email: boolean }> {
-    const row = await this.db.loyaltyAccount.findUnique({
-      where: { id: event.accountId },
+    const row = await (tx ?? this.db).loyaltyAccount.findUnique({
+      where: { id: notice.accountId },
       include: CERTIFICATE_ROW_INCLUDE,
     });
     if (!row?.client) return { sms: false, email: false };
     return this.notifyClient(
       SmsMessageKind.CERTIFICATE_REDEEMED,
       row,
-      event.locationId,
-      new Prisma.Decimal(event.amount),
-      undefined,
+      notice.locationId,
+      new Prisma.Decimal(notice.amount),
+      tx,
     );
   }
 

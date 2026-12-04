@@ -40,7 +40,7 @@ describe('LocationService locale and business type', () => {
   };
   const cache = { invalidate: vi.fn() };
   const bookingDeletionPolicy = { assertLocationDeletionAllowed: vi.fn() };
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const actor = { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER };
   const service = new LocationService(
     db as never,
@@ -159,14 +159,17 @@ describe('LocationService locale and business type', () => {
       expect(data.name).toBe('Renamed');
       expect(data.paymentTrackingMode).toBe(PaymentTrackingMode.MANUAL);
       expect(data.paymentTrackingSince).toBeInstanceOf(Date);
-      expect(events.emit).toHaveBeenCalledWith(
-        'audit',
+      expect(events.publish).toHaveBeenCalledWith(
+        db,
+        expect.objectContaining({ type: 'location.updated' }),
         expect.objectContaining({
-          payload: {
-            changes: expect.arrayContaining([
-              expect.objectContaining({ field: 'paymentTrackingMode' }),
-            ]),
-          },
+          audit: expect.objectContaining({
+            payload: {
+              changes: expect.arrayContaining([
+                expect.objectContaining({ field: 'paymentTrackingMode' }),
+              ]),
+            },
+          }),
         }),
       );
     });
@@ -265,16 +268,19 @@ describe('LocationService locale and business type', () => {
     expect(
       bookingDeletionPolicy.assertLocationDeletionAllowed,
     ).toHaveBeenCalledWith('location-1', db);
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'location.deleted' }),
       expect.objectContaining({
         brandId: 'brand-1',
         locationId: 'location-1',
-        entityType: 'LOCATION',
-        entityId: 'location-1',
-        eventType: AuditEvent.LOCATION_DELETED,
         actor,
-        payload: { name: 'Location' },
+        audit: expect.objectContaining({
+          entityType: 'LOCATION',
+          entityId: 'location-1',
+          eventType: AuditEvent.LOCATION_DELETED,
+          payload: { name: 'Location' },
+        }),
       }),
     );
   });
@@ -287,7 +293,7 @@ describe('LocationService locale and business type', () => {
     expect(
       bookingDeletionPolicy.assertLocationDeletionAllowed,
     ).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('normalizes the locale when creating another location', async () => {
@@ -314,14 +320,17 @@ describe('LocationService locale and business type', () => {
     expect(cache.invalidate).toHaveBeenCalledWith(
       CacheDependency.brandAccess('brand-1'),
     );
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'location.created' }),
       expect.objectContaining({
         brandId: 'brand-1',
         locationId: 'location-1',
-        eventType: AuditEvent.LOCATION_CREATED,
         actor,
-        payload: { name: 'Location' },
+        audit: expect.objectContaining({
+          eventType: AuditEvent.LOCATION_CREATED,
+          payload: { name: 'Location' },
+        }),
       }),
     );
   });
@@ -376,7 +385,7 @@ describe('LocationService locale and business type', () => {
     await expect(service.delete('location-1', actor)).rejects.toThrow(
       'Open bookings',
     );
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('logs contact, business type and booking settings changes', async () => {
@@ -393,29 +402,35 @@ describe('LocationService locale and business type', () => {
       isBookingConfirmationRequired: false,
     });
     await service.update('location-1', dto, dto, actor);
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'location.updated' }),
       expect.objectContaining({
         brandId: 'brand-1',
         locationId: 'location-1',
-        eventType: AuditEvent.LOCATION_UPDATED,
-        actionType: 'MODIFY',
         actor,
-        payload: {
-          changes: expect.arrayContaining([
-            expect.objectContaining({ field: 'phone', from: '+375291234567' }),
-            expect.objectContaining({
-              field: 'businessType',
-              from: BusinessType.BEAUTY_SALON,
-            }),
-            { field: 'slotIntervalMinutes', from: '30', to: '15' },
-            {
-              field: 'isBookingConfirmationRequired',
-              from: 'false',
-              to: 'true',
-            },
-          ]),
-        },
+        audit: expect.objectContaining({
+          eventType: AuditEvent.LOCATION_UPDATED,
+          actionType: 'MODIFY',
+          payload: {
+            changes: expect.arrayContaining([
+              expect.objectContaining({
+                field: 'phone',
+                from: '+375291234567',
+              }),
+              expect.objectContaining({
+                field: 'businessType',
+                from: BusinessType.BEAUTY_SALON,
+              }),
+              { field: 'slotIntervalMinutes', from: '30', to: '15' },
+              {
+                field: 'isBookingConfirmationRequired',
+                from: 'false',
+                to: 'true',
+              },
+            ]),
+          },
+        }),
       }),
     );
   });
@@ -427,6 +442,6 @@ describe('LocationService locale and business type', () => {
       { name: location.name },
       actor,
     );
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 });

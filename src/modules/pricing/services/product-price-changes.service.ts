@@ -69,21 +69,19 @@ export class ProductPriceChangesService {
           })),
           () => false,
         );
-        const items = selected.map(
-          ({ row, after }): PriceChangeItemDraft => ({
-            targetType: PriceChangeTarget.PRODUCT,
-            serviceId: null,
-            priceLevelId: null,
-            staffId: null,
-            bundleId: null,
-            productLocationId: row.productLocationId,
-            targetTitle: row.title.slice(0, 150),
-            levelName: null,
-            staffName: null,
-            beforePrice: MoneyUtils.fromMinor(row.before),
-            afterPrice: after === null ? null : MoneyUtils.fromMinor(after),
-          }),
-        );
+        const items = selected.map(({ row, after }): PriceChangeItemDraft => ({
+          targetType: PriceChangeTarget.PRODUCT,
+          serviceId: null,
+          priceLevelId: null,
+          staffId: null,
+          bundleId: null,
+          productLocationId: row.productLocationId,
+          targetTitle: row.title.slice(0, 150),
+          levelName: null,
+          staffName: null,
+          beforePrice: MoneyUtils.fromMinor(row.before),
+          afterPrice: after === null ? null : MoneyUtils.fromMinor(after),
+        }));
         return this.writer.write(tx, {
           locationId,
           catalog: PriceChangeCatalog.PRODUCTS,
@@ -111,7 +109,7 @@ export class ProductPriceChangesService {
         ErrorCode.PRICE_CHANGE_EMPTY,
         HttpStatus.BAD_REQUEST,
       );
-    await this.writer.afterCommit(locationId, result, actor);
+    await this.writer.afterCommit(locationId, result);
     return this.reads.findDetail(locationId, result.changeId);
   }
 

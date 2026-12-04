@@ -6,7 +6,6 @@ import {
   PriceChangeTarget,
 } from '@prisma/client';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { rejectedAppException } from '../testing/rejected-app-exception.js';
@@ -43,7 +42,9 @@ function setup(change: object | null) {
     priceChangeItem: { findMany: vi.fn(async () => items) },
   };
   const db = {
-    $transaction: vi.fn(async (run: (client: object) => Promise<unknown>) => run(tx)),
+    $transaction: vi.fn(async (run: (client: object) => Promise<unknown>) =>
+      run(tx),
+    ),
   };
   const store = {
     loadStates: vi.fn(
@@ -64,7 +65,7 @@ function setup(change: object | null) {
   };
   const writer = { afterCommitDue: vi.fn(async () => undefined) };
   const cache = { invalidate: vi.fn(async () => undefined) };
-  const eventEmitter = { emit: vi.fn() };
+  const eventEmitter = { publish: vi.fn() };
   const service = new PriceChangeLifecycleService(
     db as never,
     { lock: vi.fn(async () => undefined) } as never,
@@ -91,13 +92,29 @@ describe('PriceChangeLifecycleService.rollback of a product change', () => {
       ACTOR,
     );
     expect(tx.priceChange.findFirst).toHaveBeenCalledWith({
-      where: { id: 'ch1', locationId: 'loc', catalog: PriceChangeCatalog.PRODUCTS },
+      where: {
+        id: 'ch1',
+        locationId: 'loc',
+        catalog: PriceChangeCatalog.PRODUCTS,
+      },
     });
-    expect(store.writePrices.mock.calls[0][2]).toEqual([{ itemId: 'i1', price: 5500 }]);
+    expect(store.writePrices.mock.calls[0][2]).toEqual([
+      { itemId: 'i1', price: 5500 },
+    ]);
     expect(store.markRolledBack.mock.calls[0][1]).toEqual([
       { itemId: 'i1', before: null, skip: null, rolledBack: true },
-      { itemId: 'i2', before: null, skip: PriceChangeSkip.CHANGED_AFTER, rolledBack: false },
-      { itemId: 'i3', before: null, skip: PriceChangeSkip.NOT_FOR_SALE, rolledBack: false },
+      {
+        itemId: 'i2',
+        before: null,
+        skip: PriceChangeSkip.CHANGED_AFTER,
+        rolledBack: false,
+      },
+      {
+        itemId: 'i3',
+        before: null,
+        skip: PriceChangeSkip.NOT_FOR_SALE,
+        rolledBack: false,
+      },
     ]);
     expect(tx.priceChange.update.mock.calls[0][0]).toMatchObject({
       data: { status: PriceChangeStatus.ROLLED_BACK, rollbackSkippedCount: 2 },
@@ -108,13 +125,22 @@ describe('PriceChangeLifecycleService.rollback of a product change', () => {
       ['i2', 6500],
       ['i3', null],
     ]);
-    expect(cache.invalidate).toHaveBeenCalledWith(CacheDependency.locationProducts('loc'));
-    expect(eventEmitter.emit).toHaveBeenCalledWith(
-      AUDIT_EVENT,
+    expect(cache.invalidate).toHaveBeenCalledWith(
+      CacheDependency.locationProducts('loc'),
+    );
+    expect(eventEmitter.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'price-change.rolled-back' }),
       expect.objectContaining({
-        entityType: AuditEntity.PRODUCT_PRICE_CHANGE,
-        eventType: AuditEvent.PRODUCT_PRICE_CHANGE_ROLLED_BACK,
-        payload: { title: 'Новые цены', restoredCount: 1, rollbackSkippedCount: 2 },
+        audit: expect.objectContaining({
+          entityType: AuditEntity.PRODUCT_PRICE_CHANGE,
+          eventType: AuditEvent.PRODUCT_PRICE_CHANGE_ROLLED_BACK,
+          payload: {
+            title: 'Новые цены',
+            restoredCount: 1,
+            rollbackSkippedCount: 2,
+          },
+        }),
       }),
     );
   });
@@ -139,11 +165,14 @@ describe('PriceChangeLifecycleService.rollback of a product change', () => {
     expect(tx.priceChange.update.mock.calls[0][0]).toMatchObject({
       data: { status: PriceChangeStatus.CANCELLED },
     });
-    expect(eventEmitter.emit).toHaveBeenCalledWith(
-      AUDIT_EVENT,
+    expect(eventEmitter.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'price-change.cancelled' }),
       expect.objectContaining({
-        eventType: AuditEvent.PRODUCT_PRICE_CHANGE_CANCELLED,
-        payload: { title: '+10%', effectiveDate: '2027-01-01' },
+        audit: expect.objectContaining({
+          eventType: AuditEvent.PRODUCT_PRICE_CHANGE_CANCELLED,
+          payload: { title: '+10%', effectiveDate: '2027-01-01' },
+        }),
       }),
     );
   });

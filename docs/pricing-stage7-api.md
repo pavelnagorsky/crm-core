@@ -206,7 +206,7 @@ model PriceChangeItem {
 - `OrderReturnItem` не меняется: `discountTotal`, `lineSubtotal`, `lineTotal` получают значения по новому правилу.
 - Обратные связи: `ProductLocation.priceChangeItems`, `PriceRule.orderDiscountChoices`, `Location.priceChanges`.
 - Удаление товара или категории товаров (бренд): цели правил всех филиалов бренда удаляются (расширяется
-  `PriceRuleTargetCleanupListener`, событие удаления товара / категории из `products`), правило остаётся.
+  `PriceRuleTargetCleanupSubscriber`, событие удаления товара / категории из `products`), правило остаётся.
 - Данных для переноса нет.
 
 ### Переименования, которые касаются фронта

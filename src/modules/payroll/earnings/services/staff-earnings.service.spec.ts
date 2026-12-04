@@ -1,4 +1,4 @@
-import { EventEmitter2 } from '@nestjs/event-emitter';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { Test } from '@nestjs/testing';
 import { BookingStatus, CommissionBase, Prisma } from '@prisma/client';
 import { bookingItemPrices } from '../../../bookings/testing/factories/booking-item-prices.factory.js';
@@ -29,7 +29,10 @@ function booking(options: BookingFixtureOptions = {}): BookingWithItems {
 
 describe('StaffEarningsService', () => {
   const db = {
-    $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    $transaction: vi.fn(
+      (run: Promise<unknown>[] | ((tx: unknown) => unknown)) =>
+        typeof run === 'function' ? run(db) : Promise.all(run),
+    ),
     staffEarning: {
       upsert: vi.fn(),
       findUnique: vi.fn(),
@@ -61,7 +64,7 @@ describe('StaffEarningsService', () => {
         { provide: StaffCompensationService, useValue: compensation },
         { provide: StaffService, useValue: {} },
         { provide: LocationService, useValue: location },
-        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
+        { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
       ],
     }).compile();
     service = module.get(StaffEarningsService);

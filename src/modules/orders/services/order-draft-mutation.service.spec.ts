@@ -6,7 +6,7 @@ import { OrderDraftMutationService } from './order-draft-mutation.service.js';
 
 describe('OrderDraftMutationService transaction boundaries', () => {
   it.each(['update', 'addDraftItems'] as const)(
-    'does not audit %s if the commit fails',
+    'writes the audit of %s in the transaction that can fail',
     async (operation) => {
       const order = {
         id: 'order',
@@ -25,7 +25,12 @@ describe('OrderDraftMutationService transaction boundaries', () => {
         inTransaction: async (run: (client: typeof tx) => Promise<unknown>) => {
           await run(tx);
           changesWritten = true;
-          expect(audit.record).not.toHaveBeenCalled();
+          // The entry joins the transaction, so a failed commit takes it back.
+          expect(audit.record).toHaveBeenCalledExactlyOnceWith(
+            tx,
+            expect.anything(),
+            ...Array(7).fill(expect.anything()),
+          );
           throw new Error('commit failed');
         },
         findInTransaction: vi.fn().mockResolvedValue(order),
@@ -63,7 +68,6 @@ describe('OrderDraftMutationService transaction boundaries', () => {
         ),
       ).rejects.toThrow('commit failed');
       expect(changesWritten).toBe(true);
-      expect(audit.record).not.toHaveBeenCalled();
     },
   );
 });

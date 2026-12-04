@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../../database/database.service.js';
@@ -7,15 +6,15 @@ import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js'
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { XlsxFile } from '../../../shared/xlsx/interfaces/xlsx-file.interface.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { InventoryFacade } from '../../inventory/inventory.facade.js';
 import { ProductImportStore } from '../../products/services/product-import-store.service.js';
 import { PRODUCT_IMPORT_TX_TIMEOUT_MS } from '../constants/product-import.constants.js';
+import { ProductsImported } from '../events/product-import.events.js';
 import { ProductImportAction } from '../enums/product-import-action.enum.js';
 import { ProductImportPlanRow } from '../interfaces/product-import-plan-row.interface.js';
 import { ProductImportPlan } from '../interfaces/product-import-plan.interface.js';
@@ -30,6 +29,11 @@ import { ProductImportSheetService } from './product-import-sheet.service.js';
 
 type Accepted = ProductImportPlanRow & { values: ProductImportValues };
 
+const countAction = (
+  rows: ProductImportPlanRow[],
+  action: ProductImportAction,
+) => rows.filter((row) => row.action === action).length;
+
 /** Products from an Excel file: the preview without writes and the import of exactly what it showed. */
 @Injectable()
 export class ProductImportService {
@@ -38,7 +42,7 @@ export class ProductImportService {
     private readonly sheets: ProductImportSheetService,
     private readonly store: ProductImportStore,
     private readonly inventory: InventoryFacade,
-    private readonly events: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async preview(
@@ -83,30 +87,16 @@ export class ProductImportService {
       actor,
       now,
     );
-    const count = (rows: ProductImportPlanRow[], action: ProductImportAction) =>
-      rows.filter((row) => row.action === action).length;
-    const connected = count(accepted, ProductImportAction.CONNECT);
+    const connected = countAction(accepted, ProductImportAction.CONNECT);
     const created = accepted.length - connected;
     await this.store.afterCommit(brandId, locationId);
-    this.events.emit(AUDIT_EVENT, {
-      brandId,
-      locationId,
-      entityType: AuditEntity.PRODUCT,
-      entityId: locationId,
-      eventType: AuditEvent.PRODUCTS_IMPORTED,
-      actionType: AuditActionType.CREATE,
-      occurredAt: now,
-      actor,
-      payload: { fileName, created, connected, receipts: receipts.length },
-    } satisfies AuditLogEvent);
-    this.inventory.receiptsPosted(brandId, receipts, actor);
     return {
       created,
       connected,
       similarSkipped:
-        count(plan.rows, ProductImportAction.SIMILAR) - createRows.size,
-      skipped: count(plan.rows, ProductImportAction.SKIPPED),
-      errors: count(plan.rows, ProductImportAction.ERROR),
+        countAction(plan.rows, ProductImportAction.SIMILAR) - createRows.size,
+      skipped: countAction(plan.rows, ProductImportAction.SKIPPED),
+      errors: countAction(plan.rows, ProductImportAction.ERROR),
       receipts: receipts.map(({ id, items }) => ({
         id,
         products: items.length,
@@ -157,6 +147,32 @@ export class ProductImportService {
             now,
             tx,
           );
+          const connected = countAction(accepted, ProductImportAction.CONNECT);
+          await this.publisher.publish(tx, ProductsImported, {
+            brandId,
+            locationId,
+            actor,
+            subject: { type: AuditEntity.PRODUCT, id: locationId },
+            data: {
+              locationId,
+              created: accepted.length - connected,
+              connected,
+              receipts: receipts.length,
+            },
+            occurredAt: now,
+            audit: {
+              entityType: AuditEntity.PRODUCT,
+              entityId: locationId,
+              eventType: AuditEvent.PRODUCTS_IMPORTED,
+              actionType: AuditActionType.CREATE,
+              payload: {
+                fileName,
+                created: accepted.length - connected,
+                connected,
+                receipts: receipts.length,
+              },
+            },
+          });
           return { plan, accepted, receipts };
         },
         { maxWait: 10_000, timeout: PRODUCT_IMPORT_TX_TIMEOUT_MS },

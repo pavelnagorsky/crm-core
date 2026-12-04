@@ -31,18 +31,17 @@ describe('AuditService lifecycle persistence', () => {
       actionType: AuditActionType.DELETE,
     },
   ])(
-    'persists $eventType with the explicit brand scope without resolving active entities',
+    'records $eventType in the caller transaction',
     async ({ entityType, eventType, actionType }) => {
       const create = vi.fn();
-      const findUnique = vi.fn();
       const service = new AuditService(
-        { auditLog: { create }, location: { findUnique } } as never,
+        {} as never,
         {} as never,
       );
       const locationId =
         entityType === AuditEntity.LOCATION ? 'location-1' : undefined;
       const occurredAt = new Date();
-      await service.handleAuditEvent({
+      await service.record({ auditLog: { create } } as never, {
         brandId: 'brand-1',
         locationId,
         entityType,
@@ -53,10 +52,6 @@ describe('AuditService lifecycle persistence', () => {
         actor: { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER },
         payload: { name: 'Studio' },
       });
-      expect(findUnique).not.toHaveBeenCalled();
-      expect(Logger.prototype.log).toHaveBeenCalledWith(
-        expect.stringContaining(`event=${eventType}`),
-      );
       expect(create).toHaveBeenCalledWith({
         data: {
           brandId: 'brand-1',
@@ -72,47 +67,6 @@ describe('AuditService lifecycle persistence', () => {
           payload: { name: 'Studio' },
         },
       });
-    },
-  );
-
-  it.each(['persistence', 'scope resolution', 'missing scope'])(
-    'keeps a brief domain log and reports %s failures with entity context',
-    async (failure) => {
-      const error = new Error('database unavailable');
-      const create = vi.fn().mockRejectedValue(error);
-      const findUnique = vi.fn().mockRejectedValue(error);
-      const service = new AuditService(
-        { auditLog: { create }, location: { findUnique } } as never,
-        {} as never,
-      );
-
-      await expect(
-        service.handleAuditEvent({
-          brandId: failure === 'persistence' ? 'brand-1' : undefined,
-          locationId: failure === 'scope resolution' ? 'location-1' : undefined,
-          entityType: AuditEntity.BRAND,
-          entityId: 'brand-1',
-          eventType: AuditEvent.BRAND_CREATED,
-          actionType: AuditActionType.CREATE,
-          occurredAt: new Date(),
-          actor: {
-            id: 'user-1',
-            name: 'private actor name',
-            role: AuditActorRole.OWNER,
-          },
-          payload: { name: 'private business name' },
-        }),
-      ).resolves.toBeUndefined();
-
-      const logs = vi.mocked(Logger.prototype.log).mock.calls.flat().join(' ');
-      expect(logs).toContain('event=BRAND_CREATED');
-      expect(logs).toContain('entityId=brand-1');
-      expect(logs).toContain('actorId=user-1');
-      expect(logs).not.toContain('private');
-      expect(Logger.prototype.error).toHaveBeenCalledWith(
-        expect.stringContaining('entityId=brand-1'),
-        ...(failure === 'missing scope' ? [] : [error.stack]),
-      );
     },
   );
 

@@ -7,3 +7,44 @@ export const CertificateRedeemed = defineDomainEvent<{
   amount: string;
   paymentOperationId: string;
 }>('loyalty.certificate-redeemed');
+
+/**
+ * Manual operations on a certificate and its end of term, for the journal. Subject:
+ * `LOYALTY_ACCOUNT`; brand of the certificate, no location.
+ */
+
+/** Linked to another client of the brand, or unlinked (`clientId` null). */
+export const CertificateClientChanged = defineDomainEvent<{
+  accountId: string;
+  clientId: string | null;
+}>('loyalty.certificate-client-changed');
+
+/** The last valid day moved later; `validUntil` is a calendar day `YYYY-MM-DD`. */
+export const CertificateExtended = defineDomainEvent<{
+  accountId: string;
+  validUntil: string;
+}>('loyalty.certificate-extended');
+
+/** The whole balance voided by hand, maybe with a money refund. */
+export const CertificateVoided = defineDomainEvent<{
+  accountId: string;
+}>('loyalty.certificate-voided');
+
+/** The term ended with a balance left: it burnt. Actor SYSTEM. */
+export const CertificateExpired = defineDomainEvent<{
+  accountId: string;
+}>('loyalty.certificate-expired');
+
+/** Certificate templates of a brand. Subject: `CERTIFICATE_TEMPLATE`. */
+
+export const CertificateTemplateCreated = defineDomainEvent<{
+  templateId: string;
+}>('loyalty.certificate-template-created');
+
+export const CertificateTemplateUpdated = defineDomainEvent<{
+  templateId: string;
+}>('loyalty.certificate-template-updated');
+
+export const CertificateTemplateDeleted = defineDomainEvent<{
+  templateId: string;
+}>('loyalty.certificate-template-deleted');

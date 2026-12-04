@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   OrderItemStatus,
   OrderItemType,
@@ -8,15 +7,15 @@ import {
 } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { BookingWithItems } from '../../bookings/interfaces/booking-with-items.interface.js';
 import { BookingVisitsService } from '../../bookings/visits/services/booking-visits.service.js';
 import { LocationService } from '../../location/services/location.service.js';
+import { OrderUpdated } from '../events/order.events.js';
 import { OrderPricingCalculator } from '../calculators/order-pricing.calculator.js';
 import { orderInclude } from '../constants/order-include.constant.js';
 import { OrderProductItemDto } from '../dto/order-product-item.dto.js';
@@ -41,7 +40,7 @@ export class OrderBookingSyncService {
     private readonly compute: OrderPricingCalculator,
     private readonly drafts: OrderDraftService,
     private readonly persistence: OrderPersistenceService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
     private readonly visits: BookingVisitsService,
     private readonly productPricing: OrderProductPricingService,
   ) {}
@@ -331,12 +330,14 @@ export class OrderBookingSyncService {
       await this.persistence.refreshTotals(tx, booking.locationId, order.id);
   }
 
-  /** ORDER_UPDATED of draft products added to a visit order. Call after commit. */
-  publishDraftProductsAdded(
+  /** ORDER_UPDATED of draft products added to a visit order, in the transaction of the change. */
+  async publishDraftProductsAdded(
+    tx: Prisma.TransactionClient,
     added: DraftProductsAdded,
     actor: AuditActor,
-  ): void {
-    this.emitUpdated(
+  ): Promise<void> {
+    await this.publishUpdated(
+      tx,
       added.brandId,
       added.order.locationId,
       added.order.id,
@@ -365,24 +366,28 @@ export class OrderBookingSyncService {
     return locked;
   }
 
-  private emitUpdated(
+  private async publishUpdated(
+    tx: Prisma.TransactionClient,
     brandId: string,
     locationId: string,
-    entityId: string,
+    orderId: string,
     actor: AuditActor,
     payload: Record<string, unknown>,
-  ): void {
-    this.eventEmitter.emit(AUDIT_EVENT, {
+  ): Promise<void> {
+    await this.publisher.publish(tx, OrderUpdated, {
       brandId,
       locationId,
-      entityType: AuditEntity.ORDER,
-      entityId,
-      eventType: AuditEvent.ORDER_UPDATED,
-      actionType: AuditActionType.MODIFY,
-      occurredAt: new Date(),
       actor,
-      payload,
-    } satisfies AuditLogEvent);
+      subject: { type: AuditEntity.ORDER, id: orderId },
+      data: { orderId },
+      audit: {
+        entityType: AuditEntity.ORDER,
+        entityId: orderId,
+        eventType: AuditEvent.ORDER_UPDATED,
+        actionType: AuditActionType.MODIFY,
+        payload,
+      },
+    });
   }
 
   private async updateExistingBookingOrderForSync(

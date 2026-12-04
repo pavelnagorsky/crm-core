@@ -1,16 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, ServiceStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
-import { AUDIT_EVENT } from '../../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
+import { ServiceCategoryCreated } from '../../events/service-category.events.js';
+import { ServiceCreated } from '../../events/service.events.js';
 import { ServiceCategoriesService } from '../../categories/services/service-categories.service.js';
 import { ImportedCatalogCreation } from '../interfaces/imported-catalog-creation.interface.js';
 import { ImportedServiceInput } from '../interfaces/imported-service-input.interface.js';
@@ -23,7 +23,7 @@ export class ServiceImportWriteService {
   constructor(
     private readonly categories: ServiceCategoriesService,
     private readonly locationService: LocationService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
     private readonly cache: AppCacheService,
   ) {}
 
@@ -85,53 +85,68 @@ export class ServiceImportWriteService {
     };
   }
 
-  /** Cache reset and audit events; call after the transaction has committed. */
-  async afterCommit(
+  /** Publishes the created categories and services in the transaction that wrote them. */
+  async publishCreated(
+    tx: Prisma.TransactionClient,
     locationId: string,
     creation: ImportedCatalogCreation,
     actor: AuditActor,
   ): Promise<void> {
     if (creation.categories.length === 0 && creation.services.length === 0)
       return;
-    await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
-    const { currency } = await this.locationService.getLocale(locationId);
+    const { currency } = await this.locationService.getLocale(locationId, tx);
     const occurredAt = new Date();
     for (const category of creation.categories) {
-      this.emit({
+      await this.publisher.publish(tx, ServiceCategoryCreated, {
         locationId,
-        entityType: AuditEntity.SERVICE,
-        entityId: category.id,
-        eventType: AuditEvent.SERVICE_CATEGORY_CREATED,
-        actionType: AuditActionType.CREATE,
-        occurredAt,
         actor,
-        payload: { name: category.name },
+        occurredAt,
+        subject: { type: AuditEntity.SERVICE, id: category.id },
+        data: { categoryId: category.id },
+        audit: {
+          entityType: AuditEntity.SERVICE,
+          entityId: category.id,
+          eventType: AuditEvent.SERVICE_CATEGORY_CREATED,
+          actionType: AuditActionType.CREATE,
+          payload: { name: category.name },
+        },
       });
     }
     for (const { service, categoryName } of creation.services) {
-      this.logger.log(
-        `service created from import: id=${service.id} locationId=${locationId}`,
-      );
-      this.emit({
+      await this.publisher.publish(tx, ServiceCreated, {
         locationId,
-        entityType: AuditEntity.SERVICE,
-        entityId: service.id,
-        eventType: AuditEvent.SERVICE_CREATED,
-        actionType: AuditActionType.CREATE,
-        occurredAt,
         actor,
-        payload: {
-          title: service.title,
-          price: service.price.toString(),
-          durationMinutes: service.durationMinutes,
-          currency,
-          ...(categoryName ? { categoryName } : {}),
+        occurredAt,
+        subject: { type: AuditEntity.SERVICE, id: service.id },
+        data: { serviceId: service.id },
+        audit: {
+          entityType: AuditEntity.SERVICE,
+          entityId: service.id,
+          eventType: AuditEvent.SERVICE_CREATED,
+          actionType: AuditActionType.CREATE,
+          payload: {
+            title: service.title,
+            price: service.price.toString(),
+            durationMinutes: service.durationMinutes,
+            currency,
+            ...(categoryName ? { categoryName } : {}),
+          },
         },
       });
     }
   }
 
-  private emit(event: AuditLogEvent): void {
-    this.eventEmitter.emit(AUDIT_EVENT, event);
+  /** Cache reset; call after the transaction has committed. */
+  async afterCommit(
+    locationId: string,
+    creation: ImportedCatalogCreation,
+  ): Promise<void> {
+    if (creation.categories.length === 0 && creation.services.length === 0)
+      return;
+    await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
+    for (const { service } of creation.services)
+      this.logger.log(
+        `service created from import: id=${service.id} locationId=${locationId}`,
+      );
   }
 }

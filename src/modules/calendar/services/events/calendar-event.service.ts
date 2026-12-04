@@ -5,19 +5,25 @@ import {
   CalendarEventType,
   Prisma,
 } from '@prisma/client';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
-import { AUDIT_EVENT } from '../../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../../audit/interfaces/audit-log-event.interface.js';
 import {
   auditSnapshot,
   auditSnapshotChanges,
 } from '../../../audit/utils/audit-snapshot.js';
+import { DomainEventType } from '../../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
+import {
+  CalendarBlockCreated,
+  CalendarBlockDeleted,
+  CalendarBlockMoved,
+  CalendarBlockUpdated,
+} from '../../events/calendar-block.events.js';
+import { CalendarBlockEventData } from '../../interfaces/calendar-block-event-data.interface.js';
 import { CreateCalendarEventDto } from '../../dto/create-calendar-event.dto.js';
 import { DeleteCalendarEventDto } from '../../dto/delete-calendar-event.dto.js';
 import { MoveCalendarEventDto } from '../../dto/move-calendar-event.dto.js';
@@ -27,7 +33,7 @@ import { UpdateCalendarEventDto } from '../../dto/update-calendar-event.dto.js';
 export class CalendarEventService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async create(
@@ -36,19 +42,24 @@ export class CalendarEventService {
     actor: AuditActor,
   ): Promise<CalendarEvent[]> {
     const staffIds = dto.staffIds?.length ? dto.staffIds : [null];
-    const events = await this.db.$transaction(
-      staffIds.map((staffId) =>
-        this.db.calendarEvent.create({
+    return this.db.$transaction(async (tx) => {
+      const events: CalendarEvent[] = [];
+      for (const staffId of staffIds) {
+        const event = await tx.calendarEvent.create({
           data: this.buildEventData(locationId, dto, staffId),
-        }),
-      ),
-    );
-
-    for (const event of events) {
-      this.record(AuditEvent.CALENDAR_BLOCK_CREATED, null, event, actor);
-    }
-
-    return events;
+        });
+        await this.record(
+          tx,
+          CalendarBlockCreated,
+          AuditEvent.CALENDAR_BLOCK_CREATED,
+          null,
+          event,
+          actor,
+        );
+        events.push(event);
+      }
+      return events;
+    });
   }
 
   async update(
@@ -59,16 +70,25 @@ export class CalendarEventService {
   ): Promise<CalendarEvent> {
     const event = await this.findInLocation(locationId, eventId);
     if (!dto.thisOnly) {
-      const updated = await this.db.calendarEvent.update({
-        where: { id: eventId },
-        data: this.buildEventData(
-          event.locationId,
-          dto,
-          dto.staffId !== undefined ? dto.staffId : event.staffId,
-        ),
+      return this.db.$transaction(async (tx) => {
+        const updated = await tx.calendarEvent.update({
+          where: { id: eventId },
+          data: this.buildEventData(
+            event.locationId,
+            dto,
+            dto.staffId !== undefined ? dto.staffId : event.staffId,
+          ),
+        });
+        await this.record(
+          tx,
+          CalendarBlockUpdated,
+          AuditEvent.CALENDAR_BLOCK_UPDATED,
+          event,
+          updated,
+          actor,
+        );
+        return updated;
       });
-      this.record(AuditEvent.CALENDAR_BLOCK_UPDATED, event, updated, actor);
-      return updated;
     }
     const updated = await this.db.$transaction(async (tx) => {
       const occurrenceDate = new Date(dto.occurrenceDate!);
@@ -77,7 +97,7 @@ export class CalendarEventService {
         create: { eventId, occurrenceDate },
         update: {},
       });
-      return tx.calendarEvent.create({
+      const created = await tx.calendarEvent.create({
         data: {
           ...this.buildEventData(
             event.locationId,
@@ -89,14 +109,17 @@ export class CalendarEventService {
           repeatUntil: null,
         },
       });
+      await this.record(
+        tx,
+        CalendarBlockUpdated,
+        AuditEvent.CALENDAR_BLOCK_UPDATED,
+        event,
+        created,
+        actor,
+        dto.occurrenceDate,
+      );
+      return created;
     });
-    this.record(
-      AuditEvent.CALENDAR_BLOCK_UPDATED,
-      event,
-      updated,
-      actor,
-      dto.occurrenceDate,
-    );
     return updated;
   }
 
@@ -109,23 +132,36 @@ export class CalendarEventService {
     const event = await this.findInLocation(locationId, eventId);
     if (dto.thisOnly) {
       const occurrenceDate = new Date(dto.occurrenceDate!);
-      const cancellation =
-        await this.db.calendarEventCancelledOccurrence.createMany({
-          data: [{ eventId, occurrenceDate }],
-          skipDuplicates: true,
-        });
-      if (cancellation.count === 0) return;
-      this.record(
+      await this.db.$transaction(async (tx) => {
+        const cancellation =
+          await tx.calendarEventCancelledOccurrence.createMany({
+            data: [{ eventId, occurrenceDate }],
+            skipDuplicates: true,
+          });
+        if (cancellation.count === 0) return;
+        await this.record(
+          tx,
+          CalendarBlockDeleted,
+          AuditEvent.CALENDAR_BLOCK_DELETED,
+          event,
+          null,
+          actor,
+          dto.occurrenceDate,
+        );
+      });
+      return;
+    }
+    await this.db.$transaction(async (tx) => {
+      await tx.calendarEvent.delete({ where: { id: eventId } });
+      await this.record(
+        tx,
+        CalendarBlockDeleted,
         AuditEvent.CALENDAR_BLOCK_DELETED,
         event,
         null,
         actor,
-        dto.occurrenceDate,
       );
-      return;
-    }
-    await this.db.calendarEvent.delete({ where: { id: eventId } });
-    this.record(AuditEvent.CALENDAR_BLOCK_DELETED, event, null, actor);
+    });
   }
 
   async findInLocation(
@@ -149,12 +185,21 @@ export class CalendarEventService {
     const startDateTime = new Date(dto.startDateTime);
     const endDateTime = new Date(dto.endDateTime);
     if (!dto.thisOnly) {
-      const updated = await this.db.calendarEvent.update({
-        where: { id: eventId },
-        data: { startDateTime, endDateTime },
+      return this.db.$transaction(async (tx) => {
+        const updated = await tx.calendarEvent.update({
+          where: { id: eventId },
+          data: { startDateTime, endDateTime },
+        });
+        await this.record(
+          tx,
+          CalendarBlockMoved,
+          AuditEvent.CALENDAR_BLOCK_MOVED,
+          event,
+          updated,
+          actor,
+        );
+        return updated;
       });
-      this.record(AuditEvent.CALENDAR_BLOCK_MOVED, event, updated, actor);
-      return updated;
     }
     const occurrenceDate = new Date(dto.occurrenceDate!);
     const updated = await this.db.$transaction(async (tx) => {
@@ -163,7 +208,7 @@ export class CalendarEventService {
         create: { eventId, occurrenceDate },
         update: {},
       });
-      return tx.calendarEvent.create({
+      const created = await tx.calendarEvent.create({
         data: {
           locationId: event.locationId,
           staffId: event.staffId,
@@ -178,24 +223,33 @@ export class CalendarEventService {
           repeatUntil: null,
         },
       });
+      await this.record(
+        tx,
+        CalendarBlockMoved,
+        AuditEvent.CALENDAR_BLOCK_MOVED,
+        event,
+        created,
+        actor,
+        dto.occurrenceDate,
+      );
+      return created;
     });
-    this.record(
-      AuditEvent.CALENDAR_BLOCK_MOVED,
-      event,
-      updated,
-      actor,
-      dto.occurrenceDate,
-    );
     return updated;
   }
 
-  private record(
+  /**
+   * One event per block fact. A block that moves between masters has two journal rows (the
+   * new and the previous master), and the publisher writes one, so each row is published on its own.
+   */
+  private async record(
+    tx: Prisma.TransactionClient,
+    type: DomainEventType<CalendarBlockEventData>,
     eventType: AuditEvent,
     before: CalendarEvent | null,
     after: CalendarEvent | null,
     actor: AuditActor,
     occurrenceDate?: string | null,
-  ): void {
+  ): Promise<void> {
     const event = after ?? before!;
     const fields = [
       'staffId',
@@ -218,7 +272,7 @@ export class CalendarEventService {
     if (before && after && !occurrenceDate && changes?.length === 0) return;
     const targets = new Map<
       string,
-      Pick<AuditLogEvent, 'entityType' | 'entityId'>
+      { entityType: AuditEntity; entityId: string }
     >();
     const currentTarget = {
       entityType: event.staffId ? AuditEntity.STAFF : AuditEntity.CALENDAR,
@@ -239,32 +293,39 @@ export class CalendarEventService {
       );
     }
     for (const target of targets.values())
-      this.eventEmitter.emit(AUDIT_EVENT, {
+      await this.publisher.publish(tx, type, {
         locationId: event.locationId,
-        ...target,
-        eventType,
-        actionType:
-          before == null
-            ? AuditActionType.CREATE
-            : after == null
-              ? AuditActionType.DELETE
-              : AuditActionType.MODIFY,
-        occurredAt: new Date(),
         actor,
-        payload: {
-          title: event.title ?? 'Блокировка',
-          changes:
-            changes ??
-            Object.entries(auditSnapshot(event, fields)).map(
-              ([field, value]) => ({
-                field,
-                from: before == null ? '—' : (value ?? '—'),
-                to: after == null ? '—' : (value ?? '—'),
-              }),
-            ),
-          occurrenceDate: occurrenceDate ?? undefined,
+        subject: { type: AuditEntity.CALENDAR, id: event.id },
+        data: {
+          eventId: event.id,
+          staffId: event.staffId,
+          occurrenceDate: occurrenceDate ?? null,
         },
-      } satisfies AuditLogEvent);
+        audit: {
+          ...target,
+          eventType,
+          actionType:
+            before == null
+              ? AuditActionType.CREATE
+              : after == null
+                ? AuditActionType.DELETE
+                : AuditActionType.MODIFY,
+          payload: {
+            title: event.title ?? 'Блокировка',
+            changes:
+              changes ??
+              Object.entries(auditSnapshot(event, fields)).map(
+                ([field, value]) => ({
+                  field,
+                  from: before == null ? '—' : (value ?? '—'),
+                  to: after == null ? '—' : (value ?? '—'),
+                }),
+              ),
+            occurrenceDate: occurrenceDate ?? undefined,
+          },
+        },
+      });
   }
 
   private buildEventData(

@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   OrderItemStatus,
   OrderItemType,
@@ -11,15 +10,17 @@ import { createHash } from 'crypto';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { InventoryFacade } from '../../inventory/inventory.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { StaffEarningsService } from '../../payroll/earnings/services/staff-earnings.service.js';
+import { OrderItemsReturned, OrderUpdated } from '../events/order.events.js';
+import { OrderEventData } from '../interfaces/order-event-data.interface.js';
 import { CreateOrderReturnItemDto } from '../dto/create-order-return-item.dto.js';
 import { CreateOrderReturnDto } from '../dto/create-order-return.dto.js';
 import { OrderReturnPreview } from '../interfaces/order-return-preview.interface.js';
@@ -52,7 +53,7 @@ export class OrderReturnService {
     private readonly persistence: OrderPersistenceService,
     private readonly stateAssertions: OrderStateRules,
     private readonly locations: LocationService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
     private readonly payments: PaymentsFacade,
     private readonly locks: OrderLockService,
   ) {}
@@ -146,6 +147,48 @@ export class OrderReturnService {
           locationId,
           orderId,
         );
+        // One return is two history rows: the order changed, and the lines went back.
+        await this.publishOrderEvent(
+          tx,
+          OrderUpdated,
+          location.brandId,
+          locationId,
+          orderId,
+          actor,
+          AuditEvent.ORDER_UPDATED,
+          AuditActionType.MODIFY,
+          {
+            orderReturnId: orderReturn.id,
+            reason,
+            totalAmount: updated.totalAmount.toFixed(2),
+            currency: updated.currency,
+            itemChanges: {
+              added: [],
+              removed: [],
+              changed: orderReturn.items.map((item) => ({
+                orderItemId: item.orderItemId,
+                returnedQuantity: item.quantity.toFixed(3),
+                returnedTotal: item.lineTotal.toFixed(2),
+              })),
+            },
+          },
+        );
+        await this.publishOrderEvent(
+          tx,
+          OrderItemsReturned,
+          location.brandId,
+          locationId,
+          orderId,
+          actor,
+          AuditEvent.ORDER_ITEM_REVERSED,
+          AuditActionType.ACTION,
+          {
+            itemReturns: dto.items,
+            reason: dto.reason,
+            totalAmount: updated.totalAmount.toFixed(2),
+            currency: updated.currency,
+          },
+        );
         const refund = await this.refundWithReturn(
           tx,
           { order: updated, visit },
@@ -154,21 +197,6 @@ export class OrderReturnService {
           requestHash,
           actor,
         );
-        this.emitUpdated(location.brandId, locationId, orderId, actor, {
-          orderReturnId: orderReturn.id,
-          reason,
-          totalAmount: updated.totalAmount.toFixed(2),
-          currency: updated.currency,
-          itemChanges: {
-            added: [],
-            removed: [],
-            changed: orderReturn.items.map((item) => ({
-              orderItemId: item.orderItemId,
-              returnedQuantity: item.quantity.toFixed(3),
-              returnedTotal: item.lineTotal.toFixed(2),
-            })),
-          },
-        });
         return { order: updated, refund };
       });
     } catch (error) {
@@ -437,23 +465,30 @@ export class OrderReturnService {
     return columns.includes('locationId') && columns.includes('idempotencyKey');
   }
 
-  private emitUpdated(
+  private async publishOrderEvent(
+    tx: Prisma.TransactionClient,
+    type: DomainEventType<OrderEventData>,
     brandId: string,
     locationId: string,
-    entityId: string,
+    orderId: string,
     actor: AuditActor,
+    eventType: AuditEvent,
+    actionType: AuditActionType,
     payload: Record<string, unknown>,
-  ): void {
-    this.eventEmitter.emit(AUDIT_EVENT, {
+  ): Promise<void> {
+    await this.publisher.publish(tx, type, {
       brandId,
       locationId,
-      entityType: AuditEntity.ORDER,
-      entityId,
-      eventType: AuditEvent.ORDER_UPDATED,
-      actionType: AuditActionType.MODIFY,
-      occurredAt: new Date(),
       actor,
-      payload,
-    } satisfies AuditLogEvent);
+      subject: { type: AuditEntity.ORDER, id: orderId },
+      data: { orderId },
+      audit: {
+        entityType: AuditEntity.ORDER,
+        entityId: orderId,
+        eventType,
+        actionType,
+        payload,
+      },
+    });
   }
 }

@@ -94,7 +94,7 @@ describe('ProductPriceChangesService.create', () => {
       [PriceChangeTarget.PRODUCT, 'pl-b', '10.00', '99.00'],
     ]);
     expect(input.productIds.get('pl-c')).toBe('c');
-    expect(writer.afterCommit).toHaveBeenCalledWith('loc', result, ACTOR);
+    expect(writer.afterCommit).toHaveBeenCalledWith('loc', result);
     expect(reads.findDetail).toHaveBeenCalledWith('loc', 'ch1');
   });
 

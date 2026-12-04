@@ -1,4 +1,5 @@
 import {
+  Prisma,
   SmsConnectionStatus,
   SmsMessage,
   SmsMessageKind,
@@ -6,7 +7,7 @@ import {
   SmsProviderKind,
 } from '@prisma/client';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
-import { StaffNotificationsFacade } from '../../staff-notifications/staff-notifications.facade.js';
+import { SmsFailureService } from '../services/sms-failure.service.js';
 import { SmsMessageService } from '../services/sms-message.service.js';
 import { SmsStatusCron } from './sms-status.cron.js';
 
@@ -19,11 +20,16 @@ const sent = (id: string, kind: SmsMessageKind = SmsMessageKind.REMINDER) =>
     reminderKey: '2026-12-03T10:00:00.000Z|2026-12-02T09:00:00.000Z',
   }) as SmsMessage;
 
+const tx = {} as Prisma.TransactionClient;
+
 function setup(pending: SmsMessage[], statuses: Map<string, string>) {
   const messages = {
     locationsAwaitingStatus: vi.fn().mockResolvedValue(['l1']),
     awaitingStatus: vi.fn().mockResolvedValue(pending),
     markFinal: vi.fn().mockResolvedValue(true),
+    transaction: vi.fn(
+      async (run: (client: Prisma.TransactionClient) => unknown) => run(tx),
+    ),
   };
   const gateway = { statuses: vi.fn().mockResolvedValue(statuses) };
   const connections = {
@@ -34,21 +40,19 @@ function setup(pending: SmsMessage[], statuses: Map<string, string>) {
       gateway,
     }),
   };
-  const staffNotifications = {
-    smsFailed: vi.fn().mockResolvedValue(undefined),
-  };
+  const failures = { publish: vi.fn().mockResolvedValue(undefined) };
   const cron = new SmsStatusCron(
     messages as unknown as SmsMessageService,
     connections as unknown as SmsConnectionFacade,
-    staffNotifications as unknown as StaffNotificationsFacade,
+    failures as unknown as SmsFailureService,
   );
-  return { cron, messages, gateway, staffNotifications };
+  return { cron, messages, gateway, failures };
 }
 
 describe('SmsStatusCron', () => {
   it('stores final statuses', async () => {
     const now = new Date('2026-12-02T10:00:00Z');
-    const { cron, messages, staffNotifications } = setup(
+    const { cron, messages, failures } = setup(
       [sent('1'), sent('2'), sent('3', SmsMessageKind.SELF_BOOKED), sent('4')],
       new Map([
         ['p-1', SmsMessageStatus.DELIVERED],
@@ -68,10 +72,15 @@ describe('SmsStatusCron', () => {
       '2',
       SmsMessageStatus.NOT_DELIVERED,
       now,
+      tx,
     );
     expect(messages.markFinal).toHaveBeenCalledTimes(3);
-    expect(staffNotifications.smsFailed).toHaveBeenCalledTimes(1);
-    expect(staffNotifications.smsFailed).toHaveBeenCalledWith('2');
+    // Not delivered: the failure is published in the transaction of the final status.
+    expect(failures.publish).toHaveBeenCalledTimes(1);
+    expect(failures.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ id: '2' }),
+    );
   });
 
   it('asks 50 ids at a time', async () => {

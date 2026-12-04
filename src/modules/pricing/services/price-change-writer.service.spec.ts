@@ -26,7 +26,17 @@ function setup(conflicts: object[], scheduled = 0) {
     priceChange: {
       findMany: vi.fn(async (..._args: unknown[]) => conflicts),
       count: vi.fn(async () => scheduled),
-      create: vi.fn(async (..._args: unknown[]) => ({ id: 'new' })),
+      create: vi.fn(async (..._args: unknown[]) => ({
+        id: 'new',
+        title: '+10%',
+        fileName: null,
+        effectiveDate: new Date('2027-01-01T00:00:00Z'),
+        itemsCount: 2,
+        productsCount: 2,
+        servicesCount: 0,
+        bundlesCount: 0,
+        createdServicesCount: 0,
+      })),
     },
   };
   const applier = {
@@ -36,12 +46,12 @@ function setup(conflicts: object[], scheduled = 0) {
   const locations = {
     getLocale: vi.fn(async () => ({ timezone: 'UTC', currency: 'BYN' })),
   };
+  const publisher = { publish: vi.fn() };
   const writer = new PriceChangeWriter(
-    {} as never,
     applier as never,
     locations as never,
     {} as never,
-    {} as never,
+    publisher as never,
   );
   const input = {
     locationId: 'loc',
@@ -59,7 +69,7 @@ function setup(conflicts: object[], scheduled = 0) {
     actor: { id: 'user-1', name: 'Анна', role: 'OWNER' } as never,
     now: new Date('2026-11-25T10:00:00Z'),
   };
-  return { writer, tx, input };
+  return { writer, tx, input, publisher };
 }
 
 describe('PriceChangeWriter with products', () => {
@@ -106,9 +116,30 @@ describe('PriceChangeWriter with products', () => {
   });
 
   it('stores a scheduled product change with its catalog and products count', async () => {
-    const { writer, tx, input } = setup([], 3);
+    const { writer, tx, input, publisher } = setup([], 3);
     const result = await writer.write(tx as never, input);
-    expect(result).toEqual({ changeId: 'new', applied: false, dueApplied: [] });
+    expect(result).toEqual({
+      changeId: 'new',
+      catalog: PriceChangeCatalog.PRODUCTS,
+      applied: false,
+      dueApplied: [],
+    });
+    expect(publisher.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'price-change.scheduled' }),
+      expect.objectContaining({
+        actor: input.actor,
+        data: { changeId: 'new', catalog: PriceChangeCatalog.PRODUCTS },
+        audit: expect.objectContaining({
+          eventType: 'PRODUCT_PRICE_CHANGE_CREATED',
+          payload: {
+            title: '+10%',
+            effectiveDate: '2027-01-01',
+            productsCount: 2,
+          },
+        }),
+      }),
+    );
     expect(tx.priceChange.create.mock.calls[0][0]).toMatchObject({
       data: {
         catalog: PriceChangeCatalog.PRODUCTS,

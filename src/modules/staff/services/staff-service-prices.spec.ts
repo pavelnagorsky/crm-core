@@ -16,7 +16,7 @@ describe('Personal service prices of staff', () => {
   };
   const service = new StaffService(
     db as never,
-    { emit: vi.fn() } as never,
+    { publish: vi.fn() } as never,
     {} as never,
     {} as never,
     {} as never,

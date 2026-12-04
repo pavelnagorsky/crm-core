@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Location, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
@@ -12,18 +11,23 @@ import { BillingFacade } from '../../billing/billing.facade.js';
 import { UsageResource } from '../../billing/enums/usage-resource.enum.js';
 import { BookingDeletionPolicyService } from '../../bookings/deletion-policy/services/booking-deletion-policy.service.js';
 import { BrandService } from '../../brand/services/brand.service.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { LOCATION_AUDIT_FIELDS } from '../../audit/fields/location.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
 import {
   LOCATION_SETTINGS_CACHE,
   LOCATION_SETTINGS_SELECT,
 } from '../cache/location-settings.cache.js';
+import {
+  LocationCreated,
+  LocationDeleted,
+  LocationPriceRoundingUpdated,
+  LocationUpdated,
+} from '../events/location.events.js';
 import { CreateLocationDto } from '../dto/create-location.dto.js';
 import { UpdateLocationDto } from '../dto/update-location.dto.js';
 import { LocationPublicProfile } from '../interfaces/location-public-profile.interface.js';
@@ -39,7 +43,7 @@ export class LocationService {
     private readonly brandService: BrandService,
     private readonly bookingDeletionPolicy: BookingDeletionPolicyService,
     private readonly cache: AppCacheService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
     private readonly billing: BillingFacade,
   ) {}
 
@@ -57,19 +61,25 @@ export class LocationService {
         () => this.countActive(brandId, tx),
         tx,
       );
-      return tx.location.create({ data: { ...dto, ...locale, brandId } });
+      const created = await tx.location.create({
+        data: { ...dto, ...locale, brandId },
+      });
+      await this.publisher.publish(tx, LocationCreated, {
+        brandId,
+        locationId: created.id,
+        actor,
+        subject: { type: AuditEntity.LOCATION, id: created.id },
+        data: { locationId: created.id },
+        audit: {
+          entityType: AuditEntity.LOCATION,
+          entityId: created.id,
+          eventType: AuditEvent.LOCATION_CREATED,
+          actionType: AuditActionType.CREATE,
+          payload: { name: created.name },
+        },
+      });
+      return created;
     });
-    this.eventEmitter.emit(AUDIT_EVENT, {
-      brandId,
-      locationId: location.id,
-      entityType: AuditEntity.LOCATION,
-      entityId: location.id,
-      eventType: AuditEvent.LOCATION_CREATED,
-      actionType: AuditActionType.CREATE,
-      occurredAt: new Date(),
-      actor,
-      payload: { name: location.name },
-    } satisfies AuditLogEvent);
     await this.cache.invalidate(CacheDependency.brandAccess(brandId));
     return location;
   }
@@ -188,20 +198,23 @@ export class LocationService {
     this.assertAnchorsUntouched(rawBody);
     const old = await this.findById(locationId);
     const { paymentTrackingMode, ...fields } = dto;
-    const updated = await this.db.location.update({
-      where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
-      data: {
-        ...fields,
-        ...paymentTrackingPatch(
-          old.paymentTrackingMode,
-          paymentTrackingMode,
-          new Date(),
-        ),
-      },
+    const updated = await this.db.$transaction(async (tx) => {
+      const saved = await tx.location.update({
+        where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
+        data: {
+          ...fields,
+          ...paymentTrackingPatch(
+            old.paymentTrackingMode,
+            paymentTrackingMode,
+            new Date(),
+          ),
+        },
+      });
+      await this.publishUpdated(tx, locationId, old, saved, actor);
+      return saved;
     });
     await this.cache.invalidate(CacheDependency.locationSettings(locationId));
     await this.cache.invalidate(CacheDependency.staffSchedule(locationId));
-    this.auditUpdated(locationId, old, updated, actor);
     return updated;
   }
 
@@ -225,24 +238,30 @@ export class LocationService {
     actor: AuditActor,
   ): Promise<Location> {
     const old = await this.findById(locationId);
-    const updated = await this.db.location.update({
-      where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
-      data: { priceRoundingStep },
+    const updated = await this.db.$transaction(async (tx) => {
+      const saved = await tx.location.update({
+        where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
+        data: { priceRoundingStep },
+      });
+      const changes = diffFields(old, saved, LOCATION_AUDIT_FIELDS);
+      if (changes.length > 0)
+        await this.publisher.publish(tx, LocationPriceRoundingUpdated, {
+          brandId: saved.brandId,
+          locationId,
+          actor,
+          subject: { type: AuditEntity.LOCATION, id: locationId },
+          data: { locationId },
+          audit: {
+            entityType: AuditEntity.LOCATION,
+            entityId: locationId,
+            eventType: AuditEvent.PRICE_ROUNDING_UPDATED,
+            actionType: AuditActionType.MODIFY,
+            payload: { changes },
+          },
+        });
+      return saved;
     });
     await this.cache.invalidate(CacheDependency.pricing(locationId));
-    const changes = diffFields(old, updated, LOCATION_AUDIT_FIELDS);
-    if (changes.length > 0)
-      this.eventEmitter.emit(AUDIT_EVENT, {
-        brandId: updated.brandId,
-        locationId,
-        entityType: AuditEntity.LOCATION,
-        entityId: locationId,
-        eventType: AuditEvent.PRICE_ROUNDING_UPDATED,
-        actionType: AuditActionType.MODIFY,
-        occurredAt: new Date(),
-        actor,
-        payload: { changes },
-      } satisfies AuditLogEvent);
     return updated;
   }
 
@@ -259,30 +278,34 @@ export class LocationService {
       );
   }
 
-  /** LOCATION_UPDATED with the changed audited fields; nothing when none changed. */
-  private auditUpdated(
+  /** LOCATION_UPDATED with the changed audited fields, in the transaction of the change; nothing when none changed. */
+  private async publishUpdated(
+    tx: Prisma.TransactionClient,
     locationId: string,
     old: Location,
     updated: Location,
     actor: AuditActor,
-  ): void {
+  ): Promise<void> {
     const changes = diffFields(old, updated, LOCATION_AUDIT_FIELDS);
     if (changes.length === 0) return;
-    this.eventEmitter.emit(AUDIT_EVENT, {
+    await this.publisher.publish(tx, LocationUpdated, {
       brandId: updated.brandId,
       locationId,
-      entityType: AuditEntity.LOCATION,
-      entityId: locationId,
-      eventType: AuditEvent.LOCATION_UPDATED,
-      actionType: AuditActionType.MODIFY,
-      occurredAt: new Date(),
       actor,
-      payload: { changes },
-    } satisfies AuditLogEvent);
+      subject: { type: AuditEntity.LOCATION, id: locationId },
+      data: { locationId },
+      audit: {
+        entityType: AuditEntity.LOCATION,
+        entityId: locationId,
+        eventType: AuditEvent.LOCATION_UPDATED,
+        actionType: AuditActionType.MODIFY,
+        payload: { changes },
+      },
+    });
   }
 
   async delete(locationId: string, actor: AuditActor): Promise<void> {
-    const location = await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async (tx) => {
       const { count } = await tx.location.updateMany({
         where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
         data: { deletedAt: new Date() },
@@ -292,20 +315,25 @@ export class LocationService {
         locationId,
         tx,
       );
-      return tx.location.findUniqueOrThrow({ where: { id: locationId } });
+      const location = await tx.location.findUniqueOrThrow({
+        where: { id: locationId },
+      });
+      await this.publisher.publish(tx, LocationDeleted, {
+        brandId: location.brandId,
+        locationId,
+        actor,
+        subject: { type: AuditEntity.LOCATION, id: locationId },
+        data: { locationId },
+        audit: {
+          entityType: AuditEntity.LOCATION,
+          entityId: locationId,
+          eventType: AuditEvent.LOCATION_DELETED,
+          actionType: AuditActionType.DELETE,
+          payload: { name: location.name },
+        },
+      });
     });
     await this.cache.invalidate(CacheDependency.locationLifecycle(locationId));
-    this.eventEmitter.emit(AUDIT_EVENT, {
-      brandId: location.brandId,
-      locationId,
-      entityType: AuditEntity.LOCATION,
-      entityId: locationId,
-      eventType: AuditEvent.LOCATION_DELETED,
-      actionType: AuditActionType.DELETE,
-      occurredAt: new Date(),
-      actor,
-      payload: { name: location.name },
-    } satisfies AuditLogEvent);
   }
 
   async acquireActiveOperationLock(

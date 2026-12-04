@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Client, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_BRAND_WHERE } from '../../../shared/database/active-business.where.js';
@@ -14,19 +13,24 @@ import {
 } from '../../../shared/phone/phone-search-patterns.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { CLIENT_AUDIT_FIELDS } from '../../audit/fields/client.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { ClientSearchRequestDto } from '../dto/client-search-request.dto.js';
 import { CreateClientDto } from '../dto/create-client.dto.js';
 import { SetClientBanDto } from '../dto/set-client-ban.dto.js';
 import { UpdateClientDto } from '../dto/update-client.dto.js';
 import { ClientSearchOrderBy } from '../enums/client-search-order-by.enum.js';
+import {
+  ClientBanChanged,
+  ClientCreated,
+  ClientEmailFilled,
+  ClientUpdated,
+} from '../events/client.events.js';
 import { ClientImportRow } from '../import/interfaces/client-import-row.interface.js';
 import { AcquisitionSourceCount } from '../interfaces/acquisition-source-count.interface.js';
 import { ClientAcquisition } from '../interfaces/client-acquisition.interface.js';
@@ -40,7 +44,7 @@ const IMPORT_INSERT_CHUNK = 200;
 export class ClientsService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async create(
@@ -50,14 +54,18 @@ export class ClientsService {
   ): Promise<Client> {
     let client: Client;
     try {
-      client = await this.db.client.create({
-        data: {
-          brandId,
-          ...this.buildClientFields(dto),
-          ...this.acquisitionSourceWrite(null, dto),
-          servicesDiscountPercent: dto.servicesDiscountPercent ?? null,
-          productsDiscountPercent: dto.productsDiscountPercent ?? null,
-        },
+      client = await this.db.$transaction(async (tx) => {
+        const created = await tx.client.create({
+          data: {
+            brandId,
+            ...this.buildClientFields(dto),
+            ...this.acquisitionSourceWrite(null, dto),
+            servicesDiscountPercent: dto.servicesDiscountPercent ?? null,
+            productsDiscountPercent: dto.productsDiscountPercent ?? null,
+          },
+        });
+        await this.publishCreated(tx, brandId, created, actor);
+        return created;
       });
     } catch (e: any) {
       if (e?.code === PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION) {
@@ -68,7 +76,6 @@ export class ClientsService {
       }
       throw e;
     }
-    this.emitCreated(brandId, client, actor);
     return client;
   }
 
@@ -81,19 +88,37 @@ export class ClientsService {
     const old = await this.findInBrand(brandId, clientId);
     let client: Client;
     try {
-      client = await this.db.client.update({
-        where: { id: clientId },
-        data: {
-          ...this.buildClientFields(dto),
-          ...this.acquisitionSourceWrite(old, dto),
-          // Omitted keeps a personal discount, null clears it.
-          ...(dto.servicesDiscountPercent !== undefined && {
-            servicesDiscountPercent: dto.servicesDiscountPercent,
-          }),
-          ...(dto.productsDiscountPercent !== undefined && {
-            productsDiscountPercent: dto.productsDiscountPercent,
-          }),
-        },
+      client = await this.db.$transaction(async (tx) => {
+        const updated = await tx.client.update({
+          where: { id: clientId },
+          data: {
+            ...this.buildClientFields(dto),
+            ...this.acquisitionSourceWrite(old, dto),
+            // Omitted keeps a personal discount, null clears it.
+            ...(dto.servicesDiscountPercent !== undefined && {
+              servicesDiscountPercent: dto.servicesDiscountPercent,
+            }),
+            ...(dto.productsDiscountPercent !== undefined && {
+              productsDiscountPercent: dto.productsDiscountPercent,
+            }),
+          },
+        });
+        const changes = diffFields(old, updated, CLIENT_AUDIT_FIELDS);
+        if (changes.length > 0)
+          await this.publisher.publish(tx, ClientUpdated, {
+            brandId,
+            actor,
+            subject: { type: AuditEntity.CLIENT, id: clientId },
+            data: { clientId },
+            audit: {
+              entityType: AuditEntity.CLIENT,
+              entityId: clientId,
+              eventType: AuditEvent.CLIENT_UPDATED,
+              actionType: AuditActionType.MODIFY,
+              payload: { changes },
+            },
+          });
+        return updated;
       });
     } catch (e: any) {
       if (e?.code === PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION) {
@@ -103,20 +128,6 @@ export class ClientsService {
         );
       }
       throw e;
-    }
-    const changes = diffFields(old, client, CLIENT_AUDIT_FIELDS);
-    if (changes.length > 0) {
-      const event: AuditLogEvent = {
-        brandId,
-        entityType: AuditEntity.CLIENT,
-        entityId: clientId,
-        eventType: AuditEvent.CLIENT_UPDATED,
-        actionType: AuditActionType.MODIFY,
-        occurredAt: new Date(),
-        actor,
-        payload: { changes },
-      };
-      this.eventEmitter.emit(AUDIT_EVENT, event);
     }
     return client;
   }
@@ -142,24 +153,28 @@ export class ClientsService {
       );
     }
 
-    const client = await this.db.client.update({
-      where: { id: clientId },
-      data: { bannedAt, banReason },
+    await this.db.$transaction(async (tx) => {
+      const client = await tx.client.update({
+        where: { id: clientId },
+        data: { bannedAt, banReason },
+      });
+      const changes = diffFields(old, client, CLIENT_AUDIT_FIELDS);
+      if (changes.length === 0) return;
+      await this.publisher.publish(tx, ClientBanChanged, {
+        brandId,
+        actor,
+        subject: { type: AuditEntity.CLIENT, id: clientId },
+        data: { clientId, banned: dto.banned },
+        occurredAt: now,
+        audit: {
+          entityType: AuditEntity.CLIENT,
+          entityId: clientId,
+          eventType: AuditEvent.CLIENT_UPDATED,
+          actionType: AuditActionType.MODIFY,
+          payload: { changes },
+        },
+      });
     });
-    const changes = diffFields(old, client, CLIENT_AUDIT_FIELDS);
-    if (changes.length === 0) return;
-
-    const event: AuditLogEvent = {
-      brandId,
-      entityType: AuditEntity.CLIENT,
-      entityId: clientId,
-      eventType: AuditEvent.CLIENT_UPDATED,
-      actionType: AuditActionType.MODIFY,
-      occurredAt: now,
-      actor,
-      payload: { changes },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
   }
 
   async findById(clientId: string): Promise<Client> {
@@ -320,26 +335,33 @@ export class ClientsService {
     return client.email;
   }
 
-  /** Audits an email saved by fillMissingEmail, once its transaction has committed. */
-  emitEmailFilled(
+  /** Audits an email saved by fillMissingEmail, in the same transaction. */
+  async publishEmailFilled(
+    tx: Prisma.TransactionClient,
     brandId: string,
     client: Client,
     email: string,
     actor: AuditActor,
-  ): void {
-    const event: AuditLogEvent = {
+  ): Promise<void> {
+    await this.publisher.publish(tx, ClientEmailFilled, {
       brandId,
-      entityType: AuditEntity.CLIENT,
-      entityId: client.id,
-      eventType: AuditEvent.CLIENT_UPDATED,
-      actionType: AuditActionType.MODIFY,
-      occurredAt: new Date(),
       actor,
-      payload: {
-        changes: diffFields(client, { ...client, email }, CLIENT_AUDIT_FIELDS),
+      subject: { type: AuditEntity.CLIENT, id: client.id },
+      data: { clientId: client.id },
+      audit: {
+        entityType: AuditEntity.CLIENT,
+        entityId: client.id,
+        eventType: AuditEvent.CLIENT_UPDATED,
+        actionType: AuditActionType.MODIFY,
+        payload: {
+          changes: diffFields(
+            client,
+            { ...client, email },
+            CLIENT_AUDIT_FIELDS,
+          ),
+        },
       },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
+    });
   }
 
   /**
@@ -464,54 +486,62 @@ export class ClientsService {
     const occurredAt = new Date();
 
     for (let offset = 0; offset < rows.length; offset += IMPORT_INSERT_CHUNK) {
-      const created = await this.db.client.createManyAndReturn({
-        data: rows.slice(offset, offset + IMPORT_INSERT_CHUNK).map((row) => ({
-          brandId,
-          firstName: row.firstName,
-          lastName: row.lastName,
-          phone: row.phone,
-          email: row.email,
-          birthDate: row.birthDate
-            ? new Date(`${row.birthDate}T00:00:00.000Z`)
-            : null,
-          gender: row.gender,
-          notes: row.notes,
-          servicesDiscountPercent: row.servicesDiscountPercent,
-          productsDiscountPercent: row.productsDiscountPercent,
-          // Imported clients came before Klendo: their first booking here is not an acquisition.
-          importedAt: occurredAt,
-        })),
-        skipDuplicates: true,
-        select: { id: true, firstName: true, lastName: true, phone: true },
+      // One transaction per chunk: its clients and their journal rows commit together.
+      const created = await this.db.$transaction(async (tx) => {
+        const clients = await tx.client.createManyAndReturn({
+          data: rows.slice(offset, offset + IMPORT_INSERT_CHUNK).map((row) => ({
+            brandId,
+            firstName: row.firstName,
+            lastName: row.lastName,
+            phone: row.phone,
+            email: row.email,
+            birthDate: row.birthDate
+              ? new Date(`${row.birthDate}T00:00:00.000Z`)
+              : null,
+            gender: row.gender,
+            notes: row.notes,
+            servicesDiscountPercent: row.servicesDiscountPercent,
+            productsDiscountPercent: row.productsDiscountPercent,
+            // Imported clients came before Klendo: their first booking here is not an acquisition.
+            importedAt: occurredAt,
+          })),
+          skipDuplicates: true,
+          select: { id: true, firstName: true, lastName: true, phone: true },
+        });
+        for (const client of clients)
+          await this.publishCreated(tx, brandId, client, actor, occurredAt);
+        return clients;
       });
       inserted += created.length;
-      for (const client of created)
-        this.emitCreated(brandId, client, actor, occurredAt);
     }
 
     return inserted;
   }
 
-  private emitCreated(
+  private async publishCreated(
+    tx: Prisma.TransactionClient,
     brandId: string,
     client: Pick<Client, 'id' | 'firstName' | 'lastName' | 'phone'>,
     actor: AuditActor,
     occurredAt = new Date(),
-  ): void {
-    const event: AuditLogEvent = {
+  ): Promise<void> {
+    await this.publisher.publish(tx, ClientCreated, {
       brandId,
-      entityType: AuditEntity.CLIENT,
-      entityId: client.id,
-      eventType: AuditEvent.CLIENT_CREATED,
-      actionType: AuditActionType.CREATE,
-      occurredAt,
       actor,
-      payload: {
-        fullName: `${client.firstName} ${client.lastName}`,
-        phone: client.phone,
+      subject: { type: AuditEntity.CLIENT, id: client.id },
+      data: { clientId: client.id },
+      occurredAt,
+      audit: {
+        entityType: AuditEntity.CLIENT,
+        entityId: client.id,
+        eventType: AuditEvent.CLIENT_CREATED,
+        actionType: AuditActionType.CREATE,
+        payload: {
+          fullName: `${client.firstName} ${client.lastName}`,
+          phone: client.phone,
+        },
       },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
+    });
   }
 
   private searchConditions(search: string): Prisma.ClientWhereInput[] {

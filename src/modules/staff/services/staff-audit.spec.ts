@@ -11,7 +11,7 @@ describe('Staff assignments and shifts audit', () => {
     avatarFileId: null,
     staffServices: [{ serviceId: 'cut' }],
   };
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const staff = { findFirst: vi.fn(), update: vi.fn() };
   const tx = {
     staff,
@@ -40,13 +40,17 @@ describe('Staff assignments and shifts audit', () => {
 
   it('records assignment removal even when no staff profile fields change', async () => {
     await service.update('location', 'staff', { serviceIds: [] }, actor);
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'staff.updated' }),
       expect.objectContaining({
-        eventType: 'STAFF_UPDATED',
-        payload: {
-          changes: [{ field: 'services', from: '["cut"]', to: '[]' }],
-        },
+        actor,
+        audit: expect.objectContaining({
+          eventType: 'STAFF_UPDATED',
+          payload: {
+            changes: [{ field: 'services', from: '["cut"]', to: '[]' }],
+          },
+        }),
       }),
     );
   });
@@ -62,7 +66,7 @@ describe('Staff assignments and shifts audit', () => {
       { serviceIds: ['cut', 'wash'] },
       actor,
     );
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('records an avatar replacement', async () => {
@@ -73,14 +77,17 @@ describe('Staff assignments and shifts audit', () => {
       { avatarFileId: 'avatar' },
       actor,
     );
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'staff.updated' }),
       expect.objectContaining({
-        payload: {
-          changes: [
-            expect.objectContaining({ field: 'avatarFileId', to: 'avatar' }),
-          ],
-        },
+        audit: expect.objectContaining({
+          payload: {
+            changes: [
+              expect.objectContaining({ field: 'avatarFileId', to: 'avatar' }),
+            ],
+          },
+        }),
       }),
     );
   });
@@ -100,18 +107,21 @@ describe('Staff assignments and shifts audit', () => {
       actor,
     );
     expect(result).toEqual([]);
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'staff.shifts-updated' }),
       expect.objectContaining({
-        eventType: 'STAFF_SHIFTS_UPDATED',
-        payload: {
-          startDate: '2026-11-04',
-          endDate: '2026-11-04',
-          before: [
-            { date: '2026-11-04', startTime: '09:00', endTime: '18:00' },
-          ],
-          after: [],
-        },
+        audit: expect.objectContaining({
+          eventType: 'STAFF_SHIFTS_UPDATED',
+          payload: {
+            startDate: '2026-11-04',
+            endDate: '2026-11-04',
+            before: [
+              { date: '2026-11-04', startTime: '09:00', endTime: '18:00' },
+            ],
+            after: [],
+          },
+        }),
       }),
     );
   });
@@ -133,6 +143,6 @@ describe('Staff assignments and shifts audit', () => {
         actor,
       ),
     ).rejects.toThrow('Insert failed');
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 });

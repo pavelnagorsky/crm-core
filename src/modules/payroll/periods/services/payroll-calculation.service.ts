@@ -23,8 +23,13 @@ export class PayrollCalculationService {
     private readonly locks: PayrollPeriodLockService,
   ) {}
 
+  /** `inTransaction` runs in the transaction of the calculation, for the journal entry. */
   async calculate(
     period: PayrollPeriodWithResults,
+    inTransaction?: (
+      tx: Prisma.TransactionClient,
+      updated: PayrollPeriodWithResults,
+    ) => Promise<void>,
   ): Promise<PayrollPeriodWithResults> {
     const context = await this.prepare(period);
     return this.db.$transaction(
@@ -35,7 +40,7 @@ export class PayrollCalculationService {
         await this.materializeSalary(context, tx);
         const unpaid = await this.unpaid(period, tx);
         await this.createResults(context, unpaid, tx);
-        return tx.payrollPeriod.update({
+        const updated = await tx.payrollPeriod.update({
           where: { id: period.id },
           data: {
             status: PayrollPeriodStatus.CALCULATED,
@@ -43,6 +48,8 @@ export class PayrollCalculationService {
           },
           include: { results: { orderBy: { staffName: 'asc' } } },
         });
+        await inTransaction?.(tx, updated);
+        return updated;
       },
       { timeout: 30_000 },
     );

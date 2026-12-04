@@ -26,7 +26,7 @@ const defaultViolation = () => ({
 });
 
 describe('PriceLevelsService', () => {
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const cache = { invalidate: vi.fn() };
   const levels = { listLevels: vi.fn(), findLevel: vi.fn() };
   const staff = {
@@ -104,12 +104,15 @@ describe('PriceLevelsService', () => {
       expect(cache.invalidate).toHaveBeenCalledWith(
         expect.stringContaining('location'),
       );
-      expect(events.emit).toHaveBeenCalledWith(
-        'audit',
+      expect(events.publish).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ type: 'price-level.created' }),
         expect.objectContaining({
-          entityType: 'PRICE_LEVEL',
-          eventType: 'PRICE_LEVEL_CREATED',
-          payload: { name: 'Top', isDefault: true },
+          audit: expect.objectContaining({
+            entityType: 'PRICE_LEVEL',
+            eventType: 'PRICE_LEVEL_CREATED',
+            payload: { name: 'Top', isDefault: true },
+          }),
         }),
       );
     });
@@ -172,7 +175,7 @@ describe('PriceLevelsService', () => {
         status: HttpStatus.CONFLICT,
       });
       expect(cache.invalidate).not.toHaveBeenCalled();
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
     });
   });
 
@@ -201,13 +204,16 @@ describe('PriceLevelsService', () => {
       expect(order[0]).toBeLessThan(order[1]);
       expect(result.isDefault).toBe(true);
       expect(cache.invalidate).toHaveBeenCalled();
-      expect(events.emit).toHaveBeenCalledWith(
-        'audit',
+      expect(events.publish).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ type: 'price-level.updated' }),
         expect.objectContaining({
-          eventType: 'PRICE_LEVEL_UPDATED',
-          payload: {
-            changes: [{ field: 'isDefault', from: 'false', to: 'true' }],
-          },
+          audit: expect.objectContaining({
+            eventType: 'PRICE_LEVEL_UPDATED',
+            payload: {
+              changes: [{ field: 'isDefault', from: 'false', to: 'true' }],
+            },
+          }),
         }),
       );
     });
@@ -225,12 +231,15 @@ describe('PriceLevelsService', () => {
       expect(tx.priceLevel.updateMany).not.toHaveBeenCalled();
       expect(tx.serviceLevelPrice.deleteMany).not.toHaveBeenCalled();
       expect(staff.resetPriceLevel).not.toHaveBeenCalled();
-      expect(events.emit).toHaveBeenCalledWith(
-        'audit',
+      expect(events.publish).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ type: 'price-level.updated' }),
         expect.objectContaining({
-          payload: {
-            changes: [{ field: 'name', from: 'Top', to: 'Base' }],
-          },
+          audit: expect.objectContaining({
+            payload: {
+              changes: [{ field: 'name', from: 'Top', to: 'Base' }],
+            },
+          }),
         }),
       );
     });
@@ -240,7 +249,7 @@ describe('PriceLevelsService', () => {
       levels.findLevel.mockResolvedValue(before);
       tx.priceLevel.update.mockResolvedValue(before);
       await service.update('location', 'level-1', { name: 'Top' }, actor);
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
     });
 
     it('answers 404 for a level of another location', async () => {
@@ -270,11 +279,14 @@ describe('PriceLevelsService', () => {
         where: { id: 'level-1' },
       });
       expect(cache.invalidate).toHaveBeenCalled();
-      expect(events.emit).toHaveBeenCalledWith(
-        'audit',
+      expect(events.publish).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ type: 'price-level.deleted' }),
         expect.objectContaining({
-          eventType: 'PRICE_LEVEL_DELETED',
-          payload: { name: 'Top' },
+          audit: expect.objectContaining({
+            eventType: 'PRICE_LEVEL_DELETED',
+            payload: { name: 'Top' },
+          }),
         }),
       );
     });

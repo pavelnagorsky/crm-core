@@ -4,7 +4,6 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, Service, ServiceStatus } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
@@ -13,10 +12,6 @@ import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-busine
 import { PrismaErrorCode } from '../../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
-import { CATALOG_ITEM_REMOVED_EVENT } from '../../constants/catalog-events.constants.js';
-import { CatalogItemKind } from '../../enums/catalog-item-kind.enum.js';
-import { CatalogItemRemovedEvent } from '../../interfaces/catalog-item-removed-event.interface.js';
-import { AUDIT_EVENT } from '../../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
@@ -25,9 +20,15 @@ import {
   toServiceAuditShape,
 } from '../../../audit/fields/service.fields.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../../audit/interfaces/audit-log-event.interface.js';
 import { diffFields } from '../../../audit/utils/diff-fields.js';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
+import {
+  ServiceCreated,
+  ServiceDeleted,
+  ServiceStatusChanged,
+  ServiceUpdated,
+} from '../../events/service.events.js';
 import { ServiceWithImage } from '../../catalog/interfaces/service-with-image.interface.js';
 import { CreateServiceDto } from '../dto/create-service.dto.js';
 import { UpdateServiceDto } from '../dto/update-service.dto.js';
@@ -57,9 +58,9 @@ export class ServiceWriteService {
   private readonly logger = new Logger(ServiceWriteService.name);
   constructor(
     private readonly db: DatabaseService,
-    private readonly eventEmitter: EventEmitter2,
     private readonly locationService: LocationService,
     private readonly cache: AppCacheService,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async create(
@@ -67,48 +68,53 @@ export class ServiceWriteService {
     dto: CreateServiceDto,
     actor: AuditActor,
   ): Promise<ServiceWithImage> {
-    const service = await this.db.service.create({
-      data: {
+    const { currency } = await this.locationService.getLocale(locationId);
+    const service = await this.db.$transaction(async (tx) => {
+      const created = await tx.service.create({
+        data: {
+          locationId,
+          categoryId: dto.categoryId ?? null,
+          imageFileId: dto.imageFileId ?? null,
+          title: dto.title,
+          description: dto.description ?? null,
+          price: dto.price,
+          durationMinutes: dto.durationMinutes,
+          bufferMinutes: dto.bufferMinutes ?? 0,
+          status: dto.status ?? ServiceStatus.ACTIVE,
+          sortOrder: dto.sortOrder ?? 0,
+        },
+        include: serviceAuditInclude,
+      });
+      await this.publisher.publish(tx, ServiceCreated, {
         locationId,
-        categoryId: dto.categoryId ?? null,
-        imageFileId: dto.imageFileId ?? null,
-        title: dto.title,
-        description: dto.description ?? null,
-        price: dto.price,
-        durationMinutes: dto.durationMinutes,
-        bufferMinutes: dto.bufferMinutes ?? 0,
-        status: dto.status ?? ServiceStatus.ACTIVE,
-        sortOrder: dto.sortOrder ?? 0,
-      },
-      include: serviceAuditInclude,
+        actor,
+        subject: { type: AuditEntity.SERVICE, id: created.id },
+        data: { serviceId: created.id },
+        audit: {
+          entityType: AuditEntity.SERVICE,
+          entityId: created.id,
+          eventType: AuditEvent.SERVICE_CREATED,
+          actionType: AuditActionType.CREATE,
+          payload: {
+            title: created.title,
+            price: created.price.toString(),
+            durationMinutes: created.durationMinutes,
+            currency,
+            ...(created.category?.name
+              ? { categoryName: created.category.name }
+              : {}),
+            ...(created.imageFile?.fileName
+              ? { imageName: created.imageFile.fileName }
+              : {}),
+          },
+        },
+      });
+      return created;
     });
     await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
-    const { currency } = await this.locationService.getLocale(locationId);
     this.logger.log(
       `service created: id=${service.id} locationId=${locationId}`,
     );
-    const event: AuditLogEvent = {
-      locationId,
-      entityType: AuditEntity.SERVICE,
-      entityId: service.id,
-      eventType: AuditEvent.SERVICE_CREATED,
-      actionType: AuditActionType.CREATE,
-      occurredAt: new Date(),
-      actor,
-      payload: {
-        title: service.title,
-        price: service.price.toString(),
-        durationMinutes: service.durationMinutes,
-        currency,
-        ...(service.category?.name
-          ? { categoryName: service.category.name }
-          : {}),
-        ...(service.imageFile?.fileName
-          ? { imageName: service.imageFile.fileName }
-          : {}),
-      },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
     return service;
   }
 
@@ -119,45 +125,57 @@ export class ServiceWriteService {
     actor: AuditActor,
   ): Promise<ServiceWithImage> {
     const old = await this.findInLocation(locationId, serviceId);
-    const service = await this.db.service.update({
-      where: { id: serviceId },
-      data: {
-        categoryId: dto.categoryId,
-        imageFileId: dto.imageFileId,
-        title: dto.title,
-        description: dto.description,
-        price: dto.price,
-        durationMinutes: dto.durationMinutes,
-        bufferMinutes: dto.bufferMinutes,
-        sortOrder: dto.sortOrder,
-      },
-      include: serviceAuditInclude,
+    // The currency goes into the journal line of a price change only.
+    const currency =
+      dto.price === undefined
+        ? undefined
+        : (await this.locationService.getLocale(locationId)).currency;
+    const { service, changes } = await this.db.$transaction(async (tx) => {
+      const updated = await tx.service.update({
+        where: { id: serviceId },
+        data: {
+          categoryId: dto.categoryId,
+          imageFileId: dto.imageFileId,
+          title: dto.title,
+          description: dto.description,
+          price: dto.price,
+          durationMinutes: dto.durationMinutes,
+          bufferMinutes: dto.bufferMinutes,
+          sortOrder: dto.sortOrder,
+        },
+        include: serviceAuditInclude,
+      });
+      const diff = diffFields(
+        toServiceAuditShape(old),
+        toServiceAuditShape(updated),
+        SERVICE_AUDIT_FIELDS,
+      );
+      if (diff.length > 0) {
+        const priceChanged = diff.some((change) => change.field === 'price');
+        await this.publisher.publish(tx, ServiceUpdated, {
+          locationId,
+          actor,
+          subject: { type: AuditEntity.SERVICE, id: serviceId },
+          data: { serviceId },
+          audit: {
+            entityType: AuditEntity.SERVICE,
+            entityId: serviceId,
+            eventType: AuditEvent.SERVICE_UPDATED,
+            actionType: AuditActionType.MODIFY,
+            payload: {
+              changes: diff,
+              ...(priceChanged && currency ? { currency } : {}),
+            },
+          },
+        });
+      }
+      return { service: updated, changes: diff };
     });
     await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
-    const changes = diffFields(
-      toServiceAuditShape(old),
-      toServiceAuditShape(service),
-      SERVICE_AUDIT_FIELDS,
-    );
-    if (changes.length > 0) {
-      const currency = changes.some((change) => change.field === 'price')
-        ? (await this.locationService.getLocale(locationId)).currency
-        : undefined;
+    if (changes.length > 0)
       this.logger.log(
         `service updated: id=${serviceId} locationId=${locationId} fields=${changes.map((change) => change.field).join(',')}`,
       );
-      const event: AuditLogEvent = {
-        locationId,
-        entityType: AuditEntity.SERVICE,
-        entityId: serviceId,
-        eventType: AuditEvent.SERVICE_UPDATED,
-        actionType: AuditActionType.MODIFY,
-        occurredAt: new Date(),
-        actor,
-        payload: { changes, ...(currency ? { currency } : {}) },
-      };
-      this.eventEmitter.emit(AUDIT_EVENT, event);
-    }
     return service;
   }
 
@@ -183,27 +201,31 @@ export class ServiceWriteService {
         HttpStatus.CONFLICT,
       );
     }
-    await this.db.service.update({
-      where: { id: serviceId },
-      data: { status },
+    await this.db.$transaction(async (tx) => {
+      await tx.service.update({
+        where: { id: serviceId },
+        data: { status },
+      });
+      await this.publisher.publish(tx, ServiceStatusChanged, {
+        locationId,
+        actor,
+        subject: { type: AuditEntity.SERVICE, id: serviceId },
+        data: { serviceId, status },
+        audit: {
+          entityType: AuditEntity.SERVICE,
+          entityId: serviceId,
+          eventType: AuditEvent.SERVICE_UPDATED,
+          actionType: AuditActionType.MODIFY,
+          payload: {
+            changes: [{ field: 'status', from: service.status, to: status }],
+          },
+        },
+      });
     });
     await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
     this.logger.log(
       `service status: id=${serviceId} locationId=${locationId} status=${status}`,
     );
-    const event: AuditLogEvent = {
-      locationId,
-      entityType: AuditEntity.SERVICE,
-      entityId: serviceId,
-      eventType: AuditEvent.SERVICE_UPDATED,
-      actionType: AuditActionType.MODIFY,
-      occurredAt: new Date(),
-      actor,
-      payload: {
-        changes: [{ field: 'status', from: service.status, to: status }],
-      },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
   }
 
   async delete(
@@ -213,7 +235,22 @@ export class ServiceWriteService {
   ): Promise<void> {
     const service = await this.findInLocation(locationId, serviceId);
     try {
-      await this.db.service.delete({ where: { id: serviceId } });
+      await this.db.$transaction(async (tx) => {
+        await tx.service.delete({ where: { id: serviceId } });
+        await this.publisher.publish(tx, ServiceDeleted, {
+          locationId,
+          actor,
+          subject: { type: AuditEntity.SERVICE, id: serviceId },
+          data: { serviceId },
+          audit: {
+            entityType: AuditEntity.SERVICE,
+            entityId: serviceId,
+            eventType: AuditEvent.SERVICE_DELETED,
+            actionType: AuditActionType.DELETE,
+            payload: { title: service.title },
+          },
+        });
+      });
       await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
       await this.cache.invalidate(CacheDependency.staffDirectory(locationId));
     } catch (e: any) {
@@ -225,21 +262,5 @@ export class ServiceWriteService {
     this.logger.log(
       `service deleted: id=${serviceId} locationId=${locationId}`,
     );
-    await this.eventEmitter.emitAsync(CATALOG_ITEM_REMOVED_EVENT, {
-      locationId,
-      kind: CatalogItemKind.SERVICE,
-      id: serviceId,
-    } satisfies CatalogItemRemovedEvent);
-    const event: AuditLogEvent = {
-      locationId,
-      entityType: AuditEntity.SERVICE,
-      entityId: serviceId,
-      eventType: AuditEvent.SERVICE_DELETED,
-      actionType: AuditActionType.DELETE,
-      occurredAt: new Date(),
-      actor,
-      payload: { title: service.title },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
   }
 }

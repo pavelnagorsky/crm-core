@@ -165,16 +165,24 @@ function repository() {
   };
 }
 
+/** A database double whose transaction runs the callback on the same models. */
+function withTransaction<T extends object>(models: T) {
+  return {
+    ...models,
+    $transaction: vi.fn((run: (tx: T) => unknown) => run(models)),
+  };
+}
+
 describe('Booking channel audit', () => {
   it.each(['page', 'widget'] as const)(
     'records %s creation and deletion with its author',
     async (kind) => {
-      const events = { emit: vi.fn() };
+      const events = { publish: vi.fn() };
       const repo = { ...repository(), delete: vi.fn() };
       const publish = { assertTransition: vi.fn() };
       if (kind === 'page') {
         const service = new BookingPagesService(
-          { bookingPage: repo } as never,
+          withTransaction({ bookingPage: repo }) as never,
           {} as never,
           publish as never,
           events as never,
@@ -189,7 +197,7 @@ describe('Booking channel audit', () => {
         await service.delete('location', 'channel', actor);
       } else {
         const service = new BookingWidgetsService(
-          { bookingWidget: repo } as never,
+          withTransaction({ bookingWidget: repo }) as never,
           publish as never,
           events as never,
         );
@@ -202,22 +210,32 @@ describe('Booking channel audit', () => {
         await service.delete('location', 'channel', actor);
       }
       const prefix = kind === 'page' ? 'BOOKING_PAGE' : 'BOOKING_WIDGET';
-      expect(events.emit).toHaveBeenCalledWith(
-        'audit',
+      expect(events.publish).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
-          entityType: prefix,
-          eventType: `${prefix}_CREATED`,
+          type: `${prefix.toLowerCase().replace('_', '-')}.created`,
+        }),
+        expect.objectContaining({
           actor,
           locationId: 'location',
+          audit: expect.objectContaining({
+            entityType: prefix,
+            eventType: `${prefix}_CREATED`,
+          }),
         }),
       );
-      expect(events.emit).toHaveBeenCalledWith(
-        'audit',
+      expect(events.publish).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
-          eventType: `${prefix}_DELETED`,
+          type: `${prefix.toLowerCase().replace('_', '-')}.deleted`,
+        }),
+        expect.objectContaining({
           actor,
-          payload: expect.objectContaining({
-            title: kind === 'page' ? pageInput.title : widgetInput.title,
+          audit: expect.objectContaining({
+            eventType: `${prefix}_DELETED`,
+            payload: expect.objectContaining({
+              title: kind === 'page' ? pageInput.title : widgetInput.title,
+            }),
           }),
         }),
       );
@@ -225,10 +243,10 @@ describe('Booking channel audit', () => {
   );
 
   it('records button appearance changes with their previous value', async () => {
-    const events = { emit: vi.fn() };
+    const events = { publish: vi.fn() };
     const repo = repository();
     const service = new BookingWidgetsService(
-      { bookingWidget: repo } as never,
+      withTransaction({ bookingWidget: repo }) as never,
       {} as never,
       events as never,
     );
@@ -243,7 +261,7 @@ describe('Booking channel audit', () => {
       }),
       actor,
     );
-    events.emit.mockClear();
+    events.publish.mockClear();
     repo.findFirst.mockImplementation(async ({ where }) =>
       where.id ? saved : null,
     );
@@ -259,24 +277,27 @@ describe('Booking channel audit', () => {
       }),
       actor,
     );
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ type: 'booking-widget.updated' }),
       expect.objectContaining({
-        eventType: 'BOOKING_WIDGET_UPDATED',
-        payload: expect.objectContaining({
-          changes: expect.arrayContaining([
-            {
-              field: 'buttonAppearance',
-              from: JSON.stringify({
-                ...DEFAULT_BOOKING_WIDGET_BUTTON_APPEARANCE,
-                text: 'Old',
-              }),
-              to: JSON.stringify({
-                ...DEFAULT_BOOKING_WIDGET_BUTTON_APPEARANCE,
-                text: 'New',
-              }),
-            },
-          ]),
+        audit: expect.objectContaining({
+          eventType: 'BOOKING_WIDGET_UPDATED',
+          payload: expect.objectContaining({
+            changes: expect.arrayContaining([
+              {
+                field: 'buttonAppearance',
+                from: JSON.stringify({
+                  ...DEFAULT_BOOKING_WIDGET_BUTTON_APPEARANCE,
+                  text: 'Old',
+                }),
+                to: JSON.stringify({
+                  ...DEFAULT_BOOKING_WIDGET_BUTTON_APPEARANCE,
+                  text: 'New',
+                }),
+              },
+            ]),
+          }),
         }),
       }),
     );
@@ -285,20 +306,20 @@ describe('Booking channel audit', () => {
   it.each(['page', 'widget'] as const)(
     'records %s publication only after a successful transition',
     async (kind) => {
-      const events = { emit: vi.fn() };
+      const events = { publish: vi.fn() };
       const repo = repository();
       const publish = { assertTransition: vi.fn() };
       const service =
         kind === 'page'
           ? new BookingPagesService(
-              { bookingPage: repo } as never,
+              withTransaction({ bookingPage: repo }) as never,
               {} as never,
               publish as never,
               events as never,
               { invalidate: vi.fn() } as never,
             )
           : new BookingWidgetsService(
-              { bookingWidget: repo } as never,
+              withTransaction({ bookingWidget: repo }) as never,
               publish as never,
               events as never,
             );
@@ -309,44 +330,52 @@ describe('Booking channel audit', () => {
         status: 'DRAFT',
       });
       await service.changeStatus('location', 'channel', 'PUBLISHED', actor);
-      expect(events.emit).toHaveBeenCalledWith(
-        'audit',
+      expect(events.publish).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
-          eventType:
-            kind === 'page'
-              ? 'BOOKING_PAGE_STATUS_CHANGED'
-              : 'BOOKING_WIDGET_STATUS_CHANGED',
-          payload: expect.objectContaining({
-            changes: expect.arrayContaining([
-              { field: 'status', from: 'DRAFT', to: 'PUBLISHED' },
-            ]),
+          type: `booking-${kind}.status-changed`,
+        }),
+        expect.objectContaining({
+          audit: expect.objectContaining({
+            eventType:
+              kind === 'page'
+                ? 'BOOKING_PAGE_STATUS_CHANGED'
+                : 'BOOKING_WIDGET_STATUS_CHANGED',
+            payload: expect.objectContaining({
+              changes: expect.arrayContaining([
+                { field: 'status', from: 'DRAFT', to: 'PUBLISHED' },
+              ]),
+            }),
           }),
         }),
       );
-      events.emit.mockClear();
+      events.publish.mockClear();
       publish.assertTransition.mockRejectedValue(new Error('Not bookable'));
       await expect(
         service.changeStatus('location', 'channel', 'PUBLISHED', actor),
       ).rejects.toThrow('Not bookable');
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
     },
   );
 });
 
 describe('booking channel contract', () => {
-  const db = { bookingPage: repository(), bookingWidget: repository() };
+  const db = withTransaction({
+    bookingPage: repository(),
+    bookingWidget: repository(),
+  });
   const files = { findById: vi.fn() };
   const pages = new BookingPagesService(
     db as never,
     files as never,
     {} as never,
-    { emit: vi.fn() } as never,
+    { publish: vi.fn() } as never,
     { invalidate: vi.fn() } as never,
   );
   const widgets = new BookingWidgetsService(
     db as never,
     {} as never,
-    { emit: vi.fn() } as never,
+    { publish: vi.fn() } as never,
   );
   beforeEach(() => vi.clearAllMocks());
 

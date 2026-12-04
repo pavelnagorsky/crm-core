@@ -58,17 +58,16 @@ describe('StaffCompensationService.replace commission base', () => {
     const create = vi.fn(({ data }: { data: Record<string, unknown> }) =>
       Promise.resolve({ id: 'plan-1', salaryMode: 'ADDITIVE', ...data }),
     );
+    const tx = { staffCompensationPlan: { create, update: vi.fn() } };
     const db = {
       staffCompensationPlan: {
         findFirst: vi.fn().mockResolvedValue(null),
         create,
         update: vi.fn(),
       },
-      $transaction: vi.fn((fn: (tx: unknown) => unknown) =>
-        fn({ staffCompensationPlan: { create, update: vi.fn() } }),
-      ),
+      $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(tx)),
     };
-    const emit = vi.fn();
+    const publish = vi.fn();
     const service = new StaffCompensationService(
       db as never,
       {
@@ -78,9 +77,9 @@ describe('StaffCompensationService.replace commission base', () => {
       } as never,
       { assertServiceIdsInLocation: vi.fn() } as never,
       { getLocale: vi.fn().mockResolvedValue({ currency: 'RUB' }) } as never,
-      { emit } as never,
+      { publish } as never,
     );
-    return { service, create, emit };
+    return { service, create, publish, tx };
   }
 
   it('defaults the commission base to CHARGED', async () => {
@@ -94,7 +93,7 @@ describe('StaffCompensationService.replace commission base', () => {
   });
 
   it('stores the chosen commission base and puts it in the audit payload', async () => {
-    const { service, create, emit } = setup();
+    const { service, create, publish, tx } = setup();
     await service.replace(
       'staff-1',
       {
@@ -105,6 +104,16 @@ describe('StaffCompensationService.replace commission base', () => {
       actor,
     );
     expect(create.mock.calls[0][0].data.commissionBase).toBe('LIST');
-    expect(emit.mock.calls[0][1].payload.commissionBase).toBe('LIST');
+    expect(publish).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ type: 'staff-compensation.updated' }),
+      expect.objectContaining({
+        actor,
+        audit: expect.objectContaining({
+          eventType: 'STAFF_COMPENSATION_UPDATED',
+          payload: expect.objectContaining({ commissionBase: 'LIST' }),
+        }),
+      }),
+    );
   });
 });

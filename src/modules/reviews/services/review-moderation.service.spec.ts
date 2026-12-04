@@ -1,11 +1,9 @@
 import { HttpStatus } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, ReviewStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { BookingVisitsService } from '../../bookings/visits/services/booking-visits.service.js';
@@ -51,7 +49,9 @@ function setup(existing: typeof stored | null = stored) {
       update: vi.fn(async ({ data }) => ({ ...stored, ...data })),
       delete: vi.fn().mockResolvedValue(undefined),
     },
-    $transaction: vi.fn().mockResolvedValue([[stored], 1]),
+    $transaction: vi.fn((work: unknown): unknown =>
+      typeof work === 'function' ? work(db) : Promise.resolve([[stored], 1]),
+    ),
   };
   const aggregates = {
     invalidateLocation: vi.fn(),
@@ -62,11 +62,11 @@ function setup(existing: typeof stored | null = stored) {
   const visits = {
     findByBookingIds: vi.fn().mockResolvedValue(new Map([['booking', visit]])),
   };
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const service = new ReviewModerationService(
     db as unknown as DatabaseService,
     aggregates as unknown as ReviewAggregatesService,
-    new ReviewAuditService(events as unknown as EventEmitter2),
+    new ReviewAuditService(events as never),
     visits as unknown as BookingVisitsService,
   );
   return { db, aggregates, visits, events, service };
@@ -173,7 +173,7 @@ describe('ReviewModerationService visits', () => {
   it('keeps the visit out of the audit snapshots', async () => {
     const { events, service } = setup();
     await service.saveReply('loc', 'review', 'Спасибо!', actor);
-    const payload = events.emit.mock.calls[0][1];
+    const payload = events.publish.mock.calls[0][2].audit;
     expect(JSON.stringify(payload)).not.toContain('Окрашивание');
   });
 });
@@ -322,12 +322,16 @@ describe('ReviewModerationService.setVisibility', () => {
     });
     expect(data.hiddenAt).toBeInstanceOf(Date);
     expect(aggregates.invalidateLocation).toHaveBeenCalledWith('loc');
-    expect(events.emit).toHaveBeenCalledWith(
-      AUDIT_EVENT,
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'review.visibility-changed' }),
       expect.objectContaining({
-        eventType: AuditEvent.REVIEW_VISIBILITY_CHANGED,
         locationId: 'loc',
-        entityId: 'review',
+        data: { reviewId: 'review', status: ReviewStatus.HIDDEN },
+        audit: expect.objectContaining({
+          eventType: AuditEvent.REVIEW_VISIBILITY_CHANGED,
+          entityId: 'review',
+        }),
       }),
     );
   });
@@ -380,7 +384,7 @@ describe('ReviewModerationService.setVisibility', () => {
     );
     expect(db.review.update).not.toHaveBeenCalled();
     expect(aggregates.invalidateLocation).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 });
 
@@ -393,9 +397,14 @@ describe('ReviewModerationService replies', () => {
       repliedByName: 'Мария Иванова',
     });
     expect(review.repliedAt).toBeInstanceOf(Date);
-    expect(events.emit).toHaveBeenCalledWith(
-      AUDIT_EVENT,
-      expect.objectContaining({ eventType: AuditEvent.REVIEW_REPLIED }),
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'review.replied' }),
+      expect.objectContaining({
+        audit: expect.objectContaining({
+          eventType: AuditEvent.REVIEW_REPLIED,
+        }),
+      }),
     );
   });
 
@@ -403,7 +412,7 @@ describe('ReviewModerationService replies', () => {
     const { db, events, service } = setup({ ...stored, replyText: 'Спасибо!' });
     await service.saveReply('loc', 'review', 'Спасибо!', actor);
     expect(db.review.update).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('deletes a reply', async () => {
@@ -414,9 +423,14 @@ describe('ReviewModerationService replies', () => {
       repliedAt: null,
       repliedByName: null,
     });
-    expect(events.emit).toHaveBeenCalledWith(
-      AUDIT_EVENT,
-      expect.objectContaining({ eventType: AuditEvent.REVIEW_REPLY_DELETED }),
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'review.reply-deleted' }),
+      expect.objectContaining({
+        audit: expect.objectContaining({
+          eventType: AuditEvent.REVIEW_REPLY_DELETED,
+        }),
+      }),
     );
   });
 
@@ -451,12 +465,15 @@ describe('ReviewModerationService.delete', () => {
     await service.delete('loc', 'review', actor);
     expect(db.review.delete).toHaveBeenCalledWith({ where: { id: 'review' } });
     expect(aggregates.invalidateLocation).toHaveBeenCalledWith('loc');
-    expect(events.emit).toHaveBeenCalledWith(
-      AUDIT_EVENT,
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'review.deleted' }),
       expect.objectContaining({
-        eventType: AuditEvent.REVIEW_DELETED,
-        entityId: 'review',
         locationId: 'loc',
+        audit: expect.objectContaining({
+          eventType: AuditEvent.REVIEW_DELETED,
+          entityId: 'review',
+        }),
       }),
     );
   });
@@ -467,6 +484,6 @@ describe('ReviewModerationService.delete', () => {
       AppException,
     );
     expect(db.review.delete).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 });

@@ -4,7 +4,14 @@ import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingLifecycleService } from './booking-lifecycle.service.js';
 import { NO_CLIENT_NOTICE } from '../../rules/booking-client-notice.rules.js';
-import { StaffBookingAction } from '../../../staff-notifications/enums/staff-booking-action.enum.js';
+import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
+import {
+  BookingCancelled,
+  BookingConfirmed,
+  BookingRestored,
+  BookingStatusChanged,
+} from '../../events/booking.events.js';
+import { BookingEventsService } from '../booking-events.service.js';
 import { clientNotificationsStub } from '../../testing/client-notifications.stub.js';
 
 const actor = { name: 'Owner', role: AuditActorRole.OWNER };
@@ -17,14 +24,9 @@ function setup() {
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
   };
-  let committed = false;
   const db = {
     booking: { findMany: vi.fn().mockResolvedValue([old]) },
-    $transaction: vi.fn(async (run: (value: typeof tx) => unknown) => {
-      const result = await run(tx);
-      committed = true;
-      return result;
-    }),
+    $transaction: vi.fn(async (run: (value: typeof tx) => unknown) => run(tx)),
   };
   const calendar = { deleteBookingEvents: vi.fn() };
   const locations = {
@@ -46,14 +48,11 @@ function setup() {
     lockUnchangedBooking: vi.fn().mockResolvedValue(NO_CLIENT_NOTICE),
     lockActiveLocation: vi.fn(),
   };
-  const events = {
-    audit: vi.fn(() => {
-      expect(committed).toBe(true);
-    }),
-    notifyStatus: vi.fn(),
-    notifyStaffOfClient: vi.fn(),
-    notifyStaffOfChange: vi.fn(),
-  };
+  const publisher = { publish: vi.fn() };
+  const events = new BookingEventsService(
+    publisher as never,
+    locations as never,
+  );
   const reschedule = { restoreBookingEvents: vi.fn() };
   const service = new BookingLifecycleService(
     db as never,
@@ -62,7 +61,7 @@ function setup() {
     earnings as never,
     orders as never,
     write as never,
-    events as never,
+    events,
     reschedule as never,
     { cancelPendingForBooking: vi.fn() } as never,
     payments as never,
@@ -73,7 +72,7 @@ function setup() {
     tx,
     db,
     calendar,
-    events,
+    publisher,
     reschedule,
     service,
     orders,
@@ -132,38 +131,48 @@ describe('Booking lifecycle transaction boundaries', () => {
       vi.useRealTimers();
     }
   });
-  it('releases cancelled calendar events and audits only after commit', async () => {
-    const { service, old, tx, calendar, events } = setup();
+  it('releases cancelled calendar events and publishes the cancellation in the same transaction', async () => {
+    const { service, old, tx, calendar, publisher } = setup();
     await service.cancel(old, actor, CancelledBy.STAFF, {});
     expect(calendar.deleteBookingEvents).toHaveBeenCalledWith(['event'], tx);
     expect(tx.booking.update.mock.calls[0][0].data.items).toEqual({
       updateMany: { where: {}, data: { calendarEventId: null } },
     });
-    expect(events.audit).toHaveBeenCalledOnce();
+    expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      BookingCancelled,
+      expect.objectContaining({
+        actor,
+        audit: expect.objectContaining({
+          eventType: AuditEvent.BOOKING_CANCELLED,
+        }),
+      }),
+    );
   });
-  it('tells staff when the client cancels, and not the client', async () => {
+  it('publishes a cancellation by the client as the client', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-23T10:00:00Z'));
     try {
-      const { service, old, events } = setup();
+      const { service, old, tx, publisher } = setup();
       await service.cancelByClient(old, {});
-      expect(events.notifyStaffOfClient).toHaveBeenCalledWith(
-        old.id,
-        StaffBookingAction.CANCELLED,
+      expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
+        tx,
+        BookingCancelled,
+        expect.objectContaining({
+          actor: expect.objectContaining({ role: AuditActorRole.CLIENT }),
+        }),
       );
-      expect(events.notifyStaffOfChange).not.toHaveBeenCalled();
-      expect(events.notifyStatus).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('queues the staff cancellation notice after the undo window instead of emailing at once', async () => {
+  it('queues the client notice of a staff cancellation after the undo window', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     // 13:00 in Minsk.
     vi.setSystemTime(new Date('2026-09-23T10:00:00Z'));
     try {
-      const { service, old, tx, events, clientNotifications } = setup();
+      const { service, old, tx, publisher, clientNotifications } = setup();
       old.startAt = new Date('2026-09-25T10:00:00Z');
       await service.cancel(old, actor, CancelledBy.STAFF, {});
       expect(clientNotifications.emailSettings).toHaveBeenCalledWith(
@@ -173,14 +182,18 @@ describe('Booking lifecycle transaction boundaries', () => {
         clientNoticeAt: new Date('2026-09-23T10:02:00Z'),
         clientNoticeType: ClientNoticeType.CANCELLED,
       });
-      expect(events.notifyStatus).not.toHaveBeenCalled();
-      // The masters hear about it from the snapshot before the cancellation.
-      expect(events.notifyStaffOfChange).toHaveBeenCalledWith(
-        old.id,
-        old,
-        actor,
+      // Subscribers read the booking as it was before the cancellation.
+      expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
+        tx,
+        BookingCancelled,
+        expect.objectContaining({
+          actor,
+          data: expect.objectContaining({
+            bookingId: old.id,
+            before: expect.objectContaining({ status: old.status }),
+          }),
+        }),
       );
-      expect(events.notifyStaffOfClient).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
@@ -206,7 +219,7 @@ describe('Booking lifecycle transaction boundaries', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-23T10:00:00Z'));
     try {
-      const { service, old, tx, write, events } = setup();
+      const { service, old, tx, write } = setup();
       old.startAt = new Date('2026-09-25T10:00:00Z');
       write.lockUnchangedBooking.mockResolvedValue({
         clientNoticeAt: new Date(),
@@ -218,7 +231,6 @@ describe('Booking lifecycle transaction boundaries', () => {
       expect(tx.booking.update.mock.calls[0][0].data).toMatchObject(
         NO_CLIENT_NOTICE,
       );
-      expect(events.notifyStatus).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
@@ -259,38 +271,53 @@ describe('Booking lifecycle transaction boundaries', () => {
       tx,
     );
   });
-  it('emits no cancellation event if the calendar write rolls back', async () => {
-    const { service, old, calendar, events } = setup();
+  it('publishes no cancellation if the calendar write fails', async () => {
+    const { service, old, calendar, publisher } = setup();
     calendar.deleteBookingEvents.mockRejectedValue(new Error('write failed'));
     await expect(
       service.cancel(old, actor, CancelledBy.STAFF, {}),
     ).rejects.toThrow('write failed');
-    expect(events.audit).not.toHaveBeenCalled();
-    expect(events.notifyStatus).not.toHaveBeenCalled();
+    expect(publisher.publish).not.toHaveBeenCalled();
   });
   it('checks availability and restores events before reopening a cancelled booking', async () => {
-    const { service, tx, reschedule } = setup();
+    const { service, tx, reschedule, publisher } = setup();
     const old = booking({ status: BookingStatus.CANCELLED });
     await service.updateStatus(old, actor, { status: BookingStatus.CONFIRMED });
     expect(reschedule.restoreBookingEvents).toHaveBeenCalledWith(old, tx);
+    // Only the restore: never also a status change.
+    expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      BookingRestored,
+      expect.objectContaining({
+        audit: expect.objectContaining({
+          payload: {
+            from: BookingStatus.CANCELLED,
+            to: BookingStatus.CONFIRMED,
+          },
+        }),
+      }),
+    );
     expect(tx.booking.update.mock.calls[0][0].data).toMatchObject({
       cancelledAt: null,
       cancelledBy: null,
       cancellationReason: null,
     });
   });
-  it('queues the REQUEST_CONFIRMED SMS in the transaction that confirms a request', async () => {
-    const { service, tx, clientNotifications } = setup();
+  it('publishes only BookingConfirmed in the transaction that confirms a request', async () => {
+    const { service, tx, publisher } = setup();
     const confirmed = booking({ status: BookingStatus.CONFIRMED });
     tx.booking.update.mockResolvedValue(confirmed);
     const request = booking({ status: BookingStatus.PENDING });
     await service.updateStatus(request, actor, {
       status: BookingStatus.CONFIRMED,
     });
-    expect(clientNotifications.queueSelfEvent).toHaveBeenCalledExactlyOnceWith(
+    expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
       tx,
-      expect.objectContaining({ id: confirmed.id, status: confirmed.status }),
-      'REQUEST_CONFIRMED',
+      BookingConfirmed,
+      expect.objectContaining({
+        actor,
+        data: expect.objectContaining({ bookingId: request.id }),
+      }),
     );
   });
 
@@ -303,8 +330,8 @@ describe('Booking lifecycle transaction boundaries', () => {
       vi.useRealTimers();
     });
 
-    it('confirms a pending visit as the client, without the confirmed SMS or email', async () => {
-      const { service, tx, events, clientNotifications } = setup();
+    it('confirms a pending visit as the client', async () => {
+      const { service, tx, publisher } = setup();
       tx.booking.update.mockResolvedValue(
         booking({ status: BookingStatus.CONFIRMED }),
       );
@@ -313,15 +340,17 @@ describe('Booking lifecycle transaction boundaries', () => {
       expect(tx.booking.update.mock.calls[0][0].data).toMatchObject({
         status: BookingStatus.CONFIRMED,
       });
-      expect(clientNotifications.queueSelfEvent).not.toHaveBeenCalled();
-      expect(events.notifyStatus).not.toHaveBeenCalled();
-      expect(events.audit).toHaveBeenCalledWith(
+      expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
+        tx,
+        BookingConfirmed,
         expect.objectContaining({
           actor: expect.objectContaining({ role: AuditActorRole.CLIENT }),
-          payload: {
-            from: BookingStatus.PENDING,
-            to: BookingStatus.CONFIRMED,
-          },
+          audit: expect.objectContaining({
+            payload: {
+              from: BookingStatus.PENDING,
+              to: BookingStatus.CONFIRMED,
+            },
+          }),
         }),
       );
     });
@@ -355,10 +384,20 @@ describe('Booking lifecycle transaction boundaries', () => {
     });
   });
 
-  it('sends no SMS for other status changes', async () => {
-    const { service, old, clientNotifications } = setup();
+  it('publishes other status changes as BookingStatusChanged', async () => {
+    const { service, old, tx, publisher } = setup();
     await service.updateStatus(old, actor, { status: BookingStatus.NO_SHOW });
-    expect(clientNotifications.queueSelfEvent).not.toHaveBeenCalled();
+    expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      BookingStatusChanged,
+      expect.objectContaining({
+        data: {
+          bookingId: old.id,
+          from: BookingStatus.CONFIRMED,
+          to: BookingStatus.NO_SHOW,
+        },
+      }),
+    );
   });
 
   it('drops a pending cancellation when the booking is restored, and brings back a pending move', async () => {

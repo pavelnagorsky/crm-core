@@ -12,9 +12,13 @@ import { StaffNotificationDeliveryService } from './services/staff-notification-
 import { StaffNotificationQueueService } from './services/staff-notification-queue.service.js';
 import { StaffNotificationSettingsService } from './services/staff-notification-settings.service.js';
 import { StaffNotificationService } from './services/staff-notification.service.js';
-import { StaffNotificationsFacade } from './staff-notifications.facade.js';
+import { StaffNotificationsSubscriber } from './subscribers/staff-notifications.subscriber.js';
 
-/** Staff notifications: the bell feed, «Мои» settings, colleague-change folding, delivery and email. */
+/**
+ * Staff notifications: domain events turned into the bell feed and emails by the definitions,
+ * «Мои» settings, colleague-change folding, delivery. Nothing is exported: other modules publish
+ * events.
+ */
 @Module({
   imports: [
     AccessModule,
@@ -25,7 +29,7 @@ import { StaffNotificationsFacade } from './staff-notifications.facade.js';
   ],
   controllers: [StaffNotificationsController],
   providers: [
-    StaffNotificationsFacade,
+    StaffNotificationsSubscriber,
     StaffNotificationService,
     StaffNotificationSettingsService,
     StaffNotificationFeedService,
@@ -34,6 +38,5 @@ import { StaffNotificationsFacade } from './staff-notifications.facade.js';
     StaffNotificationQueueService,
     StaffNotificationsCron,
   ],
-  exports: [StaffNotificationsFacade],
 })
 export class StaffNotificationsModule {}

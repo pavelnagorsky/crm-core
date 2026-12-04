@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { OnEvent } from '@nestjs/event-emitter';
 import { AuditLog, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import {
@@ -8,7 +7,6 @@ import {
 } from '../../../shared/database/active-business.sql.js';
 import { CountRow } from '../../../shared/database/interfaces/count-row.interface.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
-import { AUDIT_EVENT } from '../constants/audit.constants.js';
 import { AuditHistoryRequestDto } from '../dto/audit-history-request.dto.js';
 import { AuditLogItemDto } from '../dto/audit-log-item.dto.js';
 import type { AuditLogEvent } from '../interfaces/audit-log-event.interface.js';
@@ -89,51 +87,6 @@ export class AuditService {
     private readonly db: DatabaseService,
     private readonly renderer: AuditRenderer,
   ) {}
-
-  @OnEvent(AUDIT_EVENT, { async: true, suppressErrors: true })
-  async handleAuditEvent(event: AuditLogEvent): Promise<void> {
-    const context = `event=${event.eventType} entity=${event.entityType} entityId=${event.entityId} brandId=${event.brandId ?? '-'} locationId=${event.locationId ?? '-'} actorId=${event.actor.id ?? '-'} actorRole=${event.actor.role}`;
-    this.logger.log(`domain event: ${context}`);
-
-    try {
-      const brandId = event.brandId ?? (await this.resolveBrandId(event));
-      if (!brandId) {
-        this.logger.error(
-          `Failed to persist audit log: missing brandId ${context}`,
-        );
-        return;
-      }
-      await this.db.auditLog.create({
-        data: {
-          brandId,
-          locationId: event.locationId ?? null,
-          entityType: event.entityType,
-          entityId: event.entityId,
-          eventType: event.eventType,
-          actionType: event.actionType,
-          occurredAt: event.occurredAt,
-          actorId: event.actor.id ?? null,
-          actorName: event.actor.name,
-          actorRole: event.actor.role,
-          payload: event.payload as object,
-        },
-      });
-    } catch (err) {
-      this.logger.error(
-        `Failed to persist audit log: ${context}`,
-        err instanceof Error ? err.stack : String(err),
-      );
-    }
-  }
-
-  private async resolveBrandId(event: AuditLogEvent): Promise<string | null> {
-    if (!event.locationId) return null;
-    const location = await this.db.location.findUnique({
-      where: { id: event.locationId },
-      select: { brandId: true },
-    });
-    return location?.brandId ?? null;
-  }
 
   async getBrandHistory(
     brandId: string,

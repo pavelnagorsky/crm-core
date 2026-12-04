@@ -1,6 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
 import { createTestCache } from '../../../shared/cache/testing/create-test-cache.js';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ProductStatus, ProductUnit } from '@prisma/client';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -51,13 +50,14 @@ function setup() {
     getBookingSettings: vi.fn(),
   };
   const events = { emit: vi.fn() };
+  const publisher = { publish: vi.fn() };
   const service = new ProductsService(
     db as never,
     locations as unknown as LocationService,
-    events as unknown as EventEmitter2,
     createTestCache(false),
+    publisher as never,
   );
-  return { db, locations, events, service };
+  return { db, locations, events, publisher, service };
 }
 
 describe('ProductsService', () => {
@@ -213,6 +213,39 @@ describe('ProductsService', () => {
         imageFileId: null,
       }),
     });
+  });
+
+  it('publishes product.updated with the changed fields in the transaction of the update', async () => {
+    const { db, publisher, service } = setup();
+    db.product.findFirst.mockResolvedValue({
+      id: 'product-1',
+      brandId: 'brand-1',
+      name: 'Old',
+    });
+    db.product.update.mockResolvedValue({
+      id: 'product-1',
+      brandId: 'brand-1',
+      name: 'New',
+    });
+
+    await service.update('brand-1', 'product-1', { name: 'New' }, actor);
+
+    expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
+      db,
+      expect.objectContaining({ type: 'product.updated' }),
+      expect.objectContaining({
+        brandId: 'brand-1',
+        actor,
+        data: { productId: 'product-1' },
+        audit: expect.objectContaining({
+          entityId: 'product-1',
+          eventType: 'PRODUCT_UPDATED',
+          payload: {
+            changes: [{ field: 'name', from: 'Old', to: 'New' }],
+          },
+        }),
+      }),
+    );
   });
 
   it('maps barcode uniqueness to the domain error', async () => {

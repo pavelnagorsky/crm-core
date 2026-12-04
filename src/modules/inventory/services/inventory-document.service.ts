@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   InventoryBalance,
   InventoryDocument,
@@ -13,12 +12,21 @@ import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { AuditPayload } from '../../audit/interfaces/audit-payload.interface.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
+import {
+  InventoryDocumentCreated,
+  InventoryDocumentPosted,
+  InventoryDocumentUpdated,
+  InventoryDocumentVoided,
+  InventoryTransferReceiptVoided,
+  InventoryTransferReceived,
+} from '../events/inventory.events.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ProductsService } from '../../products/services/products.service.js';
 import { InventoryValuationCalculator } from '../calculators/inventory-valuation.calculator.js';
@@ -42,7 +50,7 @@ export class InventoryDocumentService {
     private readonly products: ProductsService,
     private readonly drafts: InventoryDocumentDraftService,
     private readonly locations: LocationService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
     private readonly compute: InventoryValuationCalculator,
     private readonly balanceLocks: InventoryBalanceLockService,
     private readonly movements: InventoryDocumentMovementService,
@@ -55,37 +63,42 @@ export class InventoryDocumentService {
   ): Promise<InventoryDocument> {
     const location = await this.locations.findById(locationId);
     const draft = await this.drafts.prepare(locationId, location.brandId, dto);
-    const document = await this.db.inventoryDocument.create({
-      data: {
+    return this.inTransaction(async (tx) => {
+      const document = await tx.inventoryDocument.create({
+        data: {
+          locationId,
+          destinationLocationId: dto.destinationLocationId ?? null,
+          supplierId: draft.supplierId,
+          type: dto.type,
+          occurredAt: new Date(dto.occurredAt),
+          reference: this.text(dto.reference),
+          supplierName: draft.supplierName,
+          reason: this.text(dto.reason),
+          note: this.text(dto.note),
+          createdById: actor.id ?? null,
+          createdByName: actor.name,
+          items: { create: draft.items },
+        },
+        include: documentInclude,
+      });
+      await this.publish(
+        tx,
+        InventoryDocumentCreated,
+        { documentId: document.id, type: document.type },
+        location.brandId,
         locationId,
-        destinationLocationId: dto.destinationLocationId ?? null,
-        supplierId: draft.supplierId,
-        type: dto.type,
-        occurredAt: new Date(dto.occurredAt),
-        reference: this.text(dto.reference),
-        supplierName: draft.supplierName,
-        reason: this.text(dto.reason),
-        note: this.text(dto.note),
-        createdById: actor.id ?? null,
-        createdByName: actor.name,
-        items: { create: draft.items },
-      },
-      include: documentInclude,
+        document.id,
+        AuditEvent.INVENTORY_DOCUMENT_CREATED,
+        AuditActionType.CREATE,
+        actor,
+        {
+          type: document.type,
+          itemCount: dto.items.length,
+          snapshot: inventoryDocumentAudit(document),
+        },
+      );
+      return document;
     });
-    this.emit(
-      location.brandId,
-      locationId,
-      document.id,
-      AuditEvent.INVENTORY_DOCUMENT_CREATED,
-      AuditActionType.CREATE,
-      actor,
-      {
-        type: document.type,
-        itemCount: dto.items.length,
-        snapshot: inventoryDocumentAudit(document),
-      },
-    );
-    return document;
   }
 
   async updateDocument(
@@ -95,7 +108,7 @@ export class InventoryDocumentService {
   ): Promise<InventoryDocument> {
     const { locationId, id: documentId } = expected;
     const location = await this.locations.findById(locationId);
-    const result = await this.inTransaction(async (tx) => {
+    return this.inTransaction(async (tx) => {
       await this.lockDocument(tx, documentId);
       const old = await this.findDocumentInTransaction(
         tx,
@@ -127,25 +140,24 @@ export class InventoryDocumentService {
         },
         include: documentInclude,
       });
-      return {
-        document,
-        changes: auditSnapshotChanges(
-          inventoryDocumentAudit(old),
-          inventoryDocumentAudit(document),
-        ),
-      };
+      const changes = auditSnapshotChanges(
+        inventoryDocumentAudit(old),
+        inventoryDocumentAudit(document),
+      );
+      await this.publish(
+        tx,
+        InventoryDocumentUpdated,
+        { documentId: document.id, type: document.type },
+        location.brandId,
+        locationId,
+        document.id,
+        AuditEvent.INVENTORY_DOCUMENT_UPDATED,
+        AuditActionType.MODIFY,
+        actor,
+        { type: document.type, itemCount: dto.items.length, changes },
+      );
+      return document;
     });
-    const { document, changes } = result;
-    this.emit(
-      location.brandId,
-      locationId,
-      document.id,
-      AuditEvent.INVENTORY_DOCUMENT_UPDATED,
-      AuditActionType.MODIFY,
-      actor,
-      { type: document.type, itemCount: dto.items.length, changes },
-    );
-    return document;
   }
 
   async changeDocumentStatus(
@@ -153,59 +165,74 @@ export class InventoryDocumentService {
     status: InventoryDocumentTargetStatus,
     actor: AuditActor,
   ): Promise<InventoryDocumentWithItems> {
-    const { locationId } = expected;
-    const location = await this.locations.findById(locationId);
+    const location = await this.locations.findById(expected.locationId);
     const transition =
       status === InventoryDocumentTargetStatus.POSTED
-        ? await this.postDocument(expected)
-        : await this.voidDocument(expected);
-    if (transition.changed) {
-      this.emit(
-        location.brandId,
-        locationId,
-        transition.document.id,
-        status === InventoryDocumentTargetStatus.POSTED
-          ? AuditEvent.INVENTORY_DOCUMENT_POSTED
-          : AuditEvent.INVENTORY_DOCUMENT_VOIDED,
-        AuditActionType.ACTION,
-        actor,
-        {
-          type: transition.document.type,
-          status: transition.document.status,
-          snapshot: inventoryDocumentAudit(transition.document),
-          sourceLocationId: locationId,
-          destinationLocationId: transition.document.destinationLocationId,
-        },
-      );
-      if (
-        transition.document.destinationLocationId &&
-        transition.document.destinationLocationId !== locationId
-      ) {
-        this.emit(
-          location.brandId,
-          transition.document.destinationLocationId,
-          transition.document.id,
-          status === InventoryDocumentTargetStatus.POSTED
-            ? AuditEvent.INVENTORY_DOCUMENT_POSTED
-            : AuditEvent.INVENTORY_DOCUMENT_VOIDED,
-          AuditActionType.ACTION,
-          actor,
-          {
-            type: transition.document.type,
-            status: transition.document.status,
-            sourceLocationId: locationId,
-            destinationLocationId: transition.document.destinationLocationId,
-            transferDirection: 'IN',
-            snapshot: inventoryDocumentAudit(transition.document),
-          },
-        );
-      }
-    }
+        ? await this.postDocument(expected, location.brandId, actor)
+        : await this.voidDocument(expected, location.brandId, actor);
     return transition.document;
+  }
+
+  /**
+   * In the transaction of a post or void: the event of the document and, for a transfer, the
+   * event of the destination location, each with its journal entry.
+   */
+  private async publishTransition(
+    tx: Prisma.TransactionClient,
+    brandId: string,
+    document: InventoryDocumentWithItems,
+    posted: boolean,
+    actor: AuditActor,
+  ): Promise<void> {
+    const { locationId, destinationLocationId } = document;
+    const eventType = posted
+      ? AuditEvent.INVENTORY_DOCUMENT_POSTED
+      : AuditEvent.INVENTORY_DOCUMENT_VOIDED;
+    const snapshot = inventoryDocumentAudit(document);
+    await this.publish(
+      tx,
+      posted ? InventoryDocumentPosted : InventoryDocumentVoided,
+      { documentId: document.id, type: document.type, destinationLocationId },
+      brandId,
+      locationId,
+      document.id,
+      eventType,
+      AuditActionType.ACTION,
+      actor,
+      {
+        type: document.type,
+        status: document.status,
+        snapshot,
+        sourceLocationId: locationId,
+        destinationLocationId,
+      },
+    );
+    if (!destinationLocationId || destinationLocationId === locationId) return;
+    await this.publish(
+      tx,
+      posted ? InventoryTransferReceived : InventoryTransferReceiptVoided,
+      { documentId: document.id, sourceLocationId: locationId },
+      brandId,
+      destinationLocationId,
+      document.id,
+      eventType,
+      AuditActionType.ACTION,
+      actor,
+      {
+        type: document.type,
+        status: document.status,
+        sourceLocationId: locationId,
+        destinationLocationId,
+        transferDirection: 'IN',
+        snapshot,
+      },
+    );
   }
 
   private async postDocument(
     expected: InventoryDocument,
+    brandId: string,
+    actor: AuditActor,
   ): Promise<InventoryDocumentTransition> {
     const { locationId, id: documentId } = expected;
     return this.inTransaction(async (tx) => {
@@ -286,12 +313,15 @@ export class InventoryDocumentService {
         data: { status: InventoryDocumentStatus.POSTED, postedAt: new Date() },
         include: documentInclude,
       });
+      await this.publishTransition(tx, brandId, posted, true, actor);
       return { document: posted, changed: true };
     });
   }
 
   private async voidDocument(
     expected: InventoryDocument,
+    brandId: string,
+    actor: AuditActor,
   ): Promise<InventoryDocumentTransition> {
     const { locationId, id: documentId } = expected;
     return this.inTransaction(async (tx) => {
@@ -315,6 +345,7 @@ export class InventoryDocumentService {
           },
           include: documentInclude,
         });
+        await this.publishTransition(tx, brandId, voided, false, actor);
         return { document: voided, changed: true };
       }
       const movements = await tx.inventoryMovement.findMany({
@@ -402,6 +433,7 @@ export class InventoryDocumentService {
         data: { status: InventoryDocumentStatus.VOIDED, voidedAt: new Date() },
         include: documentInclude,
       });
+      await this.publishTransition(tx, brandId, voided, false, actor);
       return { document: voided, changed: true };
     });
   }
@@ -536,25 +568,31 @@ export class InventoryDocumentService {
     return value?.trim() || null;
   }
 
-  private emit(
+  private async publish<TData>(
+    tx: Prisma.TransactionClient,
+    type: DomainEventType<TData>,
+    data: TData,
     brandId: string,
     locationId: string,
-    entityId: string,
+    documentId: string,
     eventType: AuditEvent,
     actionType: AuditActionType,
     actor: AuditActor,
     payload: Record<string, unknown>,
-  ): void {
-    this.eventEmitter.emit(AUDIT_EVENT, {
+  ): Promise<void> {
+    await this.publisher.publish(tx, type, {
       brandId,
       locationId,
-      entityType: AuditEntity.INVENTORY,
-      entityId,
-      eventType,
-      actionType,
-      occurredAt: new Date(),
       actor,
-      payload,
-    } satisfies AuditLogEvent);
+      subject: { type: AuditEntity.INVENTORY, id: documentId },
+      data,
+      audit: {
+        entityType: AuditEntity.INVENTORY,
+        entityId: documentId,
+        eventType,
+        actionType,
+        payload: payload as AuditPayload,
+      },
+    });
   }
 }

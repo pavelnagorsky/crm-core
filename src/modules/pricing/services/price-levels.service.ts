@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
@@ -7,7 +6,6 @@ import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -15,7 +13,14 @@ import { PRICE_LEVEL_AUDIT_FIELDS } from '../../audit/fields/price-level.fields.
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
+import {
+  PriceLevelCreated,
+  PriceLevelDeleted,
+  PriceLevelUpdated,
+} from '../events/price-level.events.js';
 import { CreatePriceLevelDto } from '../dto/create-price-level.dto.js';
 import { ServiceLevelPriceItemDto } from '../dto/service-level-price-item.dto.js';
 import { UpdatePriceLevelDto } from '../dto/update-price-level.dto.js';
@@ -30,7 +35,7 @@ export class PriceLevelsService {
     private readonly levels: PriceLevelReadService,
     private readonly staff: StaffService,
     private readonly cache: AppCacheService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   /** Levels in display order with the staff on each; staff without a level count for the default one. */
@@ -56,7 +61,7 @@ export class PriceLevelsService {
         // Two first levels of one location must not both count zero existing levels.
         await lockLevels(tx, locationId);
         const existing = await tx.priceLevel.count({ where: { locationId } });
-        return tx.priceLevel.create({
+        const created = await tx.priceLevel.create({
           data: {
             locationId,
             name: dto.name,
@@ -64,14 +69,22 @@ export class PriceLevelsService {
             isDefault: existing === 0,
           },
         });
+        await this.publish(
+          tx,
+          PriceLevelCreated,
+          locationId,
+          created.id,
+          actor,
+          {
+            eventType: AuditEvent.PRICE_LEVEL_CREATED,
+            actionType: AuditActionType.CREATE,
+            payload: { name: created.name, isDefault: created.isDefault },
+          },
+        );
+        return created;
       })
       .catch(rethrowNameExists);
     await this.cache.invalidate(CacheDependency.pricing(locationId));
-    this.emit(locationId, level.id, actor, {
-      eventType: AuditEvent.PRICE_LEVEL_CREATED,
-      actionType: AuditActionType.CREATE,
-      payload: { name: level.name, isDefault: level.isDefault },
-    });
     return { ...level, staffCount: 0 };
   }
 
@@ -101,7 +114,7 @@ export class PriceLevelsService {
           });
           await this.staff.resetPriceLevel(levelId, tx);
         }
-        return tx.priceLevel.update({
+        const updated = await tx.priceLevel.update({
           where: { id: levelId },
           data: {
             name: dto.name,
@@ -109,16 +122,24 @@ export class PriceLevelsService {
             ...(makeDefault && { isDefault: true }),
           },
         });
+        const changes = diffFields(before, updated, PRICE_LEVEL_AUDIT_FIELDS);
+        if (changes.length > 0)
+          await this.publish(
+            tx,
+            PriceLevelUpdated,
+            locationId,
+            levelId,
+            actor,
+            {
+              eventType: AuditEvent.PRICE_LEVEL_UPDATED,
+              actionType: AuditActionType.MODIFY,
+              payload: { changes },
+            },
+          );
+        return updated;
       })
       .catch(rethrowNameExists);
     await this.cache.invalidate(CacheDependency.pricing(locationId));
-    const changes = diffFields(before, level, PRICE_LEVEL_AUDIT_FIELDS);
-    if (changes.length > 0)
-      this.emit(locationId, levelId, actor, {
-        eventType: AuditEvent.PRICE_LEVEL_UPDATED,
-        actionType: AuditActionType.MODIFY,
-        payload: { changes },
-      });
     const counts = await this.staff.countByPriceLevel(locationId);
     return { ...level, staffCount: countOfLevel(level, counts) };
   }
@@ -133,7 +154,7 @@ export class PriceLevelsService {
     actor: AuditActor,
   ): Promise<void> {
     // The check and the delete share the lock with create: a level added meanwhile is counted.
-    const level = await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async (tx) => {
       await lockLevels(tx, locationId);
       const found = await tx.priceLevel.findFirst({
         where: { id: levelId, locationId },
@@ -154,14 +175,13 @@ export class PriceLevelsService {
           );
       }
       await tx.priceLevel.delete({ where: { id: levelId } });
-      return found;
+      await this.publish(tx, PriceLevelDeleted, locationId, levelId, actor, {
+        eventType: AuditEvent.PRICE_LEVEL_DELETED,
+        actionType: AuditActionType.DELETE,
+        payload: { name: found.name },
+      });
     });
     await this.cache.invalidate(CacheDependency.pricing(locationId));
-    this.emit(locationId, levelId, actor, {
-      eventType: AuditEvent.PRICE_LEVEL_DELETED,
-      actionType: AuditActionType.DELETE,
-      payload: { name: level.name },
-    });
   }
 
   /**
@@ -242,21 +262,25 @@ export class PriceLevelsService {
     }
   }
 
-  private emit(
+  private async publish(
+    tx: Prisma.TransactionClient,
+    event: DomainEventType<{ levelId: string }>,
     locationId: string,
     levelId: string,
     actor: AuditActor,
-    event: Pick<AuditLogEvent, 'eventType' | 'actionType' | 'payload'>,
-  ): void {
-    const logEvent: AuditLogEvent = {
+    audit: Pick<AuditLogEvent, 'eventType' | 'actionType' | 'payload'>,
+  ): Promise<void> {
+    await this.publisher.publish(tx, event, {
       locationId,
-      entityType: AuditEntity.PRICE_LEVEL,
-      entityId: levelId,
-      occurredAt: new Date(),
       actor,
-      ...event,
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, logEvent);
+      subject: { type: AuditEntity.PRICE_LEVEL, id: levelId },
+      data: { levelId },
+      audit: {
+        entityType: AuditEntity.PRICE_LEVEL,
+        entityId: levelId,
+        ...audit,
+      },
+    });
   }
 }
 

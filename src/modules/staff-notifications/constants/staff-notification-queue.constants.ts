@@ -19,3 +19,6 @@ export const STAFF_NOTIFICATION_ORPHAN_AFTER_MS = 60_000;
 export const STAFF_NOTIFICATION_ORPHAN_BATCH = 100;
 /** Notifications are read within days; the audit log keeps the history. */
 export const STAFF_NOTIFICATION_RETENTION_DAYS = 14;
+
+/** The domain events queue of staff notifications: its own retries, apart from other subscribers. */
+export const STAFF_NOTIFICATION_EVENTS_QUEUE = 'staff-notifications.events';

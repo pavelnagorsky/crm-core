@@ -10,7 +10,8 @@
 - `src/modules/sms-connection` - каталог сервисов, подключение филиала, тестовая SMS, шифрование секрета.
 - `src/modules/client-notifications` - настройки, тексты, напоминания, ночь, очередь и журнал `SmsMessage`,
   опрос статусов.
-- `src/modules/bookings` - вызывает `ClientNotificationsFacade` там, где сейчас ставит письма; отметка «Предупреждён».
+- `src/modules/bookings` - публикует события записи (`bookings/events/booking.events.ts`); письма и SMS клиенту о записи
+  ставит подписчик `BookingEventsSubscriber` в `client-notifications` (с 2026-12-04). Отметка «Предупреждён».
 
 ## Связи модулей
 
@@ -21,9 +22,6 @@
 - `hasActive(locationId): Promise<boolean>`
 
 `ClientNotificationsModule` (импортирует `SmsConnectionModule`) экспортирует `ClientNotificationsFacade`:
-- `queueSelfEvent(tx, booking: SmsBooking, kind: 'SELF_BOOKED' | 'SELF_RESCHEDULED' | 'REQUEST_CONFIRMED'): Promise<void>`
-- `queueStaffNotice(tx, booking: SmsBooking, kind: 'STAFF_CREATED' | 'STAFF_RESCHEDULED' | 'STAFF_CANCELLED'): Promise<void>` -
-  вызывается cron `sendClientNotices` в момент отправки; сам решает по настройкам и подключению.
 - `emailSettings(locationId): Promise<{ staffCreated: boolean; staffRescheduled: boolean; staffCancelled: boolean }>`
 - `smsSummary(bookingIds: string[]): Promise<Map<string, { problem: boolean; recent: BookingSmsDto[] }>>`
 - При доставке напоминания шлёт событие `sms.reminder.delivered` (`{ bookingId, deliveredAt }`) через `EventEmitter2`;
@@ -163,12 +161,33 @@ clientWarnedById String?   // null при отметке доставленны�
 
 ## Отправка
 
+### События записи (с 2026-12-04)
+
+Подписчик `BookingEventsSubscriber` (очередь `client-notifications.events`). Текст - по записи в момент обработки;
+удалённая запись, удалённый филиал или начавшийся визит - ничего.
+
+| Событие | Условие | Письмо | SMS |
+|---|---|---|---|
+| `booking.created` | actor `CLIENT`, статус записи всё ещё `data.status` | `PENDING` - «ждёт подтверждения», `CONFIRMED` - «вы записаны» | `SELF_BOOKED` (только `CONFIRMED`) |
+| `booking.rescheduled` | actor `CLIENT`, запись `PENDING`/`CONFIRMED`, время не равно `before.startAt` | `RESCHEDULED`: прежнее время `before.startAt`, цена от `previousServicesTotal` | `SELF_RESCHEDULED` |
+| `booking.confirmed` | actor не `CLIENT`, `before.status = PENDING`, запись `CONFIRMED` | `CONFIRMED` | `REQUEST_CONFIRMED` |
+| `booking.restored`, `booking.status-changed` (`to = CONFIRMED`, `from` не `PENDING`) | actor не `CLIENT`, запись `CONFIRMED` | `CONFIRMED` | нет |
+| `booking.client-notice-due` | `CREATED`/`RESCHEDULED`: `notifyClient`, запись `PENDING`/`CONFIRMED`, для переноса время не равно `previousStartAt`; `CANCELLED`: запись `CANCELLED` | по `emailStaffCreated` / `emailStaffRescheduled` / `emailStaffCancelled` | `STAFF_CREATED` / `STAFF_RESCHEDULED` / `STAFF_CANCELLED` |
+| `booking.review-request-due` | запись `COMPLETED`, отзывы филиала включены, отзыва нет | review-request | `REVIEW_REQUEST` |
+
+- Письмо - только при email клиента; SMS - по своим условиям ниже (настройка, подключение, телефон, ночь).
+- Повтор события ничего не шлёт второй раз: отметка `ClientNotificationEvent(eventId)` (`INSERT ... ON CONFLICT DO
+  NOTHING`), письмо и SMS - одна транзакция. Отметки хранятся 30 дней.
+- Окончательно не ушедшая SMS (`FAILED` не из-за подключения, `NOT_DELIVERED`) публикует `sms.message-failed`
+  в транзакции, которая ставит статус. Тестовая SMS - нет.
+
+
 - **Самостоятельные события** (`SELF_BOOKED` при создании подтверждённой онлайн-записи, `SELF_RESCHEDULED` при переносе
-  клиентом, `REQUEST_CONFIRMED` при подтверждении заявки салоном): `SmsMessage` в той же транзакции, что и изменение
-  записи, `sendAt = eventSendAt(now)`. Заявка (`PENDING`) SMS не получает.
+  клиентом, `REQUEST_CONFIRMED` при подтверждении заявки салоном): `SmsMessage` при обработке события записи,
+  `sendAt = eventSendAt(now)`. Заявка (`PENDING`) SMS не получает.
 - **Действия сотрудника** (`STAFF_CREATED`, `STAFF_RESCHEDULED`, `STAFF_CANCELLED`): существующий `clientNoticeAt`
   (2 минуты, склейка серии) общий для письма и SMS. `clientNoticeAt = eventSendAt(now + 2 мин)`. Отмена сотрудником
-  ставит `clientNoticeType = CANCELLED` вместо письма сразу. Cron `sendClientNotices` в момент отправки решает по
+  ставит `clientNoticeType = CANCELLED` вместо письма сразу. Cron `sendClientNotices` публикует `booking.client-notice-due`, подписчик решает по
   текущему состоянию: письмо - по `email*` и наличию email, SMS - по `sms*`, подключению и телефону. Отменённая
   после создания запись в одной серии - ничего.
 - **Напоминания** - cron раз в минуту (`ClientRemindersCron`). Для каждого включённого напоминания подключённого
@@ -305,9 +324,9 @@ SmsMessageDto { id; kind; status; errorCode; phone; clientName; bookingId; booki
 - `ClientNotificationsDto.reviewsEnabled: boolean` - «Собирать отзывы» филиала. `false`: строка неактивна, ничего не уходит;
   переключатель всё равно сохраняется.
 - Отправка - cron `BookingCronService.sendReviewRequests` (раз в час, визиты, закончившиеся от 2 часов до 7 дней назад,
-  `COMPLETED`, не удалены, отзывы филиала включены, отзыва нет). Кандидаты - с email или телефоном. В одной транзакции
-  с отметкой `reviewRequestSentAt` (один раз на запись, отметка ставится и когда ничего не ушло): письмо - если есть
-  email; SMS - `ClientNotificationsFacade.queueReviewRequest(tx, booking)`, если `smsReviewRequest`, подключение `ACTIVE`
+  `COMPLETED`, не удалены, отзывы филиала включены, отзыва нет). Кандидаты - с email или телефоном. С отметкой
+  `reviewRequestSentAt` (один раз на запись) публикует `booking.review-request-due`; подписчик проверяет условия
+  снова: письмо - если есть email; SMS, если `smsReviewRequest`, подключение `ACTIVE`
   с именем и есть телефон. `sendAt = eventSendAt(now)`: ночью ждёт 9:00. `{link}` - короткая ссылка записи.
 - Доставка: ждущая `REVIEW_REQUEST` уходит, если запись всё ещё `COMPLETED`, отзывы филиала включены и отзыва нет;
   иначе удаляется. Новое событие записи её не удаляет (`deleteWaitingEvents` её пропускает).
@@ -324,7 +343,7 @@ SmsMessageDto { id; kind; status; errorCode; phone; clientName; bookingId; booki
 - `POST /locations/:locationId/bookings/:id/client-token` (`ClientLinkResponseDto`) получает `shortUrl: string` -
   короткая ссылка записи со схемой (`https://klendo.by/v/Ab3dE7k`) для QR-кода и мессенджеров, в SMS `{link}` та же без схемы; создаётся при первом запросе.
   Ответ публичного создания записи (`PublicBookingCreatedResponseDto`) её не получает.
-- Фасады: `ClientNotificationsFacade.queueReviewRequest`, `latestReviewRequestSms(bookingId)`, `shortLink(bookingId)`;
+- Фасады: `ClientNotificationsFacade.latestReviewRequestSms(bookingId)`, `shortLink(bookingId)`;
   `NotificationsService.latestReviewRequest(bookingId)`. `ClientNotificationsModule` импортирует `ReviewsModule`
   (проверка отзыва при доставке).
 

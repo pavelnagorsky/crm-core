@@ -5,7 +5,7 @@ const actor = {
   role: AuditActorRole.OWNER,
 } as const;
 import { NotFoundException } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
+import { DomainEventPublisher } from '../domain-events/services/domain-event-publisher.service.js';
 import { Test } from '@nestjs/testing';
 import {
   BookingStatus,
@@ -64,12 +64,12 @@ function singleOccurrenceUpdate(): UpdateCalendarEventDto {
 describe('CalendarFacade.update', () => {
   const tx = {
     calendarEventCancelledOccurrence: { upsert: vi.fn() },
-    calendarEvent: { create: vi.fn() },
+    calendarEvent: { create: vi.fn(), update: vi.fn() },
   };
   const db = {
     calendarEvent: {
       findFirst: vi.fn(),
-      update: vi.fn(),
+      update: tx.calendarEvent.update,
     },
     $transaction: vi.fn(
       async (fn: (client: typeof tx) => Promise<CalendarEvent>) => fn(tx),
@@ -95,7 +95,7 @@ describe('CalendarFacade.update', () => {
         { provide: LocationService, useValue: {} },
         { provide: ServiceCatalogFacade, useValue: {} },
         { provide: CalendarCalculator, useValue: {} },
-        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
+        { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
       ],
     }).compile();
     service = module.get(CalendarFacade);
@@ -150,12 +150,12 @@ describe('CalendarFacade.update', () => {
 describe('CalendarFacade.moveOccurrence', () => {
   const tx = {
     calendarEventCancelledOccurrence: { upsert: vi.fn() },
-    calendarEvent: { create: vi.fn() },
+    calendarEvent: { create: vi.fn(), update: vi.fn() },
   };
   const db = {
     calendarEvent: {
       findFirst: vi.fn(),
-      update: vi.fn(),
+      update: tx.calendarEvent.update,
     },
     $transaction: vi.fn(
       async (fn: (client: typeof tx) => Promise<CalendarEvent>) => fn(tx),
@@ -181,7 +181,7 @@ describe('CalendarFacade.moveOccurrence', () => {
         { provide: LocationService, useValue: {} },
         { provide: ServiceCatalogFacade, useValue: {} },
         { provide: CalendarCalculator, useValue: {} },
-        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
+        { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
       ],
     }).compile();
     service = module.get(CalendarFacade);
@@ -209,7 +209,7 @@ describe('CalendarFacade.moveOccurrence', () => {
         endDateTime: new Date('2026-10-02T12:00:00'),
       },
     });
-    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(db.$transaction).toHaveBeenCalledOnce();
   });
 
   it('detaches one occurrence and keeps the stored title, reason, and notes', async () => {
@@ -347,7 +347,7 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
         { provide: LocationService, useValue: location },
         { provide: ServiceCatalogFacade, useValue: services },
         { provide: CalendarCalculator, useValue: compute },
-        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
+        { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
       ],
     }).compile();
     service = module.get(CalendarFacade);
@@ -518,7 +518,7 @@ describe('CalendarFacade.getCalendar', () => {
         { provide: StaffService, useValue: staff },
         { provide: LocationService, useValue: business },
         { provide: ServiceCatalogFacade, useValue: {} },
-        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
+        { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
       ],
     }).compile();
     service = module.get(CalendarFacade);

@@ -1,0 +1,15 @@
+import { StaffNotificationBookingKind } from './staff-notification-booking-kind.type.js';
+
+/** A booking notification as of the event; dates ISO. */
+export interface StaffNotificationBookingData {
+  kind: StaffNotificationBookingKind;
+  /** «Анна К.» */
+  clientName: string | null;
+  serviceTitle: string | null;
+  /** Masters, comma-separated. */
+  staffName: string | null;
+  startAt: string;
+  endAt: string;
+  /** A move: the start before it. */
+  previousStartAt: string | null;
+}

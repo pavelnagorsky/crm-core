@@ -11,6 +11,10 @@ export class StaffNotificationTopicSettingDto {
   @ApiProperty({ type: Boolean, description: 'The bell in the cabinet' })
   inApp: boolean;
 
-  @ApiProperty({ type: Boolean })
-  email: boolean;
+  @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description: 'Null: the topic has no email',
+  })
+  email: boolean | null;
 }

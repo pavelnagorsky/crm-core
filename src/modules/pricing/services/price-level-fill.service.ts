@@ -4,7 +4,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PriceLevel, ServiceStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
@@ -13,18 +12,18 @@ import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.en
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import {
   PRICE_FILL_MAX_PERCENT_BP,
   PRICE_FILL_MIN_PERCENT_BP,
   PRICE_MAX_MINOR,
 } from '../constants/price-level-fill.constants.js';
+import { PriceLevelPricesFilled } from '../events/price-level.events.js';
 import { PriceLevelFillApplyRequestDto } from '../dto/price-level-fill-apply-request.dto.js';
 import { PriceLevelFillRequestDto } from '../dto/price-level-fill-request.dto.js';
 import { PriceLevelFillMode } from '../enums/price-level-fill-mode.enum.js';
@@ -48,7 +47,7 @@ export class PriceLevelFillService {
     private readonly levelsWrite: PriceLevelsService,
     private readonly serviceCatalog: ServiceCatalogFacade,
     private readonly cache: AppCacheService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   /** Services of the chosen categories with the price the fill would give each. */
@@ -96,31 +95,34 @@ export class PriceLevelFillService {
     const changed = selected.filter((item) =>
       item.newPrice === null
         ? item.currentPrice !== null
-        : item.currentPrice === null || !item.newPrice.equals(item.currentPrice),
+        : item.currentPrice === null ||
+          !item.newPrice.equals(item.currentPrice),
     );
     if (changed.length === 0) return 0;
-    await this.db.$transaction((tx) =>
-      this.levelsWrite.writeLevelPrices(
+    await this.db.$transaction(async (tx) => {
+      await this.levelsWrite.writeLevelPrices(
         levelId,
         changed.map((item) => ({
           serviceId: item.serviceId,
           price: item.newPrice,
         })),
         tx,
-      ),
-    );
+      );
+      await this.publisher.publish(tx, PriceLevelPricesFilled, {
+        locationId,
+        actor,
+        subject: { type: AuditEntity.PRICE_LEVEL, id: levelId },
+        data: { levelId, updated: changed.length },
+        audit: {
+          entityType: AuditEntity.PRICE_LEVEL,
+          entityId: levelId,
+          eventType: AuditEvent.LEVEL_PRICES_FILLED,
+          actionType: AuditActionType.MODIFY,
+          payload: { name: level.name, updated: changed.length },
+        },
+      });
+    });
     await this.cache.invalidate(CacheDependency.pricing(locationId));
-    const event: AuditLogEvent = {
-      locationId,
-      entityType: AuditEntity.PRICE_LEVEL,
-      entityId: levelId,
-      eventType: AuditEvent.LEVEL_PRICES_FILLED,
-      actionType: AuditActionType.MODIFY,
-      occurredAt: new Date(),
-      actor,
-      payload: { name: level.name, updated: changed.length },
-    };
-    this.eventEmitter.emit(AUDIT_EVENT, event);
     return changed.length;
   }
 

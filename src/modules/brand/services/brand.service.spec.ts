@@ -31,7 +31,7 @@ describe('BrandService first location', () => {
   };
   const bookingDeletionPolicy = { assertBrandDeletionAllowed: vi.fn() };
   const access = { assignInitialOwner: vi.fn() };
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const billing = {
     startSubscription: vi.fn(),
     cancelOpenPayments: vi.fn(),
@@ -73,16 +73,19 @@ describe('BrandService first location', () => {
     expect(
       bookingDeletionPolicy.assertBrandDeletionAllowed,
     ).toHaveBeenCalledWith('brand-1', db);
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'brand.deleted' }),
       expect.objectContaining({
         brandId: 'brand-1',
-        entityType: 'BRAND',
-        entityId: 'brand-1',
-        eventType: AuditEvent.BRAND_DELETED,
-        actionType: 'DELETE',
         actor,
-        payload: { name: 'Brand' },
+        audit: {
+          entityType: 'BRAND',
+          entityId: 'brand-1',
+          eventType: AuditEvent.BRAND_DELETED,
+          actionType: 'DELETE',
+          payload: { name: 'Brand' },
+        },
       }),
     );
   });
@@ -95,13 +98,13 @@ describe('BrandService first location', () => {
     expect(
       bookingDeletionPolicy.assertBrandDeletionAllowed,
     ).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('creates the first location with normalized locale, business type and owner access', async () => {
     const brand = await service.create('user-1', dto, db as never);
-    expect(events.emit).not.toHaveBeenCalled();
-    service.recordCreated(brand, actor);
+    expect(events.publish).not.toHaveBeenCalled();
+    await service.publishCreated(db as never, brand, actor);
 
     expect(db.brand.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -131,27 +134,33 @@ describe('BrandService first location', () => {
     expect(
       db.brand.create.mock.calls[0][0].data.locations.create,
     ).not.toHaveProperty('staff');
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'brand.created' }),
       expect.objectContaining({
         brandId: 'brand-1',
-        entityType: 'BRAND',
-        entityId: 'brand-1',
-        eventType: AuditEvent.BRAND_CREATED,
         actor,
-        payload: { name: 'Brand' },
+        audit: expect.objectContaining({
+          entityType: 'BRAND',
+          entityId: 'brand-1',
+          eventType: AuditEvent.BRAND_CREATED,
+          payload: { name: 'Brand' },
+        }),
       }),
     );
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'location.created' }),
       expect.objectContaining({
         brandId: 'brand-1',
         locationId: 'location-1',
-        entityType: 'LOCATION',
-        entityId: 'location-1',
-        eventType: AuditEvent.LOCATION_CREATED,
         actor,
-        payload: { name: 'First location' },
+        audit: expect.objectContaining({
+          entityType: 'LOCATION',
+          entityId: 'location-1',
+          eventType: AuditEvent.LOCATION_CREATED,
+          payload: { name: 'First location' },
+        }),
       }),
     );
   });
@@ -175,7 +184,7 @@ describe('BrandService first location', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
 
       expect(db.brand.create).not.toHaveBeenCalled();
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
     },
   );
 
@@ -187,7 +196,7 @@ describe('BrandService first location', () => {
     await expect(service.delete('brand-1', actor)).rejects.toThrow(
       'Open bookings',
     );
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('logs a logo change even when the brand name is unchanged', async () => {
@@ -202,16 +211,19 @@ describe('BrandService first location', () => {
       logoFileId: 'logo-1',
     });
     await service.update('brand-1', { logoFileId: 'logo-1' }, actor);
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({ type: 'brand.updated' }),
       expect.objectContaining({
-        eventType: AuditEvent.BRAND_UPDATED,
         actor,
-        payload: {
-          changes: [
-            expect.objectContaining({ field: 'logoFileId', to: 'logo-1' }),
-          ],
-        },
+        audit: expect.objectContaining({
+          eventType: AuditEvent.BRAND_UPDATED,
+          payload: {
+            changes: [
+              expect.objectContaining({ field: 'logoFileId', to: 'logo-1' }),
+            ],
+          },
+        }),
       }),
     );
   });

@@ -2,14 +2,16 @@ import { Injectable } from '@nestjs/common';
 import {
   Prisma,
   StaffNotification,
-  StaffNotificationEvent,
+  StaffNotificationKind,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { StaffNoticeBaseline } from '../interfaces/staff-notice-baseline.interface.js';
 import { StaffNotificationCursor } from '../interfaces/staff-notification-cursor.interface.js';
+import { StaffNotificationData } from '../interfaces/staff-notification-data.type.js';
 import { StaffNotificationDraft } from '../interfaces/staff-notification-draft.interface.js';
-import { StaffNotificationPayload } from '../interfaces/staff-notification-payload.interface.js';
-import { StaffNotificationUnread } from '../interfaces/staff-notification-unread.interface.js';
+import { StaffNotificationLink } from '../interfaces/staff-notification-link.type.js';
+import { StaffNotificationOrigin } from '../interfaces/staff-notification-origin.interface.js';
+import { StaffNotificationUnreadCounts } from '../interfaces/staff-notification-unread-counts.interface.js';
 
 type Db = Prisma.TransactionClient;
 
@@ -27,8 +29,13 @@ export class StaffNotificationService {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`staff-notice:${bookingId}`}))`;
   }
 
+  /**
+   * Rows of one event for its recipients. A redelivered event finds its rows (sourceEventId, userId,
+   * kind) and creates nothing: only the rows created now are returned.
+   */
   createDrafts(
     draft: StaffNotificationDraft,
+    origin: StaffNotificationOrigin,
     userIds: string[],
     deliverAt: Date,
     tx: Db,
@@ -36,15 +43,32 @@ export class StaffNotificationService {
     return tx.staffNotification.createManyAndReturn({
       data: userIds.map((userId) => ({
         userId,
+        brandId: origin.brandId,
         locationId: draft.locationId,
-        event: draft.event,
-        byClient: draft.byClient,
+        kind: origin.kind,
+        sourceEventId: origin.sourceEventId,
+        byClient: origin.byClient,
         bookingId: draft.bookingId,
         reviewId: draft.reviewId,
-        payload: toJson(draft.payload),
+        payload: toJson(draft.data),
+        link: toJson(draft.link),
         deliverAt,
       })),
+      skipDuplicates: true,
     });
+  }
+
+  /** People who already have a row of the event: it was delivered to this subscriber before. */
+  async usersWithSource(
+    sourceEventId: string,
+    userIds: string[],
+    tx: Db,
+  ): Promise<Set<string>> {
+    const rows = await tx.staffNotification.findMany({
+      where: { sourceEventId, userId: { in: userIds } },
+      select: { userId: true },
+    });
+    return new Set(rows.map((row) => row.userId));
   }
 
   /** Undelivered colleague-change rows of the booking, one per person at most. */
@@ -64,21 +88,29 @@ export class StaffNotificationService {
   }
 
   createChange(
-    userId: string,
-    locationId: string,
-    bookingId: string,
-    baseline: StaffNoticeBaseline | null,
+    change: {
+      userId: string;
+      brandId: string;
+      locationId: string;
+      bookingId: string;
+      sourceEventId: string;
+      baseline: StaffNoticeBaseline | null;
+      link: StaffNotificationLink;
+    },
     deliverAt: Date,
     tx: Db,
   ): Promise<StaffNotification> {
     return tx.staffNotification.create({
       data: {
-        userId,
-        locationId,
-        bookingId,
+        userId: change.userId,
+        brandId: change.brandId,
+        locationId: change.locationId,
+        bookingId: change.bookingId,
+        sourceEventId: change.sourceEventId,
         coalesce: true,
         payload: {},
-        baseline: baseline ? toJson(baseline) : Prisma.DbNull,
+        link: toJson(change.link),
+        baseline: change.baseline ? toJson(change.baseline) : Prisma.DbNull,
         deliverAt,
       },
     });
@@ -102,8 +134,8 @@ export class StaffNotificationService {
    */
   async markDelivered(
     row: StaffNotification,
-    event: StaffNotificationEvent,
-    payload: StaffNotificationPayload,
+    kind: StaffNotificationKind,
+    data: StaffNotificationData,
     emailed: boolean,
     now: Date,
     tx: Db,
@@ -111,8 +143,8 @@ export class StaffNotificationService {
     const { count } = await tx.staffNotification.updateMany({
       where: { id: row.id, deliveredAt: null, deliverAt: row.deliverAt },
       data: {
-        event,
-        payload: toJson(payload),
+        kind,
+        payload: toJson(data),
         deliveredAt: now,
         emailedAt: emailed ? now : null,
       },
@@ -153,23 +185,28 @@ export class StaffNotificationService {
     return count;
   }
 
-  /** Delivered rows of the person in the location, newest first, after the cursor. */
+  /**
+   * Delivered rows of the person in the location and of its brand, newest first, after the
+   * cursor.
+   */
   feed(
     userId: string,
     locationId: string,
+    brandId: string,
     cursor: StaffNotificationCursor | null,
     take: number,
   ): Promise<StaffNotification[]> {
     return this.db.staffNotification.findMany({
       where: {
-        userId,
-        locationId,
+        ...inLocation(userId, locationId, brandId),
         deliveredAt: { not: null },
         ...(cursor && {
-          OR: [
-            { deliveredAt: { lt: cursor.deliveredAt } },
-            { deliveredAt: cursor.deliveredAt, id: { lt: cursor.id } },
-          ],
+          AND: {
+            OR: [
+              { deliveredAt: { lt: cursor.deliveredAt } },
+              { deliveredAt: cursor.deliveredAt, id: { lt: cursor.id } },
+            ],
+          },
         }),
       },
       orderBy: [{ deliveredAt: 'desc' }, { id: 'desc' }],
@@ -180,32 +217,48 @@ export class StaffNotificationService {
   async unread(
     userId: string,
     locationIds: string[],
-  ): Promise<StaffNotificationUnread[]> {
-    if (!locationIds.length) return [];
-    const rows = await this.db.staffNotification.groupBy({
-      by: ['locationId'],
-      where: {
-        userId,
-        locationId: { in: locationIds },
-        deliveredAt: { not: null },
-        readAt: null,
-      },
-      _count: { _all: true },
-    });
-    return rows.map((row) => ({
-      locationId: row.locationId,
-      count: row._count._all,
-    }));
+    brandIds: string[],
+  ): Promise<StaffNotificationUnreadCounts> {
+    const unread = { userId, deliveredAt: { not: null }, readAt: null };
+    const [locations, brands] = await Promise.all([
+      locationIds.length
+        ? this.db.staffNotification.groupBy({
+            by: ['locationId'],
+            where: { ...unread, locationId: { in: locationIds } },
+            _count: { _all: true },
+          })
+        : [],
+      brandIds.length
+        ? this.db.staffNotification.groupBy({
+            by: ['brandId'],
+            where: { ...unread, locationId: null, brandId: { in: brandIds } },
+            _count: { _all: true },
+          })
+        : [],
+    ]);
+    return {
+      byLocation: new Map(
+        locations.flatMap((row) =>
+          row.locationId ? [[row.locationId, row._count._all] as const] : [],
+        ),
+      ),
+      byBrand: new Map(brands.map((row) => [row.brandId, row._count._all])),
+    };
   }
 
-  /** False when the person has no such delivered notification in the location. */
+  /** False when the person has no such delivered notification in the location or its brand. */
   async markRead(
     userId: string,
     locationId: string,
+    brandId: string,
     id: string,
     now: Date,
   ): Promise<boolean> {
-    const where = { id, userId, locationId, deliveredAt: { not: null } };
+    const where = {
+      id,
+      ...inLocation(userId, locationId, brandId),
+      deliveredAt: { not: null },
+    };
     const { count } = await this.db.staffNotification.updateMany({
       where: { ...where, readAt: null },
       data: { readAt: now },
@@ -214,16 +267,17 @@ export class StaffNotificationService {
     return (await this.db.staffNotification.count({ where })) > 0;
   }
 
+  /** Brand rows are read once: reading them in one location reads them in all. */
   async markAllRead(
     userId: string,
     locationId: string,
+    brandId: string,
     before: Date,
     now: Date,
   ): Promise<void> {
     await this.db.staffNotification.updateMany({
       where: {
-        userId,
-        locationId,
+        ...inLocation(userId, locationId, brandId),
         deliveredAt: { not: null, lte: before },
         readAt: null,
       },
@@ -232,8 +286,20 @@ export class StaffNotificationService {
   }
 }
 
+/** Rows of the person shown in the location: its own and those of its brand. */
+function inLocation(
+  userId: string,
+  locationId: string,
+  brandId: string,
+): Prisma.StaffNotificationWhereInput {
+  return {
+    userId,
+    OR: [{ locationId }, { locationId: null, brandId }],
+  };
+}
+
 function toJson(
-  value: StaffNotificationPayload | StaffNoticeBaseline,
+  value: StaffNotificationData | StaffNotificationLink | StaffNoticeBaseline,
 ): Prisma.InputJsonObject {
   return value as unknown as Prisma.InputJsonObject;
 }

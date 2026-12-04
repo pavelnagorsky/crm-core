@@ -32,13 +32,13 @@ function fixture() {
     db as never,
     {} as never,
     {} as never,
-    { emit: vi.fn() } as never,
+    { publish: vi.fn() } as never,
     { invalidate: vi.fn() } as never,
   );
   const widgets = new BookingWidgetsService(
     db as never,
     {} as never,
-    { emit: vi.fn() } as never,
+    { publish: vi.fn() } as never,
   );
   const traffic = {
     classify: vi.fn().mockReturnValue({

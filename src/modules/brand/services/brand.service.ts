@@ -1,5 +1,4 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Brand, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
@@ -11,20 +10,25 @@ import {
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { resolveLocationLocale } from '../../../shared/geo/resolve-location-locale.js';
 import { AccessService } from '../../access/services/access.service.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { BUSINESS_AUDIT_FIELDS } from '../../audit/fields/business.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
+import { LocationCreated } from '../../location/events/location.events.js';
 import { BookingDeletionPolicyService } from '../../bookings/deletion-policy/services/booking-deletion-policy.service.js';
 import {
   BRAND_PROFILE_CACHE,
   BRAND_PROFILE_SELECT,
 } from '../cache/brand-profile.cache.js';
+import {
+  BrandCreated,
+  BrandDeleted,
+  BrandUpdated,
+} from '../events/brand.events.js';
 import { BrandSearchRequestDto } from '../dto/brand-search-request.dto.js';
 import { CreateBrandDto } from '../dto/create-brand.dto.js';
 import { UpdateBrandDto } from '../dto/update-brand.dto.js';
@@ -38,14 +42,14 @@ import { BrandWithLocations } from '../interfaces/brand-with-locations.interface
 export class BrandService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
     private readonly bookingDeletionPolicy: BookingDeletionPolicyService,
     private readonly access: AccessService,
     private readonly cache: AppCacheService,
     private readonly billing: BillingFacade,
   ) {}
 
-  /** Creates the brand with its first location inside the caller's transaction; call `recordCreated` after commit. */
+  /** Creates the brand with its first location inside the caller's transaction; call `publishCreated` in the same transaction. */
   async create(
     userId: string,
     dto: CreateBrandDto,
@@ -75,29 +79,39 @@ export class BrandService {
     return brand;
   }
 
-  recordCreated(brand: BrandWithLocations, actor: AuditActor): void {
-    this.eventEmitter.emit(AUDIT_EVENT, {
+  async publishCreated(
+    tx: Prisma.TransactionClient,
+    brand: BrandWithLocations,
+    actor: AuditActor,
+  ): Promise<void> {
+    await this.publisher.publish(tx, BrandCreated, {
       brandId: brand.id,
-      entityType: AuditEntity.BRAND,
-      entityId: brand.id,
-      eventType: AuditEvent.BRAND_CREATED,
-      actionType: AuditActionType.CREATE,
-      occurredAt: new Date(),
       actor,
-      payload: { name: brand.name },
-    } satisfies AuditLogEvent);
+      subject: { type: AuditEntity.BRAND, id: brand.id },
+      data: { brandId: brand.id },
+      audit: {
+        entityType: AuditEntity.BRAND,
+        entityId: brand.id,
+        eventType: AuditEvent.BRAND_CREATED,
+        actionType: AuditActionType.CREATE,
+        payload: { name: brand.name },
+      },
+    });
     for (const location of brand.locations) {
-      this.eventEmitter.emit(AUDIT_EVENT, {
+      await this.publisher.publish(tx, LocationCreated, {
         brandId: brand.id,
         locationId: location.id,
-        entityType: AuditEntity.LOCATION,
-        entityId: location.id,
-        eventType: AuditEvent.LOCATION_CREATED,
-        actionType: AuditActionType.CREATE,
-        occurredAt: new Date(),
         actor,
-        payload: { name: location.name },
-      } satisfies AuditLogEvent);
+        subject: { type: AuditEntity.LOCATION, id: location.id },
+        data: { locationId: location.id },
+        audit: {
+          entityType: AuditEntity.LOCATION,
+          entityId: location.id,
+          eventType: AuditEvent.LOCATION_CREATED,
+          actionType: AuditActionType.CREATE,
+          payload: { name: location.name },
+        },
+      });
     }
   }
 
@@ -107,30 +121,36 @@ export class BrandService {
     actor: AuditActor,
   ): Promise<Brand> {
     const old = await this.findById(brandId);
-    const brand = await this.db.brand.update({
-      where: { id: brandId, ...ACTIVE_BRAND_WHERE },
-      data: {
-        name: dto.name,
-        logoFileId: dto.logoFileId,
-        legalName: optionalText(dto.legalName),
-        taxId: optionalText(dto.taxId),
-        legalAddress: optionalText(dto.legalAddress),
-      },
+    const brand = await this.db.$transaction(async (tx) => {
+      const updated = await tx.brand.update({
+        where: { id: brandId, ...ACTIVE_BRAND_WHERE },
+        data: {
+          name: dto.name,
+          logoFileId: dto.logoFileId,
+          legalName: optionalText(dto.legalName),
+          taxId: optionalText(dto.taxId),
+          legalAddress: optionalText(dto.legalAddress),
+        },
+      });
+      const changes = diffFields(old, updated, BUSINESS_AUDIT_FIELDS);
+      if (changes.length > 0) {
+        await this.publisher.publish(tx, BrandUpdated, {
+          brandId,
+          actor,
+          subject: { type: AuditEntity.BRAND, id: brandId },
+          data: { brandId },
+          audit: {
+            entityType: AuditEntity.BRAND,
+            entityId: brandId,
+            eventType: AuditEvent.BRAND_UPDATED,
+            actionType: AuditActionType.MODIFY,
+            payload: { changes },
+          },
+        });
+      }
+      return updated;
     });
     await this.cache.invalidate(CacheDependency.brandProfile(brandId));
-    const changes = diffFields(old, brand, BUSINESS_AUDIT_FIELDS);
-    if (changes.length > 0) {
-      this.eventEmitter.emit(AUDIT_EVENT, {
-        brandId,
-        entityType: AuditEntity.BRAND,
-        entityId: brandId,
-        eventType: AuditEvent.BRAND_UPDATED,
-        actionType: AuditActionType.MODIFY,
-        occurredAt: new Date(),
-        actor,
-        payload: { changes },
-      } satisfies AuditLogEvent);
-    }
     return brand;
   }
 
@@ -218,7 +238,7 @@ export class BrandService {
   }
 
   async delete(brandId: string, actor: AuditActor): Promise<void> {
-    const brand = await this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async (tx) => {
       const { count } = await tx.brand.updateMany({
         where: { id: brandId, ...ACTIVE_BRAND_WHERE },
         data: { deletedAt: new Date() },
@@ -226,19 +246,24 @@ export class BrandService {
       if (count === 0) throw new NotFoundException('Brand not found');
       await this.bookingDeletionPolicy.assertBrandDeletionAllowed(brandId, tx);
       await this.billing.cancelOpenPayments(brandId, tx);
-      return tx.brand.findUniqueOrThrow({ where: { id: brandId } });
+      const deleted = await tx.brand.findUniqueOrThrow({
+        where: { id: brandId },
+      });
+      await this.publisher.publish(tx, BrandDeleted, {
+        brandId,
+        actor,
+        subject: { type: AuditEntity.BRAND, id: brandId },
+        data: { brandId },
+        audit: {
+          entityType: AuditEntity.BRAND,
+          entityId: brandId,
+          eventType: AuditEvent.BRAND_DELETED,
+          actionType: AuditActionType.DELETE,
+          payload: { name: deleted.name },
+        },
+      });
     });
     await this.cache.invalidate(CacheDependency.brandLifecycle(brandId));
-    this.eventEmitter.emit(AUDIT_EVENT, {
-      brandId,
-      entityType: AuditEntity.BRAND,
-      entityId: brandId,
-      eventType: AuditEvent.BRAND_DELETED,
-      actionType: AuditActionType.DELETE,
-      occurredAt: new Date(),
-      actor,
-      payload: { name: brand.name },
-    } satisfies AuditLogEvent);
   }
 
   /** Names by id, deleted brands included (billing history, admin lists). */
@@ -290,7 +315,6 @@ export class BrandService {
     `;
     return rows.length > 0;
   }
-
 }
 
 /** undefined keeps the value; null or blank clears it. */

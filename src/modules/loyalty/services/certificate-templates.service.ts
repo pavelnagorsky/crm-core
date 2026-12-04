@@ -1,20 +1,24 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Location, OrderStatus, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import {
   auditSnapshot,
   auditSnapshotChanges,
 } from '../../audit/utils/audit-snapshot.js';
 import { LocationService } from '../../location/services/location.service.js';
+import {
+  CertificateTemplateCreated,
+  CertificateTemplateDeleted,
+  CertificateTemplateUpdated,
+} from '../events/loyalty.events.js';
 import { CertificateSaleTerms } from '../interfaces/certificate-sale-terms.interface.js';
 import { CertificateTemplateData } from '../interfaces/certificate-template-data.interface.js';
 import { CertificateTemplateInput } from '../interfaces/certificate-template-input.interface.js';
@@ -53,7 +57,7 @@ export class CertificateTemplatesService {
   constructor(
     private readonly db: DatabaseService,
     private readonly locations: LocationService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   async list(
@@ -99,19 +103,29 @@ export class CertificateTemplatesService {
         HttpStatus.CONFLICT,
       );
     this.assertBrandLocations(data, brandLocations);
-    const template = await this.db.certificateTemplate.create({
-      data: {
-        brandId,
-        ...this.columns(data),
-        locations: {
-          createMany: {
-            data: data.locationIds.map((locationId) => ({ locationId })),
+    const template = await this.db.$transaction(async (tx) => {
+      const created = await tx.certificateTemplate.create({
+        data: {
+          brandId,
+          ...this.columns(data),
+          locations: {
+            createMany: {
+              data: data.locationIds.map((locationId) => ({ locationId })),
+            },
           },
         },
-      },
-      include: TEMPLATE_INCLUDE,
+        include: TEMPLATE_INCLUDE,
+      });
+      await this.publish(
+        tx,
+        CertificateTemplateCreated,
+        AuditEvent.CERTIFICATE_TEMPLATE_CREATED,
+        null,
+        created,
+        actor,
+      );
+      return created;
     });
-    this.record(AuditEvent.CERTIFICATE_TEMPLATE_CREATED, null, template, actor);
     return (await this.views(brandId, [template]))[0];
   }
 
@@ -125,8 +139,10 @@ export class CertificateTemplatesService {
     const old = await this.findInBrand(brandId, templateId);
     this.assertBrandLocations(data, await this.locations.listByBrand(brandId));
     const template = await this.db.$transaction(async (tx) => {
-      await tx.certificateTemplateLocation.deleteMany({ where: { templateId } });
-      return tx.certificateTemplate.update({
+      await tx.certificateTemplateLocation.deleteMany({
+        where: { templateId },
+      });
+      const updated = await tx.certificateTemplate.update({
         where: { id: templateId },
         data: {
           ...this.columns(data),
@@ -138,8 +154,16 @@ export class CertificateTemplatesService {
         },
         include: TEMPLATE_INCLUDE,
       });
+      await this.publish(
+        tx,
+        CertificateTemplateUpdated,
+        AuditEvent.CERTIFICATE_TEMPLATE_UPDATED,
+        old,
+        updated,
+        actor,
+      );
+      return updated;
     });
-    this.record(AuditEvent.CERTIFICATE_TEMPLATE_UPDATED, old, template, actor);
     return (await this.views(brandId, [template]))[0];
   }
 
@@ -155,17 +179,22 @@ export class CertificateTemplatesService {
         ErrorCode.CERTIFICATE_TEMPLATE_IN_USE,
         HttpStatus.CONFLICT,
       );
-    await this.db.certificateTemplate.delete({ where: { id: templateId } });
-    this.eventEmitter.emit(AUDIT_EVENT, {
-      brandId,
-      entityType: AuditEntity.CERTIFICATE_TEMPLATE,
-      entityId: templateId,
-      eventType: AuditEvent.CERTIFICATE_TEMPLATE_DELETED,
-      actionType: AuditActionType.DELETE,
-      occurredAt: new Date(),
-      actor,
-      payload: { title: template.name },
-    } satisfies AuditLogEvent);
+    await this.db.$transaction(async (tx) => {
+      await tx.certificateTemplate.delete({ where: { id: templateId } });
+      await this.publisher.publish(tx, CertificateTemplateDeleted, {
+        brandId,
+        actor,
+        subject: { type: AuditEntity.CERTIFICATE_TEMPLATE, id: templateId },
+        data: { templateId },
+        audit: {
+          entityType: AuditEntity.CERTIFICATE_TEMPLATE,
+          entityId: templateId,
+          eventType: AuditEvent.CERTIFICATE_TEMPLATE_DELETED,
+          actionType: AuditActionType.DELETE,
+          payload: { title: template.name },
+        },
+      });
+    });
   }
 
   /**
@@ -240,12 +269,16 @@ export class CertificateTemplatesService {
   ): void {
     const active = new Set(brandLocations.map((location) => location.id));
     if (data.locationIds.some((id) => !active.has(id)))
-      throw new AppException(ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST, [
-        {
-          field: 'locationIds',
-          error: 'locationIds must be active locations of the brand',
-        },
-      ]);
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        HttpStatus.BAD_REQUEST,
+        [
+          {
+            field: 'locationIds',
+            error: 'locationIds must be active locations of the brand',
+          },
+        ],
+      );
   }
 
   private columns(data: CertificateTemplateData) {
@@ -298,7 +331,9 @@ export class CertificateTemplatesService {
    * Sold certificates per template. A voided sale voids all its certificates (they must be
    * untouched), so the ones of a VOIDED order do not count as sold.
    */
-  private async soldCounts(templateIds: string[]): Promise<Map<string, number>> {
+  private async soldCounts(
+    templateIds: string[],
+  ): Promise<Map<string, number>> {
     const rows = await this.db.loyaltyAccount.groupBy({
       by: ['templateId'],
       where: {
@@ -314,12 +349,15 @@ export class CertificateTemplatesService {
     );
   }
 
-  private record(
+  /** The event of a created or changed template; an update that changed nothing publishes none. */
+  private async publish(
+    tx: Tx,
+    type: DomainEventType<{ templateId: string }>,
     eventType: AuditEvent,
     before: CertificateTemplateWithLocations | null,
     after: CertificateTemplateWithLocations,
     actor: AuditActor,
-  ): void {
+  ): Promise<void> {
     const snapshot = (template: CertificateTemplateWithLocations) =>
       auditSnapshot(
         {
@@ -335,15 +373,18 @@ export class CertificateTemplatesService {
       ? auditSnapshotChanges(snapshot(before), snapshot(after))
       : undefined;
     if (before && changes?.length === 0) return;
-    this.eventEmitter.emit(AUDIT_EVENT, {
+    await this.publisher.publish(tx, type, {
       brandId: after.brandId,
-      entityType: AuditEntity.CERTIFICATE_TEMPLATE,
-      entityId: after.id,
-      eventType,
-      actionType: before ? AuditActionType.MODIFY : AuditActionType.CREATE,
-      occurredAt: new Date(),
       actor,
-      payload: { title: after.name, changes },
-    } satisfies AuditLogEvent);
+      subject: { type: AuditEntity.CERTIFICATE_TEMPLATE, id: after.id },
+      data: { templateId: after.id },
+      audit: {
+        entityType: AuditEntity.CERTIFICATE_TEMPLATE,
+        entityId: after.id,
+        eventType,
+        actionType: before ? AuditActionType.MODIFY : AuditActionType.CREATE,
+        payload: { title: after.name, changes },
+      },
+    });
   }
 }

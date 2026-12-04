@@ -13,7 +13,7 @@ describe('BookingPagesService.listPublished', () => {
     { bookingPage: { findMany } } as never,
     {} as never,
     {} as never,
-    { emit: vi.fn() } as never,
+    { publish: vi.fn() } as never,
     cache,
   );
 

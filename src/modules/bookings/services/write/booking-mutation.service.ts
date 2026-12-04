@@ -191,6 +191,7 @@ export class BookingMutationService {
               order,
             );
           }
+          await this.events.edited(tx, old, result, actor);
           await hooks.afterUpdate?.(result, tx);
           return result;
           // The hooks may complete, sell and pay the visit in the same transaction.
@@ -198,13 +199,6 @@ export class BookingMutationService {
         { maxWait: 5_000, timeout: 30_000 },
       );
     }
-
-    await this.events.updated(old, updated, actor);
-    // Only time, duration, masters and services matter to the masters; nothing else here changes them.
-    if (manualIntervalChanging || slotChanging)
-      this.events.notifyStaffOfChange(old.id, old, actor);
-    if (payment.outcome)
-      await this.bookingPayment.publish(payment.outcome, actor);
 
     return payment.outcome?.booking ?? updated;
   }
@@ -233,16 +227,17 @@ export class BookingMutationService {
     canOverridePrice = false,
   ): Promise<OrderWithItems> {
     const booking = await this.read.findByIdInLocation(locationId, bookingId);
-    const added = await this.db.$transaction((tx) =>
-      this.orders.addDraftProductsToBookingOrder(
+    const added = await this.db.$transaction(async (tx) => {
+      const result = await this.orders.addDraftProductsToBookingOrder(
         booking,
         dto.items,
         actor,
         tx,
         canOverridePrice,
-      ),
-    );
-    this.orders.publishDraftProductsAdded(added, actor);
+      );
+      await this.orders.publishDraftProductsAdded(tx, result, actor);
+      return result;
+    });
     return added.order;
   }
 

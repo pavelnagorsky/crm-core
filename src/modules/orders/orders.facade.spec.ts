@@ -213,7 +213,7 @@ function setup() {
       .fn()
       .mockResolvedValue({ timezone: 'America/New_York', currency: 'USD' }),
   };
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const compute = new OrderPricingCalculator();
   const persistence = new OrderPersistenceService(db as never, compute);
   const drafts = new OrderDraftService(
@@ -265,6 +265,7 @@ function setup() {
     stateAssertions,
     locks,
   );
+  const audits = new OrderAuditService(events as never);
   const transitions = new OrderProductTransitionService(
     db as never,
     products as never,
@@ -275,6 +276,7 @@ function setup() {
     orderPayments,
     productPricing as never,
     { voidForSale: vi.fn() } as never,
+    audits,
   );
   const returns = new OrderReturnService(
     inventory as never,
@@ -286,7 +288,6 @@ function setup() {
     payments as never,
     locks,
   );
-  const audits = new OrderAuditService(events as never);
   const creation = new OrderCreationService(
     db as never,
     drafts,
@@ -399,7 +400,9 @@ function confirmItemsHash(
 }
 
 /** Completed booking with one service item; its price layers default to a plain 1500.00. */
-function bookingWithItem(item: Partial<BookingWithItems['items'][number]> = {}) {
+function bookingWithItem(
+  item: Partial<BookingWithItems['items'][number]> = {},
+) {
   return {
     id: 'booking-1',
     locationId: 'location-1',
@@ -503,8 +506,7 @@ function attachStatefulBookingOrder(tx: ReturnType<typeof setup>['tx']) {
     owner: (row: T) => string,
   ) =>
     [...rows].sort(
-      (a, b) =>
-        owner(a).localeCompare(owner(b)) || a.sortOrder - b.sortOrder,
+      (a, b) => owner(a).localeCompare(owner(b)) || a.sortOrder - b.sortOrder,
     );
   tx.bookingItemPriceAdjustment.findMany.mockImplementation(({ where }) =>
     Promise.resolve(
@@ -900,7 +902,7 @@ describe('OrdersFacade', () => {
         data: expect.objectContaining({ version: { increment: 1 } }),
       }),
     );
-    expect(events.emit).toHaveBeenCalled();
+    expect(events.publish).toHaveBeenCalled();
   });
 
   it('rejects fractional quantities for immediate piece product sales', async () => {
@@ -963,7 +965,7 @@ describe('OrdersFacade', () => {
     expect(tx.order.upsert).not.toHaveBeenCalled();
     expect(inventory.postSale).not.toHaveBeenCalled();
     expect(earnings.recordForProductOrder).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it.each([null, 'different-request-hash'])(
@@ -994,7 +996,7 @@ describe('OrdersFacade', () => {
       expect(tx.order.create).not.toHaveBeenCalled();
       expect(inventory.postSale).not.toHaveBeenCalled();
       expect(earnings.recordForProductOrder).not.toHaveBeenCalled();
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
     },
   );
 
@@ -1086,7 +1088,7 @@ describe('OrdersFacade', () => {
     expect(inventory.reverseSale).not.toHaveBeenCalled();
     expect(tx.orderItem.updateMany).not.toHaveBeenCalled();
     expect(tx.order.update).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
   });
 
   it('preserves an owner custom price when staff replaces an open order', async () => {
@@ -1217,16 +1219,19 @@ describe('OrdersFacade', () => {
     expect(result.items.find((item) => item.id === 'service-item-1')).toEqual(
       expect.objectContaining({ status: OrderItemStatus.CONFIRMED }),
     );
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
       expect.objectContaining({
-        eventType: 'ORDER_UPDATED',
-        payload: expect.objectContaining({
-          itemChanges: expect.objectContaining({
-            added: [expect.objectContaining({ productId: 'product-2' })],
-            changed: [
-              expect.objectContaining({ orderItemId: 'draft-product-1' }),
-            ],
+        audit: expect.objectContaining({
+          eventType: 'ORDER_UPDATED',
+          payload: expect.objectContaining({
+            itemChanges: expect.objectContaining({
+              added: [expect.objectContaining({ productId: 'product-2' })],
+              changed: [
+                expect.objectContaining({ orderItemId: 'draft-product-1' }),
+              ],
+            }),
           }),
         }),
       }),
@@ -1277,20 +1282,23 @@ describe('OrdersFacade', () => {
     expect(updateData.customUnitPrice.toFixed(2)).toBe('15.00');
     expect(updateData.lineTotal.toFixed(2)).toBe('30.00');
     expect(tx.orderItem.createMany).not.toHaveBeenCalled();
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
       expect.objectContaining({
-        eventType: 'ORDER_UPDATED',
-        payload: expect.objectContaining({
-          itemChanges: expect.objectContaining({
-            added: [],
-            changed: [
-              expect.objectContaining({
-                orderItemId: 'item-1',
-                before: expect.objectContaining({ quantity: '1.000' }),
-                after: expect.objectContaining({ quantity: '2.000' }),
-              }),
-            ],
+        audit: expect.objectContaining({
+          eventType: 'ORDER_UPDATED',
+          payload: expect.objectContaining({
+            itemChanges: expect.objectContaining({
+              added: [],
+              changed: [
+                expect.objectContaining({
+                  orderItemId: 'item-1',
+                  before: expect.objectContaining({ quantity: '1.000' }),
+                  after: expect.objectContaining({ quantity: '2.000' }),
+                }),
+              ],
+            }),
           }),
         }),
       }),
@@ -1660,7 +1668,11 @@ describe('OrdersFacade', () => {
     const result = await service.confirmItems(
       'location-1',
       'order-1',
-      { itemIds: ['item-1', 'item-2'], expectedTotal: '42.00', idempotencyKey: 'confirm-key-1' },
+      {
+        itemIds: ['item-1', 'item-2'],
+        expectedTotal: '42.00',
+        idempotencyKey: 'confirm-key-1',
+      },
       owner,
     );
 
@@ -1714,7 +1726,7 @@ describe('OrdersFacade', () => {
         data: expect.objectContaining({ status: OrderItemStatus.CONFIRMED }),
       }),
     );
-    expect(events.emit).toHaveBeenCalled();
+    expect(events.publish).toHaveBeenCalled();
     // Lock order: the limited promotions before the order, as a booking edit takes them.
     const orderLock = tx.$queryRaw.mock.calls.findIndex((call) =>
       JSON.stringify(call).includes('FROM \\"Order\\"'),
@@ -1766,7 +1778,11 @@ describe('OrdersFacade', () => {
     await service.confirmItems(
       'location-1',
       'order-1',
-      { itemIds: ['item-1'], expectedTotal: '15.00', idempotencyKey: 'confirm-key-2' },
+      {
+        itemIds: ['item-1'],
+        expectedTotal: '15.00',
+        idempotencyKey: 'confirm-key-2',
+      },
       owner,
     );
 
@@ -1797,7 +1813,11 @@ describe('OrdersFacade', () => {
     const result = await service.confirmItems(
       'location-1',
       'order-1',
-      { itemIds: ['item-1'], expectedTotal: '15.00', idempotencyKey: 'confirm-key-3' },
+      {
+        itemIds: ['item-1'],
+        expectedTotal: '15.00',
+        idempotencyKey: 'confirm-key-3',
+      },
       owner,
     );
 
@@ -1822,7 +1842,11 @@ describe('OrdersFacade', () => {
       .confirmItems(
         'location-1',
         'order-1',
-        { itemIds: ['item-1'], expectedTotal: '15.00', idempotencyKey: 'confirm-key-4' },
+        {
+          itemIds: ['item-1'],
+          expectedTotal: '15.00',
+          idempotencyKey: 'confirm-key-4',
+        },
         owner,
       )
       .then(
@@ -1855,7 +1879,11 @@ describe('OrdersFacade', () => {
       .confirmItems(
         'location-1',
         'order-1',
-        { itemIds: ['service-item-1'], expectedTotal: '15.00', idempotencyKey: 'confirm-key-5' },
+        {
+          itemIds: ['service-item-1'],
+          expectedTotal: '15.00',
+          idempotencyKey: 'confirm-key-5',
+        },
         owner,
       )
       .then(
@@ -1891,7 +1919,11 @@ describe('OrdersFacade', () => {
       service.confirmItems(
         'location-1',
         'order-1',
-        { itemIds: ['item-1', 'item-2'], expectedTotal: '15.00', idempotencyKey: 'confirm-key-6' },
+        {
+          itemIds: ['item-1', 'item-2'],
+          expectedTotal: '15.00',
+          idempotencyKey: 'confirm-key-6',
+        },
         owner,
       ),
     ).rejects.toThrow('insufficient stock');
@@ -2165,8 +2197,8 @@ describe('OrdersFacade', () => {
       tx as never,
       true,
     );
-    expect(events.emit).not.toHaveBeenCalled();
-    service.publishDraftProductsAdded(added, employee);
+    expect(events.publish).not.toHaveBeenCalled();
+    await service.publishDraftProductsAdded(tx as never, added, employee);
 
     expect(tx.orderItem.createMany).toHaveBeenCalledWith({
       data: [
@@ -2183,23 +2215,26 @@ describe('OrdersFacade', () => {
       ],
     });
     expect(tx.$queryRaw).toHaveBeenCalled();
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
       expect.objectContaining({
         brandId: 'brand-1',
         locationId: 'location-1',
-        entityType: 'ORDER',
-        entityId: 'order-1',
-        eventType: 'ORDER_UPDATED',
-        actionType: 'MODIFY',
-        payload: expect.objectContaining({
-          itemChanges: expect.objectContaining({
-            added: [
-              expect.objectContaining({ productId: 'product-1' }),
-              expect.objectContaining({ productId: 'product-2' }),
-            ],
-            removed: [],
-            changed: [],
+        audit: expect.objectContaining({
+          entityType: 'ORDER',
+          entityId: 'order-1',
+          eventType: 'ORDER_UPDATED',
+          actionType: 'MODIFY',
+          payload: expect.objectContaining({
+            itemChanges: expect.objectContaining({
+              added: [
+                expect.objectContaining({ productId: 'product-1' }),
+                expect.objectContaining({ productId: 'product-2' }),
+              ],
+              removed: [],
+              changed: [],
+            }),
           }),
         }),
       }),
@@ -2302,8 +2337,8 @@ describe('OrdersFacade', () => {
       tx as never,
       true,
     );
-    expect(events.emit).not.toHaveBeenCalled();
-    service.publishDraftProductsAdded(added, employee);
+    expect(events.publish).not.toHaveBeenCalled();
+    await service.publishDraftProductsAdded(tx as never, added, employee);
 
     expect(tx.orderItem.update).toHaveBeenCalledWith({
       where: { id: 'draft-product-1' },
@@ -2313,18 +2348,21 @@ describe('OrdersFacade', () => {
       }),
     });
     expect(tx.orderItem.createMany).not.toHaveBeenCalled();
-    expect(events.emit).toHaveBeenCalledWith(
-      'audit',
+    expect(events.publish).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
       expect.objectContaining({
-        eventType: 'ORDER_UPDATED',
-        payload: expect.objectContaining({
-          itemChanges: expect.objectContaining({
-            added: [],
-            changed: [
-              expect.objectContaining({
-                orderItemId: 'draft-product-1',
-              }),
-            ],
+        audit: expect.objectContaining({
+          eventType: 'ORDER_UPDATED',
+          payload: expect.objectContaining({
+            itemChanges: expect.objectContaining({
+              added: [],
+              changed: [
+                expect.objectContaining({
+                  orderItemId: 'draft-product-1',
+                }),
+              ],
+            }),
           }),
         }),
       }),
@@ -2662,11 +2700,7 @@ describe('OrdersFacade', () => {
       };
       state.order.items.push(legacy);
 
-      await service.syncCompletedBooking(
-        bookingWithItem(),
-        owner,
-        tx as never,
-      );
+      await service.syncCompletedBooking(bookingWithItem(), owner, tx as never);
 
       expect(tx.orderItem.create).not.toHaveBeenCalled();
       expect(tx.orderItem.updateMany).not.toHaveBeenCalled();
@@ -2709,12 +2743,10 @@ describe('OrdersFacade', () => {
         data: { status: OrderItemStatus.REVERSED },
       });
       expect(tx.orderItem.create).toHaveBeenCalledTimes(2);
-      expect(tx.orderItem.create.mock.calls[1][0].data.priceAdjustments).toEqual(
-        { create: [lineLayer(personal, 0)] },
-      );
       expect(
-        state.order.items.map((item) => [item.id, item.status]),
-      ).toEqual([
+        tx.orderItem.create.mock.calls[1][0].data.priceAdjustments,
+      ).toEqual({ create: [lineLayer(personal, 0)] });
+      expect(state.order.items.map((item) => [item.id, item.status])).toEqual([
         ['service-item-1', OrderItemStatus.REVERSED],
         ['service-item-2', OrderItemStatus.CONFIRMED],
       ]);

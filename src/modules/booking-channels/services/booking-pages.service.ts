@@ -1,10 +1,7 @@
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { AUDIT_EVENT } from '../../audit/constants/audit.constants.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.js';
 import {
   auditSnapshot,
   auditSnapshotChanges,
@@ -17,7 +14,15 @@ import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { FilesService } from '../../files/services/files.service.js';
+import {
+  BookingPageCreated,
+  BookingPageDeleted,
+  BookingPageStatusChanged,
+  BookingPageUpdated,
+} from '../events/booking-channel.events.js';
 import { PUBLIC_BOOKING_PAGE_LIST_CACHE } from '../cache/public-booking-page-list.cache.js';
 import { SaveBookingPageDto } from '../dto/save-booking-page.dto.js';
 import { BookingChannelStatus } from '../enums/booking-channel-status.enum.js';
@@ -54,7 +59,7 @@ export class BookingPagesService {
     private readonly db: DatabaseService,
     private readonly filesService: FilesService,
     private readonly publishService: BookingChannelPublishService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly publisher: DomainEventPublisher,
     private readonly cache: AppCacheService,
   ) {}
 
@@ -125,16 +130,31 @@ export class BookingPagesService {
     await this.assertSlugAvailable(locationId, dto.slug);
     const coverFileId = await this.resolveCover(locationId, dto.coverFileId);
     try {
-      const page = await this.db.bookingPage.create({
-        data: {
-          locationId,
-          ...this.content(dto, coverFileId),
-          showBranding: lockedShowBranding(actor, dto.form.showBranding, null),
-        },
-        include: pageInclude,
+      const page = await this.db.$transaction(async (tx) => {
+        const created = await tx.bookingPage.create({
+          data: {
+            locationId,
+            ...this.content(dto, coverFileId),
+            showBranding: lockedShowBranding(
+              actor,
+              dto.form.showBranding,
+              null,
+            ),
+          },
+          include: pageInclude,
+        });
+        await this.record(
+          tx,
+          BookingPageCreated,
+          { pageId: created.id },
+          AuditEvent.BOOKING_PAGE_CREATED,
+          null,
+          created,
+          actor,
+        );
+        return created;
       });
       await this.invalidatePublicList();
-      this.record(AuditEvent.BOOKING_PAGE_CREATED, null, page, actor);
       this.logger.log(
         `booking page created: id=${page.id} locationId=${locationId} slug=${page.slug}`,
       );
@@ -158,20 +178,31 @@ export class BookingPagesService {
     await this.assertSlugAvailable(locationId, dto.slug, pageId);
     const coverFileId = await this.resolveCover(locationId, dto.coverFileId);
     try {
-      const page = await this.db.bookingPage.update({
-        where: { id: pageId },
-        data: {
-          ...this.content(dto, coverFileId),
-          showBranding: lockedShowBranding(
-            actor,
-            dto.form.showBranding,
-            old.showBranding,
-          ),
-        },
-        include: pageInclude,
+      const page = await this.db.$transaction(async (tx) => {
+        const saved = await tx.bookingPage.update({
+          where: { id: pageId },
+          data: {
+            ...this.content(dto, coverFileId),
+            showBranding: lockedShowBranding(
+              actor,
+              dto.form.showBranding,
+              old.showBranding,
+            ),
+          },
+          include: pageInclude,
+        });
+        await this.record(
+          tx,
+          BookingPageUpdated,
+          { pageId },
+          AuditEvent.BOOKING_PAGE_UPDATED,
+          old,
+          saved,
+          actor,
+        );
+        return saved;
       });
       await this.invalidatePublicList();
-      this.record(AuditEvent.BOOKING_PAGE_UPDATED, old, page, actor);
       this.logger.log(
         `booking page updated: id=${pageId} locationId=${locationId}`,
       );
@@ -193,13 +224,24 @@ export class BookingPagesService {
   ): Promise<BookingPageWithCover> {
     const page = await this.findInLocation(locationId, pageId);
     await this.publishService.assertTransition(locationId, page.status, status);
-    const updated = await this.db.bookingPage.update({
-      where: { id: pageId },
-      data: { status, publishedAt: publishedAtFor(status) },
-      include: pageInclude,
+    const updated = await this.db.$transaction(async (tx) => {
+      const saved = await tx.bookingPage.update({
+        where: { id: pageId },
+        data: { status, publishedAt: publishedAtFor(status) },
+        include: pageInclude,
+      });
+      await this.record(
+        tx,
+        BookingPageStatusChanged,
+        { pageId, status },
+        AuditEvent.BOOKING_PAGE_STATUS_CHANGED,
+        page,
+        saved,
+        actor,
+      );
+      return saved;
     });
     await this.invalidatePublicList();
-    this.record(AuditEvent.BOOKING_PAGE_STATUS_CHANGED, page, updated, actor);
     this.logger.log(
       `booking page status: id=${pageId} locationId=${locationId} status=${status}`,
     );
@@ -212,9 +254,19 @@ export class BookingPagesService {
     actor: AuditActor,
   ): Promise<void> {
     const old = await this.findInLocation(locationId, pageId);
-    await this.db.bookingPage.delete({ where: { id: pageId } });
+    await this.db.$transaction(async (tx) => {
+      await tx.bookingPage.delete({ where: { id: pageId } });
+      await this.record(
+        tx,
+        BookingPageDeleted,
+        { pageId },
+        AuditEvent.BOOKING_PAGE_DELETED,
+        old,
+        null,
+        actor,
+      );
+    });
     await this.invalidatePublicList();
-    this.record(AuditEvent.BOOKING_PAGE_DELETED, old, null, actor);
     this.logger.log(
       `booking page deleted: id=${pageId} locationId=${locationId}`,
     );
@@ -390,12 +442,15 @@ export class BookingPagesService {
       ...toBookingFormColumns(dto.form),
     };
   }
-  private record(
+  private async record<TData>(
+    tx: Prisma.TransactionClient,
+    event: DomainEventType<TData>,
+    data: TData,
     eventType: AuditEvent,
     before: BookingPage | null,
     after: BookingPage | null,
     actor: AuditActor,
-  ): void {
+  ): Promise<void> {
     const entity = after ?? before!;
     const fields = [
       'title',
@@ -429,20 +484,23 @@ export class BookingPagesService {
           )
         : undefined;
     if (before && after && changes?.length === 0) return;
-    this.eventEmitter.emit(AUDIT_EVENT, {
+    await this.publisher.publish(tx, event, {
       locationId: entity.locationId,
-      entityType: AuditEntity.BOOKING_PAGE,
-      entityId: entity.id,
-      eventType,
-      actionType:
-        before == null
-          ? AuditActionType.CREATE
-          : after == null
-            ? AuditActionType.DELETE
-            : AuditActionType.MODIFY,
-      occurredAt: new Date(),
       actor,
-      payload: { title: entity.title, changes },
-    } satisfies AuditLogEvent);
+      subject: { type: AuditEntity.BOOKING_PAGE, id: entity.id },
+      data,
+      audit: {
+        entityType: AuditEntity.BOOKING_PAGE,
+        entityId: entity.id,
+        eventType,
+        actionType:
+          before == null
+            ? AuditActionType.CREATE
+            : after == null
+              ? AuditActionType.DELETE
+              : AuditActionType.MODIFY,
+        payload: { title: entity.title, changes },
+      },
+    });
   }
 }

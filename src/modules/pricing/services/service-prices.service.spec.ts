@@ -6,7 +6,7 @@ const d = (value: string) => new Prisma.Decimal(value);
 const actor = { id: 'owner', name: 'Owner', role: AuditActorRole.OWNER };
 
 describe('ServicePricesService', () => {
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const cache = { invalidate: vi.fn() };
   const tx = {};
   const db = { $transaction: vi.fn() };
@@ -98,16 +98,19 @@ describe('ServicePricesService', () => {
       expect(cache.invalidate).toHaveBeenCalledWith(
         expect.stringContaining('location'),
       );
-      expect(events.emit).toHaveBeenCalledWith(
-        'audit',
+      expect(events.publish).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ type: 'service.prices-updated' }),
         expect.objectContaining({
-          entityType: 'SERVICE',
-          entityId: 'cut',
-          eventType: 'SERVICE_PRICES_UPDATED',
-          payload: {
-            title: 'Cut',
-            levelChanges: [{ field: 'Top', from: '70.00', to: '80.00' }],
-          },
+          audit: expect.objectContaining({
+            entityType: 'SERVICE',
+            entityId: 'cut',
+            eventType: 'SERVICE_PRICES_UPDATED',
+            payload: {
+              title: 'Cut',
+              levelChanges: [{ field: 'Top', from: '70.00', to: '80.00' }],
+            },
+          }),
         }),
       );
     });
@@ -123,7 +126,7 @@ describe('ServicePricesService', () => {
         { items: [{ levelId: 'top', price: '80.00' }] },
         actor,
       );
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
       expect(cache.invalidate).toHaveBeenCalled();
     });
   });
@@ -161,17 +164,20 @@ describe('ServicePricesService', () => {
         tx,
       );
       expect(cache.invalidate).toHaveBeenCalled();
-      expect(events.emit).toHaveBeenCalledWith(
-        'audit',
+      expect(events.publish).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ type: 'service.prices-updated' }),
         expect.objectContaining({
-          eventType: 'SERVICE_PRICES_UPDATED',
-          payload: {
-            title: 'Cut',
-            staffChanges: [
-              { field: 'Staff a', from: '60.00', to: '—' },
-              { field: 'Staff b', from: '—', to: '75.00' },
-            ],
-          },
+          audit: expect.objectContaining({
+            eventType: 'SERVICE_PRICES_UPDATED',
+            payload: {
+              title: 'Cut',
+              staffChanges: [
+                { field: 'Staff a', from: '60.00', to: '—' },
+                { field: 'Staff b', from: '—', to: '75.00' },
+              ],
+            },
+          }),
         }),
       );
     });
@@ -187,7 +193,7 @@ describe('ServicePricesService', () => {
         ),
       ).rejects.toThrow('not assigned');
       expect(cache.invalidate).not.toHaveBeenCalled();
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
     });
   });
 
@@ -251,19 +257,22 @@ describe('ServicePricesService', () => {
         tx,
       );
       expect(cache.invalidate).toHaveBeenCalled();
-      expect(events.emit).toHaveBeenCalledWith(
-        'audit',
+      expect(events.publish).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ type: 'staff.prices-updated' }),
         expect.objectContaining({
-          entityType: 'STAFF',
-          entityId: 'a',
-          eventType: 'STAFF_PRICES_UPDATED',
-          payload: {
-            title: 'Anna',
-            changes: [
-              { field: 'Cut', from: '—', to: '90.00' },
-              { field: 'Dye', from: '120.00', to: '—' },
-            ],
-          },
+          audit: expect.objectContaining({
+            entityType: 'STAFF',
+            entityId: 'a',
+            eventType: 'STAFF_PRICES_UPDATED',
+            payload: {
+              title: 'Anna',
+              changes: [
+                { field: 'Cut', from: '—', to: '90.00' },
+                { field: 'Dye', from: '120.00', to: '—' },
+              ],
+            },
+          }),
         }),
       );
     });

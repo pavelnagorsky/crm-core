@@ -1,4 +1,3 @@
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Client } from '@prisma/client';
 import { ACTIVE_BRAND_WHERE } from '../../../shared/database/active-business.where.js';
 import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
@@ -50,13 +49,13 @@ function setup() {
       count: vi.fn().mockResolvedValue(0),
       createManyAndReturn: vi.fn().mockResolvedValue([]),
     },
-    $transaction: vi.fn((queries: unknown[]) => Promise.all(queries)),
+    $transaction: vi.fn((work: unknown) =>
+      typeof work === 'function' ? work(db) : Promise.all(work as unknown[]),
+    ),
   };
   const service = new ClientsService(
     db as never,
-    {
-      emit: vi.fn(),
-    } as unknown as EventEmitter2,
+    { publish: vi.fn() } as never,
   );
   return { db, service, tx: db as never };
 }

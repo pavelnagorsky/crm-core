@@ -18,9 +18,10 @@ const stored = (step: string) => ({
 describe('LocationService price rounding step', () => {
   const db = {
     location: { findUnique: vi.fn(), update: vi.fn() },
+    $transaction: vi.fn(),
   };
   const cache = { invalidate: vi.fn() };
-  const events = { emit: vi.fn() };
+  const events = { publish: vi.fn() };
   const service = new LocationService(
     db as never,
     {} as never,
@@ -32,6 +33,7 @@ describe('LocationService price rounding step', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    db.$transaction.mockImplementation((callback) => callback(db));
     db.location.update.mockImplementation(async ({ data }) => ({
       ...stored('1.00'),
       priceRoundingStep: new Prisma.Decimal(data.priceRoundingStep),
@@ -55,16 +57,22 @@ describe('LocationService price rounding step', () => {
       expect(cache.invalidate).toHaveBeenCalledWith(
         CacheDependency.pricing('location-1'),
       );
-      expect(events.emit).toHaveBeenCalledTimes(1);
-      expect(events.emit.mock.calls[0][1]).toMatchObject({
+      expect(events.publish).toHaveBeenCalledTimes(1);
+      expect(events.publish.mock.calls[0][0]).toBe(db);
+      expect(events.publish.mock.calls[0][1]).toMatchObject({
+        type: 'location.price-rounding-updated',
+      });
+      expect(events.publish.mock.calls[0][2]).toMatchObject({
         brandId: 'brand-1',
         locationId: 'location-1',
-        entityType: AuditEntity.LOCATION,
-        entityId: 'location-1',
-        eventType: AuditEvent.PRICE_ROUNDING_UPDATED,
         actor,
-        payload: {
-          changes: [{ field: 'priceRoundingStep', from: '1.00', to: '0.50' }],
+        audit: {
+          entityType: AuditEntity.LOCATION,
+          entityId: 'location-1',
+          eventType: AuditEvent.PRICE_ROUNDING_UPDATED,
+          payload: {
+            changes: [{ field: 'priceRoundingStep', from: '1.00', to: '0.50' }],
+          },
         },
       });
     });
@@ -72,7 +80,7 @@ describe('LocationService price rounding step', () => {
     it('does not audit a save of the same step but still clears the cache', async () => {
       db.location.findUnique.mockResolvedValue(stored('1.00'));
       await service.updatePriceRoundingStep('location-1', '1.00', actor);
-      expect(events.emit).not.toHaveBeenCalled();
+      expect(events.publish).not.toHaveBeenCalled();
       expect(cache.invalidate).toHaveBeenCalled();
     });
 

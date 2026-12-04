@@ -1,0 +1,71 @@
+import { StaffNotificationLinkType } from '../enums/staff-notification-link-type.enum.js';
+import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
+import { StaffNotificationBookingData } from '../interfaces/staff-notification-booking-data.interface.js';
+import { StaffNotificationBookingKind } from '../interfaces/staff-notification-booking-kind.type.js';
+import { StaffNotificationBookingLink } from '../interfaces/staff-notification-booking-link.interface.js';
+
+/** «Анна К.»: the first name and the initial of the last name, no full name in notifications. */
+export function shortClientName(
+  firstName: string | null,
+  lastName: string | null,
+): string | null {
+  const first = firstName?.trim() ?? '';
+  const initial = Array.from(lastName?.trim() ?? '')[0];
+  const name = [first, initial ? `${initial.toUpperCase()}.` : '']
+    .filter(Boolean)
+    .join(' ');
+  return name || null;
+}
+
+/** The visit as a notification shows it, as of now. */
+export function visitFields(booking: StaffNoticeBooking): {
+  clientName: string | null;
+  serviceTitle: string | null;
+  staffName: string | null;
+  startAt: string;
+  endAt: string;
+} {
+  return {
+    clientName: shortClientName(
+      booking.clientFirstName,
+      booking.clientLastName,
+    ),
+    serviceTitle:
+      unique(booking.items.map((item) => item.serviceTitle)).join(', ') || null,
+    staffName:
+      unique(booking.items.map((item) => item.staffName)).join(', ') || null,
+    startAt: booking.startAt.toISOString(),
+    endAt: booking.endAt.toISOString(),
+  };
+}
+
+export function bookingData(
+  kind: StaffNotificationBookingKind,
+  booking: StaffNoticeBooking,
+  previousStartAt: Date | string | null = null,
+): StaffNotificationBookingData {
+  return {
+    kind,
+    ...visitFields(booking),
+    previousStartAt:
+      previousStartAt === null ? null : new Date(previousStartAt).toISOString(),
+  };
+}
+
+export function bookingLink(
+  locationId: string,
+  bookingId: string,
+): StaffNotificationBookingLink {
+  return { type: StaffNotificationLinkType.BOOKING, locationId, bookingId };
+}
+
+/** Accounts of the masters of the booking; masters without one add nobody. */
+export function staffUserIds(
+  items: readonly { staffUserId: string | null }[],
+): string[] {
+  return [...new Set(items.flatMap((item) => item.staffUserId ?? []))];
+}
+
+function unique(values: string[]): string[] {
+  return [...new Set(values.filter((value) => value.trim()))];
+}

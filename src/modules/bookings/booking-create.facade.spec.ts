@@ -13,9 +13,7 @@ import { PromotionChannel } from '../pricing/engine/enums/promotion-channel.enum
 import { PromoCodeStatus } from '../pricing/engine/enums/promo-code-status.enum.js';
 import { ReadConsistency } from '../../shared/cache/enums/read-consistency.enum.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
-import { AUDIT_EVENT } from '../audit/constants/audit.constants.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
-import { NOTIFICATION_EVENT } from '../notifications/services/notifications.service.js';
 import { OrderPricingCalculator } from '../orders/calculators/order-pricing.calculator.js';
 import { PricingFacade } from '../pricing/pricing.facade.js';
 import { PricingSnapshotService } from '../pricing/services/pricing-snapshot.service.js';
@@ -31,7 +29,7 @@ import { ManualCreateBookingDto } from './dto/manual-create-booking.dto.js';
 import { BookingChannel } from './enums/booking-channel.enum.js';
 import { BookingStatus } from './enums/booking-status.enum.js';
 import { TrafficSource } from '../../shared/traffic/enums/traffic-source.enum.js';
-import { staffNotificationsStub } from './testing/staff-notifications.stub.js';
+import { BookingCreated } from './events/booking.events.js';
 import { BookingEventsService } from './services/booking-events.service.js';
 import { BookingReservationService } from './services/booking-reservation.service.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
@@ -174,8 +172,7 @@ function setup(
     calendar as never,
     clients as never,
     staff as never,
-    { emit: vi.fn() } as never,
-    { generateClientToken: vi.fn(), managementUrl: vi.fn() } as never,
+    { publish: vi.fn() } as never,
     ...channelDeps(),
     ...commercialDeps(),
     ...catalogDeps(db),
@@ -346,8 +343,7 @@ function pricingSetup(priceRules: PriceRuleRecord[] = []) {
       resolveStaffForService: vi.fn().mockResolvedValue([]),
       namesByIds: vi.fn().mockResolvedValue(new Map()),
     } as never,
-    { emit: vi.fn() } as never,
-    { generateClientToken: vi.fn(), managementUrl: vi.fn() } as never,
+    { publish: vi.fn() } as never,
     ...channelDeps(),
     orders as never,
     new OrderPricingCalculator(),
@@ -921,8 +917,7 @@ describe('BookingCreateFacade calendar link', () => {
       calendar as never,
       clients as never,
       staff as never,
-      { emit: vi.fn() } as never,
-      { generateClientToken: vi.fn(), managementUrl: vi.fn() } as never,
+      { publish: vi.fn() } as never,
       ...channelDeps(),
       ...commercialDeps(),
       ...catalogDeps(db),
@@ -1094,8 +1089,7 @@ describe('BookingCreateFacade manual item prices', () => {
       calendar as never,
       clients as never,
       staff as never,
-      { emit: vi.fn() } as never,
-      { generateClientToken: vi.fn(), managementUrl: vi.fn() } as never,
+      { publish: vi.fn() } as never,
       ...channelDeps(),
       ...commercialDeps(),
       ...catalogDeps(db, catalog),
@@ -1186,7 +1180,7 @@ function customTimeSetup(
     }),
     findForBooking: vi.fn().mockResolvedValue(null),
     fillMissingEmail: vi.fn(async (_clientId: string, email: string) => email),
-    emitEmailFilled: vi.fn(),
+    publishEmailFilled: vi.fn(),
   };
   const calendar = {
     filterAvailableStaff: vi.fn().mockResolvedValue([{ id: 'staff-1' }]),
@@ -1324,15 +1318,14 @@ function customTimeSetup(
     recordForCompletedBooking: vi.fn().mockResolvedValue([]),
     syncForCompletedBooking: vi.fn().mockResolvedValue([]),
   };
-  const emitter = { emit: vi.fn() };
+  const publisher = { publish: vi.fn() };
   const clientNotifications = clientNotificationsStub();
   const service = createBookingService(
     db as never,
     calendar as never,
     clients as never,
     staff as never,
-    emitter as never,
-    { generateClientToken: vi.fn(), managementUrl: vi.fn() } as never,
+    publisher as never,
     ...channelDeps(),
     orders as never,
     new OrderPricingCalculator(),
@@ -1352,7 +1345,7 @@ function customTimeSetup(
     staff,
     orders,
     earnings,
-    emitter,
+    publisher,
   };
 }
 
@@ -1462,7 +1455,7 @@ describe('BookingCreateFacade custom time', () => {
   ])(
     'queues the client notice for a manual booking when notifyClient is %s',
     async (notifyClient, queued) => {
-      const { service, tx, clients, emitter } = customTimeSetup();
+      const { service, tx, clients } = customTimeSetup();
       clients.resolveForBooking.mockResolvedValue({
         id: 'client-1',
         firstName: 'Anna',
@@ -1490,11 +1483,6 @@ describe('BookingCreateFacade custom time', () => {
         expect(data.clientNoticeAt).toBeNull();
         expect(data.clientNoticeType).toBeNull();
       }
-      expect(
-        emitter.emit.mock.calls.filter(
-          ([event]) => event === NOTIFICATION_EVENT,
-        ),
-      ).toHaveLength(0);
     },
   );
 
@@ -1959,16 +1947,19 @@ describe('BookingCreateFacade manual status', () => {
   });
 
   it('records the creation status in the audit entry', async () => {
-    const { service, emitter } = customTimeSetup();
+    const { service, publisher } = customTimeSetup();
     await service.createManualBooking(
       'business-1',
       { ...dto, ...elapsed, status: BookingStatus.NO_SHOW },
       owner,
     );
-    expect(emitter.emit).toHaveBeenCalledWith(
-      AUDIT_EVENT,
+    expect(publisher.publish).toHaveBeenCalledWith(
+      expect.anything(),
+      BookingCreated,
       expect.objectContaining({
-        payload: expect.objectContaining({ status: BookingStatus.NO_SHOW }),
+        audit: expect.objectContaining({
+          payload: expect.objectContaining({ status: BookingStatus.NO_SHOW }),
+        }),
       }),
     );
   });
@@ -2056,7 +2047,7 @@ describe('BookingCreateFacade manual client', () => {
     expect(clients.findForBooking).not.toHaveBeenCalled();
   });
 
-  it('saves a typed email to a selected client without one and queues the email to it', async () => {
+  it('saves a typed email to a selected client without one in the booking transaction', async () => {
     const { service, tx, clients } = customTimeSetup();
     clients.findForBooking.mockResolvedValue(stored);
     await service.createManualBooking(
@@ -2078,14 +2069,12 @@ describe('BookingCreateFacade manual client', () => {
     const data = tx.booking.create.mock.calls[0][0].data;
     expect(data.clientEmail).toBe('maria@example.test');
     expect(data.clientNoticeType).toBe(ClientNoticeType.CREATED);
-    expect(clients.emitEmailFilled).toHaveBeenCalledWith(
+    expect(clients.publishEmailFilled).toHaveBeenCalledWith(
+      tx,
       'brand-1',
       stored,
       'maria@example.test',
       owner,
-    );
-    expect(clients.emitEmailFilled.mock.invocationCallOrder[0]).toBeGreaterThan(
-      tx.booking.create.mock.invocationCallOrder[0],
     );
   });
 
@@ -2106,7 +2095,7 @@ describe('BookingCreateFacade manual client', () => {
     expect(tx.booking.create.mock.calls[0][0].data.clientEmail).toBe(
       'other@example.test',
     );
-    expect(clients.emitEmailFilled).not.toHaveBeenCalled();
+    expect(clients.publishEmailFilled).not.toHaveBeenCalled();
   });
 
   it('leaves the profile unchanged when the booking cannot be reserved', async () => {
@@ -2125,7 +2114,7 @@ describe('BookingCreateFacade manual client', () => {
       ),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_SLOT_UNAVAILABLE' });
     expect(clients.fillMissingEmail).not.toHaveBeenCalled();
-    expect(clients.emitEmailFilled).not.toHaveBeenCalled();
+    expect(clients.publishEmailFilled).not.toHaveBeenCalled();
   });
 
   it('does not change a client found by phone', async () => {
@@ -2548,8 +2537,8 @@ describe('BookingCreateFacade online price', () => {
     expect(tx.booking.create).toHaveBeenCalledOnce();
   });
 
-  it('queues no SMS for an online request: it waits for the salon', async () => {
-    const { service, tx, clientNotifications } = customTimeSetup();
+  it('publishes the online request as created and PENDING', async () => {
+    const { service, tx, publisher } = customTimeSetup();
     await service.createPublicBooking(
       'business-1',
       online,
@@ -2559,11 +2548,17 @@ describe('BookingCreateFacade online price', () => {
     expect(tx.booking.create.mock.calls[0][0].data.status).toBe(
       BookingStatus.PENDING,
     );
-    expect(clientNotifications.queueSelfEvent).not.toHaveBeenCalled();
+    expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      BookingCreated,
+      expect.objectContaining({
+        data: expect.objectContaining({ status: BookingStatus.PENDING }),
+      }),
+    );
   });
 
-  it('queues the SELF_BOOKED SMS of a confirmed online booking in its transaction', async () => {
-    const { service, tx, db, clientNotifications } = customTimeSetup();
+  it('publishes a confirmed online booking once, in its transaction, by the client', async () => {
+    const { service, tx, db, publisher } = customTimeSetup();
     db.location.findUnique.mockResolvedValue({
       ...((await db.location.findUnique()) as object),
       isBookingConfirmationRequired: false,
@@ -2574,22 +2569,34 @@ describe('BookingCreateFacade online price', () => {
       publicAttribution,
       directTraffic,
     );
-    expect(clientNotifications.queueSelfEvent).toHaveBeenCalledExactlyOnceWith(
+    expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
       tx,
-      expect.objectContaining({ status: BookingStatus.CONFIRMED }),
-      'SELF_BOOKED',
+      BookingCreated,
+      expect.objectContaining({
+        actor: expect.objectContaining({ role: AuditActorRole.CLIENT }),
+        data: expect.objectContaining({ status: BookingStatus.CONFIRMED }),
+      }),
     );
     expect(tx.booking.create.mock.calls[0][0].data.clientNoticeAt).toBeNull();
   });
 
-  it('sends no SMS for a manual booking at once: its notice waits for the cron', async () => {
-    const { service, clientNotifications } = customTimeSetup();
+  it('publishes a manual booking by the staff member; its client notice waits for the cron', async () => {
+    const { service, tx, publisher } = customTimeSetup();
     await service.createManualBooking(
       'business-1',
       { ...dto, startAt: '2099-09-20T10:00:00' },
       { id: 'user-1', name: 'Olga', role: AuditActorRole.OWNER },
     );
-    expect(clientNotifications.queueSelfEvent).not.toHaveBeenCalled();
+    expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      BookingCreated,
+      expect.objectContaining({
+        actor: expect.objectContaining({ id: 'user-1' }),
+      }),
+    );
+    expect(tx.booking.create.mock.calls[0][0].data.clientNoticeType).toBe(
+      ClientNoticeType.CREATED,
+    );
   });
 
   it('queues the notice of a client with a phone and no email even with staff emails off', async () => {
@@ -2773,8 +2780,7 @@ function createBookingService(
   calendar: ConstructorParameters<typeof BookingReservationService>[2],
   clients: ConstructorParameters<typeof BookingCreateFacade>[0],
   staff: ConstructorParameters<typeof BookingSchedulingService>[1],
-  emitter: ConstructorParameters<typeof BookingEventsService>[0],
-  clientTokens: ConstructorParameters<typeof BookingEventsService>[1],
+  publisher: ConstructorParameters<typeof BookingEventsService>[0],
   limiter: ConstructorParameters<typeof BookingCreateFacade>[1],
   orders: ConstructorParameters<typeof BookingReservationService>[4],
   compute: OrderPricingCalculator,
@@ -2853,12 +2859,6 @@ function createBookingService(
       staff as never,
     ),
     scheduling,
-    new BookingEventsService(
-      emitter,
-      clientTokens,
-      location,
-      staffNotificationsStub() as never,
-    ),
     new BookingReservationService(
       db,
       location,
@@ -2868,7 +2868,7 @@ function createBookingService(
       earnings,
       bookingClients,
       { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
-      clientNotifications as never,
+      new BookingEventsService(publisher, location),
     ),
     phoneGuardStub(),
     billing as never,

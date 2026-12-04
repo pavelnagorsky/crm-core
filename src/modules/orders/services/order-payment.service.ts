@@ -199,15 +199,6 @@ export class OrderPaymentService {
     });
   }
 
-  /** Order history entry of a journal write. Call after commit. */
-  publish(
-    change: PaymentChange | null | undefined,
-    actor: AuditActor,
-    bookingId: string | null = null,
-  ): void {
-    if (change) this.payments.publish(change, actor, bookingId);
-  }
-
   /** 409 ORDER_HAS_PAYMENTS while money of the order is on record. The order is locked. */
   async assertNothingPaid(
     tx: Prisma.TransactionClient,

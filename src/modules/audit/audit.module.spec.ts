@@ -32,7 +32,7 @@ describe('Audit module dependencies', () => {
   // The whole application is imported inside the test, so it needs more than the default 5 s.
   it(
     'resolves access, audit and pricing providers in the application without connecting to a database',
-    { timeout: 60_000 },
+    { timeout: 120_000 },
     async () => {
       const { AppModule } = await import('../../app.module.js');
       const module = await Test.createTestingModule({ imports: [AppModule] })

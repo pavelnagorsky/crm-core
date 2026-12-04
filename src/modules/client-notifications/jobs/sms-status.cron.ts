@@ -3,12 +3,12 @@ import { CronExpression } from '@nestjs/schedule';
 import { SmsConnectionStatus, SmsMessageStatus } from '@prisma/client';
 import { ExclusiveCron } from '../../../shared/cron/decorators/exclusive-cron.decorator.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
-import { StaffNotificationsFacade } from '../../staff-notifications/staff-notifications.facade.js';
 import {
   SMS_STATUS_BATCH,
   SMS_STATUS_PER_LOCATION,
   SMS_STATUS_WINDOW_MS,
 } from '../constants/sms-queue.constants.js';
+import { SmsFailureService } from '../services/sms-failure.service.js';
 import { SmsMessageService } from '../services/sms-message.service.js';
 
 /** Asks the services what became of sent SMS, for 48 hours after sending. */
@@ -19,7 +19,7 @@ export class SmsStatusCron {
   constructor(
     private readonly messages: SmsMessageService,
     private readonly connections: SmsConnectionFacade,
-    private readonly staffNotifications: StaffNotificationsFacade,
+    private readonly failures: SmsFailureService,
   ) {}
 
   @ExclusiveCron(CronExpression.EVERY_MINUTE)
@@ -71,10 +71,15 @@ export class SmsStatusCron {
           status !== SmsMessageStatus.NOT_DELIVERED
         )
           continue;
-        if (!(await this.messages.markFinal(message.id, status, now))) continue;
-        finished++;
-        if (status === SmsMessageStatus.NOT_DELIVERED)
-          await this.staffNotifications.smsFailed(message.id);
+        // Not delivered: `SmsMessageFailed` commits with the final status.
+        const marked = await this.messages.transaction(async (tx) => {
+          if (!(await this.messages.markFinal(message.id, status, now, tx)))
+            return false;
+          if (status === SmsMessageStatus.NOT_DELIVERED)
+            await this.failures.publish(tx, message);
+          return true;
+        });
+        if (marked) finished++;
       }
     }
     return finished;
