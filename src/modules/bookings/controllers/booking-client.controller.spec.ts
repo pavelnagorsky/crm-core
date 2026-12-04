@@ -17,7 +17,7 @@ import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingsExportService } from '../export/services/bookings-export.service.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
 import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
-import { BookingClientTokenService } from '../services/booking-client-token.service.js';
+import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
 import { BookingClientService } from '../services/booking-client.service.js';
 import { JwtBookingClientStrategy } from '../strategies/jwt-booking-client.strategy.js';
 import { booking } from '../testing/factories/booking.factory.js';

@@ -30,7 +30,7 @@ import { BookingAuditInput } from '../interfaces/booking-audit-input.interface.j
 import { BookingStatusNoticeDetails } from '../interfaces/booking-status-notice-details.interface.js';
 import { servicesTotal } from '../rules/booking-services-total.rules.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
-import { BookingClientTokenService } from './booking-client-token.service.js';
+import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
 
 @Injectable()
 export class BookingEventsService {

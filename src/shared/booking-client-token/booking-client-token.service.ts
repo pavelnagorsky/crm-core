@@ -2,9 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { randomUUID } from 'node:crypto';
-import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
-import { IJwtConfig } from '../../../config/interfaces/jwt-config.interface.js';
-import { BookingClientTokenPayloadDto } from '../dto/booking-client-token-payload.dto.js';
+import { IFrontendConfig } from '../../config/interfaces/frontend-config.interface.js';
+import { IJwtConfig } from '../../config/interfaces/jwt-config.interface.js';
+import { BookingClientTokenPayloadDto } from './booking-client-token-payload.dto.js';
 
 @Injectable()
 export class BookingClientTokenService {

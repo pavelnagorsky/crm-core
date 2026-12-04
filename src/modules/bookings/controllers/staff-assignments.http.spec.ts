@@ -21,7 +21,7 @@ import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingsExportService } from '../export/services/bookings-export.service.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
 import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
-import { BookingClientTokenService } from '../services/booking-client-token.service.js';
+import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
 import { BookingsController } from './bookings.controller.js';
 import { PublicSlotsController } from './public-slots.controller.js';
 import { PublicSlotPricingService } from '../services/public-slot-pricing.service.js';

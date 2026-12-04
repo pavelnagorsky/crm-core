@@ -27,7 +27,7 @@ import { BookingExecutionMode } from './enums/booking-execution-mode.enum.js';
 import { BookingSearchOrderBy } from './enums/booking-search-order-by.enum.js';
 import { BookingStatus } from './enums/booking-status.enum.js';
 import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
-import { BookingClientTokenService } from './services/booking-client-token.service.js';
+import { BookingClientTokenService } from '../../shared/booking-client-token/booking-client-token.service.js';
 import { BookingEventsService } from './services/booking-events.service.js';
 import { StaffNotificationsFacade } from '../staff-notifications/staff-notifications.facade.js';
 import { staffNotificationsStub } from './testing/staff-notifications.stub.js';

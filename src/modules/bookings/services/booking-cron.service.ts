@@ -21,7 +21,7 @@ import {
 } from '../rules/booking-client-notice.rules.js';
 import { toSmsBooking } from '../utils/sms-booking.js';
 import { reviewRequestWindow } from '../rules/booking-cron.rules.js';
-import { BookingClientTokenService } from './booking-client-token.service.js';
+import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
 import { BookingEventsService } from './booking-events.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;

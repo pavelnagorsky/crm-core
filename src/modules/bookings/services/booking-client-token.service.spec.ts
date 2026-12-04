@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { NotFoundException } from '@nestjs/common';
 import { JwtBookingClientStrategy } from '../strategies/jwt-booking-client.strategy.js';
 import { booking } from '../testing/factories/booking.factory.js';
-import { BookingClientTokenService } from './booking-client-token.service.js';
+import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
 import { BookingEventsService } from './booking-events.service.js';
 
 describe('Booking management links', () => {

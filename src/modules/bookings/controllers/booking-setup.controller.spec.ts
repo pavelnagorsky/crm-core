@@ -24,7 +24,7 @@ import { BookingsFacade } from '../bookings.facade.js';
 import { BookingsExportService } from '../export/services/bookings-export.service.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
 import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
-import { BookingClientTokenService } from '../services/booking-client-token.service.js';
+import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
 import { BookingReadService } from '../services/read/booking-read.service.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';

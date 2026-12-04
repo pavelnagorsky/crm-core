@@ -13,7 +13,7 @@ import {
   REVIEW_REQUEST_DELAY_MS,
   REVIEW_REQUEST_MAX_AGE_MS,
 } from '../rules/booking-cron.rules.js';
-import { BookingClientTokenService } from './booking-client-token.service.js';
+import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
 import { BookingCronService } from './booking-cron.service.js';
 import { BookingEventsService } from './booking-events.service.js';
 

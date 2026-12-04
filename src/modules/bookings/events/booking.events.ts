@@ -1,0 +1,100 @@
+import { BookingStatus } from '@prisma/client';
+import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
+
+/**
+ * Facts of a booking. One action publishes one event in its transaction; who did it is the
+ * envelope `actor` (`CLIENT` - the client by the link or the booking page). Subject: `BOOKING`.
+ */
+
+/** The booking as the action found it; dates ISO. */
+export interface BookingBefore {
+  status: BookingStatus;
+  startAt: string;
+  endAt: string;
+  staffIds: string[];
+  serviceIds: string[];
+}
+
+/** A new booking, online or by staff; `status` PENDING is a request. */
+export const BookingCreated = defineDomainEvent<{
+  bookingId: string;
+  status: BookingStatus;
+}>('booking.created');
+
+/** Moved to another time (and maybe masters). */
+export const BookingRescheduled = defineDomainEvent<{
+  bookingId: string;
+  before: BookingBefore;
+  /** Services total before the move, decimal string; for the client's price change line. */
+  previousServicesTotal: string;
+}>('booking.rescheduled');
+
+/** Staff changed services, masters, prices or details without a move. */
+export const BookingUpdated = defineDomainEvent<{
+  bookingId: string;
+  before: BookingBefore;
+}>('booking.updated');
+
+/** A request confirmed by staff, or the client confirmed the visit by the link (actor CLIENT). */
+export const BookingConfirmed = defineDomainEvent<{
+  bookingId: string;
+  before: BookingBefore;
+}>('booking.confirmed');
+
+export const BookingCancelled = defineDomainEvent<{
+  bookingId: string;
+  before: BookingBefore;
+  reason: string | null;
+}>('booking.cancelled');
+
+/** A cancelled booking brought back. */
+export const BookingRestored = defineDomainEvent<{
+  bookingId: string;
+  before: BookingBefore;
+}>('booking.restored');
+
+export const BookingDeleted = defineDomainEvent<{
+  bookingId: string;
+  before: BookingBefore;
+}>('booking.deleted');
+
+/** Completed by staff, by payment or by the cron after the end. */
+export const BookingCompleted = defineDomainEvent<{
+  bookingId: string;
+}>('booking.completed');
+
+/** Other status changes (no-show and the like), for the journal. */
+export const BookingStatusChanged = defineDomainEvent<{
+  bookingId: string;
+  from: BookingStatus;
+  to: BookingStatus;
+}>('booking.status-changed');
+
+/** A payment of the visit recorded. */
+export const BookingPaid = defineDomainEvent<{
+  bookingId: string;
+}>('booking.paid');
+
+/** Kinds of the client notice after a staff change, sent once the undo window passes. */
+export enum BookingClientNotice {
+  CREATED = 'CREATED',
+  RESCHEDULED = 'RESCHEDULED',
+  CANCELLED = 'CANCELLED',
+}
+
+/**
+ * The undo window of a staff change passed: tell the client now (email and SMS by their
+ * settings). Published by the bookings cron with the claim of the notice. Actor SYSTEM.
+ */
+export const BookingClientNoticeDue = defineDomainEvent<{
+  bookingId: string;
+  notice: BookingClientNotice;
+  previousStartAt: string | null;
+  previousServicesTotal: string | null;
+  cancellationReason: string | null;
+}>('booking.client-notice-due');
+
+/** A completed visit is ready for the review request. Actor SYSTEM. */
+export const BookingReviewRequestDue = defineDomainEvent<{
+  bookingId: string;
+}>('booking.review-request-due');

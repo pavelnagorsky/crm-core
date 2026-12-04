@@ -25,7 +25,7 @@ import { BookingClientController } from './controllers/booking-client.controller
 import { BookingLinkController } from './controllers/booking-link.controller.js';
 import { PublicSlotsController } from './controllers/public-slots.controller.js';
 import { BookingsExportService } from './export/services/bookings-export.service.js';
-import { BookingClientTokenService } from './services/booking-client-token.service.js';
+import { BookingClientTokenModule } from '../../shared/booking-client-token/booking-client-token.module.js';
 import { BookingClientService } from './services/booking-client.service.js';
 import { BookingLinkTokenService } from './services/booking-link-token.service.js';
 import { BookingAccessService } from './services/booking-access.service.js';
@@ -64,6 +64,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
 
 @Module({
   imports: [
+    BookingClientTokenModule,
     PassportModule,
     AccessModule,
     BillingCoreModule,
@@ -116,7 +117,6 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
 
     BookingsFacade,
     BookingCreateFacade,
-    BookingClientTokenService,
     BookingCronService,
     BookingMutationService,
     BookingCalendarReadService,
@@ -133,7 +133,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     JwtBookingClientStrategy,
   ],
   exports: [
-    BookingClientTokenService,
+    BookingClientTokenModule,
     BookingCalendarReadService,
     BookingCreateFacade,
     BookingsFacade,
