@@ -8,18 +8,14 @@ import { TokenPayloadDto } from '../../../auth/dto/token-payload.dto.js';
 import { ClientBookingStatsService } from '../../../bookings/aggregates/services/client-booking-stats.service.js';
 import { BookingWithItems } from '../../../bookings/interfaces/booking-with-items.interface.js';
 import { ClientsService } from '../../../clients/services/clients.service.js';
-import { PaymentTracking } from '../../../location/interfaces/payment-tracking.interface.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { ClientOrderStatsService } from '../../../orders/aggregates/services/client-order-stats.service.js';
-import { PaymentsFacade } from '../../../payments/payments.facade.js';
 import { ClientReviewStatsService } from '../../../reviews/services/client-review-stats.service.js';
 import { StaffAccessService } from '../../../staff/services/staff-access.service.js';
-import { ClientMoneyDocument } from '../interfaces/client-money-document.interface.js';
 import { ClientMoneyView } from '../interfaces/client-money-view.interface.js';
 import { ClientNextBookingStats } from '../interfaces/client-next-booking-stats.interface.js';
 import { ClientStats } from '../interfaces/client-stats.interface.js';
 import { buildMoneyDocuments } from '../rules/client-money-documents.rules.js';
-import { unpaidAmount } from '../rules/client-money-unpaid.rules.js';
 import { moneyByCurrency } from '../rules/client-money.rules.js';
 import { monthlyStats } from '../rules/client-months.rules.js';
 import { reviewAverage } from '../rules/client-review-stats.rules.js';
@@ -31,8 +27,8 @@ import {
 
 /**
  * Statistics of the client card across all active locations of the brand. Each domain reads
- * its own tables (bookings, orders, reviews, payments); this service only composes them with
- * the payment rules. Money, months and tops need client:read on the brand.
+ * its own tables (bookings, orders, reviews); this service only composes them. Every completed
+ * visit and sale counts in full: payment marks never change the money. Money, months and tops need client:read on the brand.
  */
 @Injectable()
 export class ClientStatsService {
@@ -42,7 +38,6 @@ export class ClientStatsService {
     private readonly bookings: ClientBookingStatsService,
     private readonly orders: ClientOrderStatsService,
     private readonly reviews: ClientReviewStatsService,
-    private readonly payments: PaymentsFacade,
     private readonly staffAccess: StaffAccessService,
   ) {}
 
@@ -124,9 +119,11 @@ export class ClientStatsService {
     const currencyByLocation = new Map(
       [...locations].map(([id, location]) => [id, location.currency]),
     );
-    const documents = await this.withUnpaid(
-      buildMoneyDocuments(visits, visitOrders, sales, currencyByLocation),
-      locations,
+    const documents = buildMoneyDocuments(
+      visits,
+      visitOrders,
+      sales,
+      currencyByLocation,
     );
     return {
       money: moneyByCurrency(documents),
@@ -154,34 +151,6 @@ export class ClientStatsService {
         ),
       },
     };
-  }
-
-  /** Marks what is still unpaid by the payment rules of each location. */
-  private async withUnpaid(
-    documents: readonly ClientMoneyDocument[],
-    locations: ReadonlyMap<string, Location>,
-  ): Promise<ClientMoneyDocument[]> {
-    const totals = await this.payments.totalsByOrders(
-      documents.flatMap((document) =>
-        document.orderId ? [document.orderId] : [],
-      ),
-    );
-    return documents.map((document) => {
-      const location = locations.get(document.locationId);
-      if (!location) return document;
-      const tracking: PaymentTracking = {
-        mode: location.paymentTrackingMode,
-        since: location.paymentTrackingSince,
-      };
-      return {
-        ...document,
-        unpaid: unpaidAmount(
-          document,
-          document.orderId ? totals.get(document.orderId) : undefined,
-          tracking,
-        ),
-      };
-    });
   }
 
   private async nextBookingStats(

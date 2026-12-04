@@ -43,7 +43,6 @@ describe('buildMoneyDocuments', () => {
     );
     expect(document).toMatchObject({
       isVisit: true,
-      orderId: 'order-1',
       currency: 'BYN',
       at: new Date('2026-11-10T10:00:00Z'),
     });
@@ -53,7 +52,6 @@ describe('buildMoneyDocuments', () => {
 
   it('keeps a visit without an order', () => {
     const [document] = buildMoneyDocuments([visit()], [], [], currencies);
-    expect(document.orderId).toBeNull();
     expect(documentDue(document).toString()).toBe('100');
   });
 
@@ -74,7 +72,6 @@ describe('buildMoneyDocuments', () => {
     );
     expect(document).toMatchObject({
       isVisit: false,
-      orderId: 'sale-1',
       at: new Date('2026-11-10T11:00:00Z'),
       returnedLines: 1,
     });

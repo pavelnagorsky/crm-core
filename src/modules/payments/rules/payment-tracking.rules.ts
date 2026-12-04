@@ -18,15 +18,6 @@ export function isMoneyTracked(tracking: PaymentTracking): boolean {
   return tracking.mode !== PaymentTrackingMode.DISABLED;
 }
 
-/** 409 PAYMENT_TRACKING_DISABLED when the location does not track payments. */
-export function assertPaymentTrackingEnabled(tracking: PaymentTracking): void {
-  if (!isMoneyTracked(tracking))
-    throw new AppException(
-      ErrorCode.PAYMENT_TRACKING_DISABLED,
-      HttpStatus.CONFLICT,
-    );
-}
-
 /**
  * Payment tracking off turns off the money, not the certificates (docs/loyalty-stage1-api.md,
  * «Учёт оплат выключен»): a payment with certificates passes and writes only them; method,

@@ -158,12 +158,7 @@ export class PaymentLedgerService {
       paymentTotals(active),
     );
     assertExpectedAmount(request, requiredAmount, command.amountDue);
-    const plan = planPaymentParts(
-      request,
-      requiredAmount,
-      command.amountDue,
-      context.moneyTracked,
-    );
+    const plan = planPaymentParts(request, requiredAmount, command.amountDue);
     const replaced = active.filter(
       (record) => record.operationId === previousId,
     );

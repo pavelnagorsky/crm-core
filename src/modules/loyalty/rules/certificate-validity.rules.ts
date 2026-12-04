@@ -70,7 +70,15 @@ export function certificateExpiryDate(
   dayAfter: Date,
   latestEntryAt: Date | null,
 ): Date {
-  return latestEntryAt && latestEntryAt > dayAfter ? latestEntryAt : dayAfter;
+  return notBeforeLatestEntry(dayAfter, latestEntryAt);
+}
+
+/** `at`, or the latest line of the journal when that is later: no line is dated before another. */
+export function notBeforeLatestEntry(
+  at: Date,
+  latestEntryAt: Date | null,
+): Date {
+  return latestEntryAt && latestEntryAt > at ? latestEntryAt : at;
 }
 
 /** «Истекает»: ACTIVE and validUntil at most 14 days from today in the account zone. */

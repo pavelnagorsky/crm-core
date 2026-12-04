@@ -205,12 +205,16 @@ export class CertificatesController {
   @ApiOperation({
     summary: 'Void a certificate, with an optional refund of money',
     description:
-      'A VOID line for the whole balance; it cannot be undone. The refund is a REFUND of the sale order at the sale location, in the same transaction, with the void reason. A void that was done already returns 200 without changes.',
+      'A VOID line for the whole balance; it cannot be undone. A refund works with payment tracking on or off: its amount is written on the VOID line (refundAmount), dated the refund day, and counts in revenue. Where the sale location tracks payments the refund also becomes a REFUND of the sale order at the sale location, in the same transaction, with the void reason and the same date. A void that was done already returns 200 without changes.',
   })
   @ApiOkResponse({ type: ApiResponse(CertificateDto) })
+  @ApiBadRequestResponse({
+    description:
+      'VALIDATION_ERROR { field: refund.method }: no method where the sale location tracks payments, or a method where it does not. PAYMENT_DATE_INVALID.',
+  })
   @ApiConflictResponse({
     description:
-      'CERTIFICATE_REFUND_EXCEEDS_BALANCE { balance }; PAYMENT_REFUND_EXCEEDS_PAID; PAYMENT_TRACKING_DISABLED (a refund at a location that does not track payments); PAYMENT_IDEMPOTENCY_CONFLICT.',
+      'CERTIFICATE_REFUND_EXCEEDS_BALANCE { balance }; PAYMENT_REFUND_EXCEEDS_PAID (tracked payments only); PAYMENT_IDEMPOTENCY_CONFLICT (tracked payments only).',
   })
   @Permissions(Write(Claim.LOYALTY_MANAGE))
   @Post(':id/void')

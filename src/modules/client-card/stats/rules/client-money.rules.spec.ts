@@ -8,7 +8,6 @@ const document = (
   overrides: Partial<ClientMoneyDocument> = {},
 ): ClientMoneyDocument => ({
   isVisit: true,
-  orderId: null,
   locationId: 'here',
   currency: 'BYN',
   at: new Date('2026-11-10T10:00:00Z'),
@@ -17,7 +16,6 @@ const document = (
   discount: dec('0'),
   returns: dec('0'),
   returnedLines: 0,
-  unpaid: dec('0'),
   ...overrides,
 });
 
@@ -76,16 +74,6 @@ describe('moneyByCurrency', () => {
     expect(byn.discounts.toString()).toBe('15');
     expect(byn.discountedVisits).toBe(1);
     expect(byn.discountedSales).toBe(1);
-  });
-
-  it('sums what is unpaid and counts the documents', () => {
-    const [byn] = moneyByCurrency([
-      document({ services: dec('80'), unpaid: dec('80') }),
-      document({ services: dec('50'), unpaid: dec('20') }),
-      document({ services: dec('60') }),
-    ]);
-    expect(byn.unpaid.toString()).toBe('100');
-    expect(byn.unpaidCount).toBe(2);
   });
 
   it('keeps currencies apart, sorted by code', () => {

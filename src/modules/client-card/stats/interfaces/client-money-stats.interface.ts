@@ -12,6 +12,4 @@ export interface ClientMoneyStats {
   discountedSales: number;
   returns: Prisma.Decimal;
   returnsCount: number;
-  unpaid: Prisma.Decimal;
-  unpaidCount: number;
 }

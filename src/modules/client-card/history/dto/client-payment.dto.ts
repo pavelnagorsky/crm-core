@@ -18,15 +18,15 @@ export class ClientPaymentDto {
 
   @ApiPrice({
     description:
-      'Still to be paid; non-zero only for NOT_SPECIFIED and UNDERPAID',
+      'Net of the marked cash, card and certificate parts; metadata for cash register reconciliation, not a debt',
   })
-  unpaid: string;
+  paidAmount: string;
 
   static fromSummary(summary: PaymentSummary): ClientPaymentDto {
     return Object.assign(new ClientPaymentDto(), {
       status: summary.status,
       methods: summary.methods,
-      unpaid: MoneyUtils.format(summary.unpaid),
+      paidAmount: MoneyUtils.format(summary.paidAmount),
     });
   }
 }

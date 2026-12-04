@@ -25,7 +25,7 @@ export class VoidCertificateDto {
     required: false,
     nullable: true,
     description:
-      'Optional refund of money, recorded as a REFUND of the sale order at the sale location in the same transaction, with the void reason. Not allowed (409 PAYMENT_TRACKING_DISABLED) when the sale location does not track payments; the void without a refund works.',
+      'Optional refund of money, with payment tracking on or off. The amount is written on the VOID line (refundAmount) and counts in revenue by its date. Where the sale location tracks payments, method is required and a REFUND of the sale order is also recorded at the sale location in the same transaction, with the void reason and the same date. Where it does not, method is absent and the payment journal is not touched.',
   })
   @IsOptional()
   @ValidateNested()

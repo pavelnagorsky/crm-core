@@ -118,7 +118,7 @@ export class UpdateLocationDto {
     enumName: 'PaymentTrackingMode',
     required: false,
     description:
-      'MANUAL: payments are marked by hand; visits and sales from paymentTrackingSince count. DISABLED: no payment tracking, new payments are refused (409 PAYMENT_TRACKING_DISABLED). Switching DISABLED -> MANUAL sets paymentTrackingSince to now; MANUAL -> DISABLED keeps it.',
+      'MANUAL: cash and card are marked by hand; visits and sales from paymentTrackingSince show where the payment method is not marked, which helps to reconcile the cash register. Every completed visit and sale is paid either way: a missing mark is never a debt and blocks nothing. DISABLED: cash and card are not marked (409 PAYMENT_TRACKING_DISABLED); certificates and certificate refunds still work. Switching DISABLED -> MANUAL sets paymentTrackingSince to now; MANUAL -> DISABLED keeps it.',
   })
   @IsOptional()
   @IsEnum(PaymentTrackingMode)

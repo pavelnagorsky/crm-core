@@ -21,7 +21,6 @@ import { ClientStatsService } from '../src/modules/client-card/stats/services/cl
 import { ClientsService } from '../src/modules/clients/services/clients.service.js';
 import { ClientOrderStatsService } from '../src/modules/orders/aggregates/services/client-order-stats.service.js';
 import { OrdersAggregatesService } from '../src/modules/orders/aggregates/services/orders-aggregates.service.js';
-import { PaymentReadService } from '../src/modules/payments/services/payment-read.service.js';
 import { ClientReviewStatsService } from '../src/modules/reviews/services/client-review-stats.service.js';
 import { StaffAccessService } from '../src/modules/staff/services/staff-access.service.js';
 import { SeriesGranularity } from '../src/modules/dashboard/enums/series-granularity.enum.js';
@@ -362,10 +361,6 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
       bookingStats,
       new ClientOrderStatsService(tx as never, bookingStats),
       new ClientReviewStatsService(tx as never),
-      {
-        totalsByOrders: (ids: string[]) =>
-          new PaymentReadService(tx as never, { certificateCodes: async () => new Map() } as never).totalsByOrders(ids),
-      } as never,
       new StaffAccessService({
         resolveOwnProfile: async () => {
           throw new ForbiddenException('An active staff profile is required');
@@ -458,7 +453,6 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
         returnsCount: 1,
         discountedVisits: 0,
         discountedSales: 0,
-        unpaidCount: 2,
       });
       const [byn] = result.money!;
       expect(byn.total.toFixed(2)).toBe('145.00');
@@ -624,7 +618,7 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
     });
   });
 
-  it('reports what is unpaid, underpaid, not tracked or not required by the payment rules', async () => {
+  it('counts every completed visit and sale in full, whatever the payment marks', async () => {
     await inRolledBackTransaction(async (tx) => {
       const w = await world(tx);
       const client = await w.client();
@@ -684,9 +678,8 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
       );
 
       const [byn] = result.money!;
-      expect(byn.unpaid.toFixed(2)).toBe('125.00');
-      expect(byn.unpaidCount).toBe(3);
-      // Unpaid money is part of the total: 80 + 50 + 40 + 60 + 90 + 25 + 15.
+      expect(byn).not.toHaveProperty('unpaid');
+      // Marked or not, everything is in the total: 80 + 50 + 40 + 60 + 90 + 25 + 15.
       expect(byn.total.toFixed(2)).toBe('360.00');
       expect(result.locationsCount).toBe(2);
     });

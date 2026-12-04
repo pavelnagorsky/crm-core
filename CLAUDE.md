@@ -55,6 +55,15 @@ Money: in emails and SMS to clients a whole amount has no kopecks («45 BYN») a
   ```
 - Add new codes to `PrismaErrorCode` as needed.
 
+## Payment marks are optional
+
+Every location is paid for every completed visit and sale: what the client paid is the visit or sale total. Marking
+cash or card (payment tracking, `paymentTrackingMode`) only helps to reconcile with the salon's cash register. It is
+not proof of payment and blocks nothing. Never make a feature wait for or depend on a payment mark: bonus accrual,
+loyalty levels, client spend, certificates and abonements work the same with tracking on or off. With tracking off,
+only recording cash and card is refused (`PAYMENT_TRACKING_DISABLED`). Settled 2026-12-04, see
+`docs/payment-tracking-plan.md` section 0.
+
 ## Architecture: layers and domain ownership
 
 Each module owns its domain. Data access for a given entity lives only in the service that owns it:

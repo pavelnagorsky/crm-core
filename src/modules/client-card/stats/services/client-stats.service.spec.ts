@@ -66,7 +66,6 @@ function build(resolveStaffId: ReturnType<typeof vi.fn>) {
     bookings as never,
     orders as never,
     { totals: vi.fn().mockResolvedValue({ count: 0, ratingSum: 0 }) } as never,
-    { totalsByOrders: vi.fn().mockResolvedValue(new Map()) } as never,
     { resolveStaffId } as never,
   );
   return { service, bookings, orders };

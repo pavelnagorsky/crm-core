@@ -165,8 +165,9 @@ export class LoyaltyAnalyticsService {
    *  - SALE: ISSUE lines of the location; a sale voided as a whole (its order VOIDED) is not revenue.
    *  - REDEEMED: active CERTIFICATE payment records minus active refunds to certificates (the
    *    journal records, so a replaced or cancelled payment is gone from the period it was in).
-   *  - VOID_REFUND: active CASH and CARD refunds, not of a product return, on a sale order that
-   *    has a certificate voided by hand: money paid back for it.
+   *  - VOID_REFUND: `refundAmount` of the VOID lines of certificates sold at the location, by
+   *    the line date: money paid back at a void, the same with payment tracking on or off. REFUND
+   *    operations of the payment journal are not read: they only serve the cash register check.
    */
   private partsSql(range: CertificateLedgerRange): Prisma.Sql {
     return Prisma.sql`
@@ -196,26 +197,19 @@ export class LoyaltyAnalyticsService {
         AND p."occurredAt" < ${utc(range.to)}
       UNION ALL
       SELECT ${CertificateRevenuePart.VOID_REFUND}::text,
-             p."occurredAt",
-             p."amount"
-      FROM "Payment" p
-      JOIN "PaymentOperation" operation ON operation."id" = p."operationId"
-      JOIN "Order" sale ON sale."id" = p."orderId"
-      WHERE p."locationId" = ${range.locationId}
-        AND ${activeLocationSql(Prisma.sql`p."locationId"`)}
-        AND p."type"::text = 'REFUND'
-        AND p."method"::text IN ('CASH', 'CARD')
-        AND p."voidedAt" IS NULL
-        AND operation."orderReturnId" IS NULL
+             e."occurredAt",
+             e."refundAmount"
+      FROM "LoyaltyEntry" e
+      JOIN "LoyaltyAccount" a ON a."id" = e."accountId"
+      JOIN "Order" sale ON sale."id" = a."orderId"
+      WHERE a."soldLocationId" = ${range.locationId}
+        AND ${activeLocationSql(Prisma.sql`a."soldLocationId"`)}
+        AND e."kind"::text = ${LoyaltyEntryKind.VOID}
+        AND e."refundAmount" IS NOT NULL
+        AND a."type"::text = ${LoyaltyAccountType.CERTIFICATE}
         AND sale."status"::text = ${OrderStatus.ACTIVE}
-        AND EXISTS (
-          SELECT 1 FROM "LoyaltyAccount" voided
-          WHERE voided."orderId" = p."orderId"
-            AND voided."type"::text = ${LoyaltyAccountType.CERTIFICATE}
-            AND voided."status"::text = 'VOIDED'
-        )
-        AND p."occurredAt" >= ${utc(range.from)}
-        AND p."occurredAt" < ${utc(range.to)}
+        AND e."occurredAt" >= ${utc(range.from)}
+        AND e."occurredAt" < ${utc(range.to)}
     `;
   }
 

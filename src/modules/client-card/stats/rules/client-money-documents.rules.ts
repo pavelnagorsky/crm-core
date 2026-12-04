@@ -27,7 +27,6 @@ export function buildMoneyDocuments(
     const order = orderByBooking.get(visit.bookingId);
     documents.push({
       isVisit: true,
-      orderId: order?.orderId ?? null,
       locationId: visit.locationId,
       currency,
       at: visit.startAt,
@@ -36,7 +35,6 @@ export function buildMoneyDocuments(
       discount: visit.discount.plus(order?.discount ?? zero),
       returns: order?.returns ?? zero,
       returnedLines: order?.returnedLines ?? 0,
-      unpaid: zero,
     });
   }
   for (const sale of sales) {
@@ -44,7 +42,6 @@ export function buildMoneyDocuments(
     if (!currency) continue;
     documents.push({
       isVisit: false,
-      orderId: sale.orderId,
       locationId: sale.locationId,
       currency,
       at: sale.occurredAt,
@@ -53,7 +50,6 @@ export function buildMoneyDocuments(
       discount: sale.discount,
       returns: sale.returns,
       returnedLines: sale.returnedLines,
-      unpaid: zero,
     });
   }
   return documents;

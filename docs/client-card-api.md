@@ -11,9 +11,9 @@
 - Сумма услуг визита: `customPrice ?? chargedPrice` позиций.
 - Товары визита: проведённые (`CONFIRMED`) товарные строки его заказа минус проведённые (`POSTED`) возвраты.
 - Продажа - заказ клиента (`Order.clientId`) с товарными строками `CONFIRMED`, который не относится к завершённому неудалённому визиту: без записи либо запись не `COMPLETED` или удалена. Так товар учитывается ровно один раз. Аннулированная продажа (`VOIDED`) видна в списке с суммой `0.00` и не входит в итоги.
-- `total = услуги + товары визитов + продажи`, возвраты вычтены. Неоплаченное входит.
+- `total = услуги + товары визитов + продажи`, возвраты вычтены. Каждый завершённый визит и каждая продажа оплачены на всю сумму: отметки оплаты на итоги не влияют.
 - Средний чек визита: (услуги + товары визитов) / число визитов, округление до копеек; без визитов - null.
-- Не оплачено: сумма `due - paid` по завершённым визитам и продажам в состояниях `NOT_SPECIFIED` и `UNDERPAID` (то же правило, что в карточке записи и продажи; `NOT_TRACKED`, `NOT_REQUIRED` и филиалы без учёта оплат не входят).
+- Долга клиента нет. Отметка наличных и карты нужна только для сверки с кассой салона; в списках записей и продаж видно, где способ оплаты не отмечен (`payment.status`) и сколько отмечено (`payment.paidAmount`).
 - Скидки: сумма `discountTotal` позиций завершённых визитов и проведённых товарных строк, у которых нет своей цены; возвраты не вычитаются.
 - Разные валюты не складываются: отдельный элемент массива на каждую.
 - Доля неявок: `noShows / (completed + noShows)`, целые проценты; при нуле в знаменателе - null.
@@ -36,7 +36,7 @@ ClientStatsResponseDto {
                  total: string | null; currency: string; canOpen: boolean } | null;
   money: Array<{ currency: string; total: string; services: string; products: string;
                  averageVisit: string | null; discounts: string; discountedVisits: number; discountedSales: number;
-                 returns: string; returnsCount: number; unpaid: string; unpaidCount: number }> | null;
+                 returns: string; returnsCount: number }> | null;
   monthly: Array<{ month: string /* yyyy-MM */; visits: number;
                    money: Array<{ currency: string; amount: string }> }> | null; // ровно 12, последний - текущий
   top: { services: ClientTopItemDto[]; staff: ClientTopItemDto[]; products: ClientTopItemDto[] } | null; // до 5
@@ -68,10 +68,12 @@ products: { id /* OrderItem */; occurredAt; title; quantity: string; unit: Produ
 payments: { id /* Payment */; occurredAt; type: PaymentType; method: PaymentMethod;
             amount: string /* положительная */; bookingId: string | null; bookingStartAt: string | null;
             orderId: string; orderOccurredAt: string; titles: string[] }
-ClientPaymentDto { status: PaymentStatus; methods: PaymentMethod[]; unpaid: string }
+ClientPaymentDto { status: PaymentStatus; methods: PaymentMethod[];
+                   paidAmount: string /* отмечено наличными, картой и сертификатами за вычетом возвратов; сверка с кассой, не долг */ }
 ```
 
 В `payments` только неаннулированные записи заказов клиента; `totals.amount` - оплаты минус возвраты денег.
+Отметки визита или продажи сравниваются с суммой строки: «Указано 30,00 из 45,00» - это `payment.paidAmount` из `amount`.
 
 `GET .../history/summary` - `{ bookings: number; sales: number; products: number; payments: number;
 locations: Array<{ id: string; name: string }> }` без фильтров: счётчики переключателя и варианты фильтра филиала.

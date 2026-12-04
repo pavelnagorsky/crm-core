@@ -1476,6 +1476,8 @@ model LoyaltyEntry {
   /// EXTEND.
   validUntilTo   DateTime?        @db.Date
   reason         String?          @db.VarChar(500)
+  /// VOID: money given back to the buyer, with payment tracking on or off; null without a refund.
+  refundAmount   Decimal?         @db.Decimal(12, 2)
   /// When it happened for reports (payment date, sale date).
   occurredAt     DateTime
   createdById    String?

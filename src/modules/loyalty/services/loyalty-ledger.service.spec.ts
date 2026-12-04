@@ -338,6 +338,7 @@ describe('LoyaltyLedgerService', () => {
       accountId: account.id,
       reason: 'ошибка',
       occurredAt: new Date(),
+      refundAmount: null,
       locationId: 'l1',
       actor,
     });
@@ -364,6 +365,7 @@ describe('LoyaltyLedgerService', () => {
           accountId: account.id,
           reason: 'again',
           occurredAt: new Date(),
+          refundAmount: null,
           locationId: null,
           actor,
         })
@@ -449,6 +451,7 @@ describe('LoyaltyLedgerService', () => {
       accountId: account.id,
       reason: 'x',
       occurredAt: new Date(),
+      refundAmount: null,
       locationId: null,
       actor,
     });
@@ -521,6 +524,41 @@ describe('LoyaltyLedgerService', () => {
     expect(s.journal(plain.id).at(-1)?.occurredAt).toEqual(
       new Date('2027-05-24T21:00:00Z'),
     );
+  });
+
+  it('writes the refund amount on the VOID line, dated the refund, not before the latest line', async () => {
+    const s = setup();
+    const account = await s.issue('50.00');
+    await s.ledger.redeem(s.tx, s.payment(account.id, 'p1', null, '10.00'));
+    await s.ledger.voidAccount(s.tx, {
+      accountId: account.id,
+      reason: 'возврат денег',
+      occurredAt: new Date('2026-11-28T10:00:00Z'),
+      refundAmount: d('20.00'),
+      locationId: null,
+      actor,
+    });
+    expect(s.journal(account.id).at(-1)).toMatchObject({
+      kind: VOID,
+      occurredAt: new Date('2026-12-01T10:00:00Z'),
+    });
+    expect(s.journal(account.id).at(-1)?.refundAmount?.toFixed(2)).toBe('20.00');
+
+    const plain = await s.issue('30.00');
+    await s.ledger.voidAccount(s.tx, {
+      accountId: plain.id,
+      reason: 'ошибка',
+      occurredAt: new Date('2026-11-28T10:00:00Z'),
+      refundAmount: null,
+      locationId: null,
+      actor,
+    });
+    expect(s.journal(plain.id).at(-1)).toMatchObject({
+      kind: VOID,
+      occurredAt: new Date('2026-11-28T10:00:00Z'),
+      refundAmount: null,
+    });
+    s.assertInvariants(account.id);
   });
 
   it('removes the link of a payment kept through replacements when the last one is voided', async () => {

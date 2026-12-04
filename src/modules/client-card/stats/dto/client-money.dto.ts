@@ -10,7 +10,7 @@ export class ClientMoneyDto {
     type: String,
     example: '145.00',
     description:
-      'Services and products of completed visits plus sales, returns deducted. What is unpaid is included',
+      'Services and products of completed visits plus sales, returns deducted. Every completed visit and sale counts in full, payment marks do not change it',
   })
   total: string;
 
@@ -50,16 +50,6 @@ export class ClientMoneyDto {
   @ApiProperty({ type: Number, description: 'Returned product lines' })
   returnsCount: number;
 
-  @ApiProperty({
-    type: String,
-    description:
-      'Due minus paid of visits and sales in the payment states NOT_SPECIFIED and UNDERPAID',
-  })
-  unpaid: string;
-
-  @ApiProperty({ type: Number })
-  unpaidCount: number;
-
   static fromStats(stats: ClientMoneyStats): ClientMoneyDto {
     return Object.assign(new ClientMoneyDto(), {
       currency: stats.currency,
@@ -74,8 +64,6 @@ export class ClientMoneyDto {
       discountedSales: stats.discountedSales,
       returns: MoneyUtils.format(stats.returns),
       returnsCount: stats.returnsCount,
-      unpaid: MoneyUtils.format(stats.unpaid),
-      unpaidCount: stats.unpaidCount,
     });
   }
 }

@@ -43,7 +43,7 @@ function setup(
       ...account,
       validUntil: new Date(`${input.validUntil}T00:00:00Z`),
     })),
-    voidAccount: vi.fn(async () => {
+    voidAccount: vi.fn(async (_tx: unknown, _input: unknown) => {
       log.push('voidAccount');
       return { account, changed: true };
     }),
@@ -308,6 +308,8 @@ describe('void', () => {
         accountId: 'a1',
         reason: 'Ошибочная продажа',
         locationId: null,
+        refundAmount: null,
+        occurredAt: NOW,
       }),
     );
     expect(payments.lockKeyForReplay).not.toHaveBeenCalled();
@@ -331,7 +333,7 @@ describe('void', () => {
   });
 
   it('with a refund: key, sale order, certificate, void, then the REFUND of the sale order at the sale location', async () => {
-    const { service, payments, log, events } = setup();
+    const { service, payments, loyalty, log, events } = setup();
     await service.void(
       'brand',
       'a1',
@@ -363,6 +365,10 @@ describe('void', () => {
       }),
     );
     expect(payments.refund.mock.calls[0][1].amount.toFixed(2)).toBe('20.00');
+    const voidInput = loyalty.voidAccount.mock.calls[0][1] as {
+      refundAmount: Prisma.Decimal;
+    };
+    expect(voidInput.refundAmount.toFixed(2)).toBe('20.00');
     const refundChange = events.publish.mock.calls[0][6].changes.find(
       (item: { field: string }) => item.field === 'refund',
     );
@@ -407,13 +413,56 @@ describe('void', () => {
     expect(events.publish).not.toHaveBeenCalled();
   });
 
-  it('a location that does not track payments refuses the refund, the void without it works', async () => {
+  it('a location that does not track payments: the refund amount goes on the VOID line, the journal is not touched', async () => {
+    const { service, locations, loyalty, payments, orders, log } = setup();
+    locations.getPaymentTracking.mockResolvedValue({
+      mode: PaymentTrackingMode.DISABLED,
+      since: new Date('2026-01-01T00:00:00Z'),
+    });
+    await service.void(
+      'brand',
+      'a1',
+      dto({ refund: { amount: '5.00', occurredAt: '2026-11-19T10:00:00' } }) as never,
+      actor,
+    );
+    expect(log).toEqual(['lockAccounts', 'voidAccount']);
+    expect(payments.lockKeyForReplay).not.toHaveBeenCalled();
+    expect(orders.lockSaleOrder).not.toHaveBeenCalled();
+    expect(payments.refund).not.toHaveBeenCalled();
+    const input = loyalty.voidAccount.mock.calls[0][1] as {
+      refundAmount: Prisma.Decimal;
+      occurredAt: Date;
+    };
+    expect(input.refundAmount.toFixed(2)).toBe('5.00');
+    expect(input.occurredAt).toEqual(new Date('2026-11-19T07:00:00Z'));
+  });
+
+  it('a refund above the balance is 409 without payment tracking too', async () => {
     const { service, locations, loyalty } = setup();
     locations.getPaymentTracking.mockResolvedValue({
       mode: PaymentTrackingMode.DISABLED,
       since: new Date('2026-01-01T00:00:00Z'),
     });
     const error = await thrownAsync(() =>
+      service.void('brand', 'a1', dto({ refund: { amount: '35.01' } }) as never, actor),
+    );
+    expect(error.errorCode).toBe('CERTIFICATE_REFUND_EXCEEDS_BALANCE');
+    expect(loyalty.voidAccount).not.toHaveBeenCalled();
+  });
+
+  it('the method follows payment tracking of the sale location: 400 VALIDATION_ERROR otherwise', async () => {
+    const { service, locations, loyalty } = setup();
+    const missing = await thrownAsync(() =>
+      service.void('brand', 'a1', dto({ refund: { amount: '5.00' } }) as never, actor),
+    );
+    expect(missing.errorCode).toBe('VALIDATION_ERROR');
+    expect(missing.getStatus()).toBe(400);
+    expect(missing.payload).toEqual({ field: 'refund.method' });
+    locations.getPaymentTracking.mockResolvedValue({
+      mode: PaymentTrackingMode.DISABLED,
+      since: new Date('2026-01-01T00:00:00Z'),
+    });
+    const extra = await thrownAsync(() =>
       service.void(
         'brand',
         'a1',
@@ -423,11 +472,8 @@ describe('void', () => {
         actor,
       ),
     );
-    expect(error.errorCode).toBe('PAYMENT_TRACKING_DISABLED');
-    expect(error.getStatus()).toBe(409);
+    expect(extra.errorCode).toBe('VALIDATION_ERROR');
     expect(loyalty.voidAccount).not.toHaveBeenCalled();
-    await service.void('brand', 'a1', dto() as never, actor);
-    expect(loyalty.voidAccount).toHaveBeenCalledTimes(1);
   });
 
   it('a retry with the same key returns the first result: nothing is voided or refunded again', async () => {
@@ -470,7 +516,7 @@ describe('void', () => {
   });
 
   it('the refund date is a local time of the sale location, checked like a payment date', async () => {
-    const { service, payments, locations } = setup();
+    const { service, payments, locations, loyalty } = setup();
     await service.void(
       'brand',
       'a1',
@@ -487,6 +533,9 @@ describe('void', () => {
     expect(payments.refund.mock.calls[0][1].occurredAt).toEqual(
       new Date('2026-11-19T07:00:00Z'),
     );
+    expect(
+      (loyalty.voidAccount.mock.calls[0][1] as { occurredAt: Date }).occurredAt,
+    ).toEqual(new Date('2026-11-19T07:00:00Z'));
     const future = await thrownAsync(() =>
       service.void(
         'brand',

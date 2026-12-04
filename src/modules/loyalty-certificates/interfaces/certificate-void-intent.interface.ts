@@ -6,7 +6,8 @@ export interface VoidIntent {
   reason: string;
   refund: {
     amount: string;
-    method: CertificateRefundMethod;
+    /** Null when the sale location does not track payments. */
+    method: CertificateRefundMethod | null;
     occurredAt: string | null;
   } | null;
 }

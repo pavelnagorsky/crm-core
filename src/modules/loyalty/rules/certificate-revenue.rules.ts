@@ -6,7 +6,8 @@ const ZERO = new Prisma.Decimal(0);
 
 /**
  * The certificate adjustment of dashboard revenue: certificates sold, minus what was paid by
- * certificates (net), minus the money paid back at a void. A certificate is revenue on the
+ * certificates (net), minus the money paid back at a void (`refundAmount` of the VOID line,
+ * with payment tracking on or off). A certificate is revenue on the
  * sale day (plan 4.5); paying with it adds nothing a second time.
  */
 export function certificateRevenue(

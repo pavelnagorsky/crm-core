@@ -6,7 +6,6 @@ import { PaymentTrackingMode } from '../../location/enums/payment-tracking-mode.
 import { thrownAppException } from '../testing/thrown-app-exception.js';
 import {
   assertPaymentAllowedByTracking,
-  assertPaymentTrackingEnabled,
   isPaymentTracked,
 } from './payment-tracking.rules.js';
 
@@ -28,20 +27,6 @@ describe('isPaymentTracked', () => {
     expect(isPaymentTracked(disabled, new Date(since.getTime() + 1))).toBe(
       false,
     );
-  });
-});
-
-describe('assertPaymentTrackingEnabled', () => {
-  it('passes for MANUAL', () => {
-    expect(() => assertPaymentTrackingEnabled(manual)).not.toThrow();
-  });
-
-  it('refuses DISABLED with 409 PAYMENT_TRACKING_DISABLED', () => {
-    const error = thrownAppException(() =>
-      assertPaymentTrackingEnabled(disabled),
-    );
-    expect(error.errorCode).toBe(ErrorCode.PAYMENT_TRACKING_DISABLED.code);
-    expect(error.getStatus()).toBe(HttpStatus.CONFLICT);
   });
 });
 

@@ -9,7 +9,6 @@ const document = (
   overrides: Partial<ClientMoneyDocument> = {},
 ): ClientMoneyDocument => ({
   isVisit: true,
-  orderId: null,
   locationId: 'here',
   currency: 'BYN',
   at: new Date(at),
@@ -18,7 +17,6 @@ const document = (
   discount: dec('0'),
   returns: dec('0'),
   returnedLines: 0,
-  unpaid: dec('0'),
   ...overrides,
 });
 

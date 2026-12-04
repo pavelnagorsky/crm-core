@@ -114,6 +114,7 @@ model LoyaltyEntry {
   validUntilFrom DateTime?        @db.Date             // EXTEND
   validUntilTo   DateTime?        @db.Date             // EXTEND
   reason         String?          @db.VarChar(500)
+  refundAmount   Decimal?         @db.Decimal(12, 2)   // VOID: сколько вернули деньгами, при любом учёте оплат (доработка 2026-12-04)
   occurredAt     DateTime                              // когда это случилось для отчёта (дата оплаты, дата продажи)
   createdById    String?
   createdByName  String           @db.VarChar(300)    // «Автоматически» у EXPIRE
@@ -275,8 +276,10 @@ method?: PaymentInputMethod | null;                        // становитс
 ```
 
 - `remainder = due + активные возвраты - Σ certificates.amount`.
-- `remainder > 0`: `method` обязателен; `CASH`/`CARD` записывают `remainder`, `MIXED` - `cashAmount + cardAmount =
-  remainder` (иначе 409 `PAYMENT_AMOUNT_MISMATCH` с `{ amountDue, requiredAmount }`, где `requiredAmount` = remainder).
+- `remainder > 0`: `CASH`/`CARD` записывают `remainder`, `MIXED` - `cashAmount + cardAmount = remainder` (иначе
+  409 `PAYMENT_AMOUNT_MISMATCH` с `{ amountDue, requiredAmount }`, где `requiredAmount` = remainder). С сертификатами
+  `method` можно не передавать при любом учёте оплат: остаток деньгами не отмечается (визит или продажа всё равно
+  оплачены, см. [учёт оплат](./payment-tracking-plan.md), раздел 0).
 - `remainder = 0`: `method` не передаётся (400 `PAYMENT_SPLIT_INVALID`, если передан). Нет ни `method`, ни сертификатов -
   400 `PAYMENT_SPLIT_INVALID`.
 - `remainder < 0`: 409 `CERTIFICATE_AMOUNT_EXCEEDS_DUE` с `{ requiredAmount }`. Сдачи с сертификата нет.
@@ -284,13 +287,11 @@ method?: PaymentInputMethod | null;                        // становитс
 - `certificates` входят в hash намерения (отсортированы по `accountId`).
 
 **Учёт оплат выключен** (`paymentTrackingMode = DISABLED`). Учёт выключает отметку денег, а не продажи и не списание
-сертификата. Поэтому оплата, в которой есть `certificates`, проходит и при выключенном учёте: записываются только
-сертификатные записи, `method`, `cashAmount`, `cardAmount` и `expectedAmount` запрещены (400 `PAYMENT_SPLIT_INVALID`),
-`remainder` может быть > 0 (остаток деньгами не отмечается), но не < 0. Оплата без сертификатов - как сейчас, 409
-`PAYMENT_TRACKING_DISABLED`. Статус оплаты такого заказа остаётся `NOT_TRACKED` (`NOT_REQUIRED`, если due ≤ 0), сумма
-видна в `certificateAmount`. Общее правило статуса: оплата не учитывается для визита или продажи и в журнале нет
-наличных и карты - статус `NOT_TRACKED` / `NOT_REQUIRED` при любых сертификатных записях, долг (`unpaid` в истории и
-карточке клиента) 0.
+сертификата, поэтому правило выше то же. Отличие одно: отметить деньги нельзя. `method`, `cashAmount`, `cardAmount`
+и `expectedAmount` запрещены (400 `PAYMENT_SPLIT_INVALID`), оплата без сертификатов - 409 `PAYMENT_TRACKING_DISABLED`.
+Статус оплаты такого заказа остаётся `NOT_TRACKED` (`NOT_REQUIRED`, если due ≤ 0), сумма видна в `certificateAmount`.
+Общее правило статуса: оплата не учитывается для визита или продажи и в журнале нет наличных и карты - статус
+`NOT_TRACKED` / `NOT_REQUIRED` при любых сертификатных записях. Долга нет ни в каком режиме.
 В кабинете при выключенном учёте окно называется «Списать сертификат» и содержит только блок сертификатов.
 
 ### Проверки каждого сертификата
@@ -478,16 +479,28 @@ CertificateSummaryDto {                // вкладка «Сертификат�
   ```ts
   VoidCertificateDto {
     reason: string;                    // 1-500
-    refund?: { amount: string; method: 'CASH' | 'CARD'; occurredAt?: string | null } | null;
+    refund?: {
+      amount: string;
+      method?: 'CASH' | 'CARD' | null; // только при учёте оплат филиала продажи, тогда обязателен
+      occurredAt?: string | null;
+    } | null;
     idempotencyKey: string;            // как у оплат; повтор - первый результат
   }
   ```
   Строка `VOID` на весь остаток, статус `VOIDED`. Отменить нельзя. `refund` - необязательный возврат денег (по
-  умолчанию нет): `0 < amount ≤ balance` (409 `CERTIFICATE_REFUND_EXCEEDS_BALANCE`), записывается как возврат
-  (`PaymentOperation` `REFUND`) в заказ продажи сертификата, в филиале продажи, с причиной аннулирования, той же
-  транзакцией. Ограничение журнала оплат действует: не больше, чем этот способ принёс заказу (409
-  `PAYMENT_REFUND_EXCEEDS_PAID`). Учёт оплат филиала выключен - `refund` запрещён (409 `PAYMENT_TRACKING_DISABLED`),
-  аннулирование без возврата работает. Уже `VOIDED` - 200 без изменений.
+  умолчанию нет): `0 < amount ≤ balance` (409 `CERTIFICATE_REFUND_EXCEEDS_BALANCE`).
+
+  **Доработка 2026-12-04: возврат денег не зависит от учёта оплат** (как возврат товара; принцип - [учёт
+  оплат](./payment-tracking-plan.md), раздел 0). Сумма возврата - факт, способ - отметка для сверки с кассой.
+  - Сумма пишется всегда: `LoyaltyEntry.refundAmount` строки `VOID`. `occurredAt` строки `VOID` при возврате - дата
+    возврата (`refund.occurredAt` или сейчас, не раньше последней строки счёта).
+  - Учёт оплат филиала продажи включён: `method` обязателен (400 `VALIDATION_ERROR`), дополнительно пишется возврат
+    (`PaymentOperation` `REFUND`) в заказ продажи сертификата, в филиале продажи, с причиной аннулирования и той же
+    датой, той же транзакцией. Ограничение журнала оплат действует: не больше, чем этот способ принёс заказу (409
+    `PAYMENT_REFUND_EXCEEDS_PAID`).
+  - Учёт выключен: `method` не передаётся (400 `VALIDATION_ERROR`, если передан), журнал оплат не трогается, лимит -
+    только остаток. `PAYMENT_TRACKING_DISABLED` здесь больше не бывает.
+  - Уже `VOIDED` - 200 без изменений.
 - **Отправка.** `SendCertificateDto { phone?: string | null; email?: string | null }` - хотя бы одно (400
   `VALIDATION_ERROR`). Ссылка на сертификат уходит по каждому указанному каналу, от имени филиала из пути (где работает
   администратор), по правилам модуля уведомлений. SMS - через SMS-сервис филиала, текстом `textCertificateLink`; нет
@@ -672,10 +685,10 @@ CertificateAnalyticsDto {
 - погашения сертификатом (записи CERTIFICATE нетто по occurredAt оплаты) - деньги, возвращённые при аннулировании
 сертификата (по occurredAt возврата)`.
 
-Правило возврата денег при аннулировании: считается по платежам и журналу, а не по тексту причины. Строка попадает в
-«возвращённые деньги», если это активная операция `REFUND` с методом `CASH`/`CARD`, не привязанная к возврату заказа
-(`orderReturnId IS NULL`), по заказу в статусе `ACTIVE`, в котором есть счёт сертификата со статусом `VOIDED`. Сумма
-вычитается по `occurredAt` возврата. Возврат заказа (`orderReturnId`) идёт обычным путём и сюда не входит.
+Правило возврата денег при аннулировании (доработка 2026-12-04): «возвращённые деньги» - `refundAmount` строк `VOID`
+сертификатов этого филиала продажи, по `occurredAt` строки. Одинаково при включённом и выключенном учёте оплат:
+операции `REFUND` журнала оплат для выручки не читаются, они нужны только сверке с кассой. У строк `VOID`
+аннулированной продажи `refundAmount` нет. Возврат заказа (`orderReturnId`) идёт обычным путём и сюда не входит.
 Погашение сертификатом - платёж `CERTIFICATE`: `PAYMENT` плюс, `REFUND` минус (нетто).
 
 Корректировка по сертификатам не применяется, когда в виджете задан фильтр по мастеру, услуге или категории:

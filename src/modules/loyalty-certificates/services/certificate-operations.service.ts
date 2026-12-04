@@ -23,7 +23,7 @@ import { OrdersFacade } from '../../orders/orders.facade.js';
 import { PaymentMethod } from '../../payments/enums/payment-method.enum.js';
 import { PaymentsFacade } from '../../payments/payments.facade.js';
 import { resolvePaymentDate } from '../../payments/rules/payment-occurred-at.rules.js';
-import { assertPaymentTrackingEnabled } from '../../payments/rules/payment-tracking.rules.js';
+import { isMoneyTracked } from '../../payments/rules/payment-tracking.rules.js';
 import { ChangeCertificateClientDto } from '../dto/change-certificate-client.dto.js';
 import { ExtendCertificateDto } from '../dto/extend-certificate.dto.js';
 import { VoidCertificateDto } from '../dto/void-certificate.dto.js';
@@ -36,6 +36,7 @@ import {
 } from '../rules/certificate-audit.rules.js';
 import { assertExtendTarget } from '../rules/certificate-extend.rules.js';
 import {
+  assertRefundMethodByTracking,
   assertRefundWithinBalance,
   voidRequestHash,
 } from '../rules/certificate-void.rules.js';
@@ -140,9 +141,11 @@ export class CertificateOperationsService {
   }
 
   /**
-   * Voids the whole balance, with an optional refund of money recorded as a REFUND of the sale
-   * order at the sale location in the same transaction. A retry with the same key returns the
-   * first result; a certificate voided already stays as it is (no refund is made).
+   * Voids the whole balance, with an optional refund of money (docs/loyalty-stage1-api.md,
+   * «Аннулирование»). The refund amount is written on the VOID line, dated the refund day, with
+   * payment tracking on or off. Where the sale location tracks payments the refund also goes to
+   * the payment journal as a REFUND of the sale order in the same transaction. A retry with the
+   * same key returns the first result; a certificate voided already stays as it is.
    */
   async void(
     brandId: string,
@@ -154,11 +157,15 @@ export class CertificateOperationsService {
     const reason = dto.reason.trim();
     const refund = dto.refund ?? null;
     const amount = refund ? MoneyUtils.decimal(refund.amount) : null;
+    const method = refund?.method ?? null;
     const now = new Date();
     let refundAt = now;
     if (refund) {
-      assertPaymentTrackingEnabled(
-        await this.locations.getPaymentTracking(account.soldLocationId),
+      assertRefundMethodByTracking(
+        method,
+        isMoneyTracked(
+          await this.locations.getPaymentTracking(account.soldLocationId),
+        ),
       );
       const { timezone } = await this.locations.getLocale(
         account.soldLocationId,
@@ -171,7 +178,7 @@ export class CertificateOperationsService {
       refund: refund
         ? {
             amount: refund.amount,
-            method: refund.method,
+            method,
             occurredAt: refund.occurredAt ?? null,
           }
         : null,
@@ -180,7 +187,7 @@ export class CertificateOperationsService {
       const result = await this.voidInTransaction(tx, account, {
         brandId,
         reason,
-        refund: refund && amount ? { ...refund, amount } : null,
+        refund: amount ? { amount, method } : null,
         refundAt,
         now,
         requestHash,
@@ -215,9 +222,10 @@ export class CertificateOperationsService {
     command: {
       brandId: string;
       reason: string;
+      /** method null: the sale location does not track payments, the journal is not touched. */
       refund: {
         amount: Prisma.Decimal;
-        method: CertificateRefundMethod;
+        method: CertificateRefundMethod | null;
       } | null;
       refundAt: Date;
       now: Date;
@@ -227,9 +235,10 @@ export class CertificateOperationsService {
     },
   ): Promise<VoidOutcome> {
     const { refund } = command;
+    const method = refund?.method ?? null;
     let currency = account.currency;
     // Lock order: payment key, sale order, journal, then the certificate.
-    if (refund) {
+    if (method) {
       const replay = await this.payments.lockKeyForReplay(
         tx,
         account.soldLocationId,
@@ -251,19 +260,20 @@ export class CertificateOperationsService {
     const voided = await this.loyalty.voidAccount(tx, {
       accountId: account.id,
       reason: command.reason,
-      occurredAt: command.now,
+      occurredAt: refund ? command.refundAt : command.now,
+      refundAmount: refund?.amount ?? null,
       locationId: null,
       actor: command.actor,
     });
     if (!voided.changed) return { changed: false, before };
-    if (refund)
+    if (refund && method)
       await this.payments.refund(tx, {
         locationId: account.soldLocationId,
         orderId: account.orderId,
         bookingId: null,
         currency,
         method:
-          refund.method === CertificateRefundMethod.CASH
+          method === CertificateRefundMethod.CASH
             ? PaymentMethod.CASH
             : PaymentMethod.CARD,
         accountId: null,

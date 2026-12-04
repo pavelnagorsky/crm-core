@@ -10,7 +10,7 @@ import { PaymentLedgerService } from './payment-ledger.service.js';
 
 const d = (value: string) => new Prisma.Decimal(value);
 const actor = { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER };
-const context = { brandId: 'brand-1', moneyTracked: true };
+const context = { brandId: 'brand-1' };
 
 function record(
   type: PaymentType,
@@ -298,23 +298,12 @@ describe('PaymentLedgerService.record with certificates', () => {
     expect(loyalty.lockAccounts).not.toHaveBeenCalled();
   });
 
-  it('needs a method for the remainder when money is tracked', async () => {
-    const { tx, ledger } = setup([], [account('acc-a')]);
-    await expect(
-      ledger.record(
-        tx as never,
-        withCertificates([{ accountId: 'acc-a', amount: '400' }], null),
-        context,
-      ),
-    ).rejects.toMatchObject({ errorCode: 'PAYMENT_SPLIT_INVALID' });
-  });
-
-  it('writes only the certificates when the location does not track money', async () => {
+  it('writes only the certificates and leaves the remainder unmarked without a method', async () => {
     const { tx, ledger } = setup([], [account('acc-a')]);
     await ledger.record(
       tx as never,
       withCertificates([{ accountId: 'acc-a', amount: '400' }], null),
-      { ...context, moneyTracked: false },
+      context,
     );
     expect(createdParts(tx)).toEqual([
       { method: PaymentMethod.CERTIFICATE, amount: '400.00', accountId: 'acc-a' },

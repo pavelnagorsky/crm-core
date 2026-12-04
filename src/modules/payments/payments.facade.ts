@@ -27,10 +27,7 @@ import { PaymentLedgerService } from './services/payment-ledger.service.js';
 import { PaymentReadService } from './services/payment-read.service.js';
 import { paymentAuditPayload } from './rules/payment-audit.rules.js';
 import { redeemNoticeRecords } from './rules/payment-redeem-notice.rules.js';
-import {
-  assertPaymentAllowedByTracking,
-  isMoneyTracked,
-} from './rules/payment-tracking.rules.js';
+import { assertPaymentAllowedByTracking } from './rules/payment-tracking.rules.js';
 
 const AUDIT_EVENT_BY_CHANGE: Record<PaymentChangeKind, AuditEvent> = {
   [PaymentChangeKind.RECORDED]: AuditEvent.PAYMENT_RECORDED,
@@ -117,10 +114,7 @@ export class PaymentsFacade {
     );
     assertPaymentAllowedByTracking(tracking, command.request);
     const { brandId } = await this.locations.findById(command.locationId, tx);
-    const change = await this.ledger.record(tx, command, {
-      brandId,
-      moneyTracked: isMoneyTracked(tracking),
-    });
+    const change = await this.ledger.record(tx, command, { brandId });
     await this.publishChange(tx, change, command.actor, command.bookingId);
     return change;
   }

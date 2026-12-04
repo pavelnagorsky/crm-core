@@ -2,11 +2,14 @@ import { Prisma } from '@prisma/client';
 import { PaymentMethod } from '../enums/payment-method.enum.js';
 import { PaymentStatus } from '../enums/payment-status.enum.js';
 
-/** Payment of a visit or a sale as the lists show it. */
+/** Payment marks of a visit or a sale as the lists show them. */
 export interface PaymentSummary {
   status: PaymentStatus;
   /** Methods of the active payment: certificate, cash, card. */
   methods: PaymentMethod[];
-  /** Still to be paid; non-zero only for NOT_SPECIFIED and UNDERPAID. */
-  unpaid: Prisma.Decimal;
+  /**
+   * Marked cash, card and certificate net of refunds (the journal's paid amount). Metadata
+   * for cash register reconciliation, not a debt.
+   */
+  paidAmount: Prisma.Decimal;
 }

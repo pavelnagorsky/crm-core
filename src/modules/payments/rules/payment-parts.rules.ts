@@ -99,14 +99,13 @@ export function certificatesTotal(
  * - below 0: 409 CERTIFICATE_AMOUNT_EXCEEDS_DUE `{ requiredAmount }` (no change from a certificate);
  * - 0: no method (400 PAYMENT_SPLIT_INVALID with one);
  * - above 0: a method takes it (as `resolvePaymentParts`, `requiredAmount` of a mismatch is the
- *   remainder), unless money is not tracked: then the request has no method and the remainder
- *   stays unmarked.
+ *   remainder), or, with certificates and no method, it stays unmarked in any tracking mode.
+ * Neither a method nor certificates: 400 PAYMENT_SPLIT_INVALID.
  */
 export function planPaymentParts(
   request: PaymentSplit & { certificates: readonly CertificatePart[] },
   requiredAmount: Prisma.Decimal,
   amountDue: Prisma.Decimal,
-  moneyTracked: boolean,
 ): PaymentPartsPlan {
   const remainder = requiredAmount.minus(
     certificatesTotal(request.certificates),
@@ -119,7 +118,7 @@ export function planPaymentParts(
     );
   const certificates = [...request.certificates];
   if (request.method == null) {
-    if (remainder.gt(0) && moneyTracked) throw splitInvalid();
+    if (certificates.length === 0) throw splitInvalid();
     return { certificates, money: [] };
   }
   if (remainder.isZero()) throw splitInvalid();

@@ -49,8 +49,6 @@ export function moneyByCurrency(
           (count, document) => count + document.returnedLines,
           0,
         ),
-        unpaid: sum(group.map((document) => document.unpaid)),
-        unpaidCount: group.filter((document) => document.unpaid.gt(0)).length,
       };
     });
 }

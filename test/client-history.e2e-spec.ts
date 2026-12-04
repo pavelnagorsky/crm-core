@@ -610,7 +610,7 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
         status: 'PAID',
         methods: ['CASH'],
       });
-      expect(v1.row.payment?.unpaid.toFixed(2)).toBe('0.00');
+      expect(v1.row.payment?.paidAmount.toFixed(2)).toBe('120.00');
       expect(v1.locationName).toBe('here');
       expect(v1.timezone).toBe('Europe/Minsk');
       expect(v1.row.currency).toBe('BYN');
@@ -623,10 +623,10 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
       expect(v2.row.products.toFixed(2)).toBe('0.00');
       expect(v2.row.payment).toBeNull();
 
-      // Tracked, nothing recorded: the whole amount is owed.
+      // Tracked, nothing marked: no payment method yet, nothing is owed.
       const v3 = byId.get(data.v3.id)!;
       expect(v3.row.payment?.status).toBe('NOT_SPECIFIED');
-      expect(v3.row.payment?.unpaid.toFixed(2)).toBe('30.00');
+      expect(v3.row.payment?.paidAmount.toFixed(2)).toBe('0.00');
       expect(v3.row.currency).toBe('USD');
 
       // Totals: completed only, a currency of its own each.

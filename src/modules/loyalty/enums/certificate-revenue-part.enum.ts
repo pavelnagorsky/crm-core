@@ -4,6 +4,6 @@ export enum CertificateRevenuePart {
   SALE = 'SALE',
   /** Paid by certificates, net of refunds to them: the revenue was counted at the sale. */
   REDEEMED = 'REDEEMED',
-  /** Money paid back when a certificate was voided. */
+  /** Money paid back when a certificate was voided: `refundAmount` of its VOID line. */
   VOID_REFUND = 'VOID_REFUND',
 }

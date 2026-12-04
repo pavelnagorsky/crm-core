@@ -31,6 +31,7 @@ import {
   certificateExpiryDate,
   certificateValidUntil,
   isPastValidityAt,
+  notBeforeLatestEntry,
 } from '../rules/certificate-validity.rules.js';
 import {
   clientLinkEntry,
@@ -320,7 +321,11 @@ export class LoyaltyLedgerService {
     return voided;
   }
 
-  /** Manual void: VOID of the whole balance. An already VOIDED account stays as is. */
+  /**
+   * Manual void: VOID of the whole balance with the refund amount, if any. The line is dated
+   * `input.occurredAt` (the refund date), not before the latest line of the journal. An
+   * already VOIDED account stays as is.
+   */
   async voidAccount(
     tx: Tx,
     input: VoidCertificateInput,
@@ -328,8 +333,19 @@ export class LoyaltyLedgerService {
     const account = await this.lockOne(tx, input.accountId);
     const plan = planVoid(account);
     if (!plan) return { account, changed: false };
-    await this.writeEntries(tx, account, plan.entries, {
-      occurredAt: input.occurredAt,
+    const latest = await tx.loyaltyEntry.aggregate({
+      where: { accountId: account.id },
+      _max: { occurredAt: true },
+    });
+    const lines = plan.entries.map((entry) => ({
+      ...entry,
+      refundAmount: input.refundAmount,
+    }));
+    await this.writeEntries(tx, account, lines, {
+      occurredAt: notBeforeLatestEntry(
+        input.occurredAt,
+        latest._max.occurredAt,
+      ),
       actor: input.actor,
       locationId: input.locationId,
       reason: input.reason,
@@ -561,6 +577,7 @@ export class LoyaltyLedgerService {
         clientId: entry.clientId ?? null,
         validUntilFrom: entry.validUntilFrom ?? null,
         validUntilTo: entry.validUntilTo ?? null,
+        refundAmount: entry.refundAmount ?? null,
         reason: meta.reason ?? null,
         occurredAt,
         createdById: meta.actor.id ?? null,

@@ -153,7 +153,6 @@ describe('planPaymentParts', () => {
       request(PaymentInputMethod.CASH, [part('a', '300'), part('b', '200')]),
       d('1500'),
       d('1500'),
-      true,
     );
     expect(plan.certificates).toHaveLength(2);
     expect(money(plan)).toEqual([[PaymentMethod.CASH, '1000.00']]);
@@ -167,7 +166,6 @@ describe('planPaymentParts', () => {
       }),
       d('1500'),
       d('1500'),
-      true,
     );
     expect(money(plan)).toEqual([
       [PaymentMethod.CASH, '400.00'],
@@ -180,14 +178,13 @@ describe('planPaymentParts', () => {
       request(PaymentInputMethod.CARD, [part('a', '500')]),
       d('2000'),
       d('1500'),
-      true,
     );
     expect(money(plan)).toEqual([[PaymentMethod.CARD, '1500.00']]);
   });
 
   it('refuses certificates over the remainder: 409 CERTIFICATE_AMOUNT_EXCEEDS_DUE', () => {
     const error = thrownAppException(() =>
-      planPaymentParts(request(null, [part('a', '1500.01')]), d('1500'), d('1500'), true),
+      planPaymentParts(request(null, [part('a', '1500.01')]), d('1500'), d('1500')),
     );
     expect(error.errorCode).toBe(ErrorCode.CERTIFICATE_AMOUNT_EXCEEDS_DUE.code);
     expect(error.getStatus()).toBe(HttpStatus.CONFLICT);
@@ -196,32 +193,34 @@ describe('planPaymentParts', () => {
 
   it('takes no method when certificates cover everything', () => {
     expect(
-      money(planPaymentParts(request(null, [part('a', '1500')]), d('1500'), d('1500'), true)),
+      money(planPaymentParts(request(null, [part('a', '1500')]), d('1500'), d('1500'))),
     ).toEqual([]);
     const error = thrownAppException(() =>
       planPaymentParts(
         request(PaymentInputMethod.CASH, [part('a', '1500')]),
         d('1500'),
         d('1500'),
-        true,
       ),
     );
     expect(error.errorCode).toBe(ErrorCode.PAYMENT_SPLIT_INVALID.code);
   });
 
-  it('needs a method for a remainder only while money is tracked', () => {
-    const error = thrownAppException(() =>
-      planPaymentParts(request(null, [part('a', '500')]), d('1500'), d('1500'), true),
-    );
-    expect(error.errorCode).toBe(ErrorCode.PAYMENT_SPLIT_INVALID.code);
-    const untracked = planPaymentParts(
+  it('leaves the remainder unmarked when certificates come without a method', () => {
+    const plan = planPaymentParts(
       request(null, [part('a', '500')]),
       d('1500'),
       d('1500'),
-      false,
     );
-    expect(untracked.certificates).toHaveLength(1);
-    expect(untracked.money).toEqual([]);
+    expect(plan.certificates).toHaveLength(1);
+    expect(plan.money).toEqual([]);
+  });
+
+  it('refuses neither a method nor certificates: 400 PAYMENT_SPLIT_INVALID', () => {
+    const error = thrownAppException(() =>
+      planPaymentParts(request(null, []), d('1500'), d('1500')),
+    );
+    expect(error.errorCode).toBe(ErrorCode.PAYMENT_SPLIT_INVALID.code);
+    expect(error.getStatus()).toBe(HttpStatus.BAD_REQUEST);
   });
 
   it('checks a MIXED split against the remainder: 409 PAYMENT_AMOUNT_MISMATCH', () => {
@@ -233,7 +232,6 @@ describe('planPaymentParts', () => {
         }),
         d('1500'),
         d('1500'),
-        true,
       ),
     );
     expect(error.errorCode).toBe(ErrorCode.PAYMENT_AMOUNT_MISMATCH.code);
