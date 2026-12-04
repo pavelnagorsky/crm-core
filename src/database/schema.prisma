@@ -3332,3 +3332,24 @@ model PhoneCodeSms {
   @@index([createdAt])
   @@index([verificationId])
 }
+
+/// A domain event: written in the transaction of the change, handed to subscriber queues by the relay
+/// (docs/staff-notifications-events-plan.md).
+model DomainEvent {
+  id           String         @id @default(uuid())
+  type         String         @db.VarChar(100)
+  version      Int
+  brandId      String?
+  locationId   String?
+  actorId      String?
+  actorName    String         @db.VarChar(300)
+  actorRole    AuditActorRole
+  subjectType  String?        @db.VarChar(50)
+  subjectId    String?
+  data         Json
+  occurredAt   DateTime       @default(now())
+  dispatchedAt DateTime?
+
+  @@index([dispatchedAt, occurredAt])
+  @@index([subjectType, subjectId, occurredAt])
+}

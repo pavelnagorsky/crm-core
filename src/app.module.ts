@@ -39,6 +39,7 @@ import { OrdersModule } from './modules/orders/orders.module.js';
 import { PayrollModule } from './modules/payroll/payroll.module.js';
 import { ClientNotificationsModule } from './modules/client-notifications/client-notifications.module.js';
 import { StaffNotificationsModule } from './modules/staff-notifications/staff-notifications.module.js';
+import { DomainEventsModule } from './modules/domain-events/domain-events.module.js';
 import { CertificateLookupModule } from './modules/loyalty/lookup/certificate-lookup.module.js';
 import { LoyaltyCertificatesModule } from './modules/loyalty-certificates/loyalty-certificates.module.js';
 import { LoyaltyModule } from './modules/loyalty/loyalty.module.js';
@@ -81,6 +82,7 @@ import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.j
       useFactory: loggerConfig,
     }),
     EventEmitterModule.forRoot({ wildcard: true }),
+    DomainEventsModule,
     DatabaseModule,
     RedisModule,
     MetricsModule,

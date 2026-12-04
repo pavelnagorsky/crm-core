@@ -19,6 +19,28 @@ import { auditSnapshot } from '../utils/audit-snapshot.js';
 
 @Injectable()
 export class AuditService {
+  /** An audit entry of a domain event, in the transaction of the change it describes. */
+  record(
+    tx: Prisma.TransactionClient,
+    entry: Omit<AuditLogEvent, 'brandId'> & { brandId: string },
+  ): Promise<AuditLog> {
+    return tx.auditLog.create({
+      data: {
+        brandId: entry.brandId,
+        locationId: entry.locationId ?? null,
+        entityType: entry.entityType,
+        entityId: entry.entityId,
+        eventType: entry.eventType,
+        actionType: entry.actionType,
+        occurredAt: entry.occurredAt,
+        actorId: entry.actor.id ?? null,
+        actorName: entry.actor.name,
+        actorRole: entry.actor.role,
+        payload: entry.payload as object,
+      },
+    });
+  }
+
   async recordAccessChange(
     change: AccessChangeAuditInput,
     actor: AuditActor,
