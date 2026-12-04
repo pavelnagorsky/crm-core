@@ -45,6 +45,8 @@ describe('Access administration', () => {
     access as never,
     new PermissionCalculator(),
     {} as never,
+    {} as never,
+    {} as never,
   );
 
   beforeEach(() => {

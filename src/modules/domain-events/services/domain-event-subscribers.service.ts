@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
-import { Job } from 'pg-boss';
+import { JobWithMetadata } from 'pg-boss';
 import { runsBackgroundWork } from '../../../config/app-role.config.js';
 import { IAppConfig } from '../../../config/interfaces/app-config.interface.js';
 import { JobQueueService } from '../../../shared/queue/job-queue.service.js';
@@ -18,6 +18,7 @@ import {
 } from '../constants/domain-events.constants.js';
 import { DomainEventMessage } from '../interfaces/domain-event-message.interface.js';
 import { DomainEventType } from '../interfaces/domain-event-type.interface.js';
+import { DomainEventMetrics } from './domain-event-metrics.service.js';
 
 type Handler = (message: DomainEventMessage) => Promise<unknown>;
 
@@ -45,6 +46,7 @@ export class DomainEventSubscribers
     private readonly reflector: Reflector,
     private readonly jobQueue: JobQueueService,
     config: ConfigService,
+    private readonly metrics: DomainEventMetrics,
   ) {
     this.worker = runsBackgroundWork(config.get<IAppConfig>('app')!.role);
   }
@@ -61,9 +63,12 @@ export class DomainEventSubscribers
         if (!this.worker) continue;
         await boss.work(
           subscriber.queue,
-          { localConcurrency: DOMAIN_EVENT_WORKER_CONCURRENCY },
-          async ([job]: Job<DomainEventMessage>[]) =>
-            this.dispatch(subscriber, job.data),
+          {
+            localConcurrency: DOMAIN_EVENT_WORKER_CONCURRENCY,
+            includeMetadata: true,
+          },
+          async ([job]: JobWithMetadata<DomainEventMessage>[]) =>
+            this.work(subscriber, job),
         );
         this.working.push(subscriber.queue);
       }
@@ -77,6 +82,32 @@ export class DomainEventSubscribers
   async onModuleDestroy(): Promise<void> {
     for (const queue of this.working.splice(0))
       await this.jobQueue.boss.offWork(queue, { wait: true });
+  }
+
+  /**
+   * One job: the event routed to its handlers. A failure is thrown again for pg-boss to retry;
+   * on the last attempt the event is given up, which is logged and counted for the alert.
+   */
+  async work(
+    subscriber: Subscriber,
+    job: Pick<
+      JobWithMetadata<DomainEventMessage>,
+      'data' | 'retryCount' | 'retryLimit'
+    >,
+  ): Promise<void> {
+    try {
+      await this.dispatch(subscriber, job.data);
+    } catch (error) {
+      // pg-boss retries while retryCount < retryLimit; at the limit the job fails for good.
+      if (job.retryCount >= job.retryLimit) {
+        const { id, type } = job.data;
+        this.logger.error(
+          `domain event lost: queue=${subscriber.queue} type=${type} eventId=${id} error=${errorText(error)}`,
+        );
+        this.metrics.eventLost(subscriber.queue, type);
+      }
+      throw error;
+    }
   }
 
   async dispatch(
@@ -116,4 +147,8 @@ export class DomainEventSubscribers
     }
     return subscribers;
   }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

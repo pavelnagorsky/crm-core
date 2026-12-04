@@ -82,6 +82,7 @@ describe('SmsConnectionService', () => {
       checkedAt: NOW,
       connectedById: 'user-0',
       failureNotifiedAt: null,
+      lowBalanceNotifiedAt: null,
       createdAt: NOW,
       updatedAt: NOW,
       ...overrides,
@@ -105,7 +106,11 @@ describe('SmsConnectionService', () => {
         { name: 'NEW', ready: false },
       ],
     });
-    gateway.balance.mockResolvedValue({ sms: 100, money: '5.00' });
+    gateway.balance.mockResolvedValue({
+      sms: 100,
+      money: '5.00',
+      credits: '5.00',
+    });
     tx.smsConnection.upsert.mockImplementation(
       async ({ create }: { create: Partial<SmsConnection> }) => stored(create),
     );
@@ -206,7 +211,11 @@ describe('SmsConnectionService', () => {
         ],
         skipDuplicates: true,
       });
-      expect(result.balance).toEqual({ sms: 100, money: '5.00' });
+      expect(result.balance).toEqual({
+        sms: 100,
+        money: '5.00',
+        credits: '5.00',
+      });
     });
 
     it('keeps the reminders a location already has', async () => {

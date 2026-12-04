@@ -25,6 +25,8 @@ describe('Invitation creation and stable links', () => {
     access as never,
     new PermissionCalculator(),
     tokens,
+    {} as never,
+    {} as never,
   );
   const actor = tokenPayload(BusinessRole.MANAGER);
   const grants = [

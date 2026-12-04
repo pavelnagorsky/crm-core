@@ -1,6 +1,7 @@
 import { BookingStatus, ClientNoticeType } from '@prisma/client';
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
 import { BookingBefore } from '../interfaces/booking-before.interface.js';
+import { UnansweredRequest } from '../interfaces/unanswered-request.interface.js';
 
 /**
  * Facts of a booking. One action publishes one event in its transaction; who did it is the
@@ -83,3 +84,13 @@ export const BookingClientNoticeDue = defineDomainEvent<{
 export const BookingReviewRequestDue = defineDomainEvent<{
   bookingId: string;
 }>('booking.review-request-due');
+
+/**
+ * At 22:00 of the location: requests of this location day still PENDING whose start time has
+ * passed. One event per location and day, only when there are any. Actor SYSTEM.
+ */
+export const BookingRequestsUnanswered = defineDomainEvent<{
+  /** Location calendar day, `YYYY-MM-DD`. */
+  day: string;
+  requests: UnansweredRequest[];
+}>('booking.requests-unanswered');

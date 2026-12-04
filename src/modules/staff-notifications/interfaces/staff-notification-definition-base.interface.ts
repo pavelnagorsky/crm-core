@@ -11,6 +11,8 @@ export interface StaffNotificationDefinitionBase {
   scope: StaffNotificationDefinitionScope;
   /** The client did it: «Отменена клиентом». */
   byClient: boolean;
+  /** The author of the event gets it too (low stock after their own document). */
+  notifyActor: boolean;
   reach: StaffNotificationReach;
   /** The event is of this definition (`on` matched): e.g. only clients' actions. */
   applies(event: DomainEventMessage): boolean;

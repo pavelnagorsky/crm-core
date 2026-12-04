@@ -16,6 +16,8 @@ export const lowStock = defineStaffNotification({
   kind: StaffNotificationKind.LOW_STOCK,
   topic: StaffNotificationTopic.LOW_STOCK,
   source: (event) => locationSource(event.locationId),
+  // As before events: the one who posted a stock document hears about low stock too.
+  notifyActor: true,
   audience: { byAccess: (access) => access.inventory },
   data: (_source, event) => ({
     kind: StaffNotificationKind.LOW_STOCK,

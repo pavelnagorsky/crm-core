@@ -3,12 +3,15 @@ import {
   ProductUnit,
   SmsProviderKind,
   StaffNotificationKind,
+  SubscriptionNoticeKind,
 } from '@prisma/client';
 import { SmsServiceError } from '../../../shared/sms/enums/sms-service-error.enum.js';
+import { StaffNotificationAccess } from '../../access/interfaces/staff-notification-access.interface.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
 import { StaffNotificationLinkType } from '../enums/staff-notification-link-type.enum.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
+import { StaffNotificationAddressed } from '../interfaces/staff-notification-addressed.interface.js';
 import { StaffNotificationsSubscriber } from './staff-notifications.subscriber.js';
 
 const START = new Date('2026-12-05T10:00:00Z');
@@ -36,6 +39,8 @@ function booking(staffUserId: string | null): StaffNoticeBooking {
   };
 }
 
+const SYSTEM = { name: 'Система', role: AuditActorRole.SYSTEM };
+
 function event(
   type: string,
   data: unknown,
@@ -43,14 +48,15 @@ function event(
     name: 'Анна',
     role: AuditActorRole.CLIENT,
   },
+  place: { brandId?: string | null; locationId?: string | null } = {},
 ): DomainEventMessage {
   return {
     id: 'event-1',
     type,
     version: 1,
     occurredAt: '2026-12-02T09:00:00.000Z',
-    brandId: 'brand',
-    locationId: 'loc',
+    brandId: place.brandId === undefined ? 'brand' : place.brandId,
+    locationId: place.locationId === undefined ? 'loc' : place.locationId,
     actor,
     subject: null,
     data,
@@ -67,6 +73,51 @@ const before = {
   serviceIds: ['haircut'],
 };
 
+function access(
+  overrides: Partial<StaffNotificationAccess>,
+): StaffNotificationAccess {
+  return {
+    bookings: null,
+    manageSettings: false,
+    inventory: false,
+    loyalty: false,
+    staffSchedule: false,
+    manageTeam: false,
+    owner: false,
+    master: false,
+    locationCount: 1,
+    ...overrides,
+  };
+}
+
+// Irina owns the brand, Maria runs «Центр», Olga and Dmitry are masters, Pavel keeps the stock.
+const READERS = new Map([
+  [
+    'irina',
+    access({
+      bookings: 'ALL',
+      manageSettings: true,
+      inventory: true,
+      loyalty: true,
+      staffSchedule: true,
+      manageTeam: true,
+      owner: true,
+    }),
+  ],
+  [
+    'maria',
+    access({
+      bookings: 'ALL',
+      manageSettings: true,
+      inventory: true,
+      manageTeam: true,
+    }),
+  ],
+  ['olga', access({ bookings: 'OWN' })],
+  ['dmitry', access({ bookings: 'OWN' })],
+  ['pavel', access({ inventory: true })],
+]);
+
 function setup(current: StaffNoticeBooking | null = booking('dmitry')) {
   const tx = {};
   const rows = {
@@ -79,61 +130,53 @@ function setup(current: StaffNoticeBooking | null = booking('dmitry')) {
       id: `row-${change.userId}`,
       userId: change.userId,
     })),
-    createDrafts: vi.fn(
-      async (_draft: unknown, _origin: unknown, userIds: string[]) =>
-        userIds.map((userId) => ({ id: `row-${userId}`, userId })),
+    createRows: vi.fn(
+      async (
+        _place: unknown,
+        _origin: unknown,
+        addressed: StaffNotificationAddressed[],
+      ) => addressed.map(({ userId }) => ({ id: `row-${userId}`, userId })),
     ),
   };
-  const settings = { findMany: vi.fn().mockResolvedValue(new Map()) };
+  const settings = { findForTopic: vi.fn().mockResolvedValue(new Map()) };
   const reader = {
     booking: vi.fn().mockResolvedValue(current),
     staffUserIds: vi.fn().mockResolvedValue(['olga']),
     review: vi.fn(),
+    transfer: vi.fn(),
     locationBrands: vi.fn().mockResolvedValue(new Map([['loc', 'brand']])),
   };
-  const access = {
-    bookingReaders: vi.fn().mockResolvedValue(
-      new Map([
-        [
-          'maria',
-          {
-            all: true,
-            manageSettings: true,
-            inventory: true,
-            locationCount: 1,
-          },
-        ],
-        [
-          'olga',
-          {
-            all: false,
-            manageSettings: false,
-            inventory: false,
-            locationCount: 1,
-          },
-        ],
-        [
-          'dmitry',
-          {
-            all: false,
-            manageSettings: false,
-            inventory: false,
-            locationCount: 1,
-          },
-        ],
-      ]),
-    ),
+  const accessService = {
+    staffNotificationReaders: vi.fn().mockResolvedValue(READERS),
+    staffNotificationBrandReaders: vi
+      .fn()
+      .mockResolvedValue(
+        new Map([...READERS].filter(([userId]) => userId !== 'pavel')),
+      ),
   };
   const queue = { send: vi.fn() };
   const subscriber = new StaffNotificationsSubscriber(
     rows as never,
     settings as never,
     reader as never,
-    access as never,
+    accessService as never,
     queue as never,
   );
-  return { subscriber, rows, reader, queue, tx };
+  return { subscriber, rows, reader, queue, tx, accessService, settings };
 }
+
+/** The rows of the only createRows call: who got what. */
+function addressed(
+  rows: ReturnType<typeof setup>['rows'],
+): StaffNotificationAddressed[] {
+  expect(rows.createRows).toHaveBeenCalledOnce();
+  return [...rows.createRows.mock.calls[0][2]].sort((a, b) =>
+    a.userId.localeCompare(b.userId),
+  );
+}
+
+const users = (rows: ReturnType<typeof setup>['rows']) =>
+  addressed(rows).map((row) => row.userId);
 
 describe('StaffNotificationsSubscriber', () => {
   it('a colleague reassigning a booking folds into a row per master, 2 minutes later', async () => {
@@ -190,6 +233,18 @@ describe('StaffNotificationsSubscriber', () => {
     expect(rows.createChange).not.toHaveBeenCalled();
   });
 
+  it('a master without booking read gets no folded change', async () => {
+    const { subscriber, rows } = setup(booking('pavel'));
+    await subscriber.handle(
+      event(
+        'booking.created',
+        { bookingId: 'b1', status: BookingStatus.CONFIRMED },
+        maria,
+      ),
+    );
+    expect(rows.createChange).not.toHaveBeenCalled();
+  });
+
   it('a redelivered change finds its rows by the event and does nothing', async () => {
     const { subscriber, rows, queue } = setup();
     rows.usersWithSource.mockResolvedValue(new Set(['olga', 'dmitry']));
@@ -222,7 +277,6 @@ describe('StaffNotificationsSubscriber', () => {
 
   it('a cancelled booking brought back by a status change folds for its master', async () => {
     const { subscriber, rows } = setup();
-    rows.usersWithSource.mockResolvedValue(new Set());
     await subscriber.handle(
       event(
         'booking.status-changed',
@@ -249,35 +303,39 @@ describe('StaffNotificationsSubscriber', () => {
     await subscriber.handle(
       event('booking.cancelled', { bookingId: 'b1', before, reason: null }),
     );
-    expect(rows.createDrafts).toHaveBeenCalledWith(
-      expect.objectContaining({
+    const content = {
+      data: {
+        kind: StaffNotificationKind.BOOKING_CANCELLED,
+        clientName: 'Анна К.',
+        serviceTitle: 'Стрижка',
+        staffName: 'Дмитрий',
+        startAt: START.toISOString(),
+        endAt: END.toISOString(),
+        previousStartAt: null,
+      },
+      link: {
+        type: StaffNotificationLinkType.BOOKING,
         locationId: 'loc',
         bookingId: 'b1',
-        data: {
-          kind: StaffNotificationKind.BOOKING_CANCELLED,
-          clientName: 'Анна К.',
-          serviceTitle: 'Стрижка',
-          staffName: 'Дмитрий',
-          startAt: START.toISOString(),
-          endAt: END.toISOString(),
-          previousStartAt: null,
-        },
-        link: {
-          type: StaffNotificationLinkType.BOOKING,
-          locationId: 'loc',
-          bookingId: 'b1',
-        },
-      }),
+      },
+    };
+    expect(rows.createRows).toHaveBeenCalledWith(
+      expect.objectContaining({ locationId: 'loc', bookingId: 'b1' }),
       {
         sourceEventId: 'event-1',
         brandId: 'brand',
         kind: StaffNotificationKind.BOOKING_CANCELLED,
         byClient: true,
       },
-      ['maria', 'dmitry'],
+      expect.any(Array),
       expect.any(Date),
       expect.anything(),
     );
+    expect(addressed(rows)).toEqual([
+      { userId: 'dmitry', ...content },
+      { userId: 'irina', ...content },
+      { userId: 'maria', ...content },
+    ]);
   });
 
   it('a client reschedule keeps the start before the move', async () => {
@@ -289,36 +347,27 @@ describe('StaffNotificationsSubscriber', () => {
         previousServicesTotal: '45.00',
       }),
     );
-    expect(rows.createDrafts).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          kind: StaffNotificationKind.BOOKING_CHANGED,
-          previousStartAt: '2026-12-05T08:00:00.000Z',
-        }),
-      }),
-      expect.objectContaining({ kind: StaffNotificationKind.BOOKING_CHANGED }),
-      expect.any(Array),
-      expect.any(Date),
-      expect.anything(),
-    );
+    expect(addressed(rows)[0].data).toMatchObject({
+      kind: StaffNotificationKind.BOOKING_CHANGED,
+      previousStartAt: '2026-12-05T08:00:00.000Z',
+    });
   });
 
   it('a redelivered event queues only the rows created now', async () => {
     const { subscriber, rows, queue } = setup();
-    rows.createDrafts.mockResolvedValue([]);
+    rows.createRows.mockResolvedValue([]);
     await subscriber.handle(
       event('booking.created', {
         bookingId: 'b1',
         status: BookingStatus.PENDING,
       }),
     );
-    expect(rows.createDrafts).toHaveBeenCalledWith(
+    expect(rows.createRows).toHaveBeenCalledWith(
+      expect.anything(),
       expect.objectContaining({
-        data: expect.objectContaining({
-          kind: StaffNotificationKind.BOOKING_REQUESTED,
-        }),
+        sourceEventId: 'event-1',
+        kind: StaffNotificationKind.BOOKING_REQUESTED,
       }),
-      expect.objectContaining({ sourceEventId: 'event-1' }),
       expect.any(Array),
       expect.any(Date),
       expect.anything(),
@@ -331,7 +380,7 @@ describe('StaffNotificationsSubscriber', () => {
     await subscriber.handle(
       event('booking.confirmed', { bookingId: 'b1', before }),
     );
-    expect(rows.createDrafts).not.toHaveBeenCalled();
+    expect(rows.createRows).not.toHaveBeenCalled();
   });
 
   it('a broken SMS service reaches those who manage the location at once, without a booking', async () => {
@@ -343,15 +392,12 @@ describe('StaffNotificationsSubscriber', () => {
           provider: SmsProviderKind.ROCKET_SMS,
           error: SmsServiceError.NO_MONEY,
         },
-        { name: 'Система', role: AuditActorRole.SYSTEM },
+        SYSTEM,
       ),
     );
-    expect(rows.createDrafts).toHaveBeenCalledWith(
-      {
-        locationId: 'loc',
-        bookingId: null,
-        reviewId: null,
-        ownUserIds: [],
+    expect(addressed(rows)).toEqual(
+      ['irina', 'maria'].map((userId) => ({
+        userId,
         data: {
           kind: StaffNotificationKind.SMS_SERVICE_FAILED,
           smsProvider: SmsProviderKind.ROCKET_SMS,
@@ -361,11 +407,7 @@ describe('StaffNotificationsSubscriber', () => {
           type: StaffNotificationLinkType.SMS_CONNECTION,
           locationId: 'loc',
         },
-      },
-      expect.objectContaining({ byClient: false }),
-      ['maria'],
-      expect.any(Date),
-      expect.anything(),
+      })),
     );
   });
 
@@ -385,35 +427,17 @@ describe('StaffNotificationsSubscriber', () => {
         maria,
       ),
     );
-    expect(rows.createDrafts).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: {
-          kind: StaffNotificationKind.LOW_STOCK,
-          products: [
-            {
-              name: 'Бальзам',
-              unit: ProductUnit.PIECE,
-              quantityOnHand: '1.000',
-              reorderLevel: '2.000',
-            },
-            {
-              name: 'Шампунь',
-              unit: ProductUnit.PIECE,
-              quantityOnHand: '1.000',
-              reorderLevel: '2.000',
-            },
-          ],
-        },
-        link: {
-          type: StaffNotificationLinkType.INVENTORY_LOW_STOCK,
-          locationId: 'loc',
-        },
-      }),
-      expect.anything(),
-      ['maria'],
-      expect.any(Date),
-      expect.anything(),
-    );
+    expect(users(rows)).toEqual(['irina', 'maria', 'pavel']);
+    expect(addressed(rows)[0]).toMatchObject({
+      data: {
+        kind: StaffNotificationKind.LOW_STOCK,
+        products: [{ name: 'Бальзам' }, { name: 'Шампунь' }],
+      },
+      link: {
+        type: StaffNotificationLinkType.INVENTORY_LOW_STOCK,
+        locationId: 'loc',
+      },
+    });
   });
 
   it('a review without a booking leads to the reviews', async () => {
@@ -431,26 +455,361 @@ describe('StaffNotificationsSubscriber', () => {
     await subscriber.handle(
       event('review.created', { reviewId: 'r1', bookingId: null, rating: 5 }),
     );
-    expect(rows.createDrafts).toHaveBeenCalledWith(
-      expect.objectContaining({
-        reviewId: 'r1',
-        ownUserIds: ['olga'],
-        data: {
-          kind: StaffNotificationKind.REVIEW_CREATED,
-          rating: 5,
-          clientName: 'Анна К.',
-          serviceTitle: null,
-          staffName: null,
-          startAt: null,
-          endAt: null,
-        },
-        link: { type: StaffNotificationLinkType.REVIEWS, locationId: 'loc' },
-      }),
+    expect(rows.createRows).toHaveBeenCalledWith(
+      expect.objectContaining({ reviewId: 'r1', ownUserIds: ['olga'] }),
       expect.objectContaining({ byClient: true }),
-      ['maria', 'olga'],
+      expect.any(Array),
       expect.any(Date),
       expect.anything(),
     );
+    expect(users(rows)).toEqual(['irina', 'maria', 'olga']);
+    expect(addressed(rows)[0]).toMatchObject({
+      data: {
+        kind: StaffNotificationKind.REVIEW_CREATED,
+        rating: 5,
+        clientName: 'Анна К.',
+        serviceTitle: null,
+      },
+      link: { type: StaffNotificationLinkType.REVIEWS, locationId: 'loc' },
+    });
+  });
+
+  describe('stage B', () => {
+    it('a subscription reminder: the owners, a row of the whole brand', async () => {
+      const { subscriber, rows, accessService, settings } = setup();
+      await subscriber.handle(
+        event(
+          'billing.subscription-notice-due',
+          {
+            subscriptionId: 's1',
+            kind: SubscriptionNoticeKind.TRIAL_ENDING,
+            endsAt: '2026-12-07T00:00:00.000Z',
+          },
+          SYSTEM,
+          { locationId: null },
+        ),
+      );
+      expect(accessService.staffNotificationBrandReaders).toHaveBeenCalledWith(
+        'brand',
+        [],
+      );
+      expect(accessService.staffNotificationReaders).not.toHaveBeenCalled();
+      expect(settings.findForTopic).toHaveBeenCalledWith(
+        expect.any(Array),
+        null,
+        'brand',
+        'SUBSCRIPTION',
+      );
+      expect(rows.createRows).toHaveBeenCalledWith(
+        expect.objectContaining({ locationId: null }),
+        expect.objectContaining({
+          brandId: 'brand',
+          kind: StaffNotificationKind.SUBSCRIPTION_NOTICE,
+        }),
+        expect.any(Array),
+        expect.any(Date),
+        expect.anything(),
+      );
+      expect(addressed(rows)).toEqual([
+        {
+          userId: 'irina',
+          data: {
+            kind: StaffNotificationKind.SUBSCRIPTION_NOTICE,
+            notice: SubscriptionNoticeKind.TRIAL_ENDING,
+            endsAt: '2026-12-07T00:00:00.000Z',
+          },
+          link: { type: StaffNotificationLinkType.BILLING },
+        },
+      ]);
+    });
+
+    it('unanswered requests: a master gets their requests, the location followers all, nobody an empty row', async () => {
+      const { subscriber, rows } = setup();
+      const request = (
+        bookingId: string,
+        staffUserIds: string[],
+        clientName: string | null,
+        startAt: string,
+      ) => ({ bookingId, staffUserIds, clientName, startAt });
+      await subscriber.handle(
+        event(
+          'booking.requests-unanswered',
+          {
+            day: '2026-12-04',
+            requests: [
+              request('b3', ['dmitry'], 'Олег Петров', '2026-12-04T15:00:00Z'),
+              request('b1', ['olga'], 'Анна Козлова', '2026-12-04T09:00:00Z'),
+              request('b2', ['olga'], null, '2026-12-04T12:00:00Z'),
+              request('b4', ['olga'], 'Вера', '2026-12-04T16:00:00Z'),
+              request('b5', [], 'Ян Л.', '2026-12-04T17:00:00Z'),
+            ],
+          },
+          SYSTEM,
+        ),
+      );
+      const link = {
+        type: StaffNotificationLinkType.CALENDAR_DAY,
+        locationId: 'loc',
+        day: '2026-12-04',
+      };
+      const data = (count: number, clientNames: string[]) => ({
+        kind: StaffNotificationKind.REQUESTS_UNANSWERED,
+        day: '2026-12-04',
+        count,
+        clientNames,
+      });
+      const everything = data(5, ['Анна К.', 'Олег П.', 'Вера']);
+      expect(addressed(rows)).toEqual([
+        { userId: 'dmitry', data: data(1, ['Олег П.']), link },
+        { userId: 'irina', data: everything, link },
+        { userId: 'maria', data: everything, link },
+        { userId: 'olga', data: data(3, ['Анна К.', 'Вера']), link },
+      ]);
+    });
+
+    it('schedule ending: who changes the schedule gets all, a master only their line', async () => {
+      const { subscriber, rows } = setup();
+      await subscriber.handle(
+        event(
+          'staff.schedule-ending',
+          {
+            staff: [
+              {
+                staffId: 's-olga',
+                userId: 'olga',
+                name: 'Ольга',
+                lastShiftDay: '2026-12-11',
+              },
+              {
+                staffId: 's-dmitry',
+                userId: 'dmitry',
+                name: 'Дмитрий',
+                lastShiftDay: '2026-12-11',
+              },
+              {
+                staffId: 's-anna',
+                userId: null,
+                name: 'Анна',
+                lastShiftDay: '2026-12-10',
+              },
+            ],
+          },
+          SYSTEM,
+        ),
+      );
+      expect(addressed(rows)).toEqual([
+        {
+          userId: 'dmitry',
+          data: {
+            kind: StaffNotificationKind.SCHEDULE_ENDING,
+            staff: [{ name: 'Дмитрий', lastShiftDay: '2026-12-11' }],
+            own: true,
+          },
+          link: {
+            type: StaffNotificationLinkType.STAFF_SCHEDULE,
+            locationId: 'loc',
+            staffId: 's-dmitry',
+          },
+        },
+        {
+          userId: 'irina',
+          data: {
+            kind: StaffNotificationKind.SCHEDULE_ENDING,
+            staff: [
+              { name: 'Анна', lastShiftDay: '2026-12-10' },
+              { name: 'Дмитрий', lastShiftDay: '2026-12-11' },
+              { name: 'Ольга', lastShiftDay: '2026-12-11' },
+            ],
+            own: false,
+          },
+          link: {
+            type: StaffNotificationLinkType.STAFF_SCHEDULE,
+            locationId: 'loc',
+            staffId: null,
+          },
+        },
+        expect.objectContaining({
+          userId: 'olga',
+          data: expect.objectContaining({ own: true }),
+        }),
+      ]);
+    });
+
+    it('SMS balance: those who manage the SMS connection', async () => {
+      const { subscriber, rows } = setup();
+      await subscriber.handle(
+        event(
+          'sms.balance-low',
+          { smsLeft: 210, moneyLeft: null, daysLeft: 5 },
+          SYSTEM,
+        ),
+      );
+      expect(users(rows)).toEqual(['irina', 'maria']);
+      expect(addressed(rows)[0]).toMatchObject({
+        data: {
+          kind: StaffNotificationKind.SMS_BALANCE_LOW,
+          smsLeft: 210,
+          moneyLeft: null,
+          daysLeft: 5,
+        },
+        link: { type: StaffNotificationLinkType.SMS_CONNECTION },
+      });
+    });
+
+    it('a transfer: who sees the stock at the destination, never its author', async () => {
+      const { subscriber, rows, reader } = setup();
+      reader.transfer.mockResolvedValue({
+        id: 'doc1',
+        sourceLocationName: 'Север',
+        productCount: 5,
+      });
+      await subscriber.handle(
+        event(
+          'inventory.transfer-received',
+          { documentId: 'doc1', sourceLocationId: 'north' },
+          maria,
+        ),
+      );
+      expect(users(rows)).toEqual(['irina', 'pavel']);
+      expect(addressed(rows)[0]).toMatchObject({
+        data: {
+          kind: StaffNotificationKind.TRANSFER_RECEIVED,
+          documentId: 'doc1',
+          sourceLocationName: 'Север',
+          productCount: 5,
+        },
+        link: {
+          type: StaffNotificationLinkType.INVENTORY_DOCUMENT,
+          locationId: 'loc',
+          documentId: 'doc1',
+        },
+      });
+    });
+
+    it('a voided transfer that is gone tells nobody', async () => {
+      const { subscriber, rows, reader } = setup();
+      reader.transfer.mockResolvedValue(null);
+      await subscriber.handle(
+        event(
+          'inventory.transfer-receipt-voided',
+          { documentId: 'doc1', sourceLocationId: 'north' },
+          maria,
+        ),
+      );
+      expect(rows.createRows).not.toHaveBeenCalled();
+    });
+
+    it('an accepted location invitation: the inviter and the owners, not the person', async () => {
+      const { subscriber, rows, accessService } = setup();
+      await subscriber.handle(
+        event(
+          'access.invitation-accepted',
+          {
+            invitationId: 'i1',
+            userId: 'olga',
+            invitedByUserId: 'maria',
+            name: 'Ольга Смирнова',
+            roleTitle: 'Мастер',
+          },
+          { id: 'olga', name: 'Ольга', role: AuditActorRole.STAFF },
+        ),
+      );
+      expect(accessService.staffNotificationReaders).toHaveBeenCalledWith(
+        'loc',
+        ['maria'],
+      );
+      expect(addressed(rows)).toEqual(
+        ['irina', 'maria'].map((userId) => ({
+          userId,
+          data: {
+            kind: StaffNotificationKind.INVITATION_ACCEPTED,
+            name: 'Ольга Смирнова',
+            roleTitle: 'Мастер',
+          },
+          link: {
+            type: StaffNotificationLinkType.TEAM_MEMBER,
+            locationId: 'loc',
+            userId: 'olga',
+          },
+        })),
+      );
+    });
+
+    it('an accepted brand invitation makes rows of the whole brand', async () => {
+      const { subscriber, rows } = setup();
+      await subscriber.handle(
+        event(
+          'access.invitation-accepted',
+          {
+            invitationId: 'i1',
+            userId: 'new',
+            invitedByUserId: null,
+            name: 'Мария Иванова',
+            roleTitle: null,
+          },
+          { id: 'new', name: 'Мария', role: AuditActorRole.STAFF },
+          { locationId: null },
+        ),
+      );
+      expect(rows.createRows.mock.calls[0][0]).toMatchObject({
+        locationId: null,
+      });
+      expect(addressed(rows)).toEqual([
+        expect.objectContaining({
+          userId: 'irina',
+          link: {
+            type: StaffNotificationLinkType.TEAM_MEMBER,
+            locationId: null,
+            userId: 'new',
+          },
+        }),
+      ]);
+    });
+
+    it('expiring certificates: who sees the certificates of the location', async () => {
+      const { subscriber, rows } = setup();
+      await subscriber.handle(
+        event(
+          'loyalty.certificates-expiring',
+          {
+            count: 2,
+            balance: '150.00',
+            currency: 'BYN',
+            until: '2026-12-18',
+          },
+          SYSTEM,
+        ),
+      );
+      expect(addressed(rows)).toEqual([
+        {
+          userId: 'irina',
+          data: {
+            kind: StaffNotificationKind.CERTIFICATES_EXPIRING,
+            count: 2,
+            balance: '150.00',
+            currency: 'BYN',
+            until: '2026-12-18',
+          },
+          link: {
+            type: StaffNotificationLinkType.CERTIFICATES_EXPIRING,
+            locationId: 'loc',
+          },
+        },
+      ]);
+    });
+
+    it('a location notification without a location tells nobody', async () => {
+      const { subscriber, rows } = setup();
+      await subscriber.handle(
+        event(
+          'sms.balance-low',
+          { smsLeft: 1, moneyLeft: null, daysLeft: 0 },
+          SYSTEM,
+          { locationId: null },
+        ),
+      );
+      expect(rows.createRows).not.toHaveBeenCalled();
+    });
   });
 
   it('a failure reaches pg-boss, which retries the event', async () => {

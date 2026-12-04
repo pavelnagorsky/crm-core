@@ -33,6 +33,7 @@ function setup(row = certificateRow()) {
     clientNotifications as never,
     notifications as never,
     locations as never,
+    { claim: vi.fn().mockResolvedValue(true) } as never,
   );
   const service = new CertificateSendService(
     locations as never,

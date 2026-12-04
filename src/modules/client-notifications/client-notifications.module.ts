@@ -12,7 +12,6 @@ import { SmsStatusCron } from './jobs/sms-status.cron.js';
 import { BookingEmailService } from './services/booking-email.service.js';
 import { BookingShortLinkService } from './services/booking-short-link.service.js';
 import { BookingSmsService } from './services/booking-sms.service.js';
-import { ClientNotificationInbox } from './services/client-notification-inbox.service.js';
 import { ClientNotificationSettingsService } from './services/client-notification-settings.service.js';
 import { ClientNotificationsFacade } from './client-notifications.facade.js';
 import { ClientNotificationsService } from './services/client-notifications.service.js';
@@ -47,7 +46,6 @@ import { BookingEventsSubscriber } from './subscribers/booking-events.subscriber
     BookingEventsSubscriber,
     BookingShortLinkService,
     BookingSmsService,
-    ClientNotificationInbox,
     ClientNotificationSettingsService,
     ClientNotificationsService,
     ClientNotificationsFacade,

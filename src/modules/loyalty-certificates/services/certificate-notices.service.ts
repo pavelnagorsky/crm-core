@@ -12,6 +12,7 @@ import {
   DomainEventSubscriber,
   OnDomainEvent,
 } from '../../domain-events/decorators/on-domain-event.decorator.js';
+import { DomainEventInbox } from '../../domain-events/services/domain-event-inbox.service.js';
 import type { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
 import type { DomainEventData } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { LocationService } from '../../location/services/location.service.js';
@@ -23,6 +24,7 @@ import { CertificateEmailData } from '../../notifications/interfaces/certificate
 import { CertificateNotification } from '../../notifications/messages/certificate.notification.js';
 import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { CERTIFICATE_ROW_INCLUDE } from '../constants/certificate-row.include.js';
+import { CERTIFICATE_EVENTS_QUEUE } from '../constants/loyalty-certificates.constants.js';
 import { CertificateRow } from '../interfaces/certificate-row.interface.js';
 import { CertificateSendResult } from '../interfaces/certificate-send-result.interface.js';
 import {
@@ -39,7 +41,7 @@ import { CertificateRedeemedNotice } from '../interfaces/certificate-redeemed-no
  * from the salon. The automatic ones go only to the client of the certificate.
  */
 @Injectable()
-@DomainEventSubscriber('loyalty-certificates.events')
+@DomainEventSubscriber(CERTIFICATE_EVENTS_QUEUE)
 export class CertificateNoticesService {
   private readonly logger = new Logger(CertificateNoticesService.name);
 
@@ -49,6 +51,7 @@ export class CertificateNoticesService {
     private readonly clientNotifications: ClientNotificationsFacade,
     private readonly notifications: NotificationsService,
     private readonly locations: LocationService,
+    private readonly inbox: DomainEventInbox,
   ) {}
 
   /** SMS can go from the location: the send window shows the phone field only then. */
@@ -111,8 +114,8 @@ export class CertificateNoticesService {
 
   /**
    * `CertificateRedeemed`: the client of the certificate learns that a payment spent it. Without
-   * a client nothing goes. The SMS and the email are queued in one transaction, so a failed
-   * attempt queues nothing and its retry does not send twice.
+   * a client nothing goes. The mark of the event, the SMS and the email commit together: a failed
+   * attempt queues nothing, and a redelivered event finds its mark and sends nothing twice.
    */
   @OnDomainEvent(CertificateRedeemed)
   async onRedeemed(
@@ -121,9 +124,17 @@ export class CertificateNoticesService {
     const { accountId, amount, paymentOperationId } = message.data;
     if (!message.locationId) return;
     const locationId = message.locationId;
-    const sent = await this.db.$transaction((tx) =>
-      this.redeemed({ accountId, amount, locationId }, tx),
-    );
+    const sent = await this.db.$transaction(async (tx) => {
+      if (!(await this.inbox.claim(tx, message, CERTIFICATE_EVENTS_QUEUE)))
+        return null;
+      return this.redeemed({ accountId, amount, locationId }, tx);
+    });
+    if (!sent) {
+      this.logger.log(
+        `certificate redeemed notice already handled: accountId=${accountId} eventId=${message.id}`,
+      );
+      return;
+    }
     this.logger.log(
       `certificate redeemed notice: accountId=${accountId} operationId=${paymentOperationId} sms=${sent.sms} email=${sent.email}`,
     );

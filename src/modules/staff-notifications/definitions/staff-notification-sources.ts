@@ -1,6 +1,7 @@
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
 import { StaffNoticeBookingSource } from '../interfaces/staff-notice-booking-source.interface.js';
+import { StaffNotificationPlace } from '../interfaces/staff-notification-place.interface.js';
 import { StaffNotificationSource } from '../interfaces/staff-notification-source.interface.js';
 import type { StaffNoticeReader } from '../services/staff-notice-reader.service.js';
 
@@ -31,4 +32,11 @@ export function locationSource(
   return Promise.resolve(
     locationId ? { locationId, bookingId: null, reviewId: null } : null,
   );
+}
+
+/** A notification of a location, or of the whole brand when there is none. */
+export function placeSource(
+  locationId: string | null,
+): Promise<StaffNotificationPlace> {
+  return Promise.resolve({ locationId, bookingId: null, reviewId: null });
 }

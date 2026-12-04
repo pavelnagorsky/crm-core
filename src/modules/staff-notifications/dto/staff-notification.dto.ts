@@ -3,15 +3,28 @@ import { StaffNotification, StaffNotificationKind } from '@prisma/client';
 import { StaffNotificationLinkType } from '../enums/staff-notification-link-type.enum.js';
 import type { StaffNotificationData } from '../interfaces/staff-notification-data.type.js';
 import type { StaffNotificationLink } from '../interfaces/staff-notification-link.type.js';
+import { StaffNotificationBillingLinkDto } from './staff-notification-billing-link.dto.js';
 import { StaffNotificationBookingDataDto } from './staff-notification-booking-data.dto.js';
 import { StaffNotificationBookingLinkDto } from './staff-notification-booking-link.dto.js';
+import { StaffNotificationCalendarDayLinkDto } from './staff-notification-calendar-day-link.dto.js';
+import { StaffNotificationCertificatesDataDto } from './staff-notification-certificates-data.dto.js';
+import { StaffNotificationCertificatesLinkDto } from './staff-notification-certificates-link.dto.js';
+import { StaffNotificationInventoryDocumentLinkDto } from './staff-notification-inventory-document-link.dto.js';
 import { StaffNotificationInventoryLinkDto } from './staff-notification-inventory-link.dto.js';
+import { StaffNotificationInvitationDataDto } from './staff-notification-invitation-data.dto.js';
 import { StaffNotificationLowStockDataDto } from './staff-notification-low-stock-data.dto.js';
 import { StaffNotificationReviewDataDto } from './staff-notification-review-data.dto.js';
 import { StaffNotificationReviewsLinkDto } from './staff-notification-reviews-link.dto.js';
+import { StaffNotificationScheduleEndingDataDto } from './staff-notification-schedule-ending-data.dto.js';
+import { StaffNotificationSmsBalanceDataDto } from './staff-notification-sms-balance-data.dto.js';
 import { StaffNotificationSmsConnectionLinkDto } from './staff-notification-sms-connection-link.dto.js';
 import { StaffNotificationSmsFailedDataDto } from './staff-notification-sms-failed-data.dto.js';
 import { StaffNotificationSmsServiceDataDto } from './staff-notification-sms-service-data.dto.js';
+import { StaffNotificationStaffScheduleLinkDto } from './staff-notification-staff-schedule-link.dto.js';
+import { StaffNotificationSubscriptionDataDto } from './staff-notification-subscription-data.dto.js';
+import { StaffNotificationTeamMemberLinkDto } from './staff-notification-team-member-link.dto.js';
+import { StaffNotificationTransferDataDto } from './staff-notification-transfer-data.dto.js';
+import { StaffNotificationRequestsUnansweredDataDto } from './staff-notification-requests-unanswered-data.dto.js';
 
 const BOOKING_DATA = getSchemaPath(StaffNotificationBookingDataDto);
 
@@ -22,10 +35,23 @@ const BOOKING_DATA = getSchemaPath(StaffNotificationBookingDataDto);
   StaffNotificationSmsFailedDataDto,
   StaffNotificationSmsServiceDataDto,
   StaffNotificationLowStockDataDto,
+  StaffNotificationSubscriptionDataDto,
+  StaffNotificationRequestsUnansweredDataDto,
+  StaffNotificationScheduleEndingDataDto,
+  StaffNotificationSmsBalanceDataDto,
+  StaffNotificationTransferDataDto,
+  StaffNotificationInvitationDataDto,
+  StaffNotificationCertificatesDataDto,
   StaffNotificationBookingLinkDto,
   StaffNotificationReviewsLinkDto,
   StaffNotificationInventoryLinkDto,
   StaffNotificationSmsConnectionLinkDto,
+  StaffNotificationBillingLinkDto,
+  StaffNotificationCalendarDayLinkDto,
+  StaffNotificationStaffScheduleLinkDto,
+  StaffNotificationInventoryDocumentLinkDto,
+  StaffNotificationTeamMemberLinkDto,
+  StaffNotificationCertificatesLinkDto,
 )
 export class StaffNotificationDto {
   @ApiProperty({ type: String, format: 'uuid' })
@@ -60,6 +86,12 @@ export class StaffNotificationDto {
       { $ref: getSchemaPath(StaffNotificationReviewsLinkDto) },
       { $ref: getSchemaPath(StaffNotificationInventoryLinkDto) },
       { $ref: getSchemaPath(StaffNotificationSmsConnectionLinkDto) },
+      { $ref: getSchemaPath(StaffNotificationBillingLinkDto) },
+      { $ref: getSchemaPath(StaffNotificationCalendarDayLinkDto) },
+      { $ref: getSchemaPath(StaffNotificationStaffScheduleLinkDto) },
+      { $ref: getSchemaPath(StaffNotificationInventoryDocumentLinkDto) },
+      { $ref: getSchemaPath(StaffNotificationTeamMemberLinkDto) },
+      { $ref: getSchemaPath(StaffNotificationCertificatesLinkDto) },
     ],
     discriminator: {
       propertyName: 'type',
@@ -76,6 +108,24 @@ export class StaffNotificationDto {
         [StaffNotificationLinkType.SMS_CONNECTION]: getSchemaPath(
           StaffNotificationSmsConnectionLinkDto,
         ),
+        [StaffNotificationLinkType.BILLING]: getSchemaPath(
+          StaffNotificationBillingLinkDto,
+        ),
+        [StaffNotificationLinkType.CALENDAR_DAY]: getSchemaPath(
+          StaffNotificationCalendarDayLinkDto,
+        ),
+        [StaffNotificationLinkType.STAFF_SCHEDULE]: getSchemaPath(
+          StaffNotificationStaffScheduleLinkDto,
+        ),
+        [StaffNotificationLinkType.INVENTORY_DOCUMENT]: getSchemaPath(
+          StaffNotificationInventoryDocumentLinkDto,
+        ),
+        [StaffNotificationLinkType.TEAM_MEMBER]: getSchemaPath(
+          StaffNotificationTeamMemberLinkDto,
+        ),
+        [StaffNotificationLinkType.CERTIFICATES_EXPIRING]: getSchemaPath(
+          StaffNotificationCertificatesLinkDto,
+        ),
       },
     },
   })
@@ -89,6 +139,13 @@ export class StaffNotificationDto {
       { $ref: getSchemaPath(StaffNotificationSmsFailedDataDto) },
       { $ref: getSchemaPath(StaffNotificationSmsServiceDataDto) },
       { $ref: getSchemaPath(StaffNotificationLowStockDataDto) },
+      { $ref: getSchemaPath(StaffNotificationSubscriptionDataDto) },
+      { $ref: getSchemaPath(StaffNotificationRequestsUnansweredDataDto) },
+      { $ref: getSchemaPath(StaffNotificationScheduleEndingDataDto) },
+      { $ref: getSchemaPath(StaffNotificationSmsBalanceDataDto) },
+      { $ref: getSchemaPath(StaffNotificationTransferDataDto) },
+      { $ref: getSchemaPath(StaffNotificationInvitationDataDto) },
+      { $ref: getSchemaPath(StaffNotificationCertificatesDataDto) },
     ],
     discriminator: {
       propertyName: 'kind',
@@ -110,6 +167,30 @@ export class StaffNotificationDto {
         ),
         [StaffNotificationKind.LOW_STOCK]: getSchemaPath(
           StaffNotificationLowStockDataDto,
+        ),
+        [StaffNotificationKind.SUBSCRIPTION_NOTICE]: getSchemaPath(
+          StaffNotificationSubscriptionDataDto,
+        ),
+        [StaffNotificationKind.REQUESTS_UNANSWERED]: getSchemaPath(
+          StaffNotificationRequestsUnansweredDataDto,
+        ),
+        [StaffNotificationKind.SCHEDULE_ENDING]: getSchemaPath(
+          StaffNotificationScheduleEndingDataDto,
+        ),
+        [StaffNotificationKind.SMS_BALANCE_LOW]: getSchemaPath(
+          StaffNotificationSmsBalanceDataDto,
+        ),
+        [StaffNotificationKind.TRANSFER_RECEIVED]: getSchemaPath(
+          StaffNotificationTransferDataDto,
+        ),
+        [StaffNotificationKind.TRANSFER_CANCELLED]: getSchemaPath(
+          StaffNotificationTransferDataDto,
+        ),
+        [StaffNotificationKind.INVITATION_ACCEPTED]: getSchemaPath(
+          StaffNotificationInvitationDataDto,
+        ),
+        [StaffNotificationKind.CERTIFICATES_EXPIRING]: getSchemaPath(
+          StaffNotificationCertificatesDataDto,
         ),
       },
     },

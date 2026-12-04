@@ -11,6 +11,7 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { LOYALTY_SYSTEM_ACTOR_NAME } from '../../loyalty/constants/loyalty.constants.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import { CertificateExpired } from '../../loyalty/events/loyalty.events.js';
@@ -18,9 +19,13 @@ import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { isPastValidity } from '../../loyalty/rules/certificate-validity.rules.js';
 import { CERTIFICATE_ROW_INCLUDE } from '../constants/certificate-row.include.js';
 import { CERTIFICATE_EXPIRY_BATCH_SIZE } from '../constants/loyalty-certificates.constants.js';
+import { CertificatesExpiring } from '../events/loyalty-certificates.events.js';
 import { CertificateExpiryResult } from '../interfaces/certificate-expiry-result.interface.js';
 import { expiredPayload } from '../rules/certificate-audit.rules.js';
-import { isExpiringNoticeTime } from '../rules/certificate-notice.rules.js';
+import {
+  expiringSummary,
+  isExpiringNoticeTime,
+} from '../rules/certificate-notice.rules.js';
 import { expiringWhere } from '../rules/certificate-search.rules.js';
 import { CertificateEventsService } from './certificate-events.service.js';
 import { CertificateNoticesService } from './certificate-notices.service.js';
@@ -47,6 +52,7 @@ export class CertificateExpiryService {
     private readonly loyalty: LoyaltyFacade,
     private readonly notices: CertificateNoticesService,
     private readonly events: CertificateEventsService,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   @ExclusiveCron(CronExpression.EVERY_HOUR)
@@ -144,7 +150,13 @@ export class CertificateExpiryService {
     }, TRANSACTION);
   }
 
-  /** ACTIVE accounts with a client and a balance, at most 14 days from the end, past 12:00 of their zone. */
+  /**
+   * ACTIVE accounts with a client and a balance, at most 14 days from the end, past 12:00 of their
+   * zone. Grouped by the sale location: a group is told in one transaction that also publishes
+   * `CertificatesExpiring` for the certificates whose client was told, so the staff summary
+   * commits with the notices it counts and a rerun skips the told ones. A group that fails is
+   * retried certificate by certificate, each with its own summary.
+   */
   private async warnExpiring(
     now: Date,
     result: CertificateExpiryResult,
@@ -159,29 +171,74 @@ export class CertificateExpiryService {
       balance: { gt: 0 },
       ...expiringWhere(timezones, now),
     };
-    await this.forEachBatch(where, async (id) => {
-      const sent = await this.db.$transaction(async (tx) => {
-        const locked = (await this.loyalty.lockAccounts(tx, [id])).get(id);
-        if (
-          !locked ||
-          locked.status !== LoyaltyAccountStatus.ACTIVE ||
-          !locked.clientId ||
-          locked.balance.lte(0) ||
-          isPastValidity(
-            locked.validUntil,
-            this.loyalty.accountDay(locked, now),
+    const groups = new Map<string, string[]>();
+    let cursor: string | undefined;
+    for (;;) {
+      const batch = await this.db.loyaltyAccount.findMany({
+        where: { ...where, ...(cursor ? { id: { gt: cursor } } : {}) },
+        select: { id: true, soldLocationId: true, currency: true },
+        orderBy: { id: 'asc' },
+        take: CERTIFICATE_EXPIRY_BATCH_SIZE,
+      });
+      if (!batch.length) break;
+      for (const row of batch) {
+        const key = `${row.soldLocationId}|${row.currency}`;
+        groups.set(key, [...(groups.get(key) ?? []), row.id]);
+      }
+      cursor = batch[batch.length - 1].id;
+    }
+    for (const ids of groups.values())
+      for (let i = 0; i < ids.length; i += CERTIFICATE_EXPIRY_BATCH_SIZE)
+        result.notified += await this.warnGroup(
+          ids.slice(i, i + CERTIFICATE_EXPIRY_BATCH_SIZE),
+          now,
+        );
+  }
+
+  /** Certificates of one sale location told in one transaction with their summary; how many were told. */
+  private async warnGroup(ids: string[], now: Date): Promise<number> {
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const locked = await this.loyalty.lockAccounts(tx, ids);
+        const told: LoyaltyAccountWithLocations[] = [];
+        for (const id of ids) {
+          const account = locked.get(id);
+          if (
+            !account ||
+            account.status !== LoyaltyAccountStatus.ACTIVE ||
+            !account.clientId ||
+            account.balance.lte(0) ||
+            isPastValidity(
+              account.validUntil,
+              this.loyalty.accountDay(account, now),
+            )
           )
-        )
-          return false;
-        const row = await tx.loyaltyAccount.findUniqueOrThrow({
-          where: { id },
-          include: CERTIFICATE_ROW_INCLUDE,
-        });
-        const { sms, email } = await this.notices.expiring(row, tx);
-        return sms || email;
+            continue;
+          const row = await tx.loyaltyAccount.findUniqueOrThrow({
+            where: { id },
+            include: CERTIFICATE_ROW_INCLUDE,
+          });
+          const { sms, email } = await this.notices.expiring(row, tx);
+          if (sms || email) told.push(account);
+        }
+        if (told.length)
+          await this.publisher.publish(tx, CertificatesExpiring, {
+            locationId: told[0].soldLocationId,
+            actor: SYSTEM_ACTOR,
+            data: expiringSummary(told),
+          });
+        return told.length;
       }, TRANSACTION);
-      if (sent) result.notified += 1;
-    });
+    } catch (error) {
+      this.logger.error(
+        `certificate expiring notices failed: accountIds=${ids.join(',')}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      if (ids.length === 1) return 0;
+      let told = 0;
+      for (const id of ids) told += await this.warnGroup([id], now);
+      return told;
+    }
   }
 
   /** Runs `handle` for the ids matching `where`, a batch at a time by id; a failure is logged and skipped. */

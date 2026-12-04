@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
 import { defineDomainEvent } from './define-domain-event.js';
@@ -6,6 +7,11 @@ import {
   DomainEventRelay,
   toMessage,
 } from './services/domain-event-relay.service.js';
+import { MetricsService } from '../../shared/metrics/metrics.service.js';
+import { metricValue } from '../../shared/metrics/testing/metric-value.js';
+import { DomainEventsCron } from './jobs/domain-events.cron.js';
+import { DomainEventInbox } from './services/domain-event-inbox.service.js';
+import { DomainEventMetrics } from './services/domain-event-metrics.service.js';
 import { DomainEventSubscribers } from './services/domain-event-subscribers.service.js';
 import { DomainEventMessage } from './interfaces/domain-event-message.interface.js';
 
@@ -167,6 +173,7 @@ describe('DomainEventSubscribers.dispatch', () => {
     {} as never,
     {} as never,
     { get: () => ({ role: 'api' }) } as never,
+    {} as never,
   );
   const message = { type: 'test.happened' } as DomainEventMessage;
 
@@ -205,5 +212,134 @@ describe('DomainEventSubscribers.dispatch', () => {
         message,
       ),
     ).rejects.toThrow('boom');
+  });
+});
+
+describe('DomainEventSubscribers.work', () => {
+  const LOST = 'klendo_domain_events_lost_total';
+  const message = { id: 'e-9', type: 'test.happened' } as DomainEventMessage;
+
+  function setup(handler: () => Promise<unknown>) {
+    const metrics = new MetricsService();
+    const subscribers = new DomainEventSubscribers(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { get: () => ({ role: 'api' }) } as never,
+      new DomainEventMetrics(metrics),
+    );
+    const subscriber = {
+      queue: 'q',
+      handlers: new Map([['test.happened', [handler]]]),
+    };
+    const logged = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    return { metrics, subscribers, subscriber, logged };
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('a failure before the last attempt is only thrown for the retry', async () => {
+    const { metrics, subscribers, subscriber, logged } = setup(() =>
+      Promise.reject(new Error('boom')),
+    );
+    await expect(
+      subscribers.work(subscriber, {
+        data: message,
+        retryCount: 4,
+        retryLimit: 5,
+      }),
+    ).rejects.toThrow('boom');
+    expect(logged).not.toHaveBeenCalled();
+    expect(await metricValue(metrics.registry, LOST)).toBeUndefined();
+  });
+
+  it('a failure on the last attempt is logged and counted, and still thrown', async () => {
+    const { metrics, subscribers, subscriber, logged } = setup(() =>
+      Promise.reject(new Error('boom')),
+    );
+    await expect(
+      subscribers.work(subscriber, {
+        data: message,
+        retryCount: 5,
+        retryLimit: 5,
+      }),
+    ).rejects.toThrow('boom');
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledWith(
+      'domain event lost: queue=q type=test.happened eventId=e-9 error=boom',
+    );
+    expect(
+      await metricValue(metrics.registry, LOST, {
+        queue: 'q',
+        type: 'test.happened',
+      }),
+    ).toBe(1);
+  });
+
+  it('a success on the last attempt is neither logged nor counted', async () => {
+    const { metrics, subscribers, subscriber, logged } = setup(() =>
+      Promise.resolve(),
+    );
+    await subscribers.work(subscriber, {
+      data: message,
+      retryCount: 5,
+      retryLimit: 5,
+    });
+    expect(logged).not.toHaveBeenCalled();
+    expect(await metricValue(metrics.registry, LOST)).toBeUndefined();
+  });
+});
+
+describe('DomainEventInbox', () => {
+  it('the first claim of an event by a consumer wins, a redelivery does not', async () => {
+    const seen = new Set<string>();
+    const tx = {
+      domainEventInbox: {
+        createMany: vi.fn(
+          async ({
+            data,
+          }: {
+            data: { eventId: string; consumer: string }[];
+          }) => {
+            const key = `${data[0].eventId}:${data[0].consumer}`;
+            if (seen.has(key)) return { count: 0 };
+            seen.add(key);
+            return { count: 1 };
+          },
+        ),
+      },
+    } as unknown as Prisma.TransactionClient;
+    const inbox = new DomainEventInbox();
+    const message = { id: 'e-1' };
+
+    expect(await inbox.claim(tx, message, 'a.events')).toBe(true);
+    expect(await inbox.claim(tx, message, 'a.events')).toBe(false);
+    expect(await inbox.claim(tx, message, 'b.events')).toBe(true);
+    expect(tx.domainEventInbox.createMany).toHaveBeenCalledWith({
+      data: [{ eventId: 'e-1', consumer: 'a.events' }],
+      skipDuplicates: true,
+    });
+  });
+});
+
+describe('DomainEventsCron', () => {
+  it('forgets events and consumer marks older than the retention', async () => {
+    const db = {
+      domainEvent: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
+      domainEventInbox: { deleteMany: vi.fn().mockResolvedValue({ count: 3 }) },
+    };
+    const cron = new DomainEventsCron(db as never);
+    const now = new Date('2026-12-04T04:00:00Z');
+    expect(await cron.purgeOld(now)).toBe(2);
+    const before = new Date('2026-11-04T04:00:00Z');
+    expect(db.domainEvent.deleteMany).toHaveBeenCalledWith({
+      where: { dispatchedAt: { lt: before } },
+    });
+    expect(db.domainEventInbox.deleteMany).toHaveBeenCalledWith({
+      where: { handledAt: { lt: before } },
+    });
   });
 });

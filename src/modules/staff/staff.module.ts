@@ -13,6 +13,7 @@ import { StaffController } from './controllers/staff.controller.js';
 import { StaffExportService } from './export/services/staff-export.service.js';
 import { StaffAccessService } from './services/staff-access.service.js';
 import { StaffService } from './services/staff.service.js';
+import { StaffScheduleEndingCron } from './services/staff-schedule-ending.cron.js';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { StaffService } from './services/staff.service.js';
     StaffAccessService,
     StaffAnalyticsService,
     StaffExportService,
+    StaffScheduleEndingCron,
   ],
   exports: [StaffService, StaffAccessService],
 })

@@ -176,8 +176,8 @@ clientWarnedById String?   // null при отметке доставленны�
 | `booking.review-request-due` | запись `COMPLETED`, отзывы филиала включены, отзыва нет | review-request | `REVIEW_REQUEST` |
 
 - Письмо - только при email клиента; SMS - по своим условиям ниже (настройка, подключение, телефон, ночь).
-- Повтор события ничего не шлёт второй раз: отметка `ClientNotificationEvent(eventId)` (`INSERT ... ON CONFLICT DO
-  NOTHING`), письмо и SMS - одна транзакция. Отметки хранятся 30 дней.
+- Повтор события ничего не шлёт второй раз: отметка `DomainEventInbox(eventId, consumer = 'client-notifications.events')`
+  (`INSERT ... ON CONFLICT DO NOTHING`, `DomainEventInbox.claim`), письмо и SMS - одна транзакция. Отметки хранятся 30 дней.
 - Окончательно не ушедшая SMS (`FAILED` не из-за подключения, `NOT_DELIVERED`) публикует `sms.message-failed`
   в транзакции, которая ставит статус. Тестовая SMS - нет.
 

@@ -5,6 +5,7 @@ import {
   Prisma,
   SmsMessageKind,
 } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import {
   BookingClientNoticeDue,
@@ -20,6 +21,7 @@ import {
   OnDomainEvent,
 } from '../../domain-events/decorators/on-domain-event.decorator.js';
 import { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
+import { DomainEventInbox } from '../../domain-events/services/domain-event-inbox.service.js';
 import { DomainEventData } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import {
@@ -29,7 +31,6 @@ import {
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 import { BookingEmailService } from '../services/booking-email.service.js';
 import { BookingSmsService } from '../services/booking-sms.service.js';
-import { ClientNotificationInbox } from '../services/client-notification-inbox.service.js';
 import { ClientNotificationSettingsService } from '../services/client-notification-settings.service.js';
 import { SmsBookingReader } from '../services/sms-booking-reader.service.js';
 import { SmsLocationService } from '../services/sms-location.service.js';
@@ -48,7 +49,8 @@ export class BookingEventsSubscriber {
 
   constructor(
     private readonly bookings: SmsBookingReader,
-    private readonly inbox: ClientNotificationInbox,
+    private readonly db: DatabaseService,
+    private readonly inbox: DomainEventInbox,
     private readonly emails: BookingEmailService,
     private readonly sms: BookingSmsService,
     private readonly settings: ClientNotificationSettingsService,
@@ -228,8 +230,10 @@ export class BookingEventsSubscriber {
   ): Promise<void> {
     const booking = await this.bookings.findForNotice(bookingId);
     if (!booking) return;
-    await this.inbox.transaction(async (tx) => {
-      if (!(await this.inbox.claim(event.id, tx))) {
+    await this.db.$transaction(async (tx) => {
+      if (
+        !(await this.inbox.claim(tx, event, CLIENT_NOTIFICATIONS_EVENTS_QUEUE))
+      ) {
         this.logger.log(
           `event already handled: eventId=${event.id} type=${event.type}`,
         );

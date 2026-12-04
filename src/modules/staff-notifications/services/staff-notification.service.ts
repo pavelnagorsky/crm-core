@@ -5,12 +5,13 @@ import {
   StaffNotificationKind,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { StaffNotificationAddressed } from '../interfaces/staff-notification-addressed.interface.js';
 import { StaffNoticeBaseline } from '../interfaces/staff-notice-baseline.interface.js';
 import { StaffNotificationCursor } from '../interfaces/staff-notification-cursor.interface.js';
 import { StaffNotificationData } from '../interfaces/staff-notification-data.type.js';
-import { StaffNotificationDraft } from '../interfaces/staff-notification-draft.interface.js';
 import { StaffNotificationLink } from '../interfaces/staff-notification-link.type.js';
 import { StaffNotificationOrigin } from '../interfaces/staff-notification-origin.interface.js';
+import { StaffNotificationPlace } from '../interfaces/staff-notification-place.interface.js';
 import { StaffNotificationUnreadCounts } from '../interfaces/staff-notification-unread-counts.interface.js';
 
 type Db = Prisma.TransactionClient;
@@ -30,28 +31,28 @@ export class StaffNotificationService {
   }
 
   /**
-   * Rows of one event for its recipients. A redelivered event finds its rows (sourceEventId, userId,
-   * kind) and creates nothing: only the rows created now are returned.
+   * Rows of one event, one per recipient with what they read. A redelivered event finds its rows
+   * (sourceEventId, userId, kind) and creates nothing: only the rows created now are returned.
    */
-  createDrafts(
-    draft: StaffNotificationDraft,
+  createRows(
+    place: StaffNotificationPlace,
     origin: StaffNotificationOrigin,
-    userIds: string[],
+    rows: StaffNotificationAddressed[],
     deliverAt: Date,
     tx: Db,
   ): Promise<StaffNotification[]> {
     return tx.staffNotification.createManyAndReturn({
-      data: userIds.map((userId) => ({
-        userId,
+      data: rows.map((row) => ({
+        userId: row.userId,
         brandId: origin.brandId,
-        locationId: draft.locationId,
+        locationId: place.locationId,
         kind: origin.kind,
         sourceEventId: origin.sourceEventId,
         byClient: origin.byClient,
-        bookingId: draft.bookingId,
-        reviewId: draft.reviewId,
-        payload: toJson(draft.data),
-        link: toJson(draft.link),
+        bookingId: place.bookingId,
+        reviewId: place.reviewId,
+        payload: toJson(row.data),
+        link: toJson(row.link),
         deliverAt,
       })),
       skipDuplicates: true,

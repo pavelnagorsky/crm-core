@@ -27,6 +27,12 @@ import { PermissionScope } from '../enums/permission-scope.enum.js';
 import { PermissionEffect } from '../enums/permission-effect.enum.js';
 import { assertPermission, hasPermission } from '../utils/assert-permission.js';
 import { hasGlobalPermission } from '../utils/has-global-permission.js';
+import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
+import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
+import { UserService } from '../../user/services/user.service.js';
+import { BUSINESS_ROLE_TITLES } from '../constants/business-role-titles.js';
+import { InvitationAccepted } from '../events/access.events.js';
 import { AccessService } from './access.service.js';
 import { AccessInvitationTokenService } from './access-invitation-token.service.js';
 
@@ -37,6 +43,8 @@ export class AccessAdministrationService {
     private readonly access: AccessService,
     private readonly compute: PermissionCalculator,
     private readonly invitationTokens: AccessInvitationTokenService,
+    private readonly publisher: DomainEventPublisher,
+    private readonly users: UserService,
   ) {}
 
   private rolePermission(role: BusinessRole): Permission {
@@ -591,7 +599,49 @@ export class AccessAdministrationService {
       {},
       tx,
     );
+    await this.publishAccepted(brandId, row, userId, tx);
     return row;
+  }
+
+  /**
+   * `InvitationAccepted` in the accepting transaction: one brand-wide event when the invitation
+   * gives brand access (it covers every location), else one per invited location.
+   */
+  private async publishAccepted(
+    brandId: string,
+    invitation: Prisma.AccessInvitationGetPayload<{
+      include: { grants: true };
+    }>,
+    userId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
+    const user = await this.users.findById(userId, tx);
+    const name =
+      [user.firstName, user.lastName].filter(Boolean).join(' ') ||
+      user.email ||
+      'Пользователь';
+    const brandGrant = invitation.grants.find((grant) => !grant.locationId);
+    const actor = {
+      id: userId,
+      name,
+      role: invitation.grants.some((grant) => grant.role === BusinessRole.OWNER)
+        ? AuditActorRole.OWNER
+        : AuditActorRole.STAFF,
+    };
+    for (const grant of brandGrant ? [brandGrant] : invitation.grants)
+      await this.publisher.publish(tx, InvitationAccepted, {
+        brandId,
+        locationId: grant.locationId,
+        actor,
+        subject: { type: AuditEntity.ACCESS, id: invitation.id },
+        data: {
+          invitationId: invitation.id,
+          userId,
+          invitedByUserId: invitation.issuerId,
+          name,
+          roleTitle: BUSINESS_ROLE_TITLES[grant.role],
+        },
+      });
   }
 
   async replaceOwner(

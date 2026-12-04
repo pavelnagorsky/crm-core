@@ -181,18 +181,24 @@ describe('SmsAssistentGateway', () => {
   });
 
   describe('balance', () => {
-    it('answers, but the amount of credits is not shown', async () => {
+    it('keeps the raw amount of credits, no messages or money', async () => {
       answer('152.5');
       await expect(gateway.balance()).resolves.toEqual({
         sms: null,
         money: null,
+        credits: '152.5',
       });
       expect(fetchMock.mock.calls[0][0]).toBe(
         'https://sms.test/api/v1/credits/plain?user=salon&password=api-pass',
       );
     });
 
-    it.each(['-2', ''])('answer "%s" is unknown', async (body) => {
+    it('takes the amount with spaces and a whole number', async () => {
+      answer(' 99 ');
+      await expect(gateway.balance()).resolves.toMatchObject({ credits: '99' });
+    });
+
+    it.each(['-2', '', 'error'])('answer "%s" is unknown', async (body) => {
       answer(body);
       await expect(gateway.balance()).resolves.toBeNull();
     });

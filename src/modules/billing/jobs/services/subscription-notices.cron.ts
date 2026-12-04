@@ -38,7 +38,7 @@ export class SubscriptionNoticesCron {
       const due = SubscriptionNoticeCalculator.due(subscription, settings, now);
       if (!due) continue;
       try {
-        if (!(await this.notices.record(subscription.id, due))) continue;
+        if (!(await this.notices.record(subscription, due))) continue;
         await this.mail.send(subscription, due, now);
         sent++;
       } catch (e: any) {

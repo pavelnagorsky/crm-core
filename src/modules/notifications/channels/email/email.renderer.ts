@@ -42,12 +42,20 @@ const TEAM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.STAFF_BOOKING_EVENT,
   EmailTemplate.STAFF_SMS_SERVICE_FAILED,
   EmailTemplate.STAFF_LOW_STOCK,
+  EmailTemplate.STAFF_REQUESTS_UNANSWERED,
+  EmailTemplate.STAFF_SCHEDULE_ENDING,
+  EmailTemplate.STAFF_SMS_BALANCE_LOW,
+  EmailTemplate.STAFF_CERTIFICATES_EXPIRING,
 ]);
 /** Staff notifications come from Klendo itself, not from the salon's booking page. */
 const STAFF_NOTIFICATION_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.STAFF_BOOKING_EVENT,
   EmailTemplate.STAFF_SMS_SERVICE_FAILED,
   EmailTemplate.STAFF_LOW_STOCK,
+  EmailTemplate.STAFF_REQUESTS_UNANSWERED,
+  EmailTemplate.STAFF_SCHEDULE_ENDING,
+  EmailTemplate.STAFF_SMS_BALANCE_LOW,
+  EmailTemplate.STAFF_CERTIFICATES_EXPIRING,
 ]);
 /** Klendo site pages linked from the footer of emails the platform sends itself. */
 const PLATFORM_FOOTER_PATHS = {

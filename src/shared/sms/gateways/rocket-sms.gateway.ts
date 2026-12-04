@@ -128,9 +128,12 @@ export class RocketSmsGateway implements SmsGateway {
       };
       if (typeof credits !== 'number' && typeof balance !== 'number')
         return null;
+      const money = typeof balance === 'number' ? balance.toFixed(2) : null;
       return {
         sms: typeof credits === 'number' ? credits : null,
-        money: typeof balance === 'number' ? balance.toFixed(2) : null,
+        money,
+        credits:
+          money ?? (typeof credits === 'number' ? String(credits) : null),
       };
     } catch (error: unknown) {
       this.logger.warn(`balance unknown: ${smsNetworkCode(error)}`);

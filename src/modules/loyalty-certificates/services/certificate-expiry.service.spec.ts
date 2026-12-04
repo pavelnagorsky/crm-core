@@ -7,6 +7,7 @@ import {
   certificateRow,
   d,
 } from '../testing/certificate.factory.js';
+import { CertificatesExpiring } from '../events/loyalty-certificates.events.js';
 import { CertificateExpiryService } from './certificate-expiry.service.js';
 
 // 2026-11-20 09:00 UTC is 12:00 in Minsk.
@@ -49,7 +50,11 @@ function setup(options: { expire?: Account[]; warn?: Account[] } = {}) {
           return ids
             .filter((id) => !after || id > after)
             .slice(0, take)
-            .map((id) => ({ id }));
+            .map((id) => ({
+              id,
+              soldLocationId: accounts.get(id)!.soldLocationId,
+              currency: accounts.get(id)!.currency,
+            }));
         },
       ),
     },
@@ -73,13 +78,15 @@ function setup(options: { expire?: Account[]; warn?: Account[] } = {}) {
     expiring: vi.fn().mockResolvedValue({ sms: true, email: false }),
   };
   const events = { publish: vi.fn() };
+  const publisher = { publish: vi.fn().mockResolvedValue('event-1') };
   const service = new CertificateExpiryService(
     db as never,
     loyalty as never,
     notices as never,
     events as never,
+    publisher as never,
   );
-  return { service, db, tx, loyalty, notices, events };
+  return { service, db, tx, loyalty, notices, events, publisher };
 }
 
 const account = (id: string, overrides: Partial<Account> = {}) =>
@@ -272,12 +279,57 @@ describe('expiring notices', () => {
     expect(notices.expiring).not.toHaveBeenCalled();
   });
 
-  it('a failing notice is logged and the next certificate still gets its own', async () => {
-    const { service, notices } = setup({ warn: [soon('a1'), soon('a2')] });
+  it('a failing notice rolls back its location, which is retried certificate by certificate', async () => {
+    const { service, notices, publisher } = setup({
+      warn: [soon('a1'), soon('a2')],
+    });
     notices.expiring
+      .mockRejectedValueOnce(new Error('queue down'))
       .mockRejectedValueOnce(new Error('queue down'))
       .mockResolvedValueOnce({ sms: true, email: true });
     expect((await service.runOnce(NOON_MINSK)).notified).toBe(1);
+    expect(publisher.publish).toHaveBeenCalledTimes(1);
+    expect(publisher.publish.mock.calls[0][2].data).toMatchObject({
+      count: 1,
+    });
+  });
+
+  it('publishes one summary per sale location in the transaction of the notices', async () => {
+    const { service, tx, publisher } = setup({
+      warn: [
+        soon('a1', { balance: d('35.00') }),
+        soon('a2', {
+          balance: d('15.50'),
+          validUntil: new Date('2026-12-03T00:00:00Z'),
+        }),
+        soon('b1', { soldLocationId: 'l2', balance: d('20.00') }),
+      ],
+    });
+    expect((await service.runOnce(NOON_MINSK)).notified).toBe(3);
+    expect(publisher.publish).toHaveBeenCalledTimes(2);
+    expect(publisher.publish).toHaveBeenCalledWith(tx, CertificatesExpiring, {
+      locationId: 'l1',
+      actor: { name: LOYALTY_SYSTEM_ACTOR_NAME, role: AuditActorRole.SYSTEM },
+      data: {
+        count: 2,
+        balance: '50.50',
+        currency: 'BYN',
+        until: '2026-12-03',
+      },
+    });
+    expect(publisher.publish.mock.calls[1][2]).toMatchObject({
+      locationId: 'l2',
+      data: { count: 1, balance: '20.00', until: '2026-12-01' },
+    });
+  });
+
+  it('counts only certificates whose client was told; nobody told: no summary', async () => {
+    const { service, notices, publisher } = setup({
+      warn: [soon('a1'), soon('a2')],
+    });
+    notices.expiring.mockResolvedValue({ sms: false, email: false });
+    expect((await service.runOnce(NOON_MINSK)).notified).toBe(0);
+    expect(publisher.publish).not.toHaveBeenCalled();
   });
 });
 

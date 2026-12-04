@@ -1,0 +1,11 @@
+{{> greeting name=recipientFirstName body=(tv "body")}}
+{{#if locationName}}
+<p style="margin: -16px 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-requests-unanswered" "location"}}: <strong style="font-weight: 600; color: #1C252E;">{{locationName}}</strong></p>
+{{/if}}
+<p style="margin: 0 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-requests-unanswered" "day"}}: <strong style="font-weight: 600; color: #1C252E;">{{dayLabel}}</strong></p>
+{{#if clientNames}}
+<p style="margin: 0 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{tv "clients"}}: <strong style="font-weight: 600; color: #1C252E;">{{clientNames}}{{#if moreCount}} {{t "email" "staff-requests-unanswered" "more"}} {{moreCount}}{{/if}}</strong></p>
+{{/if}}
+<div style="height: 16px;"></div>
+{{> button href=calendarUrl label=(tv "action") last=true}}
+{{> linkFallback href=calendarUrl}}

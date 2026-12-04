@@ -69,3 +69,9 @@ export function staffUserIds(
 function unique(values: string[]): string[] {
   return [...new Set(values.filter((value) => value.trim()))];
 }
+
+/** «Анна К.» from a full name as one string («Анна Козлова»); null for an empty one. */
+export function shortFullName(name: string | null): string | null {
+  const [first, ...rest] = (name ?? '').trim().split(/\s+/);
+  return shortClientName(first || null, rest.join(' ') || null);
+}

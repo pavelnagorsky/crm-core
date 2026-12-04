@@ -3,24 +3,45 @@ import {
   StaffNotificationSettings,
   StaffNotificationTopic,
 } from '@prisma/client';
-import { BookingReadAccess } from '../../access/interfaces/booking-read-access.interface.js';
+import { StaffNotificationAccess } from '../../access/interfaces/staff-notification-access.interface.js';
 import { STAFF_NOTIFICATION_TOPICS } from '../constants/staff-notification-topics.constants.js';
 import { StaffNotificationPreferences } from '../interfaces/staff-notification-preferences.interface.js';
 
 /**
+ * Only a master who sees every booking of the location chooses between «Все записи филиала» and
+ * «Только мои»; for everyone else the scope follows from their access.
+ */
+export function canChooseScope(
+  access: Pick<StaffNotificationAccess, 'bookings' | 'master'> | null,
+): boolean {
+  return access?.bookings === 'ALL' && access.master;
+}
+
+/**
+ * The scope of someone who does not choose: every booking of the location when they see them all
+ * and are not a master, else their own ones.
+ */
+export function impliedScope(
+  access: Pick<StaffNotificationAccess, 'bookings'> | null,
+): StaffNotificationScope {
+  return access?.bookings === 'ALL'
+    ? StaffNotificationScope.ALL
+    : StaffNotificationScope.OWN;
+}
+
+/**
  * Settings in force. Without a saved row: every booking with `booking` read, else own ones, all
- * topics in both channels. A saved «Все записи филиала» is limited to own bookings while the
- * person has no `booking` read.
+ * topics in both channels. The saved scope counts only for someone who chooses it (`canChooseScope`):
+ * a non-master with `booking` read gets every booking whatever is saved, and without `booking` read
+ * a saved «Все записи филиала» is limited to own bookings.
  */
 export function staffNotificationPreferences(
   saved: StaffNotificationSettings | null,
-  access: Pick<BookingReadAccess, 'all'>,
+  access: Pick<StaffNotificationAccess, 'bookings' | 'master'> | null,
 ): StaffNotificationPreferences {
-  const scope =
-    access.all &&
-    (saved?.scope ?? StaffNotificationScope.ALL) === StaffNotificationScope.ALL
-      ? StaffNotificationScope.ALL
-      : StaffNotificationScope.OWN;
+  const scope = canChooseScope(access)
+    ? (saved?.scope ?? StaffNotificationScope.ALL)
+    : impliedScope(access);
   return {
     scope,
     inApp: saved ? saved.inApp : [...STAFF_NOTIFICATION_TOPICS],
@@ -49,4 +70,28 @@ export function wantsEmail(
   topic: StaffNotificationTopic,
 ): boolean {
   return preferences.email.includes(topic);
+}
+
+/**
+ * The settings with brand topics taken from `brand`: the person's latest saved row in the brand
+ * (rows of one brand hold the same brand topics). Without one: the defaults.
+ */
+export function withBrandTopics(
+  preferences: StaffNotificationPreferences,
+  brand: StaffNotificationSettings | null,
+  topics: ReadonlySet<StaffNotificationTopic>,
+): StaffNotificationPreferences {
+  const source = staffNotificationPreferences(brand, null);
+  const merge = (
+    current: StaffNotificationTopic[],
+    from: StaffNotificationTopic[],
+  ) => [
+    ...current.filter((topic) => !topics.has(topic)),
+    ...from.filter((topic) => topics.has(topic)),
+  ];
+  return {
+    scope: preferences.scope,
+    inApp: merge(preferences.inApp, source.inApp),
+    email: merge(preferences.email, source.email),
+  };
 }

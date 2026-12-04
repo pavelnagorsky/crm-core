@@ -4,7 +4,7 @@ import {
   StaffNotificationKind,
   StaffNotificationTopic,
 } from '@prisma/client';
-import { BookingReadAccess } from '../../access/interfaces/booking-read-access.interface.js';
+import { StaffNotificationAccess } from '../../access/interfaces/staff-notification-access.interface.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
 import { STAFF_NOTIFICATION_DEFINITIONS } from '../definitions/staff-notification.definitions.js';
@@ -12,9 +12,11 @@ import { defineStaffNotification } from '../definitions/define-staff-notificatio
 import { StockFell } from '../../inventory/events/inventory.events.js';
 import { staffLowStockEmail } from '../emails/staff-low-stock.email.js';
 import { StaffNotificationLinkType } from '../enums/staff-notification-link-type.enum.js';
+import { StaffNotificationSource } from '../interfaces/staff-notification-source.interface.js';
 import {
   assertStaffNotificationDefinitions,
   availableTopics,
+  brandTopics,
   definitionsForEvent,
   deliverySpec,
   staffNotificationEventTypes,
@@ -59,7 +61,7 @@ describe('staff notification registry', () => {
           on: [StockFell],
           kind: StaffNotificationKind.LOW_STOCK,
           topic: StaffNotificationTopic.LOW_STOCK,
-          source: async () => null,
+          source: async (): Promise<StaffNotificationSource | null> => null,
           audience: {},
           data: () => ({ kind: StaffNotificationKind.LOW_STOCK, products: [] }),
           link: ({ locationId }) => ({
@@ -72,7 +74,7 @@ describe('staff notification registry', () => {
     ).toThrow(/LOW_STOCK/);
   });
 
-  it('brand notifications are refused until they have a recipients rule', () => {
+  it('brand notifications with an email are refused: an email names the location', () => {
     expect(() =>
       assertStaffNotificationDefinitions([
         defineStaffNotification({
@@ -81,14 +83,14 @@ describe('staff notification registry', () => {
           on: [StockFell],
           kind: StaffNotificationKind.LOW_STOCK,
           topic: StaffNotificationTopic.LOW_STOCK,
-          source: async () => null,
+          source: async (): Promise<StaffNotificationSource | null> => null,
           audience: {},
           data: () => ({ kind: StaffNotificationKind.LOW_STOCK, products: [] }),
           link: ({ locationId }) => ({
             type: StaffNotificationLinkType.INVENTORY_LOW_STOCK,
             locationId,
           }),
-          email: null,
+          email: staffLowStockEmail,
         }),
       ]),
     ).toThrow(/brand/);
@@ -203,52 +205,99 @@ describe('staff notification registry', () => {
     expect(deliverySpec(true, StaffNotificationKind.LOW_STOCK)).toBeNull();
   });
 
-  describe('availableTopics', () => {
-    const topics = (access: BookingReadAccess) =>
-      availableTopics(access).map((item) => item.topic);
+  it('subscription and team are brand topics', () => {
+    expect([...brandTopics()].sort()).toEqual([
+      StaffNotificationTopic.SUBSCRIPTION,
+      StaffNotificationTopic.TEAM,
+    ]);
+  });
 
-    it('the owner gets every topic, each with an email', () => {
-      const owner = {
-        all: true,
+  it('new events find their definitions', () => {
+    expect(
+      names(
+        event('billing.subscription-notice-due', {}, AuditActorRole.SYSTEM),
+      ),
+    ).toEqual(['subscription-notice']);
+    expect(
+      names(
+        event('booking.requests-unanswered', {
+          day: '2026-12-04',
+          requests: [],
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      names(
+        event('inventory.transfer-receipt-voided', {}, AuditActorRole.STAFF),
+      ),
+    ).toEqual(['transfer-cancelled']);
+  });
+
+  describe('availableTopics', () => {
+    const access = (
+      overrides: Partial<StaffNotificationAccess>,
+    ): StaffNotificationAccess => ({
+      bookings: null,
+      manageSettings: false,
+      inventory: false,
+      loyalty: false,
+      staffSchedule: false,
+      manageTeam: false,
+      owner: false,
+      master: false,
+      locationCount: 1,
+      ...overrides,
+    });
+    const topics = (value: StaffNotificationAccess) =>
+      availableTopics(value).map((item) => item.topic);
+
+    it('the owner gets every topic; email only where there is one', () => {
+      const owner = access({
+        bookings: 'ALL',
         manageSettings: true,
         inventory: true,
-        locationCount: 1,
-      };
+        loyalty: true,
+        staffSchedule: true,
+        manageTeam: true,
+        owner: true,
+      });
       expect(topics(owner)).toEqual(Object.values(StaffNotificationTopic));
-      expect(availableTopics(owner).every((item) => item.email)).toBe(true);
+      expect(
+        availableTopics(owner)
+          .filter((item) => !item.email)
+          .map((item) => item.topic),
+      ).toEqual([
+        StaffNotificationTopic.TRANSFERS,
+        StaffNotificationTopic.TEAM,
+        StaffNotificationTopic.SUBSCRIPTION,
+      ]);
     });
 
-    it('a master with own bookings only: no SMS topics, no stock', () => {
-      expect(
-        topics({
-          all: false,
-          manageSettings: false,
-          inventory: false,
-          locationCount: 1,
-        }),
-      ).toEqual([
+    it('a master with own bookings only: their bookings, requests, schedule', () => {
+      expect(topics(access({ bookings: 'OWN' }))).toEqual([
         StaffNotificationTopic.NEW,
         StaffNotificationTopic.REQUESTED,
+        StaffNotificationTopic.REQUESTS_UNANSWERED,
         StaffNotificationTopic.CHANGED,
         StaffNotificationTopic.CANCELLED,
         StaffNotificationTopic.CLIENT_CONFIRMED,
         StaffNotificationTopic.REVIEW,
+        StaffNotificationTopic.SCHEDULE_ENDING,
       ]);
     });
 
-    it('an administrator who sees the stock but not the settings', () => {
-      expect(
-        topics({
-          all: true,
-          manageSettings: false,
-          inventory: true,
-          locationCount: 1,
-        }),
-      ).toEqual(
-        Object.values(StaffNotificationTopic).filter(
-          (topic) => topic !== StaffNotificationTopic.SMS_SERVICE,
-        ),
-      );
+    it('without booking read: only what their access gives', () => {
+      expect(topics(access({ inventory: true }))).toEqual([
+        StaffNotificationTopic.LOW_STOCK,
+        StaffNotificationTopic.TRANSFERS,
+      ]);
+      expect(topics(access({ manageSettings: true }))).toEqual([
+        StaffNotificationTopic.SMS_SERVICE,
+        StaffNotificationTopic.SMS_BALANCE,
+      ]);
+      expect(topics(access({ loyalty: true }))).toEqual([
+        StaffNotificationTopic.CERTIFICATES,
+      ]);
     });
   });
 });

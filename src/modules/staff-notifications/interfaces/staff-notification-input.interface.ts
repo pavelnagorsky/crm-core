@@ -7,12 +7,13 @@ import { StaffNotificationDefinitionScope } from './staff-notification-definitio
 import { StaffNotificationEmail } from './staff-notification-email.type.js';
 import { StaffNotificationEventOf } from './staff-notification-event-of.type.js';
 import { StaffNotificationLink } from './staff-notification-link.type.js';
-import { StaffNotificationSource } from './staff-notification-source.interface.js';
+import { StaffNotificationPlace } from './staff-notification-place.interface.js';
+import { StaffNotificationViewer } from './staff-notification-viewer.interface.js';
 
 /** `defineStaffNotification` of a notification delivered at once. */
 export interface StaffNotificationInput<
   TOn extends readonly DomainEventType<unknown>[],
-  TSource extends StaffNotificationSource,
+  TSource extends StaffNotificationPlace,
 > {
   name: string;
   on: TOn;
@@ -22,19 +23,27 @@ export interface StaffNotificationInput<
   kind: StaffNotificationKind;
   topic: StaffNotificationTopic;
   byClient?: boolean;
+  /** The author of the event gets it too; false by default. */
+  notifyActor?: boolean;
   /** Reads what the text needs; null: nothing to tell. */
   source: (
     event: StaffNotificationEventOf<TOn>,
     reader: StaffNoticeReader,
   ) => Promise<TSource | null>;
-  audience: StaffNotificationAudience<TSource>;
+  audience: StaffNotificationAudience<TSource, StaffNotificationEventOf<TOn>>;
+  /**
+   * The text data of one recipient: whole, or their part when they get it only as a master or a
+   * named person. Null: nothing for them, no row.
+   */
   data: (
     source: TSource,
     event: StaffNotificationEventOf<TOn>,
-  ) => StaffNotificationData;
+    viewer: StaffNotificationViewer,
+  ) => StaffNotificationData | null;
   link: (
     source: TSource,
     event: StaffNotificationEventOf<TOn>,
+    viewer: StaffNotificationViewer,
   ) => StaffNotificationLink;
   email: StaffNotificationEmail | null;
   coalesce?: false;

@@ -1,7 +1,9 @@
-import { Prisma } from '@prisma/client';
+import { LoyaltyAccount, Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { DomainEventData } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { CERTIFICATE_EXPIRING_NOTICE_HOUR } from '../constants/loyalty-certificates.constants.js';
+import { CertificatesExpiring } from '../events/loyalty-certificates.events.js';
 
 const MONTHS_GENITIVE = [
   'января',
@@ -43,6 +45,29 @@ export function certificateEmailDayLabel(day: string | Date): string {
 /** The expiring notice goes from 12:00 of the account zone, not earlier in the day. */
 export function isExpiringNoticeTime(now: Date, timezone: string): boolean {
   return (
-    TimeUtils.toZonedParts(now, timezone).hour >= CERTIFICATE_EXPIRING_NOTICE_HOUR
+    TimeUtils.toZonedParts(now, timezone).hour >=
+    CERTIFICATE_EXPIRING_NOTICE_HOUR
   );
+}
+
+/**
+ * The staff summary of the certificates of one sale location whose clients were just told they
+ * expire: how many, the balance left on them and the latest last day.
+ */
+export function expiringSummary(
+  accounts: Pick<LoyaltyAccount, 'balance' | 'currency' | 'validUntil'>[],
+): DomainEventData<typeof CertificatesExpiring> {
+  const balance = accounts.reduce(
+    (sum, account) => sum.plus(account.balance),
+    new Prisma.Decimal(0),
+  );
+  const until = accounts
+    .map((account) => TimeUtils.dateOnlyStr(account.validUntil))
+    .reduce((latest, day) => (day > latest ? day : latest));
+  return {
+    count: accounts.length,
+    balance: balance.toFixed(2),
+    currency: accounts[0].currency,
+    until,
+  };
 }

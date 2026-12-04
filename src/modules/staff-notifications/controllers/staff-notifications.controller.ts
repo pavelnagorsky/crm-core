@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -12,6 +13,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -20,12 +22,8 @@ import {
 } from '@nestjs/swagger';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
-import { Claim } from '../../access/enums/claim.enum.js';
 import { PermissionScope } from '../../access/enums/permission-scope.enum.js';
-import { hasPermission } from '../../access/utils/assert-permission.js';
-import { Read } from '../../access/utils/permission.js';
 import { Auth } from '../../auth/decorators/auth.decorator.js';
-import { Permissions } from '../../auth/decorators/permissions.decorator.js';
 import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { StaffNotificationListRequestDto } from '../dto/staff-notification-list-request.dto.js';
@@ -36,8 +34,6 @@ import { StaffNotificationUnreadDto } from '../dto/staff-notification-unread.dto
 import { UpdateStaffNotificationSettingsDto } from '../dto/update-staff-notification-settings.dto.js';
 import { StaffNotificationFeedService } from '../services/staff-notification-feed.service.js';
 import { StaffNotificationSettingsService } from '../services/staff-notification-settings.service.js';
-
-const BOOKING_READ = [Read(Claim.BOOKING), Read(Claim.BOOKING_OWN)];
 
 /** The bell of the cabinet and the «Мои» tab of the «Уведомления» section. */
 @ApiTags('Staff notifications')
@@ -53,13 +49,15 @@ export class StaffNotificationsController {
   })
   @ApiOkResponse({ type: ApiResponse(StaffNotificationListDto) })
   @ApiBadRequestResponse({ description: 'Invalid cursor' })
-  @Permissions(BOOKING_READ)
+  @Auth()
+  @ApiForbiddenResponse({ description: 'No access in the location' })
   @Get('locations/:locationId/staff-notifications')
   async list(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Query() dto: StaffNotificationListRequestDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<StaffNotificationListDto>> {
+    assertLocationAccess(token, locationId);
     return BaseResponseDto.success(
       StaffNotificationListDto.fromPage(
         await this.feed.page(token.sub, locationId, dto.cursor, dto.limit),
@@ -69,7 +67,7 @@ export class StaffNotificationsController {
 
   @ApiOperation({
     summary:
-      'Unread notifications per location where the user sees bookings: `count` of the location, `total` with the rows of its brand; locations without unread are absent',
+      'Unread notifications per location where the user has any access: `count` of the location, `total` with the rows of its brand; locations without unread are absent',
   })
   @ApiOkResponse({ type: ApiResponse(StaffNotificationUnreadDto) })
   @Auth()
@@ -81,11 +79,7 @@ export class StaffNotificationsController {
     const locationIds = Object.keys(token.permissions ?? {})
       .filter((scope) => scope.startsWith(prefix))
       .map((scope) => scope.slice(prefix.length))
-      .filter((locationId) =>
-        BOOKING_READ.some((permission) =>
-          hasPermission(token, permission, locationId, true),
-        ),
-      );
+      .filter((locationId) => hasLocationAccess(token, locationId));
     return BaseResponseDto.success(
       StaffNotificationUnreadDto.fromItems(
         await this.feed.unread(token.sub, locationIds),
@@ -99,7 +93,8 @@ export class StaffNotificationsController {
     description:
       'STAFF_NOTIFICATION_NOT_FOUND: no such notification of the user in the location',
   })
-  @Permissions(BOOKING_READ)
+  @Auth()
+  @ApiForbiddenResponse({ description: 'No access in the location' })
   @HttpCode(HttpStatus.NO_CONTENT)
   @Post('locations/:locationId/staff-notifications/:id/read')
   async read(
@@ -107,6 +102,7 @@ export class StaffNotificationsController {
     @Param('id', ParseUUIDPipe) id: string,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<void> {
+    assertLocationAccess(token, locationId);
     await this.feed.markRead(token.sub, locationId, id);
   }
 
@@ -115,7 +111,8 @@ export class StaffNotificationsController {
       'Mark read every notification of the user in the location delivered up to `before`',
   })
   @ApiNoContentResponse()
-  @Permissions(BOOKING_READ)
+  @Auth()
+  @ApiForbiddenResponse({ description: 'No access in the location' })
   @HttpCode(HttpStatus.NO_CONTENT)
   @Post('locations/:locationId/staff-notifications/read-all')
   async readAll(
@@ -123,17 +120,20 @@ export class StaffNotificationsController {
     @Body() dto: StaffNotificationReadAllDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<void> {
+    assertLocationAccess(token, locationId);
     await this.feed.markAllRead(token.sub, locationId, new Date(dto.before));
   }
 
   @ApiOperation({ summary: 'Own notification settings in the location' })
   @ApiOkResponse({ type: ApiResponse(StaffNotificationSettingsDto) })
-  @Permissions(BOOKING_READ)
+  @Auth()
+  @ApiForbiddenResponse({ description: 'No access in the location' })
   @Get('locations/:locationId/staff-notification-settings')
   async getSettings(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<StaffNotificationSettingsDto>> {
+    assertLocationAccess(token, locationId);
     return BaseResponseDto.success(
       StaffNotificationSettingsDto.fromView(
         await this.settings.view(token.sub, locationId),
@@ -147,17 +147,36 @@ export class StaffNotificationsController {
     description:
       'STAFF_NOTIFICATION_SCOPE_FORBIDDEN: scope ALL without booking read; VALIDATION_ERROR: a topic repeats',
   })
-  @Permissions(BOOKING_READ)
+  @Auth()
+  @ApiForbiddenResponse({ description: 'No access in the location' })
   @Put('locations/:locationId/staff-notification-settings')
   async saveSettings(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Body() dto: UpdateStaffNotificationSettingsDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<StaffNotificationSettingsDto>> {
+    assertLocationAccess(token, locationId);
     return BaseResponseDto.success(
       StaffNotificationSettingsDto.fromView(
         await this.settings.save(token.sub, locationId, dto.scope, dto.topics),
       ),
     );
   }
+}
+
+/** Staff notifications are for anyone with some access in the location: «Мои» offers what it gives. */
+function hasLocationAccess(
+  token: TokenPayloadDto,
+  locationId: string,
+): boolean {
+  const grants =
+    token.permissions?.[`${PermissionScope.LOCATION}:${locationId}`];
+  return !!grants && !Array.isArray(grants) && Object.keys(grants).length > 0;
+}
+
+function assertLocationAccess(
+  token: TokenPayloadDto,
+  locationId: string,
+): void {
+  if (!hasLocationAccess(token, locationId)) throw new ForbiddenException();
 }

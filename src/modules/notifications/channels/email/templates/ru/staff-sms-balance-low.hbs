@@ -1,0 +1,13 @@
+{{> greeting name=recipientFirstName body=(tv "body")}}
+{{#if locationName}}
+<p style="margin: -16px 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-sms-balance-low" "location"}}: <strong style="font-weight: 600; color: #1C252E;">{{locationName}}</strong></p>
+{{/if}}
+{{#if (eq variant "DAYS")}}
+<p style="margin: 0 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-sms-balance-low" "lasts"}} <strong style="font-weight: 600; color: #1C252E;">{{plural daysLeft (t "email" "staff-sms-balance-low" "days")}}</strong></p>
+{{/if}}
+{{#if balance}}
+<p style="margin: 0 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-sms-balance-low" "balance"}}: <strong style="font-weight: 600; color: #1C252E;">{{balance}}</strong></p>
+{{/if}}
+<div style="height: 16px;"></div>
+{{> button href=settingsUrl label=(tv "action") last=true}}
+{{> linkFallback href=settingsUrl}}

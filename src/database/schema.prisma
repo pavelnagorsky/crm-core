@@ -2123,30 +2123,47 @@ enum SmsReminderKind {
 
 /// The location's account at an SMS service. One per location; replaced as a whole.
 model SmsConnection {
-  id                String              @id @default(uuid())
-  locationId        String              @unique
-  provider          SmsProviderKind
-  login             String              @db.VarChar(100)
+  id                   String              @id @default(uuid())
+  locationId           String              @unique
+  provider             SmsProviderKind
+  login                String              @db.VarChar(100)
   /// AES-256-GCM, base64(iv|tag|data), key SMS_CREDENTIALS_KEY. Never leaves the server.
-  secret            String              @db.VarChar(500)
+  secret               String              @db.VarChar(500)
   /// Null: no registered sender name yet, nothing is sent.
-  sender            String?             @db.VarChar(25)
-  status            SmsConnectionStatus @default(ACTIVE)
-  checkedAt         DateTime
+  sender               String?             @db.VarChar(25)
+  status               SmsConnectionStatus @default(ACTIVE)
+  checkedAt            DateTime
   /// Staff were told the service refuses messages. Cleared when a message goes through or the connection is entered again.
-  failureNotifiedAt DateTime?
-  connectedById     String?
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
+  failureNotifiedAt    DateTime?
+  /// Staff were told the balance lasts fewer than 7 days. Cleared when it lasts 7 days or more again.
+  lowBalanceNotifiedAt DateTime?
+  connectedById        String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
 
-  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  location  Location             @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  snapshots SmsBalanceSnapshot[]
 }
 
-/// Domain events client notifications already handled: a redelivered event sends nothing twice.
-model ClientNotificationEvent {
-  eventId   String   @id
+/// The remaining amount the SMS service reported on a day, in the service's own unit (credits). Daily, kept 45 days; the use per day is read from the drops.
+model SmsBalanceSnapshot {
+  connectionId String
+  /// UTC day.
+  day          DateTime @db.Date
+  credits      Decimal  @db.Decimal(14, 4)
+
+  connection SmsConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@id([connectionId, day])
+}
+
+/// A domain event a consumer (a subscriber queue) already handled: a redelivery does not repeat its effect.
+model DomainEventInbox {
+  eventId   String
+  consumer  String   @db.VarChar(100)
   handledAt DateTime @default(now())
 
+  @@id([eventId, consumer])
   @@index([handledAt])
 }
 
@@ -2197,12 +2214,30 @@ enum StaffNotificationKind {
   SMS_SERVICE_FAILED
   /// Stock of products fell to or below their minimum; not about a booking.
   LOW_STOCK
+  /// A subscription reminder of the brand: the trial or the paid period ends, access is limited or ended.
+  SUBSCRIPTION_NOTICE
+  /// Requests of the day still pending when their time passed, at 22:00 of the location.
+  REQUESTS_UNANSWERED
+  /// Masters whose last shift is 7 days ahead with nothing after it.
+  SCHEDULE_ENDING
+  /// The location's SMS balance lasts fewer than 7 days.
+  SMS_BALANCE_LOW
+  /// A transfer from another location was posted to this one.
+  TRANSFER_RECEIVED
+  /// A transfer to this location was voided.
+  TRANSFER_CANCELLED
+  /// A person accepted an invitation to the team.
+  INVITATION_ACCEPTED
+  /// Certificates sold by the location expire in 14 days.
+  CERTIFICATES_EXPIRING
 }
 
 /// Rows of the «Мои» settings: CANCELLED covers BOOKING_CANCELLED and BOOKING_UNASSIGNED.
 enum StaffNotificationTopic {
   NEW
   REQUESTED
+  /// Own requests, or all with «Все записи филиала».
+  REQUESTS_UNANSWERED
   CHANGED
   CANCELLED
   CLIENT_CONFIRMED
@@ -2210,8 +2245,20 @@ enum StaffNotificationTopic {
   SMS_FAILED
   /// Only people with location.settings write get it.
   SMS_SERVICE
+  /// Only people with location.settings write get it.
+  SMS_BALANCE
   /// Only people with inventory read get it.
   LOW_STOCK
+  /// Only people with inventory read at the destination get it.
+  TRANSFERS
+  /// People with staff write, and the master about their own schedule.
+  SCHEDULE_ENDING
+  /// Only people with loyalty read get it.
+  CERTIFICATES
+  /// Brand topic: the inviter and brand owners. Saved to every location of the brand.
+  TEAM
+  /// Brand topic: brand owners. Saved to every location of the brand.
+  SUBSCRIPTION
 }
 
 enum StaffNotificationScope {

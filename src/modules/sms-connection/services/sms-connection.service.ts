@@ -11,17 +11,24 @@ import {
   SmsProviderKind,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { createSmsGateway } from '../../../shared/sms/create-sms-gateway.js';
 import { SmsServiceError } from '../../../shared/sms/enums/sms-service-error.enum.js';
+import { SmsBalance } from '../../../shared/sms/interfaces/sms-balance.interface.js';
 import { SmsCredentials } from '../../../shared/sms/interfaces/sms-credentials.interface.js';
 import { SmsGateway } from '../../../shared/sms/interfaces/sms-gateway.interface.js';
 import { SmsSender } from '../../../shared/sms/interfaces/sms-sender.interface.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
+import { DomainEventData } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
-import { SmsServiceFailed } from '../events/sms-connection.events.js';
+import {
+  SmsBalanceLow,
+  SmsServiceFailed,
+} from '../events/sms-connection.events.js';
 import { SMS_DEFAULT_REMINDERS } from '../constants/sms-default-reminders.constants.js';
+import { SMS_TAKEN_STATUSES } from '../constants/sms-taken-statuses.constants.js';
 import { ActiveSmsConnection } from '../interfaces/active-sms-connection.interface.js';
 import { SmsConnectionInput } from '../interfaces/sms-connection-input.interface.js';
 import { SmsConnectionWithBalance } from '../interfaces/sms-connection-with-balance.interface.js';
@@ -30,6 +37,13 @@ import {
   checkFailure,
   isSenderAllowed,
 } from '../rules/sms-connection.rules.js';
+import {
+  SMS_SNAPSHOT_KEEP_DAYS,
+  SMS_SNAPSHOT_WINDOW_DAYS,
+  SmsBalanceSnapshotPoint,
+  utcDay,
+  utcDayBefore,
+} from '../rules/sms-balance.rules.js';
 import { SmsCredentialsCipher } from './sms-credentials-cipher.service.js';
 
 /** Owns SmsConnection: a location's account at an SMS service, one per location. */
@@ -180,6 +194,116 @@ export class SmsConnectionService {
     await this.db.smsConnection.updateMany({
       where: { locationId, failureNotifiedAt: { not: null } },
       data: { failureNotifiedAt: null },
+    });
+  }
+
+  /** Active connections of active locations, for the daily balance check. */
+  listActive(): Promise<SmsConnection[]> {
+    return this.db.smsConnection.findMany({
+      where: {
+        status: SmsConnectionStatus.ACTIVE,
+        location: ACTIVE_LOCATION_WHERE,
+      },
+    });
+  }
+
+  /**
+   * Message parts the services took since `since`, by location. Reads the SMS log of
+   * client-notifications directly: that module depends on this one, a call back would be a cycle.
+   */
+  async sentSegments(
+    locationIds: string[],
+    since: Date,
+  ): Promise<Map<string, number>> {
+    if (!locationIds.length) return new Map();
+    const rows = await this.db.smsMessage.groupBy({
+      by: ['locationId'],
+      where: {
+        locationId: { in: locationIds },
+        sentAt: { gte: since },
+        status: { in: [...SMS_TAKEN_STATUSES] },
+      },
+      _sum: { segments: true },
+    });
+    return new Map(rows.map((row) => [row.locationId, row._sum.segments ?? 0]));
+  }
+
+  /** Today's balance of the connection; asked again the same day it replaces the first. */
+  async saveSnapshot(
+    connectionId: string,
+    credits: string,
+    now = new Date(),
+  ): Promise<void> {
+    const day = utcDay(now);
+    await this.db.smsBalanceSnapshot.upsert({
+      where: { connectionId_day: { connectionId, day } },
+      create: { connectionId, day, credits },
+      update: { credits },
+    });
+  }
+
+  /** Snapshots of the last 30 days, today included. */
+  async snapshotsOf(
+    connectionId: string,
+    now = new Date(),
+  ): Promise<SmsBalanceSnapshotPoint[]> {
+    const rows = await this.db.smsBalanceSnapshot.findMany({
+      where: {
+        connectionId,
+        day: { gte: utcDayBefore(now, SMS_SNAPSHOT_WINDOW_DAYS) },
+      },
+      orderBy: { day: 'asc' },
+    });
+    return rows.map((row) => ({ day: row.day, credits: Number(row.credits) }));
+  }
+
+  /** Drops snapshots older than 45 days. */
+  async purgeSnapshots(now = new Date()): Promise<void> {
+    await this.db.smsBalanceSnapshot.deleteMany({
+      where: {
+        day: { lt: utcDayBefore(now, SMS_SNAPSHOT_KEEP_DAYS) },
+      },
+    });
+  }
+
+  /** Null when the service did not answer or the connection cannot be used. */
+  async balanceOf(stored: SmsConnection): Promise<SmsBalance | null> {
+    const { connection, gateway } = await this.readable(stored);
+    return connection.status === SmsConnectionStatus.ACTIVE
+      ? gateway.balance()
+      : null;
+  }
+
+  /**
+   * The balance dropped below the threshold. `SmsBalanceLow` is published once per drop: only
+   * the call that sets `lowBalanceNotifiedAt` publishes it, in the same transaction.
+   */
+  balanceLow(
+    connection: Pick<SmsConnection, 'id' | 'locationId'>,
+    data: DomainEventData<typeof SmsBalanceLow>,
+    now = new Date(),
+  ): Promise<boolean> {
+    return this.db.$transaction(async (tx) => {
+      const { count } = await tx.smsConnection.updateMany({
+        where: { id: connection.id, lowBalanceNotifiedAt: null },
+        data: { lowBalanceNotifiedAt: now },
+      });
+      if (!count) return false;
+      await this.publisher.publish(tx, SmsBalanceLow, {
+        locationId: connection.locationId,
+        actor: SYSTEM_ACTOR,
+        data,
+        occurredAt: now,
+      });
+      return true;
+    });
+  }
+
+  /** The balance lasts long enough again: the next drop is announced. */
+  async balanceRestored(connectionId: string): Promise<void> {
+    await this.db.smsConnection.updateMany({
+      where: { id: connectionId, lowBalanceNotifiedAt: { not: null } },
+      data: { lowBalanceNotifiedAt: null },
     });
   }
 

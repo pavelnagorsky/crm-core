@@ -158,6 +158,162 @@ describe('EmailRenderer', () => {
     expect(many.html).toContain('Центр');
   });
 
+  describe('staff summary emails', () => {
+    const staff = {
+      brandName: 'Салон',
+      recipientFirstName: 'Ирина',
+      locationId: 'loc',
+      locationName: null,
+    };
+    const text = (html: string) =>
+      html
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    it('unanswered requests: the count and the day in the subject, the clients and the calendar', () => {
+      const many = renderer.render(EmailTemplate.STAFF_REQUESTS_UNANSWERED, {
+        ...staff,
+        locationName: 'Центр',
+        variant: 'MANY',
+        count: 3,
+        dayLabel: '4 дек',
+        clientNames: 'Анна К., Олег П.',
+        moreCount: 1,
+        calendarUrl:
+          'https://klendo.by/app/locations/loc/calendar?date=2026-12-04',
+      });
+      expect(many.subject).toBe('Салон - Заявки без ответа: 3 за 4 дек');
+      expect(text(many.html)).toContain(
+        'Клиенты записались, но им никто не ответил, а время визита уже прошло. Позвоните им и предложите другое время.',
+      );
+      expect(text(many.html)).toContain('Филиал: Центр');
+      expect(text(many.html)).toContain('День: 4 дек');
+      expect(text(many.html)).toContain('Клиенты: Анна К., Олег П. и ещё 1');
+      expect(text(many.html)).toContain('Открыть календарь');
+      const one = renderer.render(EmailTemplate.STAFF_REQUESTS_UNANSWERED, {
+        ...staff,
+        variant: 'ONE',
+        count: 1,
+        dayLabel: '4 дек',
+        clientNames: '',
+        moreCount: 0,
+        calendarUrl:
+          'https://klendo.by/app/locations/loc/calendar?date=2026-12-04',
+      });
+      expect(one.subject).toBe('Салон - Заявка без ответа: 4 дек');
+      expect(text(one.html)).toContain(
+        'Клиент записался, но ему никто не ответил, а время визита уже прошло. Позвоните ему и предложите другое время.',
+      );
+      expect(text(one.html)).not.toContain('Клиент:');
+      const named = renderer.render(EmailTemplate.STAFF_REQUESTS_UNANSWERED, {
+        ...staff,
+        variant: 'ONE',
+        count: 1,
+        dayLabel: '4 дек',
+        clientNames: 'Анна К.',
+        moreCount: 0,
+        calendarUrl:
+          'https://klendo.by/app/locations/loc/calendar?date=2026-12-04',
+      });
+      expect(text(named.html)).toContain('Клиент: Анна К.');
+    });
+
+    it('schedule ending: the masters with their last shift', () => {
+      const lines = [
+        { name: 'Ольга', dayLabel: '11 дек' },
+        { name: 'Дмитрий', dayLabel: '11 дек' },
+      ];
+      const many = renderer.render(EmailTemplate.STAFF_SCHEDULE_ENDING, {
+        ...staff,
+        variant: 'MANY',
+        names: 'Ольга, Дмитрий',
+        moreCount: 0,
+        dayLabel: '11 дек',
+        staff: lines,
+        scheduleUrl: 'https://klendo.by/app/locations/loc/staff',
+      });
+      expect(many.subject).toBe('Салон - Заканчивается график: Ольга, Дмитрий');
+      expect(text(many.html)).toContain('Ольга последняя смена 11 дек');
+      expect(text(many.html)).toContain('Перейти к сотрудникам');
+      const own = renderer.render(EmailTemplate.STAFF_SCHEDULE_ENDING, {
+        ...staff,
+        variant: 'OWN',
+        names: 'Ольга',
+        moreCount: 0,
+        dayLabel: '11 дек',
+        staff: lines.slice(0, 1),
+        scheduleUrl:
+          'https://klendo.by/app/locations/loc/staff/s-olga?tab=shifts',
+      });
+      expect(own.subject).toBe('Салон - Ваш график заканчивается 11 дек');
+      expect(text(own.html)).toContain('Открыть график');
+      const more = renderer.render(EmailTemplate.STAFF_SCHEDULE_ENDING, {
+        ...staff,
+        variant: 'MANY',
+        names: 'Анна, Ольга, Дмитрий',
+        moreCount: 2,
+        dayLabel: '11 дек',
+        staff: lines,
+        scheduleUrl: 'https://klendo.by/app/locations/loc/staff',
+      });
+      expect(more.subject).toBe(
+        'Салон - Заканчивается график: Анна, Ольга, Дмитрий и ещё 2',
+      );
+    });
+
+    it('SMS balance: the days left and what is left', () => {
+      const days = renderer.render(EmailTemplate.STAFF_SMS_BALANCE_LOW, {
+        ...staff,
+        variant: 'DAYS',
+        daysLeft: 5,
+        balance: '210 SMS',
+        settingsUrl: 'https://klendo.by/app/locations/loc/notifications',
+      });
+      expect(days.subject).toBe('Салон - SMS хватит примерно на 5 дней');
+      expect(text(days.html)).toContain('Хватит примерно на 5 дней');
+      expect(text(days.html)).toContain('Осталось: 210 SMS');
+      expect(text(days.html)).toContain('Открыть настройки SMS');
+      const soon = renderer.render(EmailTemplate.STAFF_SMS_BALANCE_LOW, {
+        ...staff,
+        variant: 'SOON',
+        daysLeft: 0,
+        balance: null,
+        settingsUrl: 'https://klendo.by/app/locations/loc/notifications',
+      });
+      expect(soon.subject).toBe('Салон - SMS скоро закончатся');
+      expect(text(soon.html)).not.toContain('Хватит примерно');
+      expect(text(soon.html)).not.toContain('Осталось');
+    });
+
+    it('expiring certificates: how many, the balance and until when', () => {
+      const many = renderer.render(EmailTemplate.STAFF_CERTIFICATES_EXPIRING, {
+        ...staff,
+        variant: 'MANY',
+        count: 2,
+        balance: '150,00 BYN',
+        untilLabel: '18 дек',
+        certificatesUrl: 'https://klendo.by/app/brands/brand/loyalty',
+      });
+      expect(many.subject).toBe('Салон - Сертификаты истекают: 2 до 18 дек');
+      expect(text(many.html)).toContain('Сертификатов: 2');
+      expect(text(many.html)).toContain('Общий остаток: 150,00 BYN');
+      expect(text(many.html)).toContain('Действуют до: 18 дек');
+      expect(text(many.html)).toContain('Открыть сертификаты');
+      const one = renderer.render(EmailTemplate.STAFF_CERTIFICATES_EXPIRING, {
+        ...staff,
+        variant: 'ONE',
+        count: 1,
+        balance: '45,50 BYN',
+        untilLabel: '18 дек',
+        certificatesUrl: 'https://klendo.by/app/brands/brand/loyalty',
+      });
+      expect(one.subject).toBe('Салон - Сертификат истекает 18 дек');
+      expect(text(one.html)).toContain('Действует до: 18 дек');
+      expect(text(one.html)).not.toContain('Сертификатов');
+    });
+  });
+
   describe('client booking emails', () => {
     const client = {
       brandName: 'Салон',
@@ -364,7 +520,10 @@ describe('EmailRenderer', () => {
     };
 
     it('the link email shows the face value, the code, the term and the button', () => {
-      const email = renderer.render(EmailTemplate.CERTIFICATE_LINK, certificate);
+      const email = renderer.render(
+        EmailTemplate.CERTIFICATE_LINK,
+        certificate,
+      );
       expect(email.subject).toBe('Салон - Подарочный сертификат на 50 BYN');
       expect(email.html).toContain('K7M-4QX2');
       expect(email.html).toContain('24 мая 2027');

@@ -52,7 +52,7 @@ describe('SubscriptionNoticesCron', () => {
     settings.get.mockResolvedValue(billingSettings);
     notices.findCandidates.mockResolvedValue([subscription('s1')]);
     notices.record.mockImplementation(
-      async (id: string, due: { kind: string; anchorAt: Date }) => {
+      async ({ id }: { id: string }, due: { kind: string; anchorAt: Date }) => {
         const key = `${id}:${due.kind}:${due.anchorAt.toISOString()}`;
         if (recorded.has(key)) return false;
         recorded.add(key);
@@ -87,7 +87,10 @@ describe('SubscriptionNoticesCron', () => {
       anchorAt: accessEndsAt,
       daysBefore: 3,
     };
-    expect(notices.record).toHaveBeenCalledWith('s1', due);
+    expect(notices.record).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 's1', brandId: 'brand-s1' }),
+      due,
+    );
     expect(mail.send).toHaveBeenCalledWith(
       expect.objectContaining({ id: 's1' }),
       due,

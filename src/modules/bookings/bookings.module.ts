@@ -30,6 +30,7 @@ import { BookingClientService } from './services/booking-client.service.js';
 import { BookingLinkTokenService } from './services/booking-link-token.service.js';
 import { BookingAccessService } from './services/booking-access.service.js';
 import { BookingCronService } from './services/booking-cron.service.js';
+import { BookingRequestsUnansweredCron } from './services/booking-requests-unanswered.cron.js';
 import { BookingEventsService } from './services/booking-events.service.js';
 import { BookingPhoneCronService } from './services/booking-phone-cron.service.js';
 import { BookingPhoneGuardService } from './services/booking-phone-guard.service.js';
@@ -116,6 +117,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingsFacade,
     BookingCreateFacade,
     BookingCronService,
+    BookingRequestsUnansweredCron,
     BookingMutationService,
     BookingCalendarReadService,
     BookingReadService,

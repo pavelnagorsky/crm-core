@@ -49,6 +49,7 @@ Prometheus напрямую — `http://127.0.0.1:9090` (только для о�
 | `klendo_cron_last_success_timestamp_seconds` | gauge; `cron` — когда крон последний раз завершился без ошибки |
 | `klendo_job_queue_jobs` | gauge; `queue`, `state` = `ready`/`deferred`/`active`/`failed` — счётчики pg-boss (раз в минуту); только `worker`/`all` |
 | `klendo_email_send_duration_seconds` | histogram; `result` = `sent`/`failed` — каждая отправка SMTP, из очереди и напрямую |
+| `klendo_domain_events_lost_total` | counter; `queue`, `type` - события, чей обработчик упал на последней попытке: повторов больше нет, реакции на событие не было |
 | `klendo_cache_reads_total` | counter; `namespace`, `result` = `hit`/`miss`/`bypass` (Redis недоступен)/`error` (Redis не ответил) |
 | `klendo_redis_available` | gauge 0/1 — 0: кэш, лимиты и блокировки кронов работают без Redis |
 
@@ -111,6 +112,7 @@ Prometheus» и «Grafana не видит Loki».
 | Пул соединений БД исчерпан | `klendo_db_pool_connections{state="waiting"} > 0` 5 мин | warning |
 | Worker недоступен | `up == 0` у `worker` 5 мин (нет серий - тоже тревога) | critical |
 | Письма не уходят | доля `failed` > 20% за 15 мин при ≥ 5 отправках, 5 мин | critical |
+| Событие потеряно | `increase(klendo_domain_events_lost_total[15m]) > 0` по очереди и типу, 1 мин | critical |
 | Крон не отработал | с последнего успешного запуска больше, чем: 5 мин у минутных, 30 мин у раз в 10 минут, 45 мин у раз в 15 минут, 3 ч у почасовых; 2 мин. Суточные не отслеживаются: метрика появляется после первого запуска, а рестарт worker её сбрасывает | warning |
 | Redis недоступен | `klendo_redis_available < 1` 5 мин (приложение работает без кэша и лимитов) | warning |
 | Postgres: почти все соединения заняты | > 80% от `max_connections` 10 мин | warning |
@@ -150,6 +152,9 @@ Prometheus» и «Grafana не видит Loki».
   письма и SMS, не идут напоминания и кроны.
 - **Письма не уходят.** Логи `worker` с ERROR по отправке; `SMTP_HOST`, `EMAIL`, `EMAIL_PW` в `.env`; почтовый сервер
   доступен с хоста. Письма остаются в очереди и уйдут повторно, после починки их можно повторить в админке.
+- **Событие потеряно.** Строка `domain event lost` в логах `worker`: очередь, тип, `eventId` и причина. Событие лежит в
+  таблице `DomainEvent` 30 дней. Починить причину и вернуть задачу в очередь можно в pg-boss; обработчики не повторяют
+  эффект благодаря `DomainEventInbox`.
 - **Крон не отработал.** Логи `worker` по имени крона из письма; панель «С последнего успешного запуска» в «Klendo - фоновые
   задачи». Чаще всего крон падает с ошибкой или завис `worker`.
 - **Redis недоступен.** `docker compose ps redis`, логи; пока Redis стоит, лимиты запросов и кэш не действуют, кроны

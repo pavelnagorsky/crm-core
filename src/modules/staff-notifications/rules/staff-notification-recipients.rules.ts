@@ -3,44 +3,48 @@ import {
   StaffNotificationSettings,
   StaffNotificationTopic,
 } from '@prisma/client';
-import { BookingReadAccess } from '../../access/interfaces/booking-read-access.interface.js';
+import { StaffNotificationAccess } from '../../access/interfaces/staff-notification-access.interface.js';
 import { StaffNotificationReach } from '../interfaces/staff-notification-reach.interface.js';
-import { mayReceive } from './staff-notification-registry.rules.js';
+import { StaffNotificationViewer } from '../interfaces/staff-notification-viewer.interface.js';
 import {
   staffNotificationPreferences,
   wantsTopic,
 } from './staff-notification-settings.rules.js';
 
 /**
- * Who gets a notification, once each: masters of the booking («Мои записи») and, when it goes
- * there, those subscribed to the whole location; or, for `byAccess`, everyone whose access lets
- * them act on it. Only people who see bookings there now, never the author, never someone who
- * switched the topic off in both channels.
+ * Who gets a notification, once each, and whether whole: everyone whose access passes (`byAccess`)
+ * and those subscribed to the whole location (`toAll`) get it whole; masters (`own`) and people
+ * the event names (`named`) get their part. Masters need some booking read now, the location
+ * subscription needs `booking` read. Never the author (unless the definition says so), never
+ * someone who switched the topic off in both channels.
  */
-export function staffNotificationRecipients(
-  reach: StaffNotificationReach,
-  topic: StaffNotificationTopic,
-  ownUserIds: readonly string[],
-  actorUserId: string | null,
-  readers: ReadonlyMap<string, BookingReadAccess>,
-  settings: ReadonlyMap<string, StaffNotificationSettings>,
-): string[] {
-  const own = new Set(reach.own ? ownUserIds : []);
-  const recipients: string[] = [];
-  for (const [userId, access] of readers) {
-    if (userId === actorUserId) continue;
-    if (!mayReceive(reach, access)) continue;
+export function staffNotificationRecipients(input: {
+  reach: StaffNotificationReach;
+  topic: StaffNotificationTopic;
+  ownUserIds: readonly string[];
+  namedUserIds: readonly string[];
+  /** Null: the author gets it too. */
+  actorUserId: string | null;
+  readers: ReadonlyMap<string, StaffNotificationAccess>;
+  settings: ReadonlyMap<string, StaffNotificationSettings>;
+}): StaffNotificationViewer[] {
+  const { reach } = input;
+  const own = new Set(reach.own ? input.ownUserIds : []);
+  const named = new Set(reach.named ? input.namedUserIds : []);
+  const recipients: StaffNotificationViewer[] = [];
+  for (const [userId, access] of input.readers) {
+    if (userId === input.actorUserId) continue;
     const preferences = staffNotificationPreferences(
-      settings.get(userId) ?? null,
+      input.settings.get(userId) ?? null,
       access,
     );
-    if (!wantsTopic(preferences, topic)) continue;
-    if (
-      reach.byAccess ||
-      own.has(userId) ||
-      (reach.toAll && preferences.scope === StaffNotificationScope.ALL)
-    )
-      recipients.push(userId);
+    if (!wantsTopic(preferences, input.topic)) continue;
+    const whole =
+      (reach.byAccess?.(access) ?? false) ||
+      (reach.toAll && preferences.scope === StaffNotificationScope.ALL);
+    const part =
+      (own.has(userId) && access.bookings !== null) || named.has(userId);
+    if (whole || part) recipients.push({ userId, whole });
   }
   return recipients;
 }

@@ -2,7 +2,10 @@
 
 Статус: контракт 2026-12-02, реализован 2026-12-03 (миграция `20261203120000_staff_notifications`). Переход на события
 домена 2026-12-04 (миграция `20261204160000_staff_notifications_events`, [план](./staff-notifications-events-plan.md)):
-ломающий контракт ленты и настроек, фронт меняется вместе. Решения: [план](./staff-notifications-plan.md). Макет:
+ломающий контракт ленты и настроек, фронт меняется вместе. Этап B 2026-12-04 (миграции
+`20261204210000_staff_notifications_stage_b`, `20261204210100_staff_notifications_stage_b_topics`,
+`20261204220000_unanswered_requests`): подписка, заявки без ответа, конец графика, баланс SMS, перемещения, принятые приглашения, истекающие сертификаты; уведомления бренда;
+права `StaffNotificationAccess` вместо `BookingReadAccess`. Решения: [план](./staff-notifications-plan.md). Макет:
 Figma, страница CRM, секция «Уведомления сотрудникам» (`1488:1496`). Ответы - в `BaseResponseDto`, даты - UTC ISO.
 
 ## Модули
@@ -12,7 +15,9 @@ Figma, страница CRM, секция «Уведомления сотруд�
   только публикуют события (`DomainEventPublisher`), фасада больше нет.
 - Каталог событий (контракт): `bookings/events/booking.events.ts`, `reviews/events/review.events.ts`,
   `inventory/events/inventory.events.ts`, `sms-connection/events/sms-connection.events.ts`,
-  `client-notifications/events/client-notifications.events.ts`.
+  `client-notifications/events/client-notifications.events.ts`, `billing/events/billing.events.ts`,
+  `staff/events/staff.events.ts`, `access/events/access.events.ts`,
+  `loyalty-certificates/events/loyalty-certificates.events.ts`.
 
 ## Подписчик и реестр
 
@@ -34,10 +39,11 @@ defineStaffNotification({
   kind: StaffNotificationKind.LOW_STOCK,
   topic: StaffNotificationTopic.LOW_STOCK,
   byClient: false,
+  notifyActor: true,                                 // по умолчанию false: автор события строку не получает
   source: (event, reader) => ...,                    // что нужно тексту; null - событие ничего не сообщает
-  audience: { byAccess: (access) => access.inventory }, // или { own: (source) => userIds, toAll: true }
-  data: (source, event) => ({ kind: 'LOW_STOCK', products }),
-  link: (source) => ({ type: 'INVENTORY_LOW_STOCK', locationId }),
+  audience: { byAccess: (access) => access.inventory }, // части складываются, см. ниже
+  data: (source, event, viewer) => ({ kind: 'LOW_STOCK', products }), // null - этому человеку ничего
+  link: (source, event, viewer) => ({ type: 'INVENTORY_LOW_STOCK', locationId }),
   email: staffLowStockEmail,                          // или null - только колокольчик
 });
 
@@ -53,11 +59,20 @@ defineStaffNotification({
 });
 ```
 
-- `audience.own` - «Мои записи» (мастера записи), `toAll` - подписка «Все записи филиала», `byAccess` - все, у кого
-  есть право, без подписки; право проверяется и при доставке.
+- Части `audience` складываются:
+  - `own(source, event)` - «Мои записи» (мастера), нужен `booking` или `booking.own` read;
+  - `toAll` - подписка «Все записи филиала», нужен `booking` read и `scope = ALL`;
+  - `byAccess(access)` - все, у кого есть право, без подписки;
+  - `named: { userIds(source, event), offer(access) }` - люди, которых называет событие (кто пригласил); нужен любой
+    доступ там, где видна строка. «Мои уведомления» предлагают тему тем, кого пропускает `offer`.
+- **Данные на человека.** Получатель приходит в `data` и `link` как `viewer = { userId, whole }`. `whole = true` -
+  получает целиком (по `byAccess` или как «Все записи филиала»), `false` - только как мастер или названный человек.
+  Определение может показать ему только его часть или вернуть `null` - тогда строки у него нет. Так «Заявки без
+  ответа» показывают мастеру только его заявки, а «Заканчивается график» - только его строку.
+- Автор события (`event.actor.id`) строку не получает, кроме определений с `notifyActor: true` (`low-stock`).
 - Тема - строка настроек. Несколько определений делят тему (`BOOKING_CANCELLED` и `BOOKING_UNASSIGNED` - `CANCELLED`).
 - При старте реестр проверяется: вид (`kind`) создаётся сразу только одним определением, склеивающее определение одно,
-  определений бренда пока нет.
+  у определений бренда нет писем (письмо называет филиал).
 
 ### Определения
 
@@ -72,11 +87,20 @@ defineStaffNotification({
 | `review-created` | `review.created` | не импорт | `REVIEW_CREATED` | `REVIEW` | мастера отзыва + «Все записи» |
 | `sms-failed` | `sms.message-failed` | не `TEST`, есть запись | `SMS_FAILED` | `SMS_FAILED` | «Все записи» |
 | `sms-service-failed` | `sms.service-failed` | | `SMS_SERVICE_FAILED` | `SMS_SERVICE` | `location.settings` write |
-| `low-stock` | `inventory.stock-fell` | есть товары | `LOW_STOCK` | `LOW_STOCK` | `inventory` read |
+| `low-stock` | `inventory.stock-fell` | есть товары | `LOW_STOCK` | `LOW_STOCK` | `inventory` read, автор тоже |
+| `subscription-notice` | `billing.subscription-notice-due` | | `SUBSCRIPTION_NOTICE` | `SUBSCRIPTION` | владельцы бренда; строка бренда |
+| `requests-unanswered` | `booking.requests-unanswered` | есть заявки | `REQUESTS_UNANSWERED` | `REQUESTS_UNANSWERED` | мастера (свои заявки) + «Все записи» (все) |
+| `schedule-ending` | `staff.schedule-ending` | есть мастера | `SCHEDULE_ENDING` | `SCHEDULE_ENDING` | `staff` write (все) + сам мастер (своя строка) |
+| `sms-balance-low` | `sms.balance-low` | | `SMS_BALANCE_LOW` | `SMS_BALANCE` | `location.settings` write |
+| `transfer-received` | `inventory.transfer-received` | документ есть | `TRANSFER_RECEIVED` | `TRANSFERS` | `inventory` read в филиале-получателе |
+| `transfer-cancelled` | `inventory.transfer-receipt-voided` | документ есть | `TRANSFER_CANCELLED` | `TRANSFERS` | `inventory` read в филиале-получателе |
+| `invitation-accepted` | `access.invitation-accepted` | | `INVITATION_ACCEPTED` | `TEAM` | кто пригласил + владельцы; строка бренда, если `locationId` события null |
+| `certificates-expiring` | `loyalty.certificates-expiring` | `count > 0` | `CERTIFICATES_EXPIRING` | `CERTIFICATES` | `loyalty` read |
 
 `booking.completed` и `booking.paid` уведомлений не дают. Клиентское действие с удалённой записью ничего не сообщает.
-У уведомлений «сразу» автора не исключаем (как до событий): кто провёл документ склада, тоже получает «Заканчивается
-товар».
+Автор события строку не получает (кто провёл перемещение, кто принял приглашение), кроме «Заканчивается товар»: кто
+провёл документ склада, тоже его получает (как до событий). Определение филиала, у события которого нет `locationId`,
+ничего не создаёт.
 
 ## Идемпотентность
 
@@ -105,8 +129,28 @@ defineStaffNotification({
 4. Уведомление отбрасывается для человека, у которого в настройках выключены оба канала его темы.
 5. Права проверяются и при создании, и при доставке.
 
-Кандидаты - `AccessService.bookingReaders`: участники филиала и бренда (кроме роли `STAFF` бренда) с `booking` или
-`booking.own` read.
+Права - `StaffNotificationAccess` (`access/interfaces/`), считаются для любого человека с каким-нибудь доступом в
+филиале; null - доступа в филиале нет совсем:
+
+```ts
+type StaffNotificationAccess = {
+  bookings: 'ALL' | 'OWN' | null; // booking read / booking.own read / нет
+  manageSettings: boolean;        // location.settings write
+  inventory: boolean;             // inventory read
+  loyalty: boolean;               // loyalty read (сертификаты)
+  staffSchedule: boolean;         // staff write (график)
+  manageTeam: boolean;            // access.staff, access.manager или access.owner write (приглашать)
+  owner: boolean;                 // владелец бренда
+  locationCount: number;          // филиалы с каким-нибудь доступом: письмо называет филиал, если их больше одного
+};
+```
+
+- `AccessService.staffNotificationReaders(locationId, extra)` - кандидаты строки филиала: участники филиала и бренда
+  (кроме роли `STAFF` бренда) и `extra` (мастера, названные люди) с правами в филиале.
+- `AccessService.staffNotificationBrandReaders(brandId, extra)` - кандидаты строки бренда: владельцы бренда и `extra`
+  с правами в бренде (`staffNotificationBrandAccess`: флаг включён, если он есть хотя бы в одном филиале бренда;
+  null - ни доступа в бренде, ни владения).
+- Человек без доступа к записям (кладовщик, бухгалтер) получает уведомления своих прав: склад, SMS, сертификаты.
 
 ## Склейка действий коллег
 
@@ -149,18 +193,33 @@ enum StaffNotificationKind {      // бывший StaffNotificationEvent, зна
   SMS_FAILED
   SMS_SERVICE_FAILED
   LOW_STOCK
+  SUBSCRIPTION_NOTICE
+  REQUESTS_UNANSWERED
+  SCHEDULE_ENDING
+  SMS_BALANCE_LOW
+  TRANSFER_RECEIVED
+  TRANSFER_CANCELLED
+  INVITATION_ACCEPTED
+  CERTIFICATES_EXPIRING
 }
 
 enum StaffNotificationTopic {     // строки настроек
   NEW              // BOOKING_CREATED
   REQUESTED        // BOOKING_REQUESTED
+  REQUESTS_UNANSWERED // с booking или booking.own read
   CHANGED          // BOOKING_CHANGED
   CANCELLED        // BOOKING_CANCELLED, BOOKING_UNASSIGNED
   CLIENT_CONFIRMED
   REVIEW
   SMS_FAILED
   SMS_SERVICE      // SMS_SERVICE_FAILED, только с location.settings write
+  SMS_BALANCE      // SMS_BALANCE_LOW, только с location.settings write
   LOW_STOCK        // только с inventory read
+  TRANSFERS        // TRANSFER_RECEIVED, TRANSFER_CANCELLED, только с inventory read
+  SCHEDULE_ENDING  // со staff write или с booking/booking.own read (свой график)
+  CERTIFICATES     // CERTIFICATES_EXPIRING, только с loyalty read
+  TEAM             // INVITATION_ACCEPTED, тема бренда; владельцы и кто может приглашать
+  SUBSCRIPTION     // SUBSCRIPTION_NOTICE, тема бренда; владельцы
 }
 
 model StaffNotification {
@@ -195,15 +254,27 @@ model StaffNotification {
 
 Строки без внешних ключей на запись и отзыв. Связи на `User`, `Brand` и `Location` с `onDelete: Cascade`.
 `StaffNotificationSettings` не менялась: нет строки - умолчание: `scope = ALL` при `booking` read, иначе `OWN`; все
-темы в обоих каналах.
+темы в обоих каналах. Миграция этапа B дописала новые темы в `inApp` и `email` сохранённых строк (новые темы
+включены, как по умолчанию); отдельной миграцией, потому что новые значения enum можно использовать только после
+фиксации миграции, которая их добавила.
 
 ## Уведомления бренда
 
 Строка с `locationId = null` принадлежит всему бренду: видна в ленте любого филиала бренда, где у человека есть
-доступ к записям, читается один раз (прочитана в одном филиале - прочитана во всех), в `total` колокольчика есть, в
-`count` (точки переключателя филиалов) нет. Определение - `scope: 'brand'`. Сейчас их никто не создаёт: правило
-получателей бренда (подписка, приглашение) появится вместе с первым таким уведомлением; до тех пор реестр не
-принимает определения бренда, а доставка удаляет такую строку.
+доступ, читается один раз (прочитана в одном филиале - прочитана во всех), в `total` колокольчика есть, в
+`count` (точки переключателя филиалов) нет.
+
+- **Определение** - `scope: 'brand'` (`subscription-notice`, `invitation-accepted`). Источник без филиала даёт строку
+  бренда, с филиалом - строку филиала (приглашение в филиал).
+- **Получатели** - `staffNotificationBrandReaders`: владельцы бренда и названные люди (кто пригласил) с правами в
+  бренде. Дальше - то же правило аудитории.
+- **Доставка** перепроверяет `staffNotificationBrandAccess`. Писем у строк бренда нет.
+- **Темы бренда.** Темы определений бренда (`SUBSCRIPTION`, `TEAM`) - одна настройка на бренд. «Мои уведомления» показывают их в
+  каждом филиале, где тема доступна. Сохранение пишет то же значение в строки настроек человека во всех филиалах
+  бренда, где у него есть доступ (upsert; новая строка - умолчание плюс эти темы; остальные темы там не меняются).
+  Значение читается из последней сохранённой строки человека в бренде (`updatedAt`), и при показе «Мои уведомления», и при
+  создании и доставке: и строк бренда, и строк филиала с темой бренда (приглашение в филиал). Так значение одно, даже
+  если филиал появился позже.
 
 ## Доставка и очистка
 
@@ -212,6 +283,10 @@ model StaffNotification {
   включена в `email` и у пользователя есть адрес, затем `emailedAt`. Тема выключена в колокольчике, а письмо
   включено: уходит только письмо, строка удаляется.
 - Тема, письмо и право вида берутся из его определения (`coalesce` строки + `kind`).
+- При доставке право проверяется по любой части аудитории: `byAccess`, мастер с `booking`/`booking.own` read,
+  «Все записи» с `booking` read, названный человек с любым доступом. Данные строки записаны при создании: если между
+  созданием и доставкой (обычно миллисекунды) человек потерял право на целое, но остался мастером, он увидит целое;
+  принимаем.
 - Cron раз в минуту подбирает строки с `deliverAt < now - 1 мин` и `deliveredAt = null` (очередь была
   недоступна).
 - Cron раз в сутки удаляет строки с `createdAt` старше 14 дней.
@@ -220,8 +295,8 @@ model StaffNotification {
 
 ### Лента филиала
 
-`GET /locations/:locationId/staff-notifications?cursor=&limit=30` -
-`@Permissions([Read(Claim.BOOKING), Read(Claim.BOOKING_OWN)])`.
+`GET /locations/:locationId/staff-notifications?cursor=&limit=30` - `@Auth()` и любой доступ в филиале (иначе 403).
+Колокольчик и «Мои уведомления» есть у каждого, у кого есть хоть какое-то право в филиале: темы зависят от прав.
 
 Доставленные строки текущего пользователя этого филиала и его бренда, новые сверху (`deliveredAt desc, id desc`).
 `limit` 1-50, по умолчанию 30. `cursor` - непрозрачная строка из прошлого ответа, неверный - 400.
@@ -245,7 +320,13 @@ type StaffNotificationLink =
   | { type: 'BOOKING'; locationId: string; bookingId: string }  // карточка записи
   | { type: 'REVIEWS'; locationId: string }                     // отзыв без записи
   | { type: 'INVENTORY_LOW_STOCK'; locationId: string }         // склад с фильтром «Мало»
-  | { type: 'SMS_CONNECTION'; locationId: string };             // раздел «Уведомления» филиала
+  | { type: 'SMS_CONNECTION'; locationId: string }              // раздел «Уведомления» филиала
+  | { type: 'BILLING' }                                         // подписка бренда строки
+  | { type: 'CALENDAR_DAY'; locationId: string; day: string }   // календарь филиала на день YYYY-MM-DD
+  | { type: 'STAFF_SCHEDULE'; locationId: string; staffId: string | null } // вкладка «График» мастера; null - список сотрудников
+  | { type: 'INVENTORY_DOCUMENT'; locationId: string; documentId: string } // документ склада в филиале строки
+  | { type: 'TEAM_MEMBER'; locationId: string | null; userId: string }     // человек команды; null - доступ на бренд
+  | { type: 'CERTIFICATES_EXPIRING'; locationId: string };      // сертификаты филиала с фильтром «Истекают»
 
 // oneOf, discriminator `kind`
 type StaffNotificationData =
@@ -281,6 +362,33 @@ type StaffNotificationData =
   | {
       kind: 'LOW_STOCK';
       products: { name: string; unit: ProductUnit; quantityOnHand: string; reorderLevel: string }[]; // все, по имени
+    }
+  | { kind: 'SUBSCRIPTION_NOTICE'; notice: SubscriptionNoticeKind; endsAt: string | null }
+  | {
+      kind: 'REQUESTS_UNANSWERED';
+      day: string;                    // день филиала, YYYY-MM-DD
+      count: number;                  // заявки, которые видит этот человек
+      clientNames: string[];          // «Анна К.» первых по времени заявок, до 3; заявки без имени пропущены
+    }
+  | {
+      kind: 'SCHEDULE_ENDING';
+      staff: { name: string; lastShiftDay: string }[]; // по дню, затем по имени
+      own: boolean;                   // строка только о своём графике читателя
+    }
+  | { kind: 'SMS_BALANCE_LOW'; smsLeft: number | null; moneyLeft: string | null; daysLeft: number }
+  | {
+      kind: 'TRANSFER_RECEIVED' | 'TRANSFER_CANCELLED';
+      documentId: string;
+      sourceLocationName: string;     // откуда перемещение
+      productCount: number;           // разных товаров в документе
+    }
+  | { kind: 'INVITATION_ACCEPTED'; name: string; roleTitle: string | null }
+  | {
+      kind: 'CERTIFICATES_EXPIRING';
+      count: number;
+      balance: string;                // сумма остатков, десятичная строка
+      currency: string;
+      until: string;                  // самый поздний срок среди них, день филиала YYYY-MM-DD
     };
 ```
 
@@ -289,8 +397,8 @@ type StaffNotificationData =
 
 ### Непрочитанное
 
-`GET /staff-notifications/unread` - `@Auth()`. По каждому филиалу, где у пользователя сейчас есть `booking` или
-`booking.own` read (филиалы берутся из прав в токене).
+`GET /staff-notifications/unread` - `@Auth()`. По каждому филиалу, где у пользователя сейчас есть любой доступ
+(филиалы берутся из прав в токене).
 
 ```ts
 type StaffNotificationUnreadDto = {
@@ -314,14 +422,26 @@ type StaffNotificationUnreadDto = {
 
 Права - как у ленты.
 
-### Настройки «Мои»
+### Настройки «Мои уведомления»
 
-`GET /locations/:locationId/staff-notification-settings` - права как у ленты.
+`GET /locations/:locationId/staff-notification-settings` - права как у ленты. Человек без доступа к записям видит
+темы своих прав (например, `LOW_STOCK`, `TRANSFERS`, `SMS_SERVICE`, `SMS_BALANCE`), `canChooseScope = false`.
+
+Выбор «Все записи филиала» / «Только мои» (`scope`) есть только у того, кто видит все записи (`booking` read) **и**
+мастер этого филиала: есть активная запись `Staff` (`status = ACTIVE`) с `userId` пользователя в филиале
+(`StaffNotificationAccess.master`; для строк бренда - в любом филиале бренда). Для остальных `scope` следует из прав и
+сохранённое значение не учитывается ни в показе, ни при выборе получателей:
+
+| Права | Мастер | `canChooseScope` | Действующий `scope` |
+|---|---|---|---|
+| все записи | да | `true` | сохранённый, по умолчанию `ALL` |
+| все записи | нет | `false` | `ALL` |
+| только свои записи или нет записей | любой | `false` | `OWN` |
 
 ```ts
 type StaffNotificationSettingsDto = {
   scope: StaffNotificationScope;
-  canChooseScope: boolean;   // есть booking read; иначе scope всегда OWN
+  canChooseScope: boolean;   // booking read и активный мастер филиала; иначе scope задан правами
   emailAvailable: boolean;   // у пользователя есть email
   topics: {
     topic: StaffNotificationTopic;
@@ -332,9 +452,9 @@ type StaffNotificationSettingsDto = {
 ```
 
 Доступность считается по определениям: тема есть, если хотя бы одно её определение может дойти до человека при
-каком-нибудь `scope` - по праву (`byAccess`: `SMS_SERVICE` с `location.settings` write, `LOW_STOCK` с `inventory`
-read), «Мои записи» или «Все записи филиала» при `booking` read (`SMS_FAILED` есть только у тех, кто может выбрать
-`ALL`). Флагов `canManageSms`, `canSeeInventory` больше нет. Фронт может прятать `SMS_FAILED` при `scope = OWN`.
+каком-нибудь `scope` - по праву (`byAccess`), «Мои записи» при `booking` или `booking.own` read, «Все записи
+филиала» при `booking` read (`SMS_FAILED` есть только у тех, кто может выбрать `ALL`) или как названный человек
+(`TEAM` - у тех, кто может приглашать). Темы бренда (`SUBSCRIPTION`, `TEAM`) - см. «Уведомления бренда». Флагов `canManageSms`, `canSeeInventory` больше нет. Фронт может прятать `SMS_FAILED` при `scope = OWN`.
 
 `PUT /locations/:locationId/staff-notification-settings` - тело
 `{ scope: StaffNotificationScope; topics: { topic; inApp: boolean; email: boolean | null }[] }`, ответ -
@@ -343,7 +463,9 @@ read), «Мои записи» или «Все записи филиала» п�
 - `topics` - любое подмножество тем, без повторов (повтор - 400, валидация DTO).
 - Не переданные и недоступные темы сохраняют прежние значения (или умолчание - включены).
 - `email` у темы без письма и `email: null` не меняют сохранённое значение.
-- `scope = ALL` без `booking` read - 400 `STAFF_NOTIFICATION_SCOPE_FORBIDDEN`.
+- `scope` выбирает только тот, у кого `canChooseScope`. Остальные отправляют свой: `ALL` при `booking` read
+  (не мастер), `OWN` без него. Другое значение - 400 `STAFF_NOTIFICATION_SCOPE_FORBIDDEN`.
+- Темы бренда сохраняются во все филиалы бренда, где у человека есть доступ.
 
 ## SMS-сервис не работает
 
@@ -374,14 +496,48 @@ read), «Мои записи» или «Все записи филиала» п�
   `/app/locations/:id/inventory?stock=low`.
 - **Кому.** Всем с `inventory` read в филиале, независимо от `scope`, автор операции тоже.
 
+## Этап B
+
+Все - «сразу», по событиям модулей-владельцев (cron публикует их сам). Автор события не получает.
+
+- **Подписка** (`SUBSCRIPTION_NOTICE`, тема `SUBSCRIPTION`). В те же моменты, что письма биллинга. Строка бренда,
+  владельцам. Без письма: письма биллинга уже уходят. `link` - `BILLING`.
+- **Заявки без ответа** (`REQUESTS_UNANSWERED`). В 22:00 по часам филиала: заявки этого дня (`PENDING`), время
+  которых уже наступило. Сами заявки не отменяются и не завершаются, клиенту надо позвонить. Одна строка на человека:
+  мастер - о своих заявках, «Все записи филиала» - обо всех (как у темы `REQUESTED`). Мастер без своих заявок в
+  событии строки не получает. `link` - `CALENDAR_DAY`. Письмо есть.
+- **Заканчивается график** (`SCHEDULE_ENDING`). Со `staff` write - все мастера события (`own: false`), мастер без
+  этого права - только своя строка (`own: true`, мастер по `userId` события). `link.staffId` - мастер, если строка
+  ровно об одном (всегда при `own: true`), иначе null. Письмо есть.
+- **Заканчиваются деньги на SMS** (`SMS_BALANCE_LOW`, тема `SMS_BALANCE`). С `location.settings` write. `link` -
+  `SMS_CONNECTION`. Письмо есть.
+- **Перемещение** (`TRANSFER_RECEIVED`, `TRANSFER_CANCELLED`, тема `TRANSFERS`). С `inventory` read в филиале-получателе
+  (филиал события). Документ и имя филиала-отправителя читаются при обработке; документа нет - ничего. Без письма.
+- **Приглашение принято** (`INVITATION_ACCEPTED`, тема `TEAM`). Кто пригласил и владельцы, никогда - принявший.
+  Строка бренда при доступе на бренд, иначе строка филиала. Без письма. `link` - `TEAM_MEMBER`.
+- **Сертификаты истекают** (`CERTIFICATES_EXPIRING`, тема `CERTIFICATES`). С `loyalty` read в филиале продажи.
+  `link` - `CERTIFICATES_EXPIRING`. Письмо есть.
+
 ## Письма
 
 Письмо вида задаёт определение (`emails/`): `staffBookingEmail(variant)` для записей, отзывов и `SMS_FAILED`,
-`staffSmsServiceEmail`, `staffLowStockEmail`. Имя клиента коротко («Анна К.»), без телефона; филиал назван, если у
+`staffSmsServiceEmail`, `staffLowStockEmail`, `staffRequestsUnansweredEmail`, `staffScheduleEndingEmail`,
+`staffSmsBalanceEmail`, `staffCertificatesExpiringEmail`. Имя клиента коротко («Анна К.»), без телефона; филиал назван, если у
 человека доступ к записям больше чем в одном филиале. Варианты письма о записи - `StaffBookingEvent`
 (`CREATED_ONLINE`, `REQUESTED`, `RESCHEDULED_BY_CLIENT`, `CANCELLED_BY_CLIENT`, `CONFIRMED_BY_CLIENT`, `CREATED`,
 `CHANGED`, `CANCELLED`, `UNASSIGNED`, `REVIEW`, `SMS_FAILED`). Письмо уходит в той же транзакции, что `deliveredAt`
 и `emailedAt`.
+
+Письма этапа B (тексты - `ru.json`, `email.<шаблон>`; дни - «4 дек», год только не текущий; деньги - две цифры):
+
+| Шаблон | Вариант | Тема | Кнопка и ссылка |
+|---|---|---|---|
+| `staff-requests-unanswered` | `ONE`, `MANY` | «Заявка без ответа: 4 дек», «Заявки без ответа: 3 за 4 дек» | «Открыть календарь» - `/app/locations/:id/calendar?date=YYYY-MM-DD` |
+| `staff-schedule-ending` | `OWN`, `ONE`, `MANY` | «Ваш график заканчивается 11 дек», «Заканчивается график: Ольга, Дмитрий и ещё 2» | «Открыть график» - `/app/locations/:id/staff/:staffId?tab=shifts`; «Открыть сотрудников» - `/app/locations/:id/staff` |
+| `staff-sms-balance-low` | `DAYS`, `SOON` | «SMS хватит примерно на 5 дней», «SMS скоро закончатся» | «Открыть настройки SMS» - `/app/locations/:id/notifications` |
+| `staff-certificates-expiring` | `ONE`, `MANY` | «Сертификат истекает 18 дек», «Сертификаты истекают: 2 до 18 дек» | «Открыть сертификаты» - `/app/brands/:brandId/loyalty` |
+
+Остаток SMS в письме - «210 SMS», если сервис считает сообщения, иначе деньги в BYN (оба сервиса ведут баланс в BYN).
 
 ## Коды ошибок
 
@@ -395,7 +551,10 @@ read), «Мои записи» или «Все записи филиала» п�
   прочитать, прочитать все, настройки.
 - На каждый `kind`: текст, иконка, цвет из `data`. На каждый `link.type`: маршрут из `paths`
   (`BOOKING` - `paths.app.locationRoot(locationId).booking(bookingId)`, `REVIEWS` - отзывы филиала,
-  `INVENTORY_LOW_STOCK` - склад с фильтром «Мало», `SMS_CONNECTION` - `paths.app.locationRoot(locationId).notifications`).
+  `INVENTORY_LOW_STOCK` - склад с фильтром «Мало», `SMS_CONNECTION` - `paths.app.locationRoot(locationId).notifications`,
+  `BILLING` - `paths.app.brandRoot(brandId).billing`, `CALENDAR_DAY` - `calendarDay(day)`, `STAFF_SCHEDULE` -
+  вкладка «График» `staffMember(staffId)` или `staff`, `INVENTORY_DOCUMENT` - `inventoryDocument(documentId)`,
+  `TEAM_MEMBER` - доступы филиала или бренда, `CERTIFICATES_EXPIRING` - сертификаты бренда с фильтром «Истекают»).
   Запись не найдена - тост «Запись удалена».
 - Колокольчик активного филиала показывает `total`, точка и число на переключателе филиалов - `count`.
-- Форма «Мои» строится по `topics` из ответа; колонка «Email» у темы с `email: null` пустая.
+- Форма «Мои уведомления» строится по `topics` из ответа; колонка «Email» у темы с `email: null` пустая.

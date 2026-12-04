@@ -1,5 +1,5 @@
 import { StaffNotificationKind, StaffNotificationTopic } from '@prisma/client';
-import { BookingReadAccess } from '../../access/interfaces/booking-read-access.interface.js';
+import { StaffNotificationAccess } from '../../access/interfaces/staff-notification-access.interface.js';
 import { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { STAFF_NOTIFICATION_TOPICS } from '../constants/staff-notification-topics.constants.js';
@@ -51,7 +51,7 @@ export function deliverySpec(
 /**
  * Checked at start: a delivered row finds its definition by `coalesce` and kind, so a kind is made
  * at once by one definition only; folded rows of a booking are one stream. Brand rows have no
- * recipients rule yet.
+ * email: an email names the location.
  */
 export function assertStaffNotificationDefinitions(
   definitions: Definitions = STAFF_NOTIFICATION_DEFINITIONS,
@@ -59,10 +59,6 @@ export function assertStaffNotificationDefinitions(
   const instantKinds = new Set<StaffNotificationKind>();
   let coalesced = 0;
   for (const definition of definitions) {
-    if (definition.scope === 'brand')
-      throw new Error(
-        `Staff notification ${definition.name}: brand notifications have no recipients rule yet`,
-      );
     if (definition.coalesce) {
       coalesced++;
       continue;
@@ -72,26 +68,59 @@ export function assertStaffNotificationDefinitions(
         `Staff notification ${definition.name}: kind ${definition.spec.kind} is made by another definition`,
       );
     instantKinds.add(definition.spec.kind);
+    if (definition.scope === 'brand' && definition.spec.email)
+      throw new Error(
+        `Staff notification ${definition.name}: brand notifications have no email`,
+      );
   }
   if (coalesced > 1)
     throw new Error('Only one staff notification may fold booking changes');
 }
 
-/** The person can get it with some scope: its access passes, or it goes to bookings they can see. */
+/**
+ * The person can get it with some scope: their access passes, it goes to bookings they can see,
+ * or they could be named in it.
+ */
 export function reachable(
   reach: StaffNotificationReach,
-  access: BookingReadAccess,
+  access: StaffNotificationAccess,
 ): boolean {
-  if (reach.byAccess) return reach.byAccess(access);
-  return reach.own || (reach.toAll && access.all);
+  return bookingReach(reach, access) || (reach.named?.(access) ?? false);
 }
 
-/** The person's access still lets them get the notification at delivery. */
+/**
+ * The person's access still lets them get a row made for them at delivery: their access passes,
+ * they still see bookings, or they were named (any access where the row is shown).
+ */
 export function mayReceive(
   reach: StaffNotificationReach,
-  access: BookingReadAccess,
+  access: StaffNotificationAccess,
 ): boolean {
-  return reach.byAccess ? reach.byAccess(access) : true;
+  return bookingReach(reach, access) || !!reach.named;
+}
+
+function bookingReach(
+  reach: StaffNotificationReach,
+  access: StaffNotificationAccess,
+): boolean {
+  return (
+    (reach.byAccess?.(access) ?? false) ||
+    (reach.own && access.bookings !== null) ||
+    (reach.toAll && access.bookings === 'ALL')
+  );
+}
+
+/** Topics of the whole brand: «Мои» saves them to every location of the brand. */
+export function brandTopics(
+  definitions: Definitions = STAFF_NOTIFICATION_DEFINITIONS,
+): Set<StaffNotificationTopic> {
+  return new Set(
+    definitions.flatMap((definition) =>
+      definition.scope === 'brand'
+        ? kindSpecs(definition).map((spec) => spec.topic)
+        : [],
+    ),
+  );
 }
 
 /**
@@ -99,7 +128,7 @@ export function mayReceive(
  * notification of the topic has an email.
  */
 export function availableTopics(
-  access: BookingReadAccess,
+  access: StaffNotificationAccess,
   definitions: Definitions = STAFF_NOTIFICATION_DEFINITIONS,
 ): { topic: StaffNotificationTopic; email: boolean }[] {
   const email = new Map<StaffNotificationTopic, boolean>();

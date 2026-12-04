@@ -9,6 +9,7 @@ export interface StaffNotificationEmailContext {
   data: StaffNotificationData;
   link: StaffNotificationLink;
   locationId: string;
+  brandId: string;
   recipientEmail: string;
   recipientFirstName: string | null;
   /** Named when the recipient sees bookings in more than one location. */

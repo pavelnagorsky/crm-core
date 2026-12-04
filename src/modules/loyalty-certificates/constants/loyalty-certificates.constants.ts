@@ -12,3 +12,6 @@ export const CERTIFICATE_REASON_MAX_LENGTH = 500;
 
 /** Entries of the journal page when the request names no size. */
 export const CERTIFICATE_ENTRIES_DEFAULT_PAGE_SIZE = 25;
+
+/** The pg-boss queue (and the inbox consumer) of the domain events certificate notices react to. */
+export const CERTIFICATE_EVENTS_QUEUE = 'loyalty-certificates.events';

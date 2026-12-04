@@ -4,6 +4,7 @@ import {
   Prisma,
   SmsMessageKind,
 } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
@@ -12,7 +13,7 @@ import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
 import { BookingEmailService } from '../services/booking-email.service.js';
 import { BookingSmsService } from '../services/booking-sms.service.js';
-import { ClientNotificationInbox } from '../services/client-notification-inbox.service.js';
+import { DomainEventInbox } from '../../domain-events/services/domain-event-inbox.service.js';
 import { ClientNotificationSettingsService } from '../services/client-notification-settings.service.js';
 import { SmsBookingReader } from '../services/sms-booking-reader.service.js';
 import { SmsLocationService } from '../services/sms-location.service.js';
@@ -81,15 +82,20 @@ function setup({
   reviewed = false,
 } = {}) {
   const handled = new Set<string>();
-  const inbox = {
-    transaction: vi.fn(
+  const db = {
+    $transaction: vi.fn(
       async (run: (client: Prisma.TransactionClient) => unknown) => run(tx),
     ),
-    claim: vi.fn(async (id: string) => {
-      if (handled.has(id)) return false;
-      handled.add(id);
-      return true;
-    }),
+  };
+  const inbox = {
+    claim: vi.fn(
+      async (_tx: unknown, message: { id: string }, consumer: string) => {
+        const key = `${message.id}:${consumer}`;
+        if (handled.has(key)) return false;
+        handled.add(key);
+        return true;
+      },
+    ),
   };
   const bookings = { findForNotice: vi.fn().mockResolvedValue(current) };
   const emails = {
@@ -109,14 +115,15 @@ function setup({
   };
   const subscriber = new BookingEventsSubscriber(
     bookings as unknown as SmsBookingReader,
-    inbox as unknown as ClientNotificationInbox,
+    db as unknown as DatabaseService,
+    inbox as unknown as DomainEventInbox,
     emails as unknown as BookingEmailService,
     sms as unknown as BookingSmsService,
     settings as unknown as ClientNotificationSettingsService,
     locations as unknown as SmsLocationService,
     reviews as unknown as ReviewsFacade,
   );
-  return { subscriber, emails, sms, inbox };
+  return { subscriber, emails, sms, inbox, db };
 }
 
 const nothingSent = (ctx: ReturnType<typeof setup>) => {
@@ -140,8 +147,14 @@ describe('BookingEventsSubscriber', () => {
 
     it('an online booking: the email and the SMS, in one transaction', async () => {
       const ctx = setup();
-      await ctx.subscriber.onCreated(created(BookingStatus.CONFIRMED));
-      expect(ctx.inbox.transaction).toHaveBeenCalledTimes(1);
+      const message = created(BookingStatus.CONFIRMED);
+      await ctx.subscriber.onCreated(message);
+      expect(ctx.db.$transaction).toHaveBeenCalledTimes(1);
+      expect(ctx.inbox.claim).toHaveBeenCalledWith(
+        tx,
+        message,
+        'client-notifications.events',
+      );
       expect(ctx.emails.queueCreated).toHaveBeenCalledWith(
         tx,
         expect.objectContaining({ id: 'b1' }),

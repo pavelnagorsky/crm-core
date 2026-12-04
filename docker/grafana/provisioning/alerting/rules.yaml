@@ -557,6 +557,74 @@ groups:
         labels:
           severity: critical
         isPaused: false
+      - uid: klendo-domain-events-lost
+        title: Событие потеряно
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: |-
+                sum by (queue, type) (increase(klendo_domain_events_lost_total[15m])) > 0
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: reduce
+              expression: A
+              reducer: last
+              settings:
+                mode: dropNN
+              refId: B
+          - refId: C
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+                  operator:
+                    type: and
+                  query:
+                    params:
+                      - C
+                  reducer:
+                    type: last
+                    params: []
+        noDataState: OK
+        execErrState: OK
+        for: 1m
+        annotations:
+          summary: 'Событие {{ $$labels.type }} в очереди {{ $$labels.queue }} не обработано после всех повторов.'
+          check: 'Логи worker со строкой domain event lost: очередь, тип, eventId и причина. Событие хранится в таблице DomainEvent 30 дней.'
+        labels:
+          severity: critical
+        isPaused: false
       - uid: klendo-cron-stale
         title: Крон не отработал
         condition: C

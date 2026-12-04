@@ -23,14 +23,26 @@ function setup(row = certificateRow()) {
     hasCertificateEmail: vi.fn().mockResolvedValue(false),
   };
   const locations = { findNames: vi.fn().mockResolvedValue(new Map()) };
+  const handled = new Set<string>();
+  const inbox = {
+    claim: vi.fn(
+      async (_tx: unknown, message: { id: string }, consumer: string) => {
+        const key = `${message.id}:${consumer}`;
+        if (handled.has(key)) return false;
+        handled.add(key);
+        return true;
+      },
+    ),
+  };
   const service = new CertificateNoticesService(
     db as never,
     loyalty as never,
     clientNotifications as never,
     notifications as never,
     locations as never,
+    inbox as never,
   );
-  return { service, tx, db, clientNotifications, notifications };
+  return { service, tx, db, clientNotifications, notifications, inbox };
 }
 
 const event = {
@@ -154,10 +166,37 @@ describe('redeemed', () => {
       findUnique: vi.fn().mockResolvedValue(certificateRow()),
     };
     await service.onRedeemed({
+      id: 'ev1',
       locationId: 'l2',
       data: { accountId: 'a1', amount: '15.00', paymentOperationId: 'op1' },
     } as never);
     expect(clientNotifications.queueCertificateSms).toHaveBeenCalled();
+  });
+
+  it('a redelivered event sends nothing twice', async () => {
+    const { service, db, tx, clientNotifications, notifications, inbox } =
+      setup();
+    db.$transaction.mockImplementation(
+      async (run: (client: typeof tx) => unknown) => run(tx),
+    );
+    (tx as Record<string, unknown>).loyaltyAccount = {
+      findUnique: vi.fn().mockResolvedValue(certificateRow()),
+    };
+    const message = {
+      id: 'ev1',
+      locationId: 'l2',
+      data: { accountId: 'a1', amount: '15.00', paymentOperationId: 'op1' },
+    } as never;
+    await service.onRedeemed(message);
+    await service.onRedeemed(message);
+    expect(inbox.claim).toHaveBeenCalledTimes(2);
+    expect(inbox.claim).toHaveBeenCalledWith(
+      tx,
+      message,
+      'loyalty-certificates.events',
+    );
+    expect(clientNotifications.queueCertificateSms).toHaveBeenCalledTimes(1);
+    expect(notifications.enqueue).toHaveBeenCalledTimes(1);
   });
 
   it('a failure rejects, so the queue delivers the event again', async () => {
@@ -170,6 +209,7 @@ describe('redeemed', () => {
     };
     await expect(
       service.onRedeemed({
+        id: 'ev1',
         locationId: 'l2',
         data: { accountId: 'a1', amount: '15.00', paymentOperationId: 'op1' },
       } as never),

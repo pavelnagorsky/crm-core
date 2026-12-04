@@ -1,14 +1,16 @@
-import { BookingReadAccess } from '../../access/interfaces/booking-read-access.interface.js';
+import { StaffNotificationAccess } from '../../access/interfaces/staff-notification-access.interface.js';
 
 /** Who a definition can reach at all; the settings offer a topic by it. */
 export interface StaffNotificationReach {
-  /** Masters of the booking: «Мои записи». */
+  /** Masters of the booking: «Мои записи»; needs some booking read. */
   own: boolean;
-  /** The «Все записи филиала» subscription takes it too. */
+  /** The «Все записи филиала» subscription takes it too; needs `booking` read. */
   toAll: boolean;
   /**
-   * Instead of the subscriptions: everyone whose access passes, whatever their scope (who can fix
-   * the SMS connection, who sees the stock). Checked again at delivery.
+   * Everyone whose access passes, whatever their scope (who can fix the SMS connection, who sees
+   * the stock). Checked again at delivery.
    */
-  byAccess: ((access: BookingReadAccess) => boolean) | null;
+  byAccess: ((access: StaffNotificationAccess) => boolean) | null;
+  /** People the event names: whom «Мои» offers the topic to. */
+  named: ((access: StaffNotificationAccess) => boolean) | null;
 }

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { BusinessRole, Prisma, UserRole } from '@prisma/client';
+import { BusinessRole, Prisma, StaffStatus, UserRole } from '@prisma/client';
 import { PERMISSIONS_VERSION } from '../constants/permissions-version.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
@@ -15,9 +15,12 @@ import { AuditService } from '../../audit/services/audit.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
-import { BookingReadAccess } from '../interfaces/booking-read-access.interface.js';
 import { Claim } from '../enums/claim.enum.js';
 import { PermissionScope } from '../enums/permission-scope.enum.js';
+import { Permission } from '../interfaces/permission.interface.js';
+import { PermissionClaims } from '../interfaces/permission-claims.interface.js';
+import { PermissionGrants } from '../interfaces/permission-grants.interface.js';
+import { StaffNotificationAccess } from '../interfaces/staff-notification-access.interface.js';
 import { hasGrant, Read, Write } from '../utils/permission.js';
 
 @Injectable()
@@ -269,19 +272,19 @@ export class AccessService {
   }
 
   /**
-   * Users who see bookings of the location, with how much: members of the location and of its
-   * brand plus `extraUserIds` (staff accounts of a booking). Users without access are absent.
+   * People who may get staff notifications of the location, with what: members of the location and
+   * of its brand plus `extraUserIds` (staff accounts of a booking, an inviter). People with nothing
+   * in the location are absent.
    */
-  async bookingReaders(
+  async staffNotificationReaders(
     locationId: string,
     extraUserIds: string[] = [],
-  ): Promise<Map<string, BookingReadAccess>> {
-    const result = new Map<string, BookingReadAccess>();
+  ): Promise<Map<string, StaffNotificationAccess>> {
     const location = await this.db.location.findFirst({
       where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
       select: { brandId: true },
     });
-    if (!location) return result;
+    if (!location) return new Map();
     const [local, brand] = await Promise.all([
       this.db.locationMembership.findMany({
         where: { locationId },
@@ -292,48 +295,106 @@ export class AccessService {
         select: { userId: true },
       }),
     ]);
-    const candidates = [
-      ...new Set([
-        ...[...local, ...brand].map((row) => row.userId),
-        ...extraUserIds,
-      ]),
-    ];
-    const access = await Promise.all(
-      candidates.map((userId) => this.bookingReadAccess(userId, locationId)),
+    return this.accessOf(
+      [...local, ...brand].map((row) => row.userId),
+      extraUserIds,
+      (userId) => this.staffNotificationAccess(userId, locationId),
     );
+  }
+
+  /**
+   * People who may get staff notifications of the whole brand: its owners plus `extraUserIds`
+   * (an inviter). People with nothing in the brand are absent.
+   */
+  async staffNotificationBrandReaders(
+    brandId: string,
+    extraUserIds: string[] = [],
+  ): Promise<Map<string, StaffNotificationAccess>> {
+    const owners = (await this.findOwnerIdsByBrands([brandId])).get(brandId);
+    return this.accessOf(owners ?? [], extraUserIds, (userId) =>
+      this.staffNotificationBrandAccess(userId, brandId),
+    );
+  }
+
+  /** What staff notifications the person may get in the location now; null: nothing there. */
+  async staffNotificationAccess(
+    userId: string,
+    locationId: string,
+  ): Promise<StaffNotificationAccess | null> {
+    const { permissions, brandMemberships, locationMemberships } =
+      await this.resolvePermissions(userId, UserRole.USER);
+    const grants = locationGrants(permissions);
+    const here = grants.get(locationId);
+    if (!here) return null;
+    const brandId = locationMemberships.find(
+      (row) => row.locationId === locationId,
+    )?.brandId;
+    return {
+      ...accessFlags([here], sharedGrants(permissions, brandId)),
+      master: await this.isMaster(userId, [locationId]),
+      owner: isOwner(brandMemberships, brandId),
+      locationCount: grants.size,
+    };
+  }
+
+  /**
+   * What staff notifications of the whole brand the person may get: a flag is on when any location
+   * of the brand has it. Null when they have nothing in the brand.
+   */
+  async staffNotificationBrandAccess(
+    userId: string,
+    brandId: string,
+  ): Promise<StaffNotificationAccess | null> {
+    const { permissions, brandMemberships, locationMemberships } =
+      await this.resolvePermissions(userId, UserRole.USER);
+    const grants = locationGrants(permissions);
+    const inBrand = new Set(
+      locationMemberships
+        .filter((row) => row.brandId === brandId)
+        .map((row) => row.locationId),
+    );
+    const here = [...grants]
+      .filter(([locationId]) => inBrand.has(locationId))
+      .map(([, value]) => value);
+    const owner = isOwner(brandMemberships, brandId);
+    if (!here.length && !owner) return null;
+    return {
+      ...accessFlags(here, sharedGrants(permissions, brandId)),
+      master: await this.isMaster(userId, [...inBrand]),
+      owner,
+      locationCount: grants.size,
+    };
+  }
+
+  /** The person is an active staff member in one of the locations. */
+  private async isMaster(
+    userId: string,
+    locationIds: string[],
+  ): Promise<boolean> {
+    const staff = await this.db.staff.findFirst({
+      where: {
+        userId,
+        locationId: { in: locationIds },
+        status: StaffStatus.ACTIVE,
+      },
+      select: { id: true },
+    });
+    return !!staff;
+  }
+
+  private async accessOf(
+    members: string[],
+    extraUserIds: string[],
+    load: (userId: string) => Promise<StaffNotificationAccess | null>,
+  ): Promise<Map<string, StaffNotificationAccess>> {
+    const candidates = [...new Set([...members, ...extraUserIds])];
+    const access = await Promise.all(candidates.map(load));
+    const result = new Map<string, StaffNotificationAccess>();
     candidates.forEach((userId, index) => {
       const entry = access[index];
       if (entry) result.set(userId, entry);
     });
     return result;
-  }
-
-  /** The user's access to bookings of the location now; null when they see none there. */
-  async bookingReadAccess(
-    userId: string,
-    locationId: string,
-  ): Promise<BookingReadAccess | null> {
-    const { permissions } = await this.resolvePermissions(
-      userId,
-      UserRole.USER,
-    );
-    const prefix = `${PermissionScope.LOCATION}:`;
-    let locationCount = 0;
-    let here: Omit<BookingReadAccess, 'locationCount'> | null = null;
-    for (const [scope, grants] of Object.entries(permissions)) {
-      if (!scope.startsWith(prefix) || !grants || Array.isArray(grants))
-        continue;
-      const all = hasGrant(grants, Read(Claim.BOOKING));
-      if (!all && !hasGrant(grants, Read(Claim.BOOKING_OWN))) continue;
-      locationCount++;
-      if (scope === `${prefix}${locationId}`)
-        here = {
-          all,
-          manageSettings: hasGrant(grants, Write(Claim.LOCATION_SETTINGS)),
-          inventory: hasGrant(grants, Read(Claim.INVENTORY)),
-        };
-    }
-    return here && { ...here, locationCount };
   }
 
   /** Owners per brand, oldest membership first. Brands without owners are absent. */
@@ -375,4 +436,65 @@ export class AccessService {
     });
     return rows.map((row) => row.userId);
   }
+}
+
+/** Grants per location where the person has any. */
+function locationGrants(
+  permissions: PermissionClaims,
+): Map<string, PermissionGrants> {
+  const prefix = `${PermissionScope.LOCATION}:`;
+  const result = new Map<string, PermissionGrants>();
+  for (const [scope, grants] of Object.entries(permissions)) {
+    if (!scope.startsWith(prefix) || !grants || Array.isArray(grants)) continue;
+    if (Object.keys(grants).length)
+      result.set(scope.slice(prefix.length), grants);
+  }
+  return result;
+}
+
+/** Grants of the brand shared by its locations (clients, loyalty). */
+function sharedGrants(
+  permissions: PermissionClaims,
+  brandId: string | undefined,
+): PermissionGrants | undefined {
+  const grants = brandId
+    ? permissions[`${PermissionScope.SHARED}:${brandId}`]
+    : undefined;
+  return grants && !Array.isArray(grants) ? grants : undefined;
+}
+
+/**
+ * Flags of the given locations: a flag is on when any of them has it. Loyalty is a claim of the
+ * brand shared by its locations, so it comes from the shared grants.
+ */
+function accessFlags(
+  grants: PermissionGrants[],
+  shared: PermissionGrants | undefined,
+): Omit<StaffNotificationAccess, 'master' | 'owner' | 'locationCount'> {
+  const any = (permission: Permission) =>
+    grants.some((value) => hasGrant(value, permission));
+  return {
+    bookings: any(Read(Claim.BOOKING))
+      ? 'ALL'
+      : any(Read(Claim.BOOKING_OWN))
+        ? 'OWN'
+        : null,
+    manageSettings: any(Write(Claim.LOCATION_SETTINGS)),
+    inventory: any(Read(Claim.INVENTORY)),
+    loyalty: shared ? hasGrant(shared, Read(Claim.LOYALTY)) : false,
+    staffSchedule: any(Write(Claim.STAFF)),
+    manageTeam:
+      any(Write(Claim.ACCESS_STAFF)) ||
+      any(Write(Claim.ACCESS_MANAGER)) ||
+      any(Write(Claim.ACCESS_OWNER)),
+  };
+}
+
+function isOwner(
+  memberships: readonly { brandId: string; role: BusinessRole }[],
+  brandId: string | undefined,
+): boolean {
+  return memberships.some(
+    (row) => row.brandId === brandId && row.role === BusinessRole.OWNER,
+  );
 }

@@ -161,8 +161,8 @@ export class SmsAssistentGateway implements SmsGateway {
   }
 
   /**
-   * What a credit is worth is not documented, so the amount is not shown; the request only tells
-   * whether the service answers.
+   * What a credit is worth is not documented, so only the raw amount is kept: the use per day is
+   * read from how it falls.
    */
   async balance(): Promise<SmsBalance | null> {
     try {
@@ -170,7 +170,7 @@ export class SmsAssistentGateway implements SmsGateway {
       const value = Number(text.trim());
       if (text.trim() === '' || !Number.isFinite(value) || value < 0)
         return null;
-      return { sms: null, money: null };
+      return { sms: null, money: null, credits: String(value) };
     } catch (error: unknown) {
       this.logger.warn(`balance unknown: ${smsNetworkCode(error)}`);
       return null;

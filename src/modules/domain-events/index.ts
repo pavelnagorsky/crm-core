@@ -10,4 +10,5 @@ export type {
   DomainEventData,
   DomainEventType,
 } from './interfaces/domain-event-type.interface.js';
+export { DomainEventInbox } from './services/domain-event-inbox.service.js';
 export { DomainEventPublisher } from './services/domain-event-publisher.service.js';

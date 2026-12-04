@@ -18,6 +18,8 @@ describe('Editable access policy', () => {
     {} as never,
     new PermissionCalculator(),
     {} as never,
+    {} as never,
+    {} as never,
   );
 
   it('exposes configurable role permissions without fixed or internal file controls', async () => {

@@ -58,36 +58,46 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
     }
   }
 
-  /** At once: a row per recipient, delivered by the queue now; clients and the system have no account to leave out. */
+  /**
+   * At once: a row per recipient with what they read, delivered by the queue now. A row of a
+   * location, or of the whole brand for a brand-scope definition without a location. The author is
+   * left out unless the definition says `notifyActor`.
+   */
   private async notify(
     definition: StaffInstantNotificationDefinition,
     event: DomainEventMessage,
   ): Promise<void> {
     const draft = await definition.compose(event, this.reader);
     if (!draft) return;
-    const readers = await this.access.bookingReaders(
-      draft.locationId,
-      draft.ownUserIds,
-    );
-    const settings = await this.settings.findMany(
-      [...readers.keys()],
-      draft.locationId,
-    );
-    const userIds = staffNotificationRecipients(
-      definition.reach,
-      definition.spec.topic,
-      draft.ownUserIds,
-      // As before events: the one who posted a stock document hears about low stock too.
-      null,
-      readers,
-      settings,
-    );
-    if (!userIds.length) return;
+    if (!draft.locationId && definition.scope !== 'brand') return;
     const brandId = await this.brandOf(event, draft.locationId);
     if (!brandId) return;
+    const extra = [...draft.ownUserIds, ...draft.namedUserIds];
+    const readers = draft.locationId
+      ? await this.access.staffNotificationReaders(draft.locationId, extra)
+      : await this.access.staffNotificationBrandReaders(brandId, extra);
+    const settings = await this.settings.findForTopic(
+      [...readers.keys()],
+      draft.locationId,
+      brandId,
+      definition.spec.topic,
+    );
+    const addressed = staffNotificationRecipients({
+      reach: definition.reach,
+      topic: definition.spec.topic,
+      ownUserIds: draft.ownUserIds,
+      namedUserIds: draft.namedUserIds,
+      actorUserId: definition.notifyActor ? null : (event.actor.id ?? null),
+      readers,
+      settings,
+    }).flatMap((viewer) => {
+      const content = draft.content(viewer);
+      return content ? [{ userId: viewer.userId, ...content }] : [];
+    });
+    if (!addressed.length) return;
     const now = new Date();
     const created = await this.rows.transaction(async (tx) => {
-      const rows = await this.rows.createDrafts(
+      const rows = await this.rows.createRows(
         draft,
         {
           sourceEventId: event.id,
@@ -95,7 +105,7 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
           kind: definition.spec.kind,
           byClient: definition.byClient,
         },
-        userIds,
+        addressed,
         now,
         tx,
       );
@@ -106,7 +116,7 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
       return rows.length;
     });
     this.logger.log(
-      `staff notification: kind=${definition.spec.kind} eventId=${event.id} locationId=${draft.locationId} bookingId=${draft.bookingId ?? '-'} recipients=${created}/${userIds.length}`,
+      `staff notification: kind=${definition.spec.kind} eventId=${event.id} locationId=${draft.locationId} bookingId=${draft.bookingId ?? '-'} recipients=${created}/${addressed.length}`,
     );
   }
 
@@ -131,11 +141,13 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
       ...new Set([...beforeUserIds, ...staffUserIds(booking.items)]),
     ].filter((userId) => userId !== actorUserId);
     if (!affected.length) return;
-    const readers = await this.access.bookingReaders(
+    const readers = await this.access.staffNotificationReaders(
       booking.locationId,
       affected,
     );
-    const userIds = affected.filter((userId) => readers.has(userId));
+    const userIds = affected.filter(
+      (userId) => (readers.get(userId)?.bookings ?? null) !== null,
+    );
     if (!userIds.length) return;
     const brandId = await this.brandOf(event, booking.locationId);
     if (!brandId) return;
@@ -200,9 +212,9 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
   /** The brand of the rows; null when the location is gone. */
   private async brandOf(
     event: DomainEventMessage,
-    locationId: string,
+    locationId: string | null,
   ): Promise<string | null> {
-    if (event.brandId) return event.brandId;
+    if (event.brandId || !locationId) return event.brandId;
     return (
       (await this.reader.locationBrands([locationId])).get(locationId) ?? null
     );

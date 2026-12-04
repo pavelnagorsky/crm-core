@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
+  Prisma,
   StaffNotificationScope,
   StaffNotificationSettings,
   StaffNotificationTopic,
@@ -7,21 +8,38 @@ import {
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { BookingReadAccess } from '../../access/interfaces/booking-read-access.interface.js';
+import { StaffNotificationAccess } from '../../access/interfaces/staff-notification-access.interface.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { UserService } from '../../user/services/user.service.js';
+import { STAFF_NOTIFICATION_TOPICS } from '../constants/staff-notification-topics.constants.js';
+import { StaffNotificationPreferences } from '../interfaces/staff-notification-preferences.interface.js';
 import { StaffNotificationSettingsView } from '../interfaces/staff-notification-settings-view.interface.js';
 import { StaffNotificationTopicSetting } from '../interfaces/staff-notification-topic-setting.interface.js';
-import { availableTopics } from '../rules/staff-notification-registry.rules.js';
-import { staffNotificationPreferences } from '../rules/staff-notification-settings.rules.js';
+import {
+  availableTopics,
+  brandTopics,
+} from '../rules/staff-notification-registry.rules.js';
+import {
+  canChooseScope,
+  impliedScope,
+  staffNotificationPreferences,
+  withBrandTopics,
+} from '../rules/staff-notification-settings.rules.js';
+import { StaffNoticeReader } from './staff-notice-reader.service.js';
 
-/** Owns StaffNotificationSettings: the «Мои» tab of a person in a location. */
+/**
+ * Owns StaffNotificationSettings: the «Мои уведомления» tab of a person in a location. Brand topics
+ * (`brandTopics()`: subscription, team) are one setting per brand: saving them writes the same
+ * value to the person's rows of every location of the brand, and they are read from the person's
+ * latest saved row in the brand.
+ */
 @Injectable()
 export class StaffNotificationSettingsService {
   constructor(
     private readonly db: DatabaseService,
     private readonly access: AccessService,
     private readonly users: UserService,
+    private readonly reader: StaffNoticeReader,
   ) {}
 
   /** Saved settings of the people in the location; people without a row are absent. */
@@ -36,6 +54,40 @@ export class StaffNotificationSettingsService {
     return new Map(rows.map((row) => [row.userId, row]));
   }
 
+  /**
+   * The latest saved row of each person in any location of the brand: brand topics are read from
+   * it. People without a row are absent.
+   */
+  async findManyInBrand(
+    userIds: string[],
+    brandId: string,
+  ): Promise<Map<string, StaffNotificationSettings>> {
+    if (!userIds.length) return new Map();
+    const rows = await this.db.staffNotificationSettings.findMany({
+      where: { userId: { in: userIds }, location: { brandId } },
+      orderBy: { updatedAt: 'desc' },
+    });
+    const result = new Map<string, StaffNotificationSettings>();
+    for (const row of rows)
+      if (!result.has(row.userId)) result.set(row.userId, row);
+    return result;
+  }
+
+  /**
+   * The saved row that decides a topic for each person: of the location, or, for a brand topic or a
+   * brand row, the latest one in the brand.
+   */
+  findForTopic(
+    userIds: string[],
+    locationId: string | null,
+    brandId: string,
+    topic: StaffNotificationTopic,
+  ): Promise<Map<string, StaffNotificationSettings>> {
+    return locationId && !brandTopics().has(topic)
+      ? this.findMany(userIds, locationId)
+      : this.findManyInBrand(userIds, brandId);
+  }
+
   find(
     userId: string,
     locationId: string,
@@ -45,22 +97,26 @@ export class StaffNotificationSettingsService {
     });
   }
 
+  async findInBrand(
+    userId: string,
+    brandId: string,
+  ): Promise<StaffNotificationSettings | null> {
+    return (await this.findManyInBrand([userId], brandId)).get(userId) ?? null;
+  }
+
   /** Topics the person can get with their access now; the definitions decide which. */
   async view(
     userId: string,
     locationId: string,
   ): Promise<StaffNotificationSettingsView> {
-    const [saved, access, emailAvailable] = await Promise.all([
-      this.find(userId, locationId),
-      this.access.bookingReadAccess(userId, locationId),
+    const [access, emailAvailable] = await Promise.all([
+      this.access.staffNotificationAccess(userId, locationId),
       this.emailAvailable(userId),
     ]);
-    const preferences = staffNotificationPreferences(saved, {
-      all: access?.all ?? false,
-    });
+    const preferences = await this.current(userId, locationId, access);
     return {
       scope: preferences.scope,
-      canChooseScope: access?.all ?? false,
+      canChooseScope: canChooseScope(access),
       emailAvailable,
       topics: (access ? availableTopics(access) : []).map(
         ({ topic, email }) => ({
@@ -74,7 +130,8 @@ export class StaffNotificationSettingsService {
 
   /**
    * Saves the given topics the person can get; others keep their saved values (or the defaults),
-   * and `email` of a topic without email is ignored.
+   * and `email` of a topic without email is ignored. Brand topics go to every location of the
+   * brand where the person has access.
    */
   async save(
     userId: string,
@@ -82,23 +139,76 @@ export class StaffNotificationSettingsService {
     scope: StaffNotificationScope,
     topics: StaffNotificationTopicSetting[],
   ): Promise<StaffNotificationSettingsView> {
-    const [saved, access] = await Promise.all([
-      this.find(userId, locationId),
-      this.access.bookingReadAccess(userId, locationId),
-    ]);
-    // Only someone who sees every booking of the location picks «Все записи филиала».
-    if (scope === StaffNotificationScope.ALL && !access?.all)
+    const access = await this.access.staffNotificationAccess(
+      userId,
+      locationId,
+    );
+    // Only a master who sees every booking of the location picks the scope; for others it follows
+    // from their access.
+    if (!canChooseScope(access) && scope !== impliedScope(access))
       throw new AppException(
         ErrorCode.STAFF_NOTIFICATION_SCOPE_FORBIDDEN,
         HttpStatus.BAD_REQUEST,
       );
-    const data = { scope, ...mergeTopics(saved, access, topics) };
-    await this.db.staffNotificationSettings.upsert({
-      where: { userId_locationId: { userId, locationId } },
-      create: { userId, locationId, ...data },
-      update: data,
+    const merged = mergeTopics(
+      await this.current(userId, locationId, access),
+      access,
+      topics,
+    );
+    const brandWide = brandTopics();
+    const others = await this.brandLocations(userId, locationId);
+    await this.db.$transaction(async (tx) => {
+      await tx.staffNotificationSettings.upsert({
+        where: { userId_locationId: { userId, locationId } },
+        create: { userId, locationId, scope, ...merged },
+        update: { scope, ...merged },
+      });
+      for (const other of others)
+        await saveBrandTopics(userId, other, merged, brandWide, tx);
     });
     return this.view(userId, locationId);
+  }
+
+  /** The settings in force in the location, brand topics from the brand. */
+  private async current(
+    userId: string,
+    locationId: string,
+    access: StaffNotificationAccess | null,
+  ): Promise<StaffNotificationPreferences> {
+    const brandId = (await this.reader.locationBrands([locationId])).get(
+      locationId,
+    );
+    const [saved, brand] = await Promise.all([
+      this.find(userId, locationId),
+      brandId ? this.findInBrand(userId, brandId) : null,
+    ]);
+    return withBrandTopics(
+      staffNotificationPreferences(saved, access),
+      brand ?? saved,
+      brandTopics(),
+    );
+  }
+
+  /** Other locations of the location's brand where the person has access. */
+  private async brandLocations(
+    userId: string,
+    locationId: string,
+  ): Promise<string[]> {
+    const memberships =
+      (await this.access.userAccess(userId))?.locationMemberships ?? [];
+    const brandId = memberships.find(
+      (row) => row.locationId === locationId,
+    )?.brandId;
+    if (!brandId) return [];
+    return [
+      ...new Set(
+        memberships
+          .filter(
+            (row) => row.brandId === brandId && row.locationId !== locationId,
+          )
+          .map((row) => row.locationId),
+      ),
+    ];
   }
 
   private async emailAvailable(userId: string): Promise<boolean> {
@@ -107,14 +217,41 @@ export class StaffNotificationSettingsService {
   }
 }
 
+/** Brand topics of another location as just saved; its other topics stay. */
+async function saveBrandTopics(
+  userId: string,
+  locationId: string,
+  from: Pick<StaffNotificationPreferences, 'inApp' | 'email'>,
+  topics: ReadonlySet<StaffNotificationTopic>,
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  const saved = await tx.staffNotificationSettings.findUnique({
+    where: { userId_locationId: { userId, locationId } },
+  });
+  const merge = (
+    current: StaffNotificationTopic[],
+    source: StaffNotificationTopic[],
+  ) => [
+    ...current.filter((topic) => !topics.has(topic)),
+    ...source.filter((topic) => topics.has(topic)),
+  ];
+  const data = {
+    inApp: merge(saved?.inApp ?? [...STAFF_NOTIFICATION_TOPICS], from.inApp),
+    email: merge(saved?.email ?? [...STAFF_NOTIFICATION_TOPICS], from.email),
+  };
+  await tx.staffNotificationSettings.upsert({
+    where: { userId_locationId: { userId, locationId } },
+    // A new row keeps the default scope: access limits it to own bookings when read.
+    create: { userId, locationId, scope: StaffNotificationScope.ALL, ...data },
+    update: data,
+  });
+}
+
 function mergeTopics(
-  saved: StaffNotificationSettings | null,
-  access: BookingReadAccess | null,
+  current: StaffNotificationPreferences,
+  access: StaffNotificationAccess | null,
   topics: StaffNotificationTopicSetting[],
 ): { inApp: StaffNotificationTopic[]; email: StaffNotificationTopic[] } {
-  const current = staffNotificationPreferences(saved, {
-    all: access?.all ?? false,
-  });
   const inApp = new Set(current.inApp);
   const email = new Set(current.email);
   const available = new Map(

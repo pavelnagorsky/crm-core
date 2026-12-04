@@ -8,4 +8,16 @@ export enum StaffNotificationLinkType {
   INVENTORY_LOW_STOCK = 'INVENTORY_LOW_STOCK',
   /** The SMS connection of the location («Уведомления»). */
   SMS_CONNECTION = 'SMS_CONNECTION',
+  /** The subscription of the brand. */
+  BILLING = 'BILLING',
+  /** The calendar of the location on a day. */
+  CALENDAR_DAY = 'CALENDAR_DAY',
+  /** The «График» tab of a master, or the staff list of the location. */
+  STAFF_SCHEDULE = 'STAFF_SCHEDULE',
+  /** A stock document. */
+  INVENTORY_DOCUMENT = 'INVENTORY_DOCUMENT',
+  /** A person of the team. */
+  TEAM_MEMBER = 'TEAM_MEMBER',
+  /** Certificates sold by the location that expire soon. */
+  CERTIFICATES_EXPIRING = 'CERTIFICATES_EXPIRING',
 }

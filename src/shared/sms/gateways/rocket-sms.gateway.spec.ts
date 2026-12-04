@@ -187,6 +187,7 @@ describe('RocketSmsGateway', () => {
       await expect(gateway.balance()).resolves.toEqual({
         sms: 4400,
         money: '22.00',
+        credits: '22.00',
       });
     });
 

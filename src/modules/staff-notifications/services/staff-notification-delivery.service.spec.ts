@@ -6,6 +6,7 @@ import {
   StaffNotificationTopic,
 } from '@prisma/client';
 import { StaffBookingNotification } from '../../notifications/messages/staff-booking.notification.js';
+import { StaffCertificatesExpiringNotification } from '../../notifications/messages/staff-certificates-expiring.notification.js';
 import { StaffLowStockNotification } from '../../notifications/messages/staff-low-stock.notification.js';
 import { StaffNotificationLinkType } from '../enums/staff-notification-link-type.enum.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
@@ -70,15 +71,28 @@ function setup(found: StaffNotification) {
     consume: vi.fn().mockResolvedValue(true),
     discard: vi.fn(),
   };
-  const settings = { find: vi.fn().mockResolvedValue(null) };
+  const saved = { current: null as unknown };
+  const settings = {
+    findForTopic: vi.fn(
+      async (userIds: string[]) =>
+        new Map(saved.current ? [[userIds[0], saved.current]] : []),
+    ),
+  };
   const reader = { booking: vi.fn().mockResolvedValue(current) };
+  const person = {
+    bookings: 'ALL',
+    manageSettings: false,
+    inventory: true,
+    loyalty: true,
+    staffSchedule: false,
+    manageTeam: false,
+    owner: true,
+    master: false,
+    locationCount: 2,
+  };
   const access = {
-    bookingReadAccess: vi.fn().mockResolvedValue({
-      all: true,
-      manageSettings: false,
-      inventory: true,
-      locationCount: 2,
-    }),
+    staffNotificationAccess: vi.fn().mockResolvedValue(person),
+    staffNotificationBrandAccess: vi.fn().mockResolvedValue(person),
   };
   const users = {
     findAccessParticipants: vi
@@ -88,13 +102,11 @@ function setup(found: StaffNotification) {
       ]),
   };
   const locations = {
-    findById: vi
-      .fn()
-      .mockResolvedValue({
-        id: 'loc',
-        name: 'Центр',
-        timezone: 'Europe/Minsk',
-      }),
+    findById: vi.fn().mockResolvedValue({
+      id: 'loc',
+      name: 'Центр',
+      timezone: 'Europe/Minsk',
+    }),
   };
   const notifications = { enqueue: vi.fn() };
   const service = new StaffNotificationDeliveryService(
@@ -107,7 +119,7 @@ function setup(found: StaffNotification) {
     notifications as never,
     { get: () => ({ domain: 'https://app.example.com' }) } as never,
   );
-  return { service, rows, settings, access, notifications, tx };
+  return { service, rows, settings, saved, access, notifications, tx };
 }
 
 describe('StaffNotificationDeliveryService', () => {
@@ -167,7 +179,7 @@ describe('StaffNotificationDeliveryService', () => {
   });
 
   it('low stock with the bell off sends only the email', async () => {
-    const { service, rows, settings, notifications } = setup(
+    const { service, rows, saved, notifications } = setup(
       row({
         kind: StaffNotificationKind.LOW_STOCK,
         bookingId: null,
@@ -188,14 +200,14 @@ describe('StaffNotificationDeliveryService', () => {
         },
       }),
     );
-    settings.find.mockResolvedValue({
+    saved.current = {
       userId: 'olga',
       locationId: 'loc',
       scope: StaffNotificationScope.ALL,
       inApp: [],
       email: [StaffNotificationTopic.LOW_STOCK],
       updatedAt: NOW,
-    });
+    };
     await service.process('n1', NOW);
     expect(rows.consume).toHaveBeenCalled();
     expect(rows.markDelivered).not.toHaveBeenCalled();
@@ -236,5 +248,104 @@ describe('StaffNotificationDeliveryService', () => {
     await service.process('n1', NOW);
     expect(rows.transaction).not.toHaveBeenCalled();
     expect(rows.discard).not.toHaveBeenCalled();
+  });
+
+  it('a brand row is delivered by access in the brand and the brand settings, bell only', async () => {
+    const { service, rows, access, settings, notifications, tx } = setup(
+      row({
+        locationId: null,
+        bookingId: null,
+        kind: StaffNotificationKind.SUBSCRIPTION_NOTICE,
+        payload: {
+          kind: StaffNotificationKind.SUBSCRIPTION_NOTICE,
+          notice: 'TRIAL_ENDING',
+          endsAt: null,
+        },
+        link: { type: StaffNotificationLinkType.BILLING },
+      }),
+    );
+    await service.process('n1', NOW);
+    expect(access.staffNotificationBrandAccess).toHaveBeenCalledWith(
+      'olga',
+      'brand',
+    );
+    expect(settings.findForTopic).toHaveBeenCalledWith(
+      ['olga'],
+      null,
+      'brand',
+      StaffNotificationTopic.SUBSCRIPTION,
+    );
+    expect(rows.markDelivered).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'n1' }),
+      StaffNotificationKind.SUBSCRIPTION_NOTICE,
+      expect.objectContaining({ notice: 'TRIAL_ENDING' }),
+      false,
+      NOW,
+      tx,
+    );
+    expect(notifications.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('a brand row is dropped for someone who is no longer an owner', async () => {
+    const { service, rows, access } = setup(
+      row({
+        locationId: null,
+        bookingId: null,
+        kind: StaffNotificationKind.SUBSCRIPTION_NOTICE,
+        payload: {
+          kind: StaffNotificationKind.SUBSCRIPTION_NOTICE,
+          notice: 'ACCESS_ENDED',
+          endsAt: null,
+        },
+        link: { type: StaffNotificationLinkType.BILLING },
+      }),
+    );
+    access.staffNotificationBrandAccess.mockResolvedValue({
+      bookings: 'ALL',
+      manageSettings: false,
+      inventory: false,
+      loyalty: false,
+      staffSchedule: false,
+      manageTeam: false,
+      owner: false,
+      master: false,
+      locationCount: 1,
+    });
+    await service.process('n1', NOW);
+    expect(rows.discard).toHaveBeenCalled();
+  });
+
+  it('expiring certificates send the email with the certificates of the brand', async () => {
+    const { service, notifications } = setup(
+      row({
+        bookingId: null,
+        kind: StaffNotificationKind.CERTIFICATES_EXPIRING,
+        payload: {
+          kind: StaffNotificationKind.CERTIFICATES_EXPIRING,
+          count: 2,
+          balance: '150',
+          currency: 'BYN',
+          until: '2026-12-18',
+        },
+        link: {
+          type: StaffNotificationLinkType.CERTIFICATES_EXPIRING,
+          locationId: 'loc',
+        },
+      }),
+    );
+    await service.process('n1', NOW);
+    const [email] = notifications.enqueue.mock.calls[0] as [
+      StaffCertificatesExpiringNotification,
+    ];
+    expect(email.toEmail().data).toMatchObject({
+      variant: 'MANY',
+      count: 2,
+      untilLabel: '18 дек',
+      certificatesUrl:
+        'https://app.example.com/app/brands/brand/loyalty?status=EXPIRING',
+    });
+    expect(String(email.toEmail().data.balance).replace(/\s/g, ' ')).toBe(
+      '150,00 BYN',
+    );
   });
 });

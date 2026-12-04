@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
 import { StaffNoticeReview } from '../interfaces/staff-notice-review.interface.js';
+import { StaffNoticeTransfer } from '../interfaces/staff-notice-transfer.interface.js';
 
 const BOOKING_SELECT = {
   id: true,
@@ -26,7 +27,8 @@ const BOOKING_SELECT = {
 } satisfies Prisma.BookingSelect;
 
 /**
- * Read-only view of bookings, reviews, staff accounts and location brands for staff notifications.
+ * Read-only view of bookings, reviews, staff accounts, stock documents and location brands for
+ * staff notifications.
  * The subscriber needs a few columns of other domains as of the delivery of an event; this reads
  * them and never writes them, so the module depends on none of those modules.
  */
@@ -98,6 +100,24 @@ export class StaffNoticeReader {
       authorLastName: row.authorLastName,
       staffIds: row.staff.map((staff) => staff.staffId),
       imported: row.importKey !== null || row.importBatchId !== null,
+    };
+  }
+
+  /** A transfer document with the name of the location it came from; null when it is gone. */
+  async transfer(id: string): Promise<StaffNoticeTransfer | null> {
+    const row = await this.db.inventoryDocument.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        location: { select: { name: true } },
+        items: { select: { productId: true } },
+      },
+    });
+    if (!row) return null;
+    return {
+      id: row.id,
+      sourceLocationName: row.location.name,
+      productCount: new Set(row.items.map((item) => item.productId)).size,
     };
   }
 

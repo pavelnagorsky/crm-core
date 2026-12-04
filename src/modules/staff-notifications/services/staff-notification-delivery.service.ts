@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { StaffNotification, StaffNotificationKind } from '@prisma/client';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
-import { BookingReadAccess } from '../../access/interfaces/booking-read-access.interface.js';
+import { StaffNotificationAccess } from '../../access/interfaces/staff-notification-access.interface.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { NotificationsService } from '../../notifications/services/notifications.service.js';
@@ -67,26 +67,31 @@ export class StaffNotificationDeliveryService {
   async process(id: string, now = new Date()): Promise<void> {
     const row = await this.rows.find(id);
     if (!row || row.deliveredAt || row.deliverAt > now) return;
-    // Brand rows come with a brand recipients rule; none is made yet.
-    if (!row.locationId) return this.drop(row, 'brand row');
-    const access = await this.access.bookingReadAccess(
-      row.userId,
-      row.locationId,
-    );
+    // A brand row: access in any location of the brand.
+    const access = row.locationId
+      ? await this.access.staffNotificationAccess(row.userId, row.locationId)
+      : await this.access.staffNotificationBrandAccess(row.userId, row.brandId);
     if (!access) return this.drop(row, 'no access');
-    const preferences = staffNotificationPreferences(
-      await this.settings.find(row.userId, row.locationId),
-      access,
-    );
     const content = await this.content(row);
     if (!content) return this.drop(row, 'nothing changed');
     const { definition, spec, data } = content;
+    const saved = await this.settings.findForTopic(
+      [row.userId],
+      row.locationId,
+      row.brandId,
+      spec.topic,
+    );
+    const preferences = staffNotificationPreferences(
+      saved.get(row.userId) ?? null,
+      access,
+    );
     if (!mayReceive(definition.reach, access))
       return this.drop(row, 'no access');
     if (!wantsTopic(preferences, spec.topic))
       return this.drop(row, 'switched off');
     const email =
-      spec.email && wantsEmail(preferences, spec.topic)
+      // Brand rows have no email (checked at start).
+      spec.email && row.locationId && wantsEmail(preferences, spec.topic)
         ? await this.email(
             row,
             row.locationId,
@@ -144,7 +149,7 @@ export class StaffNotificationDeliveryService {
     build: StaffNotificationEmail,
     kind: StaffNotificationKind,
     data: StaffNotificationData,
-    access: BookingReadAccess,
+    access: StaffNotificationAccess,
   ): Promise<StaffNotificationEmailMessage | null> {
     const [user] = await this.users.findAccessParticipants([row.userId]);
     if (!user?.email) return null;
@@ -155,6 +160,7 @@ export class StaffNotificationDeliveryService {
       data,
       link: row.link as unknown as StaffNotificationLink,
       locationId,
+      brandId: row.brandId,
       recipientEmail: user.email,
       recipientFirstName: user.firstName,
       locationName: access.locationCount > 1 ? location.name : null,
