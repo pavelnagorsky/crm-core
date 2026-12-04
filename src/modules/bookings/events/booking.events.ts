@@ -1,19 +1,11 @@
-import { BookingStatus } from '@prisma/client';
+import { BookingStatus, ClientNoticeType } from '@prisma/client';
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
+import { BookingBefore } from '../interfaces/booking-before.interface.js';
 
 /**
  * Facts of a booking. One action publishes one event in its transaction; who did it is the
  * envelope `actor` (`CLIENT` - the client by the link or the booking page). Subject: `BOOKING`.
  */
-
-/** The booking as the action found it; dates ISO. */
-export interface BookingBefore {
-  status: BookingStatus;
-  startAt: string;
-  endAt: string;
-  staffIds: string[];
-  serviceIds: string[];
-}
 
 /** A new booking, online or by staff; `status` PENDING is a request. */
 export const BookingCreated = defineDomainEvent<{
@@ -75,20 +67,13 @@ export const BookingPaid = defineDomainEvent<{
   bookingId: string;
 }>('booking.paid');
 
-/** Kinds of the client notice after a staff change, sent once the undo window passes. */
-export enum BookingClientNotice {
-  CREATED = 'CREATED',
-  RESCHEDULED = 'RESCHEDULED',
-  CANCELLED = 'CANCELLED',
-}
-
 /**
  * The undo window of a staff change passed: tell the client now (email and SMS by their
  * settings). Published by the bookings cron with the claim of the notice. Actor SYSTEM.
  */
 export const BookingClientNoticeDue = defineDomainEvent<{
   bookingId: string;
-  notice: BookingClientNotice;
+  notice: ClientNoticeType;
   previousStartAt: string | null;
   previousServicesTotal: string | null;
   cancellationReason: string | null;
