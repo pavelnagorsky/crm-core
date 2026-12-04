@@ -12,9 +12,9 @@ import {
 
 /**
  * Who gets an event, once each: masters of the booking («Мои записи») and, when the event goes
- * there, those subscribed to the whole location. A broken SMS service goes to everyone who can fix
- * the connection instead. Only people who see bookings there now, never the author, never someone
- * who switched the event off in both channels.
+ * there, those subscribed to the whole location. A broken SMS service and low stock go to everyone
+ * whose access lets them act on it instead. Only people who see bookings there now, never the
+ * author, never someone who switched the event off in both channels.
  */
 export function staffNotificationRecipients(
   event: StaffNotificationEvent,
@@ -33,7 +33,7 @@ export function staffNotificationRecipients(
     );
     if (!wantsEvent(preferences, event)) continue;
     if (
-      audience.managers ||
+      audience.byAccess ||
       own.has(userId) ||
       (audience.toAll && preferences.scope === StaffNotificationScope.ALL)
     )
@@ -42,12 +42,16 @@ export function staffNotificationRecipients(
   return recipients;
 }
 
-/** The person's access still lets them act on the event: an SMS service breakdown needs `location.settings` write. */
+/**
+ * The person's access still lets them act on the event: an SMS service breakdown needs
+ * `location.settings` write, low stock needs `inventory` read.
+ */
 export function mayReceive(
   event: StaffNotificationEvent,
-  access: Pick<BookingReadAccess, 'manageSettings'>,
+  access: Pick<BookingReadAccess, 'manageSettings' | 'inventory'>,
 ): boolean {
-  return (
-    event !== StaffNotificationEvent.SMS_SERVICE_FAILED || access.manageSettings
-  );
+  if (event === StaffNotificationEvent.SMS_SERVICE_FAILED)
+    return access.manageSettings;
+  if (event === StaffNotificationEvent.LOW_STOCK) return access.inventory;
+  return true;
 }

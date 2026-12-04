@@ -106,6 +106,58 @@ describe('EmailRenderer', () => {
     );
   });
 
+  it('lists the products that fell to their minimum, with a link to the stock', () => {
+    const stockUrl =
+      'https://app.example.test/app/locations/loc/inventory?stock=low';
+    const one = renderer.render(EmailTemplate.STAFF_LOW_STOCK, {
+      brandName: 'Салон',
+      recipientFirstName: 'Ирина',
+      locationId: 'loc',
+      locationName: null,
+      variant: 'ONE',
+      productName: 'Шампунь',
+      products: [
+        {
+          name: 'Шампунь',
+          unit: 'PIECE',
+          quantityOnHand: '2',
+          reorderLevel: '5',
+        },
+      ],
+      moreCount: 0,
+      stockUrl,
+    });
+    expect(one.subject).toBe('Салон - Заканчивается Шампунь');
+    expect(one.html).toContain('осталось 2 шт · минимум 5');
+    // Handlebars escapes «=», the browser reads the entity back.
+    expect(one.html).toContain(
+      'href="https://app.example.test/app/locations/loc/inventory?stock&#x3D;low"',
+    );
+
+    const many = renderer.render(EmailTemplate.STAFF_LOW_STOCK, {
+      brandName: 'Салон',
+      recipientFirstName: 'Ирина',
+      locationId: 'loc',
+      locationName: 'Центр',
+      variant: 'MANY',
+      productName: 'Маска',
+      products: [
+        {
+          name: 'Маска',
+          unit: 'MILLILITER',
+          quantityOnHand: '150',
+          reorderLevel: '200',
+        },
+      ],
+      moreCount: 3,
+      stockUrl,
+    });
+    expect(many.subject).toBe('Салон - Заканчиваются товары на складе');
+    expect(many.html).toContain('осталось 150 мл');
+    expect(many.html).toContain('И ещё товаров: 3');
+    expect(many.html).toContain('Центр');
+  });
+
   describe('client booking emails', () => {
     const client = {
       brandName: 'Салон',

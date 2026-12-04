@@ -5,6 +5,7 @@ export interface StaffNotificationSettingsView {
   scope: StaffNotificationScope;
   canChooseScope: boolean;
   canManageSms: boolean;
+  canSeeInventory: boolean;
   emailAvailable: boolean;
   topics: StaffNotificationTopicSetting[];
 }

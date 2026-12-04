@@ -330,6 +330,7 @@ export class AccessService {
         here = {
           all,
           manageSettings: hasGrant(grants, Write(Claim.LOCATION_SETTINGS)),
+          inventory: hasGrant(grants, Read(Claim.INVENTORY)),
         };
     }
     return here && { ...here, locationCount };

@@ -1,6 +1,7 @@
 import { SmsMessageKind, SmsProviderKind } from '@prisma/client';
 import { SmsServiceError } from '../../../shared/sms/enums/sms-service-error.enum.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
+import { StaffNoticeProduct } from '../interfaces/staff-notice-product.interface.js';
 import { StaffNotificationPayload } from '../interfaces/staff-notification-payload.interface.js';
 
 /** «Анна К.»: the first name and the initial of the last name, no full name in notifications. */
@@ -25,6 +26,7 @@ export function bookingPayload(
     smsProvider?: SmsProviderKind | null;
     smsError?: SmsServiceError | null;
     clientName?: string | null;
+    products?: StaffNoticeProduct[];
   } = {},
 ): StaffNotificationPayload {
   return {
@@ -48,6 +50,7 @@ export function bookingPayload(
     smsKind: extra.smsKind ?? null,
     smsProvider: extra.smsProvider ?? null,
     smsError: extra.smsError ?? null,
+    ...(extra.products ? { products: extra.products } : {}),
   };
 }
 

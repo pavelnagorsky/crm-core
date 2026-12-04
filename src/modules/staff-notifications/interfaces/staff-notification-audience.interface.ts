@@ -6,6 +6,9 @@ export interface StaffNotificationAudience {
   toAll: boolean;
   /** Never told about their own action. */
   actorUserId: string | null;
-  /** Instead of the subscriptions: everyone who can change the location's settings, whatever the scope. */
-  managers?: boolean;
+  /**
+   * Instead of the subscriptions: everyone whose access lets them act on the event, whatever the
+   * scope (`mayReceive`): who can fix the SMS connection, who sees the stock.
+   */
+  byAccess?: boolean;
 }

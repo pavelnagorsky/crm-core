@@ -301,3 +301,29 @@ type StaffNotificationSettingsDto = {
 - Клик по уведомлению: `paths.app.locationRoot(locationId).booking(bookingId)`, отметка прочитанным,
   закрытие панели. Запись не найдена - тост «Запись удалена». `SMS_SERVICE_FAILED` -
   `paths.app.locationRoot(locationId).notifications`.
+
+## Заканчивается товар (2026-12-04)
+
+Событие `LOW_STOCK`, тема `LOW_STOCK`. Не про запись: `bookingId` и поля записи - null, `byClient = false`.
+
+- **Когда.** Операция склада опустила остаток товара с уровня выше минимума до минимума или ниже:
+  `before > reorderLevel && after <= reorderLevel` (`inventory/rules/inventory-low-stock.rules.ts`). Остаток и так был
+  на минимуме - не новость; следующее уведомление только после роста выше минимума. Товар без минимума (0)
+  уведомляет, когда закончился. Состояния в БД нет: правка минимума не может рассинхронизировать флаг.
+- **Какие операции.** Проведение документа (списание, перемещение, инвентаризация), отмена проведённого документа
+  (в том числе прихода) и продажа (`InventorySalesService.postSale`). Только `trackInventory`, активный товар и его
+  позиция в филиале. Возвраты и отмена продажи остаток не уменьшают.
+- **Одно уведомление на операцию и филиал.** Товары по имени; в ленте первый товар и число, в письме до 10 строк
+  «осталось N · минимум M» и «И ещё товаров: K».
+- **Транзакция.** `InventoryLowStockService.announceDrops` вызывает `StaffNotificationsFacade.lowStock(locationId,
+  products, tx)` внутри транзакции операции: строки ленты и задачи очереди появляются, только если операция
+  зафиксирована. Получатели читаются вне транзакции.
+- **Кому.** Всем с `inventory` read в филиале (`BookingReadAccess.inventory`), независимо от `scope`
+  (`audience.byAccess`, бывший `managers`). Кандидаты - `bookingReaders`: без доступа к записям ленты нет.
+- **Лента** (`StaffNotificationDto`): `productName`, `productCount`, `productUnit`, `quantityOnHand`, `reorderLevel`
+  (первого товара). В `payload` - массив `products`.
+- **Настройки:** `canSeeInventory` в `StaffNotificationSettingsDto`; фронт показывает строку только при нём. Миграция
+  `20261204120100_low_stock_notification_settings` включает тему в сохранённых настройках в обоих каналах.
+- **Письмо** - шаблон `staff-low-stock`, варианты `ONE` («Заканчивается {товар}») и `MANY`. Кнопка «Открыть склад»
+  ведёт на `/app/locations/:id/inventory?stock=low`.
+- **Клик в ленте** - склад филиала с фильтром «Мало».

@@ -27,6 +27,7 @@ describe('AccessService.bookingReaders', () => {
       [here]: {
         [Claim.BOOKING]: PermissionAccess.READ_WRITE,
         [Claim.LOCATION_SETTINGS]: PermissionAccess.READ_WRITE,
+        [Claim.INVENTORY]: PermissionAccess.READ,
       },
       [other]: { [Claim.BOOKING]: PermissionAccess.READ_WRITE },
     },
@@ -59,9 +60,24 @@ describe('AccessService.bookingReaders', () => {
       'manager',
     ]);
     expect(Object.fromEntries(readers)).toEqual({
-      owner: { all: true, manageSettings: true, locationCount: 2 },
-      manager: { all: true, manageSettings: false, locationCount: 1 },
-      'staff-own': { all: false, manageSettings: false, locationCount: 1 },
+      owner: {
+        all: true,
+        manageSettings: true,
+        inventory: true,
+        locationCount: 2,
+      },
+      manager: {
+        all: true,
+        manageSettings: false,
+        inventory: false,
+        locationCount: 1,
+      },
+      'staff-own': {
+        all: false,
+        manageSettings: false,
+        inventory: false,
+        locationCount: 1,
+      },
     });
     expect(db.brandMembership.findMany).toHaveBeenCalledWith({
       where: { brandId: 'brand', role: { not: BusinessRole.STAFF } },

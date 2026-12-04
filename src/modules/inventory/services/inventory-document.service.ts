@@ -31,6 +31,7 @@ import { InventoryDocumentWithItems } from '../interfaces/inventory-document-wit
 import { InventoryBalanceLockService } from './inventory-balance-lock.service.js';
 import { InventoryDocumentDraftService } from './inventory-document-draft.service.js';
 import { InventoryDocumentMovementService } from './inventory-document-movement.service.js';
+import { InventoryLowStockService } from './inventory-low-stock.service.js';
 import { inventoryDocumentAudit } from '../utils/inventory-document-audit.js';
 import { auditSnapshotChanges } from '../../audit/utils/audit-snapshot.js';
 
@@ -45,6 +46,7 @@ export class InventoryDocumentService {
     private readonly compute: InventoryValuationCalculator,
     private readonly balanceLocks: InventoryBalanceLockService,
     private readonly movements: InventoryDocumentMovementService,
+    private readonly lowStock: InventoryLowStockService,
   ) {}
   async createDocument(
     locationId: string,
@@ -232,6 +234,7 @@ export class InventoryDocumentService {
         ...destinationRows.map((row) => row.id),
       ];
       const balances = await this.balanceLocks.lock(tx, balanceIds);
+      const stockBefore = this.lowStock.stockBefore(balances);
 
       for (const item of document.items) {
         const source = balances.get(item.productLocationId)!;
@@ -277,6 +280,7 @@ export class InventoryDocumentService {
           delta.gt(0) ? (item.totalCost ?? undefined) : undefined,
         );
       }
+      await this.lowStock.announceDrops(tx, stockBefore, balances);
       const posted = await tx.inventoryDocument.update({
         where: { id: documentId },
         data: { status: InventoryDocumentStatus.POSTED, postedAt: new Date() },
@@ -325,6 +329,7 @@ export class InventoryDocumentService {
         tx,
         movements.map((movement) => movement.productLocationId),
       );
+      const stockBefore = this.lowStock.stockBefore(balances);
       const checked = new Set<string>();
       for (const movement of movements) {
         if (checked.has(movement.productLocationId)) continue;
@@ -391,6 +396,7 @@ export class InventoryDocumentService {
         balance.averageUnitCost = movement.averageUnitCostBefore;
         balance.stockValue = movement.stockValueBefore;
       }
+      await this.lowStock.announceDrops(tx, stockBefore, balances);
       const voided = await tx.inventoryDocument.update({
         where: { id: documentId },
         data: { status: InventoryDocumentStatus.VOIDED, voidedAt: new Date() },

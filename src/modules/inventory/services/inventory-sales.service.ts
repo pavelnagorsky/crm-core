@@ -8,6 +8,7 @@ import { InventoryValuationCalculator } from '../calculators/inventory-valuation
 import { InventorySaleCost } from '../interfaces/inventory-sale-cost.interface.js';
 import { InventorySaleLine } from '../interfaces/inventory-sale-line.interface.js';
 import { InventoryBalanceLockService } from './inventory-balance-lock.service.js';
+import { InventoryLowStockService } from './inventory-low-stock.service.js';
 import { InventorySaleReversalService } from './inventory-sale-reversal.service.js';
 
 @Injectable()
@@ -16,6 +17,7 @@ export class InventorySalesService {
     private readonly compute: InventoryValuationCalculator,
     private readonly balanceLocks: InventoryBalanceLockService,
     private readonly saleReversals: InventorySaleReversalService,
+    private readonly lowStock: InventoryLowStockService,
   ) {}
   async postSale(
     locationId: string,
@@ -36,6 +38,7 @@ export class InventorySalesService {
       tx,
       tracked.map((line) => line.productLocationId),
     );
+    const stockBefore = this.lowStock.stockBefore(balances);
     for (const line of tracked) {
       const balance = balances.get(line.productLocationId)!;
       const quantity = new Prisma.Decimal(line.quantity);
@@ -94,6 +97,7 @@ export class InventorySalesService {
         lineCost,
       });
     }
+    await this.lowStock.announceDrops(tx, stockBefore, balances);
     return [...costs.values()];
   }
 

@@ -25,6 +25,7 @@ export const EMAIL_CHIP_TONES: Record<string, EmailChipTone> = {
   'staff-booking-event.REVIEW': EmailChipTone.SECONDARY,
   'staff-booking-event.SMS_FAILED': EmailChipTone.WARNING,
   'staff-sms-service-failed': EmailChipTone.ERROR,
+  'staff-low-stock': EmailChipTone.WARNING,
   'subscription-trial-ending': EmailChipTone.WARNING,
   'subscription-period-ending': EmailChipTone.WARNING,
   'subscription-access-ended': EmailChipTone.ERROR,

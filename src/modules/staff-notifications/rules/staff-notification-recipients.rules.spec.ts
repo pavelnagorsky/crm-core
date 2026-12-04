@@ -14,16 +14,19 @@ import {
 const owner: BookingReadAccess = {
   all: true,
   manageSettings: true,
+  inventory: true,
   locationCount: 1,
 };
 const all: BookingReadAccess = {
   all: true,
   manageSettings: false,
+  inventory: true,
   locationCount: 1,
 };
 const own: BookingReadAccess = {
   all: false,
   manageSettings: false,
+  inventory: false,
   locationCount: 1,
 };
 
@@ -91,7 +94,7 @@ describe('staffNotificationRecipients', () => {
     expect(
       staffNotificationRecipients(
         StaffNotificationEvent.SMS_SERVICE_FAILED,
-        { ownUserIds: [], toAll: false, actorUserId: null, managers: true },
+        { ownUserIds: [], toAll: false, actorUserId: null, byAccess: true },
         readers,
         saved,
       ),
@@ -111,7 +114,7 @@ describe('staffNotificationRecipients', () => {
     expect(
       staffNotificationRecipients(
         StaffNotificationEvent.SMS_SERVICE_FAILED,
-        { ownUserIds: [], toAll: false, actorUserId: null, managers: true },
+        { ownUserIds: [], toAll: false, actorUserId: null, byAccess: true },
         readers,
         saved,
       ),
@@ -126,6 +129,38 @@ describe('staffNotificationRecipients', () => {
       true,
     );
     expect(mayReceive(StaffNotificationEvent.SMS_FAILED, own)).toBe(true);
+    expect(mayReceive(StaffNotificationEvent.LOW_STOCK, own)).toBe(false);
+  });
+
+  it('low stock reaches everyone who sees the stock, whatever their scope', () => {
+    const saved = new Map([
+      ['maria', settings('maria', { scope: StaffNotificationScope.OWN })],
+    ]);
+    expect(
+      staffNotificationRecipients(
+        StaffNotificationEvent.LOW_STOCK,
+        { ownUserIds: [], toAll: false, actorUserId: null, byAccess: true },
+        readers,
+        saved,
+      ),
+    ).toEqual(['irina', 'maria']);
+  });
+
+  it('low stock skips someone who switched it off in both channels', () => {
+    const saved = new Map([
+      [
+        'maria',
+        settings('maria', { inApp: [StaffNotificationTopic.NEW], email: [] }),
+      ],
+    ]);
+    expect(
+      staffNotificationRecipients(
+        StaffNotificationEvent.LOW_STOCK,
+        { ownUserIds: [], toAll: false, actorUserId: null, byAccess: true },
+        readers,
+        saved,
+      ),
+    ).toEqual(['irina']);
   });
 
   it('a master of the booking who also follows the location gets it once', () => {

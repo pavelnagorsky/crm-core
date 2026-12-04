@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { I18nModule } from '../../shared/i18n/i18n.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { ProductsModule } from '../products/products.module.js';
+import { StaffNotificationsModule } from '../staff-notifications/staff-notifications.module.js';
 import { SuppliersModule } from '../suppliers/suppliers.module.js';
 import { InventoryDocumentItemCalculator } from './calculators/inventory-document-item.calculator.js';
 import { InventoryValuationCalculator } from './calculators/inventory-valuation.calculator.js';
@@ -12,6 +13,7 @@ import { InventoryBalanceLockService } from './services/inventory-balance-lock.s
 import { InventoryDocumentDraftService } from './services/inventory-document-draft.service.js';
 import { InventoryDocumentMovementService } from './services/inventory-document-movement.service.js';
 import { InventoryDocumentService } from './services/inventory-document.service.js';
+import { InventoryLowStockService } from './services/inventory-low-stock.service.js';
 import { InventoryExportService } from './export/services/inventory-export.service.js';
 import { InventoryPurchaseCostService } from './services/inventory-purchase-cost.service.js';
 import { InventoryReadService } from './services/inventory-read.service.js';
@@ -21,7 +23,13 @@ import { InventorySalesService } from './services/inventory-sales.service.js';
 import { InventoryStockReadService } from './services/inventory-stock-read.service.js';
 
 @Module({
-  imports: [LocationModule, ProductsModule, SuppliersModule, I18nModule],
+  imports: [
+    LocationModule,
+    ProductsModule,
+    SuppliersModule,
+    I18nModule,
+    StaffNotificationsModule,
+  ],
   controllers: [InventoryController],
   providers: [
     InventoryReadService,
@@ -37,6 +45,7 @@ import { InventoryStockReadService } from './services/inventory-stock-read.servi
     InventoryValuationCalculator,
     InventorySaleReversalService,
     InventoryReceiptImportService,
+    InventoryLowStockService,
     InventoryReportService,
     InventoryExportService,
   ],

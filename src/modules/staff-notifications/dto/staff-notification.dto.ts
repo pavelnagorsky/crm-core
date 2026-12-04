@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
+  ProductUnit,
   SmsMessageKind,
   SmsProviderKind,
   StaffNotification,
@@ -31,7 +32,7 @@ export class StaffNotificationDto {
     format: 'uuid',
     nullable: true,
     description:
-      'Where a click leads; for a review, the booking of the review. Null for SMS_SERVICE_FAILED',
+      'Where a click leads; for a review, the booking of the review. Null for SMS_SERVICE_FAILED and LOW_STOCK',
   })
   bookingId: string | null;
 
@@ -105,6 +106,46 @@ export class StaffNotificationDto {
   })
   smsError: SmsServiceError | null;
 
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'LOW_STOCK: the first product by name',
+  })
+  productName: string | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    minimum: 1,
+    description:
+      'LOW_STOCK: how many products fell to or below their minimum in one operation',
+  })
+  productCount: number | null;
+
+  @ApiProperty({
+    enum: ProductUnit,
+    enumName: 'ProductUnit',
+    nullable: true,
+    description: 'LOW_STOCK: unit of the first product',
+  })
+  productUnit: ProductUnit | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '2.000',
+    description: 'LOW_STOCK: stock of the first product after the operation',
+  })
+  quantityOnHand: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '5.000',
+    description: 'LOW_STOCK: minimum of the first product',
+  })
+  reorderLevel: string | null;
+
   @ApiProperty({ type: String, format: 'date-time' })
   deliveredAt: string;
 
@@ -113,6 +154,7 @@ export class StaffNotificationDto {
 
   static fromEntity(row: StaffNotification): StaffNotificationDto {
     const payload = row.payload as unknown as StaffNotificationPayload;
+    const product = payload.products?.[0];
     return {
       id: row.id,
       event: row.event!,
@@ -128,6 +170,11 @@ export class StaffNotificationDto {
       smsKind: payload.smsKind ?? null,
       smsProvider: payload.smsProvider ?? null,
       smsError: payload.smsError ?? null,
+      productName: product?.name ?? null,
+      productCount: payload.products?.length || null,
+      productUnit: product?.unit ?? null,
+      quantityOnHand: product?.quantityOnHand ?? null,
+      reorderLevel: product?.reorderLevel ?? null,
       deliveredAt: row.deliveredAt!.toISOString(),
       readAt: row.readAt?.toISOString() ?? null,
     };

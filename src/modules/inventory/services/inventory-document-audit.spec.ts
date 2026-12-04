@@ -67,6 +67,7 @@ describe('Inventory document audit', () => {
     {} as never,
     locks as never,
     movements as never,
+    { stockBefore: () => new Map(), announceDrops: vi.fn() } as never,
   );
   beforeEach(() => {
     vi.resetAllMocks();

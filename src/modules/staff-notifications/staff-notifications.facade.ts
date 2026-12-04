@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  Prisma,
   SmsMessageKind,
   SmsProviderKind,
   StaffNotificationEvent,
@@ -9,6 +10,7 @@ import { AccessService } from '../access/services/access.service.js';
 import { STAFF_CHANGE_DELAY_MS } from './constants/staff-notification-queue.constants.js';
 import { StaffBookingAction } from './enums/staff-booking-action.enum.js';
 import { StaffNoticeBaseline } from './interfaces/staff-notice-baseline.interface.js';
+import { StaffNoticeProduct } from './interfaces/staff-notice-product.interface.js';
 import { StaffNoticeSnapshot } from './interfaces/staff-notice-snapshot.interface.js';
 import { StaffNotificationAudience } from './interfaces/staff-notification-audience.interface.js';
 import { StaffNotificationDraft } from './interfaces/staff-notification-draft.interface.js';
@@ -33,7 +35,7 @@ const CLIENT_ACTION_EVENTS: Record<StaffBookingAction, StaffNotificationEvent> =
   };
 
 /**
- * What `bookings` and `client-notifications` tell staff about. Never throws and never holds up
+ * What `bookings`, `client-notifications` and `inventory` tell staff about. Never throws and never holds up
  * the action: a failure is logged.
  */
 @Injectable()
@@ -228,7 +230,41 @@ export class StaffNotificationsFacade {
               smsError: error,
             }),
           },
-          { ownUserIds: [], toAll: false, actorUserId: null, managers: true },
+          { ownUserIds: [], toAll: false, actorUserId: null, byAccess: true },
+        );
+      },
+    );
+  }
+
+  /**
+   * Products of one stock operation fell to or below their minimum: everyone who sees the stock
+   * hears about it at once, one notification per operation. The rows join `tx`, so a rolled back
+   * operation tells nobody; who gets them is read outside it.
+   */
+  async lowStock(
+    locationId: string,
+    products: StaffNoticeProduct[],
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
+    if (!products.length) return;
+    await this.guard(
+      `low stock locationId=${locationId} products=${products.length}`,
+      async () => {
+        await this.deliver(
+          {
+            locationId,
+            event: StaffNotificationEvent.LOW_STOCK,
+            byClient: false,
+            bookingId: null,
+            reviewId: null,
+            payload: bookingPayload(null, {
+              products: [...products].sort((a, b) =>
+                a.name.localeCompare(b.name, 'ru'),
+              ),
+            }),
+          },
+          { ownUserIds: [], toAll: false, actorUserId: null, byAccess: true },
+          tx,
         );
       },
     );
@@ -237,6 +273,7 @@ export class StaffNotificationsFacade {
   private async deliver(
     draft: StaffNotificationDraft,
     audience: StaffNotificationAudience,
+    tx?: Prisma.TransactionClient,
   ): Promise<void> {
     const readers = await this.access.bookingReaders(
       draft.locationId,
@@ -254,13 +291,14 @@ export class StaffNotificationsFacade {
     );
     if (!userIds.length) return;
     const now = new Date();
-    await this.rows.transaction(async (tx) => {
-      const rows = await this.rows.createDrafts(draft, userIds, now, tx);
+    const save = async (db: Prisma.TransactionClient) => {
+      const rows = await this.rows.createDrafts(draft, userIds, now, db);
       await this.queue.send(
         rows.map((row) => ({ notificationId: row.id, startAfter: now })),
-        tx,
+        db,
       );
-    });
+    };
+    await (tx ? save(tx) : this.rows.transaction(save));
     this.logger.log(
       `staff notification: event=${draft.event} locationId=${draft.locationId} bookingId=${draft.bookingId ?? '-'} recipients=${userIds.length}`,
     );

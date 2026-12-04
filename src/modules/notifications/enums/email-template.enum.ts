@@ -12,6 +12,7 @@ export enum EmailTemplate {
   CERTIFICATE_EXPIRING = 'certificate-expiring',
   STAFF_BOOKING_EVENT = 'staff-booking-event',
   STAFF_SMS_SERVICE_FAILED = 'staff-sms-service-failed',
+  STAFF_LOW_STOCK = 'staff-low-stock',
   SUBSCRIPTION_TRIAL_ENDING = 'subscription-trial-ending',
   SUBSCRIPTION_PERIOD_ENDING = 'subscription-period-ending',
   SUBSCRIPTION_ACCESS_ENDED = 'subscription-access-ended',

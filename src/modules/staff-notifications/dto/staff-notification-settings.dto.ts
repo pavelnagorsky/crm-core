@@ -25,13 +25,20 @@ export class StaffNotificationSettingsDto {
   })
   canManageSms: boolean;
 
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'Has inventory read: gets LOW_STOCK; otherwise that topic is kept but unused',
+  })
+  canSeeInventory: boolean;
+
   @ApiProperty({ type: Boolean, description: 'The user has an email' })
   emailAvailable: boolean;
 
   @ApiProperty({
     type: () => StaffNotificationTopicSettingDto,
     isArray: true,
-    description: 'All 8 topics in the order of StaffNotificationTopic',
+    description: 'Every topic in the order of StaffNotificationTopic',
   })
   topics: StaffNotificationTopicSettingDto[];
 
@@ -42,6 +49,7 @@ export class StaffNotificationSettingsDto {
       scope: view.scope,
       canChooseScope: view.canChooseScope,
       canManageSms: view.canManageSms,
+      canSeeInventory: view.canSeeInventory,
       emailAvailable: view.emailAvailable,
       topics: view.topics.map(({ topic, inApp, email }) => ({
         topic,

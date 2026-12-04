@@ -6,9 +6,11 @@ import { BookingReadAccess } from '../../access/interfaces/booking-read-access.i
 import { AccessService } from '../../access/services/access.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { StaffBookingNotification } from '../../notifications/messages/staff-booking.notification.js';
+import { StaffLowStockNotification } from '../../notifications/messages/staff-low-stock.notification.js';
 import { StaffSmsServiceNotification } from '../../notifications/messages/staff-sms-service.notification.js';
 import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { UserService } from '../../user/services/user.service.js';
+import { STAFF_LOW_STOCK_EMAIL_PRODUCTS } from '../constants/staff-notification-feed.constants.js';
 import { STAFF_SMS_KIND_LABELS } from '../constants/staff-sms-kind-labels.constants.js';
 import { STAFF_SMS_PROVIDER_NAMES } from '../constants/staff-sms-provider-names.constants.js';
 import { StaffNoticeBaseline } from '../interfaces/staff-notice-baseline.interface.js';
@@ -30,6 +32,11 @@ import {
 import { StaffNoticeReader } from './staff-notice-reader.service.js';
 import { StaffNotificationSettingsService } from './staff-notification-settings.service.js';
 import { StaffNotificationService } from './staff-notification.service.js';
+
+/** «2», «1,5»: stock in the email as people write it. */
+const QUANTITY_FORMAT = new Intl.NumberFormat('ru-RU', {
+  maximumFractionDigits: 3,
+});
 
 /**
  * Delivers a due notification: checks access again, works out what folded colleague changes add
@@ -125,9 +132,16 @@ export class StaffNotificationDeliveryService {
     event: StaffNotificationEvent,
     payload: StaffNotificationPayload,
     access: BookingReadAccess,
-  ): Promise<StaffBookingNotification | StaffSmsServiceNotification | null> {
+  ): Promise<
+    | StaffBookingNotification
+    | StaffSmsServiceNotification
+    | StaffLowStockNotification
+    | null
+  > {
     if (event === StaffNotificationEvent.SMS_SERVICE_FAILED)
       return this.smsServiceEmail(row, payload, access);
+    if (event === StaffNotificationEvent.LOW_STOCK)
+      return this.lowStockEmail(row, payload, access);
     const variant = staffEmailVariant(event, row.byClient);
     if (!variant || !row.bookingId || !payload.startAt || !payload.endAt)
       return null;
@@ -177,6 +191,38 @@ export class StaffNotificationDeliveryService {
       error: payload.smsError,
       settingsUrl: new URL(
         `/app/locations/${row.locationId}/notifications`,
+        this.frontendDomain,
+      ).toString(),
+    });
+  }
+
+  private async lowStockEmail(
+    row: StaffNotification,
+    payload: StaffNotificationPayload,
+    access: BookingReadAccess,
+  ): Promise<StaffLowStockNotification | null> {
+    const products = payload.products ?? [];
+    if (!products.length) return null;
+    const [user] = await this.users.findAccessParticipants([row.userId]);
+    if (!user?.email) return null;
+    const location = await this.locations.findById(row.locationId);
+    const listed = products.slice(0, STAFF_LOW_STOCK_EMAIL_PRODUCTS);
+    return new StaffLowStockNotification({
+      recipientEmail: user.email,
+      recipientFirstName: user.firstName,
+      locationId: row.locationId,
+      locationName: access.locationCount > 1 ? location.name : null,
+      variant: products.length > 1 ? 'MANY' : 'ONE',
+      productName: products[0].name,
+      products: listed.map((product) => ({
+        name: product.name,
+        unit: product.unit,
+        quantityOnHand: QUANTITY_FORMAT.format(Number(product.quantityOnHand)),
+        reorderLevel: QUANTITY_FORMAT.format(Number(product.reorderLevel)),
+      })),
+      moreCount: products.length - listed.length,
+      stockUrl: new URL(
+        `/app/locations/${row.locationId}/inventory?stock=low`,
         this.frontendDomain,
       ).toString(),
     });

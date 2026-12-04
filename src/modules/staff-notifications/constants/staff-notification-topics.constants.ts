@@ -19,5 +19,7 @@ export const STAFF_NOTIFICATION_EVENT_TOPIC: Record<
     StaffNotificationTopic.CLIENT_CONFIRMED,
   [StaffNotificationEvent.REVIEW_CREATED]: StaffNotificationTopic.REVIEW,
   [StaffNotificationEvent.SMS_FAILED]: StaffNotificationTopic.SMS_FAILED,
-  [StaffNotificationEvent.SMS_SERVICE_FAILED]: StaffNotificationTopic.SMS_SERVICE,
+  [StaffNotificationEvent.SMS_SERVICE_FAILED]:
+    StaffNotificationTopic.SMS_SERVICE,
+  [StaffNotificationEvent.LOW_STOCK]: StaffNotificationTopic.LOW_STOCK,
 };

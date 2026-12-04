@@ -2186,6 +2186,8 @@ enum StaffNotificationEvent {
   SMS_FAILED
   /// The location's SMS service refuses every message: login, money, block or sender name.
   SMS_SERVICE_FAILED
+  /// Stock of products fell to or below their minimum; not about a booking.
+  LOW_STOCK
 }
 
 /// Rows of the «Мои» settings: CANCELLED covers BOOKING_CANCELLED and BOOKING_UNASSIGNED.
@@ -2199,6 +2201,8 @@ enum StaffNotificationTopic {
   SMS_FAILED
   /// Only people with location.settings write get it.
   SMS_SERVICE
+  /// Only people with inventory read get it.
+  LOW_STOCK
 }
 
 enum StaffNotificationScope {

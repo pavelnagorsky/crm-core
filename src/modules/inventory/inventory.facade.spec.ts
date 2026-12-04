@@ -17,6 +17,7 @@ import { InventoryBalanceLockService } from './services/inventory-balance-lock.s
 import { InventoryDocumentDraftService } from './services/inventory-document-draft.service.js';
 import { InventoryDocumentMovementService } from './services/inventory-document-movement.service.js';
 import { InventoryDocumentService } from './services/inventory-document.service.js';
+import { InventoryLowStockService } from './services/inventory-low-stock.service.js';
 import { InventoryPurchaseCostService } from './services/inventory-purchase-cost.service.js';
 import { InventoryReceiptImportService } from './services/inventory-receipt-import.service.js';
 import { InventoryReadService } from './services/inventory-read.service.js';
@@ -79,6 +80,7 @@ function setup(status: InventoryDocumentStatus) {
     },
     inventoryBalance: { upsert: vi.fn(), update: vi.fn() },
     inventoryDocumentItem: { deleteMany: vi.fn() },
+    productLocation: { findMany: vi.fn().mockResolvedValue([]) },
     inventoryMovement: {
       create: vi.fn(),
       findMany: vi.fn(),
@@ -126,6 +128,7 @@ function setup(status: InventoryDocumentStatus) {
       .mockResolvedValue({ id: 'location-1', brandId: 'brand-1' }),
   };
   const events = { emit: vi.fn() };
+  const staffNotifications = { lowStock: vi.fn() };
   const compute = new InventoryValuationCalculator();
   const balanceLocks = new InventoryBalanceLockService();
   const saleReversals = new InventorySaleReversalService(compute, balanceLocks);
@@ -146,8 +149,18 @@ function setup(status: InventoryDocumentStatus) {
     compute,
     balanceLocks,
     saleReversals,
+    staffNotifications,
   );
-  return { service, tx, db, products, suppliers, packagings, events };
+  return {
+    service,
+    tx,
+    db,
+    products,
+    suppliers,
+    packagings,
+    events,
+    staffNotifications,
+  };
 }
 
 describe('InventoryFacade', () => {
@@ -649,6 +662,87 @@ describe('InventoryFacade', () => {
     });
   });
 
+  it('tells staff when a write-off brings the stock down to the minimum, in the same transaction', async () => {
+    const { service, tx, staffNotifications } = setup(
+      InventoryDocumentStatus.OPEN,
+    );
+    tx.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        id: 'balance-1',
+        productLocationId: 'product-location-1',
+        quantityOnHand: new Prisma.Decimal(5),
+        stockValue: new Prisma.Decimal('37.50'),
+        averageUnitCost: new Prisma.Decimal('7.50'),
+        updatedAt: new Date(),
+      },
+    ]);
+    tx.productLocation.findMany.mockResolvedValue([
+      {
+        id: 'product-location-1',
+        locationId: 'location-1',
+        reorderLevel: new Prisma.Decimal(3),
+        product: { name: 'Shampoo', unit: ProductUnit.PIECE },
+      },
+    ]);
+    tx.inventoryDocument.update.mockResolvedValue(
+      document(InventoryDocumentStatus.POSTED),
+    );
+
+    await service.changeDocumentStatus(
+      await tx.inventoryDocument.findFirst(),
+      InventoryDocumentTargetStatus.POSTED,
+      actor,
+    );
+
+    expect(staffNotifications.lowStock).toHaveBeenCalledWith(
+      'location-1',
+      [
+        {
+          name: 'Shampoo',
+          unit: ProductUnit.PIECE,
+          quantityOnHand: '3.000',
+          reorderLevel: '3.000',
+        },
+      ],
+      tx,
+    );
+  });
+
+  it('stays quiet when the stock was already at the minimum', async () => {
+    const { service, tx, staffNotifications } = setup(
+      InventoryDocumentStatus.OPEN,
+    );
+    tx.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        id: 'balance-1',
+        productLocationId: 'product-location-1',
+        quantityOnHand: new Prisma.Decimal(3),
+        stockValue: new Prisma.Decimal('22.50'),
+        averageUnitCost: new Prisma.Decimal('7.50'),
+        updatedAt: new Date(),
+      },
+    ]);
+    tx.productLocation.findMany.mockResolvedValue([
+      {
+        id: 'product-location-1',
+        locationId: 'location-1',
+        reorderLevel: new Prisma.Decimal(3),
+        product: { name: 'Shampoo', unit: ProductUnit.PIECE },
+      },
+    ]);
+    tx.inventoryDocument.update.mockResolvedValue(
+      document(InventoryDocumentStatus.POSTED),
+    );
+
+    await service.changeDocumentStatus(
+      await tx.inventoryDocument.findFirst(),
+      InventoryDocumentTargetStatus.POSTED,
+      actor,
+    );
+
+    expect(staffNotifications.lowStock).not.toHaveBeenCalled();
+  });
+
   it('posts a tracked sale with a frozen weighted-average cost', async () => {
     const { service, tx } = setup(InventoryDocumentStatus.OPEN);
     tx.$queryRaw.mockResolvedValueOnce([
@@ -955,7 +1049,11 @@ function createInventoryService(
   compute: InventoryValuationCalculator,
   balanceLocks: InventoryBalanceLockService,
   saleReversals: InventorySaleReversalService,
+  staffNotifications: { lowStock: ReturnType<typeof vi.fn> } = {
+    lowStock: vi.fn(),
+  },
 ): InventoryFacade {
+  const lowStock = new InventoryLowStockService(staffNotifications as never);
   return new InventoryFacade(
     new InventoryDocumentService(
       db,
@@ -966,9 +1064,10 @@ function createInventoryService(
       compute,
       balanceLocks,
       new InventoryDocumentMovementService(compute),
+      lowStock,
     ),
     new InventoryReadService(db, products, new InventoryStockReadService(db)),
-    new InventorySalesService(compute, balanceLocks, saleReversals),
+    new InventorySalesService(compute, balanceLocks, saleReversals, lowStock),
     new InventoryPurchaseCostService(db),
     new InventoryReceiptImportService(
       new InventoryDocumentItemCalculator(),

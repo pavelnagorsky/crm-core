@@ -30,6 +30,7 @@ export function staffEmailVariant(
     case StaffNotificationEvent.SMS_FAILED:
       return StaffBookingEvent.SMS_FAILED;
     case StaffNotificationEvent.SMS_SERVICE_FAILED:
+    case StaffNotificationEvent.LOW_STOCK:
       return null;
   }
 }

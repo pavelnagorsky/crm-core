@@ -60,6 +60,7 @@ export class StaffNotificationSettingsService {
       scope: preferences.scope,
       canChooseScope,
       canManageSms: access?.manageSettings ?? false,
+      canSeeInventory: access?.inventory ?? false,
       emailAvailable,
       topics: STAFF_NOTIFICATION_TOPICS.map((topic) => ({
         topic,
