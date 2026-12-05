@@ -25,6 +25,12 @@ describe('Manual booking API permissions', () => {
     {} as never,
     {} as never,
     {} as never,
+    {
+      forBooking: vi.fn().mockResolvedValue(null),
+      forBookings: vi.fn().mockResolvedValue(new Map()),
+      afterCreate: vi.fn().mockResolvedValue(null),
+      afterEdit: vi.fn().mockResolvedValue(null),
+    } as never,
   );
   beforeEach(() => vi.clearAllMocks());
 
@@ -125,6 +131,12 @@ describe('Booking price preview access', () => {
     {} as never,
     {} as never,
     {} as never,
+    {
+      forBooking: vi.fn().mockResolvedValue(null),
+      forBookings: vi.fn().mockResolvedValue(new Map()),
+      afterCreate: vi.fn().mockResolvedValue(null),
+      afterEdit: vi.fn().mockResolvedValue(null),
+    } as never,
   );
   beforeEach(() => vi.clearAllMocks());
 

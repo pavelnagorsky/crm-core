@@ -14,6 +14,7 @@ import { OrderWithItems } from '../../../orders/interfaces/order-with-items.inte
 import { OrderPaymentsFacade } from '../../../orders/order-payments.facade.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { assertVisitParticipant } from '../../../orders/rules/order-payment-correction.rules.js';
+import { stockOptions } from '../../../orders/rules/stock-options.rules.js';
 import { PaymentInputDto } from '../../../payments/dto/payment-input.dto.js';
 import { PaymentChange } from '../../../payments/interfaces/payment-change.interface.js';
 import { PaymentOperationWithPayments } from '../../../payments/interfaces/payment-operation-with-payments.interface.js';
@@ -102,6 +103,7 @@ export class BookingPaymentService {
           ? null
           : new Prisma.Decimal(input.expectedProductTotal),
       payment,
+      stock: {},
       canReplace,
       timezone,
       now,
@@ -119,8 +121,9 @@ export class BookingPaymentService {
     actor: AuditActor,
     canReplace: boolean,
     participantStaffId?: string,
+    canAdjustStock = false,
   ): Promise<VisitPaymentResult> {
-    const plan = (await this.plan(
+    const planned = (await this.plan(
       booking.locationId,
       {
         payment: dto,
@@ -129,6 +132,10 @@ export class BookingPaymentService {
       },
       canReplace,
     ))!;
+    const plan = {
+      ...planned,
+      stock: stockOptions(dto.adjustMissingStock, canAdjustStock, actor),
+    };
     const result = await this.db.$transaction(
       async (tx) => {
         const replay = await this.lockForBooking(tx, booking, plan);
@@ -228,6 +235,7 @@ export class BookingPaymentService {
             plan.expectedProductTotal!,
             tx,
             plan.now,
+            plan.stock,
           )
         : null;
     const order = confirmation?.order ?? locked;

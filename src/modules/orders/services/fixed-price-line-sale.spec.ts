@@ -4,7 +4,7 @@ import { AbonementCounterMode } from '../../loyalty/enums/abonement-counter-mode
 import { AbonementStartMode } from '../../loyalty/enums/abonement-start-mode.enum.js';
 import { ValidityUnit } from '../../loyalty/enums/validity-unit.enum.js';
 import { AbonementSaleTerms } from '../../loyalty/interfaces/abonement-sale-terms.interface.js';
-import { OrderAbonementSaleService } from './order-abonement-sale.service.js';
+import { OrderFixedPriceSales } from './order-fixed-price-sales.service.js';
 
 const d = (value: string) => new Prisma.Decimal(value);
 const tx = {} as Prisma.TransactionClient;
@@ -38,11 +38,8 @@ function setup() {
     issueAbonement: vi.fn().mockResolvedValue({ id: 'acc-1' }),
   };
   const staff = { resolveForProductSale: vi.fn().mockResolvedValue([]) };
-  const service = new OrderAbonementSaleService(
-    loyalty as never,
-    staff as never,
-  );
-  return { service, loyalty, staff };
+  const sales = new OrderFixedPriceSales(staff as never, loyalty as never);
+  return { sales, service: sales.abonements, loyalty, staff };
 }
 
 function sale(
@@ -69,24 +66,24 @@ function abonementItem(id: string, sellerStaffId: string | null = null) {
   };
 }
 
-describe('OrderAbonementSaleService', () => {
-  describe('assertClient', () => {
+describe('FixedPriceLineSale of abonements', () => {
+  describe('assertAbonementClient', () => {
     it('requires the sale client: the abonement is personal', () => {
-      const { service } = setup();
+      const { sales } = setup();
       expect(() =>
-        service.assertClient([{ templateId: 'tpl-1' }], null),
+        sales.assertAbonementClient([{ templateId: 'tpl-1' }], null),
       ).toThrow(
         expect.objectContaining({ errorCode: 'ABONEMENT_REQUIRES_CLIENT' }),
       );
     });
 
     it('accepts a sale with a client and a sale without abonements', () => {
-      const { service } = setup();
+      const { sales } = setup();
       expect(() =>
-        service.assertClient([{ templateId: 'tpl-1' }], 'c'),
+        sales.assertAbonementClient([{ templateId: 'tpl-1' }], 'c'),
       ).not.toThrow();
-      expect(() => service.assertClient([], null)).not.toThrow();
-      expect(() => service.assertClient(undefined, null)).not.toThrow();
+      expect(() => sales.assertAbonementClient([], null)).not.toThrow();
+      expect(() => sales.assertAbonementClient(undefined, null)).not.toThrow();
     });
   });
 
@@ -250,7 +247,7 @@ describe('OrderAbonementSaleService', () => {
       const { service } = setup();
       await expect(
         service.issue(tx, sale([abonementItem('item-1')]), location, [], actor),
-      ).rejects.toThrow('No abonement terms');
+      ).rejects.toThrow('No ABONEMENT terms');
     });
   });
 });

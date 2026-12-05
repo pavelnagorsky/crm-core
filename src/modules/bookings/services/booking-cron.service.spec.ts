@@ -1,4 +1,4 @@
-import { BookingStatus, ClientNoticeType, Prisma } from '@prisma/client';
+import { BookingStatus } from '@prisma/client';
 import { booking } from '../testing/factories/booking.factory.js';
 import {
   CRON_BATCH_SIZE,
@@ -17,7 +17,7 @@ function setup() {
   };
   const locations = { acquireActiveOperationLock: vi.fn() };
   const reviews = { findReviewedBookingIds: vi.fn() };
-  const events = { reviewRequestDue: vi.fn(), clientNoticeDue: vi.fn() };
+  const events = { reviewRequestDue: vi.fn() };
   const service = new BookingCronService(
     database as never,
     {} as never,
@@ -128,108 +128,6 @@ describe('BookingCronService.sendReviewRequests', () => {
   });
 });
 
-describe('BookingCronService.sendClientNotices', () => {
-  const now = new Date('2026-09-20T10:00:00.000Z');
-  const pending = (overrides: Parameters<typeof booking>[0] = {}) =>
-    booking({
-      locationId: 'biz',
-      clientEmail: 'a@example.com',
-      startAt: new Date('2026-09-21T10:00:00.000Z'),
-      updatedAt: new Date('2026-09-20T09:57:00.000Z'),
-      clientNoticeAt: new Date('2026-09-20T09:59:00.000Z'),
-      clientNoticeType: ClientNoticeType.CREATED,
-      ...overrides,
-    });
-
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(now);
-  });
-  afterEach(() => vi.useRealTimers());
-
-  it('clears a due notice without bumping the version and publishes it in the same transaction', async () => {
-    const { service, db, events } = setup();
-    const due = pending();
-    db.booking.findMany.mockResolvedValue([due]);
-
-    await service.sendClientNotices();
-
-    expect(db.booking.findMany.mock.calls[0][0].where.clientNoticeAt).toEqual({
-      lte: now,
-    });
-    expect(db.booking.updateMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        id: due.id,
-        clientNoticeAt: due.clientNoticeAt,
-        updatedAt: due.updatedAt,
-      }),
-      data: {
-        clientNoticeAt: null,
-        clientNoticeType: null,
-        clientNoticeFromStartAt: null,
-        clientNoticeFromTotal: null,
-        updatedAt: due.updatedAt,
-      },
-    });
-    expect(events.clientNoticeDue).toHaveBeenCalledExactlyOnceWith(
-      db,
-      due,
-      ClientNoticeType.CREATED,
-    );
-  });
-
-  it('publishes a due move with the start and the price before the series', async () => {
-    const { service, db, events } = setup();
-    const due = pending({
-      clientNoticeType: ClientNoticeType.RESCHEDULED,
-      clientNoticeFromStartAt: new Date('2026-09-21T08:00:00.000Z'),
-      clientNoticeFromTotal: new Prisma.Decimal('51.00'),
-    });
-    db.booking.findMany.mockResolvedValue([due]);
-
-    await service.sendClientNotices();
-
-    expect(events.clientNoticeDue).toHaveBeenCalledExactlyOnceWith(
-      db,
-      due,
-      ClientNoticeType.RESCHEDULED,
-    );
-  });
-
-  it('leaves the notice in place when the event cannot be written', async () => {
-    const { service, db, database, events } = setup();
-    db.booking.findMany.mockResolvedValue([pending()]);
-    events.clientNoticeDue.mockRejectedValueOnce(new Error('db down'));
-
-    await expect(service.sendClientNotices()).resolves.toBeUndefined();
-    // The real transaction rolls back the cleared notice; the next run retries it.
-    expect(database.$transaction).toHaveBeenCalledOnce();
-  });
-
-  it('publishes nothing when another worker already claimed it', async () => {
-    const { service, db, events } = setup();
-    db.booking.findMany.mockResolvedValue([pending()]);
-    db.booking.updateMany.mockResolvedValue({ count: 0 });
-
-    await service.sendClientNotices();
-
-    expect(events.clientNoticeDue).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['the booking was cancelled', { status: BookingStatus.CANCELLED }],
-    ['the visit has started', { startAt: new Date('2026-09-20T09:30:00Z') }],
-  ])('clears but does not publish when %s', async (_case, overrides) => {
-    const { service, db, events } = setup();
-    db.booking.findMany.mockResolvedValue([pending(overrides)]);
-
-    await service.sendClientNotices();
-
-    expect(db.booking.updateMany).toHaveBeenCalledOnce();
-    expect(events.clientNoticeDue).not.toHaveBeenCalled();
-  });
-});
-
 describe('BookingCronService.purgeClickIds', () => {
   it('erases click ids older than 90 days and keeps their type', async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 2 });
@@ -269,15 +167,6 @@ describe('BookingCronService batches (B15)', () => {
       status: BookingStatus.COMPLETED,
       endAt: new Date('2026-09-25T06:00:00.000Z'),
     });
-  const queued = (id: string) =>
-    booking({
-      id,
-      clientEmail: 'a@example.com',
-      startAt: new Date('2026-09-26T10:00:00.000Z'),
-      clientNoticeAt: new Date('2026-09-25T09:59:00.000Z'),
-      clientNoticeType: ClientNoticeType.CREATED,
-    });
-
   /** Counts the transactions open at once. */
   function trackConcurrency({ db, database }: ReturnType<typeof setup>) {
     const state = { open: 0, max: 0 };
@@ -327,9 +216,11 @@ describe('BookingCronService batches (B15)', () => {
       },
     );
     await service.sendReviewRequests();
-    expect(events.reviewRequestDue.mock.calls.map(([, { id }]) => id)).toEqual(
-      ['b1', 'b2', 'b3'],
-    );
+    expect(events.reviewRequestDue.mock.calls.map(([, { id }]) => id)).toEqual([
+      'b1',
+      'b2',
+      'b3',
+    ]);
   });
 
   it('review requests: a full page is followed by the next one after its last visit', async () => {
@@ -349,28 +240,5 @@ describe('BookingCronService batches (B15)', () => {
         ],
       },
     ]);
-  });
-
-  it('client notices: reads at most 200 by due time, one claim at a time, past a failing one', async () => {
-    const ctx = setup();
-    const { service, db, events } = ctx;
-    db.booking.findMany.mockResolvedValue([
-      queued('b1'),
-      queued('b2'),
-      queued('b3'),
-    ]);
-    events.clientNoticeDue.mockImplementation(
-      async (_tx: unknown, { id }: { id: string }) => {
-        if (id === 'b2') throw new Error('db down');
-      },
-    );
-    const concurrency = trackConcurrency(ctx);
-    await service.sendClientNotices();
-    expect(db.booking.findMany.mock.calls[0][0]).toMatchObject({
-      take: CRON_BATCH_SIZE,
-      orderBy: [{ clientNoticeAt: 'asc' }, { id: 'asc' }],
-    });
-    expect(events.clientNoticeDue).toHaveBeenCalledTimes(3);
-    expect(concurrency.max).toBe(1);
   });
 });

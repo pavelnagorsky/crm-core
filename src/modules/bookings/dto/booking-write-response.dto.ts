@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { BookingClientNotice } from '@prisma/client';
 import { IdResponseDto } from '../../../shared/dto/id-response.dto.js';
-import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { BookingClientNoticeDto } from './booking-client-notice.dto.js';
 
 export class BookingWriteResponseDto extends IdResponseDto {
@@ -12,10 +12,13 @@ export class BookingWriteResponseDto extends IdResponseDto {
   })
   clientNotice: BookingClientNoticeDto | null;
 
-  static fromBooking(booking: BookingWithItems): BookingWriteResponseDto {
+  static fromBooking(
+    booking: { id: string },
+    clientNotice: Pick<BookingClientNotice, 'type' | 'sendAt'> | null,
+  ): BookingWriteResponseDto {
     return Object.assign(new BookingWriteResponseDto(), {
       id: booking.id,
-      clientNotice: BookingClientNoticeDto.fromBooking(booking),
+      clientNotice: BookingClientNoticeDto.fromNotice(clientNotice),
     });
   }
 }

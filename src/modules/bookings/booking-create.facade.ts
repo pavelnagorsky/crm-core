@@ -13,7 +13,6 @@ import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { BillingFacade } from '../billing/billing.facade.js';
-import { ClientNotificationsFacade } from '../client-notifications/client-notifications.facade.js';
 import { ClientsService } from '../clients/services/clients.service.js';
 import { LocationService } from '../location/services/location.service.js';
 import { LoyaltyFacade } from '../loyalty/loyalty.facade.js';
@@ -49,11 +48,6 @@ import { ResolvedBookingClient } from './interfaces/resolved-booking-client.inte
 import { canHaveStatus } from './rules/booking-initial-status.rules.js';
 import { isSelfBookingBlocked } from './rules/client-ban.rules.js';
 import { bookingRequestHash } from './rules/booking-request-hash.js';
-import {
-  clientNoticeSendAt,
-  createdClientNotice,
-  NO_CLIENT_NOTICE,
-} from './rules/booking-client-notice.rules.js';
 import { PricingContextService } from '../pricing/services/pricing-context.service.js';
 import { BookingPhoneGuardService } from './services/booking-phone-guard.service.js';
 import { BookingReservationService } from './services/booking-reservation.service.js';
@@ -87,7 +81,6 @@ export class BookingCreateFacade {
     private readonly bookingPayment: BookingPaymentService,
     private readonly orders: OrdersFacade,
     private readonly pricingContext: PricingContextService,
-    private readonly clientNotifications: ClientNotificationsFacade,
     private readonly loyalty: LoyaltyFacade,
     private readonly abonements: BookingAbonementService,
   ) {}
@@ -328,8 +321,7 @@ export class BookingCreateFacade {
     // a price edited meanwhile or another staff member must be confirmed again.
     const checksTotal =
       !internal || ('expectedTotal' in dto && dto.expectedTotal != null);
-    if (checksTotal)
-      this.assertExpectedTotal(dto, items, scheduled.promoCode);
+    if (checksTotal) this.assertExpectedTotal(dto, items, scheduled.promoCode);
     // The booking dialog saves the staff it showed: another one is confirmed again too.
     if (internal)
       this.assertPreferredStaff(
@@ -380,23 +372,6 @@ export class BookingCreateFacade {
     const notifyClient = internal
       ? (('notifyClient' in dto ? dto.notifyClient : undefined) ?? true)
       : true;
-    // Online bookings tell the client at once; staff ones wait, so a mistake can be undone first.
-    const now = new Date();
-    const clientNotice = internal
-      ? createdClientNotice(
-          {
-            status,
-            startAt: envelopeStart,
-            clientEmail: client.email,
-            clientPhone: client.phone,
-            notifyClient,
-          },
-          (await this.clientNotifications.emailSettings(locationId))
-            .staffCreated,
-          now,
-          clientNoticeSendAt(now, location.timezone),
-        )
-      : NO_CLIENT_NOTICE;
 
     const products = this.manualProducts(dto, attribution.channel);
     // Products are priced in the context of the new booking before it is written: a promo
@@ -457,7 +432,6 @@ export class BookingCreateFacade {
         status,
         isCustomTime,
         notifyClient,
-        clientNotice,
         notes: dto.notes ?? null,
         certificateCode,
         internalNotes: this.manualInternalNotes(dto, attribution.channel),

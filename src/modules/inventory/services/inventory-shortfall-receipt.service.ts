@@ -1,0 +1,97 @@
+import { Injectable } from '@nestjs/common';
+import {
+  InventoryDocumentStatus,
+  InventoryDocumentType,
+  InventoryMovementType,
+  Prisma,
+} from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { MoneyUtils } from '../../../shared/money/money.utils.js';
+import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { documentInclude } from '../constants/inventory-document.include.js';
+import { InventoryShortfallReceiptLine } from '../interfaces/inventory-shortfall-receipt-line.interface.js';
+import { InventoryDocumentMovementService } from './inventory-document-movement.service.js';
+import { InventoryPostedDocumentPublisher } from './inventory-posted-document-publisher.service.js';
+import { InventoryPurchaseCostService } from './inventory-purchase-cost.service.js';
+
+/** Reason of the adjustment, shown in the stock journal. */
+const FOUND_ON_SALE_REASON = 'Найден при продаже';
+
+/**
+ * "Receive and sell": the quantity a sale lacks is received by a posted ADJUSTMENT in the
+ * transaction of the sale, at the current average cost (the last purchase cost when the
+ * stock is empty, else 0). The balances are locked by the caller and updated in place.
+ */
+@Injectable()
+export class InventoryShortfallReceiptService {
+  constructor(
+    private readonly movements: InventoryDocumentMovementService,
+    private readonly purchaseCosts: InventoryPurchaseCostService,
+    private readonly documents: InventoryPostedDocumentPublisher,
+  ) {}
+
+  async receive(
+    tx: Prisma.TransactionClient,
+    locationId: string,
+    lines: readonly InventoryShortfallReceiptLine[],
+    occurredAt: Date,
+    actor: AuditActor,
+  ): Promise<void> {
+    if (lines.length === 0) return;
+    const lastCosts = await this.purchaseCosts.lastPurchaseUnitCosts(
+      locationId,
+      lines
+        .filter((line) => line.balance.quantityOnHand.lte(0))
+        .map((line) => line.balance.productLocationId),
+      tx,
+    );
+    const priced = lines.map((line) => {
+      const unitCost = line.balance.quantityOnHand.gt(0)
+        ? line.balance.averageUnitCost
+        : (lastCosts.get(line.balance.productLocationId) ??
+          new Prisma.Decimal(0));
+      return { line, unitCost };
+    });
+    const now = new Date();
+    const document = await tx.inventoryDocument.create({
+      data: {
+        id: randomUUID(),
+        locationId,
+        type: InventoryDocumentType.ADJUSTMENT,
+        status: InventoryDocumentStatus.POSTED,
+        occurredAt,
+        postedAt: now,
+        reason: FOUND_ON_SALE_REASON,
+        createdById: actor.id ?? null,
+        createdByName: actor.name,
+        items: {
+          create: priced.map(({ line, unitCost }, position) => ({
+            productLocationId: line.balance.productLocationId,
+            productId: line.productId,
+            productName: line.productName,
+            productSku: line.productSku,
+            productUnit: line.productUnit,
+            quantity: line.quantity,
+            unitCost,
+            totalCost: MoneyUtils.quantize(line.quantity.mul(unitCost)),
+            position,
+          })),
+        },
+      },
+      include: documentInclude,
+    });
+    for (const item of document.items) {
+      const { line, unitCost } = priced[item.position];
+      await this.movements.applyDocumentMovement(
+        tx,
+        line.balance,
+        item,
+        document,
+        item.quantity,
+        unitCost,
+        InventoryMovementType.ADJUSTMENT,
+      );
+    }
+    await this.documents.publish(tx, document, actor);
+  }
+}

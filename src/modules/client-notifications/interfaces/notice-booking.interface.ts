@@ -6,5 +6,6 @@ export interface NoticeBooking extends SmsBooking {
   endAt: Date;
   clientEmail: string | null;
   notifyClient: boolean;
+  cancellationReason: string | null;
   items: NoticeBookingItem[];
 }

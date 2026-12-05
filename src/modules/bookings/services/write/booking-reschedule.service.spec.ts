@@ -3,7 +3,6 @@ import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { booking } from '../../testing/factories/booking.factory.js';
 import { BookingSlotLockService } from '../booking-slot-lock.service.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
-import { clientNotificationsStub } from '../../testing/client-notifications.stub.js';
 
 function setup() {
   const first = booking({
@@ -57,7 +56,6 @@ function setup() {
     { lockActiveLocation: vi.fn(), lockUnchangedBooking: vi.fn() } as never,
     new BookingSlotLockService(staff as never, calendar as never),
     {} as never,
-    clientNotificationsStub() as never,
     events as never,
   );
   return { old, service, calendar, db, staff, events };
@@ -101,7 +99,13 @@ describe('Parallel booking rescheduling', () => {
       db,
     );
     // The move is published in its own transaction.
-    expect(events.edited).toHaveBeenCalledExactlyOnceWith(db, old, old, actor, null);
+    expect(events.edited).toHaveBeenCalledExactlyOnceWith(
+      db,
+      old,
+      old,
+      actor,
+      null,
+    );
   });
 
   it('changes only the specified saved item and preserves all prices', async () => {

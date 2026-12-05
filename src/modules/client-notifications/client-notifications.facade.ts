@@ -1,5 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma, SmsMessage, SmsMessageKind } from '@prisma/client';
+import {
+  BookingClientNotice,
+  Prisma,
+  SmsMessage,
+  SmsMessageKind,
+} from '@prisma/client';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { SMS_DEFAULT_TEXTS } from './constants/sms-default-texts.js';
@@ -9,13 +14,17 @@ import {
 } from './constants/sms-event-settings.constants.js';
 import { BookingSmsDto } from './dto/booking-sms.dto.js';
 import { BookingSmsSummary } from './interfaces/booking-sms-summary.interface.js';
-import { ClientEmailSettings } from './interfaces/client-email-settings.interface.js';
+import { BookingNoticeBefore } from './interfaces/booking-notice-before.interface.js';
+import { BookingNoticeBooking } from './interfaces/booking-notice-booking.interface.js';
+import { BookingNoticeState } from './interfaces/booking-notice-state.interface.js';
 import { QueueAbonementSmsInput } from './interfaces/queue-abonement-sms-input.interface.js';
 import { QueueCertificateSmsInput } from './interfaces/queue-certificate-sms-input.interface.js';
 import { SmsCertificateKind } from './interfaces/sms-certificate-kind.interface.js';
 import { composeAbonementSms } from './rules/sms-abonement-compose.rules.js';
 import { composeCertificateSms } from './rules/sms-certificate-compose.rules.js';
 import { eventSendAt } from './rules/sms-night.rules.js';
+import { BookingNoticePreviewService } from './services/booking-notice-preview.service.js';
+import { BookingNoticeService } from './services/booking-notice.service.js';
 import { BookingShortLinkService } from './services/booking-short-link.service.js';
 import { ClientNotificationSettingsService } from './services/client-notification-settings.service.js';
 import { SmsLocationService } from './services/sms-location.service.js';
@@ -26,7 +35,10 @@ import { SmsOutboxService } from './services/sms-outbox.service.js';
 /** SMS in the booking card. */
 const RECENT_PER_BOOKING = 5;
 
-/** What other modules ask of client notifications: settings, links, the SMS log, certificate SMS. */
+/**
+ * What other modules ask of client notifications: settings, links, the SMS log, certificate SMS,
+ * the pending notice of a staff change.
+ */
 @Injectable()
 export class ClientNotificationsFacade {
   constructor(
@@ -36,15 +48,42 @@ export class ClientNotificationsFacade {
     private readonly messages: SmsMessageService,
     private readonly outbox: SmsOutboxService,
     private readonly shortLinks: BookingShortLinkService,
+    private readonly notices: BookingNoticeService,
+    private readonly noticePreview: BookingNoticePreviewService,
   ) {}
 
-  async emailSettings(locationId: string): Promise<ClientEmailSettings> {
-    const row = await this.settings.get(locationId);
-    return {
-      staffCreated: row.emailStaffCreated,
-      staffRescheduled: row.emailStaffRescheduled,
-      staffCancelled: row.emailStaffCancelled,
-    };
+  /** The notice of a staff change still waiting to go to the client, null when none. */
+  pendingNotice(bookingId: string): Promise<BookingClientNotice | null> {
+    return this.notices.find(bookingId);
+  }
+
+  /** The waiting notices of the bookings, by booking id. */
+  pendingNotices(
+    bookingIds: readonly string[],
+  ): Promise<Map<string, BookingClientNotice>> {
+    return this.notices.findMany(bookingIds);
+  }
+
+  /**
+   * The notice staff creating the booking queues, for the answer to the creation: the notice
+   * itself is written when the event is handled. Nothing is written here.
+   */
+  expectedNoticeOnCreate(
+    booking: BookingNoticeBooking,
+  ): Promise<BookingNoticeState | null> {
+    return this.noticePreview.created(booking);
+  }
+
+  /**
+   * The notice a staff edit of the booking leaves waiting, for the answer to the edit.
+   * `pending` is `pendingNotice` read before the edit. Nothing is written here.
+   */
+  expectedNoticeAfterEdit(
+    pending: BookingNoticeState | null,
+    before: BookingNoticeBefore,
+    after: BookingNoticeBooking,
+  ): Promise<BookingNoticeState | null> {
+    return this.noticePreview.edited(pending, before, after);
   }
 
   /** Booking id of a short link code (`/v/<code>`); null when unknown or the booking is deleted. */

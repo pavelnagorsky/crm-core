@@ -4,10 +4,13 @@ import {
   InventoryDocument,
   InventoryDocumentStatus,
   InventoryDocumentType,
+  InventoryMovement,
   InventoryMovementSourceType,
   InventoryMovementType,
   Prisma,
+  ProductUnit,
 } from '@prisma/client';
+import { StockShortfallLine } from '../interfaces/stock-shortfall-line.interface.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -361,6 +364,7 @@ export class InventoryDocumentService {
         movements.map((movement) => movement.productLocationId),
       );
       const stockBefore = this.lowStock.stockBefore(balances);
+      this.assertVoidKeepsStock(document, movements, balances);
       const checked = new Set<string>();
       for (const movement of movements) {
         if (checked.has(movement.productLocationId)) continue;
@@ -436,6 +440,49 @@ export class InventoryDocumentService {
       await this.publishTransition(tx, brandId, voided, false, actor);
       return { document: voided, changed: true };
     });
+  }
+
+  /**
+   * Stock never goes below 0: 409 INVENTORY_VOID_STOCK_BELOW_ZERO { lines } when the stock
+   * left is less than the document brought in. Checked before INVENTORY_REVERSAL_NOT_ALLOWED.
+   */
+  private assertVoidKeepsStock(
+    document: InventoryDocumentWithItems,
+    movements: readonly InventoryMovement[],
+    balances: ReadonlyMap<string, InventoryBalance>,
+  ): void {
+    const after = new Map<string, Prisma.Decimal>();
+    for (const movement of movements) {
+      const current =
+        after.get(movement.productLocationId) ??
+        balances.get(movement.productLocationId)!.quantityOnHand;
+      after.set(
+        movement.productLocationId,
+        current.minus(movement.quantityDelta),
+      );
+    }
+    const lines: StockShortfallLine[] = [];
+    for (const [productLocationId, quantity] of after) {
+      if (quantity.gte(0)) continue;
+      const movement = movements.find(
+        (row) => row.productLocationId === productLocationId,
+      )!;
+      const item = document.items.find(
+        (row) => row.id === movement.documentItemId,
+      );
+      lines.push({
+        productId: movement.productId,
+        productName: movement.productName,
+        unit: item?.productUnit ?? ProductUnit.PIECE,
+        missingQuantity: quantity.neg().toString(),
+      });
+    }
+    if (lines.length > 0)
+      throw new AppException(
+        ErrorCode.INVENTORY_VOID_STOCK_BELOW_ZERO,
+        HttpStatus.CONFLICT,
+        { lines },
+      );
   }
 
   private movementUnitCost(

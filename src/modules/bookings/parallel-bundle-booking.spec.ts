@@ -271,7 +271,6 @@ function setup() {
     { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
     {} as never,
     pricingContextStub(),
-    clientNotificationsStub() as never,
     loyaltyStub(),
     bookingAbonementStub(),
   );

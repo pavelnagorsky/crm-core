@@ -18,10 +18,10 @@ import { OrderPaymentsFacade } from './order-payments.facade.js';
 import { OrdersFacade } from './orders.facade.js';
 import { OrderStateRules } from './rules/order-state.rules.js';
 import { ClientOrderHistoryService } from './services/client-order-history.service.js';
-import { OrderAuditService } from './services/order-audit.service.js';
+import { OrderEvents } from './services/order-events.service.js';
+import { OrderSearchService } from './services/order-search.service.js';
 import { OrderBookingSyncService } from './services/order-booking-sync.service.js';
-import { OrderAbonementSaleService } from './services/order-abonement-sale.service.js';
-import { OrderCertificateSaleService } from './services/order-certificate-sale.service.js';
+import { OrderFixedPriceSales } from './services/order-fixed-price-sales.service.js';
 import { OrderCreationService } from './services/order-creation.service.js';
 import { OrderDraftMutationService } from './services/order-draft-mutation.service.js';
 import { OrderDraftService } from './services/order-draft.service.js';
@@ -59,11 +59,11 @@ import { OrderReturnService } from './services/order-return.service.js';
     IdempotentOperation,
     OrderLockService,
     OrderCertificateTargetService,
-    OrderAuditService,
+    OrderEvents,
+    OrderSearchService,
     OrderDraftMutationService,
     OrderCreationService,
-    OrderCertificateSaleService,
-    OrderAbonementSaleService,
+    OrderFixedPriceSales,
     OrderPricingCalculator,
     OrderProductPricingService,
     OrderPricingPreviewService,

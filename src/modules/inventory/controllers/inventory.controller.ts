@@ -353,7 +353,10 @@ export class InventoryController {
 
   @ApiOperation({ summary: 'Post or void an inventory document' })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
-  @ApiConflictResponse({ description: 'Inventory status transition rejected' })
+  @ApiConflictResponse({
+    description:
+      'Inventory status transition rejected. INVENTORY_VOID_STOCK_BELOW_ZERO: voiding would make stock negative; responseValue { lines: [{ productId, productName, unit, missingQuantity }] }. INVENTORY_REVERSAL_NOT_ALLOWED: later stock movements',
+  })
   @Permissions(Write(Claim.INVENTORY))
   @Patch('documents/:documentId/status')
   async changeDocumentStatus(

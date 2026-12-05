@@ -47,12 +47,20 @@ import { UpdateProductCategoryDto } from '../dto/update-product-category.dto.js'
 import { UpdateProductStatusDto } from '../dto/update-product-status.dto.js';
 import { UpdateProductDto } from '../dto/update-product.dto.js';
 import { UpsertProductLocationDto } from '../dto/upsert-product-location.dto.js';
+import { ProductCatalogService } from '../services/product-catalog.service.js';
+import { ProductCategoriesService } from '../services/product-categories.service.js';
+import { ProductSearchService } from '../services/product-search.service.js';
 import { ProductsService } from '../services/products.service.js';
 
 @ApiTags('Products')
 @Controller()
 export class ProductsController {
-  constructor(private readonly products: ProductsService) {}
+  constructor(
+    private readonly products: ProductsService,
+    private readonly catalog: ProductCatalogService,
+    private readonly categories: ProductCategoriesService,
+    private readonly productSearch: ProductSearchService,
+  ) {}
 
   @ApiOperation({ summary: 'Create a product category' })
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
@@ -63,7 +71,7 @@ export class ProductsController {
     @Body() dto: CreateProductCategoryDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
-    const category = await this.products.createCategory(
+    const category = await this.categories.create(
       brandId,
       dto,
       auditActorFromToken(token, brandId),
@@ -95,7 +103,7 @@ export class ProductsController {
     @Body() dto: UpdateProductCategoryDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
-    const category = await this.products.updateCategory(
+    const category = await this.categories.update(
       brandId,
       categoryId,
       dto,
@@ -114,7 +122,7 @@ export class ProductsController {
     @Param('categoryId', ParseUUIDPipe) categoryId: string,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<void> {
-    await this.products.deleteCategory(
+    await this.categories.delete(
       brandId,
       categoryId,
       auditActorFromToken(token, brandId),
@@ -131,7 +139,7 @@ export class ProductsController {
     @Body() dto: CreateProductDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
-    const product = await this.products.create(
+    const product = await this.catalog.create(
       brandId,
       dto,
       auditActorFromToken(token, brandId),
@@ -148,7 +156,7 @@ export class ProductsController {
     @Query() dto: ProductSearchRequestDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<ProductSearchResponseDto>> {
-    const { items, totalItems } = await this.products.search(brandId, dto);
+    const { items, totalItems } = await this.productSearch.search(brandId, dto);
     return BaseResponseDto.success(
       new ProductSearchResponseDto(
         items.map((item) =>
@@ -179,7 +187,7 @@ export class ProductsController {
     @Param('brandId', ParseUUIDPipe) brandId: string,
     @Query() dto: ProductStatusCountsRequestDto,
   ): Promise<BaseResponseDto<ProductStatusCountResponseDto[]>> {
-    const counts = await this.products.getStatusCounts(brandId, dto);
+    const counts = await this.productSearch.getStatusCounts(brandId, dto);
     return BaseResponseDto.success(
       counts.map((row) =>
         Object.assign(new ProductStatusCountResponseDto(), row),
@@ -222,7 +230,7 @@ export class ProductsController {
     @Body() dto: UpdateProductDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
-    const product = await this.products.update(
+    const product = await this.catalog.update(
       brandId,
       productId,
       dto,
@@ -241,7 +249,7 @@ export class ProductsController {
     @Body() dto: UpdateProductStatusDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
-    const product = await this.products.changeStatus(
+    const product = await this.catalog.changeStatus(
       brandId,
       productId,
       dto.status,
@@ -260,7 +268,7 @@ export class ProductsController {
     @Param('productId', ParseUUIDPipe) productId: string,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<void> {
-    await this.products.delete(
+    await this.catalog.delete(
       brandId,
       productId,
       auditActorFromToken(token, brandId),
@@ -279,7 +287,7 @@ export class ProductsController {
     @Body() dto: UpsertProductLocationDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
-    const row = await this.products.upsertLocation(
+    const row = await this.catalog.upsertLocation(
       locationId,
       productId,
       dto,
@@ -296,7 +304,7 @@ export class ProductsController {
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Query() dto: LocationProductSearchRequestDto,
   ): Promise<BaseResponseDto<LocationProductSearchResponseDto>> {
-    const { items, totalItems } = await this.products.searchLocation(
+    const { items, totalItems } = await this.productSearch.searchLocation(
       locationId,
       dto,
     );

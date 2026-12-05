@@ -424,7 +424,7 @@ notifications без выгоды. Вместо этого вводится `BOO
 | M3b `client_acquisition_projection` | Ф3b | `Client.acquisitionSourceFromBooking boolean NOT NULL DEFAULT false` | `true`, где источник клиента равен источнику его визита привлечения. Потом `recomputeAcquisition` по всем клиентам с визитами (исправляет данные после B4) |
 | M4 `drop_client_notice` | Ф4 | `Booking`: удалить `clientNoticeAt`, `clientNoticeType`, `clientNoticeFromStartAt`, `clientNoticeFromTotal`, `@@index([clientNoticeAt])`, enum `ClientNoticeType` | Ожидающие уведомления (`clientNoticeAt > now()`) переводятся в отложенные задачи скриптом миграции, иначе на stage просто теряются (допустимо) |
 | M6 `loyalty_account_neutral` | Ф6 | `LoyaltyAccount`: `name`, `initialAmount`, `timezone`, `soldLocationId`, `orderId`, `orderItemId`, `issuedAt` -> nullable. CHECK `type IN ('CERTIFICATE','ABONEMENT') => все заданы` | нет: данные уже удовлетворяют |
-| M7 (если вопрос 3 = b) | Ф7 | `InventoryBalance`: снять `CHECK quantity >= 0` (если есть в БД), правило оценки при минусе | нет |
+| M7 | Ф7 | `InventoryBalance`: `CHECK quantityOnHand >= 0` и `stockValue >= 0` (вопрос 3: остаток никогда не меньше 0) | миграция падает, если есть минус |
 
 ## 5. Найденные баги (проверены по коду)
 
@@ -520,6 +520,23 @@ notifications без выгоды. Вместо этого вводится `BOO
 | **Ф9** Инфраструктура | проверка `version` события в маршрутизации подписчиков (несовпадение -> dead-letter с понятным логом, решено 2026-12-05), job-outbox, `ExportService`, аудит к владельцам, доменный код из `shared/` (`traffic`, `scheduling`, `booking-client-token`), разбиение крупных файлов, `CLAUDE.md` | M | Ф3b | Ф7, Ф8 |
 
 Критический путь: Ф0 -> Ф1a -> Ф2 -> Ф3b -> Ф4 -> Ф5 -> Ф8. Ф3a, Ф6, Ф7, Ф9 идут рядом.
+
+**Ф4 сделано (2026-12-05).** Bookings только публикуют события. Ожидающее уведомление - строка
+`BookingClientNotice` модуля `client-notifications` (одна на запись): `BookingNoticeScheduler` ведёт её по
+booking-событиям, каждый новый `sendAt` публикует отложенное `client-notifications.booking-notice-due` через
+`publish(..., { deliverAt })`, `BookingNoticeSender` шлёт только событие с текущим `sendAt`. Таблица, а не
+`singletonKey`: `clientNotice` в ответах API (карточка, создание, PUT) читает её, а ответ записи - прогноз
+`expectedNotice*` по тем же правилам. M4 = `20261206100000_drop_client_notice`, ожидающие уведомления stage
+отброшены.
+
+**Ф7 сделано (2026-12-05).** Продажа сертификатов и абонементов - `FixedPriceLineSale` с политиками, откат склада -
+`InventoryFacade.reverse(tx, orderId, lines?)`, заказ визита - `upsertVisitOrder`, сравнение строк - `serviceLineState`,
+события и история заказа - `OrderEvents.publish`, возврат - одно `order.items-returned` (без `order.updated`).
+Подтверждение: одно чтение заказа, пакетные записи. `products.service.ts` разбит. «Оприходовать и продать»:
+`adjustMissingStock` в `POST orders` и `POST orders/:id/items/confirm` при праве на склад, недостача приходуется
+документом `ADJUSTMENT` «Найден при продаже» в той же транзакции. Отмена прихода в минус - `INVENTORY_VOID_STOCK_BELOW_ZERO`.
+M7 = `20261206110000_inventory_balance_non_negative` (CHECK >= 0). Оплата визита тоже принимает `adjustMissingStock`
+(`PUT bookings/:id/payment` -> `orders.confirmBookingProducts(..., stock)`), окно оплаты показывает кнопку.
 
 ### Тесты-ограждения по фазам
 

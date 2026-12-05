@@ -1,30 +1,42 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   InventoryMovementSourceType,
   InventoryMovementType,
   Prisma,
 } from '@prisma/client';
+import { AppException } from '../../../shared/exceptions/app.exception.js';
+import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { InventoryValuationCalculator } from '../calculators/inventory-valuation.calculator.js';
 import { InventorySaleCost } from '../interfaces/inventory-sale-cost.interface.js';
 import { InventorySaleLine } from '../interfaces/inventory-sale-line.interface.js';
+import { InventorySaleOptions } from '../interfaces/inventory-sale-options.interface.js';
+import { StockShortfallLine } from '../interfaces/stock-shortfall-line.interface.js';
+import { saleShortfalls } from '../rules/stock-shortfall.rules.js';
 import { InventoryBalanceLockService } from './inventory-balance-lock.service.js';
 import { InventoryLowStockService } from './inventory-low-stock.service.js';
-import { InventorySaleReversalService } from './inventory-sale-reversal.service.js';
+import { InventoryShortfallReceiptService } from './inventory-shortfall-receipt.service.js';
 
 @Injectable()
 export class InventorySalesService {
   constructor(
     private readonly compute: InventoryValuationCalculator,
     private readonly balanceLocks: InventoryBalanceLockService,
-    private readonly saleReversals: InventorySaleReversalService,
     private readonly lowStock: InventoryLowStockService,
+    private readonly shortfalls: InventoryShortfallReceiptService,
   ) {}
+
+  /**
+   * Writes off the tracked lines of a sale at the weighted-average cost. Stock never goes
+   * below 0: a shortfall is 409 INVENTORY_INSUFFICIENT_STOCK { lines }, unless
+   * `adjustMissingStock` receives the missing quantity first.
+   */
   async postSale(
     locationId: string,
     orderId: string,
     occurredAt: Date,
     lines: InventorySaleLine[],
     tx: Prisma.TransactionClient,
+    options: InventorySaleOptions = {},
   ): Promise<InventorySaleCost[]> {
     const tracked = lines.filter((line) => line.trackInventory);
     const costs = new Map<string, InventorySaleCost>(
@@ -39,6 +51,33 @@ export class InventorySalesService {
       tracked.map((line) => line.productLocationId),
     );
     const stockBefore = this.lowStock.stockBefore(balances);
+    const missing = saleShortfalls(tracked, balances);
+    if (missing.length > 0) {
+      const adjust = options.adjustMissingStock;
+      if (!adjust)
+        throw new AppException(
+          ErrorCode.INVENTORY_INSUFFICIENT_STOCK,
+          HttpStatus.CONFLICT,
+          {
+            lines: missing.map(
+              (line): StockShortfallLine => ({
+                productId: line.productId,
+                productName: line.productName,
+                unit: line.productUnit,
+                missingQuantity: line.quantity.toString(),
+              }),
+            ),
+          },
+        );
+      await this.shortfalls.receive(
+        tx,
+        locationId,
+        missing,
+        occurredAt,
+        adjust.actor,
+      );
+    }
+    const movements: Prisma.InventoryMovementCreateManyInput[] = [];
     for (const line of tracked) {
       const balance = balances.get(line.productLocationId)!;
       const quantity = new Prisma.Decimal(line.quantity);
@@ -53,43 +92,32 @@ export class InventorySalesService {
         unitCost,
       );
       const lineCost = next.totalCost.neg();
-      const averageUnitCostAfter = next.averageUnitCost;
-      await tx.inventoryBalance.update({
-        where: { id: balance.id },
-        data: {
-          quantityOnHand: next.quantity,
-          averageUnitCost: averageUnitCostAfter,
-          stockValue: next.stockValue,
-        },
-      });
-      await tx.inventoryMovement.create({
-        data: {
-          locationId,
-          productLocationId: line.productLocationId,
-          orderId,
-          orderItemId: line.orderItemId,
-          sourceType: InventoryMovementSourceType.ORDER,
-          sourceId: orderId,
-          sourceLocationId: locationId,
-          type: InventoryMovementType.SALE,
-          productId: line.productId,
-          productName: line.productName,
-          productSku: line.productSku,
-          quantityDelta: quantity.neg(),
-          quantityBefore: balance.quantityOnHand,
-          quantityAfter: next.quantity,
-          averageUnitCostBefore: balance.averageUnitCost,
-          averageUnitCostAfter,
-          stockValueBefore: balance.stockValue,
-          stockValueAfter: next.stockValue,
-          unitCost,
-          totalCost: lineCost.neg(),
-          occurredAt,
-          idempotencyKey: `order:${orderId}:item:${line.orderItemId}:sale`,
-        },
+      movements.push({
+        locationId,
+        productLocationId: line.productLocationId,
+        orderId,
+        orderItemId: line.orderItemId,
+        sourceType: InventoryMovementSourceType.ORDER,
+        sourceId: orderId,
+        sourceLocationId: locationId,
+        type: InventoryMovementType.SALE,
+        productId: line.productId,
+        productName: line.productName,
+        productSku: line.productSku,
+        quantityDelta: quantity.neg(),
+        quantityBefore: balance.quantityOnHand,
+        quantityAfter: next.quantity,
+        averageUnitCostBefore: balance.averageUnitCost,
+        averageUnitCostAfter: next.averageUnitCost,
+        stockValueBefore: balance.stockValue,
+        stockValueAfter: next.stockValue,
+        unitCost,
+        totalCost: lineCost.neg(),
+        occurredAt,
+        idempotencyKey: `order:${orderId}:item:${line.orderItemId}:sale`,
       });
       balance.quantityOnHand = next.quantity;
-      balance.averageUnitCost = averageUnitCostAfter;
+      balance.averageUnitCost = next.averageUnitCost;
       balance.stockValue = next.stockValue;
       costs.set(line.orderItemId, {
         orderItemId: line.orderItemId,
@@ -97,54 +125,22 @@ export class InventorySalesService {
         lineCost,
       });
     }
+    // Movements keep their line order: one insert, sequence follows the rows.
+    await tx.inventoryMovement.createMany({ data: movements });
+    for (const productLocationId of new Set(
+      tracked.map((line) => line.productLocationId),
+    )) {
+      const balance = balances.get(productLocationId)!;
+      await tx.inventoryBalance.update({
+        where: { id: balance.id },
+        data: {
+          quantityOnHand: balance.quantityOnHand,
+          averageUnitCost: balance.averageUnitCost,
+          stockValue: balance.stockValue,
+        },
+      });
+    }
     await this.lowStock.announceDrops(tx, stockBefore, balances);
     return [...costs.values()];
-  }
-
-  async reverseSale(
-    locationId: string,
-    orderId: string,
-    occurredAt: Date,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    await this.saleReversals.reverse(locationId, orderId, occurredAt, tx);
-  }
-
-  async reverseSaleItem(
-    locationId: string,
-    orderId: string,
-    orderItemId: string,
-    occurredAt: Date,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    await this.saleReversals.reverse(
-      locationId,
-      orderId,
-      occurredAt,
-      tx,
-      orderItemId,
-    );
-  }
-
-  async reverseSaleItemQuantity(
-    locationId: string,
-    orderId: string,
-    orderItemId: string,
-    quantity: Prisma.Decimal,
-    occurredAt: Date,
-    tx: Prisma.TransactionClient,
-    orderReturnItemId?: string,
-  ): Promise<void> {
-    await this.saleReversals.reverse(
-      locationId,
-      orderId,
-      occurredAt,
-      tx,
-      orderItemId,
-      new Map([[orderItemId, quantity]]),
-      orderReturnItemId
-        ? new Map([[orderItemId, orderReturnItemId]])
-        : new Map(),
-    );
   }
 }

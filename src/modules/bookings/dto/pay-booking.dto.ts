@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsOptional,
   IsUUID,
 } from 'class-validator';
@@ -29,4 +30,13 @@ export class PayBookingDto extends PaymentInputDto {
     'Required with a non-empty confirmProductItemIds (400 VALIDATION_ERROR): Σ lineTotal of those lines the user saw. A different total after fresh pricing is 409 PRICE_CHANGED { expectedTotal, total, products, promoCode }. Part of the request hash.',
   )
   expectedProductTotal?: string | null;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'With inventory:write: stock missing for the confirmed products is received as an adjustment «Найден при продаже» at the current average cost, in the same transaction. Ignored without the right (409 INVENTORY_INSUFFICIENT_STOCK { lines }). Not part of the request hash.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  adjustMissingStock?: boolean;
 }

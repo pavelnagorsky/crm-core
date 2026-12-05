@@ -16,6 +16,7 @@ import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingsExportService } from '../export/services/bookings-export.service.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
+import { BookingClientNoticeReadService } from '../services/read/booking-client-notice-read.service.js';
 import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
 import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
 import { BookingClientService } from '../services/booking-client.service.js';
@@ -86,6 +87,7 @@ describe('Client booking API (HTTP)', () => {
         { provide: ReviewsFacade, useValue: {} },
         { provide: BookingAccessService, useValue: {} },
         { provide: BookingReviewRequestReadService, useValue: {} },
+        { provide: BookingClientNoticeReadService, useValue: {} },
         {
           provide: BookingChannelAttributionService,
           useValue: attribution,

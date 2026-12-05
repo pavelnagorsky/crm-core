@@ -511,6 +511,10 @@ export const ErrorCode = {
     code: 'INVENTORY_INSUFFICIENT_STOCK',
     message: 'Inventory operation would make stock negative',
   },
+  INVENTORY_VOID_STOCK_BELOW_ZERO: {
+    code: 'INVENTORY_VOID_STOCK_BELOW_ZERO',
+    message: 'Voiding this inventory document would make stock negative',
+  },
   INVENTORY_REVERSAL_NOT_ALLOWED: {
     code: 'INVENTORY_REVERSAL_NOT_ALLOWED',
     message:

@@ -123,13 +123,14 @@ checks proposed item intervals against each other before reserving slots.
 Booking lifecycle audit is published after its transaction commits. Notification
 delivery still uses in-process events; see [known limitations](./README.md#оставшийся-технический-долг).
 
-Emails about staff changes wait out an undo window. Creating a booking from the
-journal and moving it store a pending email on the booking (`clientNoticeAt`,
-`clientNoticeType`, `clientNoticeFromStartAt`); the per-minute cron sends it once
-the window passes and rechecks the booking first. The rules live in
-`rules/booking-client-notice.rules.ts`. `BookingWriteLockService.lockUnchangedBooking`
-returns the locked pending email, because the cron clears it without bumping
-`updatedAt` and the copy loaded before the lock may be stale. Reminders follow
+Notices about staff changes wait out an undo window, and bookings know nothing of
+it: they only publish their events. `client-notifications` keeps one pending notice
+per booking (`BookingClientNotice`, `BookingNoticeScheduler` on the booking events,
+rules in `client-notifications/rules/booking-notice.rules.ts`) and publishes a
+delayed `client-notifications.booking-notice-due` for each new send time;
+`BookingNoticeSender` sends only the event of the current time and rechecks the
+booking first. The write answers (`clientNotice` of manual create and PUT) show the
+notice the write is expected to leave (`BookingClientNoticeReadService`). Reminders follow
 `reminderDueAt` (`rules/booking-reminder.rules.ts`), recomputed whenever a booking
 becomes confirmed or moves. Client actions also reach staff:
 `BookingStaffNotificationService` emails the location's managers and the booking's

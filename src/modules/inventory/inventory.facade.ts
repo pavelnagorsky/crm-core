@@ -22,6 +22,9 @@ import { InventoryPurchaseCostService } from './services/inventory-purchase-cost
 import { InventoryReadService } from './services/inventory-read.service.js';
 import { InventoryReceiptImportService } from './services/inventory-receipt-import.service.js';
 import { InventorySalesService } from './services/inventory-sales.service.js';
+import { InventorySaleReversalService } from './services/inventory-sale-reversal.service.js';
+import { InventorySaleOptions } from './interfaces/inventory-sale-options.interface.js';
+import { InventoryReverseLine } from './interfaces/inventory-reverse-line.interface.js';
 
 @Injectable()
 export class InventoryFacade {
@@ -29,6 +32,7 @@ export class InventoryFacade {
     private readonly documents: InventoryDocumentService,
     private readonly read: InventoryReadService,
     private readonly sales: InventorySalesService,
+    private readonly saleReversals: InventorySaleReversalService,
     private readonly purchaseCosts: InventoryPurchaseCostService,
     private readonly receipts: InventoryReceiptImportService,
   ) {}
@@ -128,58 +132,35 @@ export class InventoryFacade {
     return this.read.searchMovements(locationId, productId, dto);
   }
 
+  /** See InventorySalesService.postSale: 409 INVENTORY_INSUFFICIENT_STOCK { lines } on a shortfall. */
   postSale(
     locationId: string,
     orderId: string,
     occurredAt: Date,
     lines: InventorySaleLine[],
     tx: Prisma.TransactionClient,
+    options: InventorySaleOptions = {},
   ): Promise<InventorySaleCost[]> {
-    return this.sales.postSale(locationId, orderId, occurredAt, lines, tx);
-  }
-
-  reverseSale(
-    locationId: string,
-    orderId: string,
-    occurredAt: Date,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    return this.sales.reverseSale(locationId, orderId, occurredAt, tx);
-  }
-
-  reverseSaleItem(
-    locationId: string,
-    orderId: string,
-    orderItemId: string,
-    occurredAt: Date,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    return this.sales.reverseSaleItem(
+    return this.sales.postSale(
       locationId,
       orderId,
-      orderItemId,
       occurredAt,
+      lines,
       tx,
+      options,
     );
   }
 
-  reverseSaleItemQuantity(
-    locationId: string,
-    orderId: string,
-    orderItemId: string,
-    quantity: Prisma.Decimal,
-    occurredAt: Date,
+  /**
+   * Puts sold stock of an order back: all of it (void), or the given parts of its lines (a
+   * return), dated `occurredAt`.
+   */
+  reverse(
     tx: Prisma.TransactionClient,
-    orderReturnItemId?: string,
+    orderId: string,
+    lines?: readonly InventoryReverseLine[],
+    occurredAt = new Date(),
   ): Promise<void> {
-    return this.sales.reverseSaleItemQuantity(
-      locationId,
-      orderId,
-      orderItemId,
-      quantity,
-      occurredAt,
-      tx,
-      orderReturnItemId,
-    );
+    return this.saleReversals.reverse(tx, orderId, lines, occurredAt);
   }
 }

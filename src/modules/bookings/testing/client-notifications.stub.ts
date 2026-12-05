@@ -1,20 +1,12 @@
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 
-/** Client notifications that queue nothing; every staff email is on, as by default. */
-export function clientNotificationsStub(
-  email: Partial<{
-    staffCreated: boolean;
-    staffRescheduled: boolean;
-    staffCancelled: boolean;
-  }> = {},
-) {
+/** Client notifications that queue nothing and have no pending notice. */
+export function clientNotificationsStub() {
   return {
-    emailSettings: vi.fn().mockResolvedValue({
-      staffCreated: true,
-      staffRescheduled: true,
-      staffCancelled: true,
-      ...email,
-    }),
     smsSummary: vi.fn().mockResolvedValue(new Map()),
+    pendingNotice: vi.fn().mockResolvedValue(null),
+    pendingNotices: vi.fn().mockResolvedValue(new Map()),
+    expectedNoticeOnCreate: vi.fn().mockResolvedValue(null),
+    expectedNoticeAfterEdit: vi.fn().mockResolvedValue(null),
   } satisfies Partial<Record<keyof ClientNotificationsFacade, unknown>>;
 }

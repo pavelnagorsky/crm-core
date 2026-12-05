@@ -1,6 +1,4 @@
-import { ClientNoticeState } from './client-notice-state.interface.js';
-
-export interface BookingRowVersion extends ClientNoticeState {
+export interface BookingRowVersion {
   status: string;
   updatedAt: Date;
 }

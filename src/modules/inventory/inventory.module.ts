@@ -19,6 +19,8 @@ import { InventoryReadService } from './services/inventory-read.service.js';
 import { InventoryReceiptImportService } from './services/inventory-receipt-import.service.js';
 import { InventorySaleReversalService } from './services/inventory-sale-reversal.service.js';
 import { InventorySalesService } from './services/inventory-sales.service.js';
+import { InventoryPostedDocumentPublisher } from './services/inventory-posted-document-publisher.service.js';
+import { InventoryShortfallReceiptService } from './services/inventory-shortfall-receipt.service.js';
 import { InventoryStockReadService } from './services/inventory-stock-read.service.js';
 
 @Module({
@@ -38,6 +40,8 @@ import { InventoryStockReadService } from './services/inventory-stock-read.servi
     InventoryValuationCalculator,
     InventorySaleReversalService,
     InventoryReceiptImportService,
+    InventoryPostedDocumentPublisher,
+    InventoryShortfallReceiptService,
     InventoryLowStockService,
     InventoryReportService,
     InventoryExportService,

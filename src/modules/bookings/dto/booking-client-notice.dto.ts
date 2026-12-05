@@ -1,15 +1,14 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { ClientNoticeType } from '@prisma/client';
-import { ClientNoticeState } from '../interfaces/client-notice-state.interface.js';
+import { BookingClientNotice, BookingClientNoticeType } from '@prisma/client';
 
 /** A notice to the client (email and SMS) that waits out the undo window after a staff change. */
 export class BookingClientNoticeDto {
   @ApiProperty({
-    enum: ClientNoticeType,
+    enum: BookingClientNoticeType,
     description:
       'CREATED: the booking confirmation; RESCHEDULED: the new time after staff moved it; CANCELLED: staff cancelled it',
   })
-  type: ClientNoticeType;
+  type: BookingClientNoticeType;
 
   @ApiProperty({
     type: Date,
@@ -18,13 +17,13 @@ export class BookingClientNoticeDto {
   })
   sendAt: Date;
 
-  static fromBooking(
-    booking: ClientNoticeState,
+  static fromNotice(
+    notice: Pick<BookingClientNotice, 'type' | 'sendAt'> | null,
   ): BookingClientNoticeDto | null {
-    if (!booking.clientNoticeAt || !booking.clientNoticeType) return null;
+    if (!notice) return null;
     return Object.assign(new BookingClientNoticeDto(), {
-      type: booking.clientNoticeType,
-      sendAt: booking.clientNoticeAt,
+      type: notice.type,
+      sendAt: notice.sendAt,
     });
   }
 }

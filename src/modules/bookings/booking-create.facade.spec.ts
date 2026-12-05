@@ -5,7 +5,6 @@ import {
   BookingVisibility,
   CalendarEventRepeatType,
   CalendarEventType,
-  ClientNoticeType,
   OrderItemType,
   PriceRuleKind,
   Prisma,
@@ -23,7 +22,6 @@ import { priceRuleRecord } from '../pricing/testing/price-rule-record.factory.js
 import { BookingPricingResponseDto } from './dto/booking-pricing-response.dto.js';
 import { DiscountChoiceMode } from '../pricing/engine/enums/discount-choice-mode.enum.js';
 import { BookingCreateFacade } from './booking-create.facade.js';
-import { CLIENT_NOTICE_DELAY_MS } from './rules/booking-client-notice.rules.js';
 import { CreateBookingDto } from './dto/create-booking.dto.js';
 import { PublicCreateBookingDto } from './dto/public-create-booking.dto.js';
 import { ManualCreateBookingDto } from './dto/manual-create-booking.dto.js';
@@ -40,7 +38,6 @@ import { BookingSelectionService } from './services/booking-selection.service.js
 import { AbonementChoiceMode } from '../pricing/engine/enums/abonement-choice-mode.enum.js';
 import { phoneGuardStub } from './testing/phone-guard.stub.js';
 import { BookingSlotLockService } from './services/booking-slot-lock.service.js';
-import { clientNotificationsStub } from './testing/client-notifications.stub.js';
 import { loyaltyStub } from './testing/loyalty.stub.js';
 
 const dto: CreateBookingDto = {
@@ -173,7 +170,6 @@ function setup(
     ...catalogDeps(db),
     billing,
     [],
-    undefined,
     loyalty,
   );
   return { service, clients, staff, db, loyalty };
@@ -1217,8 +1213,6 @@ function customTimeSetup(
             clientEmail: string | null;
             internalNotes?: string | null;
             notifyClient?: boolean;
-            clientNoticeAt?: Date | null;
-            clientNoticeType?: ClientNoticeType | null;
             items: {
               create: {
                 startAt: Date;
@@ -1293,7 +1287,6 @@ function customTimeSetup(
     }),
   };
   const publisher = { publish: vi.fn() };
-  const clientNotifications = clientNotificationsStub();
   const service = createBookingService(
     db as never,
     calendar as never,
@@ -1306,11 +1299,9 @@ function customTimeSetup(
     ...catalogDeps(db),
     undefined,
     options.priceRules,
-    clientNotifications,
   );
   return {
     service,
-    clientNotifications,
     tx,
     db,
     calendar,
@@ -1424,7 +1415,7 @@ describe('BookingCreateFacade custom time', () => {
     [true, true],
     [false, false],
   ])(
-    'queues the client notice for a manual booking when notifyClient is %s',
+    'stores notifyClient %s of a manual booking',
     async (notifyClient, queued) => {
       const { service, tx, clients } = customTimeSetup();
       clients.resolveForBooking.mockResolvedValue({
@@ -1436,7 +1427,6 @@ describe('BookingCreateFacade custom time', () => {
         bannedAt: null,
       });
 
-      const before = Date.now();
       await service.createManualBooking(
         'business-1',
         { ...dto, startAt: '2099-09-20T10:00:00', notifyClient },
@@ -1445,15 +1435,6 @@ describe('BookingCreateFacade custom time', () => {
 
       const data = tx.booking.create.mock.calls[0][0].data;
       expect(data.notifyClient).toBe(queued);
-      if (queued) {
-        expect(data.clientNoticeType).toBe(ClientNoticeType.CREATED);
-        expect(data.clientNoticeAt?.getTime()).toBeGreaterThanOrEqual(
-          before + CLIENT_NOTICE_DELAY_MS,
-        );
-      } else {
-        expect(data.clientNoticeAt).toBeNull();
-        expect(data.clientNoticeType).toBeNull();
-      }
     },
   );
 
@@ -1862,7 +1843,6 @@ describe('BookingCreateFacade manual status', () => {
     );
     const data = tx.booking.create.mock.calls[0][0].data;
     expect(data.status).toBe(BookingStatus.COMPLETED);
-    expect(data.clientNoticeType).toBeNull();
     expect(orders.syncForBooking).toHaveBeenCalledOnce();
   });
 
@@ -1897,7 +1877,6 @@ describe('BookingCreateFacade manual status', () => {
     );
     const data = tx.booking.create.mock.calls[0][0].data;
     expect(data.status).toBe(BookingStatus.NO_SHOW);
-    expect(data.clientNoticeAt).toBeNull();
     expect(orders.syncForBooking).not.toHaveBeenCalled();
   });
 
@@ -2023,7 +2002,6 @@ describe('BookingCreateFacade manual client', () => {
     );
     const data = tx.booking.create.mock.calls[0][0].data;
     expect(data.clientEmail).toBe('maria@example.test');
-    expect(data.clientNoticeType).toBe(ClientNoticeType.CREATED);
     expect(clients.publishEmailFilled).toHaveBeenCalledWith(
       tx,
       'brand-1',
@@ -2505,7 +2483,10 @@ describe('BookingCreateFacade online price', () => {
       directTraffic,
     );
     expect(internals.pricingContext.build).toHaveBeenLastCalledWith(
-      expect.objectContaining({ abonements: false, abonementChoice: undefined }),
+      expect.objectContaining({
+        abonements: false,
+        abonementChoice: undefined,
+      }),
     );
 
     internals.abonements.phoneTokenMatches.mockResolvedValueOnce(true);
@@ -2515,7 +2496,10 @@ describe('BookingCreateFacade online price', () => {
         ...online,
         serviceId: undefined,
         items: [
-          { serviceId: 'service-1', abonement: { mode: AbonementChoiceMode.NONE } },
+          {
+            serviceId: 'service-1',
+            abonement: { mode: AbonementChoiceMode.NONE },
+          },
         ],
       },
       publicAttribution,
@@ -2529,7 +2513,9 @@ describe('BookingCreateFacade online price', () => {
     expect(internals.pricingContext.build).toHaveBeenLastCalledWith(
       expect.objectContaining({
         abonements: true,
-        abonementChoice: { 0: { mode: AbonementChoiceMode.NONE, accountId: null } },
+        abonementChoice: {
+          0: { mode: AbonementChoiceMode.NONE, accountId: null },
+        },
       }),
     );
   });
@@ -2574,10 +2560,9 @@ describe('BookingCreateFacade online price', () => {
         data: expect.objectContaining({ status: BookingStatus.CONFIRMED }),
       }),
     );
-    expect(tx.booking.create.mock.calls[0][0].data.clientNoticeAt).toBeNull();
   });
 
-  it('publishes a manual booking by the staff member; its client notice waits for the cron', async () => {
+  it('publishes a manual booking by the staff member', async () => {
     const { service, tx, publisher } = customTimeSetup();
     await service.createManualBooking(
       'business-1',
@@ -2590,26 +2575,6 @@ describe('BookingCreateFacade online price', () => {
       expect.objectContaining({
         actor: expect.objectContaining({ id: 'user-1' }),
       }),
-    );
-    expect(tx.booking.create.mock.calls[0][0].data.clientNoticeType).toBe(
-      ClientNoticeType.CREATED,
-    );
-  });
-
-  it('queues the notice of a client with a phone and no email even with staff emails off', async () => {
-    const { service, tx, clientNotifications } = customTimeSetup();
-    clientNotifications.emailSettings.mockResolvedValue({
-      staffCreated: false,
-      staffRescheduled: false,
-      staffCancelled: false,
-    });
-    await service.createManualBooking(
-      'business-1',
-      { ...dto, startAt: '2099-09-20T10:00:00' },
-      { id: 'user-1', name: 'Olga', role: AuditActorRole.OWNER },
-    );
-    expect(tx.booking.create.mock.calls[0][0].data.clientNoticeType).toBe(
-      ClientNoticeType.CREATED,
     );
   });
 
@@ -2803,7 +2768,6 @@ function createBookingService(
     isOnlineBookingOpen: vi.fn().mockResolvedValue(true),
   },
   priceRules: PriceRuleRecord[] = [],
-  clientNotifications = clientNotificationsStub(),
   loyalty = loyaltyStub(),
 ): BookingCreateFacade {
   const slots = new BookingSlotLockService(staff, calendar);
@@ -2863,7 +2827,7 @@ function createBookingService(
       editedBookings as never,
       scheduling,
       staff as never,
-    bookingAbonementStub(),
+      bookingAbonementStub(),
     ),
     scheduling,
     new BookingReservationService(
@@ -2881,7 +2845,6 @@ function createBookingService(
     { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
     orders,
     pricingContextStub(),
-    clientNotifications as never,
     loyalty,
     bookingAbonementStub(),
   );

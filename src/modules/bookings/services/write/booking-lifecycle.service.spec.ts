@@ -1,10 +1,9 @@
 import { Logger } from '@nestjs/common';
-import { CancelledBy, ClientNoticeType } from '@prisma/client';
+import { CancelledBy } from '@prisma/client';
 import { booking } from '../../testing/factories/booking.factory.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingLifecycleService } from './booking-lifecycle.service.js';
-import { NO_CLIENT_NOTICE } from '../../rules/booking-client-notice.rules.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import {
   BookingCancelled,
@@ -16,7 +15,6 @@ import {
 import { BookingEventsService } from '../booking-events.service.js';
 import { CRON_BATCH_SIZE } from '../../rules/booking-cron.rules.js';
 import { SETTABLE_BOOKING_STATUSES } from '../../constants/settable-booking-statuses.js';
-import { clientNotificationsStub } from '../../testing/client-notifications.stub.js';
 
 const actor = { name: 'Owner', role: AuditActorRole.OWNER };
 function setup() {
@@ -43,14 +41,13 @@ function setup() {
     acquireActiveOperationLock: vi.fn().mockResolvedValue(true),
     getLocale: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
   };
-  const clientNotifications = clientNotificationsStub();
   const orders = {
     syncForBooking: vi.fn().mockResolvedValue([]),
     findBookingOrder: vi.fn().mockResolvedValue(null),
   };
   const payments = { paidAmount: vi.fn() };
   const write = {
-    lockUnchangedBooking: vi.fn().mockResolvedValue(NO_CLIENT_NOTICE),
+    lockUnchangedBooking: vi.fn(),
     lockActiveLocation: vi.fn(),
   };
   const publisher = { publish: vi.fn() };
@@ -68,7 +65,6 @@ function setup() {
     events,
     reschedule as never,
     payments as never,
-    clientNotifications as never,
   );
   return {
     old,
@@ -80,7 +76,6 @@ function setup() {
     service,
     orders,
     write,
-    clientNotifications,
     locations,
   };
 }
@@ -124,7 +119,6 @@ describe('Booking lifecycle transaction boundaries', () => {
       const { service, old, write, tx } = setup();
       write.lockUnchangedBooking.mockImplementation(async () => {
         vi.setSystemTime(old.startAt);
-        return NO_CLIENT_NOTICE;
       });
       await expect(service.cancelByClient(old, {})).rejects.toMatchObject({
         errorCode: 'BOOKING_CLIENT_ACTION_UNAVAILABLE',
@@ -170,21 +164,14 @@ describe('Booking lifecycle transaction boundaries', () => {
     }
   });
 
-  it('queues the client notice of a staff cancellation after the undo window', async () => {
+  it('publishes a staff cancellation with the booking as it was', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     // 13:00 in Minsk.
     vi.setSystemTime(new Date('2026-09-23T10:00:00Z'));
     try {
-      const { service, old, tx, publisher, clientNotifications } = setup();
+      const { service, old, tx, publisher } = setup();
       old.startAt = new Date('2026-09-25T10:00:00Z');
       await service.cancel(old, actor, CancelledBy.STAFF, {});
-      expect(clientNotifications.emailSettings).toHaveBeenCalledWith(
-        old.locationId,
-      );
-      expect(tx.booking.update.mock.calls[0][0].data).toMatchObject({
-        clientNoticeAt: new Date('2026-09-23T10:02:00Z'),
-        clientNoticeType: ClientNoticeType.CANCELLED,
-      });
       // Subscribers read the booking as it was before the cancellation.
       expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
         tx,
@@ -197,58 +184,6 @@ describe('Booking lifecycle transaction boundaries', () => {
           }),
         }),
       );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('holds a cancellation of the night until 9:00 of the location', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    // 23:00 in Minsk.
-    vi.setSystemTime(new Date('2026-09-23T20:00:00Z'));
-    try {
-      const { service, old, tx } = setup();
-      old.startAt = new Date('2026-09-25T10:00:00Z');
-      await service.cancel(old, actor, CancelledBy.STAFF, {});
-      expect(tx.booking.update.mock.calls[0][0].data.clientNoticeAt).toEqual(
-        new Date('2026-09-24T06:00:00Z'),
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('stays silent about a cancellation while the creation notice is still queued', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-09-23T10:00:00Z'));
-    try {
-      const { service, old, tx, write } = setup();
-      old.startAt = new Date('2026-09-25T10:00:00Z');
-      write.lockUnchangedBooking.mockResolvedValue({
-        clientNoticeAt: new Date(),
-        clientNoticeType: ClientNoticeType.CREATED,
-        clientNoticeFromStartAt: null,
-        clientNoticeFromTotal: null,
-      });
-      await service.cancel(old, actor, CancelledBy.STAFF, {});
-      expect(tx.booking.update.mock.calls[0][0].data).toMatchObject(
-        NO_CLIENT_NOTICE,
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('queues nothing when the client cancels', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-09-23T10:00:00Z'));
-    try {
-      const { service, old, tx, clientNotifications } = setup();
-      await service.cancelByClient(old, {});
-      expect(tx.booking.update.mock.calls[0][0].data).toMatchObject(
-        NO_CLIENT_NOTICE,
-      );
-      expect(clientNotifications.emailSettings).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
@@ -378,7 +313,6 @@ describe('Booking lifecycle transaction boundaries', () => {
       const request = booking({ status: BookingStatus.PENDING });
       write.lockUnchangedBooking.mockImplementation(async () => {
         vi.setSystemTime(request.startAt);
-        return NO_CLIENT_NOTICE;
       });
       await expect(service.confirmByClient(request)).rejects.toMatchObject({
         errorCode: 'BOOKING_CANNOT_CONFIRM',
@@ -401,34 +335,6 @@ describe('Booking lifecycle transaction boundaries', () => {
         },
       }),
     );
-  });
-
-  it('drops a pending cancellation when the booking is restored, and brings back a pending move', async () => {
-    const { service, tx, write } = setup();
-    const old = booking({ status: BookingStatus.CANCELLED });
-    write.lockUnchangedBooking.mockResolvedValue({
-      clientNoticeAt: new Date('2026-09-23T10:02:00Z'),
-      clientNoticeType: ClientNoticeType.CANCELLED,
-      clientNoticeFromStartAt: null,
-      clientNoticeFromTotal: null,
-    });
-    await service.updateStatus(old, actor, { status: BookingStatus.CONFIRMED });
-    expect(tx.booking.update.mock.calls[0][0].data).toMatchObject(
-      NO_CLIENT_NOTICE,
-    );
-
-    const from = new Date(old.startAt.getTime() - 3_600_000);
-    write.lockUnchangedBooking.mockResolvedValue({
-      clientNoticeAt: new Date('2026-09-23T10:02:00Z'),
-      clientNoticeType: ClientNoticeType.CANCELLED,
-      clientNoticeFromStartAt: from,
-      clientNoticeFromTotal: null,
-    });
-    await service.updateStatus(old, actor, { status: BookingStatus.CONFIRMED });
-    expect(tx.booking.update.mock.calls[1][0].data).toMatchObject({
-      clientNoticeType: ClientNoticeType.RESCHEDULED,
-      clientNoticeFromStartAt: from,
-    });
   });
 
   it('does not complete a booking changed since the cron selected it', async () => {
@@ -559,9 +465,7 @@ describe('Auto-completion of elapsed visits (cron)', () => {
     const page = Array.from({ length: CRON_BATCH_SIZE }, (_, index) =>
       due(`b${index}`, new Date('2026-10-01T10:00:00Z')),
     );
-    db.booking.findMany
-      .mockResolvedValueOnce(page)
-      .mockResolvedValueOnce([]);
+    db.booking.findMany.mockResolvedValueOnce(page).mockResolvedValueOnce([]);
 
     await service.completeElapsed(now);
 

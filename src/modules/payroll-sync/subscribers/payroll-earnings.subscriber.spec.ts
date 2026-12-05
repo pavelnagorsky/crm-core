@@ -19,7 +19,7 @@ import {
   OrderItemsReturned,
   OrderVoided,
 } from '../../orders/events/order.events.js';
-import { OrderAuditService } from '../../orders/services/order-audit.service.js';
+import { OrderEvents } from '../../orders/services/order-events.service.js';
 import { PAYROLL_EARNINGS_QUEUE } from '../../payroll/constants/payroll-sync.constants.js';
 import { PayrollEarningsSubscriber } from './payroll-earnings.subscriber.js';
 
@@ -43,7 +43,7 @@ function setup() {
     events.publisher,
     locations as never,
   );
-  const orderAudits = new OrderAuditService(events.publisher);
+  const orderAudits = new OrderEvents(events.publisher);
   /** Hands every recorded event to the subscriber, as the relay would. */
   const deliver = async () => {
     for (const event of events.published)
@@ -125,21 +125,20 @@ describe('Every path publishes an event payroll listens to', () => {
 
   it('sale, return and void reach the order sync with the note', async () => {
     const { sync, orderAudits, deliver } = setup();
+    const order = { id: 'order-1', locationId: 'location-1' };
     const record = (type: typeof OrderVoided, data = {}) =>
-      orderAudits.record(
-        {} as never,
-        type,
-        null,
-        'location-1',
-        'order-1',
-        AuditEvent.ORDER_UPDATED,
-        AuditActionType.ACTION,
+      orderAudits.publish({} as never, type, {
+        order,
         actor,
-        {},
         data,
-      );
+        audit: {
+          eventType: AuditEvent.ORDER_UPDATED,
+          actionType: AuditActionType.ACTION,
+          payload: {},
+        },
+      });
 
-    await orderAudits.publish({} as never, OrderItemsConfirmed, null, 'location-1', 'order-1', actor);
+    await orderAudits.publish({} as never, OrderItemsConfirmed, { order, actor });
     await record(OrderItemsReturned, { payrollNote: NOTE });
     await record(OrderVoided, { payrollNote: NOTE });
     await deliver();

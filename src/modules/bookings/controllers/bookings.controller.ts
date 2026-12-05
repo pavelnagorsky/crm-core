@@ -84,6 +84,7 @@ import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
 import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
+import { BookingClientNoticeReadService } from '../services/read/booking-client-notice-read.service.js';
 import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
 
 @ApiTags('Bookings')
@@ -98,6 +99,7 @@ export class BookingsController {
     private readonly locations: LocationService,
     private readonly reviews: ReviewsFacade,
     private readonly reviewRequests: BookingReviewRequestReadService,
+    private readonly clientNotices: BookingClientNoticeReadService,
   ) {}
 
   // ─── Public ──────────────────────────────────────────────────────────────────
@@ -304,7 +306,10 @@ export class BookingsController {
       hasPermission(tokenPayload, Write(Claim.SALE_PRICE_OVERRIDE), locationId),
     );
     return BaseResponseDto.success(
-      BookingWriteResponseDto.fromBooking(booking),
+      BookingWriteResponseDto.fromBooking(
+        booking,
+        await this.clientNotices.afterCreate(booking),
+      ),
     );
   }
 
@@ -405,15 +410,17 @@ export class BookingsController {
   ): Promise<BaseResponseDto<BookingDetailsResponseDto>> {
     const booking = await this.bookings.findByIdInLocation(locationId, id);
     await this.access.assertRead(token, booking);
-    const [review, traffic, payment, sms, reviewRequest] = await Promise.all([
-      this.access.canReadReview(token, locationId)
-        ? this.reviews.findForBooking(booking.id)
-        : null,
-      this.bookings.findTrafficDetails(booking.id),
-      this.bookings.getPaymentSummary(booking),
-      this.bookings.recentSms(booking.id),
-      this.reviewRequests.find(booking),
-    ]);
+    const [review, traffic, payment, sms, reviewRequest, clientNotice] =
+      await Promise.all([
+        this.access.canReadReview(token, locationId)
+          ? this.reviews.findForBooking(booking.id)
+          : null,
+        this.bookings.findTrafficDetails(booking.id),
+        this.bookings.getPaymentSummary(booking),
+        this.bookings.recentSms(booking.id),
+        this.reviewRequests.find(booking),
+        this.clientNotices.forBooking(booking.id),
+      ]);
     return BaseResponseDto.success(
       BookingDetailsResponseDto.fromBooking(
         booking,
@@ -422,6 +429,7 @@ export class BookingsController {
         payment,
         sms,
         reviewRequest,
+        clientNotice,
       ),
     );
   }
@@ -440,9 +448,15 @@ export class BookingsController {
       dto,
       await this.access.readStaffId(token, locationId),
     );
+    const notices = await this.clientNotices.forBookings(items);
     return BaseResponseDto.success(
       new BookingSearchResponseDto(
-        items.map(BookingResponseDto.fromEntity),
+        items.map((booking) =>
+          BookingResponseDto.fromEntity(
+            booking,
+            notices.get(booking.id) ?? null,
+          ),
+        ),
         dto.page,
         dto.pageSize,
         totalItems,
@@ -480,6 +494,8 @@ export class BookingsController {
   ): Promise<BaseResponseDto<BookingWriteResponseDto>> {
     const current = await this.bookings.findByIdInLocation(locationId, id);
     await this.access.assertUpdate(tokenPayload, current, dto);
+    // Read before the edit: the edit's own event changes it later.
+    const pending = await this.clientNotices.forBooking(current.id);
     const booking = await this.bookings.update(
       current,
       auditActorFromToken(tokenPayload, locationId),
@@ -487,7 +503,10 @@ export class BookingsController {
       hasPermission(tokenPayload, Write(Claim.ORDER), locationId),
     );
     return BaseResponseDto.success(
-      BookingWriteResponseDto.fromBooking(booking),
+      BookingWriteResponseDto.fromBooking(
+        booking,
+        await this.clientNotices.afterEdit(pending, current, booking),
+      ),
     );
   }
 
@@ -535,7 +554,7 @@ export class BookingsController {
   })
   @ApiConflictResponse({
     description:
-      'PAYMENT_TRACKING_DISABLED: the location does not track payments. PAYMENT_ALREADY_RECORDED (expectNoPayment): responseValue { operationId }. PAYMENT_AMOUNT_MISMATCH (parts or expectedAmount): responseValue { amountDue, requiredAmount }. PAYMENT_NOTHING_DUE. PAYMENT_IDEMPOTENCY_CONFLICT: responseValue { operationId }. BOOKING_PAYMENT_NOT_ALLOWED: confirmProductItemIds for NO_SHOW or CANCELLED. ORDER_ITEM_NOT_DRAFT, ORDER_PRODUCT_NOT_SELLABLE, ORDER_SELLER_INVALID. Completion errors as in PATCH status',
+      'PAYMENT_TRACKING_DISABLED: the location does not track payments. PAYMENT_ALREADY_RECORDED (expectNoPayment): responseValue { operationId }. PAYMENT_AMOUNT_MISMATCH (parts or expectedAmount): responseValue { amountDue, requiredAmount }. PAYMENT_NOTHING_DUE. PAYMENT_IDEMPOTENCY_CONFLICT: responseValue { operationId }. BOOKING_PAYMENT_NOT_ALLOWED: confirmProductItemIds for NO_SHOW or CANCELLED. ORDER_ITEM_NOT_DRAFT, ORDER_PRODUCT_NOT_SELLABLE, ORDER_SELLER_INVALID. INVENTORY_INSUFFICIENT_STOCK { lines } unless adjustMissingStock with inventory:write. Completion errors as in PATCH status',
   })
   @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])
   @Put('locations/:locationId/bookings/:id/payment')
@@ -559,6 +578,7 @@ export class BookingsController {
       auditActorFromToken(tokenPayload, locationId),
       hasPermission(tokenPayload, Write(Claim.ORDER), locationId),
       participantStaffId,
+      hasPermission(tokenPayload, Write(Claim.INVENTORY), locationId),
     );
     return BaseResponseDto.success({ id: current.id, orderId, operationId });
   }

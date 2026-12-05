@@ -21,6 +21,7 @@ import { OrderSearchOrderBy } from '../enums/order-search-order-by.enum.js';
 import { OrderStatusCount } from '../interfaces/order-status-count.interface.js';
 import { BookingOrderProducts } from '../interfaces/booking-order-products.interface.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
+import { InventorySaleCost } from '../../inventory/interfaces/inventory-sale-cost.interface.js';
 import { orderProductsNet } from '../rules/order-payment-due.rules.js';
 
 const ORDER_STATUSES = [OrderStatus.ACTIVE, OrderStatus.VOIDED];
@@ -228,13 +229,18 @@ export class OrderPersistenceService {
     return result;
   }
 
+  /**
+   * Stores the totals of the order lines and returns the order. `options.order`: the order
+   * as the caller already has it after its writes, so it is not read again.
+   */
   async refreshTotals(
     tx: Prisma.TransactionClient,
     locationId: string,
     orderId: string,
-    options: { incrementVersion?: boolean } = {},
+    options: { incrementVersion?: boolean; order?: OrderWithItems } = {},
   ): Promise<OrderWithItems> {
-    const order = await this.findInTransaction(tx, locationId, orderId);
+    const order =
+      options.order ?? (await this.findInTransaction(tx, locationId, orderId));
     const totals = this.compute.totals(
       order.items.flatMap((item) => {
         if (item.status === OrderItemStatus.REVERSED) return [];
@@ -276,6 +282,24 @@ export class OrderPersistenceService {
       },
       include: orderInclude,
     });
+  }
+
+  /** Cost snapshots of confirmed product lines, in one statement. */
+  async writeCostSnapshots(
+    tx: Prisma.TransactionClient,
+    costs: readonly InventorySaleCost[],
+  ): Promise<void> {
+    if (costs.length === 0) return;
+    const rows = costs.map(
+      (cost) =>
+        Prisma.sql`(${cost.orderItemId}, ${cost.unitCost}::numeric, ${cost.lineCost}::numeric)`,
+    );
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE "OrderItem" AS item
+      SET "unitCostSnapshot" = cost."unitCost", "lineCostSnapshot" = cost."lineCost"
+      FROM (VALUES ${Prisma.join(rows)}) AS cost("id", "unitCost", "lineCost")
+      WHERE item."id" = cost."id"
+    `);
   }
 
   private orderWhere(

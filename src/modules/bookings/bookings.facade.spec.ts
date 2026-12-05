@@ -64,7 +64,6 @@ import { ClientsService } from '../clients/services/clients.service.js';
 import { BookingRescheduleService } from './services/write/booking-reschedule.service.js';
 import { booking } from './testing/factories/booking.factory.js';
 import { bookingItemPrices } from './testing/factories/booking-item-prices.factory.js';
-import { NO_CLIENT_NOTICE } from './rules/booking-client-notice.rules.js';
 import { NotificationsService } from '../notifications/services/notifications.service.js';
 import { LoyaltyFacade } from '../loyalty/loyalty.facade.js';
 import { loyaltyStub } from './testing/loyalty.stub.js';
@@ -2576,7 +2575,7 @@ beforeEach(() => {
   vi.spyOn(
     BookingWriteLockService.prototype,
     'lockUnchangedBooking',
-  ).mockResolvedValue(NO_CLIENT_NOTICE);
+  ).mockResolvedValue(undefined);
 });
 
 function createMutationService(
@@ -2605,7 +2604,6 @@ function createMutationService(
     write,
     slots,
     repricing,
-    clientNotificationsStub() as never,
     events,
   );
   return new BookingMutationService(
@@ -2623,7 +2621,6 @@ function createMutationService(
       events,
       reschedule,
       { paidAmount: vi.fn() } as never,
-      clientNotificationsStub() as never,
     ),
     reschedule,
     clientLink,

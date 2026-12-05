@@ -208,6 +208,7 @@ export class BookingsFacade {
     actor: AuditActor,
     canReplacePayment: boolean,
     participantStaffId?: string,
+    canAdjustStock = false,
   ): Promise<VisitPaymentResult> {
     return this.payment.pay(
       booking,
@@ -215,6 +216,7 @@ export class BookingsFacade {
       actor,
       canReplacePayment,
       participantStaffId,
+      canAdjustStock,
     );
   }
 

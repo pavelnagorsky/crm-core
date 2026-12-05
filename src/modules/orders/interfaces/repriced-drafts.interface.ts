@@ -6,6 +6,8 @@ import { OrderWithItems } from './order-with-items.interface.js';
 export interface RepricedDrafts {
   /** The order as read before the writes. */
   order: OrderWithItems;
+  /** The same order with the new money and choice of the repriced lines. */
+  after: OrderWithItems;
   /** Null when the order has no draft line to price. */
   quote: ProductPriceQuote | null;
   /** Each priced draft line with its new price. */

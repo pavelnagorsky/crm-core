@@ -1024,6 +1024,7 @@ model ProductLocation {
   @@index([locationId, trackInventory])
 }
 
+/// CHECK quantityOnHand >= 0 and stockValue >= 0 (raw SQL, migration 20261206110000_inventory_balance_non_negative).
 model InventoryBalance {
   id                String   @id @default(uuid())
   productLocationId String   @unique
@@ -2278,14 +2279,7 @@ model Booking {
   reviewRequestSentAt DateTime?
 
   // Staff may notify the client about this booking (creation and reschedule). Set once at creation.
-  notifyClient            Boolean           @default(true)
-  // A pending email to the client, sent by the cron once this moment passes.
-  clientNoticeAt          DateTime?
-  clientNoticeType        ClientNoticeType?
-  // Start before the first reschedule of the pending series, for the "was" line.
-  clientNoticeFromStartAt DateTime?
-  // Services total (customPrice ?? chargedPrice) at that start, for the "was" price.
-  clientNoticeFromTotal   Decimal?          @db.Decimal(10, 2)
+  notifyClient Boolean @default(true)
 
   // An online request sent without the SMS code (docs/phone-verification-api.md).
   phoneUnverified Boolean @default(false)
@@ -2310,6 +2304,7 @@ model Booking {
   smsMessages    SmsMessage[]
   shortLink      BookingShortLink?
   loyaltyEntries LoyaltyEntry[]
+  clientNotice   BookingClientNotice?
 
   @@unique([locationId, idempotencyKey])
   @@index([locationId, deletedAt, startAt])
@@ -2318,7 +2313,6 @@ model Booking {
   @@index([bundleId])
   @@index([bookingPageId])
   @@index([bookingWidgetId])
-  @@index([clientNoticeAt])
   // Raw SQL (migration 20261205130000_indexes_and_crons): partial indexes for the crons:
   // Booking_confirmed_endAt_idx (endAt) WHERE status = 'CONFIRMED' AND deletedAt IS NULL,
   // Booking_review_request_endAt_idx (endAt) WHERE status = 'COMPLETED' AND reviewRequestSentAt IS NULL AND deletedAt IS NULL.
@@ -2343,7 +2337,23 @@ model BookingTrafficTouch {
   @@index([createdAt])
 }
 
-enum ClientNoticeType {
+/// A notice to the client after a staff change, waiting out the undo window: one per booking, owned
+/// by client-notifications. A delayed `client-notifications.booking-notice-due` event carries
+/// `sendAt`; only the event of the current `sendAt` sends (docs/refactoring-plan.md, D11).
+model BookingClientNotice {
+  bookingId   String                  @id
+  type        BookingClientNoticeType
+  sendAt      DateTime
+  /// Start before the first move of the pending series, for the "was" line.
+  fromStartAt DateTime?
+  /// Services total (customPrice ?? chargedPrice) at that start, for the "was" price.
+  fromTotal   Decimal?                @db.Decimal(10, 2)
+  updatedAt   DateTime                @updatedAt
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+}
+
+enum BookingClientNoticeType {
   CREATED
   RESCHEDULED
   CANCELLED

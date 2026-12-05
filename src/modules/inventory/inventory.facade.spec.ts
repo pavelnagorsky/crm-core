@@ -24,6 +24,8 @@ import { InventoryPurchaseCostService } from './services/inventory-purchase-cost
 import { InventoryReceiptImportService } from './services/inventory-receipt-import.service.js';
 import { InventoryReadService } from './services/inventory-read.service.js';
 import { InventorySaleReversalService } from './services/inventory-sale-reversal.service.js';
+import { InventoryPostedDocumentPublisher } from './services/inventory-posted-document-publisher.service.js';
+import { InventoryShortfallReceiptService } from './services/inventory-shortfall-receipt.service.js';
 import { InventorySalesService } from './services/inventory-sales.service.js';
 import { InventoryStockReadService } from './services/inventory-stock-read.service.js';
 
@@ -85,6 +87,7 @@ function setup(status: InventoryDocumentStatus) {
     productLocation: { findMany: vi.fn().mockResolvedValue([]) },
     inventoryMovement: {
       create: vi.fn(),
+      createMany: vi.fn(),
       findMany: vi.fn(),
       findFirst: vi.fn(),
     },
@@ -314,13 +317,17 @@ describe('InventoryFacade', () => {
           averageUnitCost: new Prisma.Decimal(0),
         },
       ]);
-      await service.reverseSaleItemQuantity(
-        'location-1',
-        'order-1',
-        original.orderItemId,
-        new Prisma.Decimal(1),
-        new Date(),
+      await service.reverse(
         tx as never,
+        'order-1',
+        [
+          {
+            orderItemId: original.orderItemId,
+            quantity: new Prisma.Decimal(1),
+            orderReturnItemId: 'return-item-1',
+          },
+        ],
+        new Date(),
       );
       const movement = tx.inventoryMovement.create.mock.calls[0][0].data;
       expect(movement.totalCost.toFixed(2)).toBe(expectedCost);
@@ -454,6 +461,7 @@ describe('InventoryFacade', () => {
       productId: 'product-1',
       productName: 'Shampoo',
       productSku: null,
+      quantityDelta: new Prisma.Decimal(30),
       quantityBefore: new Prisma.Decimal(0),
       quantityAfter: new Prisma.Decimal(30),
       averageUnitCostBefore: new Prisma.Decimal(0),
@@ -467,6 +475,7 @@ describe('InventoryFacade', () => {
       ...movement,
       id: 'last',
       documentItemId: 'item-2',
+      quantityDelta: new Prisma.Decimal(5),
       quantityBefore: new Prisma.Decimal(30),
       quantityAfter: new Prisma.Decimal(35),
       averageUnitCostBefore: new Prisma.Decimal('3.33333333'),
@@ -799,16 +808,18 @@ describe('InventoryFacade', () => {
         stockValue: expect.objectContaining({}),
       },
     });
-    expect(tx.inventoryMovement.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        orderId: 'order-1',
-        orderItemId: 'order-item-1',
-        sourceType: InventoryMovementSourceType.ORDER,
-        sourceId: 'order-1',
-        sourceLocationId: 'location-1',
-        type: InventoryMovementType.SALE,
-        idempotencyKey: 'order:order-1:item:order-item-1:sale',
-      }),
+    expect(tx.inventoryMovement.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          orderId: 'order-1',
+          orderItemId: 'order-item-1',
+          sourceType: InventoryMovementSourceType.ORDER,
+          sourceId: 'order-1',
+          sourceLocationId: 'location-1',
+          type: InventoryMovementType.SALE,
+          idempotencyKey: 'order:order-1:item:order-item-1:sale',
+        }),
+      ],
     });
   });
 
@@ -844,14 +855,17 @@ describe('InventoryFacade', () => {
     tx.inventoryBalance.update.mockResolvedValue({});
     tx.inventoryMovement.create.mockResolvedValue({});
 
-    await service.reverseSaleItemQuantity(
-      'location-1',
-      'order-1',
-      'order-item-1',
-      new Prisma.Decimal(3),
-      new Date('2026-10-01T10:05:00.000Z'),
+    await service.reverse(
       tx as never,
-      'return-item-1',
+      'order-1',
+      [
+        {
+          orderItemId: 'order-item-1',
+          quantity: new Prisma.Decimal(3),
+          orderReturnItemId: 'return-item-1',
+        },
+      ],
+      new Date('2026-10-01T10:05:00.000Z'),
     );
 
     expect(tx.inventoryMovement.create).toHaveBeenCalledWith({
@@ -1076,12 +1090,22 @@ function createInventoryService(
       lowStock,
     ),
     new InventoryReadService(db, products, new InventoryStockReadService(db)),
-    new InventorySalesService(compute, balanceLocks, saleReversals, lowStock),
+    new InventorySalesService(
+      compute,
+      balanceLocks,
+      lowStock,
+      new InventoryShortfallReceiptService(
+        new InventoryDocumentMovementService(compute),
+        new InventoryPurchaseCostService(db),
+        new InventoryPostedDocumentPublisher(events),
+      ),
+    ),
+    saleReversals,
     new InventoryPurchaseCostService(db),
     new InventoryReceiptImportService(
       new InventoryDocumentItemCalculator(),
       compute,
-      events,
+      new InventoryPostedDocumentPublisher(events),
     ),
   );
 }

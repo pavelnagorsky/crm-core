@@ -1,13 +1,11 @@
-import { CancelledBy, ClientNoticeType, Prisma } from '@prisma/client';
+import { CancelledBy, Prisma } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
-import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
 import { BookingChange } from '../enums/booking-change.enum.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import {
   BookingCancelled,
-  BookingClientNoticeDue,
   BookingCompleted,
   BookingConfirmed,
   BookingCreated,
@@ -142,28 +140,6 @@ describe('Booking events', () => {
     expect(event.input.audit).toMatchObject({
       eventType: AuditEvent.BOOKING_CANCELLED,
       payload: { cancelledBy: CancelledBy.STAFF, reason: 'Болеет' },
-    });
-  });
-
-  it('publishes a due client notice by the system, without a journal entry', async () => {
-    const { service, published } = setup();
-    const due = booking({
-      clientNoticeFromStartAt: new Date('2026-09-23T10:00:00Z'),
-      clientNoticeFromTotal: new Prisma.Decimal('45'),
-    });
-    await service.clientNoticeDue(tx, due, ClientNoticeType.RESCHEDULED);
-    const [event] = published();
-    expect(event.type).toBe(BookingClientNoticeDue);
-    expect(event.input).toMatchObject({
-      actor: SYSTEM_ACTOR,
-      audit: null,
-      data: {
-        bookingId: due.id,
-        notice: ClientNoticeType.RESCHEDULED,
-        previousStartAt: '2026-09-23T10:00:00.000Z',
-        previousServicesTotal: '45.00',
-        cancellationReason: null,
-      },
     });
   });
 });

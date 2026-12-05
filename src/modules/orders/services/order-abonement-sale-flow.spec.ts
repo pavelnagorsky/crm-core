@@ -1,6 +1,6 @@
 import { OrderVoided } from '../events/order.events.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
-import { OrderAbonementSaleService } from './order-abonement-sale.service.js';
+import { OrderFixedPriceSales } from './order-fixed-price-sales.service.js';
 import { OrderCreationService } from './order-creation.service.js';
 import { OrderPricingPreviewService } from './order-pricing-preview.service.js';
 import { OrderProductTransitionService } from './order-product-transition.service.js';
@@ -10,7 +10,7 @@ import { OrderStatus } from '@prisma/client';
 const none = undefined as never;
 
 describe('abonement sale validation', () => {
-  const abonementSales = new OrderAbonementSaleService(none, none);
+  const fixedSales = new OrderFixedPriceSales(none, none);
   const creation = new OrderCreationService(
     none,
     none,
@@ -19,8 +19,7 @@ describe('abonement sale validation', () => {
     none,
     none,
     none,
-    none,
-    abonementSales,
+    fixedSales,
     none,
   );
   const actor = { id: 'u', name: 'U', role: AuditActorRole.STAFF };
@@ -61,8 +60,7 @@ describe('abonement sale validation', () => {
         none,
         none,
         none,
-        none,
-        abonementSales,
+        fixedSales,
       );
       await expect(
         preview.preview(
@@ -101,14 +99,14 @@ describe('void of a sale with abonements', () => {
       }),
     };
     const audits = {
-      record: vi.fn().mockImplementation((_tx: unknown, type: { type: string }) => {
+      publish: vi.fn().mockImplementation((_tx: unknown, type: { type: string }) => {
         calls.push(type.type);
         return Promise.resolve();
       }),
     };
     const service = new OrderProductTransitionService(
       none,
-      { reverseSale: vi.fn() } as never,
+      { reverse: vi.fn() } as never,
       none,
       persistence as never,
       { assertNothingPaid: vi.fn() } as never,
@@ -146,17 +144,13 @@ describe('void of a sale with abonements', () => {
       tx,
       expect.objectContaining({ orderId: 'order-1', reason: 'oops' }),
     );
-    expect(audits.record).toHaveBeenCalledWith(
+    expect(audits.publish).toHaveBeenCalledWith(
       tx,
       OrderVoided,
-      null,
-      'loc-1',
-      'order-1',
-      expect.anything(),
-      expect.anything(),
-      actor,
-      expect.anything(),
-      { payrollNote: 'Ошибка кассира' },
+      expect.objectContaining({
+        actor,
+        data: { payrollNote: 'Ошибка кассира' },
+      }),
     );
   });
 
@@ -172,7 +166,7 @@ describe('void of a sale with abonements', () => {
     await expect(service.void('loc-1', 'order-1', 'oops', actor)).rejects.toBe(
       error,
     );
-    expect(audits.record).not.toHaveBeenCalled();
+    expect(audits.publish).not.toHaveBeenCalled();
     expect(tx.order.update).not.toHaveBeenCalled();
   });
 });

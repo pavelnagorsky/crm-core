@@ -53,13 +53,25 @@ import { PaymentInputDto } from '../../payments/dto/payment-input.dto.js';
 import { RefundInputDto } from '../../payments/dto/refund-input.dto.js';
 import { VoidPaymentOperationDto } from '../../payments/dto/void-payment-operation.dto.js';
 import { OrderPaymentsFacade } from '../order-payments.facade.js';
-import { OrdersFacade } from '../orders.facade.js';
+import { OrderCreationService } from '../services/order-creation.service.js';
+import { OrderDraftMutationService } from '../services/order-draft-mutation.service.js';
+import { OrderPersistenceService } from '../services/order-persistence.service.js';
+import { OrderPricingPreviewService } from '../services/order-pricing-preview.service.js';
+import { OrderProductTransitionService } from '../services/order-product-transition.service.js';
+import { OrderReturnService } from '../services/order-return.service.js';
+import { OrderSearchService } from '../services/order-search.service.js';
 
 @ApiTags('Orders')
 @Controller('locations/:locationId/orders')
 export class OrdersController {
   constructor(
-    private readonly orders: OrdersFacade,
+    private readonly creation: OrderCreationService,
+    private readonly mutations: OrderDraftMutationService,
+    private readonly persistence: OrderPersistenceService,
+    private readonly orderSearch: OrderSearchService,
+    private readonly transitions: OrderProductTransitionService,
+    private readonly returns: OrderReturnService,
+    private readonly pricingPreview: OrderPricingPreviewService,
     private readonly orderPayments: OrderPaymentsFacade,
   ) {}
 
@@ -69,7 +81,7 @@ export class OrdersController {
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
   @ApiConflictResponse({
     description:
-      'ORDER_IDEMPOTENCY_CONFLICT: the sale key has a different or unknown original request. responseValue.orderId identifies the existing order. With payment: PAYMENT_TRACKING_DISABLED (nothing is created) and the errors of PUT orders/:orderId/payment.',
+      'ORDER_IDEMPOTENCY_CONFLICT: the sale key has a different or unknown original request. responseValue.orderId identifies the existing order. INVENTORY_INSUFFICIENT_STOCK: a tracked product lacks stock (see adjustMissingStock); responseValue { lines: [{ productId, productName, unit, missingQuantity }] }. With payment: PAYMENT_TRACKING_DISABLED (nothing is created) and the errors of PUT orders/:orderId/payment.',
   })
   @Permissions(Write(Claim.ORDER))
   @Post()
@@ -78,11 +90,12 @@ export class OrdersController {
     @Body() dto: CreateOrderDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
-    const order = await this.orders.create(
+    const order = await this.creation.create(
       locationId,
       dto,
       auditActorFromToken(token, locationId),
       hasPermission(token, Write(Claim.SALE_PRICE_OVERRIDE), locationId),
+      hasPermission(token, Write(Claim.INVENTORY), locationId),
     );
     return BaseResponseDto.success({ id: order.id });
   }
@@ -95,7 +108,7 @@ export class OrdersController {
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Query() dto: OrderSearchRequestDto,
   ): Promise<BaseResponseDto<OrderSearchResponseDto>> {
-    const { items, totalItems } = await this.orders.search(locationId, dto);
+    const { items, totalItems } = await this.orderSearch.search(locationId, dto);
     const payments = await this.orderPayments.paymentViews(locationId, items);
     return BaseResponseDto.success(
       new OrderSearchResponseDto(
@@ -118,7 +131,7 @@ export class OrdersController {
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Query() dto: OrderStatusCountsRequestDto,
   ): Promise<BaseResponseDto<OrderStatusCountResponseDto[]>> {
-    const counts = await this.orders.getStatusCounts(locationId, dto);
+    const counts = await this.orderSearch.getStatusCounts(locationId, dto);
     return BaseResponseDto.success(
       counts.map((row) =>
         Object.assign(new OrderStatusCountResponseDto(), row),
@@ -149,7 +162,7 @@ export class OrdersController {
     @Body() dto: OrderPricingRequestDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<OrderPricingResponseDto>> {
-    const preview = await this.orders.previewPricing(
+    const preview = await this.pricingPreview.preview(
       locationId,
       dto,
       hasPermission(token, Write(Claim.SALE_PRICE_OVERRIDE), locationId),
@@ -173,7 +186,7 @@ export class OrdersController {
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Param('orderId', ParseUUIDPipe) orderId: string,
   ): Promise<BaseResponseDto<OrderResponseDto>> {
-    const order = await this.orders.findById(locationId, orderId);
+    const order = await this.persistence.findById(locationId, orderId);
     const payments = await this.orderPayments.paymentViews(locationId, [order]);
     return BaseResponseDto.success(
       OrderResponseDto.fromEntity(order, payments.get(order.id)!),
@@ -191,7 +204,7 @@ export class OrdersController {
     @Body() dto: UpdateOrderDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
-    const order = await this.orders.update(
+    const order = await this.mutations.update(
       locationId,
       orderId,
       dto,
@@ -215,10 +228,9 @@ export class OrdersController {
     @Body() dto: UpdateOrderStatusDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
-    const order = await this.orders.changeStatus(
+    const { order } = await this.transitions.void(
       locationId,
       orderId,
-      dto.status,
       dto.reason,
       auditActorFromToken(token, locationId),
       dto.payrollNote?.trim() || null,
@@ -237,7 +249,7 @@ export class OrdersController {
     @Body() dto: AddOrderItemsDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
-    const order = await this.orders.addDraftItems(
+    const order = await this.mutations.addDraftItems(
       locationId,
       orderId,
       dto,
@@ -251,7 +263,7 @@ export class OrdersController {
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @ApiConflictResponse({
     description:
-      'Order items cannot be confirmed. With payment: PAYMENT_TRACKING_DISABLED (nothing is confirmed) and the errors of PUT orders/:orderId/payment',
+      'Order items cannot be confirmed. INVENTORY_INSUFFICIENT_STOCK: a tracked product lacks stock (see adjustMissingStock); responseValue { lines: [{ productId, productName, unit, missingQuantity }] }. With payment: PAYMENT_TRACKING_DISABLED (nothing is confirmed) and the errors of PUT orders/:orderId/payment',
   })
   @Permissions(Write(Claim.ORDER))
   @Post(':orderId/items/confirm')
@@ -261,11 +273,12 @@ export class OrdersController {
     @Body() dto: ConfirmOrderItemsDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
-    const order = await this.orders.confirmItems(
+    const { order } = await this.transitions.confirmItems(
       locationId,
       orderId,
       dto,
       auditActorFromToken(token, locationId),
+      hasPermission(token, Write(Claim.INVENTORY), locationId),
     );
     return BaseResponseDto.success({ id: order.id });
   }
@@ -292,7 +305,7 @@ export class OrdersController {
     @Body() dto: CreateOrderReturnDto,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
-    const order = await this.orders.createReturn(
+    const { order } = await this.returns.create(
       locationId,
       orderId,
       dto,
@@ -318,7 +331,7 @@ export class OrdersController {
     @Param('orderId', ParseUUIDPipe) orderId: string,
     @Body() dto: OrderReturnPreviewRequestDto,
   ): Promise<BaseResponseDto<OrderReturnPreviewDto>> {
-    const preview = await this.orders.previewReturn(
+    const preview = await this.returns.preview(
       locationId,
       orderId,
       dto.items,
@@ -434,7 +447,7 @@ export class OrdersController {
     @Param('orderId', ParseUUIDPipe) orderId: string,
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<void> {
-    await this.orders.delete(
+    await this.mutations.delete(
       locationId,
       orderId,
       auditActorFromToken(token, locationId),

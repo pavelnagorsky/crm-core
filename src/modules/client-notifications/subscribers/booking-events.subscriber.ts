@@ -1,14 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import {
-  BookingStatus,
-  ClientNoticeType,
-  Prisma,
-  SmsMessageKind,
-} from '@prisma/client';
+import { BookingStatus, Prisma, SmsMessageKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import {
-  BookingClientNoticeDue,
   BookingConfirmed,
   BookingCreated,
   BookingRescheduled,
@@ -31,7 +25,6 @@ import {
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 import { BookingEmailService } from '../services/booking-email.service.js';
 import { BookingSmsService } from '../services/booking-sms.service.js';
-import { ClientNotificationSettingsService } from '../services/client-notification-settings.service.js';
 import { SmsBookingReader } from '../services/sms-booking-reader.service.js';
 import { SmsLocationService } from '../services/sms-location.service.js';
 
@@ -53,7 +46,6 @@ export class BookingEventsSubscriber {
     private readonly inbox: DomainEventInbox,
     private readonly emails: BookingEmailService,
     private readonly sms: BookingSmsService,
-    private readonly settings: ClientNotificationSettingsService,
     private readonly locations: SmsLocationService,
     private readonly reviews: ReviewsFacade,
   ) {}
@@ -132,63 +124,6 @@ export class BookingEventsSubscriber {
     await this.confirmedAgain(event, event.data.bookingId);
   }
 
-  /**
-   * A staff change after its undo window: each channel by the location's settings. The notice
-   * is checked again against the booking now.
-   */
-  @OnDomainEvent(BookingClientNoticeDue)
-  async onClientNoticeDue(
-    event: Message<typeof BookingClientNoticeDue>,
-  ): Promise<void> {
-    const { data } = event;
-    await this.handle(event, data.bookingId, async (booking, tx) => {
-      if (!isAhead(booking)) return;
-      const settings = await this.settings.get(booking.locationId);
-      switch (data.notice) {
-        case ClientNoticeType.CREATED:
-          if (!isNoticeActive(booking)) return;
-          if (settings.emailStaffCreated)
-            await this.emails.queueCreated(tx, booking);
-          await this.sms.queueEvent(tx, booking, SmsMessageKind.STAFF_CREATED);
-          return;
-        case ClientNoticeType.RESCHEDULED: {
-          const previousStartAt = data.previousStartAt
-            ? new Date(data.previousStartAt)
-            : null;
-          if (
-            !isNoticeActive(booking) ||
-            !previousStartAt ||
-            previousStartAt.getTime() === booking.startAt.getTime()
-          )
-            return;
-          if (settings.emailStaffRescheduled)
-            await this.emails.queueStatus(tx, booking, 'RESCHEDULED', {
-              previousStartAt,
-              previousServicesTotal: data.previousServicesTotal,
-            });
-          await this.sms.queueEvent(
-            tx,
-            booking,
-            SmsMessageKind.STAFF_RESCHEDULED,
-          );
-          return;
-        }
-        case ClientNoticeType.CANCELLED:
-          if (booking.status !== BookingStatus.CANCELLED) return;
-          if (settings.emailStaffCancelled)
-            await this.emails.queueStatus(tx, booking, 'CANCELLED', {
-              cancellationReason: data.cancellationReason,
-            });
-          await this.sms.queueEvent(
-            tx,
-            booking,
-            SmsMessageKind.STAFF_CANCELLED,
-          );
-          return;
-      }
-    });
-  }
-
   /** A completed visit, still without a review, while the location collects them. */
   @OnDomainEvent(BookingReviewRequestDue)
   async onReviewRequestDue(
@@ -247,11 +182,4 @@ export class BookingEventsSubscriber {
 /** The visit has not started: a notice about it still makes sense. */
 function isAhead(booking: NoticeBooking): boolean {
   return booking.startAt.getTime() > Date.now();
-}
-
-/** A new or moved visit the client wants to hear about. */
-function isNoticeActive(booking: NoticeBooking): boolean {
-  return (
-    booking.notifyClient && NOTICE_ACTIVE_STATUSES.includes(booking.status)
-  );
 }

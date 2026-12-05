@@ -31,6 +31,7 @@ import {
 } from '../interfaces/product-pricing-scope.interface.js';
 import { DraftRepricingOptions } from '../interfaces/draft-repricing-options.interface.js';
 import { RepricedDrafts } from '../interfaces/repriced-drafts.interface.js';
+import { ProductPriceData } from '../interfaces/product-price-data.interface.js';
 import {
   confirmedProductListTotal,
   productPriceData,
@@ -206,11 +207,9 @@ export class OrderProductPricingService {
     orderId: string,
     options: DraftRepricingOptions = {},
   ): Promise<RepricedDrafts> {
-    const order = await this.persistence.findInTransaction(
-      tx,
-      locationId,
-      orderId,
-    );
+    const order =
+      options.order ??
+      (await this.persistence.findInTransaction(tx, locationId, orderId));
     const consistency = options.consistency ?? ReadConsistency.CACHED;
     const book = await this.pricing.priceBook(locationId, consistency);
     const drafts = order.items.filter(
@@ -221,7 +220,7 @@ export class OrderProductPricingService {
         book.hasProduct(item.productLocationId),
     );
     if (drafts.length === 0)
-      return { order, quote: null, lines: [], repricedIds: [] };
+      return { order, after: order, quote: null, lines: [], repricedIds: [] };
     const location = await this.locations.findById(locationId, tx);
     const scope = await this.scopeOfOrder(order, location, tx, {
       at: options.saleAt,
@@ -239,21 +238,33 @@ export class OrderProductPricingService {
       drafts,
       options.lineIndexOf,
     );
-    const repricedIds: string[] = [];
+    const changed = new Map<string, ProductPriceData>();
     for (const [index, item] of drafts.entries()) {
       const data = productPriceData(quote.lines[index], inputs[index].choice);
-      if (sameProductPrice(item, data)) continue;
-      repricedIds.push(item.id);
-      await tx.orderItem.update({
-        where: { id: item.id },
-        data: {
-          ...data.fields,
-          priceAdjustments: { deleteMany: {}, create: data.adjustments },
-        },
+      if (!sameProductPrice(item, data)) changed.set(item.id, data);
+    }
+    const repricedIds = [...changed.keys()];
+    if (repricedIds.length > 0) {
+      await tx.orderItemPriceAdjustment.deleteMany({
+        where: { orderItemId: { in: repricedIds } },
       });
+      await tx.orderItemPriceAdjustment.createMany({
+        data: [...changed].flatMap(([orderItemId, data]) =>
+          data.adjustments.map((layer) => ({ ...layer, orderItemId })),
+        ),
+      });
+      for (const [id, data] of changed)
+        await tx.orderItem.update({ where: { id }, data: data.fields });
     }
     return {
       order,
+      // Money and choice of the repriced lines; their layers are not part of the copy.
+      after: {
+        ...order,
+        items: order.items.map((item) =>
+          changed.has(item.id) ? { ...item, ...changed.get(item.id)!.fields } : item,
+        ),
+      },
       quote,
       lines: drafts.map((item, index) => ({ item, price: quote.lines[index] })),
       repricedIds,
@@ -263,27 +274,22 @@ export class OrderProductPricingService {
   /**
    * Prices the draft lines of an order with fresh data under the locks of the limited
    * promotions (the caller's transaction) and stores them; the confirmed ones must add up to
-   * `expectedTotal`, else 409 PRICE_CHANGED and everything rolls back. Returns the ids of
-   * confirmed lines whose total differs from the draft.
+   * `expectedTotal`, else 409 PRICE_CHANGED and everything rolls back. Returns the order with
+   * the new prices and the ids of confirmed lines whose total differs from the draft.
    */
   async priceForConfirmation(
     tx: Prisma.TransactionClient,
-    locationId: string,
-    orderId: string,
+    order: OrderWithItems,
     confirmedIds: readonly string[],
     expectedTotal: Prisma.Decimal,
-    options: Omit<DraftRepricingOptions, 'consistency'> = {},
-  ): Promise<string[]> {
-    const before = await this.persistence.findInTransaction(
-      tx,
-      locationId,
-      orderId,
-    );
+    options: Omit<DraftRepricingOptions, 'consistency' | 'order'> = {},
+  ): Promise<{ order: OrderWithItems; repricedItemIds: string[] }> {
     const storedTotals = new Map(
-      before.items.map((item) => [item.id, item.lineTotal]),
+      order.items.map((item) => [item.id, item.lineTotal]),
     );
-    const repriced = await this.repriceDrafts(tx, locationId, orderId, {
+    const repriced = await this.repriceDrafts(tx, order.locationId, order.id, {
       ...options,
+      order,
       consistency: ReadConsistency.FRESH,
     });
     const targets = new Set(confirmedIds);
@@ -307,11 +313,15 @@ export class OrderProductPricingService {
         })),
         promoCode: PromoCodeResultDto.fromResult(repriced.quote?.promoCode),
       });
-    return confirmed
-      .filter(
-        ({ item, price }) => !storedTotals.get(item.id)?.equals(price.lineTotal),
-      )
-      .map(({ item }) => item.id);
+    return {
+      order: repriced.after,
+      repricedItemIds: confirmed
+        .filter(
+          ({ item, price }) =>
+            !storedTotals.get(item.id)?.equals(price.lineTotal),
+        )
+        .map(({ item }) => item.id),
+    };
   }
 
   /** Request line of a stored draft line. */

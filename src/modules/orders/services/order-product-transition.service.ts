@@ -13,6 +13,7 @@ import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { InventorySaleLine } from '../../inventory/interfaces/inventory-sale-line.interface.js';
+import { InventorySaleOptions } from '../../inventory/interfaces/inventory-sale-options.interface.js';
 import { InventoryFacade } from '../../inventory/inventory.facade.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { ProductsService } from '../../products/services/products.service.js';
@@ -26,9 +27,10 @@ import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.cons
 import { paymentIntent } from '../../payments/rules/payment-request-hash.js';
 import { OrderItemsConfirmed, OrderVoided } from '../events/order.events.js';
 import { IdempotentOperation } from './idempotent-operation.service.js';
-import { OrderAuditService } from './order-audit.service.js';
+import { OrderEvents } from './order-events.service.js';
 import { OrderPaymentService } from './order-payment.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
+import { stockOptions } from '../rules/stock-options.rules.js';
 import { OrderProductPricingService } from './order-product-pricing.service.js';
 
 @Injectable()
@@ -41,15 +43,20 @@ export class OrderProductTransitionService {
     private readonly orderPayments: OrderPaymentService,
     private readonly productPricing: OrderProductPricingService,
     private readonly loyalty: LoyaltyFacade,
-    private readonly audits: OrderAuditService,
+    private readonly events: OrderEvents,
     private readonly idempotency: IdempotentOperation,
   ) {}
 
+  /**
+   * `canAdjustStock`: the user may correct stock (inventory:write), so `adjustMissingStock`
+   * receives what the stock lacks; otherwise a shortfall is 409 INVENTORY_INSUFFICIENT_STOCK.
+   */
   async confirmItems(
     locationId: string,
     orderId: string,
     dto: ConfirmOrderItemsDto,
     actor: AuditActor,
+    canAdjustStock = false,
   ): Promise<OrderTransition> {
     this.assertUniqueOrderItemIds(dto.itemIds);
     const idempotencyKey = dto.idempotencyKey;
@@ -85,13 +92,12 @@ export class OrderProductTransitionService {
           // A visit order is paid through its booking: refuse before any effect.
           if (paymentRequest) this.orderPayments.assertSale(locked);
           const transition = await this.confirmProductItemsInTransaction(
-            locationId,
-            orderId,
-            dto.itemIds,
             tx,
+            locked,
+            dto.itemIds,
             { expectedTotal: new Prisma.Decimal(dto.expectedTotal) },
             now,
-            { order: locked },
+            stockOptions(dto.adjustMissingStock, canAdjustStock, actor),
           );
           const payment = paymentRequest
             ? await this.orderPayments.recordInLockedSale(
@@ -105,22 +111,20 @@ export class OrderProductTransitionService {
               )
             : null;
           if (transition.changed)
-            await this.audits.record(
-              tx,
-              OrderItemsConfirmed,
-              null,
-              locationId,
-              orderId,
-              AuditEvent.ORDER_ITEM_CONFIRMED,
-              AuditActionType.ACTION,
+            await this.events.publish(tx, OrderItemsConfirmed, {
+              order: transition.order,
               actor,
-              {
-                orderItemIds: dto.itemIds,
-                repricedItemIds: transition.repricedItemIds ?? [],
-                totalAmount: transition.order.totalAmount.toFixed(2),
-                currency: transition.order.currency,
+              audit: {
+                eventType: AuditEvent.ORDER_ITEM_CONFIRMED,
+                actionType: AuditActionType.ACTION,
+                payload: {
+                  orderItemIds: dto.itemIds,
+                  repricedItemIds: transition.repricedItemIds ?? [],
+                  totalAmount: transition.order.totalAmount.toFixed(2),
+                  currency: transition.order.currency,
+                },
               },
-            );
+            });
           const paymentOperationId = payment?.operation.id ?? null;
           return {
             value: { ...transition, paymentOperationId },
@@ -144,11 +148,10 @@ export class OrderProductTransitionService {
   async void(
     locationId: string,
     orderId: string,
-    rawReason: string | undefined,
+    reason: string | undefined,
     actor: AuditActor,
     payrollNote: string | null = null,
   ): Promise<OrderTransition> {
-    const reason = rawReason;
     if (!reason) {
       throw new AppException(
         ErrorCode.ORDER_VOID_REASON_REQUIRED,
@@ -168,16 +171,17 @@ export class OrderProductTransitionService {
       this.assertActive(order.status);
       this.assertStandaloneOrder(order);
       await this.orderPayments.assertNothingPaid(tx, orderId);
+      const voidedAt = new Date();
       // Its certificates and abonements must be untouched (409 CERTIFICATE_ALREADY_USED or
       // ABONEMENT_ALREADY_USED { accountIds }). Bookings take the future visits off a voided
       // abonement on `loyalty.abonement-voided`.
       await this.loyalty.voidForSale(tx, {
         orderId,
         reason,
-        occurredAt: new Date(),
+        occurredAt: voidedAt,
         actor,
       });
-      await this.inventory.reverseSale(locationId, orderId, new Date(), tx);
+      await this.inventory.reverse(tx, orderId, undefined, voidedAt);
       await tx.orderItem.updateMany({
         where: {
           orderId,
@@ -190,84 +194,72 @@ export class OrderProductTransitionService {
         data: {
           status: OrderStatus.VOIDED,
           version: { increment: 1 },
-          voidedAt: new Date(),
+          voidedAt,
           voidReason: reason,
         },
         include: orderInclude,
       });
-      await this.audits.record(
-        tx,
-        OrderVoided,
-        null,
-        locationId,
-        orderId,
-        AuditEvent.ORDER_VOIDED,
-        AuditActionType.ACTION,
+      await this.events.publish(tx, OrderVoided, {
+        order: voided,
         actor,
-        {
-          totalAmount: voided.totalAmount.toFixed(2),
-          currency: voided.currency,
-          reason: voided.voidReason,
+        data: { payrollNote },
+        audit: {
+          eventType: AuditEvent.ORDER_VOIDED,
+          actionType: AuditActionType.ACTION,
+          payload: {
+            totalAmount: voided.totalAmount.toFixed(2),
+            currency: voided.currency,
+            reason: voided.voidReason,
+          },
         },
-        { payrollNote },
-      );
+      });
       return { order: voided, changed: true };
     });
   }
 
+  /**
+   * Confirms draft product lines of an order read and locked by the caller: fresh prices
+   * that must add up to `pricing.expectedTotal` (409 PRICE_CHANGED), stock and cost, totals.
+   * One heavy read of the order (the caller's) and one write that returns it.
+   */
   async confirmProductItemsInTransaction(
-    locationId: string,
-    orderId: string,
-    orderItemIds: string[],
     tx: Prisma.TransactionClient,
+    draft: OrderWithItems,
+    orderItemIds: string[],
     pricing: ConfirmationPricing,
     occurredAt = new Date(),
-    options: { allowAlreadyConfirmed?: boolean; order?: OrderWithItems } = {},
+    stock: InventorySaleOptions = {},
   ): Promise<OrderTransition> {
-    const draft =
-      options.order ??
-      (await this.persistence.findInTransaction(tx, locationId, orderId));
     this.assertActive(draft.status);
-    const pendingIds = this.pendingProductItems(
-      draft,
-      orderItemIds,
-      options.allowAlreadyConfirmed,
-    ).map((item) => item.id);
+    const pendingIds = this.pendingProductItems(draft, orderItemIds).map(
+      (item) => item.id,
+    );
     if (pendingIds.length === 0) return { order: draft, changed: false };
     // The price is fixed now: fresh prices under the locks of the limited promotions.
-    const repricedItemIds = await this.productPricing.priceForConfirmation(
+    const priced = await this.productPricing.priceForConfirmation(
       tx,
-      locationId,
-      orderId,
+      draft,
       pendingIds,
       pricing.expectedTotal,
       pricing,
     );
-    const order = await this.persistence.findInTransaction(
-      tx,
-      locationId,
-      orderId,
-    );
-    const pending = this.pendingProductItems(order, pendingIds);
-    const saleLines = await this.resolveSaleLines(locationId, pending, tx);
+    const pending = this.pendingProductItems(priced.order, pendingIds);
+    const saleLines = await this.resolveSaleLines(draft.locationId, pending, tx);
     const costs = await this.inventory.postSale(
-      locationId,
-      orderId,
+      draft.locationId,
+      draft.id,
       occurredAt,
       saleLines,
       tx,
+      stock,
     );
-    for (const cost of costs) {
-      await tx.orderItem.update({
-        where: { id: cost.orderItemId },
-        data: {
-          unitCostSnapshot: cost.unitCost,
-          lineCostSnapshot: cost.lineCost,
-        },
-      });
-    }
+    await this.persistence.writeCostSnapshots(
+      tx,
+      costs.filter((cost) => cost.unitCost !== null),
+    );
+    const confirmedIds = new Set(pendingIds);
     await tx.orderItem.updateMany({
-      where: { id: { in: pending.map((item) => item.id) } },
+      where: { id: { in: pendingIds } },
       data: {
         status: OrderItemStatus.CONFIRMED,
         confirmedAt: occurredAt,
@@ -277,20 +269,29 @@ export class OrderProductTransitionService {
     // The confirmed lines carry fresh prices: the order totals follow them.
     const confirmed = await this.persistence.refreshTotals(
       tx,
-      locationId,
-      orderId,
+      draft.locationId,
+      draft.id,
+      {
+        order: {
+          ...priced.order,
+          items: priced.order.items.map((item) =>
+            confirmedIds.has(item.id)
+              ? { ...item, status: OrderItemStatus.CONFIRMED }
+              : item,
+          ),
+        },
+      },
     );
     return {
       order: confirmed,
       changed: true,
-      repricedItemIds,
+      repricedItemIds: priced.repricedItemIds,
     };
   }
 
   private pendingProductItems(
     order: OrderWithItems,
     orderItemIds: string[],
-    allowAlreadyConfirmed = false,
   ): OrderWithItems['items'] {
     const targetIds = new Set(orderItemIds);
     const items = order.items.filter((row) => targetIds.has(row.id));
@@ -300,15 +301,7 @@ export class OrderProductTransitionService {
         HttpStatus.NOT_FOUND,
       );
     }
-    const pending: OrderWithItems['items'] = [];
     for (const item of items) {
-      if (item.status === OrderItemStatus.CONFIRMED) {
-        if (allowAlreadyConfirmed) continue;
-        throw new AppException(
-          ErrorCode.ORDER_ITEM_NOT_DRAFT,
-          HttpStatus.CONFLICT,
-        );
-      }
       if (
         item.status !== OrderItemStatus.DRAFT ||
         item.type !== OrderItemType.PRODUCT ||
@@ -319,9 +312,8 @@ export class OrderProductTransitionService {
           HttpStatus.CONFLICT,
         );
       }
-      pending.push(item);
     }
-    return pending;
+    return items;
   }
 
   private async resolveSaleLines(
@@ -360,7 +352,7 @@ export class OrderProductTransitionService {
       );
     }
     const byProduct = new Map(products.map((row) => [row.productId, row]));
-    const saleLines: InventorySaleLine[] = pending.map((item) => {
+    return pending.map((item) => {
       const product = byProduct.get(item.catalogItemId!)!;
       return {
         orderItemId: item.id,
@@ -373,8 +365,6 @@ export class OrderProductTransitionService {
         trackInventory: product.trackInventory,
       };
     });
-
-    return saleLines;
   }
 
   private assertUniqueOrderItemIds(orderItemIds: string[]): void {
@@ -397,8 +387,7 @@ export class OrderProductTransitionService {
           orderId,
           itemIds: [...dto.itemIds].sort(),
           expectedTotal: new Prisma.Decimal(dto.expectedTotal).toFixed(2),
-          // Only when present, so confirmations without a payment keep their earlier hash.
-          ...(dto.payment ? { payment: paymentIntent(dto.payment) } : {}),
+          payment: dto.payment ? paymentIntent(dto.payment) : null,
         }),
       )
       .digest('hex');
@@ -419,3 +408,4 @@ export class OrderProductTransitionService {
     }
   }
 }
+

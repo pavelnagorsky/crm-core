@@ -9,6 +9,7 @@ import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { orderInclude } from '../constants/order-include.constant.js';
 import { CreateOrderDto } from '../dto/create-order.dto.js';
 import { KeyedSale } from '../interfaces/keyed-sale.interface.js';
+import { InventorySaleOptions } from '../../inventory/interfaces/inventory-sale-options.interface.js';
 import { OrderOperationOutcome } from '../interfaces/order-operation-outcome.interface.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 import {
@@ -19,9 +20,9 @@ import { saleRequestHash } from '../rules/sale-request-hash.js';
 import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.constants.js';
 import { OrderCreated, OrderItemsConfirmed } from '../events/order.events.js';
 import { IdempotentOperation } from './idempotent-operation.service.js';
-import { OrderAuditService } from './order-audit.service.js';
-import { OrderAbonementSaleService } from './order-abonement-sale.service.js';
-import { OrderCertificateSaleService } from './order-certificate-sale.service.js';
+import { OrderEvents } from './order-events.service.js';
+import { OrderFixedPriceSales } from './order-fixed-price-sales.service.js';
+import { stockOptions } from '../rules/stock-options.rules.js';
 import { OrderDraftService } from './order-draft.service.js';
 import { OrderPaymentService } from './order-payment.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
@@ -35,18 +36,22 @@ export class OrderCreationService {
     private readonly drafts: OrderDraftService,
     private readonly persistence: OrderPersistenceService,
     private readonly transitions: OrderProductTransitionService,
-    private readonly audits: OrderAuditService,
+    private readonly events: OrderEvents,
     private readonly orderPayments: OrderPaymentService,
     private readonly productPricing: OrderProductPricingService,
-    private readonly certificateSales: OrderCertificateSaleService,
-    private readonly abonementSales: OrderAbonementSaleService,
+    private readonly fixedSales: OrderFixedPriceSales,
     private readonly idempotency: IdempotentOperation,
   ) {}
+  /**
+   * `canAdjustStock`: the user may correct stock (inventory:write), so `adjustMissingStock`
+   * of a sale confirmed at once receives what the stock lacks.
+   */
   async create(
     locationId: string,
     dto: CreateOrderDto,
     actor: AuditActor,
     canOverridePrice = false,
+    canAdjustStock = false,
   ): Promise<OrderWithItems> {
     if (dto.certificates?.length && !dto.confirmImmediately)
       throw new AppException(
@@ -58,7 +63,7 @@ export class OrderCreationService {
         ErrorCode.ABONEMENT_SALE_REQUIRES_CONFIRM,
         HttpStatus.BAD_REQUEST,
       );
-    this.abonementSales.assertClient(dto.abonements, dto.clientId);
+    this.fixedSales.assertAbonementClient(dto.abonements, dto.clientId);
     if (dto.payment && !dto.confirmImmediately) {
       throw new BadRequestException(
         'payment is accepted only with confirmImmediately',
@@ -70,6 +75,7 @@ export class OrderCreationService {
         dto,
         actor,
         canOverridePrice,
+        canAdjustStock,
       );
     }
     const { order } = await this.persistence.inTransaction(async (tx) => {
@@ -113,17 +119,16 @@ export class OrderCreationService {
         created.id,
         { incrementVersion: false },
       );
-      await this.audits.record(
-        tx,
-        OrderCreated,
-        draft.location.brandId,
-        locationId,
-        order.id,
-        AuditEvent.ORDER_CREATED,
-        AuditActionType.CREATE,
+      await this.events.publish(tx, OrderCreated, {
+        order,
+        brandId: draft.location.brandId,
         actor,
-        this.createdPayload(order),
-      );
+        audit: {
+          eventType: AuditEvent.ORDER_CREATED,
+          actionType: AuditActionType.CREATE,
+          payload: this.createdPayload(order),
+        },
+      });
       return { order };
     });
     return order;
@@ -142,7 +147,8 @@ export class OrderCreationService {
     locationId: string,
     dto: CreateOrderDto,
     actor: AuditActor,
-    canOverridePrice = false,
+    canOverridePrice: boolean,
+    canAdjustStock: boolean,
   ): Promise<OrderWithItems> {
     const idempotencyKey = dto.idempotencyKey;
     if (!idempotencyKey) {
@@ -178,6 +184,7 @@ export class OrderCreationService {
             expectedTotal,
             paymentRequest,
             now,
+            stock: stockOptions(dto.adjustMissingStock, canAdjustStock, actor),
           }),
         (replayTx, orderId) =>
           this.persistence.findInTransaction(replayTx, locationId, orderId),
@@ -194,8 +201,14 @@ export class OrderCreationService {
     canOverridePrice: boolean,
     sale: KeyedSale,
   ): Promise<OrderOperationOutcome<OrderWithItems>> {
-    const { idempotencyKey, requestHash, expectedTotal, paymentRequest, now } =
-      sale;
+    const {
+      idempotencyKey,
+      requestHash,
+      expectedTotal,
+      paymentRequest,
+      now,
+      stock,
+    } = sale;
     const draft = await this.drafts.resolveDraft(
       locationId,
       dto,
@@ -207,20 +220,20 @@ export class OrderCreationService {
       },
       canOverridePrice,
     );
-    const certificates = await this.certificateSales.resolve(
+    const certificates = await this.fixedSales.certificates.resolve(
       locationId,
       dto.certificates ?? [],
       tx,
     );
-    const abonements = await this.abonementSales.resolve(
+    const abonements = await this.fixedSales.abonements.resolve(
       locationId,
       dto.abonements ?? [],
       tx,
     );
     // Lines with their own price: nothing of the pricing core touches them.
-    const fixedLinesTotal = this.certificateSales
+    const fixedLinesTotal = this.fixedSales.certificates
       .total(certificates)
-      .plus(this.abonementSales.total(abonements));
+      .plus(this.fixedSales.abonements.total(abonements));
     const order = await tx.order.create({
       data: {
         locationId,
@@ -239,8 +252,14 @@ export class OrderCreationService {
         items: {
           create: [
             ...draft.items,
-            ...this.certificateSales.orderItems(certificates, draft.occurredAt),
-            ...this.abonementSales.orderItems(abonements, draft.occurredAt),
+            ...this.fixedSales.certificates.orderItems(
+              certificates,
+              draft.occurredAt,
+            ),
+            ...this.fixedSales.abonements.orderItems(
+              abonements,
+              draft.occurredAt,
+            ),
           ],
         },
       },
@@ -252,41 +271,38 @@ export class OrderCreationService {
       expectedTotal,
       fixedLinesTotal,
       dto,
+      stock,
     );
-    await this.certificateSales.issue(
+    await this.fixedSales.certificates.issue(
       tx,
       sold,
       draft.location,
       certificates,
       actor,
     );
-    await this.abonementSales.issue(
+    await this.fixedSales.abonements.issue(
       tx,
       sold,
       draft.location,
       abonements,
       actor,
     );
-    await this.audits.record(
-      tx,
-      OrderCreated,
-      draft.location.brandId,
-      locationId,
-      sold.id,
-      AuditEvent.ORDER_CREATED,
-      AuditActionType.CREATE,
+    await this.events.publish(tx, OrderCreated, {
+      order: sold,
+      brandId: draft.location.brandId,
       actor,
-      this.createdPayload(sold),
-    );
+      audit: {
+        eventType: AuditEvent.ORDER_CREATED,
+        actionType: AuditActionType.CREATE,
+        payload: this.createdPayload(sold),
+      },
+    });
     // Created confirmed: its lines are sold now (the history entry is ORDER_CREATED).
-    await this.audits.publish(
-      tx,
-      OrderItemsConfirmed,
-      draft.location.brandId,
-      locationId,
-      sold.id,
+    await this.events.publish(tx, OrderItemsConfirmed, {
+      order: sold,
+      brandId: draft.location.brandId,
       actor,
-    );
+    });
     const payment = paymentRequest
       ? await this.orderPayments.recordInLockedSale(
           tx,
@@ -316,6 +332,7 @@ export class OrderCreationService {
     expectedTotal: Prisma.Decimal,
     fixedLinesTotal: Prisma.Decimal,
     dto: CreateOrderDto,
+    stock: InventorySaleOptions,
   ): Promise<OrderWithItems> {
     const productIds = order.items
       .filter((item) => item.type === OrderItemType.PRODUCT)
@@ -327,16 +344,16 @@ export class OrderCreationService {
     try {
       const transition =
         await this.transitions.confirmProductItemsInTransaction(
-          order.locationId,
-          order.id,
-          productIds,
           tx,
+          order,
+          productIds,
           {
             expectedTotal: expectedTotal.minus(fixedLinesTotal),
             ...this.drafts.requestChoices(dto.items),
             saleAt: order.occurredAt,
           },
           order.occurredAt,
+          stock,
         );
       return transition.order;
     } catch (error) {

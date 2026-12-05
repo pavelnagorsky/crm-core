@@ -30,11 +30,11 @@ import { OrderWithItems } from './interfaces/order-with-items.interface.js';
 import { OrdersFacade } from './orders.facade.js';
 import { OrderStateRules } from './rules/order-state.rules.js';
 import { saleRequestHash } from './rules/sale-request-hash.js';
-import { OrderAuditService } from './services/order-audit.service.js';
+import { OrderEvents } from './services/order-events.service.js';
+import { OrderFixedPriceSales } from './services/order-fixed-price-sales.service.js';
+import { OrderSearchService } from './services/order-search.service.js';
 import { OrderBookingSyncService } from './services/order-booking-sync.service.js';
 import { OrderCreationService } from './services/order-creation.service.js';
-import { OrderAbonementSaleService } from './services/order-abonement-sale.service.js';
-import { OrderCertificateSaleService } from './services/order-certificate-sale.service.js';
 import { OrderDraftMutationService } from './services/order-draft-mutation.service.js';
 import { OrderDraftService } from './services/order-draft.service.js';
 import { OrderPersistenceService } from './services/order-persistence.service.js';
@@ -196,9 +196,7 @@ function setup() {
   const products = { resolveForSale: vi.fn() };
   const inventory = {
     postSale: vi.fn(),
-    reverseSale: vi.fn(),
-    reverseSaleItem: vi.fn(),
-    reverseSaleItemQuantity: vi.fn(),
+    reverse: vi.fn(),
   };
   const staff = { resolveForProductSale: vi.fn().mockResolvedValue([]) };
   const clients = { findInBrand: vi.fn() };
@@ -230,16 +228,20 @@ function setup() {
       lines: [],
       repricedIds: [],
     }),
-    priceForConfirmation: vi.fn().mockResolvedValue([]),
+    // Fresh prices equal the stored ones: the order comes back as it went in.
+    priceForConfirmation: vi.fn((_tx: unknown, order: OrderWithItems) =>
+      Promise.resolve({ order, repricedItemIds: [] as string[] }),
+    ),
     lockLimits: vi.fn(),
   };
   const pricingPreview = { preview: vi.fn() };
+  const audits = new OrderEvents(events as never);
   const bookingSync = new OrderBookingSyncService(
     locations as never,
     compute,
     drafts,
     persistence,
-    events as never,
+    audits,
     new BookingVisitsService(db as never),
     productPricing as never,
   );
@@ -266,7 +268,6 @@ function setup() {
     locks,
     idempotency,
   );
-  const audits = new OrderAuditService(events as never);
   const transitions = new OrderProductTransitionService(
     products as never,
     inventory as never,
@@ -283,7 +284,7 @@ function setup() {
     persistence,
     stateAssertions,
     locations as never,
-    events as never,
+    audits,
     payments as never,
     locks,
     idempotency,
@@ -296,11 +297,7 @@ function setup() {
     audits,
     orderPayments,
     productPricing as never,
-    new OrderCertificateSaleService(
-      {} as never,
-      {} as never,
-    ),
-    new OrderAbonementSaleService({} as never, {} as never,),
+    new OrderFixedPriceSales({} as never, {} as never),
     idempotency,
   );
   const mutations = new OrderDraftMutationService(
@@ -312,21 +309,36 @@ function setup() {
     payments as never,
     productPricing as never,
   );
-  const service = new OrdersFacade(
-    locations as never,
-    drafts,
+  const facade = new OrdersFacade(
     bookingSync,
     persistence,
     transitions,
-    returns,
-    creation,
-    mutations,
     audits,
-    orderPayments,
     pricingPreview as never,
-    {} as never,
+    productPricing as never,
     {} as never,
   );
+  const search = new OrderSearchService(locations as never, persistence);
+  // The controller calls the services; the tests call them through one object.
+  const service = Object.assign(facade, {
+    create: creation.create.bind(creation),
+    update: mutations.update.bind(mutations),
+    addDraftItems: mutations.addDraftItems.bind(mutations),
+    getStatusCounts: search.getStatusCounts.bind(search),
+    search: search.search.bind(search),
+    changeStatus: async (
+      locationId: string,
+      orderId: string,
+      _status: OrderTargetStatus,
+      reason: string | undefined,
+      actor: typeof owner,
+    ) => (await transitions.void(locationId, orderId, reason, actor)).order,
+    confirmItems: async (
+      ...args: Parameters<typeof transitions.confirmItems>
+    ) => (await transitions.confirmItems(...args)).order,
+    createReturn: async (...args: Parameters<typeof returns.create>) =>
+      (await returns.create(...args)).order,
+  });
   return {
     service,
     db,
@@ -398,6 +410,7 @@ function confirmItemsHash(
         orderId,
         itemIds: [...itemIds].sort(),
         expectedTotal: '15.00',
+        payment: null,
       }),
     )
     .digest('hex');
@@ -743,7 +756,7 @@ describe('OrdersFacade', () => {
   });
 
   it('creates and confirms a multi-item product sale atomically', async () => {
-    const { service, tx, products, staff, inventory, events } =
+    const { service, tx, products, staff, inventory, events, productPricing } =
       setup();
     const now = new Date('2026-10-01T10:00:00.000Z');
     const base = order(OrderStatus.ACTIVE);
@@ -811,10 +824,10 @@ describe('OrdersFacade', () => {
     staff.resolveForProductSale.mockResolvedValue([
       { id: 'staff-1', name: 'Seller' },
     ]);
-    tx.order.findFirst
-      .mockResolvedValueOnce(draftOrder)
-      .mockResolvedValueOnce(draftOrder)
-      .mockResolvedValueOnce(confirmedOrder);
+    productPricing.priceForConfirmation.mockResolvedValueOnce({
+      order: { ...confirmedOrder, items: confirmedOrder.items.map((item) => ({ ...item, status: OrderItemStatus.DRAFT })) },
+      repricedItemIds: ['item-1'],
+    });
     tx.order.update.mockImplementation(updatedWith(confirmedOrder));
     tx.order.create.mockResolvedValue(draftOrder);
     inventory.postSale.mockResolvedValue([
@@ -890,6 +903,7 @@ describe('OrdersFacade', () => {
         }),
       ]),
       tx,
+      { adjustMissingStock: null },
     );
     expect(events.publish).toHaveBeenCalledWith(
       tx,
@@ -1110,7 +1124,7 @@ describe('OrdersFacade', () => {
     expect((error as AppException).errorCode).toBe(
       'ORDER_LINKED_BOOKING_VOID_NOT_ALLOWED',
     );
-    expect(inventory.reverseSale).not.toHaveBeenCalled();
+    expect(inventory.reverse).not.toHaveBeenCalled();
     expect(tx.orderItem.updateMany).not.toHaveBeenCalled();
     expect(tx.order.update).not.toHaveBeenCalled();
     expect(events.publish).not.toHaveBeenCalled();
@@ -1661,10 +1675,11 @@ describe('OrdersFacade', () => {
           : {}),
       })),
     };
-    tx.order.findFirst
-      .mockResolvedValueOnce(draftOrder)
-      .mockResolvedValueOnce(draftOrder)
-      .mockResolvedValueOnce(confirmedOrder);
+    tx.order.findFirst.mockResolvedValueOnce(draftOrder);
+    productPricing.priceForConfirmation.mockResolvedValueOnce({
+      order: { ...confirmedOrder, items: confirmedOrder.items.map((item) => ({ ...item, status: OrderItemStatus.DRAFT })) },
+      repricedItemIds: ['item-2'],
+    });
     tx.order.update.mockImplementation(updatedWith(confirmedOrder));
     products.resolveForSale.mockResolvedValue([product(), secondProduct()]);
     staff.resolveForProductSale.mockResolvedValue([
@@ -1723,7 +1738,14 @@ describe('OrdersFacade', () => {
         expect.objectContaining({ orderItemId: 'item-2' }),
       ]),
       tx,
+      { adjustMissingStock: null },
     );
+    // One heavy read of the order and one write that returns it (docs/refactoring-plan.md, F5).
+    expect(tx.order.findFirst).toHaveBeenCalledTimes(1);
+    expect(tx.order.update).toHaveBeenCalledTimes(1);
+    expect(tx.order.findUnique).not.toHaveBeenCalled();
+    // The cost snapshots in one statement, not one update per line.
+    expect(tx.orderItem.update).not.toHaveBeenCalled();
     expect(events.publish).toHaveBeenCalledWith(
       tx,
       OrderItemsConfirmed,
@@ -2860,14 +2882,17 @@ describe('OrdersFacade', () => {
     expect(createData.items.create[0].quantity.toFixed(3)).toBe('3.000');
     expect(createData.items.create[0].lineTotal.toFixed(2)).toBe('30.00');
     expect(createData.items.create[0].lineCostSnapshot.toFixed(2)).toBe('9.00');
-    expect(inventory.reverseSaleItemQuantity).toHaveBeenCalledWith(
-      'location-1',
-      'order-1',
-      'item-1',
-      expect.objectContaining({}),
-      new Date('2026-10-01T10:05:00.000Z'),
+    expect(inventory.reverse).toHaveBeenCalledWith(
       tx,
-      'return-item-1',
+      'order-1',
+      [
+        {
+          orderItemId: 'item-1',
+          quantity: expect.objectContaining({}),
+          orderReturnItemId: 'return-item-1',
+        },
+      ],
+      new Date('2026-10-01T10:05:00.000Z'),
     );
     expect(events.publish).toHaveBeenCalledWith(
       tx,
@@ -2905,7 +2930,7 @@ describe('OrdersFacade', () => {
       'ORDER_RETURN_QUANTITY_EXCEEDS_REMAINING',
     );
     expect(tx.orderReturn.create).not.toHaveBeenCalled();
-    expect(inventory.reverseSaleItemQuantity).not.toHaveBeenCalled();
+    expect(inventory.reverse).not.toHaveBeenCalled();
   });
 
   it('rejects a fractional product return for piece items', async () => {
@@ -2934,7 +2959,7 @@ describe('OrdersFacade', () => {
       'ORDER_QUANTITY_MUST_BE_WHOLE',
     );
     expect(tx.orderReturn.create).not.toHaveBeenCalled();
-    expect(inventory.reverseSaleItemQuantity).not.toHaveBeenCalled();
+    expect(inventory.reverse).not.toHaveBeenCalled();
   });
 
   it('returns the existing order on an idempotent return retry', async () => {
@@ -2968,6 +2993,7 @@ describe('OrdersFacade', () => {
           reason: dto.reason,
           occurredAt: dto.occurredAt,
           items: dto.items,
+          refund: null,
         }),
       )
       .digest('hex');
@@ -2988,7 +3014,7 @@ describe('OrdersFacade', () => {
 
     expect(result).toBe(existing);
     expect(tx.orderReturn.create).not.toHaveBeenCalled();
-    expect(inventory.reverseSaleItemQuantity).not.toHaveBeenCalled();
+    expect(inventory.reverse).not.toHaveBeenCalled();
     expect(events.publish).not.toHaveBeenCalled();
   });
 

@@ -39,38 +39,27 @@ export function saleRequestHash(
               : null,
           }))
           .sort((left, right) => left.productId.localeCompare(right.productId)),
-        // Only when present, so sales without certificates keep their earlier hash.
-        ...(dto.certificates?.length
-          ? {
-              certificates: dto.certificates
-                .map((item) => ({
-                  templateId: item.templateId,
-                  amount:
-                    item.amount == null
-                      ? null
-                      : new Prisma.Decimal(item.amount).toFixed(2),
-                  sellerStaffId: item.sellerStaffId ?? null,
-                }))
-                .sort((left, right) =>
-                  JSON.stringify(left).localeCompare(JSON.stringify(right)),
-                ),
-            }
-          : {}),
-        // Only when present, so sales without abonements keep their earlier hash.
-        ...(dto.abonements?.length
-          ? {
-              abonements: dto.abonements
-                .map((item) => ({
-                  templateId: item.templateId,
-                  sellerStaffId: item.sellerStaffId ?? null,
-                }))
-                .sort((left, right) =>
-                  JSON.stringify(left).localeCompare(JSON.stringify(right)),
-                ),
-            }
-          : {}),
-        // Only when present, so sales without a payment keep their earlier hash.
-        ...(dto.payment ? { payment: paymentIntent(dto.payment) } : {}),
+        certificates: (dto.certificates ?? [])
+          .map((item) => ({
+            templateId: item.templateId,
+            amount:
+              item.amount == null
+                ? null
+                : new Prisma.Decimal(item.amount).toFixed(2),
+            sellerStaffId: item.sellerStaffId ?? null,
+          }))
+          .sort((left, right) =>
+            JSON.stringify(left).localeCompare(JSON.stringify(right)),
+          ),
+        abonements: (dto.abonements ?? [])
+          .map((item) => ({
+            templateId: item.templateId,
+            sellerStaffId: item.sellerStaffId ?? null,
+          }))
+          .sort((left, right) =>
+            JSON.stringify(left).localeCompare(JSON.stringify(right)),
+          ),
+        payment: dto.payment ? paymentIntent(dto.payment) : null,
       }),
     )
     .digest('hex');

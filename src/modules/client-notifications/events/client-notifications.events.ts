@@ -7,3 +7,14 @@ export const SmsMessageFailed = defineDomainEvent<{
   kind: SmsMessageKind;
   bookingId: string | null;
 }>('sms.message-failed');
+
+/**
+ * A delayed event (`deliverAt` = `sendAt`): the undo window of the pending notice of a booking
+ * passed. Only the event whose `sendAt` the notice still has sends it; a later change publishes
+ * another one. Actor SYSTEM, subject BOOKING.
+ */
+export const BookingNoticeDue = defineDomainEvent<{
+  bookingId: string;
+  /** ISO. */
+  sendAt: string;
+}>('client-notifications.booking-notice-due');

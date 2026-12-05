@@ -22,13 +22,15 @@
 - `hasActive(locationId): Promise<boolean>`
 
 `ClientNotificationsModule` (импортирует `SmsConnectionModule`) экспортирует `ClientNotificationsFacade`:
-- `emailSettings(locationId): Promise<{ staffCreated: boolean; staffRescheduled: boolean; staffCancelled: boolean }>`
+- `pendingNotice(bookingId)`, `pendingNotices(bookingIds)`: the notice of a staff change still waiting (`BookingClientNotice`).
+- `expectedNoticeOnCreate(booking)`, `expectedNoticeAfterEdit(pending, before, after)`: the notice a staff write
+  leaves, for its answer; nothing is written.
 - `smsSummary(bookingIds: string[]): Promise<Map<string, { problem: boolean; recent: BookingSmsDto[] }>>`
 - При доставке напоминания шлёт событие `sms.reminder.delivered` (`{ bookingId, deliveredAt }`) через `EventEmitter2`;
   `bookings` ставит отметку, если её нет.
 - `SmsBooking` (`interfaces/sms-booking.interface.ts`): `id, locationId, status, startAt, createdAt, clientPhone,
   clientFirstName, clientLastName, staffNames: string[]`.
-- Чистые функции ночи `rules/sms-night.rules.ts` импортируются и `bookings` (сдвиг `clientNoticeAt`).
+- Окно уведомления о действии сотрудника целиком в `client-notifications` (Ф4, docs/refactoring-plan.md, D11).
 
 `bookings` импортирует `ClientNotificationsModule`. Тестовая SMS и журнал живут в `client-notifications`.
 
@@ -118,7 +120,7 @@ model SmsMessage {
 // Booking
 clientWarnedAt   DateTime?
 clientWarnedById String?   // null при отметке доставленным напоминанием
-// ClientNoticeType: + CANCELLED
+// ClientNoticeType: + CANCELLED (с Ф4 - BookingClientNoticeType в таблице BookingClientNotice)
 // Удаляются: Booking.reminderDueAt, Booking.reminderSentAt, Location.notifyClientOnStaffChanges
 ```
 
@@ -172,7 +174,7 @@ clientWarnedById String?   // null при отметке доставленны�
 | `booking.rescheduled` | actor `CLIENT`, запись `PENDING`/`CONFIRMED`, время не равно `before.startAt` | `RESCHEDULED`: прежнее время `before.startAt`, цена от `previousServicesTotal` | `SELF_RESCHEDULED` |
 | `booking.confirmed` | actor не `CLIENT`, `before.status = PENDING`, запись `CONFIRMED` | `CONFIRMED` | `REQUEST_CONFIRMED` |
 | `booking.restored`, `booking.status-changed` (`to = CONFIRMED`, `from` не `PENDING`) | actor не `CLIENT`, запись `CONFIRMED` | `CONFIRMED` | нет |
-| `booking.client-notice-due` | `CREATED`/`RESCHEDULED`: `notifyClient`, запись `PENDING`/`CONFIRMED`, для переноса время не равно `previousStartAt`; `CANCELLED`: запись `CANCELLED` | по `emailStaffCreated` / `emailStaffRescheduled` / `emailStaffCancelled` | `STAFF_CREATED` / `STAFF_RESCHEDULED` / `STAFF_CANCELLED` |
+| `client-notifications.booking-notice-due` (отложенное, только с текущим `sendAt` уведомления) | `CREATED`/`RESCHEDULED`: `notifyClient`, запись `PENDING`/`CONFIRMED`, для переноса время не равно `fromStartAt`; `CANCELLED`: запись `CANCELLED` | по `emailStaffCreated` / `emailStaffRescheduled` / `emailStaffCancelled` | `STAFF_CREATED` / `STAFF_RESCHEDULED` / `STAFF_CANCELLED` |
 | `booking.review-request-due` | запись `COMPLETED`, отзывы филиала включены, отзыва нет | review-request | `REVIEW_REQUEST` |
 
 - Письмо - только при email клиента; SMS - по своим условиям ниже (настройка, подключение, телефон, ночь).
@@ -185,9 +187,11 @@ clientWarnedById String?   // null при отметке доставленны�
 - **Самостоятельные события** (`SELF_BOOKED` при создании подтверждённой онлайн-записи, `SELF_RESCHEDULED` при переносе
   клиентом, `REQUEST_CONFIRMED` при подтверждении заявки салоном): `SmsMessage` при обработке события записи,
   `sendAt = eventSendAt(now)`. Заявка (`PENDING`) SMS не получает.
-- **Действия сотрудника** (`STAFF_CREATED`, `STAFF_RESCHEDULED`, `STAFF_CANCELLED`): существующий `clientNoticeAt`
-  (2 минуты, склейка серии) общий для письма и SMS. `clientNoticeAt = eventSendAt(now + 2 мин)`. Отмена сотрудником
-  ставит `clientNoticeType = CANCELLED` вместо письма сразу. Cron `sendClientNotices` публикует `booking.client-notice-due`, подписчик решает по
+- **Действия сотрудника** (`STAFF_CREATED`, `STAFF_RESCHEDULED`, `STAFF_CANCELLED`): одно ожидающее уведомление на
+  запись (`BookingClientNotice`, 2 минуты, склейка серии) общее для письма и SMS. `BookingNoticeScheduler` ведёт его по
+  событиям записи: `sendAt = eventSendAt(occurredAt + 2 мин)`, «было» - от первого изменения серии. Отмена сотрудником
+  ставит `CANCELLED`. Каждый новый `sendAt` публикует отложенное `client-notifications.booking-notice-due`
+  (`deliverAt`); `BookingNoticeSender` отправляет только событие с текущим `sendAt` и решает по
   текущему состоянию: письмо - по `email*` и наличию email, SMS - по `sms*`, подключению и телефону. Отменённая
   после создания запись в одной серии - ничего.
 - **Напоминания** - cron раз в минуту (`ClientRemindersCron`). Для каждого включённого напоминания подключённого

@@ -9,6 +9,7 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { InventoryValuationCalculator } from '../calculators/inventory-valuation.calculator.js';
 import { InventoryBalanceLockService } from './inventory-balance-lock.service.js';
+import { InventoryReverseLine } from '../interfaces/inventory-reverse-line.interface.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 
 @Injectable()
@@ -18,19 +19,24 @@ export class InventorySaleReversalService {
     private readonly balanceLocks: InventoryBalanceLockService,
   ) {}
 
+  /**
+   * Puts sold stock of an order back: every remaining quantity (void), or the given parts of
+   * its lines (a return). Lines without a sale movement (untracked) are skipped.
+   */
   async reverse(
-    locationId: string,
-    orderId: string,
-    occurredAt: Date,
     tx: Prisma.TransactionClient,
-    orderItemId?: string,
-    quantitiesByOrderItem: Map<string, Prisma.Decimal> = new Map(),
-    returnItemByOrderItem: Map<string, string> = new Map(),
+    orderId: string,
+    lines?: readonly InventoryReverseLine[],
+    occurredAt = new Date(),
   ): Promise<void> {
+    const requested = lines
+      ? new Map(lines.map((line) => [line.orderItemId, line]))
+      : null;
+    const orderItemId = requested ? { in: [...requested.keys()] } : undefined;
+    if (requested?.size === 0) return;
     const originals = await tx.inventoryMovement.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
-        locationId,
         orderId,
         orderItemId,
         type: InventoryMovementType.SALE,
@@ -42,7 +48,6 @@ export class InventorySaleReversalService {
     const reversed = await tx.inventoryMovement.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
-        locationId,
         orderId,
         orderItemId,
         type: InventoryMovementType.SALE_REVERSAL,
@@ -73,8 +78,8 @@ export class InventorySaleReversalService {
       const reversedQuantity =
         reversedByOrderItem.get(movement.orderItemId) ?? new Prisma.Decimal(0);
       const remaining = soldQuantity.minus(reversedQuantity);
-      const requested = quantitiesByOrderItem.get(movement.orderItemId);
-      const quantity = requested ?? remaining;
+      const quantity =
+        requested?.get(movement.orderItemId)?.quantity ?? remaining;
       if (quantity.lte(0) || remaining.lte(0)) return [];
       if (quantity.gt(remaining)) {
         throw new AppException(
@@ -122,15 +127,15 @@ export class InventorySaleReversalService {
       });
       await tx.inventoryMovement.create({
         data: {
-          locationId,
+          locationId: movement.locationId,
           productLocationId: movement.productLocationId,
           orderId,
           orderItemId: movementOrderItemId,
           orderReturnItemId:
-            returnItemByOrderItem.get(movementOrderItemId) ?? null,
+            requested?.get(movementOrderItemId)?.orderReturnItemId ?? null,
           sourceType: InventoryMovementSourceType.ORDER,
           sourceId: orderId,
-          sourceLocationId: locationId,
+          sourceLocationId: movement.locationId,
           type: InventoryMovementType.SALE_REVERSAL,
           productId: movement.productId,
           productName: movement.productName,

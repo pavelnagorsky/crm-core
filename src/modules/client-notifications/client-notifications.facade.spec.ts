@@ -93,6 +93,8 @@ function setup({
     messages as unknown as SmsMessageService,
     outbox as unknown as SmsOutboxService,
     shortLinks as unknown as BookingShortLinkService,
+    {} as never,
+    {} as never,
   );
   return { facade, outbox, messages, shortLinks, connections, locations };
 }
@@ -124,17 +126,6 @@ describe('ClientNotificationsFacade', () => {
     const { facade, shortLinks } = setup();
     await expect(facade.resolveShortLink('Ab3dE7k')).resolves.toBe('b1');
     expect(shortLinks.resolve).toHaveBeenCalledWith('Ab3dE7k');
-  });
-
-  it('emailSettings reads the row or the defaults', async () => {
-    const { facade } = setup({
-      row: { ...defaultClientNotifications('l1'), emailStaffCancelled: false },
-    });
-    await expect(facade.emailSettings('l1')).resolves.toEqual({
-      staffCreated: true,
-      staffRescheduled: true,
-      staffCancelled: false,
-    });
   });
 
   it('smsSummary flags a problem by the last SMS', async () => {

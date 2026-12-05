@@ -350,7 +350,6 @@ Lua-скрипты проверить интеграционным тестом 
 | `booking-traffic/services/booking-traffic.service.ts` | `purgeExpiredStats` | 1-го числа 04:40 |
 | `bookings/services/booking-cron.service.ts` | `sendReminders` | каждые 15 мин |
 | | `sendReviewRequests` | каждый час |
-| | `sendClientNotices` | каждую минуту |
 | | `purgeClickIds` | 04:00 |
 | | `completeElapsed` | каждые 10 мин |
 | `files/services/private-file-cleanup.service.ts` | `purgeUnattached` | каждый час |

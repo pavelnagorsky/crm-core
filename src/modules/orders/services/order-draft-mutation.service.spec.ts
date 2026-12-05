@@ -19,17 +19,17 @@ describe('OrderDraftMutationService transaction boundaries', () => {
         totalAmount: new Prisma.Decimal(0),
       } as unknown as OrderWithItems;
       const tx = { order: { update: vi.fn() } };
-      const audit = { record: vi.fn() };
+      const audit = { publish: vi.fn() };
       let changesWritten = false;
       const persistence = {
         inTransaction: async (run: (client: typeof tx) => Promise<unknown>) => {
           await run(tx);
           changesWritten = true;
           // The entry joins the transaction, so a failed commit takes it back.
-          expect(audit.record).toHaveBeenCalledExactlyOnceWith(
+          expect(audit.publish).toHaveBeenCalledExactlyOnceWith(
             tx,
             expect.anything(),
-            ...Array(7).fill(expect.anything()),
+            expect.anything(),
           );
           throw new Error('commit failed');
         },

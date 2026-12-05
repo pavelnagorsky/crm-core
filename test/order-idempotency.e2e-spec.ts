@@ -5,7 +5,7 @@ import { PaymentMethod, PaymentType, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { OrderPaymentsFacade } from '../src/modules/orders/order-payments.facade.js';
-import { OrdersFacade } from '../src/modules/orders/orders.facade.js';
+import { OrderCreationService } from '../src/modules/orders/services/order-creation.service.js';
 import { OrderProductTransitionService } from '../src/modules/orders/services/order-product-transition.service.js';
 import { OrderReturnService } from '../src/modules/orders/services/order-return.service.js';
 import { NESTED_PAYMENT_KEY_PREFIX } from '../src/modules/payments/constants/payment.constants.js';
@@ -34,7 +34,7 @@ describe.skipIf(!url)('Order idempotency on PostgreSQL', () => {
     adapter: new PrismaPg({ connectionString: url }),
   });
   let app: INestApplication;
-  let orders: OrdersFacade;
+  let creation: OrderCreationService;
   let orderPayments: OrderPaymentsFacade;
   // The services themselves: their results carry the payment and the refund.
   let transitions: OrderProductTransitionService;
@@ -52,7 +52,7 @@ describe.skipIf(!url)('Order idempotency on PostgreSQL', () => {
     }).compile();
     app = moduleRef.createNestApplication();
     await app.init();
-    orders = app.get(OrdersFacade);
+    creation = app.get(OrderCreationService);
     orderPayments = app.get(OrderPaymentsFacade);
     transitions = app.get(OrderProductTransitionService);
     returns = app.get(OrderReturnService);
@@ -110,7 +110,7 @@ describe.skipIf(!url)('Order idempotency on PostgreSQL', () => {
   async function draftSale(
     current: Fixture,
   ): Promise<{ id: string; itemId: string; total: string }> {
-    const order = await orders.create(
+    const order = await creation.create(
       current.locationId,
       { items: [{ productId: current.productId, quantity: '2' }] },
       actor,
@@ -233,7 +233,7 @@ describe.skipIf(!url)('Order idempotency on PostgreSQL', () => {
 
     // The same key with another request.
     await expect(
-      orders.createReturn(
+      returns.create(
         locationId,
         sale.id,
         {
@@ -268,7 +268,7 @@ describe.skipIf(!url)('Order idempotency on PostgreSQL', () => {
       },
     });
     await expect(
-      orders.confirmItems(
+      transitions.confirmItems(
         locationId,
         sale.id,
         {
@@ -290,7 +290,7 @@ describe.skipIf(!url)('Order idempotency on PostgreSQL', () => {
     await db.paymentOperation.deleteMany({ where: { orderId: sale.id } });
 
     // Confirmed without a payment, then a return whose key an older return row holds.
-    await orders.confirmItems(
+    await transitions.confirmItems(
       locationId,
       sale.id,
       {
@@ -313,7 +313,7 @@ describe.skipIf(!url)('Order idempotency on PostgreSQL', () => {
       },
     });
     await expect(
-      orders.createReturn(
+      returns.create(
         locationId,
         sale.id,
         {

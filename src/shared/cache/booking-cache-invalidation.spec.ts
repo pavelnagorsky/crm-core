@@ -2,6 +2,9 @@ import { Prisma, ServiceStatus } from '@prisma/client';
 import { AuditActorRole } from '../../modules/audit/enums/audit-actor-role.enum.js';
 import { BrandService } from '../../modules/brand/services/brand.service.js';
 import { LocationService } from '../../modules/location/services/location.service.js';
+import { ProductAuditService } from '../../modules/products/services/product-audit.service.js';
+import { ProductCatalogService } from '../../modules/products/services/product-catalog.service.js';
+import { ProductCategoriesService } from '../../modules/products/services/product-categories.service.js';
 import { ProductsService } from '../../modules/products/services/products.service.js';
 import { ServiceCatalogFacade } from '../../modules/services/catalog/service-catalog.facade.js';
 import { ServiceWriteService } from '../../modules/services/service-write/services/service-write.service.js';
@@ -107,16 +110,20 @@ describe('Cache invalidation through domain writes', () => {
         work(db),
       ),
     };
-    const products = new ProductsService(
+    const locations = { getBookingSettings: async () => ({ brandId: 'brand' }) };
+    const products = new ProductsService(db as never, locations as never, cache);
+    const audit = new ProductAuditService({ publish: vi.fn() } as never);
+    const catalog = new ProductCatalogService(
       db as never,
-      { getBookingSettings: async () => ({ brandId: 'brand' }) } as never,
+      locations as never,
       cache,
-      { publish: vi.fn() } as never,
+      audit,
+      new ProductCategoriesService(db as never, cache, audit),
     );
     await products.listForPublicCatalog('a');
     await products.listForPublicCatalog('b');
     expect(db.product.findMany).toHaveBeenCalledTimes(1);
-    await products.update('brand', 'product', { name: 'New' }, actor);
+    await catalog.update('brand', 'product', { name: 'New' }, actor);
     expect((await products.listForPublicCatalog('a'))[0].product.name).toBe(
       'New',
     );
@@ -164,15 +171,18 @@ describe('Cache invalidation through domain writes', () => {
       getBookingSettings: async () => ({ brandId: 'brand' }),
       findById: async () => ({ brandId: 'brand', currency: 'BYN' }),
     };
-    const products = new ProductsService(
+    const products = new ProductsService(db as never, locations as never, cache);
+    const audit = new ProductAuditService({ publish: vi.fn() } as never);
+    const catalog = new ProductCatalogService(
       db as never,
       locations as never,
       cache,
-      { publish: vi.fn() } as never,
+      audit,
+      new ProductCategoriesService(db as never, cache, audit),
     );
     await products.listForPublicCatalog('a');
     await products.listForPublicCatalog('b');
-    await products.upsertLocation(
+    await catalog.upsertLocation(
       'a',
       'product',
       { retailPrice: '20', status: 'ACTIVE', trackInventory: false } as never,

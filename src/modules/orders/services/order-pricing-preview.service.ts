@@ -39,8 +39,7 @@ import {
   requestedChoice,
   storedChoice,
 } from '../rules/order-product-price.rules.js';
-import { OrderAbonementSaleService } from './order-abonement-sale.service.js';
-import { OrderCertificateSaleService } from './order-certificate-sale.service.js';
+import { OrderFixedPriceSales } from './order-fixed-price-sales.service.js';
 import { OrderDraftService } from './order-draft.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
 import { OrderProductPricingService } from './order-product-pricing.service.js';
@@ -63,8 +62,7 @@ export class OrderPricingPreviewService {
     private readonly productPricing: OrderProductPricingService,
     private readonly visits: BookingVisitsService,
     private readonly inventory: InventoryFacade,
-    private readonly certificateSales: OrderCertificateSaleService,
-    private readonly abonementSales: OrderAbonementSaleService,
+    private readonly fixedSales: OrderFixedPriceSales,
   ) {}
 
   async preview(
@@ -149,17 +147,17 @@ export class OrderPricingPreviewService {
       lines.map((line, index) => ({ ...line, price: quote.lines[index] })),
       access,
     );
-    const certificates = await this.certificateSales.resolve(
+    const certificates = await this.fixedSales.certificates.resolve(
       locationId,
       dto.certificates ?? [],
     );
-    const abonements = await this.abonementSales.resolve(
+    const abonements = await this.fixedSales.abonements.resolve(
       locationId,
       dto.abonements ?? [],
     );
-    const certificatesTotal = this.certificateSales
+    const certificatesTotal = this.fixedSales.certificates
       .total(certificates)
-      .plus(this.abonementSales.total(abonements));
+      .plus(this.fixedSales.abonements.total(abonements));
     return {
       currency: location.currency,
       context: scope.visit

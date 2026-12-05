@@ -10,6 +10,8 @@ import { ClientNotificationsController } from './controllers/client-notification
 import { ClientRemindersCron } from './jobs/client-reminders.cron.js';
 import { SmsStatusCron } from './jobs/sms-status.cron.js';
 import { BookingEmailService } from './services/booking-email.service.js';
+import { BookingNoticePreviewService } from './services/booking-notice-preview.service.js';
+import { BookingNoticeService } from './services/booking-notice.service.js';
 import { BookingShortLinkService } from './services/booking-short-link.service.js';
 import { BookingSmsService } from './services/booking-sms.service.js';
 import { ClientNotificationSettingsService } from './services/client-notification-settings.service.js';
@@ -25,11 +27,14 @@ import { SmsQueueService } from './services/sms-queue.service.js';
 import { SmsReadyConnectionService } from './services/sms-ready-connection.service.js';
 import { SmsTestService } from './services/sms-test.service.js';
 import { BookingEventsSubscriber } from './subscribers/booking-events.subscriber.js';
+import { BookingNoticeScheduler } from './subscribers/booking-notice-scheduler.subscriber.js';
+import { BookingNoticeSender } from './subscribers/booking-notice-sender.subscriber.js';
 import { BookingPendingEmailsSubscriber } from './subscribers/booking-pending-emails.subscriber.js';
 
 /**
  * Client SMS and booking emails: settings, texts, night, reminders, queue, log and delivery
- * statuses. Booking events reach the client through `BookingEventsSubscriber`.
+ * statuses. Booking events reach the client through `BookingEventsSubscriber`; staff changes wait
+ * out the undo window in `BookingNoticeScheduler` and go out from `BookingNoticeSender`.
  */
 @Module({
   imports: [
@@ -45,6 +50,10 @@ import { BookingPendingEmailsSubscriber } from './subscribers/booking-pending-em
   providers: [
     BookingEmailService,
     BookingEventsSubscriber,
+    BookingNoticePreviewService,
+    BookingNoticeScheduler,
+    BookingNoticeSender,
+    BookingNoticeService,
     BookingPendingEmailsSubscriber,
     BookingShortLinkService,
     BookingSmsService,

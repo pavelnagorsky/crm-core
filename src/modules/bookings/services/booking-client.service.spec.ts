@@ -9,7 +9,6 @@ import { pricingContextStub } from '../../pricing/testing/pricing-context.stub.j
 import { BookingClientService } from './booking-client.service.js';
 import { BookingRepricingService } from './write/booking-repricing.service.js';
 import { BookingRescheduleService } from './write/booking-reschedule.service.js';
-import { clientNotificationsStub } from '../testing/client-notifications.stub.js';
 
 function setup() {
   const old = booking({
@@ -66,7 +65,6 @@ function setup() {
     { quoteVisitDrafts: vi.fn(async () => null) } as never,
     bookingAbonementStub(),
   );
-  const clientNotifications = clientNotificationsStub();
   const reschedule = new BookingRescheduleService(
     db as never,
     calendar as never,
@@ -76,7 +74,6 @@ function setup() {
     write as never,
     slots as never,
     repricing,
-    clientNotifications as never,
     events as never,
   );
   const service = new BookingClientService(
@@ -96,7 +93,6 @@ function setup() {
     events,
     staff,
     location,
-    clientNotifications,
   };
 }
 
@@ -117,7 +113,6 @@ describe('Client booking changes', () => {
       events,
       calendar,
       staff,
-      clientNotifications,
     } = setup();
     await service.rescheduleByClient(old, {
       startAt: '2026-10-29T14:00:00',
@@ -154,10 +149,6 @@ describe('Client booking changes', () => {
     expect(tx.booking.update.mock.calls[0][0].data).toEqual({
       startAt: new Date('2026-10-29T11:00:00Z'),
       endAt: new Date('2026-10-29T12:00:00Z'),
-      clientNoticeAt: null,
-      clientNoticeType: null,
-      clientNoticeFromStartAt: null,
-      clientNoticeFromTotal: null,
       items: {
         update: [
           {
@@ -179,7 +170,6 @@ describe('Client booking changes', () => {
       expect.objectContaining({ role: AuditActorRole.CLIENT }),
       null,
     );
-    expect(clientNotifications.emailSettings).not.toHaveBeenCalled();
   });
 
   it('rejects a price other than the one of the slot with PRICE_CHANGED, before any write', async () => {

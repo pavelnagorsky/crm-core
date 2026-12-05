@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -51,4 +52,14 @@ export class ConfirmOrderItemsDto {
   @ValidateNested()
   @Type(() => PaymentDetailsDto)
   payment?: PaymentDetailsDto;
+
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    description:
+      'When a tracked product lacks stock, receive the missing quantity as a stock adjustment («Найден при продаже») at the current average cost in the same transaction. Only with inventory:write; otherwise, or without it, a shortfall is 409 INVENTORY_INSUFFICIENT_STOCK { lines: [{ productId, productName, unit, missingQuantity }] }. Not part of the request hash: resend with the same key.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  adjustMissingStock?: boolean;
 }

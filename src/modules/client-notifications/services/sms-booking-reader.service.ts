@@ -24,6 +24,7 @@ const NOTICE_BOOKING_SELECT = {
   endAt: true,
   clientEmail: true,
   notifyClient: true,
+  cancellationReason: true,
   items: {
     select: {
       staffName: true,
@@ -69,6 +70,7 @@ export class SmsBookingReader {
       endAt: row.endAt,
       clientEmail: row.clientEmail,
       notifyClient: row.notifyClient,
+      cancellationReason: row.cancellationReason,
       items: row.items,
     };
   }

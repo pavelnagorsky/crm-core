@@ -8,7 +8,7 @@ import { OrderEventData } from '../interfaces/order-event-data.interface.js';
 
 export const OrderCreated = defineDomainEvent<OrderEventData>('order.created');
 
-/** Lines or the promo code of a draft changed, products added to a visit, a return posted. */
+/** Lines or the promo code of a draft changed, products added to a visit. */
 export const OrderUpdated = defineDomainEvent<OrderEventData>('order.updated');
 
 export const OrderDeleted = defineDomainEvent<OrderEventData>('order.deleted');
@@ -23,7 +23,7 @@ export const OrderItemsConfirmed = defineDomainEvent<OrderEventData>(
   'order.items-confirmed',
 );
 
-/** Product lines returned by the client. */
+/** Product lines returned by the client: one event per return, with its history entry. */
 export const OrderItemsReturned = defineDomainEvent<OrderEventData>(
   'order.items-returned',
 );

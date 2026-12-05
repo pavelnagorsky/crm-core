@@ -24,8 +24,6 @@ import {
 } from '../events/booking.events.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { PreparedBookingReservation } from '../interfaces/prepared-booking-reservation.interface.js';
-import { NO_CLIENT_NOTICE } from '../rules/booking-client-notice.rules.js';
-import { clientNotificationsStub } from '../testing/client-notifications.stub.js';
 import { bookingItemPrices } from '../testing/factories/booking-item-prices.factory.js';
 import { booking } from '../testing/factories/booking.factory.js';
 import { BookingFixtureOptions } from '../testing/interfaces/booking-fixture-options.interface.js';
@@ -88,13 +86,12 @@ function lifecycleSetup(stored: BookingWithItems) {
       findBookingOrder: vi.fn().mockResolvedValue(null),
     } as never,
     {
-      lockUnchangedBooking: vi.fn().mockResolvedValue(NO_CLIENT_NOTICE),
+      lockUnchangedBooking: vi.fn(),
       lockActiveLocation: vi.fn(),
     } as never,
     events,
     { restoreBookingEvents: vi.fn() } as never,
     { paidAmount: vi.fn() } as never,
-    clientNotificationsStub() as never,
   );
   return { service, tx, published };
 }
@@ -148,7 +145,6 @@ describe('Every bookings path publishes an event', () => {
           status,
           isCustomTime: false,
           notifyClient: true,
-          clientNotice: NO_CLIENT_NOTICE,
           notes: null,
           internalNotes: null,
           products: [],

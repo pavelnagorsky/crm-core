@@ -196,7 +196,6 @@ export class BookingReservationService {
         trafficTouch: traffic.touch ? { create: traffic.touch } : undefined,
         isCustomTime: input.isCustomTime,
         notifyClient: input.notifyClient,
-        ...input.clientNotice,
         bookingPageId: attribution.bookingPageId,
         bookingWidgetId: attribution.bookingWidgetId,
         clientFirstName: client.firstName,

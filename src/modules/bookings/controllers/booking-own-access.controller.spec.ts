@@ -44,6 +44,12 @@ describe('Staff booking API', () => {
     {} as never,
     reviews as never,
     { find: vi.fn().mockResolvedValue(null) } as never,
+    {
+      forBooking: vi.fn().mockResolvedValue(null),
+      forBookings: vi.fn().mockResolvedValue(new Map()),
+      afterCreate: vi.fn().mockResolvedValue(null),
+      afterEdit: vi.fn().mockResolvedValue(null),
+    } as never,
   );
   const review = {
     id: 'review-1',
@@ -297,6 +303,7 @@ describe('Staff booking API', () => {
       expect.objectContaining({ id: 'user-1' }),
       false,
       'anna',
+      false,
     );
     expect(result.responseValue).toEqual({
       id: current.id,
@@ -313,6 +320,7 @@ describe('Staff booking API', () => {
       expect.anything(),
       true,
       undefined,
+      true,
     );
   });
 

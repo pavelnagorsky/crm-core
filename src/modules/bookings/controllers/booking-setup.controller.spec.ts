@@ -23,6 +23,7 @@ import { BookingCreateFacade } from '../booking-create.facade.js';
 import { BookingsFacade } from '../bookings.facade.js';
 import { BookingsExportService } from '../export/services/bookings-export.service.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
+import { BookingClientNoticeReadService } from '../services/read/booking-client-notice-read.service.js';
 import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
 import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
 import { BookingReadService } from '../services/read/booking-read.service.js';
@@ -156,6 +157,7 @@ describe('Public booking setup products (HTTP)', () => {
         { provide: BookingsExportService, useValue: {} },
         { provide: BookingAccessService, useValue: {} },
         { provide: BookingReviewRequestReadService, useValue: {} },
+        { provide: BookingClientNoticeReadService, useValue: {} },
         {
           provide: BookingPagesService,
           useValue: { getPublishedBySlug: vi.fn().mockResolvedValue(channel) },

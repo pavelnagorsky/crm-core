@@ -1,21 +1,13 @@
-import {
-  BookingStatus,
-  ClientNoticeType,
-  Prisma,
-  SmsMessageKind,
-} from '@prisma/client';
+import { BookingStatus, Prisma, SmsMessageKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { BookingChange } from '../../bookings/enums/booking-change.enum.js';
 import { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
-import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
-import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
 import { BookingEmailService } from '../services/booking-email.service.js';
 import { BookingSmsService } from '../services/booking-sms.service.js';
 import { DomainEventInbox } from '../../domain-events/services/domain-event-inbox.service.js';
-import { ClientNotificationSettingsService } from '../services/client-notification-settings.service.js';
 import { SmsBookingReader } from '../services/sms-booking-reader.service.js';
 import { SmsLocationService } from '../services/sms-location.service.js';
 import { BookingEventsSubscriber } from './booking-events.subscriber.js';
@@ -44,6 +36,7 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     clientFirstName: 'Анна',
     clientLastName: 'Петрова',
     notifyClient: true,
+    cancellationReason: null,
     staffNames: ['Ольга'],
     items: [
       {
@@ -78,7 +71,6 @@ function event<T>(
 
 function setup({
   current = booking() as NoticeBooking | null,
-  row = defaultClientNotifications('l1') as ClientNotificationsRow,
   reviewsEnabled = true,
   reviewed = false,
 } = {}) {
@@ -105,7 +97,6 @@ function setup({
     queueReviewRequest: vi.fn(),
   };
   const sms = { queueEvent: vi.fn(), queueReviewRequest: vi.fn() };
-  const settings = { get: vi.fn().mockResolvedValue(row) };
   const locations = {
     reviewsEnabled: vi.fn().mockResolvedValue(reviewsEnabled),
   };
@@ -120,7 +111,6 @@ function setup({
     inbox as unknown as DomainEventInbox,
     emails as unknown as BookingEmailService,
     sms as unknown as BookingSmsService,
-    settings as unknown as ClientNotificationSettingsService,
     locations as unknown as SmsLocationService,
     reviews as unknown as ReviewsFacade,
   );
@@ -389,136 +379,6 @@ describe('BookingEventsSubscriber', () => {
       await ctx.subscriber.onRestored(e);
       await ctx.subscriber.onRestored(e);
       expect(ctx.emails.queueStatus).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('BookingClientNoticeDue', () => {
-    const notice = (
-      type: ClientNoticeType,
-      overrides: Partial<{
-        previousStartAt: string | null;
-        previousServicesTotal: string | null;
-        cancellationReason: string | null;
-      }> = {},
-    ) =>
-      event(
-        'booking.client-notice-due',
-        {
-          bookingId: 'b1',
-          notice: type,
-          previousStartAt: null,
-          previousServicesTotal: null,
-          cancellationReason: null,
-          ...overrides,
-        },
-        AuditActorRole.SYSTEM,
-      );
-
-    it('created: the email by the setting and the staff SMS', async () => {
-      const on = setup();
-      await on.subscriber.onClientNoticeDue(notice(ClientNoticeType.CREATED));
-      expect(on.emails.queueCreated).toHaveBeenCalledTimes(1);
-      expect(on.sms.queueEvent).toHaveBeenCalledWith(
-        tx,
-        expect.anything(),
-        SmsMessageKind.STAFF_CREATED,
-      );
-
-      const off = setup({
-        row: { ...defaultClientNotifications('l1'), emailStaffCreated: false },
-      });
-      await off.subscriber.onClientNoticeDue(notice(ClientNoticeType.CREATED));
-      expect(off.emails.queueCreated).not.toHaveBeenCalled();
-      expect(off.sms.queueEvent).toHaveBeenCalledTimes(1);
-    });
-
-    it('rescheduled: the old time and total from the notice', async () => {
-      const ctx = setup();
-      await ctx.subscriber.onClientNoticeDue(
-        notice(ClientNoticeType.RESCHEDULED, {
-          previousStartAt: BEFORE.startAt,
-          previousServicesTotal: '35.00',
-        }),
-      );
-      expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
-        tx,
-        expect.anything(),
-        'RESCHEDULED',
-        {
-          previousStartAt: new Date(BEFORE.startAt),
-          previousServicesTotal: '35.00',
-        },
-      );
-      expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
-        tx,
-        expect.anything(),
-        SmsMessageKind.STAFF_RESCHEDULED,
-      );
-    });
-
-    it('cancelled: the reason, for a cancelled booking only', async () => {
-      const ctx = setup({
-        current: booking({ status: BookingStatus.CANCELLED }),
-      });
-      await ctx.subscriber.onClientNoticeDue(
-        notice(ClientNoticeType.CANCELLED, {
-          cancellationReason: 'Мастер заболел',
-        }),
-      );
-      expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
-        tx,
-        expect.anything(),
-        'CANCELLED',
-        { cancellationReason: 'Мастер заболел' },
-      );
-      expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
-        tx,
-        expect.anything(),
-        SmsMessageKind.STAFF_CANCELLED,
-      );
-
-      const restored = setup();
-      await restored.subscriber.onClientNoticeDue(
-        notice(ClientNoticeType.CANCELLED),
-      );
-      nothingSent(restored);
-    });
-
-    it('an outdated notice sends nothing', async () => {
-      const cases = [
-        // The visit started.
-        {
-          ctx: setup({
-            current: booking({ startAt: new Date(NOW.getTime() - 1) }),
-          }),
-          e: notice(ClientNoticeType.CREATED),
-        },
-        // The client asked not to be told.
-        {
-          ctx: setup({ current: booking({ notifyClient: false }) }),
-          e: notice(ClientNoticeType.CREATED),
-        },
-        // Cancelled since.
-        {
-          ctx: setup({ current: booking({ status: BookingStatus.CANCELLED }) }),
-          e: notice(ClientNoticeType.CREATED),
-        },
-        // Moved back to the time the client knows.
-        {
-          ctx: setup({
-            current: booking({ startAt: new Date(BEFORE.startAt) }),
-          }),
-          e: notice(ClientNoticeType.RESCHEDULED, {
-            previousStartAt: BEFORE.startAt,
-          }),
-        },
-        // A move without the old time.
-        { ctx: setup(), e: notice(ClientNoticeType.RESCHEDULED) },
-      ];
-      for (const { ctx, e } of cases) {
-        await ctx.subscriber.onClientNoticeDue(e);
-        nothingSent(ctx);
-      }
     });
   });
 

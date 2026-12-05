@@ -23,6 +23,7 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     clientFirstName: 'Анна',
     clientLastName: 'Петрова',
     notifyClient: true,
+    cancellationReason: null,
     staffNames: ['Ольга', 'Ольга'],
     items: [
       {

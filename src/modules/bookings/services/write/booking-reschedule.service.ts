@@ -8,7 +8,6 @@ import { hasStaffOverlap } from '../../../../shared/scheduling/has-staff-overlap
 import { resolveItemStaffAssignments } from '../../../../shared/scheduling/resolve-item-staff-assignments.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
-import { ClientNotificationsFacade } from '../../../client-notifications/client-notifications.facade.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
@@ -23,11 +22,6 @@ import {
   assertClientRescheduleTime,
   resolveClientRescheduleStart,
 } from '../../rules/booking-client.rules.js';
-import {
-  clientNoticeSendAt,
-  clientRescheduleClientNotice,
-  staffRescheduleClientNotice,
-} from '../../rules/booking-client-notice.rules.js';
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
 import { BookingRepricing } from '../../interfaces/booking-repricing.interface.js';
@@ -44,7 +38,6 @@ export class BookingRescheduleService {
     private readonly write: BookingWriteLockService,
     private readonly slots: BookingSlotLockService,
     private readonly repricing: BookingRepricingService,
-    private readonly clientNotifications: ClientNotificationsFacade,
     private readonly events: BookingEventsService,
   ) {}
 
@@ -110,16 +103,12 @@ export class BookingRescheduleService {
     const items = await this.movedItems(old, dto, startAt, location.timezone);
     // Prices of the new staff and time, if the caller re-prices.
     const priceWrite = (await hooks.prepare?.(items)) ?? {};
-    const emailOnMove = clientInitiated
-      ? false
-      : (await this.clientNotifications.emailSettings(old.locationId))
-          .staffRescheduled;
     return this.db.$transaction(
       async (tx) => {
         await hooks.beforeLock?.(tx);
         if (items.some((item) => item.endAt.getTime() > Date.now()))
           await this.write.lockActiveLocation(old.locationId, tx);
-        const notice = await this.write.lockUnchangedBooking(tx, old);
+        await this.write.lockUnchangedBooking(tx, old);
         await this.slots.lockSlots(items, location.timezone, tx);
         if (!manualInterval) {
           for (const item of items)
@@ -145,7 +134,6 @@ export class BookingRescheduleService {
         const nextStartAt = new Date(
           Math.min(...items.map((item) => item.startAt.getTime())),
         );
-        const now = new Date();
         const updated = await tx.booking.update({
           where: { id: old.id },
           data: {
@@ -155,27 +143,6 @@ export class BookingRescheduleService {
             endAt: new Date(
               Math.max(...items.map((item) => item.endAt.getTime())),
             ),
-            ...(clientInitiated
-              ? clientRescheduleClientNotice({ ...old, ...notice })
-              : staffRescheduleClientNotice(
-                  { ...old, ...notice },
-                  {
-                    startAt: nextStartAt,
-                    clientEmail: this.nextClientContact(
-                      old,
-                      data,
-                      'clientEmail',
-                    ),
-                    clientPhone: this.nextClientContact(
-                      old,
-                      data,
-                      'clientPhone',
-                    ),
-                  },
-                  emailOnMove,
-                  now,
-                  clientNoticeSendAt(now, location.timezone),
-                )),
           },
           include: bookingWithItemsInclude,
         });
@@ -228,7 +195,9 @@ export class BookingRescheduleService {
     timezone: string,
   ): Promise<BookingWithItems['items']> {
     const endAt =
-      dto.endAt !== undefined ? TimeUtils.localToUtc(dto.endAt, timezone) : null;
+      dto.endAt !== undefined
+        ? TimeUtils.localToUtc(dto.endAt, timezone)
+        : null;
     if (endAt && endAt.getTime() <= startAt.getTime()) {
       throw new AppException(
         ErrorCode.BOOKING_INVALID_INTERVAL,
@@ -263,15 +232,6 @@ export class BookingRescheduleService {
       tx,
     );
     await this.saveItemSchedule(booking.locationId, booking.items, tx);
-  }
-
-  private nextClientContact(
-    old: BookingWithItems,
-    data: Prisma.BookingUpdateInput,
-    field: 'clientEmail' | 'clientPhone',
-  ): string | null {
-    const next = data[field];
-    return typeof next === 'string' || next === null ? next : old[field];
   }
 
   private async assignItemStaff(

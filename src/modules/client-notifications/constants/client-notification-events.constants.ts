@@ -4,7 +4,8 @@ import { BookingStatus } from '@prisma/client';
 export const CLIENT_NOTIFICATIONS_EVENTS_QUEUE = 'client-notifications.events';
 
 /** The pg-boss queue that cancels client emails a booking change made stale. */
-export const CLIENT_PENDING_EMAILS_QUEUE = 'client-notifications.pending-emails';
+export const CLIENT_PENDING_EMAILS_QUEUE =
+  'client-notifications.pending-emails';
 
 /** Subject type of `SmsMessageFailed`. */
 export const SMS_MESSAGE_SUBJECT = 'SMS_MESSAGE';
@@ -14,3 +15,11 @@ export const NOTICE_ACTIVE_STATUSES: readonly BookingStatus[] = [
   BookingStatus.PENDING,
   BookingStatus.CONFIRMED,
 ];
+
+/** The pg-boss queue that keeps the pending notice of a staff change in step with booking events. */
+export const CLIENT_BOOKING_NOTICE_QUEUE =
+  'client-notifications.booking-notice';
+
+/** The pg-boss queue that sends a pending notice once its undo window passed. */
+export const CLIENT_BOOKING_NOTICE_DUE_QUEUE =
+  'client-notifications.booking-notice-due';

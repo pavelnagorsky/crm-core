@@ -16,7 +16,7 @@ function booking(certificateCode: string | null): BookingWithItems {
 describe('certificateCode in booking responses', () => {
   it('shows the stored code with a hyphen, as the client reads it on the certificate', () => {
     expect(
-      BookingResponseDto.fromEntity(booking('K7M4QX2')).certificateCode,
+      BookingResponseDto.fromEntity(booking('K7M4QX2'), null).certificateCode,
     ).toBe('K7M-4QX2');
     expect(
       ClientBookingResponseDto.fromBooking(booking('K7M4QX2')).certificateCode,
@@ -25,7 +25,7 @@ describe('certificateCode in booking responses', () => {
 
   it('is null when the booking has no certificate', () => {
     expect(
-      BookingResponseDto.fromEntity(booking(null)).certificateCode,
+      BookingResponseDto.fromEntity(booking(null), null).certificateCode,
     ).toBeNull();
     expect(
       ClientBookingResponseDto.fromBooking(booking(null)).certificateCode,

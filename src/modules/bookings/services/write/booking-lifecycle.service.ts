@@ -10,7 +10,6 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
-import { ClientNotificationsFacade } from '../../../client-notifications/client-notifications.facade.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
@@ -23,12 +22,6 @@ import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { ElapsedBooking } from '../../interfaces/elapsed-booking.interface.js';
 import { canHaveStatus } from '../../rules/booking-initial-status.rules.js';
-import {
-  clientNoticeSendAt,
-  NO_CLIENT_NOTICE,
-  restoredClientNotice,
-  staffCancelClientNotice,
-} from '../../rules/booking-client-notice.rules.js';
 import {
   ACTIVE_BOOKING_STATUSES,
   AUTO_COMPLETABLE_STATUSES,
@@ -54,7 +47,6 @@ export class BookingLifecycleService {
     private readonly events: BookingEventsService,
     private readonly reschedule: BookingRescheduleService,
     private readonly payments: PaymentsFacade,
-    private readonly clientNotifications: ClientNotificationsFacade,
   ) {}
 
   updateStatus(
@@ -102,7 +94,7 @@ export class BookingLifecycleService {
       ? this.optionalReason(dto.reason)
       : null;
     const updated = await this.db.$transaction(async (tx) => {
-      const notice = await this.write.lockUnchangedBooking(tx, old);
+      await this.write.lockUnchangedBooking(tx, old);
       // The visit may have started while waiting for the lock.
       if (byClient) assertClientCanConfirmBooking(old);
       if (ACTIVE_BOOKING_STATUSES.includes(dto.status)) {
@@ -115,10 +107,6 @@ export class BookingLifecycleService {
         where: { id: bookingId },
         data: {
           status: dto.status,
-          ...(ACTIVE_BOOKING_STATUSES.includes(dto.status)
-            ? old.status === BookingStatus.CANCELLED &&
-              restoredClientNotice(notice, old.startAt)
-            : NO_CLIENT_NOTICE),
           ...(old.status === BookingStatus.CANCELLED
             ? { cancelledAt: null, cancelledBy: null, cancellationReason: null }
             : {}),
@@ -156,7 +144,6 @@ export class BookingLifecycleService {
       where: { id: booking.id },
       data: {
         status: BookingStatus.COMPLETED,
-        ...NO_CLIENT_NOTICE,
       },
       include: bookingWithItemsInclude,
     });
@@ -321,7 +308,6 @@ export class BookingLifecycleService {
         where: { id: booking.id },
         data: {
           deletedAt: new Date(),
-          ...NO_CLIENT_NOTICE,
         },
         include: bookingWithItemsInclude,
       });
@@ -368,22 +354,10 @@ export class BookingLifecycleService {
       );
     }
     const storedReason = this.optionalReason(reason);
-    // Staff cancellations wait out the undo window like other staff changes.
-    const staffNotice =
-      cancelledBy === CancelledBy.STAFF
-        ? {
-            emailEnabled: (
-              await this.clientNotifications.emailSettings(booking.locationId)
-            ).staffCancelled,
-            timezone: (await this.locationService.getLocale(booking.locationId))
-              .timezone,
-          }
-        : null;
     const updated = await this.db.$transaction(async (tx) => {
-      const notice = await this.write.lockUnchangedBooking(tx, booking);
+      await this.write.lockUnchangedBooking(tx, booking);
       if (cancelledBy === CancelledBy.CLIENT)
         assertClientCanManageBooking(booking);
-      const now = new Date();
       const result = await tx.booking.update({
         where: { id: booking.id },
         data: {
@@ -391,14 +365,6 @@ export class BookingLifecycleService {
           cancelledBy,
           cancelledAt: new Date(),
           cancellationReason: storedReason,
-          ...(staffNotice
-            ? staffCancelClientNotice(
-                { ...booking, ...notice },
-                staffNotice.emailEnabled,
-                now,
-                clientNoticeSendAt(now, staffNotice.timezone),
-              )
-            : NO_CLIENT_NOTICE),
           items: { updateMany: { where: {}, data: { calendarEventId: null } } },
         },
         include: bookingWithItemsInclude,

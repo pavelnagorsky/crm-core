@@ -9,10 +9,6 @@ import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingsFacade } from '../bookings.facade.js';
 import {
-  clientNoticeToSend,
-  NO_CLIENT_NOTICE,
-} from '../rules/booking-client-notice.rules.js';
-import {
   CRON_BATCH_SIZE,
   reviewRequestWindow,
 } from '../rules/booking-cron.rules.js';
@@ -104,62 +100,6 @@ export class BookingCronService {
   }
 
   /**
-   * The notices queued by staff creating, moving or cancelling a booking, once the undo window
-   * passes: the claim and `BookingClientNoticeDue` go in one transaction. What to say follows
-   * the booking now; a notice that no longer applies is only cleared. Pages of
-   * `CRON_BATCH_SIZE` by due time, one claim after another.
-   */
-  @ExclusiveCron(CronExpression.EVERY_MINUTE)
-  async sendClientNotices(): Promise<void> {
-    const now = new Date();
-    let after: Booking | null = null;
-    for (;;) {
-      const bookings: Booking[] = await this.db.booking.findMany({
-        where: {
-          clientNoticeAt: { lte: now },
-          deletedAt: null,
-          location: ACTIVE_LOCATION_WHERE,
-          ...(after?.clientNoticeAt && {
-            OR: [
-              { clientNoticeAt: { gt: after.clientNoticeAt } },
-              { clientNoticeAt: after.clientNoticeAt, id: { gt: after.id } },
-            ],
-          }),
-        },
-        orderBy: [{ clientNoticeAt: 'asc' }, { id: 'asc' }],
-        take: CRON_BATCH_SIZE,
-      });
-      if (!bookings.length) return;
-
-      this.logger.log(`Sending ${bookings.length} queued client notice(s)`);
-
-      for (const booking of bookings) {
-        const notice = clientNoticeToSend(booking, now);
-        await this.claim(
-          booking,
-          {
-            // Restoring the version below would undo an edit made since the select; retry next minute.
-            where: {
-              id: booking.id,
-              deletedAt: null,
-              clientNoticeAt: booking.clientNoticeAt,
-              updatedAt: booking.updatedAt,
-              location: ACTIVE_LOCATION_WHERE,
-            },
-            // Bookkeeping, not an edit: keeps the version staff hold in an open form valid.
-            data: { ...NO_CLIENT_NOTICE, updatedAt: booking.updatedAt },
-          },
-          notice
-            ? (tx) => this.events.clientNoticeDue(tx, booking, notice)
-            : undefined,
-        );
-      }
-      if (bookings.length < CRON_BATCH_SIZE) return;
-      after = bookings[bookings.length - 1];
-    }
-  }
-
-  /**
    * Daily: erases ad click ids older than the retention period. They identify a visitor at the
    * ad platform; the click id type stays as evidence of the source.
    */
@@ -192,7 +132,7 @@ export class BookingCronService {
   private async claim(
     booking: Pick<Booking, 'id' | 'locationId'>,
     update: Prisma.BookingUpdateManyArgs,
-    publish?: (tx: Prisma.TransactionClient) => Promise<void>,
+    publish: (tx: Prisma.TransactionClient) => Promise<void>,
   ): Promise<void> {
     try {
       await this.db.$transaction(async (tx) => {
@@ -205,7 +145,7 @@ export class BookingCronService {
           return;
         const { count } = await tx.booking.updateMany(update);
         if (count !== 1) return;
-        await publish?.(tx);
+        await publish(tx);
       });
     } catch (error) {
       // Rolled back: the booking stays unmarked and the next run picks it up.

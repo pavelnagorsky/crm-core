@@ -13,7 +13,7 @@ import { ResolvedOrderDraft } from '../interfaces/resolved-order-draft.interface
 import { OrderStateRules } from '../rules/order-state.rules.js';
 import { orderItemSnapshot } from '../utils/order-item-snapshot.js';
 import { OrderDeleted, OrderUpdated } from '../events/order.events.js';
-import { OrderAuditService } from './order-audit.service.js';
+import { OrderEvents } from './order-events.service.js';
 import { OrderDraftService } from './order-draft.service.js';
 import { OrderProductPricingService } from './order-product-pricing.service.js';
 import { draftAdditionChanges } from '../utils/draft-addition-changes.js';
@@ -26,7 +26,7 @@ export class OrderDraftMutationService {
     private readonly drafts: OrderDraftService,
     private readonly persistence: OrderPersistenceService,
     private readonly stateAssertions: OrderStateRules,
-    private readonly audits: OrderAuditService,
+    private readonly events: OrderEvents,
     private readonly payments: PaymentsFacade,
     private readonly productPricing: OrderProductPricingService,
   ) {}
@@ -201,22 +201,21 @@ export class OrderDraftMutationService {
     itemChanges: Record<string, unknown>,
     promoCode?: { before: string | null; after: string | null },
   ): Promise<void> {
-    await this.audits.record(
-      tx,
-      OrderUpdated,
+    await this.events.publish(tx, OrderUpdated, {
+      order,
       brandId,
-      order.locationId,
-      order.id,
-      AuditEvent.ORDER_UPDATED,
-      AuditActionType.MODIFY,
       actor,
-      {
-        totalAmount: order.totalAmount.toFixed(2),
-        currency: order.currency,
-        itemChanges,
-        ...(promoCode && { promoCode }),
+      audit: {
+        eventType: AuditEvent.ORDER_UPDATED,
+        actionType: AuditActionType.MODIFY,
+        payload: {
+          totalAmount: order.totalAmount.toFixed(2),
+          currency: order.currency,
+          itemChanges,
+          ...(promoCode && { promoCode }),
+        },
       },
-    );
+    });
   }
 
   async delete(
@@ -241,20 +240,19 @@ export class OrderDraftMutationService {
           HttpStatus.CONFLICT,
         );
       await tx.order.delete({ where: { id: orderId } });
-      await this.audits.record(
-        tx,
-        OrderDeleted,
-        location.brandId,
-        locationId,
-        orderId,
-        AuditEvent.ORDER_DELETED,
-        AuditActionType.DELETE,
+      await this.events.publish(tx, OrderDeleted, {
+        order,
+        brandId: location.brandId,
         actor,
-        {
-          totalAmount: order.totalAmount.toFixed(2),
-          currency: order.currency,
+        audit: {
+          eventType: AuditEvent.ORDER_DELETED,
+          actionType: AuditActionType.DELETE,
+          payload: {
+            totalAmount: order.totalAmount.toFixed(2),
+            currency: order.currency,
+          },
         },
-      );
+      });
     });
   }
 

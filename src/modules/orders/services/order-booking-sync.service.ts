@@ -8,10 +8,8 @@ import {
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
-import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { BookingWithItems } from '../../bookings/interfaces/booking-with-items.interface.js';
 import { BookingStatus } from '../../bookings/enums/booking-status.enum.js';
 import { BookingVisitsService } from '../../bookings/visits/services/booking-visits.service.js';
@@ -29,6 +27,8 @@ import {
 } from '../rules/order-price-adjustment.rules.js';
 import { draftAdditionChanges } from '../utils/draft-addition-changes.js';
 import { orderItemSnapshot } from '../utils/order-item-snapshot.js';
+import { serviceLineState } from '../utils/service-line-state.js';
+import { OrderEvents } from './order-events.service.js';
 import { OrderDraftService } from './order-draft.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
 import { OrderProductPricingService } from './order-product-pricing.service.js';
@@ -41,7 +41,7 @@ export class OrderBookingSyncService {
     private readonly compute: OrderPricingCalculator,
     private readonly drafts: OrderDraftService,
     private readonly persistence: OrderPersistenceService,
-    private readonly publisher: DomainEventPublisher,
+    private readonly events: OrderEvents,
     private readonly visits: BookingVisitsService,
     private readonly productPricing: OrderProductPricingService,
   ) {}
@@ -124,14 +124,9 @@ export class OrderBookingSyncService {
     actor: AuditActor,
     tx: Prisma.TransactionClient,
   ): Promise<OrderWithItems> {
-    await this.persistence.lockBookingOrder(tx, booking.id);
-    const existing = await tx.order.findUnique({
-      where: { location: ACTIVE_LOCATION_WHERE, bookingId: booking.id },
-      include: orderInclude,
+    const order = await this.upsertVisitOrder(tx, booking, actor, {
+      followEnd: true,
     });
-    const order = existing
-      ? await this.updateExistingBookingOrderForSync(existing, booking, tx)
-      : await this.createBookingOrderForSync(booking, actor, tx);
 
     const confirmedByBookingItem = new Map<string, OrderWithItems['items']>();
     for (const item of order.items) {
@@ -165,9 +160,10 @@ export class OrderBookingSyncService {
         item.customPrice,
       );
       const existing = confirmedByBookingItem.get(item.id) ?? [];
+      const state = serviceLineState(data);
       const current = existing.find(
         (row) =>
-          this.matchesCompletedBookingServiceItem(row, data) &&
+          serviceLineState(row) === state &&
           sameAdjustments(storedLayers.get(row.id) ?? [], layers),
       );
       const stale = current
@@ -210,22 +206,6 @@ export class OrderBookingSyncService {
     return byLine;
   }
 
-  async addDraftProductToBookingOrder(
-    booking: BookingWithItems,
-    dto: OrderProductItemDto,
-    actor: AuditActor,
-    tx: Prisma.TransactionClient,
-    canOverridePrice = false,
-  ): Promise<DraftProductsAdded> {
-    return this.addDraftProductsToBookingOrder(
-      booking,
-      [dto],
-      actor,
-      tx,
-      canOverridePrice,
-    );
-  }
-
   /**
    * Adds draft products in the caller's transaction. The ORDER_UPDATED entry is returned,
    * not emitted: the caller publishes it after commit (publishDraftProductsAdded), so a
@@ -239,19 +219,9 @@ export class OrderBookingSyncService {
     canOverridePrice = false,
   ): Promise<DraftProductsAdded> {
     const location = await this.locations.findById(booking.locationId);
-    const order = await this.ensureBookingOrder(
-      booking,
-      actor,
-      tx,
-      location.currency,
-    );
-    await this.persistence.lockOrder(tx, order.id);
-    const locked = await this.persistence.findInTransaction(
-      tx,
-      booking.locationId,
-      order.id,
-    );
-    this.assertActive(locked.status);
+    const locked = await this.upsertVisitOrder(tx, booking, actor, {
+      currency: location.currency,
+    });
     const resolved = await this.drafts.resolveProductItemAdditions(
       booking.locationId,
       locked,
@@ -343,14 +313,16 @@ export class OrderBookingSyncService {
     added: DraftProductsAdded,
     actor: AuditActor,
   ): Promise<void> {
-    await this.publishUpdated(
-      tx,
-      added.brandId,
-      added.order.locationId,
-      added.order.id,
+    await this.events.publish(tx, OrderUpdated, {
+      order: added.order,
+      brandId: added.brandId,
       actor,
-      added.auditPayload,
-    );
+      audit: {
+        eventType: AuditEvent.ORDER_UPDATED,
+        actionType: AuditActionType.MODIFY,
+        payload: added.auditPayload,
+      },
+    });
   }
 
   /**
@@ -362,89 +334,7 @@ export class OrderBookingSyncService {
     actor: AuditActor,
     tx: Prisma.TransactionClient,
   ): Promise<OrderWithItems> {
-    const order = await this.ensureBookingOrder(booking, actor, tx);
-    await this.persistence.lockOrder(tx, order.id);
-    const locked = await this.persistence.findInTransaction(
-      tx,
-      booking.locationId,
-      order.id,
-    );
-    this.assertActive(locked.status);
-    return locked;
-  }
-
-  private async publishUpdated(
-    tx: Prisma.TransactionClient,
-    brandId: string,
-    locationId: string,
-    orderId: string,
-    actor: AuditActor,
-    payload: Record<string, unknown>,
-  ): Promise<void> {
-    await this.publisher.publish(tx, OrderUpdated, {
-      brandId,
-      locationId,
-      actor,
-      subject: { type: AuditEntity.ORDER, id: orderId },
-      data: { orderId },
-      audit: {
-        entityType: AuditEntity.ORDER,
-        entityId: orderId,
-        eventType: AuditEvent.ORDER_UPDATED,
-        actionType: AuditActionType.MODIFY,
-        payload,
-      },
-    });
-  }
-
-  private async updateExistingBookingOrderForSync(
-    order: OrderWithItems,
-    booking: BookingWithItems,
-    tx: Prisma.TransactionClient,
-  ): Promise<OrderWithItems> {
-    if (order.locationId !== booking.locationId) {
-      throw new NotFoundException('Order not found');
-    }
-    this.assertActive(order.status);
-    await tx.order.update({
-      where: { id: order.id },
-      data: {
-        clientId: booking.clientId,
-        clientName: this.clientName(
-          booking.clientFirstName,
-          booking.clientLastName,
-        ),
-        clientPhone: booking.clientPhone,
-        occurredAt: booking.endAt,
-      },
-      include: orderInclude,
-    });
-    return order;
-  }
-
-  private async createBookingOrderForSync(
-    booking: BookingWithItems,
-    actor: AuditActor,
-    tx: Prisma.TransactionClient,
-  ): Promise<OrderWithItems> {
-    const location = await this.locations.findById(booking.locationId);
-    return tx.order.create({
-      data: {
-        locationId: booking.locationId,
-        bookingId: booking.id,
-        clientId: booking.clientId,
-        clientName: this.clientName(
-          booking.clientFirstName,
-          booking.clientLastName,
-        ),
-        clientPhone: booking.clientPhone,
-        currency: location.currency,
-        occurredAt: booking.endAt,
-        createdById: actor.id ?? null,
-        createdByName: actor.name,
-      },
-      include: orderInclude,
-    });
+    return this.upsertVisitOrder(tx, booking, actor);
   }
 
   private completedBookingServiceItemData(
@@ -480,89 +370,57 @@ export class OrderBookingSyncService {
     };
   }
 
-  private matchesCompletedBookingServiceItem(
-    existing: OrderWithItems['items'][number],
-    expected: Prisma.OrderItemUncheckedCreateWithoutOrderInput,
-  ): boolean {
-    return (
-      existing.bookingItemId === expected.bookingItemId &&
-      existing.catalogItemId === expected.catalogItemId &&
-      existing.title === expected.title &&
-      this.decimalEquals(existing.quantity, expected.quantity) &&
-      this.decimalEquals(existing.baseUnitPrice, expected.baseUnitPrice) &&
-      this.decimalEquals(existing.listUnitPrice, expected.listUnitPrice) &&
-      this.decimalEqualsNullable(
-        existing.customUnitPrice,
-        expected.customUnitPrice,
-      ) &&
-      this.decimalEquals(existing.unitPrice, expected.unitPrice) &&
-      this.decimalEquals(existing.lineSubtotal, expected.lineSubtotal) &&
-      this.decimalEquals(existing.discountTotal, expected.discountTotal) &&
-      this.decimalEquals(existing.lineTotal, expected.lineTotal) &&
-      existing.sellerStaffId === expected.sellerStaffId &&
-      existing.sellerName === expected.sellerName &&
-      this.dateEquals(existing.occurredAt, expected.occurredAt)
-    );
-  }
-
-  private decimalEquals(left: Prisma.Decimal, right: unknown): boolean {
-    return right !== undefined && left.equals(String(right));
-  }
-
-  private decimalEqualsNullable(
-    left: Prisma.Decimal | null,
-    right: unknown,
-  ): boolean {
-    if (left === null || right == null) return left === null && right == null;
-    return left.equals(String(right));
-  }
-
-  private dateEquals(
-    left: Date | null,
-    right: Date | string | null | undefined,
-  ): boolean {
-    if (left === null || right == null) return left === null && right == null;
-    return left.getTime() === new Date(right).getTime();
-  }
-
-  private async ensureBookingOrder(
+  /**
+   * The visit order of a booking, locked FOR UPDATE, with the client of the booking (and
+   * with `followEnd` its date), created when missing. 404 for an order of another location,
+   * 409 ORDER_NOT_ACTIVE. The caller holds the booking lock, so the order cannot appear
+   * between the read and the create.
+   */
+  private async upsertVisitOrder(
+    tx: Prisma.TransactionClient,
     booking: BookingWithItems,
     actor: AuditActor,
-    tx: Prisma.TransactionClient,
-    currency?: string,
+    options: { followEnd?: boolean; currency?: string } = {},
   ): Promise<OrderWithItems> {
-    const orderCurrency =
-      currency ?? (await this.locations.findById(booking.locationId)).currency;
-    await tx.order.upsert({
-      where: { bookingId: booking.id },
-      update: {
-        clientId: booking.clientId,
-        clientName: this.clientName(
-          booking.clientFirstName,
-          booking.clientLastName,
-        ),
-        clientPhone: booking.clientPhone,
-      },
-      create: {
+    const client = {
+      clientId: booking.clientId,
+      clientName: this.clientName(
+        booking.clientFirstName,
+        booking.clientLastName,
+      ),
+      clientPhone: booking.clientPhone,
+    };
+    await this.persistence.lockBookingOrder(tx, booking.id);
+    const existing = await tx.order.findUnique({
+      where: { location: ACTIVE_LOCATION_WHERE, bookingId: booking.id },
+      include: orderInclude,
+    });
+    if (existing) {
+      if (existing.locationId !== booking.locationId)
+        throw new NotFoundException('Order not found');
+      this.assertActive(existing.status);
+      const data = {
+        ...client,
+        ...(options.followEnd ? { occurredAt: booking.endAt } : {}),
+      };
+      await tx.order.update({ where: { id: existing.id }, data });
+      return { ...existing, ...data };
+    }
+    const currency =
+      options.currency ??
+      (await this.locations.findById(booking.locationId)).currency;
+    return tx.order.create({
+      data: {
         locationId: booking.locationId,
         bookingId: booking.id,
-        clientId: booking.clientId,
-        clientName: this.clientName(
-          booking.clientFirstName,
-          booking.clientLastName,
-        ),
-        clientPhone: booking.clientPhone,
-        currency: orderCurrency,
+        ...client,
+        currency,
         occurredAt: booking.endAt,
         createdById: actor.id ?? null,
         createdByName: actor.name,
       },
+      include: orderInclude,
     });
-    return this.persistence.findByBookingInTransaction(
-      tx,
-      booking.locationId,
-      booking.id,
-    );
   }
 
   private assertActive(status: OrderStatus): void {

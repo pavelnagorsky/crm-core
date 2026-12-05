@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   BookingStatus as BookingStatusValue,
   CancelledBy,
-  ClientNoticeType,
   Prisma,
 } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -22,7 +21,6 @@ import { LocationService } from '../../location/services/location.service.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import {
   BookingCancelled,
-  BookingClientNoticeDue,
   BookingCompleted,
   BookingConfirmed,
   BookingCreated,
@@ -348,28 +346,6 @@ export class BookingEventsService {
   paid(tx: Tx, booking: BookingRef, actor: AuditActor): Promise<void> {
     return this.publish(tx, booking, actor, BookingPaid, {
       bookingId: booking.id,
-    });
-  }
-
-  /** The undo window of a staff change passed: the client hears of it now. */
-  clientNoticeDue(
-    tx: Tx,
-    booking: Pick<
-      BookingWithItems,
-      | 'id'
-      | 'locationId'
-      | 'clientNoticeFromStartAt'
-      | 'clientNoticeFromTotal'
-      | 'cancellationReason'
-    >,
-    notice: ClientNoticeType,
-  ): Promise<void> {
-    return this.publish(tx, booking, SYSTEM_ACTOR, BookingClientNoticeDue, {
-      bookingId: booking.id,
-      notice,
-      previousStartAt: booking.clientNoticeFromStartAt?.toISOString() ?? null,
-      previousServicesTotal: booking.clientNoticeFromTotal?.toFixed(2) ?? null,
-      cancellationReason: booking.cancellationReason,
     });
   }
 

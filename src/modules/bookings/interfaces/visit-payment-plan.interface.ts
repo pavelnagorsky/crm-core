@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { InventorySaleOptions } from '../../inventory/interfaces/inventory-sale-options.interface.js';
 import { PaymentInputDto } from '../../payments/dto/payment-input.dto.js';
 import { PaymentRequest } from '../../payments/interfaces/payment-request.interface.js';
 
@@ -18,6 +19,8 @@ export interface VisitPaymentPlan {
   confirmAllDraftProducts: boolean;
   /** Σ lineTotal of the confirmed lines the caller saw (409 PRICE_CHANGED otherwise). */
   expectedProductTotal: Prisma.Decimal | null;
+  /** Stock of the confirmed products: receive what is missing only for inventory:write. */
+  stock: InventorySaleOptions;
   /** Whether an active payment may be replaced (order:write). */
   canReplace: boolean;
   timezone: string;
