@@ -959,7 +959,7 @@ type PaymentNextAction =
     AND accessEndsAt BETWEEN now − (graceDays + 1 день) AND now + (max(reminderDaysBefore) + 1 день)
     AND brand: ACTIVE_BRAND_WHERE
   SubscriptionNoticeCalculator.due(subscription, settings, now) → { kind, anchorAt, daysBefore } | null
-  INSERT SubscriptionNotice … ON CONFLICT DO NOTHING → вставлено: отправить письмо
+  INSERT SubscriptionNotice … ON CONFLICT DO NOTHING → вставлено: publish billing.subscription-notice-due (та же транзакция)
 ```
 
 `SubscriptionPaymentsCron` (`BillingJobsModule`):
@@ -969,7 +969,21 @@ type PaymentNextAction =
   PENDING с expiresAt < now → EXPIRED, событие PAYMENT_EXPIRED
 ```
 
-Отправка at-most-once: строка вставляется до отправки. `SubscriptionNoticeCalculator` — чистая функция.
+Напоминание фиксируется один раз: строка и событие `billing.subscription-notice-due` пишутся одной транзакцией. Письма
+владельцам и колокольчик - подписчики события. `SubscriptionNoticeCalculator` - чистая функция.
+
+### 9.2.1 Письма через шину событий (2026-12-05)
+
+Биллинг не отправляет письма сам. Он публикует события в транзакции операции, `BillingMailSubscriber`
+(очередь `billing-mail.events`) собирает письма на момент доставки и ставит их в журнал писем
+(`NotificationsService.enqueue`) одной транзакцией с отметкой `DomainEventInbox`. Повтор события ничего не
+отправляет второй раз, сбой повторяет шина, после последней попытки срабатывает «Событие потеряно».
+
+| Событие | Где публикуется | Письма |
+| --- | --- | --- |
+| `billing.subscription-notice-due` | `SubscriptionNoticeService.record` (крон) | 4 напоминания владельцам |
+| `billing.payment-requested` | `PaymentRequestService.create` | инструкция владельцам, заявка на адрес админа |
+| `billing.payment-received` | `PaymentApplicationService.apply` | «Оплата получена» владельцам; при `complimentary` писем нет |
 
 ### 9.3 Получатели
 

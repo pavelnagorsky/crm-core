@@ -206,6 +206,8 @@ export function paymentMocks() {
     new ComplimentaryPaymentProvider(),
   ]);
 
+  const publisher = { publish: vi.fn().mockResolvedValue(undefined) };
+
   return {
     db,
     tx,
@@ -216,7 +218,14 @@ export function paymentMocks() {
     plans,
     providers,
     payments: new SubscriptionPaymentService(db as never),
-    application: new PaymentApplicationService(periods as never),
+    publisher,
+    application: new PaymentApplicationService(
+      periods as never,
+      publisher as never,
+    ),
+    /** Types of the domain events published through DomainEventPublisher. */
+    publishedTypes: () =>
+      publisher.publish.mock.calls.map((c) => (c[1] as { type: string }).type),
     /** Types of the events written through SubscriptionEventService.record. */
     eventTypes: () => events.record.mock.calls.map((c) => c[1]),
   };
@@ -235,5 +244,6 @@ export function createPaymentRequestService(
     m.periods as never,
     m.settings as never,
     m.providers,
+    m.publisher as never,
   );
 }

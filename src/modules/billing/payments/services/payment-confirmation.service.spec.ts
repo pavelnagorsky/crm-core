@@ -146,6 +146,7 @@ describe('PaymentConfirmationService', () => {
       expect(result.applied).toBe(false);
       expect(m.periods.applyPayment).not.toHaveBeenCalled();
       expect(m.tx.subscriptionPayment.update).not.toHaveBeenCalled();
+      expect(m.publisher.publish).not.toHaveBeenCalled();
     });
 
     it('an admin cannot confirm a COMPLIMENTARY payment', async () => {

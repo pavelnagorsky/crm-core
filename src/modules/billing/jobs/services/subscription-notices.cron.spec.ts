@@ -36,12 +36,7 @@ describe('SubscriptionNoticesCron', () => {
     findCandidates: vi.fn(),
     record: vi.fn(),
   };
-  const mail = { send: vi.fn() };
-  const cron = new SubscriptionNoticesCron(
-    settings as never,
-    notices as never,
-    mail as never,
-  );
+  const cron = new SubscriptionNoticesCron(settings as never, notices as never);
 
   /** Notice keys already in the "database". */
   let recorded: Set<string>;
@@ -59,7 +54,6 @@ describe('SubscriptionNoticesCron', () => {
         return true;
       },
     );
-    mail.send.mockResolvedValue(undefined);
   });
 
   it('looks for candidates in the grace and reminder window', async () => {
@@ -70,41 +64,24 @@ describe('SubscriptionNoticesCron', () => {
     );
   });
 
-  it('records the nearest due notice before sending the email', async () => {
-    const order: string[] = [];
-    notices.record.mockImplementation(async () => {
-      order.push('record');
-      return true;
-    });
-    mail.send.mockImplementation(async () => {
-      order.push('mail');
-    });
-
+  it('records the nearest due notice', async () => {
     await expect(cron.sendNotices(now)).resolves.toBe(1);
 
-    const due = {
-      kind: SubscriptionNoticeKind.TRIAL_ENDING,
-      anchorAt: accessEndsAt,
-      daysBefore: 3,
-    };
     expect(notices.record).toHaveBeenCalledWith(
       expect.objectContaining({ id: 's1', brandId: 'brand-s1' }),
-      due,
+      {
+        kind: SubscriptionNoticeKind.TRIAL_ENDING,
+        anchorAt: accessEndsAt,
+        daysBefore: 3,
+      },
     );
-    expect(mail.send).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 's1' }),
-      due,
-      now,
-    );
-    expect(order).toEqual(['record', 'mail']);
   });
 
-  it('a repeated run does not send the same notice again', async () => {
+  it('a repeated run does not record the same notice again', async () => {
     await expect(cron.sendNotices(now)).resolves.toBe(1);
     await expect(
       cron.sendNotices(new Date(now.getTime() + 15 * 60_000)),
     ).resolves.toBe(0);
-    expect(mail.send).toHaveBeenCalledTimes(1);
   });
 
   it('skips subscriptions with nothing due', async () => {
@@ -118,10 +95,9 @@ describe('SubscriptionNoticesCron', () => {
 
     await expect(cron.sendNotices(now)).resolves.toBe(0);
     expect(notices.record).not.toHaveBeenCalled();
-    expect(mail.send).not.toHaveBeenCalled();
   });
 
-  it('a failed email does not stop the others and is not counted', async () => {
+  it('a failed record does not stop the others and is not counted', async () => {
     notices.findCandidates.mockResolvedValue([
       subscription('s1'),
       subscription('s2'),
@@ -129,18 +105,11 @@ describe('SubscriptionNoticesCron', () => {
     const logged = vi
       .spyOn(Logger.prototype, 'error')
       .mockImplementation(() => undefined);
-    mail.send.mockRejectedValueOnce(new Error('smtp down'));
+    notices.record.mockRejectedValueOnce(new Error('db down'));
 
     await expect(cron.sendNotices(now)).resolves.toBe(1);
-    expect(mail.send).toHaveBeenCalledTimes(2);
+    expect(notices.record).toHaveBeenCalledTimes(2);
     expect(logged).toHaveBeenCalledTimes(1);
     logged.mockRestore();
-  });
-
-  it('sends nothing to brands the candidate query leaves out', async () => {
-    // Deleted brands are filtered by findNoticeCandidates (brand: ACTIVE_BRAND_WHERE).
-    notices.findCandidates.mockResolvedValue([]);
-    await expect(cron.sendNotices(now)).resolves.toBe(0);
-    expect(mail.send).not.toHaveBeenCalled();
   });
 });

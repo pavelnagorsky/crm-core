@@ -10,7 +10,6 @@ import { BrandPaymentRequestService } from './services/brand-payment-request.ser
 import { BrandPlanChangeService } from './services/brand-plan-change.service.js';
 import { BrandQuoteContextService } from './services/brand-quote-context.service.js';
 import { BrandSubscriptionQueryService } from './services/brand-subscription-query.service.js';
-import { PaymentNextActionService } from './services/payment-next-action.service.js';
 import { UserSubscriptionStatesService } from './services/user-subscription-states.service.js';
 
 /** Public prices and the brand owner side of billing (plan section 8.2). */
@@ -27,7 +26,6 @@ import { UserSubscriptionStatesService } from './services/user-subscription-stat
     BrandSubscriptionController,
   ],
   providers: [
-    PaymentNextActionService,
     BrandQuoteContextService,
     BrandSubscriptionQueryService,
     UserSubscriptionStatesService,

@@ -44,7 +44,6 @@ function setup() {
     requests as never,
     {} as never,
     plans as never,
-    {} as never,
     query as never,
   );
   return {

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { SubscriptionPayment } from '@prisma/client';
 import { PaymentNextAction } from '../../interfaces/payment-next-action.type.js';
-import { BillingLinkService } from '../../mail/services/billing-link.service.js';
+import { BillingLinkService } from './billing-link.service.js';
 import { PaymentProviderRegistry } from '../../payments/payment-provider.registry.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 

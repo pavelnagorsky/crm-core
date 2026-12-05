@@ -12,8 +12,11 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { EventPayload } from '../../compute/event-payload.js';
 import { BillingActors } from '../../constants/billing-actors.js';
+import { SUBSCRIPTION_SUBJECT } from '../../constants/subscription-subject.js';
+import { SubscriptionPaymentRequested } from '../../events/billing.events.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
 import { PaymentCancelOptions } from '../../interfaces/payment-cancel-options.interface.js';
 import { PaymentRequestInput } from '../../interfaces/payment-request-input.interface.js';
@@ -37,6 +40,7 @@ export class PaymentRequestService {
     private readonly periods: SubscriptionPeriodService,
     private readonly settings: BillingSettingsService,
     private readonly providers: PaymentProviderRegistry,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   /**
@@ -87,6 +91,12 @@ export class PaymentRequestService {
         tx,
         now,
       );
+    await this.publisher.publish(tx, SubscriptionPaymentRequested, {
+      brandId: subscription.brandId,
+      actor: BillingActors.audit(input.actor),
+      subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },
+      data: { subscriptionId: subscription.id, paymentId: payment.id },
+    });
     return payment;
   }
 

@@ -1,7 +1,7 @@
 import { BillingSettings } from '@prisma/client';
 import { vi } from 'vitest';
 import { SubscriptionWithPlan } from '../interfaces/subscription-with-plan.interface.js';
-import { PaymentNextActionService } from '../owner/services/payment-next-action.service.js';
+import { PaymentNextActionService } from '../mail/services/payment-next-action.service.js';
 import { OfflinePaymentProvider } from '../payments/offline/offline-payment.provider.js';
 import { PaymentProviderRegistry } from '../payments/payment-provider.registry.js';
 import { SubscriptionAccessService } from '../subscriptions/services/subscription-access.service.js';

@@ -1,0 +1,110 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { DatabaseService } from '../../../../database/database.service.js';
+import {
+  DomainEventSubscriber,
+  OnDomainEvent,
+} from '../../../domain-events/decorators/on-domain-event.decorator.js';
+import type { DomainEventMessage } from '../../../domain-events/interfaces/domain-event-message.interface.js';
+import type { DomainEventData } from '../../../domain-events/interfaces/domain-event-type.interface.js';
+import { DomainEventInbox } from '../../../domain-events/services/domain-event-inbox.service.js';
+import { NotificationsService } from '../../../notifications/services/notifications.service.js';
+import { BILLING_MAIL_QUEUE } from '../../constants/billing-mail.constants.js';
+import {
+  SubscriptionNoticeDue,
+  SubscriptionPaymentReceived,
+  SubscriptionPaymentRequested,
+} from '../../events/billing.events.js';
+import { BillingEmail } from '../../interfaces/billing-email.type.js';
+import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
+import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { PaymentMailService } from '../services/payment-mail.service.js';
+import { SubscriptionNoticeMailService } from '../services/subscription-notice-mail.service.js';
+
+type NoticeDue = DomainEventData<typeof SubscriptionNoticeDue>;
+type PaymentRequested = DomainEventData<typeof SubscriptionPaymentRequested>;
+type PaymentReceived = DomainEventData<typeof SubscriptionPaymentReceived>;
+
+/**
+ * Billing emails to the owners and the platform admin address. The emails are built from the
+ * data of the moment of delivery and queued in one transaction with the mark of the event, so a
+ * redelivered event sends nothing twice and a failed attempt is retried by the bus.
+ */
+@Injectable()
+@DomainEventSubscriber(BILLING_MAIL_QUEUE)
+export class BillingMailSubscriber {
+  private readonly logger = new Logger(BillingMailSubscriber.name);
+
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly inbox: DomainEventInbox,
+    private readonly notifications: NotificationsService,
+    private readonly subscriptions: SubscriptionService,
+    private readonly payments: SubscriptionPaymentService,
+    private readonly noticeMail: SubscriptionNoticeMailService,
+    private readonly paymentMail: PaymentMailService,
+  ) {}
+
+  /** The trial or the period is ending, access got limited or ended. */
+  @OnDomainEvent(SubscriptionNoticeDue)
+  async onNoticeDue(message: DomainEventMessage<NoticeDue>): Promise<void> {
+    const { data } = message;
+    const subscription = message.brandId
+      ? await this.subscriptions.findByBrand(message.brandId)
+      : null;
+    const emails =
+      subscription && data.endsAt
+        ? await this.noticeMail.build(
+            subscription,
+            {
+              kind: data.kind,
+              anchorAt: new Date(data.endsAt),
+              daysBefore: data.daysBefore ?? 0,
+            },
+            new Date(message.occurredAt),
+          )
+        : [];
+    await this.queue(message, emails, `notice ${data.kind}`);
+  }
+
+  /** The owner asked to pay: instructions to the owners, the request to the admin address. */
+  @OnDomainEvent(SubscriptionPaymentRequested)
+  async onPaymentRequested(
+    message: DomainEventMessage<PaymentRequested>,
+  ): Promise<void> {
+    const payment = await this.payments.findById(message.data.paymentId);
+    const emails = await this.paymentMail.requested(
+      payment,
+      message.actor.id ?? null,
+    );
+    await this.queue(message, emails, `payment ${payment.id} requested`);
+  }
+
+  /** A payment was applied: the receipt to the owners. */
+  @OnDomainEvent(SubscriptionPaymentReceived)
+  async onPaymentReceived(
+    message: DomainEventMessage<PaymentReceived>,
+  ): Promise<void> {
+    if (message.data.complimentary) return;
+    const payment = await this.payments.findById(message.data.paymentId);
+    const emails = await this.paymentMail.received(payment);
+    await this.queue(message, emails, `payment ${payment.id} received`);
+  }
+
+  private async queue(
+    message: DomainEventMessage,
+    emails: BillingEmail[],
+    what: string,
+  ): Promise<void> {
+    const queued = await this.db.$transaction(async (tx) => {
+      if (!(await this.inbox.claim(tx, message, BILLING_MAIL_QUEUE)))
+        return null;
+      for (const email of emails) await this.notifications.enqueue(email, tx);
+      return emails.length;
+    });
+    this.logger.log(
+      queued === null
+        ? `billing emails already handled: ${what} eventId=${message.id}`
+        : `billing emails queued: ${what} brandId=${message.brandId} count=${queued}`,
+    );
+  }
+}

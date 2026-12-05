@@ -1,4 +1,3 @@
-import { Logger } from '@nestjs/common';
 import {
   BillingActorRole,
   BillingPeriod,
@@ -8,7 +7,6 @@ import {
   SubscriptionPaymentProvider,
   SubscriptionPaymentStatus,
 } from '@prisma/client';
-import { PaymentMailService } from '../../mail/services/payment-mail.service.js';
 import { NOW, SOLO } from '../../testing/admin-billing.fixtures.js';
 import { AdminSubscriptionPaymentsService } from './admin-subscription-payments.service.js';
 
@@ -49,11 +47,7 @@ function payment(
   };
 }
 
-function setup(
-  paymentMail: Pick<PaymentMailService, 'received'> = {
-    received: vi.fn().mockResolvedValue(undefined),
-  },
-) {
+function setup() {
   const payments = { findById: vi.fn() };
   const confirmation = { confirm: vi.fn() };
   const brands = { findName: vi.fn(async (id: string) => `Brand ${id}`) };
@@ -61,10 +55,9 @@ function setup(
     payments as never,
     confirmation as never,
     {} as never,
-    paymentMail as never,
     brands as never,
   );
-  return { service, payments, confirmation, paymentMail };
+  return { service, payments, confirmation };
 }
 
 describe('AdminSubscriptionPaymentsService', () => {
@@ -77,11 +70,8 @@ describe('AdminSubscriptionPaymentsService', () => {
       reference: 'ERIP-1',
     };
 
-    function confirming(
-      applied: boolean,
-      paymentMail?: Pick<PaymentMailService, 'received'>,
-    ) {
-      const ctx = setup(paymentMail);
+    function confirming(applied: boolean) {
+      const ctx = setup();
       const current = payment({
         amount: new Prisma.Decimal('25'),
         currency: 'BYN',
@@ -119,48 +109,6 @@ describe('AdminSubscriptionPaymentsService', () => {
       });
       expect(now).toBe(NOW);
       expect(result).toEqual({ payment: ctx.paid, brandName: 'Brand brand-1' });
-    });
-
-    it('emails the receipt when the payment is applied', async () => {
-      const ctx = confirming(true);
-
-      await ctx.service.confirm('pay-1', dto, 'admin-1', NOW);
-
-      expect(ctx.paymentMail.received).toHaveBeenCalledWith(ctx.paid);
-    });
-
-    it('sends no receipt when the payment was not applied', async () => {
-      const ctx = confirming(false);
-
-      await ctx.service.confirm('pay-1', dto, 'admin-1', NOW);
-
-      expect(ctx.paymentMail.received).not.toHaveBeenCalled();
-    });
-
-    it('does not fail the confirmation when the receipt email fails', async () => {
-      const logError = vi
-        .spyOn(Logger.prototype, 'error')
-        .mockImplementation(() => {});
-      // The real PaymentMailService: it swallows and logs the failure itself.
-      const sender = {
-        owners: vi.fn().mockRejectedValue(new Error('smtp down')),
-      };
-      const paymentMail = new PaymentMailService(
-        sender as never,
-        {} as never,
-        {} as never,
-        { findByBrand: vi.fn().mockResolvedValue(null) } as never,
-        { findName: vi.fn().mockResolvedValue('Brand brand-1') } as never,
-        {} as never,
-      );
-      const received = vi.spyOn(paymentMail, 'received');
-      const ctx = confirming(true, paymentMail);
-
-      await expect(
-        ctx.service.confirm('pay-1', dto, 'admin-1', NOW),
-      ).resolves.toMatchObject({ payment: ctx.paid });
-      expect(received).toHaveBeenCalledWith(ctx.paid);
-      expect(logError).toHaveBeenCalled();
     });
   });
 });

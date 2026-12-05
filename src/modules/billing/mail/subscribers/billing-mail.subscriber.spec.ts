@@ -1,0 +1,157 @@
+import { SubscriptionNoticeKind, SubscriptionPayment } from '@prisma/client';
+import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
+import type { DomainEventMessage } from '../../../domain-events/interfaces/domain-event-message.interface.js';
+import { BILLING_MAIL_QUEUE } from '../../constants/billing-mail.constants.js';
+import { BillingMailSubscriber } from './billing-mail.subscriber.js';
+
+const TX = { tx: true };
+const PAYMENT = { id: 'pay-1', brandId: 'brand-1' } as SubscriptionPayment;
+
+function message<T>(
+  type: string,
+  data: T,
+  actorId?: string,
+): DomainEventMessage<T> {
+  return {
+    id: 'event-1',
+    type,
+    version: 1,
+    occurredAt: '2026-11-28T08:00:00.000Z',
+    brandId: 'brand-1',
+    locationId: null,
+    actor: { id: actorId, name: 'Владелец', role: AuditActorRole.OWNER },
+    subject: null,
+    data,
+  };
+}
+
+function setup(claimed = true) {
+  const db = {
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(TX)),
+  };
+  const inbox = { claim: vi.fn().mockResolvedValue(claimed) };
+  const notifications = { enqueue: vi.fn().mockResolvedValue({}) };
+  const subscription = { id: 'sub-1', brandId: 'brand-1' };
+  const subscriptions = {
+    findByBrand: vi.fn().mockResolvedValue(subscription),
+  };
+  const payments = { findById: vi.fn().mockResolvedValue(PAYMENT) };
+  const noticeMail = {
+    build: vi.fn().mockResolvedValue(['notice-a', 'notice-b']),
+  };
+  const paymentMail = {
+    requested: vi.fn().mockResolvedValue(['requested']),
+    received: vi.fn().mockResolvedValue(['received']),
+  };
+  const subscriber = new BillingMailSubscriber(
+    db as never,
+    inbox as never,
+    notifications as never,
+    subscriptions as never,
+    payments as never,
+    noticeMail as never,
+    paymentMail as never,
+  );
+  return {
+    subscriber,
+    inbox,
+    notifications,
+    subscription,
+    noticeMail,
+    paymentMail,
+  };
+}
+
+describe('BillingMailSubscriber', () => {
+  it('queues the notice emails with the mark of the event in one transaction', async () => {
+    const ctx = setup();
+
+    await ctx.subscriber.onNoticeDue(
+      message('billing.subscription-notice-due', {
+        subscriptionId: 'sub-1',
+        kind: SubscriptionNoticeKind.TRIAL_ENDING,
+        endsAt: '2026-11-30T21:00:00.000Z',
+        daysBefore: 3,
+      }),
+    );
+
+    expect(ctx.noticeMail.build).toHaveBeenCalledWith(
+      ctx.subscription,
+      {
+        kind: SubscriptionNoticeKind.TRIAL_ENDING,
+        anchorAt: new Date('2026-11-30T21:00:00.000Z'),
+        daysBefore: 3,
+      },
+      new Date('2026-11-28T08:00:00.000Z'),
+    );
+    expect(ctx.inbox.claim).toHaveBeenCalledWith(
+      TX,
+      expect.objectContaining({ id: 'event-1' }),
+      BILLING_MAIL_QUEUE,
+    );
+    expect(ctx.notifications.enqueue.mock.calls).toEqual([
+      ['notice-a', TX],
+      ['notice-b', TX],
+    ]);
+  });
+
+  it('a redelivered event queues nothing', async () => {
+    const ctx = setup(false);
+
+    await ctx.subscriber.onPaymentReceived(
+      message('billing.payment-received', {
+        subscriptionId: 'sub-1',
+        paymentId: 'pay-1',
+        complimentary: false,
+      }),
+    );
+
+    expect(ctx.notifications.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('sends the request emails with the requesting owner', async () => {
+    const ctx = setup();
+
+    await ctx.subscriber.onPaymentRequested(
+      message(
+        'billing.payment-requested',
+        { subscriptionId: 'sub-1', paymentId: 'pay-1' },
+        'user-1',
+      ),
+    );
+
+    expect(ctx.paymentMail.requested).toHaveBeenCalledWith(PAYMENT, 'user-1');
+    expect(ctx.notifications.enqueue).toHaveBeenCalledWith('requested', TX);
+  });
+
+  it('a complimentary extension sends no receipt', async () => {
+    const ctx = setup();
+
+    await ctx.subscriber.onPaymentReceived(
+      message('billing.payment-received', {
+        subscriptionId: 'sub-1',
+        paymentId: 'pay-1',
+        complimentary: true,
+      }),
+    );
+
+    expect(ctx.paymentMail.received).not.toHaveBeenCalled();
+    expect(ctx.inbox.claim).not.toHaveBeenCalled();
+  });
+
+  it('a failed build fails the job so the bus retries it', async () => {
+    const ctx = setup();
+    ctx.paymentMail.received.mockRejectedValue(new Error('db down'));
+
+    await expect(
+      ctx.subscriber.onPaymentReceived(
+        message('billing.payment-received', {
+          subscriptionId: 'sub-1',
+          paymentId: 'pay-1',
+          complimentary: false,
+        }),
+      ),
+    ).rejects.toThrow('db down');
+    expect(ctx.inbox.claim).not.toHaveBeenCalled();
+  });
+});

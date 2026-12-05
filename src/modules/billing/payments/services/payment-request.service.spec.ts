@@ -72,6 +72,11 @@ describe('PaymentRequestService', () => {
         SubscriptionEventType.PAYMENT_CREATED,
       ]);
       expect(created.id).toBe('pay-new');
+      expect(m.publishedTypes()).toEqual(['billing.payment-requested']);
+      expect(m.publisher.publish.mock.calls[0][2]).toMatchObject({
+        brandId: 'brand-1',
+        data: { paymentId: 'pay-new' },
+      });
     });
 
     it('snapshots plan and price and expires at local midnight TTL days later', async () => {

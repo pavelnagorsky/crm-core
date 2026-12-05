@@ -59,6 +59,7 @@ export class SubscriptionNoticeService {
           subscriptionId: subscription.id,
           kind: due.kind,
           endsAt: due.anchorAt.toISOString(),
+          daysBefore: due.daysBefore,
         },
       });
       return true;

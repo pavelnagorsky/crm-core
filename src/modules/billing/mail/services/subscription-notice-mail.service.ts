@@ -13,6 +13,7 @@ import { SubscriptionTrialEndingNotification } from '../../../notifications/mess
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
 import { SubscriptionStateCalculator } from '../../compute/subscription-state.calculator.js';
 import { BILLING_CONTACTS } from '../../constants/billing-contacts.js';
+import { BillingEmail } from '../../interfaces/billing-email.type.js';
 import { SubscriptionNoticeDue } from '../../interfaces/subscription-notice-due.interface.js';
 import { SubscriptionNotificationFactory } from '../../interfaces/subscription-notification-factory.type.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
@@ -44,11 +45,12 @@ export class SubscriptionNoticeMailService {
     private readonly payments: SubscriptionPaymentService,
   ) {}
 
-  async send(
+  /** The emails of a due notice to the owners; none when no owner has an email. */
+  async build(
     subscription: SubscriptionWithPlan,
     due: SubscriptionNoticeDue,
     now = new Date(),
-  ): Promise<void> {
+  ): Promise<BillingEmail[]> {
     const brandId = subscription.brandId;
     const [recipients, brandName, settings, pending] = await Promise.all([
       this.sender.owners(brandId),
@@ -60,7 +62,7 @@ export class SubscriptionNoticeMailService {
       this.logger.warn(
         `Notice ${due.kind} for brand ${brandId}: no recipients, skipped`,
       );
-      return;
+      return [];
     }
     const actionLink = this.links.billing(brandId);
     const data: SubscriptionEmailData = pending
@@ -111,7 +113,7 @@ export class SubscriptionNoticeMailService {
         create = (to, d) => new SubscriptionAccessLimitedNotification(to, d);
         break;
     }
-    this.sender.send(recipients, data, create);
+    return this.sender.build(recipients, data, create);
   }
 
   /** Trial end: the first standard plan that fits, or «Обсудить условия». */

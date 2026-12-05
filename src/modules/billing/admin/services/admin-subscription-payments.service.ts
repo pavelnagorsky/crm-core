@@ -7,7 +7,6 @@ import { CancelSubscriptionPaymentDto } from '../../dto/cancel-subscription-paym
 import { ConfirmSubscriptionPaymentDto } from '../../dto/confirm-subscription-payment.dto.js';
 import { AdminPaymentWithBrand } from '../../interfaces/admin-payment-with-brand.interface.js';
 import { AdminPaymentsPage } from '../../interfaces/admin-payments-page.interface.js';
-import { PaymentMailService } from '../../mail/services/payment-mail.service.js';
 import { PaymentConfirmationService } from '../../payments/services/payment-confirmation.service.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
@@ -19,7 +18,6 @@ export class AdminSubscriptionPaymentsService {
     private readonly payments: SubscriptionPaymentService,
     private readonly confirmation: PaymentConfirmationService,
     private readonly requests: PaymentRequestService,
-    private readonly paymentMail: PaymentMailService,
     private readonly brands: BrandService,
   ) {}
 
@@ -41,7 +39,7 @@ export class AdminSubscriptionPaymentsService {
     now = new Date(),
   ): Promise<AdminPaymentWithBrand> {
     const current = await this.payments.findById(id);
-    const { payment, applied } = await this.confirmation.confirm(
+    const { payment } = await this.confirmation.confirm(
       id,
       {
         paidAt: new Date(dto.paidAt),
@@ -54,7 +52,6 @@ export class AdminSubscriptionPaymentsService {
       },
       now,
     );
-    if (applied) await this.paymentMail.received(payment);
     return this.withBrand(payment);
   }
 

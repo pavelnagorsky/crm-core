@@ -27,7 +27,6 @@ function setup(options: Parameters<typeof ownerBillingHarness>[0] = {}) {
         }),
     ),
   };
-  const paymentMail = { requested: vi.fn().mockResolvedValue(undefined) };
   const service = new BrandPaymentRequestService(
     {} as never,
     h.subscriptions,
@@ -37,9 +36,8 @@ function setup(options: Parameters<typeof ownerBillingHarness>[0] = {}) {
     h.plans as never,
     h.usage,
     h.nextActions,
-    paymentMail as never,
   );
-  return { ...h, service, requests, paymentMail };
+  return { ...h, service, requests };
 }
 
 describe('BrandPaymentRequestService', () => {
@@ -152,19 +150,13 @@ describe('BrandPaymentRequestService', () => {
       expect(requests.create).not.toHaveBeenCalled();
     });
 
-    // Owner lookup, timezone and best-effort error logging live in PaymentMailService.
-    it('hands the emails to the mail service with the requesting user', async () => {
-      const { service, paymentMail } = setup();
+    it('returns the payment with the instructions to follow', async () => {
+      const { service } = setup();
 
       const result = await service.request('brand-1', dto, 'user-1', NOW);
 
       expect(result.payment.id).toBe('pay-1');
       expect(result.nextAction.type).toBe(PaymentNextActionType.INSTRUCTIONS);
-      expect(paymentMail.requested).toHaveBeenCalledWith(
-        result.payment,
-        result.nextAction,
-        'user-1',
-      );
     });
   });
 });

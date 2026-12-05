@@ -284,6 +284,10 @@ type StaffNotificationSettingsDto = {
 - A1 и A2 сделаны: `DomainEventsModule` (outbox, relay, подписчики), реестр уведомлений сотрудникам, клиентские
   уведомления и очистка правил цен - подписчики; журнал пишется в транзакции изменения через `publish`.
   `EventEmitter2` для аудита и уведомлений удалён (остался только для служебных писем).
+- Письма биллинга (2026-12-05): напоминания о подписке, «Заявка на оплату», «Оплата получена» - подписчик
+  `billing-mail.events` на `billing.subscription-notice-due`, `billing.payment-requested`, `billing.payment-received`.
+  Через память процесса (`NOTIFICATION_EVENT`) остались только письма со ссылкой-секретом (подтверждение email,
+  сброс пароля, проверка SMTP), письма команде платформы (обратная связь, поддержка) и алерты SMS-верификации.
 - Входящие отметки обработчиков (2026-12-04): таблица `DomainEventInbox(eventId, consumer, handledAt)`, ключ
   `(eventId, consumer)`. Consumer - имя очереди подписчика. `DomainEventInbox.claim(tx, message, consumer)` пишет
   отметку `INSERT ... ON CONFLICT DO NOTHING` и отвечает `true` при первой доставке. Подписчик берёт отметку в той же

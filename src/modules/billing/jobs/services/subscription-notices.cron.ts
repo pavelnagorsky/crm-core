@@ -1,15 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ExclusiveCron } from '../../../../shared/cron/decorators/exclusive-cron.decorator.js';
 import { SubscriptionNoticeCalculator } from '../../compute/subscription-notice.calculator.js';
-import { SubscriptionNoticeMailService } from '../../mail/services/subscription-notice-mail.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionNoticeService } from '../../subscriptions/services/subscription-notice.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Reminders of plan section 9.2. At most once: the notice row is inserted before
- * the email goes out, so a crash loses an email rather than doubling it.
+ * Reminders of plan section 9.2. Each due notice is recorded once and publishes
+ * `billing.subscription-notice-due` in the same transaction; the owners' email and the bell are
+ * its subscribers.
  */
 @Injectable()
 export class SubscriptionNoticesCron {
@@ -18,7 +18,6 @@ export class SubscriptionNoticesCron {
   constructor(
     private readonly settings: BillingSettingsService,
     private readonly notices: SubscriptionNoticeService,
-    private readonly mail: SubscriptionNoticeMailService,
   ) {}
 
   @ExclusiveCron('0 */15 * * * *')
@@ -33,14 +32,12 @@ export class SubscriptionNoticesCron {
       ),
       new Date(now.getTime() + (maxBefore + 1) * DAY_MS),
     );
-    let sent = 0;
+    let recorded = 0;
     for (const subscription of candidates) {
       const due = SubscriptionNoticeCalculator.due(subscription, settings, now);
       if (!due) continue;
       try {
-        if (!(await this.notices.record(subscription, due))) continue;
-        await this.mail.send(subscription, due, now);
-        sent++;
+        if (await this.notices.record(subscription, due)) recorded++;
       } catch (e: any) {
         this.logger.error(
           `Notice ${due.kind} for brand ${subscription.brandId} failed: ${e.message}`,
@@ -48,7 +45,7 @@ export class SubscriptionNoticesCron {
         );
       }
     }
-    if (sent) this.logger.log(`Subscription notices sent: ${sent}`);
-    return sent;
+    if (recorded) this.logger.log(`Subscription notices due: ${recorded}`);
+    return recorded;
   }
 }

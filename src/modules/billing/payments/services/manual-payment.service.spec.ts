@@ -76,6 +76,11 @@ describe('ManualPaymentService', () => {
         periodEnd: APPLIED_PERIOD.periodEnd,
       });
       expect(m.subscriptions.invalidate).toHaveBeenCalledWith('brand-1');
+      expect(m.publishedTypes()).toEqual(['billing.payment-received']);
+      expect(m.publisher.publish.mock.calls[0][2]).toMatchObject({
+        brandId: 'brand-1',
+        data: { complimentary: false },
+      });
     });
 
     it('keeps the open request when the plan is the same', async () => {
@@ -170,6 +175,9 @@ describe('ManualPaymentService', () => {
       });
       expect(data.amount.toFixed(2)).toBe('0.00');
       expect(m.periods.applyPayment.mock.calls[0][5]).toEqual({ days: 10 });
+      expect(m.publisher.publish.mock.calls[0][2]).toMatchObject({
+        data: { complimentary: true },
+      });
     });
 
     it('extends to a local date and uses the custom currency', async () => {

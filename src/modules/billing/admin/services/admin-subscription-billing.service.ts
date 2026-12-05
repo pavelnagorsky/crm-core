@@ -7,7 +7,6 @@ import { AssignSubscriptionPlanDto } from '../../dto/assign-subscription-plan.dt
 import { ExtendSubscriptionDto } from '../../dto/extend-subscription.dto.js';
 import { RecordSubscriptionPaymentDto } from '../../dto/record-subscription-payment.dto.js';
 import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-details.interface.js';
-import { PaymentMailService } from '../../mail/services/payment-mail.service.js';
 import { ManualPaymentService } from '../../payments/services/manual-payment.service.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
@@ -24,7 +23,6 @@ export class AdminSubscriptionBillingService {
     private readonly requests: PaymentRequestService,
     private readonly manual: ManualPaymentService,
     private readonly plans: BillingPlanService,
-    private readonly paymentMail: PaymentMailService,
     private readonly query: AdminSubscriptionsQueryService,
   ) {}
 
@@ -80,7 +78,7 @@ export class AdminSubscriptionBillingService {
     now = new Date(),
   ): Promise<AdminSubscriptionDetails> {
     const plan = await this.plans.findByCode(dto.planCode);
-    const payment = await this.manual.recordPayment(
+    await this.manual.recordPayment(
       brandId,
       {
         plan,
@@ -95,7 +93,6 @@ export class AdminSubscriptionBillingService {
       },
       now,
     );
-    await this.paymentMail.received(payment);
     return this.query.findSubscription(brandId, now);
   }
 

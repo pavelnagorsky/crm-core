@@ -2,13 +2,35 @@ import { SubscriptionNoticeKind } from '@prisma/client';
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
 
 /**
- * A subscription reminder became due (the same moments as the billing emails): the trial or the
- * paid period is ending, access got limited or ended. Brand-wide (`brandId`, no location),
- * actor SYSTEM. Published in the transaction that records the notice.
+ * A subscription reminder became due: the trial or the paid period is ending, access got limited
+ * or ended. Brand-wide (`brandId`, no location), actor SYSTEM. Published in the transaction that
+ * records the notice; the owners' email and the bell are its subscribers.
  */
 export const SubscriptionNoticeDue = defineDomainEvent<{
   subscriptionId: string;
   kind: SubscriptionNoticeKind;
   /** End of the trial or the paid period, or when access ends; ISO. */
   endsAt: string | null;
+  /** Days before `endsAt`; 0 for ACCESS_ENDED and ACCESS_LIMITED. */
+  daysBefore: number;
 }>('billing.subscription-notice-due');
+
+/**
+ * The owner asked to pay for the subscription. Actor is the owner. Published in the transaction
+ * that creates the payment request.
+ */
+export const SubscriptionPaymentRequested = defineDomainEvent<{
+  subscriptionId: string;
+  paymentId: string;
+}>('billing.payment-requested');
+
+/**
+ * A paid payment was applied to the subscription and bought a period: confirmed by the admin or
+ * the provider, recorded by hand, or a complimentary extension (`complimentary: true`).
+ * Published in the transaction that applies it.
+ */
+export const SubscriptionPaymentReceived = defineDomainEvent<{
+  subscriptionId: string;
+  paymentId: string;
+  complimentary: boolean;
+}>('billing.payment-received');

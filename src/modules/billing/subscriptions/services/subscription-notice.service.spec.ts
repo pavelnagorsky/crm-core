@@ -64,6 +64,7 @@ describe('SubscriptionNoticeService', () => {
           subscriptionId: 'sub-1',
           kind: SubscriptionNoticeKind.TRIAL_ENDING,
           endsAt: due.anchorAt.toISOString(),
+          daysBefore: due.daysBefore,
         },
       },
     );

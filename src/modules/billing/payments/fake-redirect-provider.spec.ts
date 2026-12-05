@@ -315,6 +315,7 @@ describe('Fake REDIRECT provider through the shared payment flow', () => {
       get: async () => billingSettings,
     };
     const plans = { findAllCached: async () => [START] };
+    const publisher = { publish: vi.fn() };
     const db = store.db as never;
     subscriptions = new SubscriptionService(db, {
       invalidate: vi.fn(),
@@ -334,13 +335,14 @@ describe('Fake REDIRECT provider through the shared payment flow', () => {
       periods,
       settings as never,
       registry,
+      publisher as never,
     );
     confirmation = new PaymentConfirmationService(
       db,
       payments,
       subscriptions,
       events,
-      new PaymentApplicationService(periods),
+      new PaymentApplicationService(periods, publisher as never),
       registry,
     );
   };

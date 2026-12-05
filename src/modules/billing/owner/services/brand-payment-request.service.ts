@@ -8,7 +8,6 @@ import { CreateSubscriptionPaymentDto } from '../../dto/create-subscription-paym
 import { PaymentQuoteRequestDto } from '../../dto/payment-quote-request.dto.js';
 import { PaymentQuote } from '../../interfaces/payment-quote.interface.js';
 import { PaymentWithNextAction } from '../../interfaces/payment-with-next-action.interface.js';
-import { PaymentMailService } from '../../mail/services/payment-mail.service.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
@@ -16,7 +15,7 @@ import { SubscriptionAccessService } from '../../subscriptions/services/subscrip
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
 import { BrandQuoteContextService } from './brand-quote-context.service.js';
-import { PaymentNextActionService } from './payment-next-action.service.js';
+import { PaymentNextActionService } from '../../mail/services/payment-next-action.service.js';
 
 /** Owner renewal requests (plan section 4.2): quote, request, cancel. */
 @Injectable()
@@ -30,7 +29,6 @@ export class BrandPaymentRequestService {
     private readonly plans: BillingPlanService,
     private readonly usage: BillingUsageService,
     private readonly nextActions: PaymentNextActionService,
-    private readonly paymentMail: PaymentMailService,
   ) {}
 
   /** What a payment made today buys (plan sections 4.2, 4.3). */
@@ -117,7 +115,6 @@ export class BrandPaymentRequestService {
       },
     );
     const nextAction = await this.nextActions.forPayment(payment);
-    await this.paymentMail.requested(payment, nextAction, userId);
     return { payment, nextAction };
   }
 
