@@ -1,3 +1,4 @@
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { HttpModule } from '@nestjs/axios';
 import { Global, Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
@@ -27,6 +28,7 @@ import { YandexOAuthStrategy } from './strategies/yandex.strategy.js';
     PassportModule.register({}),
     JwtModule.register({ global: true }),
     HttpModule,
+    NotificationsModule,
   ],
   controllers: [AuthController, UserController],
   providers: [

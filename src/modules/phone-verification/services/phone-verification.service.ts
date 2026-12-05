@@ -50,7 +50,7 @@ export class PhoneVerificationService {
     );
     if (!sms) return result;
     if (PLATFORM_ALERT_COUNTS.includes(sms.platformCount))
-      this.alerts.send(PhoneSmsAlert.LIMIT, String(sms.platformCount));
+      await this.alerts.send(PhoneSmsAlert.LIMIT, String(sms.platformCount));
 
     // Outside the transaction: the provider may take seconds to answer.
     const answer = await this.provider.send({
@@ -151,7 +151,7 @@ export class PhoneVerificationService {
   async checkCredits(): Promise<void> {
     const credits = await this.provider.credits();
     if (credits !== null && credits < LOW_CREDITS)
-      this.alerts.send(PhoneSmsAlert.CREDITS, String(credits));
+      await this.alerts.send(PhoneSmsAlert.CREDITS, String(credits));
   }
 
   private async failed(
@@ -182,7 +182,7 @@ export class PhoneVerificationService {
         },
       }),
     ]);
-    if (!recent) this.alerts.send(PhoneSmsAlert.PROVIDER, error);
+    if (!recent) await this.alerts.send(PhoneSmsAlert.PROVIDER, error);
     return {
       ...verificationResult(PhoneVerificationState.UNAVAILABLE),
       verificationId,

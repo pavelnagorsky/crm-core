@@ -1,3 +1,4 @@
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { Module } from '@nestjs/common';
 import { FilesModule } from '../files/files.module.js';
 import { UserModule } from '../user/user.module.js';
@@ -6,7 +7,7 @@ import { PublicSupportController } from './controllers/public-support.controller
 import { SupportService } from './services/support.service.js';
 
 @Module({
-  imports: [FilesModule, UserModule],
+  imports: [FilesModule, UserModule, NotificationsModule],
   controllers: [PublicSupportController, AdminSupportController],
   providers: [SupportService],
 })

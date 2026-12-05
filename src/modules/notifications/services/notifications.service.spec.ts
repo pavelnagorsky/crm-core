@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { EmailAudience, EmailCancelReason } from '@prisma/client';
 import { AccessInvitationNotification } from '../messages/access-invitation.notification.js';
 import { BookingConfirmedNotification } from '../messages/booking-confirmed.notification.js';
@@ -41,8 +42,8 @@ beforeEach(() => {
 });
 
 describe('NotificationsService', () => {
-  it('queues durable emails with what they are about', async () => {
-    await service.handle(clientBooking);
+  it('queues emails with what they are about', async () => {
+    await service.enqueue(clientBooking);
     expect(outbox.enqueue).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         template: 'booking-confirmed',
@@ -66,7 +67,9 @@ describe('NotificationsService', () => {
       'owner@example.com',
       'https://crm.example/confirm',
     );
-    await service.handle(confirm);
+    delivery.sendDirect.mockResolvedValue({ sent: true });
+    service.sendSecret(confirm);
+    await vi.waitFor(() => expect(delivery.sendDirect).toHaveBeenCalled());
     expect(delivery.sendDirect).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ template: 'confirm-email' }),
       { audience: EmailAudience.ACCOUNT, reference: {} },
@@ -74,9 +77,21 @@ describe('NotificationsService', () => {
     expect(outbox.enqueue).not.toHaveBeenCalled();
   });
 
-  it('logs instead of throwing when the email cannot be queued', async () => {
-    outbox.enqueue.mockRejectedValue(new Error('database unavailable'));
-    await expect(service.handle(clientBooking)).resolves.toBeUndefined();
+  it('logs instead of throwing when a secret email fails', async () => {
+    const error = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    delivery.sendDirect.mockRejectedValue(new Error('smtp down'));
+    expect(() =>
+      service.sendSecret(
+        new ConfirmEmailNotification(
+          'owner@example.com',
+          'https://crm.example/c',
+        ),
+      ),
+    ).not.toThrow();
+    await vi.waitFor(() => expect(error).toHaveBeenCalled());
+    error.mockRestore();
   });
 
   it('queues inside the caller transaction', async () => {

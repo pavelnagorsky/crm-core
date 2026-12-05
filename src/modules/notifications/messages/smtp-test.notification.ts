@@ -11,7 +11,6 @@ export class SmtpTestNotification
 {
   readonly audience = NotificationAudience.ACCOUNT;
   readonly emailTemplate = EmailTemplate.SMTP_TEST;
-  override readonly durable = false;
 
   constructor(
     private readonly email: string,

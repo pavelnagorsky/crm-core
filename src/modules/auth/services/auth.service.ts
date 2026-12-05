@@ -5,7 +5,6 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { Prisma, User } from '@prisma/client';
 import { compare, hash } from 'bcrypt';
@@ -25,7 +24,7 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { ConfirmEmailNotification } from '../../notifications/messages/confirm-email.notification.js';
-import { NOTIFICATION_EVENT } from '../../notifications/services/notifications.service.js';
+import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import { PASSWORD_HASH_ROUNDS } from '../constants/auth.constants.js';
 import { LoginDto } from '../dto/login.dto.js';
@@ -51,7 +50,7 @@ export class AuthService {
     private readonly db: DatabaseService,
     private readonly userService: UserService,
     private readonly jwtService: JwtService,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly notifications: NotificationsService,
     private readonly config: ConfigService,
     private readonly access: AccessService,
     private readonly passwordReset: PasswordResetService,
@@ -393,8 +392,7 @@ export class AuthService {
   private async sendConfirmationEmail(user: User): Promise<void> {
     const token = await this.generateEmailToken(user);
     const cfg = this.config.get<IFrontendConfig>('frontend')!;
-    this.eventEmitter.emit(
-      NOTIFICATION_EVENT,
+    this.notifications.sendSecret(
       new ConfirmEmailNotification(
         user.email!,
         `${cfg.domain}/auth/confirm-email?token=${token}`,

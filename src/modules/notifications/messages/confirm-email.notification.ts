@@ -10,7 +10,6 @@ export class ConfirmEmailNotification
 {
   readonly audience = NotificationAudience.ACCOUNT;
   readonly emailTemplate = EmailTemplate.CONFIRM_EMAIL;
-  override readonly durable = false;
 
   constructor(
     private readonly email: string,

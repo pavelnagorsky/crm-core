@@ -1,6 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, SupportRequestStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
@@ -11,7 +10,7 @@ import { UserService } from '../../user/services/user.service.js';
 import { SupportRequestSearchRequestDto } from '../dto/support-request-search-request.dto.js';
 import { SupportRequestForwardedNotification } from '../../notifications/messages/support-request-forwarded.notification.js';
 import { SupportRequestReceivedNotification } from '../../notifications/messages/support-request-received.notification.js';
-import { NOTIFICATION_EVENT } from '../../notifications/services/notifications.service.js';
+import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { SupportService } from './support.service.js';
 
 const FILE_A = '11111111-1111-4111-8111-111111111111';
@@ -44,7 +43,7 @@ function setup() {
   const userService = {
     findById: vi.fn().mockResolvedValue({ email: 'Account@Example.com' }),
   };
-  const events = { emit: vi.fn() };
+  const notifications = { enqueue: vi.fn() };
   const config = new ConfigService({
     emailConfig: { supportEmail: 'support@klendo.example' },
     frontend: { domain: 'https://klendo.example' },
@@ -53,10 +52,10 @@ function setup() {
     db as unknown as DatabaseService,
     privateFiles as unknown as PrivateFilesService,
     userService as unknown as UserService,
-    events as unknown as EventEmitter2,
+    notifications as unknown as NotificationsService,
     config,
   );
-  return { db, privateFiles, userService, events, service };
+  return { db, privateFiles, userService, notifications, service };
 }
 
 async function expectAppError(
@@ -192,7 +191,7 @@ describe('SupportService.create', () => {
   });
 
   it('confirms to the author and forwards to support with Reply-To the author', async () => {
-    const { db, userService, events, service } = setup();
+    const { db, userService, notifications, service } = setup();
     db.supportRequest.create.mockImplementation(({ data }: { data: object }) =>
       Promise.resolve({ id: 'request-id', ...data }),
     );
@@ -205,12 +204,9 @@ describe('SupportService.create', () => {
       { message: 'Help', email: 'reply@example.com', fileIds: [FILE_A] },
       'user-id',
     );
-    expect(events.emit).toHaveBeenCalledTimes(2);
-    const [received, forwarded] = events.emit.mock.calls.map(
-      ([event, notification]) => {
-        expect(event).toBe(NOTIFICATION_EVENT);
-        return notification;
-      },
+    expect(notifications.enqueue).toHaveBeenCalledTimes(2);
+    const [received, forwarded] = notifications.enqueue.mock.calls.map(
+      ([notification]) => notification,
     );
     expect(received).toBeInstanceOf(SupportRequestReceivedNotification);
     expect(received.toEmail()).toEqual({
@@ -233,24 +229,26 @@ describe('SupportService.create', () => {
   });
 
   it('forwards a guest request without account details', async () => {
-    const { db, events, service } = setup();
+    const { db, notifications, service } = setup();
     db.supportRequest.create.mockImplementation(({ data }: { data: object }) =>
       Promise.resolve({ id: 'request-id', ...data }),
     );
     await service.create({ message: 'Help', email: 'guest@example.com' }, null);
-    expect(events.emit.mock.calls[1][1].toEmail().data).toMatchObject({
-      userName: null,
-      replyTo: 'guest@example.com',
-    });
+    expect(notifications.enqueue.mock.calls[1][0].toEmail().data).toMatchObject(
+      {
+        userName: null,
+        replyTo: 'guest@example.com',
+      },
+    );
   });
 
   it('does not email when the request is not stored', async () => {
-    const { privateFiles, events, service } = setup();
+    const { privateFiles, notifications, service } = setup();
     privateFiles.attach.mockRejectedValue(new Error('storage down'));
     await expect(
       service.create({ message: 'Help', fileIds: [FILE_A] }, 'user-id'),
     ).rejects.toThrow('storage down');
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(notifications.enqueue).not.toHaveBeenCalled();
   });
 
   it('skips attaching when there are no files', async () => {

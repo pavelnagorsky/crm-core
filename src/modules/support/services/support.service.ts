@@ -1,6 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, SupportRequestStatus, User } from '@prisma/client';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
 import { IMailerConfig } from '../../../config/interfaces/mailer-config.interface.js';
@@ -15,7 +14,7 @@ import { PrivateFilesService } from '../../files/services/private-files.service.
 import { SupportRequestEmailData } from '../../notifications/interfaces/support-request-email-data.interface.js';
 import { SupportRequestForwardedNotification } from '../../notifications/messages/support-request-forwarded.notification.js';
 import { SupportRequestReceivedNotification } from '../../notifications/messages/support-request-received.notification.js';
-import { NOTIFICATION_EVENT } from '../../notifications/services/notifications.service.js';
+import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import { CreateSupportRequestDto } from '../dto/create-support-request.dto.js';
 import { SupportRequestSearchRequestDto } from '../dto/support-request-search-request.dto.js';
@@ -40,7 +39,7 @@ export class SupportService {
     private readonly db: DatabaseService,
     private readonly privateFiles: PrivateFilesService,
     private readonly userService: UserService,
-    private readonly events: EventEmitter2,
+    private readonly notifications: NotificationsService,
     config: ConfigService,
   ) {
     this.supportEmail = config.get<IMailerConfig>('emailConfig')!.supportEmail;
@@ -78,12 +77,13 @@ export class SupportService {
           })),
         });
       }
-      return {
+      const stored = {
         ...request,
         attachments: attachmentIds.map((privateFileId) => ({ privateFileId })),
       };
+      await this.notify(stored, user, tx);
+      return stored;
     });
-    this.notify(created, user);
     return created;
   }
 
@@ -195,8 +195,12 @@ export class SupportService {
     return current ?? new Date();
   }
 
-  /** Queued through the notifications listener, which logs its own failures. */
-  private notify(request: SupportRequestWithAttachments, user: User | null) {
+  /** Queued in the transaction that stores the request: both are saved or neither. */
+  private async notify(
+    request: SupportRequestWithAttachments,
+    user: User | null,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
     const data: SupportRequestEmailData = {
       requestId: request.id,
       email: request.email,
@@ -212,13 +216,13 @@ export class SupportService {
         this.domain,
       ).toString(),
     };
-    this.events.emit(
-      NOTIFICATION_EVENT,
+    await this.notifications.enqueue(
       new SupportRequestReceivedNotification(data),
+      tx,
     );
-    this.events.emit(
-      NOTIFICATION_EVENT,
+    await this.notifications.enqueue(
       new SupportRequestForwardedNotification(this.supportEmail, data),
+      tx,
     );
   }
 

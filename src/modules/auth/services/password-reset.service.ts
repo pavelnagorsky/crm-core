@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { compare, hash } from 'bcrypt';
 import { randomInt } from 'crypto';
 import {
@@ -12,7 +11,7 @@ import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js'
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { ResetPasswordNotification } from '../../notifications/messages/reset-password.notification.js';
-import { NOTIFICATION_EVENT } from '../../notifications/services/notifications.service.js';
+import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import { PASSWORD_HASH_ROUNDS } from '../constants/auth.constants.js';
 import { ResetPasswordRequestDto } from '../dto/reset-password-request.dto.js';
@@ -25,7 +24,7 @@ export class PasswordResetService {
   constructor(
     private readonly db: DatabaseService,
     private readonly users: UserService,
-    private readonly events: EventEmitter2,
+    private readonly notifications: NotificationsService,
     private readonly access: AccessService,
   ) {}
 
@@ -72,11 +71,10 @@ export class PasswordResetService {
         throw error;
       }
     }
-    this.events.emit(
-      NOTIFICATION_EVENT,
+    this.notifications.sendSecret(
       new ResetPasswordNotification(user.email!, code),
     );
-    this.logger.log(`password reset notification queued: userId=${user.id}`);
+    this.logger.log(`password reset email sent: userId=${user.id}`);
   }
 
   async reset(dto: ResetPasswordDto): Promise<void> {

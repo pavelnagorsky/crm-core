@@ -1,5 +1,4 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { OnEvent } from '@nestjs/event-emitter';
 import {
   EmailAudience,
   EmailCancelReason,
@@ -19,8 +18,6 @@ import { EmailDeliveryService } from './email-delivery.service.js';
 import { EmailLogService } from './email-log.service.js';
 import { EmailOutboxService } from './email-outbox.service.js';
 
-export const NOTIFICATION_EVENT = 'notification';
-
 type EmailNotification = AbstractNotification & HasEmailChannel;
 
 /** What other modules use to send notifications. */
@@ -34,26 +31,18 @@ export class NotificationsService {
     private readonly log: EmailLogService,
   ) {}
 
-  /** `NOTIFICATION_EVENT` listener: queues durable emails, sends one-time secrets directly. */
-  @OnEvent(NOTIFICATION_EVENT, { suppressErrors: true })
-  async handle(notification: EmailNotification): Promise<void> {
-    try {
-      if (notification.durable) await this.enqueue(notification);
-      else if (this.delivery.isMuted(this.meta(notification).audience))
-        this.logger.log(
-          `Client notifications disabled, skipping ${notification.constructor.name}`,
-        );
-      else
-        await this.delivery.sendDirect(
-          this.content(notification),
-          this.meta(notification),
-        );
-    } catch (e: any) {
+  /**
+   * An email with a one-time secret (confirmation link, reset code): sent once in the background,
+   * never logged or queued, so the secret is not stored. The request does not wait for SMTP and
+   * does not fail with it: the user can ask for another.
+   */
+  sendSecret(notification: EmailNotification): void {
+    this.deliverSecret(notification).catch((e: Error) =>
       this.logger.error(
-        `Unhandled error delivering ${notification.constructor.name}: ${e.message}`,
+        `Secret email ${notification.constructor.name} failed: ${e.message}`,
         e.stack,
-      );
-    }
+      ),
+    );
   }
 
   /**
@@ -128,6 +117,17 @@ export class NotificationsService {
       EmailTemplate.ABONEMENT_EXPIRING,
       tx,
     );
+  }
+
+  private async deliverSecret(notification: EmailNotification): Promise<void> {
+    const meta = this.meta(notification);
+    if (this.delivery.isMuted(meta.audience)) {
+      this.logger.log(
+        `Client notifications disabled, skipping ${notification.constructor.name}`,
+      );
+      return;
+    }
+    await this.delivery.sendDirect(this.content(notification), meta);
   }
 
   private content(notification: EmailNotification): EmailContent {

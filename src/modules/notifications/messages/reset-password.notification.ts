@@ -10,7 +10,6 @@ export class ResetPasswordNotification
 {
   readonly audience = NotificationAudience.ACCOUNT;
   readonly emailTemplate = EmailTemplate.RESET_PASSWORD;
-  override readonly durable = false;
 
   constructor(
     private readonly email: string,

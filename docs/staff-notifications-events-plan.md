@@ -286,8 +286,10 @@ type StaffNotificationSettingsDto = {
   `EventEmitter2` для аудита и уведомлений удалён (остался только для служебных писем).
 - Письма биллинга (2026-12-05): напоминания о подписке, «Заявка на оплату», «Оплата получена» - подписчик
   `billing-mail.events` на `billing.subscription-notice-due`, `billing.payment-requested`, `billing.payment-received`.
-  Через память процесса (`NOTIFICATION_EVENT`) остались только письма со ссылкой-секретом (подтверждение email,
-  сброс пароля, проверка SMTP), письма команде платформы (обратная связь, поддержка) и алерты SMS-верификации.
+- `NOTIFICATION_EVENT` удалён (2026-12-05). Письма обратной связи и поддержки ставятся в очередь писем
+  (`NotificationsService.enqueue(письмо, tx)`) в транзакции создания заявки, алерты SMS-верификации - сразу в
+  очередь. Письма со ссылкой-секретом (подтверждение email, сброс пароля) уходят `sendSecret`: в фоне, без журнала,
+  содержимое не хранится.
 - Входящие отметки обработчиков (2026-12-04): таблица `DomainEventInbox(eventId, consumer, handledAt)`, ключ
   `(eventId, consumer)`. Consumer - имя очереди подписчика. `DomainEventInbox.claim(tx, message, consumer)` пишет
   отметку `INSERT ... ON CONFLICT DO NOTHING` и отвечает `true` при первой доставке. Подписчик берёт отметку в той же

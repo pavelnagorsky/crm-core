@@ -1,3 +1,4 @@
+import { NotificationsModule } from '../notifications/notifications.module.js';
 import { Module } from '@nestjs/common';
 import { SmsModule } from '../../shared/sms/sms.module.js';
 import { BillingCoreModule } from '../billing/billing-core.module.js';
@@ -12,7 +13,7 @@ import { PhoneVerificationService } from './services/phone-verification.service.
 import { VerifiedPhoneService } from './services/verified-phone.service.js';
 
 @Module({
-  imports: [SmsModule, LocationModule, BillingCoreModule],
+  imports: [SmsModule, LocationModule, BillingCoreModule, NotificationsModule],
   controllers: [PublicPhoneVerificationController],
   providers: [
     PhoneCodeService,

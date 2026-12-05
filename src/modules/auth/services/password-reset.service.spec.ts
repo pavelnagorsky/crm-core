@@ -49,14 +49,14 @@ describe('PasswordResetService', () => {
         expect(committed).toBe(true);
       }),
     };
-    const events = { emit: vi.fn() };
+    const notifications = { sendSecret: vi.fn() };
     const service = new PasswordResetService(
       db as never,
       users as never,
-      events as never,
+      notifications as never,
       access as never,
     );
-    return { record, tx, db, users, access, events, service };
+    return { record, tx, db, users, access, notifications, service };
   }
   const request = {
     email: 'user@example.com',
@@ -138,11 +138,11 @@ describe('PasswordResetService', () => {
     expect(access.invalidateUsers).not.toHaveBeenCalled();
   });
   it('does not email a code if a concurrent request already refreshed it', async () => {
-    const { service, db, events } = setup();
+    const { service, db, notifications } = setup();
     db.passwordResetCode.updateMany.mockResolvedValue({ count: 0 });
     await expect(
       service.request({ email: request.email }),
     ).rejects.toMatchObject({ errorCode: 'RESET_CODE_RESEND_TOO_SOON' });
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(notifications.sendSecret).not.toHaveBeenCalled();
   });
 });

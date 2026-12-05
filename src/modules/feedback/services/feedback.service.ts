@@ -4,7 +4,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Feedback, Prisma } from '@prisma/client';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
 import { IMailerConfig } from '../../../config/interfaces/mailer-config.interface.js';
@@ -16,7 +15,7 @@ import { PaginatedResult } from '../../../shared/interfaces/paginated-result.int
 import { FeedbackEmailData } from '../../notifications/interfaces/feedback-email-data.interface.js';
 import { FeedbackForwardedNotification } from '../../notifications/messages/feedback-forwarded.notification.js';
 import { FeedbackReceivedNotification } from '../../notifications/messages/feedback-received.notification.js';
-import { NOTIFICATION_EVENT } from '../../notifications/services/notifications.service.js';
+import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { CreateFeedbackDto } from '../dto/create-feedback.dto.js';
 import { FeedbackSearchRequestDto } from '../dto/feedback-search-request.dto.js';
 import { UpdateFeedbackDto } from '../dto/update-feedback.dto.js';
@@ -29,7 +28,7 @@ export class FeedbackService {
 
   constructor(
     private readonly db: DatabaseService,
-    private readonly events: EventEmitter2,
+    private readonly notifications: NotificationsService,
     config: ConfigService,
   ) {
     this.salesEmail = config.get<IMailerConfig>('emailConfig')!.salesEmail;
@@ -37,25 +36,27 @@ export class FeedbackService {
   }
 
   /**
-   * Once stored, sales gets a copy and the author a confirmation when they left an email; the
-   * emails never fail the request.
+   * Sales gets a copy and the author a confirmation when they left an email. The emails are
+   * queued in the transaction that stores the feedback: both are saved or neither.
    */
   async create(dto: CreateFeedbackDto): Promise<Feedback> {
     const phone = this.optionalText(dto.phone);
     const email = this.optionalText(dto.email)?.toLowerCase() ?? null;
     if (!phone && !email)
       throw new BadRequestException('Phone or email is required');
-    const feedback = await this.db.feedback.create({
-      data: {
-        name: dto.name.trim(),
-        company: this.optionalText(dto.company),
-        phone,
-        email,
-        message: this.optionalText(dto.message),
-      },
+    return this.db.$transaction(async (tx) => {
+      const feedback = await tx.feedback.create({
+        data: {
+          name: dto.name.trim(),
+          company: this.optionalText(dto.company),
+          phone,
+          email,
+          message: this.optionalText(dto.message),
+        },
+      });
+      await this.notify(feedback, tx);
+      return feedback;
     });
-    this.notify(feedback);
-    return feedback;
   }
 
   async search(
@@ -128,8 +129,10 @@ export class FeedbackService {
     }
   }
 
-  /** Queued through the notifications listener, which logs its own failures. */
-  private notify(feedback: Feedback): void {
+  private async notify(
+    feedback: Feedback,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
     const data: FeedbackEmailData = {
       feedbackId: feedback.id,
       name: feedback.name,
@@ -143,13 +146,13 @@ export class FeedbackService {
       ).toString(),
     };
     if (feedback.email)
-      this.events.emit(
-        NOTIFICATION_EVENT,
+      await this.notifications.enqueue(
         new FeedbackReceivedNotification(feedback.email, data),
+        tx,
       );
-    this.events.emit(
-      NOTIFICATION_EVENT,
+    await this.notifications.enqueue(
       new FeedbackForwardedNotification(this.salesEmail, data),
+      tx,
     );
   }
 

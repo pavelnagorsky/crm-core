@@ -1,6 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EventEmitter2 } from '@nestjs/event-emitter';
+import { NotificationsService } from '../../notifications/services/notifications.service.js';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, User, UserRole } from '@prisma/client';
 import { createHash } from 'crypto';
@@ -72,7 +72,7 @@ describe('AuthService refresh token storage', () => {
     db as unknown as DatabaseService,
     users as unknown as UserService,
     jwt as unknown as JwtService,
-    { emit: vi.fn() } as unknown as EventEmitter2,
+    { sendSecret: vi.fn() } as unknown as NotificationsService,
     config as unknown as ConfigService,
     new AccessService(
       db as unknown as DatabaseService,
@@ -467,7 +467,7 @@ describe('AuthService confirmation email resend', () => {
     findByEmail: vi.fn(),
     claimEmailConfirmationSend: vi.fn(),
   };
-  const events = { emit: vi.fn() };
+  const notifications = { sendSecret: vi.fn() };
   const config = {
     get: vi.fn((key: string) =>
       key === 'jwt'
@@ -479,7 +479,7 @@ describe('AuthService confirmation email resend', () => {
     {} as never,
     users as unknown as UserService,
     { signAsync: vi.fn().mockResolvedValue('email-token') } as never,
-    events as unknown as EventEmitter2,
+    notifications as unknown as NotificationsService,
     config as unknown as ConfigService,
     {} as never,
     {} as never,
@@ -501,8 +501,8 @@ describe('AuthService confirmation email resend', () => {
     );
     const cutoff = users.claimEmailConfirmationSend.mock.calls[0][1] as Date;
     expect(Date.now() - cutoff.getTime()).toBeGreaterThanOrEqual(60_000);
-    expect(events.emit).toHaveBeenCalledOnce();
-    expect(events.emit.mock.calls[0][1].toEmail()).toEqual({
+    expect(notifications.sendSecret).toHaveBeenCalledOnce();
+    expect(notifications.sendSecret.mock.calls[0][0].toEmail()).toEqual({
       to: user.email,
       data: {
         confirmLink:
@@ -518,7 +518,7 @@ describe('AuthService confirmation email resend', () => {
     users.findByEmail.mockResolvedValue(found);
     await service.resendConfirmationEmail(dto);
     expect(users.claimEmailConfirmationSend).not.toHaveBeenCalled();
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(notifications.sendSecret).not.toHaveBeenCalled();
   });
 
   it('rejects a resend inside the cooldown without sending', async () => {
@@ -526,6 +526,6 @@ describe('AuthService confirmation email resend', () => {
     await expect(service.resendConfirmationEmail(dto)).rejects.toMatchObject({
       status: 429,
     });
-    expect(events.emit).not.toHaveBeenCalled();
+    expect(notifications.sendSecret).not.toHaveBeenCalled();
   });
 });
