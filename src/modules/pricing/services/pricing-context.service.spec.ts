@@ -94,7 +94,11 @@ function setup(
     findForBooking: vi.fn(async () => client),
     findByPhoneForBooking: vi.fn(async () => client),
   };
-  const service = new PricingContextService(db as never, clients as never);
+  const service = new PricingContextService(
+    db as never,
+    clients as never,
+    { abonementsFor: vi.fn().mockResolvedValue([]) } as never,
+  );
   const request = {
     locationId: 'location-1',
     brandId: 'brand-1',

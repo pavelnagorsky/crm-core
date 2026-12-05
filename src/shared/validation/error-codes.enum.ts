@@ -1178,11 +1178,13 @@ export const ErrorCode = {
   },
   CERTIFICATE_ALREADY_USED: {
     code: 'CERTIFICATE_ALREADY_USED',
-    message: 'A certificate of the sale has been used; void the certificate instead',
+    message:
+      'A certificate of the sale has been used; void the certificate instead',
   },
   CERTIFICATE_TEMPLATE_IN_USE: {
     code: 'CERTIFICATE_TEMPLATE_IN_USE',
-    message: 'Certificates of this template have been sold; take it off sale instead',
+    message:
+      'Certificates of this template have been sold; take it off sale instead',
   },
   CERTIFICATE_TEMPLATE_NOT_ON_SALE: {
     code: 'CERTIFICATE_TEMPLATE_NOT_ON_SALE',
@@ -1200,8 +1202,8 @@ export const ErrorCode = {
     code: 'CERTIFICATE_SCOPE_EMPTY',
     message: 'A certificate must be valid for services, products or both',
   },
-  CERTIFICATE_CURRENCY_MIXED: {
-    code: 'CERTIFICATE_CURRENCY_MIXED',
+  LOYALTY_CURRENCY_MIXED: {
+    code: 'LOYALTY_CURRENCY_MIXED',
     message: 'Locations of the brand use different currencies',
   },
   CERTIFICATE_EXTEND_NOT_LATER: {
@@ -1223,5 +1225,81 @@ export const ErrorCode = {
   PHONE_TOKEN_INVALID: {
     code: 'PHONE_TOKEN_INVALID',
     message: 'The phone token is invalid or expired',
+  },
+  ABONEMENT_NOT_FOUND: {
+    code: 'ABONEMENT_NOT_FOUND',
+    message: 'Abonement not found',
+  },
+  ABONEMENT_REQUIRES_CLIENT: {
+    code: 'ABONEMENT_REQUIRES_CLIENT',
+    message: 'An abonement is sold to a client: choose the client',
+  },
+  ABONEMENT_SALE_REQUIRES_CONFIRM: {
+    code: 'ABONEMENT_SALE_REQUIRES_CONFIRM',
+    message: 'An abonement sale must be confirmed immediately',
+  },
+  ABONEMENT_NOT_IN_VISIT: {
+    code: 'ABONEMENT_NOT_IN_VISIT',
+    message: 'An abonement is sold in a separate sale',
+  },
+  ABONEMENT_TEMPLATE_NOT_ON_SALE: {
+    code: 'ABONEMENT_TEMPLATE_NOT_ON_SALE',
+    message: 'The abonement template is not on sale',
+  },
+  ABONEMENT_TEMPLATE_IN_USE: {
+    code: 'ABONEMENT_TEMPLATE_IN_USE',
+    message: 'Abonements of this template were sold; turn off its sale instead',
+  },
+  ABONEMENT_TEMPLATE_MODE_LOCKED: {
+    code: 'ABONEMENT_TEMPLATE_MODE_LOCKED',
+    message: 'The counter mode cannot change after the first sale',
+  },
+  ABONEMENT_LEVEL_MISSING: {
+    code: 'ABONEMENT_LEVEL_MISSING',
+    message: 'Every location of the composition needs at least one staff level',
+  },
+  ABONEMENT_LEVEL_OUTSIDE_COMPOSITION: {
+    code: 'ABONEMENT_LEVEL_OUTSIDE_COMPOSITION',
+    message: 'A staff level is not of a location of the composition',
+  },
+  ABONEMENT_ALREADY_USED: {
+    code: 'ABONEMENT_ALREADY_USED',
+    message: 'The abonement was already used; the sale cannot be voided',
+  },
+  ABONEMENT_NOT_APPLICABLE: {
+    code: 'ABONEMENT_NOT_APPLICABLE',
+    message: 'The abonement does not apply to this service',
+  },
+  ABONEMENT_NOT_ENOUGH_VISITS: {
+    code: 'ABONEMENT_NOT_ENOUGH_VISITS',
+    message: 'Not enough free visits on the abonement',
+  },
+  ABONEMENT_NOT_STARTED: {
+    code: 'ABONEMENT_NOT_STARTED',
+    message: 'The abonement term has not started',
+  },
+  ABONEMENT_CLOSED: {
+    code: 'ABONEMENT_CLOSED',
+    message: 'The abonement is closed',
+  },
+  ABONEMENT_FREEZE_DISABLED: {
+    code: 'ABONEMENT_FREEZE_DISABLED',
+    message: 'The abonement cannot be frozen',
+  },
+  ABONEMENT_FREEZE_LIMIT: {
+    code: 'ABONEMENT_FREEZE_LIMIT',
+    message: 'No freezes left on the abonement',
+  },
+  ABONEMENT_FREEZE_DAYS_LIMIT: {
+    code: 'ABONEMENT_FREEZE_DAYS_LIMIT',
+    message: 'Not enough freeze days left on the abonement',
+  },
+  ABONEMENT_FREEZE_OVERLAP: {
+    code: 'ABONEMENT_FREEZE_OVERLAP',
+    message: 'The dates overlap another freeze',
+  },
+  ABONEMENT_REFUND_EXCEEDS_PRICE: {
+    code: 'ABONEMENT_REFUND_EXCEEDS_PRICE',
+    message: 'The refund exceeds the abonement price',
   },
 } as const satisfies Record<string, ErrorCodeEntry>;

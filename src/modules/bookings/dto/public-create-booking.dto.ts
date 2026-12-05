@@ -14,11 +14,26 @@ import { PlainObjectOrUndefined } from '../../../shared/transforms/plain-object-
 import { AtMostOneBookingChannelConstraint } from '../decorators/at-most-one-booking-channel.constraint.js';
 import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';
 import { CreateBookingDto } from './create-booking.dto.js';
+import { PublicBookingItemDto } from './public-booking-item.dto.js';
 
 /** An online booking from the public booking page or a site widget. */
 export class PublicCreateBookingDto extends CreateBookingDto {
   @IsPrice()
   expectedTotal: string;
+
+  @ApiProperty({
+    type: () => PublicBookingItemDto,
+    isArray: true,
+    required: false,
+    description:
+      'The services with the guest abonement choice, instead of serviceIds (staffId and staffAssignments stay as they are). Not with bundleId (400 BOOKING_SELECTION_CONFLICT)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ValidateNested({ each: true })
+  @Type(() => PublicBookingItemDto)
+  items?: PublicBookingItemDto[];
 
   @ApiProperty({
     type: String,

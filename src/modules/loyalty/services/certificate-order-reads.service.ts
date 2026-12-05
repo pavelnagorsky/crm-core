@@ -1,8 +1,11 @@
+import { certificateValidUntilOf } from '../rules/certificate-columns.rules.js';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { LoyaltyAccountType } from '@prisma/client';
+import { SoldAbonement } from '../interfaces/sold-abonement.interface.js';
 import { SoldCertificate } from '../interfaces/sold-certificate.interface.js';
 import {
   certificatePublicUrl,
@@ -65,7 +68,30 @@ export class CertificateOrderReadsService {
           publicUrl: account.publicToken
             ? certificatePublicUrl(this.frontendDomain, account.publicToken)
             : '',
-          validUntil: TimeUtils.dateOnlyStr(account.validUntil),
+          validUntil: TimeUtils.dateOnlyStr(certificateValidUntilOf(account)),
+        },
+      ]),
+    );
+  }
+
+  /** The abonements sold by order lines, by order item id; lines without one are absent. */
+  async abonementsByOrderItems(
+    orderItemIds: readonly string[],
+  ): Promise<Map<string, SoldAbonement>> {
+    const ids = [...new Set(orderItemIds)];
+    if (!ids.length) return new Map();
+    const accounts = await this.db.loyaltyAccount.findMany({
+      where: { orderItemId: { in: ids }, type: LoyaltyAccountType.ABONEMENT },
+      select: { id: true, orderItemId: true, serialNumber: true, name: true, status: true },
+    });
+    return new Map(
+      accounts.map((account) => [
+        account.orderItemId,
+        {
+          id: account.id,
+          serialNumber: account.serialNumber ?? 0,
+          name: account.name,
+          status: account.status,
         },
       ]),
     );

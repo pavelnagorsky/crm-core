@@ -1,7 +1,7 @@
 {{#if (or (eq eventType "BRAND_CREATED") (eq eventType "BRAND_DELETED"))}}
 {{payload.name}}
 {{/if}}
-{{#if (eq eventType "BRAND_UPDATED")}}
+{{#if (or (eq eventType "BRAND_UPDATED") (eq eventType "ABONEMENT_SETTINGS_UPDATED"))}}
 <ul>
   {{#each payload.changes}}
   <li>{{t "fields" ../entityType this.field}}: <s>{{formatValue this.field this.from}}</s> -> {{formatValue this.field this.to}}</li>

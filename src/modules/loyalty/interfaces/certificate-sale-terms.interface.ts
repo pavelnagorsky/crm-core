@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { CertificateValidityUnit } from '../enums/certificate-validity-unit.enum.js';
+import { ValidityUnit } from '../enums/validity-unit.enum.js';
 
 /**
  * A template resolved for a sale at a location: everything the certificate copies from it.
@@ -11,7 +11,7 @@ export interface CertificateSaleTerms {
   /** The nominal: the template amount (FIXED) or the chosen one (RANGE). */
   amount: Prisma.Decimal;
   validityValue: number;
-  validityUnit: CertificateValidityUnit;
+  validityUnit: ValidityUnit;
   forServices: boolean;
   forProducts: boolean;
   allLocations: boolean;

@@ -34,6 +34,8 @@ import {
   BookingStatusChanged,
   BookingUpdated,
 } from '../events/booking.events.js';
+import { AbonementReleaseRequest } from '../interfaces/abonement-release-request.interface.js';
+import { BookingItemWithAdjustments } from '../interfaces/booking-item-with-adjustments.interface.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { servicesTotal } from '../rules/booking-services-total.rules.js';
 import { toBookingBefore } from '../utils/booking-before.js';
@@ -148,6 +150,46 @@ export class BookingEventsService {
         { bookingId: old.id, before },
         audit,
       );
+  }
+
+  /**
+   * Items taken off an abonement by the system (freeze, transfer, refund, voided sale) and
+   * priced again: `BookingUpdated` with the reason, the journal shows the abonement and the
+   * prices of those items.
+   */
+  async abonementReleased(
+    tx: Tx,
+    old: BookingWithItems,
+    updated: BookingWithItems,
+    reason: AbonementReleaseRequest['reason'],
+  ): Promise<void> {
+    const changes = [
+      ...this.itemValueChanges(
+        old,
+        updated,
+        'abonement',
+        (item: BookingItemWithAdjustments) =>
+          item.abonementAccountId === null
+            ? null
+            : (item.abonementCounter?.account.name ?? item.abonementAccountId),
+      ),
+      ...this.itemValueChanges(old, updated, 'price', (item) =>
+        MoneyUtils.format(item.customPrice ?? item.chargedPrice),
+      ),
+    ];
+    const { currency } = await this.locationService.getLocale(old.locationId);
+    await this.publish(
+      tx,
+      old,
+      SYSTEM_ACTOR,
+      BookingUpdated,
+      { bookingId: old.id, before: toBookingBefore(old), abonementRelease: reason },
+      this.audit(old, AuditEvent.BOOKING_UPDATED, AuditActionType.MODIFY, {
+        changes,
+        currency,
+        reason,
+      }),
+    );
   }
 
   /**

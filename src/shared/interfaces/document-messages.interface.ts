@@ -69,6 +69,30 @@ export interface DocumentMessages {
     clientName: string;
     clientPhone: string;
   };
+  abonements: {
+    sheet: string;
+    serialNumber: string;
+    name: string;
+    status: string;
+    statusActive: string;
+    statusExpiring: string;
+    statusNotStarted: string;
+    statusFrozen: string;
+    statusUsed: string;
+    statusExpired: string;
+    statusVoided: string;
+    initialVisits: string;
+    balance: string;
+    reserved: string;
+    price: string;
+    currency: string;
+    issuedAt: string;
+    validFrom: string;
+    validUntil: string;
+    soldLocation: string;
+    clientName: string;
+    clientPhone: string;
+  };
   clients: {
     sheet: string;
     firstName: string;

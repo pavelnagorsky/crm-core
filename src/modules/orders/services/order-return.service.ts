@@ -324,8 +324,12 @@ export class OrderReturnService {
           HttpStatus.NOT_FOUND,
         );
       }
-      // A sold certificate is cancelled by voiding it (docs/loyalty-stage1-api.md).
-      if (orderItem.type === OrderItemType.CERTIFICATE)
+      // A sold certificate is cancelled by voiding it (docs/loyalty-stage1-api.md), the money
+      // of an abonement comes back with its «Вернуть» (docs/loyalty-stage3-api.md, section 3).
+      if (
+        orderItem.type === OrderItemType.CERTIFICATE ||
+        orderItem.type === OrderItemType.ABONEMENT
+      )
         throw new AppException(
           ErrorCode.ORDER_ITEM_NOT_RETURNABLE,
           HttpStatus.CONFLICT,

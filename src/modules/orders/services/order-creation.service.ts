@@ -18,6 +18,7 @@ import { saleRequestHash } from '../rules/sale-request-hash.js';
 import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.constants.js';
 import { OrderCreated } from '../events/order.events.js';
 import { OrderAuditService } from './order-audit.service.js';
+import { OrderAbonementSaleService } from './order-abonement-sale.service.js';
 import { OrderCertificateSaleService } from './order-certificate-sale.service.js';
 import { OrderDraftService } from './order-draft.service.js';
 import { OrderPaymentService } from './order-payment.service.js';
@@ -36,6 +37,7 @@ export class OrderCreationService {
     private readonly orderPayments: OrderPaymentService,
     private readonly productPricing: OrderProductPricingService,
     private readonly certificateSales: OrderCertificateSaleService,
+    private readonly abonementSales: OrderAbonementSaleService,
   ) {}
   async create(
     locationId: string,
@@ -48,6 +50,12 @@ export class OrderCreationService {
         ErrorCode.CERTIFICATE_SALE_REQUIRES_CONFIRM,
         HttpStatus.BAD_REQUEST,
       );
+    if (dto.abonements?.length && !dto.confirmImmediately)
+      throw new AppException(
+        ErrorCode.ABONEMENT_SALE_REQUIRES_CONFIRM,
+        HttpStatus.BAD_REQUEST,
+      );
+    this.abonementSales.assertClient(dto.abonements, dto.clientId);
     if (dto.payment && !dto.confirmImmediately) {
       throw new BadRequestException(
         'payment is accepted only with confirmImmediately',
@@ -180,7 +188,10 @@ export class OrderCreationService {
         actor,
         undefined,
         tx,
-        { allowEmptyItems: !!dto.certificates?.length },
+        {
+          allowEmptyItems:
+            !!dto.certificates?.length || !!dto.abonements?.length,
+        },
         canOverridePrice,
       );
       const certificates = await this.certificateSales.resolve(
@@ -188,7 +199,15 @@ export class OrderCreationService {
         dto.certificates ?? [],
         tx,
       );
-      const certificatesTotal = this.certificateSales.total(certificates);
+      const abonements = await this.abonementSales.resolve(
+        locationId,
+        dto.abonements ?? [],
+        tx,
+      );
+      // Lines with their own price: nothing of the pricing core touches them.
+      const fixedLinesTotal = this.certificateSales
+        .total(certificates)
+        .plus(this.abonementSales.total(abonements));
       const order = await tx.order.create({
         data: {
           locationId,
@@ -212,6 +231,7 @@ export class OrderCreationService {
                 certificates,
                 draft.occurredAt,
               ),
+              ...this.abonementSales.orderItems(abonements, draft.occurredAt),
             ],
           },
         },
@@ -221,7 +241,7 @@ export class OrderCreationService {
         tx,
         order,
         expectedTotal,
-        certificatesTotal,
+        fixedLinesTotal,
         dto,
       );
       await this.certificateSales.issue(
@@ -229,6 +249,13 @@ export class OrderCreationService {
         sold,
         draft.location,
         certificates,
+        actor,
+      );
+      await this.abonementSales.issue(
+        tx,
+        sold,
+        draft.location,
+        abonements,
         actor,
       );
       await this.audits.record(
@@ -259,22 +286,22 @@ export class OrderCreationService {
   }
 
   /**
-   * Confirms the product lines of a new sale at fresh prices; the certificate lines are
-   * confirmed already. `expectedTotal` covers both: the products must add up to it minus the
-   * certificates, otherwise 409 PRICE_CHANGED with the totals of the whole sale.
+   * Confirms the product lines of a new sale at fresh prices; the certificate and abonement
+   * lines are confirmed already. `expectedTotal` covers all of them: the products must add up
+   * to it minus `fixedLinesTotal` (certificates and abonements), otherwise 409 PRICE_CHANGED with the totals of the whole sale.
    */
   private async confirmSale(
     tx: Prisma.TransactionClient,
     order: OrderWithItems,
     expectedTotal: Prisma.Decimal,
-    certificatesTotal: Prisma.Decimal,
+    fixedLinesTotal: Prisma.Decimal,
     dto: CreateOrderDto,
   ): Promise<OrderWithItems> {
     const productIds = order.items
       .filter((item) => item.type === OrderItemType.PRODUCT)
       .map((item) => item.id);
     if (!productIds.length) {
-      assertCertificatesOnlyTotal(expectedTotal, certificatesTotal);
+      assertCertificatesOnlyTotal(expectedTotal, fixedLinesTotal);
       return this.persistence.refreshTotals(tx, order.locationId, order.id);
     }
     try {
@@ -285,7 +312,7 @@ export class OrderCreationService {
           productIds,
           tx,
           {
-            expectedTotal: expectedTotal.minus(certificatesTotal),
+            expectedTotal: expectedTotal.minus(fixedLinesTotal),
             ...this.drafts.requestChoices(dto.items),
             saleAt: order.occurredAt,
           },
@@ -293,7 +320,7 @@ export class OrderCreationService {
         );
       return transition.order;
     } catch (error) {
-      throw withCertificatesInPriceChange(error, certificatesTotal);
+      throw withCertificatesInPriceChange(error, fixedLinesTotal);
     }
   }
 }

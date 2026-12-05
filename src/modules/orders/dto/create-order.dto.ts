@@ -15,6 +15,7 @@ import { IsOptionalPrice } from '../../../shared/decorators/is-price.decorator.j
 import { TrimString } from '../../../shared/transforms/trim-string.transform.js';
 import { OrderPromoCodeField } from '../decorators/order-promo-code-field.decorator.js';
 import { PaymentDetailsDto } from '../../payments/dto/payment-details.dto.js';
+import { OrderAbonementItemDto } from './order-abonement-item.dto.js';
 import { OrderCertificateItemDto } from './order-certificate-item.dto.js';
 import { OrderProductItemDto } from './order-product-item.dto.js';
 
@@ -104,6 +105,20 @@ export class CreateOrderDto {
   @ValidateNested({ each: true })
   @Type(() => OrderCertificateItemDto)
   certificates?: OrderCertificateItemDto[];
+
+  @ApiProperty({
+    type: () => OrderAbonementItemDto,
+    isArray: true,
+    required: false,
+    description:
+      'Abonements sold to the sale client, 0-20 (docs/loyalty-stage3-api.md, section 3). Only with confirmImmediately: true (400 ABONEMENT_SALE_REQUIRES_CONFIRM) and a clientId (400 ABONEMENT_REQUIRES_CLIENT). An ABONEMENT line costs the template price: no promo code, promotion, client discount or custom price; a certificate cannot pay it. Each issues an ACTIVE abonement of the client in the same transaction. Part of expectedTotal and of the sale request hash. At least one line in items, certificates or abonements.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => OrderAbonementItemDto)
+  abonements?: OrderAbonementItemDto[];
 
   @ApiProperty({
     type: () => PaymentDetailsDto,

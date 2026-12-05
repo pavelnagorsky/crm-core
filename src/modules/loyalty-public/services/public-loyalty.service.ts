@@ -1,3 +1,7 @@
+import {
+  certificateColumns,
+  certificateValidUntilOf,
+} from '../../loyalty/rules/certificate-columns.rules.js';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { BookingVisibility } from '@prisma/client';
 import { FileResponseDto } from '../../../shared/dto/file-response.dto.js';
@@ -12,9 +16,11 @@ import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyAccountStatus } from '../../loyalty/enums/loyalty-account-status.enum.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
+import { AbonementPublicReadsService } from '../../loyalty/services/abonement-public-reads.service.js';
 import { PhoneTokenService } from '../../phone-verification/services/phone-token.service.js';
 import { PublicCertificateLocationDto } from '../dto/public-certificate-location.dto.js';
 import { PublicCertificateDto } from '../dto/public-certificate.dto.js';
+import { PublicLoyaltyAbonementDto } from '../dto/public-loyalty-abonement.dto.js';
 import { PublicLoyaltyCertificateDto } from '../dto/public-loyalty-certificate.dto.js';
 import { PublicLoyaltyMeDto } from '../dto/public-loyalty-me.dto.js';
 
@@ -23,6 +29,7 @@ import { PublicLoyaltyMeDto } from '../dto/public-loyalty-me.dto.js';
 export class PublicLoyaltyService {
   constructor(
     private readonly loyalty: LoyaltyFacade,
+    private readonly abonements: AbonementPublicReadsService,
     private readonly locations: LocationService,
     private readonly brands: BrandService,
     private readonly bookingPages: BookingPagesService,
@@ -40,6 +47,7 @@ export class PublicLoyaltyService {
       );
     const brand = await this.brands.findPublicProfile(account.brandId);
     const status = this.pageStatus(account, now);
+    const columns = certificateColumns(account);
     return {
       code: this.loyalty.formatCode(account.code),
       name: account.name,
@@ -48,10 +56,10 @@ export class PublicLoyaltyService {
       initialAmount: MoneyUtils.format(account.initialAmount),
       balance: MoneyUtils.format(account.balance),
       currency: account.currency,
-      validUntil: TimeUtils.dateOnlyStr(account.validUntil),
-      forServices: account.forServices,
-      forProducts: account.forProducts,
-      terms: account.terms,
+      validUntil: TimeUtils.dateOnlyStr(columns.validUntil),
+      forServices: columns.forServices,
+      forProducts: columns.forProducts,
+      terms: columns.terms,
       brand: {
         name: brand.name,
         logo: brand.logoFile
@@ -70,16 +78,18 @@ export class PublicLoyaltyService {
     const phone = await this.phoneTokens.resolve(phoneToken);
     const { brandId } = await this.locations.getBookingSettings(locationId);
     const client = await this.clients.findByPhoneForBooking(brandId, phone);
-    if (!client) return { certificates: [] };
-    const accounts = await this.loyalty.findUsableForClient(
-      brandId,
-      client.id,
-      locationId,
-    );
+    if (!client) return { certificates: [], abonements: [] };
+    const [accounts, abonements] = await Promise.all([
+      this.loyalty.findUsableForClient(brandId, client.id, locationId),
+      this.abonements.usableForClient(brandId, client.id, locationId),
+    ]);
     const now = new Date();
     return {
       certificates: accounts.flatMap((account) =>
         account.code ? [this.listed(account, account.code, now)] : [],
+      ),
+      abonements: abonements.map(
+        (abonement): PublicLoyaltyAbonementDto => ({ ...abonement }),
       ),
     };
   }
@@ -95,7 +105,7 @@ export class PublicLoyaltyService {
       balance: MoneyUtils.format(account.balance),
       initialAmount: MoneyUtils.format(account.initialAmount),
       currency: account.currency,
-      validUntil: TimeUtils.dateOnlyStr(account.validUntil),
+      validUntil: TimeUtils.dateOnlyStr(certificateValidUntilOf(account)),
       expiringSoon: this.loyalty.isExpiringSoon(account, now),
     };
   }
@@ -106,7 +116,7 @@ export class PublicLoyaltyService {
     now: Date,
   ): LoyaltyAccountStatus {
     const pastLastDay =
-      TimeUtils.dateOnlyStr(account.validUntil) <
+      TimeUtils.dateOnlyStr(certificateValidUntilOf(account)) <
       this.loyalty.accountDay(account, now);
     return account.status === LoyaltyAccountStatus.ACTIVE && pastLastDay
       ? LoyaltyAccountStatus.EXPIRED

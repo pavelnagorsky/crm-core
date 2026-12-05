@@ -505,6 +505,64 @@ describe('EmailRenderer', () => {
     });
   });
 
+  describe('abonement expiring email', () => {
+    const abonement = {
+      brandName: 'Салон',
+      recipientFirstName: 'Ольга',
+      abonementName: 'Массаж спины x10',
+      remaining: '3 визита',
+      validUntil: '18 декабря 2026',
+      validAt: 'Центр',
+      link: 'https://klendo.by/b/salon',
+    };
+
+    it('shows the name, the visits left, the last day, where it works and the button', () => {
+      const email = renderer.render(EmailTemplate.ABONEMENT_EXPIRING, abonement);
+      expect(email.subject).toBe('Салон - У вас 3 визита по абонементу до 18 декабря 2026');
+      expect(email.html).toContain('Массаж спины x10');
+      expect(email.html).toContain('3 визита');
+      expect(email.html).toContain('Центр');
+      expect(email.html).toContain('href="https://klendo.by/b/salon"');
+      expect(email.html).toContain('Записаться');
+      expect(email.html).toContain('>Ольга</strong>');
+    });
+
+    it('has no button when the location has no booking page', () => {
+      const email = renderer.render(EmailTemplate.ABONEMENT_EXPIRING, {
+        ...abonement,
+        link: null,
+      });
+      expect(email.html).not.toContain('Записаться');
+      expect(email.html).not.toContain('Если кнопка не работает');
+    });
+
+    it('the staff summary tells how many, the visits and until when', () => {
+      const staff = {
+        brandName: 'Салон',
+        recipientFirstName: 'Анна',
+        locationName: null,
+        abonementsUrl: 'https://klendo.by/app/brands/brand/loyalty',
+      };
+      const many = renderer.render(EmailTemplate.STAFF_ABONEMENTS_EXPIRING, {
+        ...staff,
+        variant: 'MANY',
+        count: 3,
+        visits: 7,
+        untilLabel: '18 дек',
+      });
+      expect(many.subject).toBe('Салон - Абонементы истекают: 3 до 18 дек');
+      expect(many.html).toContain('Открыть абонементы');
+      const one = renderer.render(EmailTemplate.STAFF_ABONEMENTS_EXPIRING, {
+        ...staff,
+        variant: 'ONE',
+        count: 1,
+        visits: 2,
+        untilLabel: '18 дек',
+      });
+      expect(one.subject).toBe('Салон - Абонемент истекает 18 дек');
+    });
+  });
+
   describe('gift certificate emails', () => {
     const certificate = {
       brandName: 'Салон',

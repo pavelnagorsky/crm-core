@@ -39,6 +39,7 @@ import {
   requestedChoice,
   storedChoice,
 } from '../rules/order-product-price.rules.js';
+import { OrderAbonementSaleService } from './order-abonement-sale.service.js';
 import { OrderCertificateSaleService } from './order-certificate-sale.service.js';
 import { OrderDraftService } from './order-draft.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
@@ -63,6 +64,7 @@ export class OrderPricingPreviewService {
     private readonly visits: BookingVisitsService,
     private readonly inventory: InventoryFacade,
     private readonly certificateSales: OrderCertificateSaleService,
+    private readonly abonementSales: OrderAbonementSaleService,
   ) {}
 
   async preview(
@@ -75,6 +77,11 @@ export class OrderPricingPreviewService {
     if (dto.certificates?.length && (dto.orderId || dto.bookingId))
       throw new AppException(
         ErrorCode.CERTIFICATE_NOT_IN_VISIT,
+        HttpStatus.CONFLICT,
+      );
+    if (dto.abonements?.length && (dto.orderId || dto.bookingId))
+      throw new AppException(
+        ErrorCode.ABONEMENT_NOT_IN_VISIT,
         HttpStatus.CONFLICT,
       );
     const location = await this.locations.findById(locationId);
@@ -146,7 +153,13 @@ export class OrderPricingPreviewService {
       locationId,
       dto.certificates ?? [],
     );
-    const certificatesTotal = this.certificateSales.total(certificates);
+    const abonements = await this.abonementSales.resolve(
+      locationId,
+      dto.abonements ?? [],
+    );
+    const certificatesTotal = this.certificateSales
+      .total(certificates)
+      .plus(this.abonementSales.total(abonements));
     return {
       currency: location.currency,
       context: scope.visit
@@ -157,6 +170,12 @@ export class OrderPricingPreviewService {
         templateId: line.terms.templateId,
         title: line.terms.name,
         amount: line.terms.amount,
+        sellerStaffId: line.sellerStaffId,
+      })),
+      abonements: abonements.map((line) => ({
+        templateId: line.terms.templateId,
+        title: line.terms.name,
+        amount: line.terms.price,
         sellerStaffId: line.sellerStaffId,
       })),
       listTotalAmount: quote.listTotal.plus(certificatesTotal),

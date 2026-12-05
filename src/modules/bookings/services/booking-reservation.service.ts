@@ -121,7 +121,6 @@ export class BookingReservationService {
       locationId,
       timezone,
       client,
-      items,
       attribution,
       traffic,
       executionMode,
@@ -142,6 +141,7 @@ export class BookingReservationService {
       );
     await this.lockActiveLocation(locationId, tx);
     await input.limitGuard?.(tx);
+    const items = (await input.abonementGuard?.(tx)) ?? input.items;
     await this.slots.lockSlots(items, timezone, tx);
     // Custom time books over the schedule, as a manual interval does on update; one staff
     // member still cannot do two services of this booking at once.
@@ -231,6 +231,10 @@ export class BookingReservationService {
             priceAdjustments: { create: item.priceAdjustments },
             discountChoice: item.discountChoice,
             discountChoiceRuleId: item.discountChoiceRuleId,
+            abonementChoice: item.abonementChoice,
+            abonementAccountId: item.abonementAccountId,
+            abonementCounterId: item.abonementCounterId,
+            abonementVisitPrice: item.abonementVisitPrice,
             staffName: item.staffName,
             calendarEventId: item.calendarEventId,
           })),

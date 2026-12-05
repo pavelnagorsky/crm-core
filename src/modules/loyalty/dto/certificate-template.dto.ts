@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { CertificateAmountType } from '../enums/certificate-amount-type.enum.js';
-import { CertificateValidityUnit } from '../enums/certificate-validity-unit.enum.js';
+import { ValidityUnit } from '../enums/validity-unit.enum.js';
 import { CertificateTemplateView } from '../interfaces/certificate-template-view.interface.js';
 import { CertificateTemplateLocationDto } from './certificate-template-location.dto.js';
 
@@ -13,7 +13,10 @@ export class CertificateTemplateDto {
   @ApiProperty({ type: String })
   name: string;
 
-  @ApiProperty({ enum: CertificateAmountType, enumName: 'CertificateAmountType' })
+  @ApiProperty({
+    enum: CertificateAmountType,
+    enumName: 'CertificateAmountType',
+  })
   amountType: CertificateAmountType;
 
   @ApiPrice({ nullable: true, description: 'FIXED only.' })
@@ -29,10 +32,10 @@ export class CertificateTemplateDto {
   validityValue: number;
 
   @ApiProperty({
-    enum: CertificateValidityUnit,
-    enumName: 'CertificateValidityUnit',
+    enum: ValidityUnit,
+    enumName: 'ValidityUnit',
   })
-  validityUnit: CertificateValidityUnit;
+  validityUnit: ValidityUnit;
 
   @ApiProperty({ type: Boolean })
   forServices: boolean;
@@ -56,7 +59,10 @@ export class CertificateTemplateDto {
   @ApiProperty({ type: Boolean })
   onSale: boolean;
 
-  @ApiProperty({ type: String, description: 'Currency of the brand locations.' })
+  @ApiProperty({
+    type: String,
+    description: 'Currency of the brand locations.',
+  })
   currency: string;
 
   @ApiProperty({

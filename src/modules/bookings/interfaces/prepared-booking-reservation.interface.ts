@@ -57,6 +57,14 @@ export interface PreparedBookingReservation {
    */
   limitGuard?: (tx: Prisma.TransactionClient) => Promise<void>;
   /**
+   * Runs under the location lock after limitGuard: locks the abonements the items use and
+   * reads their reserve again. Returns the items priced again when a visit was taken
+   * meanwhile (null: the items stand); throws when the new price may not be stored.
+   */
+  abonementGuard?: (
+    tx: Prisma.TransactionClient,
+  ) => Promise<ResolvedBookingItem[] | null>;
+  /**
    * Online bookings: the phone check. Runs last, when the visit is known to be possible, so an
    * SMS is never spent on a taken slot; a failure rolls everything back.
    */

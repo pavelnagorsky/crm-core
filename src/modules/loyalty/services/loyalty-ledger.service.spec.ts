@@ -1,7 +1,7 @@
 import { LoyaltyAccount, LoyaltyEntry, Prisma } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { BrandService } from '../../brand/services/brand.service.js';
-import { CertificateValidityUnit } from '../enums/certificate-validity-unit.enum.js';
+import { ValidityUnit } from '../enums/validity-unit.enum.js';
 import { LoyaltyAccountStatus } from '../enums/loyalty-account-status.enum.js';
 import { LoyaltyEntryKind } from '../enums/loyalty-entry-kind.enum.js';
 import { LoyaltyAccountWithLocations } from '../interfaces/loyalty-account-with-locations.interface.js';
@@ -28,10 +28,15 @@ type Where = Record<string, unknown>;
 function matches(row: Row, where: Where = {}): boolean {
   return Object.entries(where).every(([key, condition]) => {
     const value = row[key];
-    if (condition !== null && typeof condition === 'object' && !(condition instanceof Date)) {
+    if (
+      condition !== null &&
+      typeof condition === 'object' &&
+      !(condition instanceof Date)
+    ) {
       const filter = condition as Record<string, unknown>;
       if ('in' in filter) return (filter.in as unknown[]).includes(value);
-      if ('notIn' in filter) return !(filter.notIn as unknown[]).includes(value);
+      if ('notIn' in filter)
+        return !(filter.notIn as unknown[]).includes(value);
       if ('not' in filter) return value !== filter.not;
       if ('gt' in filter) return (value as Date) > (filter.gt as Date);
       return false;
@@ -49,7 +54,10 @@ function fakeDb() {
     account: (typeof accounts)[number],
   ): LoyaltyAccountWithLocations => {
     const { locationIds, ...rest } = account;
-    return { ...rest, locations: locationIds.map((locationId) => ({ locationId })) };
+    return {
+      ...rest,
+      locations: locationIds.map((locationId) => ({ locationId })),
+    };
   };
   const latest = (where: Where) =>
     entries
@@ -59,10 +67,18 @@ function fakeDb() {
     $queryRaw: vi.fn(async () => []),
     loyaltyAccount: {
       findMany: async ({ where }: { where: Where }) =>
-        accounts.filter((a) => matches(a as unknown as Row, where)).map(withLocations),
+        accounts
+          .filter((a) => matches(a as unknown as Row, where))
+          .map(withLocations),
       findUnique: async ({ where }: { where: Where }) =>
         accounts.find((a) => matches(a as unknown as Row, where)) ?? null,
-      create: async ({ data }: { data: Row & { locations?: { createMany: { data: { locationId: string }[] } } } }) => {
+      create: async ({
+        data,
+      }: {
+        data: Row & {
+          locations?: { createMany: { data: { locationId: string }[] } };
+        };
+      }) => {
         const { locations, ...rest } = data;
         const account = {
           ...(rest as unknown as LoyaltyAccount),
@@ -73,7 +89,8 @@ function fakeDb() {
           voidReason: null,
           createdAt: new Date(),
           updatedAt: new Date(),
-          locationIds: locations?.createMany.data.map((row) => row.locationId) ?? [],
+          locationIds:
+            locations?.createMany.data.map((row) => row.locationId) ?? [],
         };
         accounts.push(account);
         return withLocations(account);
@@ -90,7 +107,10 @@ function fakeDb() {
         entries.filter((entry) => matches(entry as unknown as Row, where)),
       createMany: async ({ data }: { data: Row[] }) => {
         for (const row of data)
-          entries.push({ ...(row as unknown as LoyaltyEntry), id: `e-${++ids}` });
+          entries.push({
+            ...(row as unknown as LoyaltyEntry),
+            id: `e-${++ids}`,
+          });
         return { count: data.length };
       },
       aggregate: async ({ where }: { where: Where }) => {
@@ -131,7 +151,7 @@ function setup() {
         name: 'Подарок',
         amount: d(amount),
         validityValue: 6,
-        validityUnit: CertificateValidityUnit.MONTH,
+        validityUnit: ValidityUnit.MONTH,
         forServices: true,
         forProducts: true,
         allLocations: false,
@@ -147,7 +167,12 @@ function setup() {
       issuedAt: new Date('2026-11-25T09:00:00Z'),
       actor,
     });
-  const payment = (accountId: string, paymentId: string, clientId: string | null, amount = '30.00') => ({
+  const payment = (
+    accountId: string,
+    paymentId: string,
+    clientId: string | null,
+    amount = '30.00',
+  ) => ({
     accountId,
     amount: d(amount),
     paymentId,
@@ -195,10 +220,20 @@ function setup() {
         account.issuedAt.getTime(),
       );
   };
-  return { ...db, tx, ledger, issue, payment, reversal, journal, assertInvariants };
+  return {
+    ...db,
+    tx,
+    ledger,
+    issue,
+    payment,
+    reversal,
+    journal,
+    assertInvariants,
+  };
 }
 
-const kinds = (lines: LoyaltyEntry[]) => lines.map((line) => [line.kind, line.amount.toFixed(2)]);
+const kinds = (lines: LoyaltyEntry[]) =>
+  lines.map((line) => [line.kind, line.amount.toFixed(2)]);
 
 describe('LoyaltyLedgerService', () => {
   it('issues a certificate with code, serial number, token, validity and ISSUE', async () => {
@@ -209,8 +244,11 @@ describe('LoyaltyLedgerService', () => {
     expect(account.serialNumber).toBe(1);
     expect(account.status).toBe(ACTIVE);
     expect(account.balance.toFixed(2)).toBe('100.00');
-    expect(account.validUntil.toISOString()).toBe('2027-05-24T00:00:00.000Z');
-    expect(account.locations.map((row) => row.locationId)).toEqual(['l1', 'l2']);
+    expect(account.validUntil?.toISOString()).toBe('2027-05-24T00:00:00.000Z');
+    expect(account.locations.map((row) => row.locationId)).toEqual([
+      'l1',
+      'l2',
+    ]);
     expect(kinds(s.journal(account.id))).toEqual([[ISSUE, '100.00']]);
     expect((await s.issue()).serialNumber).toBe(2);
     s.assertInvariants(account.id);
@@ -219,7 +257,10 @@ describe('LoyaltyLedgerService', () => {
   it('redeems, links the order client once and becomes USED at zero', async () => {
     const s = setup();
     const account = await s.issue('60.00');
-    const first = await s.ledger.redeem(s.tx, s.payment(account.id, 'p1', 'anna'));
+    const first = await s.ledger.redeem(
+      s.tx,
+      s.payment(account.id, 'p1', 'anna'),
+    );
     expect(first.linkedClient).toBe(true);
     expect(first.account.clientId).toBe('anna');
     const second = await s.ledger.redeem(
@@ -241,7 +282,10 @@ describe('LoyaltyLedgerService', () => {
   it('does not link without an order client', async () => {
     const s = setup();
     const account = await s.issue();
-    const result = await s.ledger.redeem(s.tx, s.payment(account.id, 'p1', null));
+    const result = await s.ledger.redeem(
+      s.tx,
+      s.payment(account.id, 'p1', null),
+    );
     expect(result.linkedClient).toBe(false);
     expect(result.account.clientId).toBeNull();
   });
@@ -250,7 +294,10 @@ describe('LoyaltyLedgerService', () => {
     const s = setup();
     const account = await s.issue('30.00');
     await s.ledger.redeem(s.tx, s.payment(account.id, 'p1', 'anna'));
-    const reversed = await s.ledger.reverseRedeem(s.tx, s.reversal(account.id, 'p1'));
+    const reversed = await s.ledger.reverseRedeem(
+      s.tx,
+      s.reversal(account.id, 'p1'),
+    );
     expect(reversed.status).toBe(ACTIVE);
     expect(reversed.clientId).toBeNull();
     expect(kinds(s.journal(account.id)).slice(-2)).toEqual([
@@ -265,8 +312,12 @@ describe('LoyaltyLedgerService', () => {
     const keep = await s.issue();
     await s.ledger.redeem(s.tx, s.payment(keep.id, 'p1', 'anna'));
     expect(
-      (await s.ledger.reverseRedeem(s.tx, s.reversal(keep.id, 'p1', '30.00', true)))
-        .clientId,
+      (
+        await s.ledger.reverseRedeem(
+          s.tx,
+          s.reversal(keep.id, 'p1', '30.00', true),
+        )
+      ).clientId,
     ).toBe('anna');
 
     const manual = await s.issue();
@@ -286,7 +337,8 @@ describe('LoyaltyLedgerService', () => {
       actor,
     });
     expect(
-      (await s.ledger.reverseRedeem(s.tx, s.reversal(manual.id, 'p2'))).clientId,
+      (await s.ledger.reverseRedeem(s.tx, s.reversal(manual.id, 'p2')))
+        .clientId,
     ).toBe('boris');
 
     const twice = await s.issue();
@@ -311,7 +363,10 @@ describe('LoyaltyLedgerService', () => {
       actor: { name: 'Автоматически', role: AuditActorRole.SYSTEM },
     });
     expect(expired.account.status).toBe(EXPIRED);
-    const back = await s.ledger.reverseRedeem(s.tx, s.reversal(account.id, 'p1', '20.00'));
+    const back = await s.ledger.reverseRedeem(
+      s.tx,
+      s.reversal(account.id, 'p1', '20.00'),
+    );
     expect(back.status).toBe(EXPIRED);
     expect(back.balance.isZero()).toBe(true);
     expect(kinds(s.journal(account.id)).slice(-3)).toEqual([
@@ -478,7 +533,10 @@ describe('LoyaltyLedgerService', () => {
     const s = setup();
     const account = await s.issue('30.00');
     await s.ledger.redeem(s.tx, s.payment(account.id, 'p1', null));
-    const refunded = await s.ledger.refund(s.tx, refundAt(account.id, AFTER_LAST_DAY));
+    const refunded = await s.ledger.refund(
+      s.tx,
+      refundAt(account.id, AFTER_LAST_DAY),
+    );
     expect(refunded.status).toBe(EXPIRED);
     expect(refunded.balance.isZero()).toBe(true);
     const lines = s.journal(account.id).slice(-2);
@@ -490,7 +548,10 @@ describe('LoyaltyLedgerService', () => {
     // A credit within the validity (a reversal of a payment of that day) stays usable.
     const second = await s.issue('30.00');
     await s.ledger.redeem(s.tx, s.payment(second.id, 'p2', null));
-    const back = await s.ledger.reverseRedeem(s.tx, s.reversal(second.id, 'p2'));
+    const back = await s.ledger.reverseRedeem(
+      s.tx,
+      s.reversal(second.id, 'p2'),
+    );
     expect(back.status).toBe(ACTIVE);
     s.assertInvariants(account.id);
     s.assertInvariants(second.id);
@@ -542,7 +603,9 @@ describe('LoyaltyLedgerService', () => {
       kind: VOID,
       occurredAt: new Date('2026-12-01T10:00:00Z'),
     });
-    expect(s.journal(account.id).at(-1)?.refundAmount?.toFixed(2)).toBe('20.00');
+    expect(s.journal(account.id).at(-1)?.refundAmount?.toFixed(2)).toBe(
+      '20.00',
+    );
 
     const plain = await s.issue('30.00');
     await s.ledger.voidAccount(s.tx, {
@@ -566,7 +629,10 @@ describe('LoyaltyLedgerService', () => {
     const account = await s.issue();
     await s.ledger.redeem(s.tx, s.payment(account.id, 'p1', 'anna'));
     // p2 replaces p1 with the same certificate: the link stays, no line moves it.
-    await s.ledger.reverseRedeem(s.tx, s.reversal(account.id, 'p1', '30.00', true));
+    await s.ledger.reverseRedeem(
+      s.tx,
+      s.reversal(account.id, 'p1', '30.00', true),
+    );
     await s.ledger.redeem(s.tx, s.payment(account.id, 'p2', 'anna'));
     const voided = await s.ledger.reverseRedeem(
       s.tx,
@@ -581,7 +647,10 @@ describe('LoyaltyLedgerService', () => {
     // A manual link after the payment keeps the client.
     const manual = await s.issue();
     await s.ledger.redeem(s.tx, s.payment(manual.id, 'p3', 'anna'));
-    await s.ledger.reverseRedeem(s.tx, s.reversal(manual.id, 'p3', '30.00', true));
+    await s.ledger.reverseRedeem(
+      s.tx,
+      s.reversal(manual.id, 'p3', '30.00', true),
+    );
     await s.ledger.redeem(s.tx, s.payment(manual.id, 'p4', 'anna'));
     await s.ledger.changeClient(s.tx, {
       accountId: manual.id,

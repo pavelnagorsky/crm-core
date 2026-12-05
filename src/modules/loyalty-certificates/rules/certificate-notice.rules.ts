@@ -1,3 +1,4 @@
+import { certificateValidUntilOf } from '../../loyalty/rules/certificate-columns.rules.js';
 import { LoyaltyAccount, Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -62,7 +63,7 @@ export function expiringSummary(
     new Prisma.Decimal(0),
   );
   const until = accounts
-    .map((account) => TimeUtils.dateOnlyStr(account.validUntil))
+    .map((account) => TimeUtils.dateOnlyStr(certificateValidUntilOf(account)))
     .reduce((latest, day) => (day > latest ? day : latest));
   return {
     count: accounts.length,

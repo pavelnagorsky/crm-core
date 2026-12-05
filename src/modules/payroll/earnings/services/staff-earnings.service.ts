@@ -39,6 +39,8 @@ import { PayrollPeriodEarningsRequestDto } from '../dto/payroll-period-earnings-
 import { RecordProductSaleDto } from '../dto/record-product-sale.dto.js';
 import { StaffEarningSearchRequestDto } from '../dto/staff-earning-search-request.dto.js';
 import { StaffEarningSearchOrderBy } from '../enums/staff-earning-search-order-by.enum.js';
+import { LoyaltyRefundCommissionInput } from '../interfaces/loyalty-refund-commission-input.interface.js';
+import { LoyaltySaleCommissionLine } from '../interfaces/loyalty-sale-commission-line.interface.js';
 import { ProductOrderCommissionLine } from '../interfaces/product-order-commission-line.interface.js';
 import { ProductReturnShare } from '../interfaces/product-return-share.interface.js';
 import { ProductSaleEarningReversalService } from './product-sale-earning-reversal.service.js';
@@ -419,6 +421,187 @@ export class StaffEarningsService {
         : new Map(),
       returnShare ? new Map([[orderItemId, returnShare]]) : new Map(),
     );
+  }
+
+  /**
+   * The seller's commission for a sold certificate or abonement (docs/loyalty-stage3-api.md,
+   * section 4): the seller's plan on the sale date, the base is the line price. null when the
+   * plan has no `loyaltySaleCommissionPercent`.
+   */
+  async recordForLoyaltySale(
+    line: LoyaltySaleCommissionLine,
+    tx: Prisma.TransactionClient,
+  ): Promise<StaffEarning | null> {
+    const earnedOn = await this.localDay(line.locationId, line.occurredAt);
+    const plan = await this.compensation.resolveForDate(
+      line.sellerStaffId,
+      earnedOn,
+      tx,
+    );
+    if (!plan || plan.loyaltySaleCommissionPercent == null) return null;
+    await this.writer.assertDateUnlocked(line.locationId, earnedOn, tx);
+    return this.writer.insert(
+      {
+        locationId: line.locationId,
+        staffId: line.sellerStaffId,
+        type: StaffEarningType.LOYALTY_SALE_COMMISSION,
+        source: StaffEarningSource.LOYALTY_SALE,
+        earnedOn,
+        amount: this.calculator.commission(
+          line.price,
+          plan.loyaltySaleCommissionPercent,
+        ),
+        currency: line.currency,
+        baseAmount: line.price,
+        ratePercent: plan.loyaltySaleCommissionPercent,
+        description: line.description,
+        idempotencyKey: this.writer.idempotencyKey({
+          kind: 'orderItem',
+          orderItemId: line.orderItemId,
+          type: StaffEarningType.LOYALTY_SALE_COMMISSION,
+        }),
+        compensationPlanId: plan.id,
+        orderId: line.orderId,
+        orderItemId: line.orderItemId,
+      },
+      tx,
+    );
+  }
+
+  /**
+   * Money returned for a certificate or abonement: a negative line of
+   * `-commission × refundAmount / price` on the refund date. null when the sale earned nothing.
+   */
+  async reverseForLoyaltyRefund(
+    input: LoyaltyRefundCommissionInput,
+    tx: Prisma.TransactionClient,
+  ): Promise<StaffEarning | null> {
+    const original = await tx.staffEarning.findFirst({
+      where: {
+        location: ACTIVE_LOCATION_WHERE,
+        orderItemId: input.orderItemId,
+        type: StaffEarningType.LOYALTY_SALE_COMMISSION,
+      },
+    });
+    if (!original?.baseAmount || original.baseAmount.lte(0)) return null;
+    if (input.refundAmount.lte(0)) return null;
+    const remaining = original.amount.plus(
+      await this.loyaltyCorrections(tx, original.orderItemId!),
+    );
+    if (remaining.lte(0)) return null;
+    const share = MoneyUtils.quantize(
+      original.amount.mul(input.refundAmount).div(original.baseAmount),
+    );
+    const amount = Prisma.Decimal.min(share, remaining);
+    const earnedOn = await this.localDay(original.locationId, input.occurredAt);
+    await this.writer.assertDateUnlocked(original.locationId, earnedOn, tx);
+    return this.writer.insert(
+      {
+        locationId: original.locationId,
+        staffId: original.staffId,
+        type: StaffEarningType.CORRECTION,
+        source: StaffEarningSource.LOYALTY_SALE,
+        earnedOn,
+        amount: amount.neg(),
+        currency: original.currency,
+        baseAmount: input.refundAmount,
+        ratePercent: original.ratePercent,
+        description: original.description,
+        reason: input.reason,
+        actorId: input.actor.id ?? null,
+        actorName: input.actor.name,
+        idempotencyKey: this.writer.idempotencyKey({
+          kind: 'loyaltyRefund',
+          orderItemId: input.orderItemId,
+        }),
+        compensationPlanId: original.compensationPlanId,
+        orderId: original.orderId,
+        orderItemId: original.orderItemId,
+        reversesEarningId: amount.equals(original.amount) ? original.id : null,
+      },
+      tx,
+    );
+  }
+
+  /** A voided sale takes back what is left of its certificate and abonement commissions, on their own dates. */
+  async reverseForLoyaltyOrder(
+    locationId: string,
+    orderId: string,
+    reason: string,
+    actor: AuditActor,
+    tx: Prisma.TransactionClient,
+  ): Promise<StaffEarning[]> {
+    const originals = await tx.staffEarning.findMany({
+      where: {
+        location: ACTIVE_LOCATION_WHERE,
+        locationId,
+        orderId,
+        type: StaffEarningType.LOYALTY_SALE_COMMISSION,
+      },
+    });
+    const reversals: StaffEarning[] = [];
+    for (const original of originals) {
+      const remaining = original.amount.plus(
+        await this.loyaltyCorrections(tx, original.orderItemId!),
+      );
+      if (remaining.lte(0)) continue;
+      await this.writer.assertDateUnlocked(locationId, original.earnedOn, tx);
+      reversals.push(
+        await this.writer.insert(
+          {
+            locationId,
+            staffId: original.staffId,
+            type: StaffEarningType.CORRECTION,
+            source: StaffEarningSource.LOYALTY_SALE,
+            earnedOn: original.earnedOn,
+            amount: remaining.neg(),
+            currency: original.currency,
+            baseAmount: original.baseAmount,
+            ratePercent: original.ratePercent,
+            description: original.description,
+            reason,
+            actorId: actor.id ?? null,
+            actorName: actor.name,
+            idempotencyKey: this.writer.idempotencyKey({
+              kind: 'earningReversal',
+              earningId: original.id,
+            }),
+            compensationPlanId: original.compensationPlanId,
+            orderId,
+            orderItemId: original.orderItemId,
+            reversesEarningId: remaining.equals(original.amount)
+              ? original.id
+              : null,
+          },
+          tx,
+        ),
+      );
+    }
+    return reversals;
+  }
+
+  /** Σ of the (negative) corrections already written for a loyalty sale line. */
+  private async loyaltyCorrections(
+    tx: Prisma.TransactionClient,
+    orderItemId: string,
+  ): Promise<Prisma.Decimal> {
+    const corrections = await tx.staffEarning.findMany({
+      where: {
+        orderItemId,
+        type: StaffEarningType.CORRECTION,
+        source: StaffEarningSource.LOYALTY_SALE,
+      },
+      select: { amount: true },
+    });
+    return corrections.reduce(
+      (sum, correction) => sum.plus(correction.amount),
+      new Prisma.Decimal(0),
+    );
+  }
+
+  private async localDay(locationId: string, at: Date): Promise<Date> {
+    const { timezone } = await this.locationService.getLocale(locationId);
+    return TimeUtils.dateOnly(TimeUtils.zonedDateStr(at, timezone));
   }
 
   async materializeHourly(

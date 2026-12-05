@@ -42,6 +42,8 @@ import { StaffNotificationsModule } from './modules/staff-notifications/staff-no
 import { DomainEventsModule } from './modules/domain-events/domain-events.module.js';
 import { CertificateLookupModule } from './modules/loyalty/lookup/certificate-lookup.module.js';
 import { LoyaltyCertificatesModule } from './modules/loyalty-certificates/loyalty-certificates.module.js';
+import { LoyaltyAbonementNoticesModule } from './modules/loyalty-abonement-notices/loyalty-abonement-notices.module.js';
+import { LoyaltyAbonementsModule } from './modules/loyalty-abonements/loyalty-abonements.module.js';
 import { LoyaltyModule } from './modules/loyalty/loyalty.module.js';
 import { LoyaltyPublicModule } from './modules/loyalty-public/loyalty-public.module.js';
 import { ProductsAnalyticsModule } from './modules/products/analytics/products-analytics.module.js';
@@ -125,6 +127,8 @@ import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.j
     StaffNotificationsModule,
     LoyaltyModule,
     LoyaltyCertificatesModule,
+    LoyaltyAbonementsModule,
+    LoyaltyAbonementNoticesModule,
     CertificateLookupModule,
     LoyaltyPublicModule,
   ],

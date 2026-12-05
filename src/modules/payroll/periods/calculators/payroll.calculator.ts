@@ -149,6 +149,8 @@ export class PayrollCalculator {
             fields.serviceCommissionTotal.plus(amount);
           break;
         case StaffEarningType.PRODUCT_COMMISSION:
+        // Selling certificates and abonements is a sale too: «% с продаж» of the payroll.
+        case StaffEarningType.LOYALTY_SALE_COMMISSION:
           fields.productCommissionTotal =
             fields.productCommissionTotal.plus(amount);
           break;

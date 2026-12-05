@@ -1,3 +1,4 @@
+import { certificateValidUntilOf } from '../../loyalty/rules/certificate-columns.rules.js';
 import { ApiProperty } from '@nestjs/swagger';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -39,7 +40,7 @@ export class PublicCertificateCheckDto {
       balance: MoneyUtils.format(account.balance),
       initialAmount: MoneyUtils.format(account.initialAmount),
       currency: account.currency,
-      validUntil: TimeUtils.dateOnlyStr(account.validUntil),
+      validUntil: TimeUtils.dateOnlyStr(certificateValidUntilOf(account)),
     };
   }
 }

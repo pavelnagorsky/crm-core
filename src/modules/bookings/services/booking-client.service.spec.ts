@@ -1,3 +1,4 @@
+import { bookingAbonementStub } from '../testing/booking-abonement.stub.js';
 import { Prisma } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { pricingSnapshot } from '../../pricing/engine/testing/pricing-snapshot.factory.js';
@@ -63,6 +64,7 @@ function setup() {
         .mockResolvedValue({ brandId: 'brand', timezone: 'Europe/Minsk' }),
     } as never,
     { quoteVisitDrafts: vi.fn(async () => null) } as never,
+    bookingAbonementStub(),
   );
   const clientNotifications = clientNotificationsStub();
   const reschedule = new BookingRescheduleService(

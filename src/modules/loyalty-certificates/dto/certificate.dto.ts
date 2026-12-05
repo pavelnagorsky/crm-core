@@ -1,3 +1,4 @@
+import { certificateColumns } from '../../loyalty/rules/certificate-columns.rules.js';
 import { ApiProperty } from '@nestjs/swagger';
 import { PaymentMethod } from '@prisma/client';
 import { CertificateDetailView } from '../interfaces/certificate-detail-view.interface.js';
@@ -43,11 +44,15 @@ export class CertificateDto extends CertificateListItemDto {
   @ApiProperty({
     type: () => CertificateLocationDto,
     isArray: true,
-    description: 'Every location it is valid at now, for a certificate valid everywhere too (for the blank).',
+    description:
+      'Every location it is valid at now, for a certificate valid everywhere too (for the blank).',
   })
   locations: CertificateLocationDto[];
 
-  @ApiProperty({ type: String, description: 'How it is redeemed, printed on the blank.' })
+  @ApiProperty({
+    type: String,
+    description: 'How it is redeemed, printed on the blank.',
+  })
   terms: string;
 
   @ApiProperty({ type: () => CertificateTemplateRefDto, nullable: true })
@@ -84,9 +89,9 @@ export class CertificateDto extends CertificateListItemDto {
       view.now,
     );
     dto.publicUrl = view.publicUrl;
-    dto.allLocations = row.allLocations;
+    dto.allLocations = certificateColumns(row).allLocations;
     dto.locations = view.locations.map((location) => ({ ...location }));
-    dto.terms = row.terms;
+    dto.terms = certificateColumns(row).terms;
     dto.template = row.template
       ? { id: row.template.id, name: row.template.name }
       : null;

@@ -9,6 +9,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { OrderPromoCodeField } from '../decorators/order-promo-code-field.decorator.js';
+import { OrderAbonementItemDto } from './order-abonement-item.dto.js';
 import { OrderCertificateItemDto } from './order-certificate-item.dto.js';
 import { OrderPricingItemDto } from './order-pricing-item.dto.js';
 
@@ -89,4 +90,18 @@ export class OrderPricingRequestDto {
   @ValidateNested({ each: true })
   @Type(() => OrderCertificateItemDto)
   certificates?: OrderCertificateItemDto[];
+
+  @ApiProperty({
+    type: () => OrderAbonementItemDto,
+    isArray: true,
+    required: false,
+    description:
+      'Abonements of a new sale, 0..20, as in POST orders: each costs the template price and is not priced by promotions, discounts or the promo code. With orderId or bookingId: 409 ABONEMENT_NOT_IN_VISIT (an abonement is sold in a new sale of its own).',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => OrderAbonementItemDto)
+  abonements?: OrderAbonementItemDto[];
 }

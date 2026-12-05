@@ -1,16 +1,16 @@
-import { CertificateValidityUnit } from '../enums/certificate-validity-unit.enum.js';
+import { ValidityUnit } from '../enums/validity-unit.enum.js';
 import { LoyaltyAccountStatus } from '../enums/loyalty-account-status.enum.js';
 import {
   certificateEntryDate,
   certificateExpiryDate,
   certificateValidUntil,
-  isCertificateExpiringSoon,
+  isAccountExpiringSoon,
   isPastValidity,
   isPastValidityAt,
 } from './certificate-validity.rules.js';
 
 const MINSK = 'Europe/Minsk';
-const { DAY, MONTH } = CertificateValidityUnit;
+const { DAY, MONTH } = ValidityUnit;
 
 describe('certificateValidUntil', () => {
   it.each([
@@ -97,17 +97,17 @@ describe('validity checks', () => {
     };
     // 26.11 in Minsk: 26.11 + 14 = 10.12
     expect(
-      isCertificateExpiringSoon(account, new Date('2026-11-26T10:00:00Z')),
+      isAccountExpiringSoon(account, new Date('2026-11-26T10:00:00Z')),
     ).toBe(true);
     // 25.11 22:00 UTC is 26.11 01:00 in Minsk
     expect(
-      isCertificateExpiringSoon(account, new Date('2026-11-25T22:00:00Z')),
+      isAccountExpiringSoon(account, new Date('2026-11-25T22:00:00Z')),
     ).toBe(true);
     expect(
-      isCertificateExpiringSoon(account, new Date('2026-11-25T10:00:00Z')),
+      isAccountExpiringSoon(account, new Date('2026-11-25T10:00:00Z')),
     ).toBe(false);
     expect(
-      isCertificateExpiringSoon(
+      isAccountExpiringSoon(
         { ...account, status: LoyaltyAccountStatus.USED },
         new Date('2026-12-01T10:00:00Z'),
       ),
@@ -142,7 +142,11 @@ describe('journal dates', () => {
       timezone: MINSK,
     };
     // 23:30 of the last day in Minsk is still valid; 00:30 of the next one is not.
-    expect(isPastValidityAt(account, new Date('2027-05-24T20:30:00Z'))).toBe(false);
-    expect(isPastValidityAt(account, new Date('2027-05-24T21:30:00Z'))).toBe(true);
+    expect(isPastValidityAt(account, new Date('2027-05-24T20:30:00Z'))).toBe(
+      false,
+    );
+    expect(isPastValidityAt(account, new Date('2027-05-24T21:30:00Z'))).toBe(
+      true,
+    );
   });
 });

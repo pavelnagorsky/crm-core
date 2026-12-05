@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Get,
   Header,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -21,6 +22,7 @@ import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
+  ApiHeader,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -46,6 +48,7 @@ import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { OptionalAuth } from '../../auth/decorators/optional-auth.decorator.js';
 import { OptionalTokenPayload } from '../../auth/decorators/optional-token-payload.decorator.js';
 import { DiscountChoiceMode } from '../../pricing/engine/enums/discount-choice-mode.enum.js';
+import { AbonementChoiceMode } from '../../pricing/engine/enums/abonement-choice-mode.enum.js';
 import { PromotionChoiceDto } from '../../pricing/dto/promotion-choice.dto.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { AddOrderItemsDto } from '../../orders/dto/add-order-items.dto.js';
@@ -156,12 +159,18 @@ export class BookingsController {
   })
   @ApiConflictResponse({
     description:
-      'PROMOTION_NOT_APPLICABLE { lineIndex, ruleId, reason }: the discount picked for a line does not apply to it',
+      'PROMOTION_NOT_APPLICABLE { lineIndex, ruleId, reason }: the discount picked for a line does not apply to it. ABONEMENT_NOT_APPLICABLE { lineIndex, accountId, reason }: the abonement picked for a line (ACCOUNT) does not fit it; reason NO_FREE_VISITS, LEVEL, FROZEN, ENDS_BEFORE or NOT_COVERED (not in the abonement, a fixed-price bundle, no such active abonement of the client)',
   })
   @ApiForbiddenResponse({
     description:
-      'clientId, bookingId or items[].promotion without a cabinet token; a promotion mode other than AUTO without sale.price.override:write',
+      'clientId, bookingId, items[].promotion or items[].abonement ACCOUNT without a cabinet token; a promotion mode other than AUTO without sale.price.override:write',
     type: ForbiddenException,
+  })
+  @ApiHeader({
+    name: 'X-Phone-Token',
+    required: false,
+    description:
+      'Online: phoneToken of the confirmed phone. With the same number as clientPhone the lines go by the guest abonements (docs/loyalty-stage3-api.md, section 9); without it no abonement applies',
   })
   @OptionalAuth()
   @Post('public/locations/:locationId/pricing')
@@ -169,6 +178,7 @@ export class BookingsController {
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Body() dto: BookingPricingRequestDto,
     @OptionalTokenPayload() tokenPayload: TokenPayloadDto | null,
+    @Headers('x-phone-token') phoneToken: string | undefined,
   ): Promise<BaseResponseDto<BookingPricingResponseDto>> {
     const token = tokenPayload ?? undefined;
     const cabinet =
@@ -178,7 +188,16 @@ export class BookingsController {
       ...(dto.items?.map((item) => item.promotion) ?? []),
       ...(dto.products?.map((product) => product.promotion) ?? []),
     ];
-    if (!cabinet && (dto.clientId || dto.bookingId || promotions.some(Boolean)))
+    const pickedAccount = dto.items?.some(
+      (item) => item.abonement?.mode === AbonementChoiceMode.ACCOUNT,
+    );
+    if (
+      !cabinet &&
+      (dto.clientId ||
+        dto.bookingId ||
+        promotions.some(Boolean) ||
+        pickedAccount)
+    )
       throw new ForbiddenException('Access denied');
     this.assertDiscountChoice(token, locationId, promotions);
     const pricing = await this.bookingCreateService.price(locationId, dto, {
@@ -190,6 +209,7 @@ export class BookingsController {
         cabinet && token
           ? await this.access.createStaffId(token, locationId)
           : undefined,
+      phoneToken: cabinet ? undefined : phoneToken,
     });
     return BaseResponseDto.success(
       BookingPricingResponseDto.fromResult(pricing),

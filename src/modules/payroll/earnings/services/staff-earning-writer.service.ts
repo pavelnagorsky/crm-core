@@ -16,7 +16,8 @@ export type StaffEarningIdempotencyInput =
   | { kind: 'bookingItem'; bookingItemId: string }
   | { kind: 'bookingAdjustment'; bookingItemId: string }
   | { kind: 'earningReversal'; earningId: string }
-  | { kind: 'orderItem'; orderItemId: string }
+  | { kind: 'orderItem'; orderItemId: string; type?: StaffEarningType }
+  | { kind: 'loyaltyRefund'; orderItemId: string }
   | {
       kind: 'orderItemReversal';
       orderItemId: string;
@@ -65,7 +66,9 @@ export class StaffEarningWriterService {
       case 'earningReversal':
         return `earning:${input.earningId}:reversal`;
       case 'orderItem':
-        return `order-item:${input.orderItemId}:${StaffEarningType.PRODUCT_COMMISSION}`;
+        return `order-item:${input.orderItemId}:${input.type ?? StaffEarningType.PRODUCT_COMMISSION}`;
+      case 'loyaltyRefund':
+        return `order-item:${input.orderItemId}:${StaffEarningType.LOYALTY_SALE_COMMISSION}:refund`;
       case 'orderItemReversal':
         return `order-item:${input.orderItemId}:${StaffEarningType.PRODUCT_COMMISSION}:reversal${
           input.cumulativeBaseAmount

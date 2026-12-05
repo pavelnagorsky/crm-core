@@ -15,6 +15,7 @@ import { AuditLogEvent } from '../../audit/interfaces/audit-log-event.interface.
 import { diffFields } from '../../audit/utils/diff-fields.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
+import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import {
   PriceLevelCreated,
@@ -36,6 +37,7 @@ export class PriceLevelsService {
     private readonly staff: StaffService,
     private readonly cache: AppCacheService,
     private readonly publisher: DomainEventPublisher,
+    private readonly loyalty: LoyaltyFacade,
   ) {}
 
   /** Levels in display order with the staff on each; staff without a level count for the default one. */
@@ -146,7 +148,8 @@ export class PriceLevelsService {
 
   /**
    * The default level stays while other levels exist. The staff of a deleted level move to
-   * "no level" (foreign key), its prices go with it (cascade).
+   * "no level" (foreign key), its prices go with it (cascade). Abonement templates with it get
+   * the default level instead (docs/loyalty-stage3-api.md), so sold abonements keep its staff.
    */
   async delete(
     locationId: string,
@@ -172,6 +175,18 @@ export class PriceLevelsService {
           throw new AppException(
             ErrorCode.PRICE_LEVEL_DEFAULT_IN_USE,
             HttpStatus.CONFLICT,
+          );
+      }
+      if (!found.isDefault) {
+        const fallback = await tx.priceLevel.findFirst({
+          where: { locationId, isDefault: true },
+          select: { id: true },
+        });
+        if (fallback)
+          await this.loyalty.replaceDeletedAbonementLevel(
+            tx,
+            levelId,
+            fallback.id,
           );
       }
       await tx.priceLevel.delete({ where: { id: levelId } });

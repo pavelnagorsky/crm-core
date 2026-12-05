@@ -6,4 +6,6 @@ export interface BookingPricingAccess {
   canReadPurchaseCost?: boolean;
   /** Staff profile of a booking.own user: ranked first for "any staff" lines, as on creation. */
   ownStaffId?: string;
+  /** Online: X-Phone-Token; abonements apply only when it confirms clientPhone. */
+  phoneToken?: string;
 }

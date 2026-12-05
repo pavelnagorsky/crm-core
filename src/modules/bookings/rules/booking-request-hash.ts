@@ -16,11 +16,15 @@ export function bookingRequestHash(
         bookingPageId: attribution.bookingPageId,
         bookingWidgetId: attribution.bookingWidgetId,
         bundleId: dto.bundleId ?? null,
-        serviceIds: dto.serviceIds?.length
-          ? dto.serviceIds
-          : dto.serviceId
-            ? [dto.serviceId]
-            : [],
+        serviceIds: dto.items?.length
+          ? dto.items.map((item) => item.serviceId)
+          : dto.serviceIds?.length
+            ? dto.serviceIds
+            : dto.serviceId
+              ? [dto.serviceId]
+              : [],
+        // «Оплатить отдельно» changes the price the guest agreed to.
+        abonements: (dto.items ?? []).map((item) => item.abonement?.mode ?? null),
         startAt: dto.startAt,
         staffId: dto.staffId ?? null,
         staffAssignments: (dto.staffAssignments ?? [])

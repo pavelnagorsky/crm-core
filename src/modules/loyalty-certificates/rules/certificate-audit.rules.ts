@@ -1,3 +1,4 @@
+import { certificateValidUntilOf } from '../../loyalty/rules/certificate-columns.rules.js';
 import { LoyaltyAccount, Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { AuditFieldChange } from '../../audit/interfaces/audit-field-change.interface.js';
@@ -45,8 +46,8 @@ export function extendedPayload(
   const changes = [
     change(
       'validUntil',
-      certificateDayLabel(before.validUntil),
-      certificateDayLabel(after.validUntil),
+      certificateDayLabel(certificateValidUntilOf(before)),
+      certificateDayLabel(certificateValidUntilOf(after)),
     ),
   ];
   if (!after.balance.eq(before.balance))
@@ -72,7 +73,11 @@ export function voidedPayload(
   ];
   if (refund)
     changes.push(
-      change('refund', NONE, `${MoneyUtils.format(refund.amount)} ${refund.currency}`),
+      change(
+        'refund',
+        NONE,
+        `${MoneyUtils.format(refund.amount)} ${refund.currency}`,
+      ),
     );
   changes.push(change('reason', NONE, reason));
   return { title: certificateAuditTitle(before), changes };
@@ -85,8 +90,16 @@ export function expiredPayload(
   return {
     title: certificateAuditTitle(before),
     changes: [
-      change('balance', MoneyUtils.format(before.balance), MoneyUtils.format(0)),
-      change('validUntil', certificateDayLabel(before.validUntil), NONE),
+      change(
+        'balance',
+        MoneyUtils.format(before.balance),
+        MoneyUtils.format(0),
+      ),
+      change(
+        'validUntil',
+        certificateDayLabel(certificateValidUntilOf(before)),
+        NONE,
+      ),
     ],
   };
 }

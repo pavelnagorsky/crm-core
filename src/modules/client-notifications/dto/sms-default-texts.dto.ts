@@ -34,4 +34,7 @@ export class SmsDefaultTextsDto {
 
   @ApiProperty({ type: String })
   CERTIFICATE_EXPIRING: string;
+
+  @ApiProperty({ type: String })
+  ABONEMENT_EXPIRING: string;
 }

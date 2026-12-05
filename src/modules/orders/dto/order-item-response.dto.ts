@@ -13,7 +13,9 @@ import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 import { PromotionChoiceDto } from '../../pricing/dto/promotion-choice.dto.js';
 import { DiscountChoiceMode } from '../../pricing/engine/enums/discount-choice-mode.enum.js';
 import { postedReturns } from '../rules/order-return-allocation.rules.js';
+import { SoldAbonement } from '../../loyalty/interfaces/sold-abonement.interface.js';
 import { SoldCertificate } from '../../loyalty/interfaces/sold-certificate.interface.js';
+import { OrderItemAbonementDto } from './order-item-abonement.dto.js';
 import { OrderItemCertificateDto } from './order-item-certificate.dto.js';
 import { OrderPriceAdjustmentDto } from './order-price-adjustment.dto.js';
 
@@ -135,16 +137,26 @@ export class OrderItemResponseDto {
   })
   certificate: OrderItemCertificateDto | null;
 
+  @ApiProperty({
+    type: () => OrderItemAbonementDto,
+    nullable: true,
+    description:
+      'The abonement an ABONEMENT line sold; null for other lines. Not returnable as a product: the money comes back with «Вернуть» of the abonement.',
+  })
+  abonement: OrderItemAbonementDto | null;
+
   static fromEntity(
     entity: OrderWithItems['items'][number],
     certificate?: SoldCertificate | null,
+    abonement?: SoldAbonement | null,
   ): OrderItemResponseDto {
     const returned = postedReturns(entity);
     const returnedQuantity = returned.quantity;
     // A sold certificate is not returned: it is voided (docs/loyalty-stage1-api.md).
     const returnable =
       entity.status === OrderItemStatus.CONFIRMED &&
-      entity.type !== OrderItemType.CERTIFICATE;
+      entity.type !== OrderItemType.CERTIFICATE &&
+      entity.type !== OrderItemType.ABONEMENT;
     const returnableQuantity = returnable
       ? entity.quantity.minus(returnedQuantity)
       : QuantityUtils.decimal(0);
@@ -210,6 +222,7 @@ export class OrderItemResponseDto {
     dto.certificate = certificate
       ? OrderItemCertificateDto.from(certificate)
       : null;
+    dto.abonement = abonement ? OrderItemAbonementDto.from(abonement) : null;
     return dto;
   }
 }

@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { Booking, BookingTrafficTouch, CancelledBy } from '@prisma/client';
+import {
+  Booking,
+  BookingTrafficTouch,
+  CancelledBy,
+  Prisma,
+} from '@prisma/client';
 import { PaginatedResult } from '../../shared/interfaces/paginated-result.interface.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { LocationService } from '../location/services/location.service.js';
@@ -47,6 +52,12 @@ import { LocalPricingContextRequest } from './interfaces/local-pricing-context-r
 import { PricingContextService } from '../pricing/services/pricing-context.service.js';
 import { QuoteContext } from '../pricing/engine/interfaces/quote-context.interface.js';
 import { TimeUtils } from '../../shared/time/time.utils.js';
+import { AbonementReleasePreviewItem } from './interfaces/abonement-release-preview-item.interface.js';
+import { AbonementReleaseRange } from './interfaces/abonement-release-range.interface.js';
+import { AbonementReleaseRequest } from './interfaces/abonement-release-request.interface.js';
+import { ReleasedAbonementBooking } from './interfaces/released-abonement-booking.interface.js';
+import { BookingAbonementReleaseService } from './services/write/booking-abonement-release.service.js';
+
 @Injectable()
 export class BookingsFacade {
   constructor(
@@ -63,7 +74,28 @@ export class BookingsFacade {
     private readonly pricingContext: PricingContextService,
     private readonly priceAnalytics: BookingPriceAnalyticsService,
     private readonly clientNotifications: ClientNotificationsFacade,
+    private readonly abonementRelease: BookingAbonementReleaseService,
   ) {}
+
+  /**
+   * Takes PENDING and CONFIRMED bookings from today (location zone) in [from, to] off the
+   * abonement: items with this account go to choice NONE and are repriced by current rules,
+   * each booking gets `booking.updated` with the reason. Runs in the caller's transaction.
+   */
+  releaseAbonementBookings(
+    tx: Prisma.TransactionClient,
+    request: AbonementReleaseRequest,
+  ): Promise<ReleasedAbonementBooking[]> {
+    return this.abonementRelease.release(tx, request);
+  }
+
+  /** The bookings `releaseAbonementBookings` would take off the abonement now. */
+  previewAbonementRelease(
+    accountId: string,
+    range: AbonementReleaseRange,
+  ): Promise<AbonementReleasePreviewItem[]> {
+    return this.abonementRelease.preview(accountId, range);
+  }
 
   async getBookingSetup(
     locationId: string,

@@ -4,6 +4,7 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
 import {
+  SMS_ABONEMENT_KINDS,
   SMS_CERTIFICATE_KINDS,
   SMS_DEFAULT_TEXTS,
   SmsTextKind,
@@ -88,6 +89,9 @@ export class ClientNotificationsService {
       ),
       textCertificateRedeemed: null,
       textCertificateExpiring: null,
+      smsAbonementExpiring: false,
+      emailAbonementExpiring: dto.email.abonementExpiring,
+      textAbonementExpiring: null,
       textReminder: storedText(
         dto.reminderText,
         SmsMessageKind.REMINDER,
@@ -134,13 +138,17 @@ function storedText(
   const problem = smsTextProblem(
     trimmed,
     context,
-    SMS_CERTIFICATE_KINDS.includes(kind)
-      ? SmsTextFamily.CERTIFICATE
-      : SmsTextFamily.BOOKING,
+    textFamily(kind),
   );
   if (problem)
     throw new AppException(TEXT_ERRORS[problem], HttpStatus.BAD_REQUEST, {
       field,
     });
   return trimmed;
+}
+
+function textFamily(kind: SmsTextKind): SmsTextFamily {
+  if (SMS_CERTIFICATE_KINDS.includes(kind)) return SmsTextFamily.CERTIFICATE;
+  if (SMS_ABONEMENT_KINDS.includes(kind)) return SmsTextFamily.ABONEMENT;
+  return SmsTextFamily.BOOKING;
 }

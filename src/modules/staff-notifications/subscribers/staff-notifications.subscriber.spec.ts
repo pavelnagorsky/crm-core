@@ -798,6 +798,32 @@ describe('StaffNotificationsSubscriber', () => {
       ]);
     });
 
+    it('expiring abonements: who sees the loyalty of the location', async () => {
+      const { subscriber, rows } = setup();
+      await subscriber.handle(
+        event(
+          'loyalty.abonements-expiring',
+          { count: 3, visits: 7, until: '2026-12-18' },
+          SYSTEM,
+        ),
+      );
+      expect(addressed(rows)).toEqual([
+        {
+          userId: 'irina',
+          data: {
+            kind: StaffNotificationKind.ABONEMENTS_EXPIRING,
+            count: 3,
+            visits: 7,
+            until: '2026-12-18',
+          },
+          link: {
+            type: StaffNotificationLinkType.ABONEMENTS_EXPIRING,
+            locationId: 'loc',
+          },
+        },
+      ]);
+    });
+
     it('a location notification without a location tells nobody', async () => {
       const { subscriber, rows } = setup();
       await subscriber.handle(

@@ -142,19 +142,19 @@ export class DashboardWidgetFactory {
     const prevOrderSnap = ctx.previousProductSnapshot;
     const sparkRows = mergeRevenueSeries(
       collapseSeries(ctx.bookingSeries, statuses),
-      [...ctx.productSeries, ...ctx.certificateSeries],
+      [...ctx.productSeries, ...ctx.loyaltySeries],
     );
     const value = chartMoney(
       sumRevenue(snap, statuses)
         .plus(orderSnap.revenue)
-        .plus(ctx.certificateRevenue),
+        .plus(ctx.loyaltyRevenue),
     );
     const previousValue =
       prevSnap && prevOrderSnap
         ? chartMoney(
             sumRevenue(prevSnap, statuses)
               .plus(prevOrderSnap.revenue)
-              .plus(ctx.previousCertificateRevenue ?? 0),
+              .plus(ctx.previousLoyaltyRevenue ?? 0),
           )
         : undefined;
     return this.metricWidget(
@@ -261,11 +261,11 @@ export class DashboardWidgetFactory {
   ): WidgetDto {
     const currRows = mergeRevenueSeries(
       collapseSeries(ctx.bookingSeries, REVENUE_STATUSES),
-      [...ctx.productSeries, ...ctx.certificateSeries],
+      [...ctx.productSeries, ...ctx.loyaltySeries],
     );
     const prevRows = mergeRevenueSeries(
       collapseSeries(ctx.previousBookingSeries, REVENUE_STATUSES),
-      [...ctx.previousProductSeries, ...ctx.previousCertificateSeries],
+      [...ctx.previousProductSeries, ...ctx.previousLoyaltySeries],
     );
     return {
       key,

@@ -45,7 +45,7 @@ export class OrderPaymentsFacade {
   /**
    * Payment of each order for `OrderResponseDto.payment`, keyed by order id: the active
    * journal and payment tracking (a visit order by the start of its visit, a sale by its date),
-   * with the certificates its CERTIFICATE lines sold.
+   * with the certificates and abonements its CERTIFICATE and ABONEMENT lines sold.
    */
   async paymentViews(
     locationId: string,
@@ -61,10 +61,16 @@ export class OrderPaymentsFacade {
         item.type === OrderItemType.CERTIFICATE ? [item.id] : [],
       ),
     );
-    const [totals, tracked, certificates] = await Promise.all([
+    const abonementItemIds = orders.flatMap((order) =>
+      order.items.flatMap((item) =>
+        item.type === OrderItemType.ABONEMENT ? [item.id] : [],
+      ),
+    );
+    const [totals, tracked, certificates, abonements] = await Promise.all([
       this.payments.totalsByOrders(orders.map((order) => order.id)),
       this.tracking.trackedByOrder(locationId, orders),
       this.loyalty.soldCertificates(certificateItemIds),
+      this.loyalty.soldAbonements(abonementItemIds),
     ]);
     return new Map(
       orders.map((order) => [
@@ -76,6 +82,12 @@ export class OrderPaymentsFacade {
             order.items.flatMap((item) => {
               const certificate = certificates.get(item.id);
               return certificate ? [[item.id, certificate] as const] : [];
+            }),
+          ),
+          abonements: new Map(
+            order.items.flatMap((item) => {
+              const abonement = abonements.get(item.id);
+              return abonement ? [[item.id, abonement] as const] : [];
             }),
           ),
         },

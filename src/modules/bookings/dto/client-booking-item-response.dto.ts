@@ -33,7 +33,7 @@ export class ClientBookingItemResponseDto extends PickType(
     type: () => ClientBookingDiscountDto,
     nullable: true,
     description:
-      'Discount shown to the client; null without one, for a promotion not shown as one and for a custom price',
+      'Discount shown to the client; null without one, for a promotion not shown as one and for a custom price. A visit by an abonement shows «По абонементу» for the whole price',
   })
   discount: ClientBookingDiscountDto | null;
 
@@ -41,7 +41,9 @@ export class ClientBookingItemResponseDto extends PickType(
     item: BookingItemWithAdjustments,
   ): ClientBookingItemResponseDto {
     const discount =
-      item.customPrice === null ? itemDiscount(item.priceAdjustments) : null;
+      item.customPrice === null
+        ? itemDiscount(item.priceAdjustments, true)
+        : null;
     const publicTitle = discount?.publicTitle ?? null;
     return Object.assign(new ClientBookingItemResponseDto(), {
       id: item.id,

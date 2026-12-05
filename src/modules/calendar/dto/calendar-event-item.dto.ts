@@ -108,6 +108,13 @@ export class CalendarEventItemDto {
   @ApiProperty({ type: String, description: 'HH:mm in the business timezone' })
   endTime: string;
 
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'A service of the booking card goes by an abonement (docs/loyalty-stage3-api.md, section 5). False for blocks and integration events.',
+  })
+  hasAbonement: boolean;
+
   @ApiProperty({ type: Boolean })
   editable: boolean;
 
@@ -183,6 +190,7 @@ export class CalendarEventItemDto {
     dto.title = null;
     dto.subtitle = serviceSubtitle(booking.serviceTitles);
     dto.price = booking.price;
+    dto.hasAbonement = booking.hasAbonement;
     dto.date = TimeUtils.zonedDateStr(booking.startAt, timezone);
     dto.startTime = TimeUtils.minutesToHHmm(start.hour * 60 + start.minute);
     dto.endTime = TimeUtils.minutesToHHmm(end.hour * 60 + end.minute);
@@ -217,6 +225,7 @@ export class CalendarEventItemDto {
     dto.title = null;
     dto.subtitle = null;
     dto.price = null;
+    dto.hasAbonement = false;
     dto.date = date;
     dto.startTime = startTime;
     dto.endTime = endTime;

@@ -1,0 +1,9 @@
+{{> greeting name=recipientFirstName body=(tv "body")}}
+{{> abonementCard primaryLabel=(tv "primaryLabel") primaryValue=remaining}}
+{{#if link}}
+{{> button href=link label=(tv "action")}}
+{{/if}}
+<p style="margin: 0; font-size: 14px; line-height: 22px; color: #637381;">{{tv "hint"}}</p>
+{{#if link}}
+{{> linkFallback href=link}}
+{{/if}}

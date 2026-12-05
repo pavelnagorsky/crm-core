@@ -6,6 +6,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import {
+  certificateEligibleBase,
   orderAmountDue,
   orderProductsNet,
   returnRefundAmount,
@@ -101,5 +102,35 @@ describe('returnRefundAmount', () => {
     expect(returnRefundAmount(d('600'), d('0'), d('0')).toFixed(2)).toBe(
       '0.00',
     );
+  });
+});
+
+describe('abonement sale lines', () => {
+  const order = {
+    status: OrderStatus.ACTIVE,
+    items: [
+      line(OrderItemType.SERVICE, OrderItemStatus.CONFIRMED, '30.00'),
+      line(OrderItemType.ABONEMENT, OrderItemStatus.CONFIRMED, '400.00'),
+    ],
+  };
+
+  it('counts toward the amount due', () => {
+    expect(orderAmountDue(order as never).toFixed(2)).toBe('430.00');
+  });
+
+  it('are not in the base a certificate may pay', () => {
+    const base = certificateEligibleBase(order as never, null);
+    expect(base.services.toFixed(2)).toBe('30.00');
+    expect(base.products.toFixed(2)).toBe('0.00');
+  });
+
+  it('leave nothing to a certificate in a sale of an abonement only', () => {
+    const only = {
+      status: OrderStatus.ACTIVE,
+      items: [line(OrderItemType.ABONEMENT, OrderItemStatus.CONFIRMED, '400')],
+    };
+    const base = certificateEligibleBase(only as never, null);
+    expect(base.services.toFixed(2)).toBe('0.00');
+    expect(base.products.toFixed(2)).toBe('0.00');
   });
 });

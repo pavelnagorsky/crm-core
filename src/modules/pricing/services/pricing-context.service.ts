@@ -14,6 +14,8 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
+import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
+import { PricingAbonementEntry } from '../engine/interfaces/pricing-abonement-entry.interface.js';
 import { PriceRuleSkipReason } from '../engine/enums/price-rule-skip-reason.enum.js';
 import { PromotionUsage } from '../engine/interfaces/promotion-usage.interface.js';
 import { QuoteClient } from '../engine/interfaces/quote-client.interface.js';
@@ -56,6 +58,7 @@ export class PricingContextService {
   constructor(
     private readonly db: DatabaseService,
     private readonly clients: ClientsService,
+    private readonly loyalty: LoyaltyFacade,
   ) {}
 
   async build(request: PricingContextRequest): Promise<QuoteContext> {
@@ -93,7 +96,25 @@ export class PricingContextService {
         db,
       ),
       ...(request.choice && { choice: request.choice }),
+      ...(request.abonementChoice && {
+        abonementChoice: request.abonementChoice,
+      }),
+      abonements: await this.abonements(request, client ?? null, edited, db),
     };
+  }
+
+  /** Abonements of a known client when the request asks for them; none otherwise. */
+  private abonements(
+    request: PricingContextRequest,
+    client: Client | null,
+    edited: EditedBooking | null,
+    db: Prisma.TransactionClient,
+  ): Promise<PricingAbonementEntry[]> {
+    if (!request.abonements || client === null) return Promise.resolve([]);
+    return this.loyalty.abonementsFor(request.brandId, client.id, {
+      excludeBookingId: edited?.id ?? null,
+      tx: request.tx ?? (db === this.db ? undefined : db),
+    });
   }
 
   /**

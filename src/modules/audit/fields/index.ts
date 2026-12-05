@@ -13,6 +13,10 @@ import { PRODUCT_AUDIT_FIELDS } from './product.fields.js';
 import { LOCATION_AUDIT_FIELDS } from './location.fields.js';
 import { CALENDAR_AUDIT_FIELDS } from './calendar.fields.js';
 import { REVIEW_AUDIT_FIELDS } from './review.fields.js';
+import {
+  ABONEMENT_SETTINGS_AUDIT_FIELDS,
+  ABONEMENT_TEMPLATE_AUDIT_FIELDS,
+} from './loyalty.fields.js';
 
 const allFields = [
   ...BOOKING_AUDIT_FIELDS,
@@ -29,6 +33,8 @@ const allFields = [
   ...LOCATION_AUDIT_FIELDS,
   ...CALENDAR_AUDIT_FIELDS,
   ...REVIEW_AUDIT_FIELDS,
+  ...ABONEMENT_TEMPLATE_AUDIT_FIELDS,
+  ...ABONEMENT_SETTINGS_AUDIT_FIELDS,
 ];
 
 export const AUDIT_FIELD_TYPES: Record<string, FieldType> = Object.fromEntries(

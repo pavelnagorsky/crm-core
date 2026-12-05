@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Header,
+  Headers,
   Param,
   ParseUUIDPipe,
   Post,
@@ -11,6 +12,7 @@ import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
+  ApiHeader,
   ApiNotFoundResponse,
   ApiOperation,
   ApiTags,
@@ -40,7 +42,16 @@ export class PublicBookingCreateController {
     private readonly traffic: BookingTrafficService,
   ) {}
 
-  @ApiOperation({ summary: 'Book an appointment (public / client-facing)' })
+  @ApiOperation({
+    summary: 'Book an appointment (public / client-facing)',
+    description:
+      'With X-Phone-Token of the same phone the lines go by the guest abonements (AUTO, items[].abonement NONE - «Оплатить отдельно»), chosen again under the abonement locks (docs/loyalty-stage3-api.md, section 9). Without the token no abonement applies. PRICE_CHANGED only when the total went up; a lower total books and the response carries it.',
+  })
+  @ApiHeader({
+    name: 'X-Phone-Token',
+    required: false,
+    description: 'phoneToken of the confirmed booking phone',
+  })
   @ApiCreatedResponse({ type: ApiResponse(PublicBookingCreatedResponseDto) })
   @ApiNotFoundResponse({ description: 'Location, service, or staff not found' })
   @ApiForbiddenResponse({
@@ -57,6 +68,7 @@ export class PublicBookingCreateController {
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Body() dto: PublicCreateBookingDto,
     @Req() req: Request,
+    @Headers('x-phone-token') phoneToken: string | undefined,
   ): Promise<BaseResponseDto<PublicBookingCreatedResponseDto>> {
     const attribution = await this.attribution.resolve(
       locationId,
@@ -68,7 +80,7 @@ export class PublicBookingCreateController {
       dto,
       attribution,
       this.traffic.classify(dto.traffic),
-      { ip: clientIp(req), origin: requestOrigin(req) },
+      { ip: clientIp(req), origin: requestOrigin(req), phoneToken },
     );
     const token = this.clientTokens.generateClientToken(booking.id);
     return BaseResponseDto.success({

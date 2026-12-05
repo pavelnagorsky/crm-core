@@ -1,3 +1,4 @@
+import { bookingAbonementStub } from './testing/booking-abonement.stub.js';
 import { HttpStatus } from '@nestjs/common';
 import {
   AnyStaffRule,
@@ -36,6 +37,7 @@ import { BookingSchedulingService } from './services/booking-scheduling.service.
 import { BookingStaffLoadService } from './services/booking-staff-load.service.js';
 import { pricingContextStub } from '../pricing/testing/pricing-context.stub.js';
 import { BookingSelectionService } from './services/booking-selection.service.js';
+import { AbonementChoiceMode } from '../pricing/engine/enums/abonement-choice-mode.enum.js';
 import { phoneGuardStub } from './testing/phone-guard.stub.js';
 import { BookingSlotLockService } from './services/booking-slot-lock.service.js';
 import { clientNotificationsStub } from './testing/client-notifications.stub.js';
@@ -2537,6 +2539,48 @@ describe('BookingCreateFacade online price', () => {
     expect(tx.booking.create).toHaveBeenCalledOnce();
   });
 
+  it('applies the guest abonements only with a phone token of the booking phone', async () => {
+    const { service } = customTimeSetup();
+    const internals = service as unknown as {
+      abonements: { phoneTokenMatches: ReturnType<typeof vi.fn> };
+      pricingContext: { build: ReturnType<typeof vi.fn> };
+    };
+    await service.createPublicBooking(
+      'business-1',
+      online,
+      publicAttribution,
+      directTraffic,
+    );
+    expect(internals.pricingContext.build).toHaveBeenLastCalledWith(
+      expect.objectContaining({ abonements: false, abonementChoice: undefined }),
+    );
+
+    internals.abonements.phoneTokenMatches.mockResolvedValueOnce(true);
+    await service.createPublicBooking(
+      'business-1',
+      {
+        ...online,
+        serviceId: undefined,
+        items: [
+          { serviceId: 'service-1', abonement: { mode: AbonementChoiceMode.NONE } },
+        ],
+      },
+      publicAttribution,
+      directTraffic,
+      { ip: '127.0.0.1', phoneToken: 'token' },
+    );
+    expect(internals.abonements.phoneTokenMatches).toHaveBeenLastCalledWith(
+      'token',
+      online.phone,
+    );
+    expect(internals.pricingContext.build).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        abonements: true,
+        abonementChoice: { 0: { mode: AbonementChoiceMode.NONE, accountId: null } },
+      }),
+    );
+  });
+
   it('publishes the online request as created and PENDING', async () => {
     const { service, tx, publisher } = customTimeSetup();
     await service.createPublicBooking(
@@ -2721,7 +2765,23 @@ describe('BookingCreateFacade online price', () => {
     expect(itemOf(tx).staffId).toBe('staff-1');
   });
 
-  it('falls back to the rule when the preferred staff member is busy and names the new one', async () => {
+  it('falls back to the rule when the preferred staff member is busy: a lower total books', async () => {
+    const { service, tx, calendar } = twoStaff();
+    calendar.filterAvailableStaff.mockImplementation(
+      async (_locationId: string, free: { id: string }[]) =>
+        free.filter((member) => member.id !== 'staff-1'),
+    );
+    await service.createPublicBooking(
+      'business-1',
+      { ...anyStaff, preferredStaffIds: ['staff-1'], expectedTotal: '70.00' },
+      publicAttribution,
+      directTraffic,
+    );
+    expect(itemOf(tx).staffId).toBe('staff-2');
+    expect(itemOf(tx).chargedPrice).toEqual(new Prisma.Decimal('50'));
+  });
+
+  it('falls back to the rule when the preferred staff member is busy: a higher total names the new one', async () => {
     const { service, tx, calendar } = twoStaff();
     calendar.filterAvailableStaff.mockImplementation(
       async (_locationId: string, free: { id: string }[]) =>
@@ -2730,14 +2790,14 @@ describe('BookingCreateFacade online price', () => {
     await expect(
       service.createPublicBooking(
         'business-1',
-        { ...anyStaff, preferredStaffIds: ['staff-1'], expectedTotal: '70.00' },
+        { ...anyStaff, preferredStaffIds: ['staff-1'], expectedTotal: '40.00' },
         publicAttribution,
         directTraffic,
       ),
     ).rejects.toMatchObject({
       errorCode: 'PRICE_CHANGED',
       payload: {
-        expectedTotal: '70.00',
+        expectedTotal: '40.00',
         total: '50.00',
         items: [
           expect.objectContaining({ staffId: 'staff-2', staffName: 'Maria' }),
@@ -2857,6 +2917,7 @@ function createBookingService(
       editedBookings as never,
       scheduling,
       staff as never,
+    bookingAbonementStub(),
     ),
     scheduling,
     new BookingReservationService(
@@ -2877,5 +2938,6 @@ function createBookingService(
     pricingContextStub(),
     clientNotifications as never,
     loyalty,
+    bookingAbonementStub(),
   );
 }

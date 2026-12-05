@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { PromotionChannel } from '../engine/enums/promotion-channel.enum.js';
+import { AbonementLineChoice } from '../engine/interfaces/abonement-line-choice.interface.js';
 import { LineDiscountChoice } from '../engine/interfaces/line-discount-choice.interface.js';
 
 /**
@@ -22,6 +23,14 @@ export interface PricingContextRequest {
   promoCode?: string | null;
   /** By line index; only from the cabinet. */
   choice?: Record<number, LineDiscountChoice>;
+  /**
+   * Load the ACTIVE abonements of the client (by clientId, else by phone) with their free
+   * visits (docs/loyalty-stage3-api.md, section 5). Cabinet bookings, and online only with a
+   * phone token of the same number: abonements are personal data.
+   */
+  abonements?: boolean;
+  /** By line index; missing = AUTO. */
+  abonementChoice?: Record<number, AbonementLineChoice>;
   /**
    * The booking being edited, or whose order is priced: its uses (and those of its order) are
    * not counted, and only earlier bookings make a client returning. 404 when it is not a live

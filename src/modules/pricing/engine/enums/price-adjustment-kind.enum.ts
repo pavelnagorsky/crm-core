@@ -7,4 +7,6 @@ export enum PriceAdjustmentKind {
   CLIENT_DISCOUNT = 'CLIENT_DISCOUNT',
   /** Rounding of a price a rule computed (location step). */
   ROUNDING = 'ROUNDING',
+  /** The whole list price paid by an abonement visit (docs/loyalty-stage3-api.md, section 5). */
+  ABONEMENT = 'ABONEMENT',
 }

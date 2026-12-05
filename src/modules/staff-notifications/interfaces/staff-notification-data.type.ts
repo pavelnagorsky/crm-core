@@ -1,4 +1,5 @@
 import { StaffNotificationBookingData } from './staff-notification-booking-data.interface.js';
+import { StaffNotificationAbonementsData } from './staff-notification-abonements-data.interface.js';
 import { StaffNotificationCertificatesData } from './staff-notification-certificates-data.interface.js';
 import { StaffNotificationInvitationData } from './staff-notification-invitation-data.interface.js';
 import { StaffNotificationLowStockData } from './staff-notification-low-stock-data.interface.js';
@@ -24,4 +25,5 @@ export type StaffNotificationData =
   | StaffNotificationSmsBalanceData
   | StaffNotificationTransferData
   | StaffNotificationInvitationData
-  | StaffNotificationCertificatesData;
+  | StaffNotificationCertificatesData
+  | StaffNotificationAbonementsData;

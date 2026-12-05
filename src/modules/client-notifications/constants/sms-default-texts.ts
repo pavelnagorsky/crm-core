@@ -10,6 +10,11 @@ export const SMS_CERTIFICATE_KINDS: readonly SmsMessageKind[] = [
   SmsMessageKind.CERTIFICATE_EXPIRING,
 ];
 
+/** Kinds about an abonement: their texts use the abonement variables (docs/loyalty-stage3-api.md, section 11). */
+export const SMS_ABONEMENT_KINDS: readonly SmsMessageKind[] = [
+  SmsMessageKind.ABONEMENT_EXPIRING,
+];
+
 /** Texts used while a location keeps its own text null (docs/client-notifications-api.md, «Тексты»). */
 export const SMS_DEFAULT_TEXTS: Record<SmsTextKind, string> = {
   [SmsMessageKind.SELF_BOOKED]: '{salon}: вы записаны на {date} в {time}',
@@ -31,6 +36,8 @@ export const SMS_DEFAULT_TEXTS: Record<SmsTextKind, string> = {
     '{salon}: сертификатом оплачено {amount}, остаток {balance}',
   [SmsMessageKind.CERTIFICATE_EXPIRING]:
     '{salon}: на сертификате {balance}, успейте потратить до {validUntil}. {link}',
+  [SmsMessageKind.ABONEMENT_EXPIRING]:
+    '{salon}: у вас {visits} по абонементу «{name}». Успейте до {validUntil}: {link}',
 };
 
 /** The test SMS a staff member sends to their own phone. */

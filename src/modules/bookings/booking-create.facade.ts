@@ -64,6 +64,13 @@ import { BookingPaymentService } from './services/write/booking-payment.service.
 import { OrdersFacade } from '../orders/orders.facade.js';
 import { VisitPaymentPlan } from './interfaces/visit-payment-plan.interface.js';
 import { completesOnPayment } from './rules/visit-payment-due.rules.js';
+import { BookingAbonementService } from './services/booking-abonement.service.js';
+import { AbonementLineChoice } from '../pricing/engine/interfaces/abonement-line-choice.interface.js';
+import {
+  abonementChoiceMap,
+  requestedAbonementChoice,
+} from './rules/booking-abonement-choice.rules.js';
+import { BookingSelectionRequest as SelectionItems } from './interfaces/booking-selection-request.interface.js';
 
 @Injectable()
 export class BookingCreateFacade {
@@ -82,6 +89,7 @@ export class BookingCreateFacade {
     private readonly pricingContext: PricingContextService,
     private readonly clientNotifications: ClientNotificationsFacade,
     private readonly loyalty: LoyaltyFacade,
+    private readonly abonements: BookingAbonementService,
   ) {}
 
   async createPublicBooking(
@@ -114,6 +122,7 @@ export class BookingCreateFacade {
             null,
             false,
             context.ip,
+            context.phoneToken,
           ),
         )
       : {
@@ -131,6 +140,7 @@ export class BookingCreateFacade {
               null,
               false,
               context.ip,
+              context.phoneToken,
             ),
           )),
           created: true,
@@ -208,6 +218,7 @@ export class BookingCreateFacade {
     paymentPlan: VisitPaymentPlan | null = null,
     canOverridePrice = false,
     ip = 'unknown',
+    phoneToken?: string,
   ): Promise<BookingCreationResult> {
     const location = await this.locationService.findById(locationId);
     if (!location)
@@ -262,6 +273,11 @@ export class BookingCreateFacade {
       isCustomTime && 'endAt' in dto && dto.endAt
         ? TimeUtils.localToUtc(dto.endAt, location.timezone)
         : null;
+    const anonymous = this.isAnonymousManualBooking(attribution.channel, dto);
+    // Abonements are personal: staff see them, a guest only with a token of the booking phone.
+    const withAbonements = internal
+      ? !anonymous
+      : await this.abonements.phoneTokenMatches(phoneToken, dto.phone);
     // Online, the limited promotions are locked and counted in the booking transaction; a
     // manual booking re-checks the limits it uses under the location lock (limitGuard).
     const pricingContext = await this.pricingContext.build({
@@ -276,6 +292,10 @@ export class BookingCreateFacade {
         : (dto.phone ?? null),
       promoCode: dto.promoCode ?? null,
       choice: internal ? this.discountChoices(dto) : undefined,
+      abonements: withAbonements,
+      abonementChoice: withAbonements
+        ? this.abonementChoices(dto, internal)
+        : undefined,
       tx: internal ? undefined : tx,
     });
     const scheduled = await this.scheduling.schedule({
@@ -306,7 +326,9 @@ export class BookingCreateFacade {
     const items = scheduled.items;
     // The guest (or the administrator, who sends the total of the dialog) agreed to a total;
     // a price edited meanwhile or another staff member must be confirmed again.
-    if (!internal || ('expectedTotal' in dto && dto.expectedTotal != null))
+    const checksTotal =
+      !internal || ('expectedTotal' in dto && dto.expectedTotal != null);
+    if (checksTotal)
       this.assertExpectedTotal(dto, items, scheduled.promoCode);
     // The booking dialog saves the staff it showed: another one is confirmed again too.
     if (internal)
@@ -465,6 +487,19 @@ export class BookingCreateFacade {
                 (dto as PublicCreateBookingDto).phoneVerificationId,
                 ip,
               ),
+        // A visit of an abonement taken meanwhile: AUTO lines are priced again and the total
+        // checked as above, an ACCOUNT pick is 409 ABONEMENT_NOT_APPLICABLE.
+        abonementGuard: (guardTx) =>
+          this.abonements.holdForCreate(guardTx, {
+            brandId: location.brandId,
+            clientId: client.id,
+            scheduled,
+            context: pricingContext,
+            onRepriced: (again) => {
+              if (checksTotal)
+                this.assertExpectedTotal(dto, again.items, again.promoCode);
+            },
+          }),
         limitGuard: internal
           ? (guardTx) =>
               this.pricingContext.assertLimitsHeld(
@@ -499,8 +534,8 @@ export class BookingCreateFacade {
 
   /**
    * An online guest (or the booking dialog, with expectedTotal) books at the total they saw.
-   * If the recalculated total differs, nothing is created and the client retries with the
-   * new total (409 PRICE_CHANGED).
+   * If the recalculated total is higher, nothing is created and the client retries with the
+   * new total (409 PRICE_CHANGED); a lower one is booked (docs/loyalty-stage3-api.md, section 9).
    */
   private assertExpectedTotal(
     dto: CreateBookingDto,
@@ -512,7 +547,7 @@ export class BookingCreateFacade {
         ? dto.expectedTotal
         : null;
     const recount = this.recount(expected, items, promoCode);
-    if (expected !== null && new Prisma.Decimal(recount.total).equals(expected))
+    if (expected !== null && new Prisma.Decimal(recount.total).lte(expected))
       return;
     throw new AppException(
       ErrorCode.PRICE_CHANGED,
@@ -525,7 +560,7 @@ export class BookingCreateFacade {
    * The booking dialog sends the staff it showed (preferredStaffIds). One of them was taken
    * meanwhile and the rule gave another at the same total: 409 BOOKING_STAFF_CHANGED with the
    * recounted team, nothing is created; the dialog shows the new staff and saves again. A
-   * different total is PRICE_CHANGED first.
+   * higher total is PRICE_CHANGED first, a lower one is BOOKING_STAFF_CHANGED too.
    */
   private assertPreferredStaff(
     preferredStaffIds: string[] | undefined,
@@ -600,6 +635,20 @@ export class BookingCreateFacade {
         };
     });
     return Object.keys(choice).length > 0 ? choice : undefined;
+  }
+
+  /** Abonements picked per line (cabinet: any mode; online: AUTO or NONE); missing is AUTO. */
+  private abonementChoices(
+    dto: SelectionItems,
+    internal: boolean,
+  ): Record<number, AbonementLineChoice> | undefined {
+    return abonementChoiceMap(
+      (dto.items ?? []).map((item) =>
+        internal || item.abonement?.mode !== 'ACCOUNT'
+          ? requestedAbonementChoice(item.abonement)
+          : undefined,
+      ),
+    );
   }
 
   /** The source staff picked for a manual booking; a detail alone is rejected. */

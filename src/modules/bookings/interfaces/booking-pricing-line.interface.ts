@@ -5,6 +5,9 @@ import { OrderPricingLine } from '../../orders/interfaces/order-pricing-line.int
 import { LineDiscountChoice } from '../../pricing/engine/interfaces/line-discount-choice.interface.js';
 import { Prisma } from '@prisma/client';
 import { BookingLineStaffSource } from '../enums/booking-line-staff-source.enum.js';
+import { AbonementChoiceMode } from '../../pricing/engine/enums/abonement-choice-mode.enum.js';
+import { AbonementOption } from '../../pricing/engine/interfaces/abonement-option.interface.js';
+import { ServiceLineAbonement } from '../../pricing/interfaces/service-line-abonement.interface.js';
 
 /** A priced line of the booking preview (services and products). */
 export interface BookingPricingLine extends OrderPricingLine {
@@ -26,4 +29,10 @@ export interface BookingPricingLine extends OrderPricingLine {
   lastPurchaseUnitCost?: Prisma.Decimal | null;
   /** Product lines only, cabinet: lineTotal below the last purchase price. */
   belowCost?: boolean;
+  /** Service lines only: the abonement that pays for the line. */
+  abonement?: ServiceLineAbonement | null;
+  /** Service lines only: abonements of the client with this service. */
+  abonementOptions?: AbonementOption[];
+  /** Service lines only: the abonement choice the line was priced with. */
+  abonementChoice?: AbonementChoiceMode;
 }

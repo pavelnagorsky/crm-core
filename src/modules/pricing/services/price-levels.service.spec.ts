@@ -27,6 +27,7 @@ const defaultViolation = () => ({
 
 describe('PriceLevelsService', () => {
   const events = { publish: vi.fn() };
+  const loyalty = { replaceDeletedAbonementLevel: vi.fn() };
   const cache = { invalidate: vi.fn() };
   const levels = { listLevels: vi.fn(), findLevel: vi.fn() };
   const staff = {
@@ -59,6 +60,7 @@ describe('PriceLevelsService', () => {
     staff as never,
     cache as never,
     events as never,
+    loyalty as never,
   );
 
   beforeEach(() => {
@@ -273,8 +275,15 @@ describe('PriceLevelsService', () => {
 
   describe('delete', () => {
     it('deletes a non-default level', async () => {
-      tx.priceLevel.findFirst.mockResolvedValue(row());
+      tx.priceLevel.findFirst
+        .mockResolvedValueOnce(row())
+        .mockResolvedValueOnce({ id: 'std' });
       await service.delete('location', 'level-1', actor);
+      expect(loyalty.replaceDeletedAbonementLevel).toHaveBeenCalledWith(
+        tx,
+        'level-1',
+        'std',
+      );
       expect(tx.priceLevel.delete).toHaveBeenCalledWith({
         where: { id: 'level-1' },
       });

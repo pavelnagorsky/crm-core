@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { CertificateAmountType } from '../enums/certificate-amount-type.enum.js';
-import { CertificateValidityUnit } from '../enums/certificate-validity-unit.enum.js';
+import { ValidityUnit } from '../enums/validity-unit.enum.js';
 
 /** A checked template, ready to save: amounts of the other amount type are null. */
 export interface CertificateTemplateData {
@@ -10,7 +10,7 @@ export interface CertificateTemplateData {
   minAmount: Prisma.Decimal | null;
   maxAmount: Prisma.Decimal | null;
   validityValue: number;
-  validityUnit: CertificateValidityUnit;
+  validityUnit: ValidityUnit;
   forServices: boolean;
   forProducts: boolean;
   allLocations: boolean;

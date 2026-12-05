@@ -22,6 +22,8 @@ import { BookingServiceSnapshot } from '../interfaces/booking-service-snapshot.i
 import { ResolvedBookingItem } from '../interfaces/resolved-booking-item.interface.js';
 import { ScheduledBooking } from '../interfaces/scheduled-booking.interface.js';
 import { storedDiscountChoice } from '../rules/booking-discount-choice.rules.js';
+import { storedAbonement } from '../rules/booking-abonement-choice.rules.js';
+import { QuoteContext } from '../../pricing/engine/interfaces/quote-context.interface.js';
 import { visitTimeAt } from '../rules/booking-visit-time.rules.js';
 import { rankStaff } from '../rules/staff-ranking.rules.js';
 import { BookingStaffLoadService } from './booking-staff-load.service.js';
@@ -61,44 +63,51 @@ export class BookingSchedulingService {
       ),
     );
     const staffIdAt = (index: number) => staffIds[index];
-    const { lines, promoCode } = this.pricing.quoteWithBook(book, {
-      bundleId: request.bundleId,
-      lines: services.map((service, index) => {
-        const customPrice = manualItems[index]?.customPrice;
+    const priceItems = (
+      pricingContext: QuoteContext | null,
+    ): ScheduledBooking => {
+      const context = pricingContext;
+      const { lines, promoCode } = this.pricing.quoteWithBook(book, {
+        bundleId: request.bundleId,
+        lines: services.map((service, index) => {
+          const customPrice = manualItems[index]?.customPrice;
+          return {
+            serviceId: service.id,
+            staffId: staffIdAt(index),
+            customPrice:
+              customPrice == null ? null : new Prisma.Decimal(customPrice),
+          };
+        }),
+        visit,
+        context,
+      });
+
+      const items = services.map((service, index): ResolvedBookingItem => {
+        const staffId = staffIdAt(index);
+        const price = lines[index];
         return {
           serviceId: service.id,
-          staffId: staffIdAt(index),
-          customPrice:
-            customPrice == null ? null : new Prisma.Decimal(customPrice),
+          staffId,
+          sortOrder: index,
+          startAt: intervals[index].startAt,
+          endAt: intervals[index].endAt,
+          serviceTitle: service.title,
+          serviceDuration: service.durationMinutes,
+          basePrice: price.basePrice,
+          staffPrice: price.staffPrice,
+          listPrice: price.listPrice,
+          discountTotal: price.discountTotal,
+          chargedPrice: price.chargedPrice,
+          customPrice: price.customPrice,
+          priceAdjustments: price.adjustments,
+          ...storedDiscountChoice(context?.choice?.[index]),
+          ...storedAbonement(price),
+          staffName: staffNames.get(staffId)!,
         };
-      }),
-      visit,
-      context,
-    });
-
-    const items = services.map((service, index): ResolvedBookingItem => {
-      const staffId = staffIdAt(index);
-      const price = lines[index];
-      return {
-        serviceId: service.id,
-        staffId,
-        sortOrder: index,
-        startAt: intervals[index].startAt,
-        endAt: intervals[index].endAt,
-        serviceTitle: service.title,
-        serviceDuration: service.durationMinutes,
-        basePrice: price.basePrice,
-        staffPrice: price.staffPrice,
-        listPrice: price.listPrice,
-        discountTotal: price.discountTotal,
-        chargedPrice: price.chargedPrice,
-        customPrice: price.customPrice,
-        priceAdjustments: price.adjustments,
-        ...storedDiscountChoice(context?.choice?.[index]),
-        staffName: staffNames.get(staffId)!,
-      };
-    });
-    return { items, prices: lines, promoCode };
+      });
+      return { items, prices: lines, promoCode, reprice: priceItems };
+    };
+    return priceItems(context);
   }
 
   /**

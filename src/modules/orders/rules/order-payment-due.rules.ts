@@ -11,7 +11,10 @@ import { OrderDueLine } from '../interfaces/order-due-line.interface.js';
 import { OrderDueSource } from '../interfaces/order-due-source.interface.js';
 import { LockedOrder } from '../interfaces/locked-order.interface.js';
 
-/** Lines certificates may pay for services (docs/loyalty-stage1-api.md, «На что можно тратить»). */
+/**
+ * Lines certificates may pay for services (docs/loyalty-stage1-api.md, «На что можно тратить»).
+ * CERTIFICATE and ABONEMENT lines are not here: they are paid with money only.
+ */
 const SERVICE_TYPES: readonly OrderItemType[] = [
   OrderItemType.SERVICE,
   OrderItemType.BUNDLE,
@@ -60,7 +63,7 @@ export function orderAmountDue(order: OrderDueSource): Prisma.Decimal {
 /**
  * What certificates may pay in an order: services (for a visit order its booking services,
  * as the amount due; for a sale its service lines) and the products net of returns. 0 for a
- * voided order. CERTIFICATE lines are never part of it.
+ * voided order. CERTIFICATE and ABONEMENT lines are never part of it.
  */
 export function certificateEligibleBase(
   order: OrderDueSource,

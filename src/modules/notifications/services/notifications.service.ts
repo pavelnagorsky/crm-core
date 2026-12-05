@@ -118,6 +118,18 @@ export class NotificationsService {
     return this.log.existsForAccount(accountId, template, tx);
   }
 
+  /** The email about the expiring abonement was logged: the mark that a one-off notice went. */
+  hasAbonementEmail(
+    accountId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    return this.log.existsForAccount(
+      accountId,
+      EmailTemplate.ABONEMENT_EXPIRING,
+      tx,
+    );
+  }
+
   private content(notification: EmailNotification): EmailContent {
     return { template: notification.emailTemplate, ...notification.toEmail() };
   }

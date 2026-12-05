@@ -1,3 +1,4 @@
+import { certificateValidUntilOf } from '../../loyalty/rules/certificate-columns.rules.js';
 import { HttpStatus } from '@nestjs/common';
 import { LoyaltyAccountStatus } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -34,10 +35,14 @@ export function assertSendable(
     isPastValidity(account.validUntil, today)
   )
     throw new AppException(ErrorCode.CERTIFICATE_EXPIRED, HttpStatus.CONFLICT, {
-      validUntil: TimeUtils.dateOnlyStr(account.validUntil),
+      validUntil: TimeUtils.dateOnlyStr(certificateValidUntilOf(account)),
     });
   if (account.status !== LoyaltyAccountStatus.ACTIVE)
-    throw new AppException(ErrorCode.CERTIFICATE_NOT_USABLE, HttpStatus.CONFLICT, {
-      status: account.status,
-    });
+    throw new AppException(
+      ErrorCode.CERTIFICATE_NOT_USABLE,
+      HttpStatus.CONFLICT,
+      {
+        status: account.status,
+      },
+    );
 }

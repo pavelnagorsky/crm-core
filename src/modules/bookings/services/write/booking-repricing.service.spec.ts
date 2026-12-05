@@ -1,3 +1,4 @@
+import { bookingAbonementStub } from '../../testing/booking-abonement.stub.js';
 import { BookingChannel, Prisma } from '@prisma/client';
 import { DiscountChoiceMode } from '../../../pricing/engine/enums/discount-choice-mode.enum.js';
 import { PromotionChannel } from '../../../pricing/engine/enums/promotion-channel.enum.js';
@@ -34,6 +35,7 @@ function setup(rules = [promotionRule('ten'), promotionRule('coded', { value: 20
       })),
     } as never,
     orders as never,
+    bookingAbonementStub(),
   );
   const item = (id: string, serviceId: string, sortOrder: number, minutes: number) => ({
     id,
@@ -208,6 +210,7 @@ function moveSetup(rules = [EVENING, MORNING, CODED]) {
       })),
     } as never,
     orders as never,
+    bookingAbonementStub(),
   );
   const item = (
     id: string,
@@ -471,8 +474,9 @@ describe('BookingRepricingService on a move (stage 5)', () => {
         visitStartAt: at(18),
       }),
     );
+    // Only a total above the one the client saw stops the move (loyalty stage 3, section 9).
     await expect(
-      service.planClientMove(old, moved(1), '75.00'),
+      service.planClientMove(old, moved(1), '10.00'),
     ).rejects.toMatchObject({ errorCode: 'PRICE_CHANGED' });
     expect(context.build).toHaveBeenLastCalledWith(
       expect.objectContaining({ channel: PromotionChannel.ADMIN }),
@@ -544,13 +548,15 @@ describe('BookingRepricingService on a move (stage 5)', () => {
     it('a client move keeps the prices, checked against the current total', async () => {
       const { service, context, old, moved } = gone();
       expect(await service.planClientMove(old, moved(8), '80.00')).toBeNull();
+      // A lower total than the one the client saw is taken.
+      expect(await service.planClientMove(old, moved(8), '96.00')).toBeNull();
       expect(context.build).not.toHaveBeenCalled();
       await expect(
-        service.planClientMove(old, moved(8), '96.00'),
+        service.planClientMove(old, moved(8), '70.00'),
       ).rejects.toMatchObject({
         errorCode: 'PRICE_CHANGED',
         payload: {
-          expectedTotal: '96.00',
+          expectedTotal: '70.00',
           total: '80.00',
           items: [
             expect.objectContaining({ serviceId: 'cut', price: '60.00' }),

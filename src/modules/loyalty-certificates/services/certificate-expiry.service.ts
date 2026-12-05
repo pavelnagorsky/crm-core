@@ -1,3 +1,4 @@
+import { certificateValidUntilOf } from '../../loyalty/rules/certificate-columns.rules.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { CronExpression } from '@nestjs/schedule';
 import {
@@ -26,7 +27,7 @@ import {
   expiringSummary,
   isExpiringNoticeTime,
 } from '../rules/certificate-notice.rules.js';
-import { expiringWhere } from '../rules/certificate-search.rules.js';
+import { expiringWhere } from '../../loyalty/rules/loyalty-expiring.rules.js';
 import { CertificateEventsService } from './certificate-events.service.js';
 import { CertificateNoticesService } from './certificate-notices.service.js';
 
@@ -127,7 +128,10 @@ export class CertificateExpiryService {
         return null;
       // The balance burns at the start of the day after the last valid day, in the account zone.
       const occurredAt = TimeUtils.zonedDateStart(
-        TimeUtils.addDaysStr(TimeUtils.dateOnlyStr(account.validUntil), 1),
+        TimeUtils.addDaysStr(
+          TimeUtils.dateOnlyStr(certificateValidUntilOf(account)),
+          1,
+        ),
         account.timezone,
       );
       const change = await this.loyalty.expire(tx, accountId, {

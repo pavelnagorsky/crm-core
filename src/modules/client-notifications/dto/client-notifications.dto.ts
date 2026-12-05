@@ -76,6 +76,7 @@ export class ClientNotificationsDto {
         staffCancelled: row.emailStaffCancelled,
         certificateRedeemed: row.emailCertificateRedeemed,
         certificateExpiring: row.emailCertificateExpiring,
+        abonementExpiring: row.emailAbonementExpiring,
       },
       sms,
       reminders: view.reminders.map(SmsReminderDto.fromEntity),

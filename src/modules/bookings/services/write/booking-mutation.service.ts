@@ -122,7 +122,7 @@ export class BookingMutationService {
     const prepare = async (items: BookingWithItems['items']) => {
       priced.repricing = await this.repricing.plan(
         old,
-        dto,
+        dto.items ? { ...dto, items: pricePatches } : dto,
         items,
         clientLink ? clientLink.clientId : old.clientId,
       );
@@ -321,16 +321,23 @@ export class BookingMutationService {
   ): UpdateBookingItemPriceDto[] {
     const patches = dto.items ?? [];
     if (patches.length === 0) return [];
-    const known = new Set(old.items.map((item) => item.id));
-    for (const patch of patches) {
-      if (!known.has(patch.id)) {
+    const known = new Map(old.items.map((item) => [item.id, item]));
+    return patches.map((patch) => {
+      const item = known.get(patch.id);
+      if (!item) {
         throw new AppException(
           ErrorCode.BOOKING_ITEM_NOT_FOUND,
           HttpStatus.NOT_FOUND,
         );
       }
-    }
-    return patches;
+      // The dialog sends every price back: the price of an item without a custom one, unchanged,
+      // is not a custom price (an abonement visit at 0.00 stays by the abonement).
+      return item.customPrice === null &&
+        patch.customPrice != null &&
+        new Prisma.Decimal(patch.customPrice).equals(item.chargedPrice)
+        ? { ...patch, customPrice: null }
+        : patch;
+    });
   }
 
   private clientLinkWrite(

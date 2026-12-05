@@ -1,7 +1,7 @@
 import { SmsMessageKind } from '@prisma/client';
 import { SmsEventSetting } from '../interfaces/sms-event-setting.interface.js';
 
-/** The event rows of the «Клиентам» table, in screen order; the review request and the certificate rows are last. */
+/** The event rows of the «Клиентам» table, in screen order; the review request, certificate and abonement rows are last. */
 export const SMS_EVENT_SETTINGS: readonly SmsEventSetting[] = [
   {
     key: 'selfBooked',
@@ -56,6 +56,12 @@ export const SMS_EVENT_SETTINGS: readonly SmsEventSetting[] = [
     kind: SmsMessageKind.CERTIFICATE_EXPIRING,
     toggle: 'smsCertificateExpiring',
     text: 'textCertificateExpiring',
+  },
+  {
+    key: 'abonementExpiring',
+    kind: SmsMessageKind.ABONEMENT_EXPIRING,
+    toggle: 'smsAbonementExpiring',
+    text: 'textAbonementExpiring',
   },
 ];
 

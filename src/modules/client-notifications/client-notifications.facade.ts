@@ -10,8 +10,10 @@ import {
 import { BookingSmsDto } from './dto/booking-sms.dto.js';
 import { BookingSmsSummary } from './interfaces/booking-sms-summary.interface.js';
 import { ClientEmailSettings } from './interfaces/client-email-settings.interface.js';
+import { QueueAbonementSmsInput } from './interfaces/queue-abonement-sms-input.interface.js';
 import { QueueCertificateSmsInput } from './interfaces/queue-certificate-sms-input.interface.js';
 import { SmsCertificateKind } from './interfaces/sms-certificate-kind.interface.js';
+import { composeAbonementSms } from './rules/sms-abonement-compose.rules.js';
 import { composeCertificateSms } from './rules/sms-certificate-compose.rules.js';
 import { eventSendAt } from './rules/sms-night.rules.js';
 import { BookingShortLinkService } from './services/booking-short-link.service.js';
@@ -119,6 +121,55 @@ export class ClientNotificationsFacade {
     const message = composeCertificateSms({
       input,
       template,
+      salon: profile.salon,
+      values: input.values,
+      provider: connection.provider,
+      sender: connection.sender,
+      sendAt: eventSendAt(new Date(), profile.timezone),
+    });
+    return tx
+      ? this.outbox.enqueue(message, tx)
+      : this.messages.transaction((inner) =>
+          this.outbox.enqueue(message, inner),
+        );
+  }
+
+  /** Whether the email about an expiring abonement is on at the location (the client must have an address). */
+  async abonementEmailEnabled(locationId: string): Promise<boolean> {
+    return (await this.settings.get(locationId)).emailAbonementExpiring;
+  }
+
+  /** An SMS about the expiring abonement was queued: the mark of a one-off notice. */
+  hasAbonementSms(
+    accountId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    return this.messages.existsForAccount(
+      accountId,
+      SmsMessageKind.ABONEMENT_EXPIRING,
+      tx,
+    );
+  }
+
+  /**
+   * The SMS about an expiring abonement from the location. It goes only when its switch is on
+   * and SMS are connected, otherwise null. Night messages wait for 9:00. Inside `tx` the
+   * message is queued only if the transaction commits.
+   */
+  async queueAbonementSms(
+    input: QueueAbonementSmsInput,
+    tx?: Prisma.TransactionClient,
+  ): Promise<SmsMessage | null> {
+    const row = await this.settings.get(input.locationId);
+    if (!row.smsAbonementExpiring) return null;
+    const connection = await this.readyConnections.find(input.locationId);
+    if (!connection || !input.phone.trim()) return null;
+    const profile = await this.locations.profile(input.locationId);
+    const message = composeAbonementSms({
+      input,
+      template:
+        row.textAbonementExpiring ??
+        SMS_DEFAULT_TEXTS[SmsMessageKind.ABONEMENT_EXPIRING],
       salon: profile.salon,
       values: input.values,
       provider: connection.provider,

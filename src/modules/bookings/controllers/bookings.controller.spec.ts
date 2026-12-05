@@ -131,7 +131,7 @@ describe('Booking price preview access', () => {
   it('rejects the edited booking from a guest', async () => {
     const dto = { bookingId: 'booking-1' } as BookingPricingRequestDto;
     await expect(
-      controller.priceBooking('location-1', dto, null),
+      controller.priceBooking('location-1', dto, null, undefined),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(create.price).not.toHaveBeenCalled();
   });
@@ -139,7 +139,7 @@ describe('Booking price preview access', () => {
   it('passes the edited booking on from the cabinet', async () => {
     const dto = { bookingId: 'booking-1' } as BookingPricingRequestDto;
     await controller
-      .priceBooking('location-1', dto, tokenPayload('MANAGER'))
+      .priceBooking('location-1', dto, tokenPayload('MANAGER'), undefined)
       .catch(() => undefined);
     expect(create.price).toHaveBeenCalledWith('location-1', dto, {
       cabinet: true,

@@ -18,16 +18,23 @@ export class EarningCalculator {
   /**
    * Price a service commission is taken from. CHARGED - what the client pays (own price or the
    * charged price); LIST - the list price, or the own price when it is higher
-   * (docs/pricing-stage8-api.md, «Зарплата: база процента»).
+   * (docs/pricing-stage8-api.md, «Зарплата: база процента»). A visit paid by an abonement
+   * charges nothing: CHARGED takes the price of the visit of its counter, LIST the list price
+   * (docs/loyalty-stage3-api.md, section 10).
    */
   serviceBase(
     item: {
       customPrice: Prisma.Decimal | null;
       chargedPrice: Prisma.Decimal;
       listPrice: Prisma.Decimal;
+      abonementVisitPrice?: Prisma.Decimal | null;
     },
     commissionBase: CommissionBase | undefined,
   ): Prisma.Decimal {
+    if (item.abonementVisitPrice != null)
+      return commissionBase === CommissionBase.LIST
+        ? item.listPrice
+        : item.abonementVisitPrice;
     const charged = item.customPrice ?? item.chargedPrice;
     return commissionBase === CommissionBase.LIST
       ? Prisma.Decimal.max(item.listPrice, charged)

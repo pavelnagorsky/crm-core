@@ -31,5 +31,8 @@ export function defaultClientNotifications(
     textCertificateLink: null,
     textCertificateRedeemed: null,
     textCertificateExpiring: null,
+    smsAbonementExpiring: false,
+    emailAbonementExpiring: true,
+    textAbonementExpiring: null,
   };
 }

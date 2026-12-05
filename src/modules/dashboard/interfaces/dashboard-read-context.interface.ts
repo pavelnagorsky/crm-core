@@ -25,13 +25,13 @@ export interface DashboardReadContext {
   productSeries: ProductSalesSeriesRow[];
   previousProductSeries: ProductSalesSeriesRow[];
   /**
-   * Certificate adjustment of revenue (sales - redemptions - money paid back at a void), zero
-   * when a staff, service or category filter is set: a certificate belongs to none of them.
+   * Loyalty adjustment of revenue (certificate and abonement sales - redemptions - money paid back at a void), zero
+   * when a staff, service or category filter is set: a certificate or an abonement belongs to none of them.
    */
-  certificateRevenue: Prisma.Decimal;
-  previousCertificateRevenue?: Prisma.Decimal;
-  certificateSeries: CertificateRevenueSeriesRow[];
-  previousCertificateSeries: CertificateRevenueSeriesRow[];
+  loyaltyRevenue: Prisma.Decimal;
+  previousLoyaltyRevenue?: Prisma.Decimal;
+  loyaltySeries: CertificateRevenueSeriesRow[];
+  previousLoyaltySeries: CertificateRevenueSeriesRow[];
   channelRows: ChannelCount[];
   trafficTotals?: TrafficSourceTotals;
   heatmapCells: HeatmapCell[];

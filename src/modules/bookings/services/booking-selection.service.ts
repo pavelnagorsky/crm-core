@@ -37,6 +37,15 @@ import { BookingLineStaffSource } from '../enums/booking-line-staff-source.enum.
 import { BookingTeamRequest } from '../interfaces/booking-team-request.interface.js';
 import { BookingReadService } from './read/booking-read.service.js';
 import { BookingSchedulingService } from './booking-scheduling.service.js';
+import { BookingAbonementService } from './booking-abonement.service.js';
+import { AbonementLineChoice } from '../../pricing/engine/interfaces/abonement-line-choice.interface.js';
+import { AbonementChoiceMode } from '../../pricing/engine/enums/abonement-choice-mode.enum.js';
+import {
+  abonementChoiceMap,
+  repeatedAbonementChoice,
+  requestedAbonementChoice,
+} from '../rules/booking-abonement-choice.rules.js';
+import { BookingItemChoiceRow } from '../interfaces/booking-item-choice-row.interface.js';
 
 @Injectable()
 export class BookingSelectionService {
@@ -49,6 +58,7 @@ export class BookingSelectionService {
     private readonly bookings: BookingReadService,
     private readonly scheduling: BookingSchedulingService,
     private readonly staff: StaffService,
+    private readonly abonements: BookingAbonementService,
   ) {}
 
   /**
@@ -76,6 +86,18 @@ export class BookingSelectionService {
     const startAt = dto.startAt
       ? TimeUtils.localToUtc(dto.startAt, location.timezone)
       : null;
+    // Abonements are personal: the cabinet sees them, a guest only with a token of the phone.
+    const withAbonements =
+      selection !== null &&
+      (access.cabinet ||
+        (await this.abonements.phoneTokenMatches(
+          access.phoneToken,
+          dto.clientPhone,
+        )));
+    const stored =
+      selection && access.cabinet && dto.bookingId
+        ? await this.bookings.findDiscountChoices(locationId, dto.bookingId)
+        : [];
     const context = selection
       ? await this.pricingContext.build({
           locationId,
@@ -89,7 +111,11 @@ export class BookingSelectionService {
           phone: dto.clientPhone ?? null,
           promoCode: dto.promoCode ?? null,
           choice: access.cabinet
-            ? await this.discountChoices(locationId, dto, selection)
+            ? this.discountChoices(dto, selection, stored)
+            : undefined,
+          abonements: withAbonements,
+          abonementChoice: withAbonements
+            ? this.abonementChoices(dto, selection, stored, access.cabinet)
             : undefined,
           bookingId: access.cabinet ? (dto.bookingId ?? null) : null,
         })
@@ -285,6 +311,9 @@ export class BookingSelectionService {
           staffId,
           staffName: staffId ? (staffNames.get(staffId) ?? null) : null,
           staffSource: staffId ? team.source[index] : null,
+          abonement: price.abonement,
+          abonementOptions: price.abonementOptions,
+          abonementChoice: price.abonementChoice,
         };
       },
     );
@@ -488,14 +517,11 @@ export class BookingSelectionService {
    * applies (docs/pricing-stage5-api.md). Lines are the selected services in order, so a
    * bundle (no items) gets the stored picks too, as the repricing of the booking does.
    */
-  private async discountChoices(
-    locationId: string,
+  private discountChoices(
     dto: BookingPricingRequestDto,
     selection: ResolvedBookingSelection,
-  ): Promise<Record<number, LineDiscountChoice> | undefined> {
-    const stored = dto.bookingId
-      ? await this.bookings.findDiscountChoices(locationId, dto.bookingId)
-      : [];
+    stored: readonly BookingItemChoiceRow[],
+  ): Record<number, LineDiscountChoice> | undefined {
     const manualItems = this.manualItems(dto);
     const choice: Record<number, LineDiscountChoice> = {};
     selection.services.forEach((service, index) => {
@@ -509,6 +535,32 @@ export class BookingSelectionService {
       if (picked) choice[index] = picked;
     });
     return Object.keys(choice).length > 0 ? choice : undefined;
+  }
+
+  /**
+   * Abonements picked per line; a missing one is AUTO, or editing a booking the stored pick of
+   * the item at the same position with the same service. Online only AUTO and NONE count.
+   */
+  private abonementChoices(
+    dto: BookingPricingRequestDto,
+    selection: ResolvedBookingSelection,
+    stored: readonly BookingItemChoiceRow[],
+    cabinet: boolean,
+  ): Record<number, AbonementLineChoice> | undefined {
+    const manualItems = this.manualItems(dto);
+    return abonementChoiceMap(
+      selection.services.map((service, index) => {
+        const requested = manualItems[index]?.abonement;
+        if (requested)
+          return cabinet || requested.mode !== AbonementChoiceMode.ACCOUNT
+            ? requestedAbonementChoice(requested)
+            : undefined;
+        const booked = stored[index];
+        return booked?.serviceId === service.id
+          ? repeatedAbonementChoice(booked)
+          : undefined;
+      }),
+    );
   }
 
   private manualItems(dto: BookingSelectionRequest): ManualBookingItemDto[] {

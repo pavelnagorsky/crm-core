@@ -6,8 +6,8 @@ import {
   certificateOrderBy,
   certificateSearchConditions,
   certificateWhere,
-  expiringWhere,
 } from './certificate-search.rules.js';
+import { expiringWhere } from '../../loyalty/rules/loyalty-expiring.rules.js';
 
 const NOW = new Date('2026-11-20T20:00:00Z');
 
@@ -57,7 +57,9 @@ describe('certificateSearchConditions', () => {
     const [client] = certificateSearchConditions('(29) 111-22-33').filter(
       (item) => 'client' in item,
     );
-    expect(JSON.stringify(client)).toContain('"phone":{"contains":"291112233"}');
+    expect(JSON.stringify(client)).toContain(
+      '"phone":{"contains":"291112233"}',
+    );
   });
 
   it('an empty search adds nothing', () => {

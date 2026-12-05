@@ -56,6 +56,10 @@ function item(
     calendarEventId: null,
     discountChoice: null,
     discountChoiceRuleId: null,
+    abonementChoice: null,
+    abonementAccountId: null,
+    abonementCounterId: null,
+    abonementVisitPrice: null,
     priceAdjustments,
   };
 }
@@ -105,9 +109,9 @@ describe('Booking item price layers in responses', () => {
       title: 'Скидка клиента',
       publicTitle: 'Ваша скидка',
     });
-    expect(BookingItemResponseDto.fromEntity(item([client])).discount?.kind).toBe(
-      PriceAdjustmentKind.CLIENT_DISCOUNT,
-    );
+    expect(
+      BookingItemResponseDto.fromEntity(item([client])).discount?.kind,
+    ).toBe(PriceAdjustmentKind.CLIENT_DISCOUNT);
   });
 
   it('shows the stored discount pick; nothing picked is null (AUTO)', () => {
@@ -117,6 +121,10 @@ describe('Booking item price layers in responses', () => {
         ...item(),
         discountChoice: 'RULE',
         discountChoiceRuleId: 'happy',
+        abonementChoice: null,
+        abonementAccountId: null,
+        abonementCounterId: null,
+        abonementVisitPrice: null,
       }).discountChoice,
     ).toEqual({ mode: 'RULE', ruleId: 'happy' });
     expect(

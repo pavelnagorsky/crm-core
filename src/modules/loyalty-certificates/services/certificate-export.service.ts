@@ -1,6 +1,10 @@
+import { certificateValidUntilOf } from '../../loyalty/rules/certificate-columns.rules.js';
 import { Injectable } from '@nestjs/common';
 import { LoyaltyAccountStatus } from '@prisma/client';
-import { DEFAULT_LANG, LocaleService } from '../../../shared/i18n/locale.service.js';
+import {
+  DEFAULT_LANG,
+  LocaleService,
+} from '../../../shared/i18n/locale.service.js';
 import { DocumentMessages } from '../../../shared/interfaces/document-messages.interface.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -8,7 +12,7 @@ import { XlsxColumn } from '../../../shared/xlsx/interfaces/xlsx-column.interfac
 import { XlsxFile } from '../../../shared/xlsx/interfaces/xlsx-file.interface.js';
 import { XlsxUtils } from '../../../shared/xlsx/xlsx.utils.js';
 import { formatCertificateCode } from '../../loyalty/rules/certificate-code.rules.js';
-import { isCertificateExpiringSoon } from '../../loyalty/rules/certificate-validity.rules.js';
+import { isAccountExpiringSoon } from '../../loyalty/rules/certificate-validity.rules.js';
 import { CertificateFilter } from '../interfaces/certificate-filter.interface.js';
 import { CertificateRow } from '../interfaces/certificate-row.interface.js';
 import { certificateDayLabel } from '../rules/certificate-notice.rules.js';
@@ -79,8 +83,10 @@ export class CertificateExportService {
       initialAmount: Number(MoneyUtils.format(row.initialAmount)),
       balance: Number(MoneyUtils.format(row.balance)),
       currency: row.currency,
-      issuedAt: certificateDayLabel(TimeUtils.zonedDateStr(row.issuedAt, row.timezone)),
-      validUntil: certificateDayLabel(row.validUntil),
+      issuedAt: certificateDayLabel(
+        TimeUtils.zonedDateStr(row.issuedAt, row.timezone),
+      ),
+      validUntil: certificateDayLabel(certificateValidUntilOf(row)),
       soldLocation: row.soldLocation.name,
       clientName: row.client
         ? `${row.client.firstName} ${row.client.lastName}`.trim()
@@ -94,7 +100,7 @@ export class CertificateExportService {
     text: DocumentMessages['certificates'],
     now: Date,
   ): string {
-    if (isCertificateExpiringSoon(row, now)) return text.statusExpiring;
+    if (isAccountExpiringSoon(row, now)) return text.statusExpiring;
     switch (row.status) {
       case LoyaltyAccountStatus.ACTIVE:
         return text.statusActive;

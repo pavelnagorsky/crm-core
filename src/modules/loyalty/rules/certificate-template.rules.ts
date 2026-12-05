@@ -9,7 +9,7 @@ import {
   CERTIFICATE_VALIDITY_MAX_MONTHS,
 } from '../constants/loyalty.constants.js';
 import { CertificateAmountType } from '../enums/certificate-amount-type.enum.js';
-import { CertificateValidityUnit } from '../enums/certificate-validity-unit.enum.js';
+import { ValidityUnit } from '../enums/validity-unit.enum.js';
 import { CertificateTemplateData } from '../interfaces/certificate-template-data.interface.js';
 import { CertificateTemplateInput } from '../interfaces/certificate-template-input.interface.js';
 
@@ -66,7 +66,7 @@ export function certificateTemplateData(
       invalid('maxAmount', 'maxAmount must be greater than minAmount');
   }
   const maxValidity =
-    input.validityUnit === CertificateValidityUnit.MONTH
+    input.validityUnit === ValidityUnit.MONTH
       ? CERTIFICATE_VALIDITY_MAX_MONTHS
       : CERTIFICATE_VALIDITY_MAX_DAYS;
   if (

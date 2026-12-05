@@ -48,3 +48,25 @@ export const CertificateTemplateUpdated = defineDomainEvent<{
 export const CertificateTemplateDeleted = defineDomainEvent<{
   templateId: string;
 }>('loyalty.certificate-template-deleted');
+
+/**
+ * Abonement templates and settings of a brand (docs/loyalty-stage3-api.md, section 12). Subject:
+ * `ABONEMENT_TEMPLATE` for a template, `BRAND` for the settings. Events of sold abonements are in
+ * `loyalty-abonements/events/abonement.events.ts`.
+ */
+
+export const AbonementTemplateCreated = defineDomainEvent<{
+  templateId: string;
+}>('loyalty.abonement-template-created');
+
+export const AbonementTemplateUpdated = defineDomainEvent<{
+  templateId: string;
+}>('loyalty.abonement-template-updated');
+
+export const AbonementTemplateDeleted = defineDomainEvent<{
+  templateId: string;
+}>('loyalty.abonement-template-deleted');
+
+export const AbonementSettingsUpdated = defineDomainEvent<{
+  noShowWritesOff: boolean;
+}>('loyalty.abonement-settings-updated');

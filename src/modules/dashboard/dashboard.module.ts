@@ -5,14 +5,14 @@ import { LocationModule } from '../location/location.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { PaymentsAggregatesModule } from '../payments/aggregates/payments-aggregates.module.js';
-import { CertificateAnalyticsController } from './controllers/certificate-analytics.controller.js';
+import { LoyaltyAnalyticsController } from './controllers/loyalty-analytics.controller.js';
 import { DashboardController } from './controllers/dashboard.controller.js';
 import { DashboardFacade } from './dashboard.facade.js';
 import { DashboardBucketFactory } from './factories/dashboard-bucket.factory.js';
 import { DashboardMetricFactory } from './factories/dashboard-metric.factory.js';
 import { DashboardSeriesFactory } from './factories/dashboard-series.factory.js';
 import { DashboardWidgetFactory } from './factories/dashboard-widget.factory.js';
-import { CertificateAnalyticsService } from './services/certificate-analytics.service.js';
+import { LocationLoyaltyAnalyticsService } from './services/loyalty-analytics.service.js';
 import { DashboardContextService } from './services/dashboard-context.service.js';
 import { DashboardRangeService } from './services/dashboard-range.service.js';
 import { FinanceSummaryService } from './services/finance-summary.service.js';
@@ -26,9 +26,9 @@ import { FinanceSummaryService } from './services/finance-summary.service.js';
     OrdersModule,
     PaymentsAggregatesModule,
   ],
-  controllers: [DashboardController, CertificateAnalyticsController],
+  controllers: [DashboardController, LoyaltyAnalyticsController],
   providers: [
-    CertificateAnalyticsService,
+    LocationLoyaltyAnalyticsService,
     DashboardContextService,
     DashboardWidgetFactory,
     DashboardFacade,

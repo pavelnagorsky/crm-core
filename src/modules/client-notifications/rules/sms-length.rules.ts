@@ -1,5 +1,7 @@
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import {
+  SMS_ABONEMENT_NAME_RESERVE,
+  SMS_ABONEMENT_TEXT_VARIABLES,
   SMS_BOOKING_TEXT_VARIABLES,
   SMS_CERTIFICATE_TEXT_VARIABLES,
   SMS_CLIENT_NAME_RESERVE,
@@ -94,6 +96,39 @@ export function worstCaseCertificateText(
   });
 }
 
+/**
+ * The text about an abonement with the longest values it may get: a name of the reserve length,
+ * the longest count of visits ("200 визитов"), a full date and a link of the real length (the
+ * link goes to the booking page, which is no longer than a short link plus its address).
+ */
+export function worstCaseAbonementText(
+  template: string,
+  context: SmsLengthContext,
+): string {
+  return renderSmsText(template, {
+    salon: context.salon,
+    name: 'Ж'.repeat(SMS_ABONEMENT_NAME_RESERVE),
+    visits: '200 визитов',
+    validUntil: '00.00.0000',
+    link: context.link,
+  });
+}
+
+const KNOWN_VARIABLES: Record<SmsTextFamily, readonly string[]> = {
+  [SmsTextFamily.BOOKING]: SMS_BOOKING_TEXT_VARIABLES,
+  [SmsTextFamily.CERTIFICATE]: SMS_CERTIFICATE_TEXT_VARIABLES,
+  [SmsTextFamily.ABONEMENT]: SMS_ABONEMENT_TEXT_VARIABLES,
+};
+
+const WORST_CASE: Record<
+  SmsTextFamily,
+  (template: string, context: SmsLengthContext) => string
+> = {
+  [SmsTextFamily.BOOKING]: worstCaseText,
+  [SmsTextFamily.CERTIFICATE]: worstCaseCertificateText,
+  [SmsTextFamily.ABONEMENT]: worstCaseAbonementText,
+};
+
 /** Why the template cannot be saved, or null. */
 export function smsTextProblem(
   template: string,
@@ -101,16 +136,11 @@ export function smsTextProblem(
   family: SmsTextFamily = SmsTextFamily.BOOKING,
 ): SmsTextProblem | null {
   if (!template.trim()) return SmsTextProblem.EMPTY;
-  const certificate = family === SmsTextFamily.CERTIFICATE;
-  const known: readonly string[] = certificate
-    ? SMS_CERTIFICATE_TEXT_VARIABLES
-    : SMS_BOOKING_TEXT_VARIABLES;
+  const known: readonly string[] = KNOWN_VARIABLES[family];
   if (smsTextVariables(template).some((name) => !known.includes(name)))
     return SmsTextProblem.UNKNOWN_VARIABLE;
   const { encoding, length } = smsLength(
-    certificate
-      ? worstCaseCertificateText(template, context)
-      : worstCaseText(template, context),
+    WORST_CASE[family](template, context),
   );
   const max = encoding === SmsEncoding.GSM7 ? SMS_MAX_GSM : SMS_MAX_UCS2;
   return length > max ? SmsTextProblem.TOO_LONG : null;

@@ -1,3 +1,4 @@
+import { certificateColumns } from '../../loyalty/rules/certificate-columns.rules.js';
 import { ForbiddenException, HttpStatus, Injectable } from '@nestjs/common';
 import { Payment, Prisma } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -172,7 +173,13 @@ export class PaymentLedgerService {
       command.defaultOccurredAt,
     );
     const previous = previousId
-      ? await this.voidReplaced(tx, previousId, command, plan.certificates, accounts)
+      ? await this.voidReplaced(
+          tx,
+          previousId,
+          command,
+          plan.certificates,
+          accounts,
+        )
       : null;
     this.assertCertificatesCanPay(
       plan.certificates,
@@ -378,8 +385,8 @@ export class PaymentLedgerService {
       return {
         accountId: part.accountId,
         amount: part.amount,
-        forServices: account.forServices,
-        forProducts: account.forProducts,
+        forServices: certificateColumns(account).forServices,
+        forProducts: certificateColumns(account).forProducts,
       };
     });
     assertCertificateScope(scoped, base);

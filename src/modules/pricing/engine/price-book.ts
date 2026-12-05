@@ -9,9 +9,12 @@ import {
   serviceTargetContext,
 } from './compile/rule-target-contexts.js';
 import {
+  ABONEMENT_PUBLIC_TITLE,
   CLIENT_DISCOUNT_PUBLIC_TITLE,
   CLIENT_DISCOUNT_TITLE,
+  abonementLayerTitle,
 } from './constants/discount-titles.constants.js';
+import { AbonementMatcher } from './abonement-matcher.js';
 import { BundlePricingMode } from './enums/bundle-pricing-mode.enum.js';
 import { DiscountChoiceMode } from './enums/discount-choice-mode.enum.js';
 import { PriceAdjustmentKind } from './enums/price-adjustment-kind.enum.js';
@@ -30,6 +33,7 @@ import { ProductUnit } from './enums/product-unit.enum.js';
 import { PromoCodeStatus } from './enums/promo-code-status.enum.js';
 import { RoundingMode } from './enums/rounding-mode.enum.js';
 import { DaySegment } from './interfaces/day-segment.interface.js';
+import { LineAbonementMatch } from './interfaces/line-abonement-match.interface.js';
 import { DiscountCandidate } from './interfaces/discount-candidate.interface.js';
 import { LineDiscountChoice } from './interfaces/line-discount-choice.interface.js';
 import { LineDiscountOptions } from './interfaces/line-discount-options.interface.js';
@@ -309,7 +313,7 @@ export class PriceBook {
       bundleId,
       lines: [{ serviceId, staffId, customPrice: null }],
       visit,
-      context: { ...context, choice: undefined },
+      context: { ...context, choice: undefined, abonementChoice: undefined },
     }).lines[0].chargedPrice;
   }
 
@@ -529,9 +533,28 @@ export class PriceBook {
       (sum, item) => sum + item.listPrice,
       0,
     );
+    const matcher = this.abonementMatcher(context);
     return listed.map((item, index) => {
+      const choice = context?.abonementChoice?.[index];
+      const match =
+        matcher === null
+          ? AbonementMatcher.none(choice)
+          : matcher.match({
+              serviceId: item.line.serviceId,
+              levelId: this.levelOf(item.line.staffId),
+              date,
+              choice,
+              hasCustomPrice: item.line.customPrice !== null,
+            });
+      if (match.abonement !== null)
+        return this.abonementLineQuote(item, match);
       if (context === null || item.line.customPrice !== null)
-        return this.lineQuote(item, null, { eligible: [], ineligible: [] });
+        return this.lineQuote(
+          item,
+          null,
+          { eligible: [], ineligible: [] },
+          match,
+        );
       const service = this.requireService(item.line.serviceId);
       const options = this.lineDiscounts(
         serviceTargetContext(service.id, service.categoryId, request.bundleId),
@@ -548,8 +571,63 @@ export class PriceBook {
         item,
         chosen === null ? null : { candidate: chosen, amount: chosen.amount },
         options,
+        match,
       );
     });
+  }
+
+  /** Null without a context or without abonements of the client. */
+  private abonementMatcher(
+    context: QuoteContext | null,
+  ): AbonementMatcher | null {
+    const entries = context?.abonements ?? [];
+    return entries.length === 0
+      ? null
+      : new AbonementMatcher(entries, this.levels);
+  }
+
+  /** Price level of a staff member; null for the default level or nobody chosen yet. */
+  private levelOf(staffId: string | null): string | null {
+    return staffId === null ? null : (this.staff.get(staffId)?.levelId ?? null);
+  }
+
+  /**
+   * A visit paid by an abonement: base, staff and list prices as usual (reports, the staff
+   * percentage by the price list), no discount or custom price, and an ABONEMENT layer that
+   * takes the whole list price.
+   */
+  private abonementLineQuote(
+    item: ListedLine,
+    match: LineAbonementMatch,
+  ): LineQuote {
+    const abonement = match.abonement as NonNullable<LineAbonementMatch['abonement']>;
+    const layer: PriceAdjustment = {
+      kind: PriceAdjustmentKind.ABONEMENT,
+      ruleId: null,
+      title: abonementLayerTitle(abonement.name),
+      publicTitle: ABONEMENT_PUBLIC_TITLE,
+      valueType: null,
+      value: null,
+      amount: item.listPrice === 0 ? 0 : -item.listPrice,
+    };
+    return {
+      serviceId: item.line.serviceId,
+      basePrice: item.basePrice,
+      staffPrice: item.staffPrice,
+      listPrice: item.listPrice,
+      discountTotal: item.listPrice,
+      chargedPrice: 0,
+      customPrice: null,
+      total: 0,
+      adjustments: [...item.adjustments, layer],
+      discount: null,
+      eligible: [],
+      ineligible: [],
+      abonement,
+      abonementOptions: match.options,
+      abonementChoice: match.choice,
+      abonementRejected: null,
+    };
   }
 
   /** A separate service or a SUM bundle line up to its list price. */
@@ -647,8 +725,13 @@ export class PriceBook {
 
     const context = request.context ?? null;
     const none: LineDiscountOptions = { eligible: [], ineligible: [] };
+    // A package price cannot be split by line: a fixed-price bundle never goes by an abonement.
+    const noAbonement = (index: number) =>
+      AbonementMatcher.none(context?.abonementChoice?.[index]);
     if (context === null)
-      return listed.map((item) => this.lineQuote(item, null, none));
+      return listed.map((item, index) =>
+        this.lineQuote(item, null, none, noAbonement(index)),
+      );
     const options = this.lineDiscounts(
       serviceTargetContext(null, null, bundle.id),
       request.lines.map((line) => line.staffId),
@@ -674,6 +757,7 @@ export class PriceBook {
           ? null
           : { candidate: chosen, amount: shares[index] },
         options,
+        noAbonement(index),
       ),
     );
   }
@@ -682,6 +766,7 @@ export class PriceBook {
     item: ListedLine,
     discount: LineDiscount | null,
     options: LineDiscountOptions,
+    match: LineAbonementMatch,
   ): LineQuote {
     const { line, listPrice } = item;
     const custom = line.customPrice !== null;
@@ -717,6 +802,10 @@ export class PriceBook {
       discount: adjustment,
       eligible: custom ? [] : options.eligible,
       ineligible: custom ? [] : options.ineligible,
+      abonement: null,
+      abonementOptions: match.options,
+      abonementChoice: match.choice,
+      abonementRejected: match.rejected,
     };
   }
 

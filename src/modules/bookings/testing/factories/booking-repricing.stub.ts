@@ -1,3 +1,4 @@
+import { bookingAbonementStub } from '../booking-abonement.stub.js';
 import { vi } from 'vitest';
 import { PricingContextService } from '../../../pricing/services/pricing-context.service.js';
 import { BookingRepricingService } from '../../services/write/booking-repricing.service.js';
@@ -17,6 +18,7 @@ export function bookingRepricingStub(
     pricingContext,
     {} as never,
     {} as never,
+    bookingAbonementStub(),
   );
   vi.spyOn(service, 'plan').mockResolvedValue(plan);
   return service;

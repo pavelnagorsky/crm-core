@@ -1,9 +1,10 @@
+import { certificateColumns } from '../../loyalty/rules/certificate-columns.rules.js';
 import { ApiProperty } from '@nestjs/swagger';
 import { LoyaltyAccountStatus } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { formatCertificateCode } from '../../loyalty/rules/certificate-code.rules.js';
-import { isCertificateExpiringSoon } from '../../loyalty/rules/certificate-validity.rules.js';
+import { isAccountExpiringSoon } from '../../loyalty/rules/certificate-validity.rules.js';
 import { CertificateRow } from '../interfaces/certificate-row.interface.js';
 import { CertificateClientDto } from './certificate-client.dto.js';
 
@@ -12,13 +13,20 @@ export class CertificateBriefDto {
   @ApiProperty({ type: String, format: 'uuid' })
   id: string;
 
-  @ApiProperty({ type: String, example: 'K7M-4QX2', description: 'Displayed code.' })
+  @ApiProperty({
+    type: String,
+    example: 'K7M-4QX2',
+    description: 'Displayed code.',
+  })
   code: string;
 
   @ApiProperty({ type: Number, description: 'Number in the brand, from 1.' })
   serialNumber: number;
 
-  @ApiProperty({ type: String, description: 'Name of the template when it was sold.' })
+  @ApiProperty({
+    type: String,
+    description: 'Name of the template when it was sold.',
+  })
   name: string;
 
   @ApiProperty({ enum: LoyaltyAccountStatus, enumName: 'LoyaltyAccountStatus' })
@@ -26,7 +34,8 @@ export class CertificateBriefDto {
 
   @ApiProperty({
     type: Boolean,
-    description: 'ACTIVE with at most 14 days left in the zone of the sale location.',
+    description:
+      'ACTIVE with at most 14 days left in the zone of the sale location.',
   })
   expiringSoon: boolean;
 
@@ -64,13 +73,14 @@ export class CertificateBriefDto {
     dto.serialNumber = row.serialNumber ?? 0;
     dto.name = row.name;
     dto.status = row.status;
-    dto.expiringSoon = isCertificateExpiringSoon(row, now);
+    dto.expiringSoon = isAccountExpiringSoon(row, now);
     dto.initialAmount = MoneyUtils.format(row.initialAmount);
     dto.balance = MoneyUtils.format(row.balance);
     dto.currency = row.currency;
-    dto.validUntil = TimeUtils.dateOnlyStr(row.validUntil);
-    dto.forServices = row.forServices;
-    dto.forProducts = row.forProducts;
+    const columns = certificateColumns(row);
+    dto.validUntil = TimeUtils.dateOnlyStr(columns.validUntil);
+    dto.forServices = columns.forServices;
+    dto.forProducts = columns.forProducts;
     dto.client = row.client
       ? {
           id: row.client.id,
@@ -83,7 +93,11 @@ export class CertificateBriefDto {
     return dto;
   }
 
-  static fromRow(this: void, row: CertificateRow, now: Date): CertificateBriefDto {
+  static fromRow(
+    this: void,
+    row: CertificateRow,
+    now: Date,
+  ): CertificateBriefDto {
     return CertificateBriefDto.fill(new CertificateBriefDto(), row, now);
   }
 }

@@ -40,4 +40,11 @@ export class SmsEventNotificationsDto {
       'The certificate expires in 14 days, to the client of the certificate; off by default',
   })
   certificateExpiring: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description:
+      'The abonement expires in 14 days with visits left, to the client of the abonement; off by default',
+  })
+  abonementExpiring: SmsEventNotificationDto;
 }

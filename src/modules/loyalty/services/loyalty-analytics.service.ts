@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { OrderStatus, Prisma } from '@prisma/client';
+import {
+  OrderItemStatus,
+  OrderItemType,
+  OrderStatus,
+  Prisma,
+} from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { activeLocationSql } from '../../../shared/database/active-business.sql.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -14,7 +19,12 @@ import { CertificateRedeemedHere } from '../interfaces/certificate-redeemed-here
 import { CertificateRevenuePartRow } from '../interfaces/certificate-revenue-part-row.interface.js';
 import { CertificateRevenueSeriesRange } from '../interfaces/certificate-revenue-series-range.interface.js';
 import { CertificateRevenueSeriesRow } from '../interfaces/certificate-revenue-series-row.interface.js';
-import { certificateMovement } from '../rules/certificate-movement.rules.js';
+import { AbonementRedeemedHere } from '../interfaces/abonement-redeemed-here.interface.js';
+import {
+  ABONEMENT_REDEEMED_KINDS,
+  abonementMovement,
+  certificateMovement,
+} from '../rules/certificate-movement.rules.js';
 import { certificateRevenue } from '../rules/certificate-revenue.rules.js';
 
 /** Naive UTC `timestamp` columns are compared with UTC bounds as timestamps. */
@@ -23,8 +33,9 @@ function utc(moment: Date): Prisma.Sql {
 }
 
 /**
- * Reports over the certificate journal for «Аналитика» and the revenue of the dashboard
- * (docs/loyalty-stage1-api.md, section 10). Reads only: every sum is of lines already written.
+ * Reports over the certificate and abonement journal for «Аналитика» and the revenue of the
+ * dashboard (docs/loyalty-stage1-api.md and docs/loyalty-stage3-api.md, section 10). Reads only:
+ * every sum is of lines already written.
  */
 @Injectable()
 export class LoyaltyAnalyticsService {
@@ -39,14 +50,39 @@ export class LoyaltyAnalyticsService {
     range: CertificateLedgerRange,
     client: Prisma.TransactionClient = this.db,
   ): Promise<CertificateMovement> {
+    return certificateMovement(
+      await this.movementRows(range, LoyaltyAccountType.CERTIFICATE, 'amount', client),
+    );
+  }
+
+  /**
+   * The abonements sold at the location in money: `LoyaltyEntry.value` of their lines, the
+   * same columns and the same rule for a sale voided as a whole.
+   */
+  async abonementMovement(
+    range: CertificateLedgerRange,
+    client: Prisma.TransactionClient = this.db,
+  ): Promise<CertificateMovement> {
+    return abonementMovement(
+      await this.movementRows(range, LoyaltyAccountType.ABONEMENT, 'value', client),
+    );
+  }
+
+  private async movementRows(
+    range: CertificateLedgerRange,
+    type: LoyaltyAccountType,
+    column: 'amount' | 'value',
+    client: Prisma.TransactionClient,
+  ): Promise<CertificateMovementRow[]> {
+    const sum = Prisma.raw(`e."${column}"`);
     const rows = await client.$queryRaw<
       Array<{ kind: LoyaltyEntryKind; before: string; within: string }>
     >(Prisma.sql`
       SELECT e."kind"::text AS kind,
-             COALESCE(SUM(e."amount") FILTER (
+             COALESCE(SUM(${sum}) FILTER (
                WHERE e."occurredAt" < ${utc(range.from)}
              ), 0)::text AS "before",
-             COALESCE(SUM(e."amount") FILTER (
+             COALESCE(SUM(${sum}) FILTER (
                WHERE e."occurredAt" >= ${utc(range.from)}
                  AND e."occurredAt" < ${utc(range.to)}
              ), 0)::text AS "within"
@@ -55,16 +91,15 @@ export class LoyaltyAnalyticsService {
       JOIN "Order" sale ON sale."id" = a."orderId"
       WHERE a."soldLocationId" = ${range.locationId}
         AND ${activeLocationSql(Prisma.sql`a."soldLocationId"`)}
-        AND a."type"::text = ${LoyaltyAccountType.CERTIFICATE}
+        AND a."type"::text = ${type}
         AND sale."status"::text = ${OrderStatus.ACTIVE}
       GROUP BY e."kind"
     `);
-    const movementRows: CertificateMovementRow[] = rows.map((row) => ({
+    return rows.map((row) => ({
       kind: row.kind,
       before: MoneyUtils.decimal(row.before),
       within: MoneyUtils.decimal(row.within),
     }));
-    return certificateMovement(movementRows);
   }
 
   /**
@@ -108,8 +143,37 @@ export class LoyaltyAnalyticsService {
   }
 
   /**
-   * The certificate adjustment of the dashboard revenue of the location in the period:
-   * sales - redemptions - money paid back at a void. Negative when more was redeemed than sold.
+   * Visits taken from abonements at the location in the period, any abonement: VISIT -
+   * VISIT_REVERSAL, and WRITE_OFF by hand. `value` is their money.
+   */
+  async abonementRedeemedHere(
+    range: CertificateLedgerRange,
+    client: Prisma.TransactionClient = this.db,
+  ): Promise<AbonementRedeemedHere> {
+    const rows = await client.$queryRaw<Array<{ value: string; visits: string }>>(
+      Prisma.sql`
+        SELECT COALESCE(-SUM(e."value"), 0)::text AS value,
+               COALESCE(-SUM(e."amount"), 0)::text AS visits
+        FROM "LoyaltyEntry" e
+        JOIN "LoyaltyAccount" a ON a."id" = e."accountId"
+        WHERE e."locationId" = ${range.locationId}
+          AND ${activeLocationSql(Prisma.sql`e."locationId"`)}
+          AND a."type"::text = ${LoyaltyAccountType.ABONEMENT}
+          AND e."kind"::text IN (${Prisma.join(ABONEMENT_REDEEMED_KINDS)})
+          AND e."occurredAt" >= ${utc(range.from)}
+          AND e."occurredAt" < ${utc(range.to)}
+      `,
+    );
+    return {
+      value: MoneyUtils.decimal(rows[0]?.value),
+      visits: Number(rows[0]?.visits ?? 0),
+    };
+  }
+
+  /**
+   * The loyalty adjustment of the dashboard revenue of the location in the period: certificate
+   * and abonement sales - certificate redemptions - money paid back at a void. Negative when more
+   * was redeemed than sold. A visit paid by an abonement is no revenue: the sale was.
    */
   async revenue(
     range: CertificateLedgerRange,
@@ -165,7 +229,8 @@ export class LoyaltyAnalyticsService {
    *  - SALE: ISSUE lines of the location; a sale voided as a whole (its order VOIDED) is not revenue.
    *  - REDEEMED: active CERTIFICATE payment records minus active refunds to certificates (the
    *    journal records, so a replaced or cancelled payment is gone from the period it was in).
-   *  - VOID_REFUND: `refundAmount` of the VOID lines of certificates sold at the location, by
+   *  - SALE also: CONFIRMED ABONEMENT lines of the sales of the location, by the `occurredAt` of the line.
+   *  - VOID_REFUND: `refundAmount` of the VOID lines of certificates and abonements sold at the location, by
    *    the line date: money paid back at a void, the same with payment tracking on or off. REFUND
    *    operations of the payment journal are not read: they only serve the cash register check.
    */
@@ -184,6 +249,19 @@ export class LoyaltyAnalyticsService {
         AND sale."status"::text = ${OrderStatus.ACTIVE}
         AND e."occurredAt" >= ${utc(range.from)}
         AND e."occurredAt" < ${utc(range.to)}
+      UNION ALL
+      SELECT ${CertificateRevenuePart.SALE}::text,
+             i."occurredAt",
+             i."lineTotal"
+      FROM "OrderItem" i
+      JOIN "Order" sale ON sale."id" = i."orderId"
+      WHERE sale."locationId" = ${range.locationId}
+        AND ${activeLocationSql(Prisma.sql`sale."locationId"`)}
+        AND i."type"::text = ${OrderItemType.ABONEMENT}
+        AND i."status"::text = ${OrderItemStatus.CONFIRMED}
+        AND sale."status"::text = ${OrderStatus.ACTIVE}
+        AND i."occurredAt" >= ${utc(range.from)}
+        AND i."occurredAt" < ${utc(range.to)}
       UNION ALL
       SELECT ${CertificateRevenuePart.REDEEMED}::text,
              p."occurredAt",
@@ -206,7 +284,10 @@ export class LoyaltyAnalyticsService {
         AND ${activeLocationSql(Prisma.sql`a."soldLocationId"`)}
         AND e."kind"::text = ${LoyaltyEntryKind.VOID}
         AND e."refundAmount" IS NOT NULL
-        AND a."type"::text = ${LoyaltyAccountType.CERTIFICATE}
+        AND a."type"::text IN (${Prisma.join([
+          LoyaltyAccountType.CERTIFICATE,
+          LoyaltyAccountType.ABONEMENT,
+        ])})
         AND sale."status"::text = ${OrderStatus.ACTIVE}
         AND e."occurredAt" >= ${utc(range.from)}
         AND e."occurredAt" < ${utc(range.to)}

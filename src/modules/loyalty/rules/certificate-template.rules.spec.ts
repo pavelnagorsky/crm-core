@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { CertificateAmountType } from '../enums/certificate-amount-type.enum.js';
-import { CertificateValidityUnit } from '../enums/certificate-validity-unit.enum.js';
+import { ValidityUnit } from '../enums/validity-unit.enum.js';
 import { CertificateTemplateInput } from '../interfaces/certificate-template-input.interface.js';
 import {
   certificateSaleAmount,
@@ -15,7 +15,7 @@ const base: CertificateTemplateInput = {
   minAmount: '10.00',
   maxAmount: '20.00',
   validityValue: 6,
-  validityUnit: CertificateValidityUnit.MONTH,
+  validityUnit: ValidityUnit.MONTH,
   forServices: true,
   forProducts: false,
   allLocations: true,
@@ -71,12 +71,16 @@ describe('certificateTemplateData', () => {
   });
 
   it('checks the validity per unit', () => {
-    const { DAY, MONTH } = CertificateValidityUnit;
-    expect(failure({ ...base, validityUnit: MONTH, validityValue: 36 })).toBeNull();
+    const { DAY, MONTH } = ValidityUnit;
+    expect(
+      failure({ ...base, validityUnit: MONTH, validityValue: 36 }),
+    ).toBeNull();
     expect(field({ ...base, validityUnit: MONTH, validityValue: 37 })).toBe(
       'validityValue',
     );
-    expect(failure({ ...base, validityUnit: DAY, validityValue: 1095 })).toBeNull();
+    expect(
+      failure({ ...base, validityUnit: DAY, validityValue: 1095 }),
+    ).toBeNull();
     expect(field({ ...base, validityUnit: DAY, validityValue: 1096 })).toBe(
       'validityValue',
     );
@@ -84,10 +88,12 @@ describe('certificateTemplateData', () => {
   });
 
   it('needs services, products or both', () => {
-    expect(failure({ ...base, forServices: false, forProducts: false })?.code).toBe(
-      'CERTIFICATE_SCOPE_EMPTY',
-    );
-    expect(failure({ ...base, forServices: false, forProducts: true })).toBeNull();
+    expect(
+      failure({ ...base, forServices: false, forProducts: false })?.code,
+    ).toBe('CERTIFICATE_SCOPE_EMPTY');
+    expect(
+      failure({ ...base, forServices: false, forProducts: true }),
+    ).toBeNull();
   });
 
   it('needs at least one location without allLocations, without repeats', () => {
@@ -124,7 +130,11 @@ describe('certificateSaleAmount', () => {
   it('takes the FIXED amount and ignores the chosen one', () => {
     expect(
       certificateSaleAmount(
-        { ...range, amountType: CertificateAmountType.FIXED, amount: d('30.00') },
+        {
+          ...range,
+          amountType: CertificateAmountType.FIXED,
+          amount: d('30.00'),
+        },
         '99.00',
       ).toFixed(2),
     ).toBe('30.00');

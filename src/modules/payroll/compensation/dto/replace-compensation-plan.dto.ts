@@ -32,6 +32,10 @@ export class ReplaceCompensationPlanDto {
   @IsOptionalPercent()
   productCommissionPercent?: string;
 
+  /** «% с сертификатов и абонементов»: empty - the seller earns nothing on them. */
+  @IsOptionalPercent()
+  loyaltySaleCommissionPercent?: string;
+
   @ApiProperty({
     enum: CompensationSalaryMode,
     enumName: 'CompensationSalaryMode',

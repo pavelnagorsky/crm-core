@@ -38,6 +38,7 @@ import { BookingStaffingPreviewService } from '../services/booking-staffing-prev
 import { BookingPaymentService } from '../services/write/booking-payment.service.js';
 import { BookingMutationService } from '../services/write/booking-mutation.service.js';
 import { BookingsController } from './bookings.controller.js';
+import { BookingAbonementReleaseService } from '../services/write/booking-abonement-release.service.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 
 describe('Public booking setup products (HTTP)', () => {
@@ -119,6 +120,7 @@ describe('Public booking setup products (HTTP)', () => {
         },
         { provide: BookingPriceRuleStatsService, useValue: {} },
         { provide: BookingStaffingPreviewService, useValue: {} },
+        { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         { provide: PricingContextService, useValue: {} },

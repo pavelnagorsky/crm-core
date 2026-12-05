@@ -63,14 +63,14 @@ describe('DashboardFacade product revenue', () => {
     productSalesSeries: vi.fn().mockResolvedValue([]),
   };
   const loyalty = {
-    certificateRevenue: vi.fn().mockResolvedValue(MoneyUtils.decimal(0)),
-    certificateRevenueSeries: vi.fn().mockResolvedValue([]),
+    loyaltyRevenue: vi.fn().mockResolvedValue(MoneyUtils.decimal(0)),
+    loyaltyRevenueSeries: vi.fn().mockResolvedValue([]),
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
-    loyalty.certificateRevenue.mockResolvedValue(MoneyUtils.decimal(0));
-    loyalty.certificateRevenueSeries.mockResolvedValue([]);
+    loyalty.loyaltyRevenue.mockResolvedValue(MoneyUtils.decimal(0));
+    loyalty.loyaltyRevenueSeries.mockResolvedValue([]);
     rangeService.resolve.mockResolvedValue(range);
     bookings.snapshot.mockResolvedValue(bookingSnapshot());
     orders.productSalesSnapshot.mockResolvedValue({
@@ -120,7 +120,7 @@ describe('DashboardFacade product revenue', () => {
   describe('certificates (docs/loyalty-stage1-api.md, section 10)', () => {
     it('adds the certificate adjustment to forecast and actual revenue', async () => {
       // 500 sold, 40 paid by certificates, 10 paid back at a void: 450.
-      loyalty.certificateRevenue.mockResolvedValue(
+      loyalty.loyaltyRevenue.mockResolvedValue(
         MoneyUtils.decimal('450.00'),
       );
 
@@ -133,7 +133,7 @@ describe('DashboardFacade product revenue', () => {
 
       expect(result[0].metric?.value).toBe(625);
       expect(result[1].metric?.value).toBe(575);
-      expect(loyalty.certificateRevenue).toHaveBeenCalledWith({
+      expect(loyalty.loyaltyRevenue).toHaveBeenCalledWith({
         locationId: 'location-1',
         from: range.from,
         to: range.to,
@@ -141,7 +141,7 @@ describe('DashboardFacade product revenue', () => {
     });
 
     it('lowers revenue when more is redeemed than sold in the period', async () => {
-      loyalty.certificateRevenue.mockResolvedValue(
+      loyalty.loyaltyRevenue.mockResolvedValue(
         MoneyUtils.decimal('-40.00'),
       );
 
@@ -157,7 +157,7 @@ describe('DashboardFacade product revenue', () => {
         ...range,
         compareWithPrevious: true,
       });
-      loyalty.certificateRevenue
+      loyalty.loyaltyRevenue
         .mockResolvedValueOnce(MoneyUtils.decimal('100.00'))
         .mockResolvedValueOnce(MoneyUtils.decimal('30.00'));
 
@@ -167,7 +167,7 @@ describe('DashboardFacade product revenue', () => {
 
       expect(total.metric?.value).toBe(275);
       expect(total.metric?.previousValue).toBe(205);
-      expect(loyalty.certificateRevenue).toHaveBeenLastCalledWith({
+      expect(loyalty.loyaltyRevenue).toHaveBeenLastCalledWith({
         locationId: 'location-1',
         from: range.previousFrom,
         to: range.previousTo,
@@ -175,7 +175,7 @@ describe('DashboardFacade product revenue', () => {
     });
 
     it('puts the certificate adjustment into the buckets of the revenue series', async () => {
-      loyalty.certificateRevenueSeries.mockResolvedValue([
+      loyalty.loyaltyRevenueSeries.mockResolvedValue([
         { bucket: range.from, revenue: MoneyUtils.decimal('460.00') },
       ]);
 
@@ -184,11 +184,11 @@ describe('DashboardFacade product revenue', () => {
       } as DashboardWidgetsRequestDto);
 
       expect(series.series?.points[0].values.revenue).toBe(460);
-      expect(loyalty.certificateRevenue).not.toHaveBeenCalled();
+      expect(loyalty.loyaltyRevenue).not.toHaveBeenCalled();
     });
 
     it('leaves sale type split and average ticket as they are', async () => {
-      loyalty.certificateRevenue.mockResolvedValue(
+      loyalty.loyaltyRevenue.mockResolvedValue(
         MoneyUtils.decimal('450.00'),
       );
 
@@ -201,12 +201,12 @@ describe('DashboardFacade product revenue', () => {
 
       expect(split.breakdown?.total).toBe(125);
       expect(ticket.metric?.value).toBe(31.25);
-      expect(loyalty.certificateRevenue).not.toHaveBeenCalled();
-      expect(loyalty.certificateRevenueSeries).not.toHaveBeenCalled();
+      expect(loyalty.loyaltyRevenue).not.toHaveBeenCalled();
+      expect(loyalty.loyaltyRevenueSeries).not.toHaveBeenCalled();
     });
 
     it('adds nothing when a staff, service or category filter is set', async () => {
-      loyalty.certificateRevenue.mockResolvedValue(
+      loyalty.loyaltyRevenue.mockResolvedValue(
         MoneyUtils.decimal('450.00'),
       );
 
@@ -216,7 +216,7 @@ describe('DashboardFacade product revenue', () => {
       } as DashboardWidgetsRequestDto);
 
       expect(total.metric?.value).toBe(175);
-      expect(loyalty.certificateRevenue).not.toHaveBeenCalled();
+      expect(loyalty.loyaltyRevenue).not.toHaveBeenCalled();
     });
   });
 

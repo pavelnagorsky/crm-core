@@ -1,3 +1,4 @@
+import { certificateValidUntilOf } from '../../loyalty/rules/certificate-columns.rules.js';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   LoyaltyAccountStatus,
@@ -258,7 +259,7 @@ export class CertificateNoticesService {
     return {
       amount: certificateAmountLabel(amount, row.currency),
       balance: certificateAmountLabel(balance, row.currency),
-      validUntil: certificateDayLabel(row.validUntil),
+      validUntil: certificateDayLabel(certificateValidUntilOf(row)),
       code: formatCertificateCode(row.code ?? ''),
       link: this.loyalty.publicUrl(row.publicToken ?? ''),
     };
@@ -280,7 +281,7 @@ export class CertificateNoticesService {
       amount: values.amount,
       balance: values.balance,
       usedUp: balance.lte(0),
-      validUntil: certificateEmailDayLabel(row.validUntil),
+      validUntil: certificateEmailDayLabel(certificateValidUntilOf(row)),
       code: values.code,
       link: values.link,
       validAtLocations: row.allLocations

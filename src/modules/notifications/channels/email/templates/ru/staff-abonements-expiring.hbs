@@ -1,0 +1,12 @@
+{{> greeting name=recipientFirstName body=(tv "body")}}
+{{#if locationName}}
+<p style="margin: -16px 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-abonements-expiring" "location"}}: <strong style="font-weight: 600; color: #1C252E;">{{locationName}}</strong></p>
+{{/if}}
+{{#if (eq variant "MANY")}}
+<p style="margin: 0 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{t "email" "staff-abonements-expiring" "count"}}: <strong style="font-weight: 600; color: #1C252E;">{{count}}</strong></p>
+{{/if}}
+<p style="margin: 0 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{tv "visits"}}: <strong style="font-weight: 600; color: #1C252E;">{{visits}}</strong></p>
+<p style="margin: 0 0 12px; font-size: 14px; line-height: 22px; color: #637381;">{{tv "until"}}: <strong style="font-weight: 600; color: #1C252E;">{{untilLabel}}</strong></p>
+<div style="height: 16px;"></div>
+{{> button href=abonementsUrl label=(tv "action") last=true}}
+{{> linkFallback href=abonementsUrl}}

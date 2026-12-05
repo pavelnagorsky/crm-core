@@ -114,6 +114,75 @@ describe('StaffEarningsService', () => {
     });
   });
 
+  describe('a visit paid by an abonement (docs/loyalty-stage3-api.md, section 10)', () => {
+    const visit = () =>
+      booking({
+        items: [
+          {
+            ...booking().items[0],
+            ...bookingItemPrices('40.00', '40.00'),
+            customPrice: null,
+            abonementVisitPrice: new Prisma.Decimal('27.69'),
+          },
+        ],
+      });
+    const commissionOf = async (commissionBase: 'CHARGED' | 'LIST') => {
+      compensation.resolveForDate.mockResolvedValue({
+        id: 'plan-1',
+        commissionBase,
+      } as CompensationPlanWithRates);
+      compensation.resolveServicePercent.mockReturnValue('40');
+      db.staffEarning.upsert.mockImplementation(
+        ({
+          create: data,
+        }: {
+          create: { amount: Prisma.Decimal; baseAmount: Prisma.Decimal };
+        }) => Promise.resolve({ id: 'earn-1', ...data }),
+      );
+      const [created] = await service.recordForCompletedBooking(
+        visit(),
+        db as never,
+      );
+      return created;
+    };
+
+    it('takes the commission from the price of the visit with the CHARGED base', async () => {
+      const earning = await commissionOf('CHARGED');
+      expect(earning.baseAmount?.toFixed(2)).toBe('27.69');
+      expect(earning.amount.toFixed(2)).toBe('11.08');
+    });
+
+    it('takes the commission from the list price with the LIST base', async () => {
+      const earning = await commissionOf('LIST');
+      expect(earning.baseAmount?.toFixed(2)).toBe('40.00');
+      expect(earning.amount.toFixed(2)).toBe('16.00');
+    });
+
+    it('corrects a recounted visit on the same base', async () => {
+      const tx = {
+        payrollPeriod: { findFirst: vi.fn().mockResolvedValue(null) },
+        staffEarning: {
+          findMany: vi.fn().mockResolvedValue([]),
+          upsert: vi.fn(({ create: data }) =>
+            Promise.resolve({ id: 'adjustment-1', ...data }),
+          ),
+          findUnique: vi.fn(),
+        },
+      };
+      compensation.resolveForDate.mockResolvedValue({
+        id: 'plan-1',
+        commissionBase: 'CHARGED',
+      } as CompensationPlanWithRates);
+      compensation.resolveServicePercent.mockReturnValue('40');
+      const corrections = await service.syncForCompletedBooking(
+        visit(),
+        { name: 'Owner', role: AuditActorRole.OWNER },
+        tx as never,
+      );
+      expect(corrections[0].amount.toFixed(2)).toBe('11.08');
+    });
+  });
+
   it('propagates earning persistence failures to the booking transaction', async () => {
     compensation.resolveForDate.mockRejectedValue(new Error('db down'));
     await expect(

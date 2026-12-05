@@ -1,7 +1,7 @@
 import { addDays, addMonths, format, subDays } from 'date-fns';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { CERTIFICATE_EXPIRING_DAYS } from '../constants/loyalty.constants.js';
-import { CertificateValidityUnit } from '../enums/certificate-validity-unit.enum.js';
+import { ValidityUnit } from '../enums/validity-unit.enum.js';
 import { LoyaltyAccountStatus } from '../enums/loyalty-account-status.enum.js';
 
 /** A calendar day "YYYY-MM-DD" as a local Date, for calendar arithmetic only. */
@@ -19,13 +19,30 @@ export function certificateValidUntil(
   issuedAt: Date,
   timezone: string,
   value: number,
-  unit: CertificateValidityUnit,
+  unit: ValidityUnit,
 ): string {
-  const saleDay = calendarDay(TimeUtils.zonedDateStr(issuedAt, timezone));
+  return validUntilFrom(
+    TimeUtils.zonedDateStr(issuedAt, timezone),
+    value,
+    unit,
+  );
+}
+
+/**
+ * Last valid day "YYYY-MM-DD" of a term starting on `startDay` (included): the start plus the
+ * term, minus one day, months clamped as in `certificateValidUntil`. An abonement started on
+ * 1 March for 30 days lasts until 30 March.
+ */
+export function validUntilFrom(
+  startDay: string,
+  value: number,
+  unit: ValidityUnit,
+): string {
+  const start = calendarDay(startDay);
   const end =
-    unit === CertificateValidityUnit.MONTH
-      ? addMonths(saleDay, value)
-      : addDays(saleDay, value);
+    unit === ValidityUnit.MONTH
+      ? addMonths(start, value)
+      : addDays(start, value);
   return format(subDays(end, 1), 'yyyy-MM-dd');
 }
 
@@ -34,14 +51,17 @@ export function certificateToday(now: Date, timezone: string): string {
   return TimeUtils.zonedDateStr(now, timezone);
 }
 
-/** The certificate is past its last day on `day` ("YYYY-MM-DD"). */
-export function isPastValidity(validUntil: Date, day: string): boolean {
-  return TimeUtils.dateOnlyStr(validUntil) < day;
+/**
+ * The account is past its last day on `day` ("YYYY-MM-DD"). An abonement whose term has not
+ * started has no last day yet and is not.
+ */
+export function isPastValidity(validUntil: Date | null, day: string): boolean {
+  return validUntil !== null && TimeUtils.dateOnlyStr(validUntil) < day;
 }
 
-/** The certificate is past its last day at the moment `at`, in its own zone. */
+/** The account is past its last day at the moment `at`, in its own zone. */
 export function isPastValidityAt(
-  account: { validUntil: Date; timezone: string },
+  account: { validUntil: Date | null; timezone: string },
   at: Date,
 ): boolean {
   return isPastValidity(
@@ -81,12 +101,20 @@ export function notBeforeLatestEntry(
   return latestEntryAt && latestEntryAt > at ? latestEntryAt : at;
 }
 
-/** «Истекает»: ACTIVE and validUntil at most 14 days from today in the account zone. */
-export function isCertificateExpiringSoon(
-  account: { status: LoyaltyAccountStatus; validUntil: Date; timezone: string },
+/**
+ * «Истекает» of a certificate or an abonement: ACTIVE and validUntil at most 14 days from today
+ * in the account zone. An abonement whose term has not started is not.
+ */
+export function isAccountExpiringSoon(
+  account: {
+    status: LoyaltyAccountStatus;
+    validUntil: Date | null;
+    timezone: string;
+  },
   now: Date,
 ): boolean {
-  if (account.status !== LoyaltyAccountStatus.ACTIVE) return false;
+  if (account.status !== LoyaltyAccountStatus.ACTIVE || !account.validUntil)
+    return false;
   const limit = TimeUtils.addDaysStr(
     certificateToday(now, account.timezone),
     CERTIFICATE_EXPIRING_DAYS,

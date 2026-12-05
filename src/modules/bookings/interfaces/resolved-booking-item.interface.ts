@@ -1,9 +1,14 @@
 import { Prisma } from '@prisma/client';
 import { ServicePriceAdjustment } from '../../pricing/interfaces/service-price-adjustment.interface.js';
+import { BookingItemAbonement } from './booking-item-abonement.interface.js';
 import { BookingItemDiscountChoice } from './booking-item-discount-choice.interface.js';
 
-/** With the discount the administrator picked for the line (null = AUTO, online always). */
-export interface ResolvedBookingItem extends BookingItemDiscountChoice {
+/**
+ * With the discount the administrator picked for the line (null = AUTO, online always) and the
+ * abonement the line goes by.
+ */
+export interface ResolvedBookingItem
+  extends BookingItemDiscountChoice, BookingItemAbonement {
   serviceId: string;
   staffId: string;
   sortOrder: number;

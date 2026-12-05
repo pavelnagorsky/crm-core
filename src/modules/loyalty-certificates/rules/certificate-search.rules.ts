@@ -1,11 +1,16 @@
-import { LoyaltyAccountStatus, LoyaltyAccountType, Prisma } from '@prisma/client';
+import { LoyaltyAccountType, Prisma } from '@prisma/client';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
-import { isPhoneSearchable, phoneSearchPatterns } from '../../../shared/phone/phone-search-patterns.js';
+import {
+  isPhoneSearchable,
+  phoneSearchPatterns,
+} from '../../../shared/phone/phone-search-patterns.js';
 import { stableOrderBy } from '../../../shared/database/stable-order-by.js';
-import { TimeUtils } from '../../../shared/time/time.utils.js';
-import { CERTIFICATE_CODE_ALPHABET, CERTIFICATE_CODE_LENGTH, CERTIFICATE_EXPIRING_DAYS } from '../../loyalty/constants/loyalty.constants.js';
-import { certificateToday } from '../../loyalty/rules/certificate-validity.rules.js';
+import {
+  CERTIFICATE_CODE_ALPHABET,
+  CERTIFICATE_CODE_LENGTH,
+} from '../../loyalty/constants/loyalty.constants.js';
+import { expiringWhere } from '../../loyalty/rules/loyalty-expiring.rules.js';
 import { CertificateOrderBy } from '../enums/certificate-order-by.enum.js';
 import { CertificateStatusFilter } from '../enums/certificate-status-filter.enum.js';
 import { CertificateFilter } from '../interfaces/certificate-filter.interface.js';
@@ -13,32 +18,6 @@ import { CertificateFilter } from '../interfaces/certificate-filter.interface.js
 /** Shortest typed part of a code that is searched for: fewer characters match too much. */
 const CODE_SEARCH_MIN_LENGTH = 3;
 const SERIAL_SEARCH = /^№?\s*(\d{1,9})$/;
-
-/**
- * Accounts that are «Истекает»: ACTIVE with the last day at most 14 days from today. Today is
- * counted in the zone of each account, so the filter is one branch per zone present.
- */
-export function expiringWhere(
-  timezones: readonly string[],
-  now: Date,
-): Prisma.LoyaltyAccountWhereInput {
-  return {
-    status: LoyaltyAccountStatus.ACTIVE,
-    OR: timezones.length
-      ? timezones.map((timezone) => ({
-          timezone,
-          validUntil: {
-            lte: TimeUtils.dateOnly(
-              TimeUtils.addDaysStr(
-                certificateToday(now, timezone),
-                CERTIFICATE_EXPIRING_DAYS,
-              ),
-            ),
-          },
-        }))
-      : [{ id: { in: [] } }],
-  };
-}
 
 /**
  * What the search box matches: the code (any case, with or without the hyphen, from 3
@@ -107,7 +86,9 @@ export function certificateWhere(
   else if (filter.status) and.push({ status: filter.status });
   if (filter.locationId) and.push({ soldLocationId: filter.locationId });
   if (filter.clientId) and.push({ clientId: filter.clientId });
-  const search = filter.search ? certificateSearchConditions(filter.search) : [];
+  const search = filter.search
+    ? certificateSearchConditions(filter.search)
+    : [];
   if (search.length) and.push({ OR: search });
   return { brandId, type: LoyaltyAccountType.CERTIFICATE, AND: and };
 }

@@ -1,5 +1,6 @@
 import { SmsMessageKind } from '@prisma/client';
 import {
+  SMS_ABONEMENT_KINDS,
   SMS_CERTIFICATE_KINDS,
   SMS_DEFAULT_TEXTS,
 } from '../constants/sms-default-texts.js';
@@ -96,14 +97,19 @@ describe('smsTextProblem', () => {
     ];
     for (const [kind, text] of Object.entries(SMS_DEFAULT_TEXTS)) {
       const certificate = SMS_CERTIFICATE_KINDS.some((item) => item === kind);
+      const abonement = SMS_ABONEMENT_KINDS.some((item) => item === kind);
       expect(
         smsTextProblem(
           text,
           context,
-          certificate ? SmsTextFamily.CERTIFICATE : SmsTextFamily.BOOKING,
+          certificate
+            ? SmsTextFamily.CERTIFICATE
+            : abonement
+              ? SmsTextFamily.ABONEMENT
+              : SmsTextFamily.BOOKING,
         ),
       ).toBeNull();
-      if (!withLink.includes(kind) && !certificate)
+      if (!withLink.includes(kind) && !certificate && !abonement)
         expect(smsLength(worstCaseText(text, context)).segments).toBe(1);
     }
     const reminder = SMS_DEFAULT_TEXTS[SmsMessageKind.REMINDER];

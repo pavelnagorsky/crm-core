@@ -12,6 +12,9 @@ import { UnitCostUtils } from '../../../shared/money/unit-cost.utils.js';
 import { OrderPriceAdjustmentDto } from '../../orders/dto/order-price-adjustment.dto.js';
 import { PromotionChoiceDto } from '../../pricing/dto/promotion-choice.dto.js';
 import { BookingLineStaffSource } from '../enums/booking-line-staff-source.enum.js';
+import { AbonementChoiceMode } from '../../pricing/engine/enums/abonement-choice-mode.enum.js';
+import { BookingAbonementOptionDto } from './booking-abonement-option.dto.js';
+import { BookingLineAbonementDto } from './booking-line-abonement.dto.js';
 
 export class BookingPricingItemResponseDto {
   @ApiProperty({ enum: OrderItemType, enumName: 'OrderItemType' })
@@ -137,6 +140,32 @@ export class BookingPricingItemResponseDto {
   })
   belowCost?: boolean;
 
+  @ApiProperty({
+    type: () => BookingLineAbonementDto,
+    nullable: true,
+    required: false,
+    description:
+      'Service lines only: the abonement that pays for the line (lineTotal 0, discountTotal = the whole price; titles «По абонементу «Name»», online «По абонементу»); null - the line goes at its price. Online only with X-Phone-Token of clientPhone',
+  })
+  abonement?: BookingLineAbonementDto | null;
+
+  @ApiProperty({
+    type: () => BookingAbonementOptionDto,
+    isArray: true,
+    required: false,
+    description:
+      'Service lines only: every ACTIVE abonement of the client that has this service, in AUTO order, with why it does not fit; empty without abonements',
+  })
+  abonementOptions?: BookingAbonementOptionDto[];
+
+  @ApiProperty({
+    enum: AbonementChoiceMode,
+    enumName: 'AbonementChoiceMode',
+    required: false,
+    description: 'Service lines only: the choice the line was priced with',
+  })
+  abonementChoice?: AbonementChoiceMode;
+
   static fromLine(
     line: BookingPricingLine,
     cabinet = false,
@@ -152,6 +181,9 @@ export class BookingPricingItemResponseDto {
       staffId,
       staffName,
       staffSource,
+      abonement,
+      abonementOptions,
+      abonementChoice,
       ...money
     } = line;
     return Object.assign(new BookingPricingItemResponseDto(), money, {
@@ -176,6 +208,13 @@ export class BookingPricingItemResponseDto {
             ? null
             : UnitCostUtils.format(lastPurchaseUnitCost),
         belowCost: belowCost ?? false,
+      }),
+      ...(line.type === OrderItemType.SERVICE && {
+        abonement: abonement ? BookingLineAbonementDto.fromLine(abonement) : null,
+        abonementOptions: (abonementOptions ?? []).map(
+          BookingAbonementOptionDto.fromOption,
+        ),
+        abonementChoice: abonementChoice ?? AbonementChoiceMode.AUTO,
       }),
       staffId: staffId ?? null,
       staffName: staffName ?? null,

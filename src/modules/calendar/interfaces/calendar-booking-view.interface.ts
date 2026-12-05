@@ -13,6 +13,8 @@ export interface CalendarBookingView {
   /** The latest SMS of the booking failed, was not delivered or its fate is unknown. */
   smsProblem: boolean;
   serviceTitles: string[];
+  /** An item of the card goes by an abonement. */
+  hasAbonement: boolean;
   price: string;
   startAt: Date;
   endAt: Date;

@@ -39,6 +39,10 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
     calendarEventId: null,
     discountChoice: null,
     discountChoiceRuleId: null,
+    abonementChoice: null,
+    abonementAccountId: null,
+    abonementCounterId: null,
+    abonementVisitPrice: null,
     ...item,
   };
   const items = overrides.items ?? [defaultItem];

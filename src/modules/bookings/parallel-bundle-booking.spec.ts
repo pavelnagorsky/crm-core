@@ -1,3 +1,4 @@
+import { bookingAbonementStub } from './testing/booking-abonement.stub.js';
 import {
   AnyStaffRule,
   BookingExecutionMode,
@@ -244,6 +245,7 @@ function setup() {
     {} as never,
     scheduling,
     staff as never,
+    bookingAbonementStub(),
   );
   const slots = new BookingSlotLockService(staff as never, calendar as never);
   const reservation = new BookingReservationService(
@@ -272,6 +274,7 @@ function setup() {
     pricingContextStub(),
     clientNotificationsStub() as never,
     loyaltyStub(),
+    bookingAbonementStub(),
   );
   const resolve = new BookingSetupService(
     catalog as never,

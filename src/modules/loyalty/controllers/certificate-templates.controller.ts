@@ -63,7 +63,7 @@ export class CertificateTemplatesController {
   @ApiBadRequestResponse({ description: SAVE_ERRORS })
   @ApiConflictResponse({
     description:
-      'CERTIFICATE_CURRENCY_MIXED: locations of the brand use different currencies.',
+      'LOYALTY_CURRENCY_MIXED: locations of the brand use different currencies.',
   })
   @Permissions(Write(Claim.LOYALTY_SETTINGS))
   @Post()

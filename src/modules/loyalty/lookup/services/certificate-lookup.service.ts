@@ -1,3 +1,4 @@
+import { certificateColumns } from '../../rules/certificate-columns.rules.js';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
@@ -50,7 +51,9 @@ export class CertificateLookupService {
           })
         : null;
     const now = new Date();
-    const scopeBase = target ? certificateBase(account, target.base) : null;
+    const scopeBase = target
+      ? certificateBase(certificateColumns(account), target.base)
+      : null;
     const unusableReason =
       this.loyalty.unusableReason(account, locationId, now) ??
       (scopeBase?.isZero() ? CertificateUnusableReason.WRONG_SCOPE : null);

@@ -29,7 +29,9 @@
       "certificateValidUntil": "Действует до",
       "certificateCode": "Код",
       "certificateValidAt": "Где действует",
-      "certificateAllLocations": "Во всех филиалах"
+      "certificateAllLocations": "Во всех филиалах",
+      "abonementValidUntil": "Действует до",
+      "abonementValidAt": "Где действует"
     },
     "confirm-email": {
       "subject": "Подтвердите ваш email",
@@ -131,6 +133,15 @@
       "primaryLabel": "Остаток",
       "action": "Открыть сертификат",
       "hint": "Когда срок закончится, остаток сгорит."
+    },
+    "abonement-expiring": {
+      "subject": "У вас {{remaining}} по абонементу до {{validUntil}}",
+      "chip": "Скоро истекает",
+      "heading": "Успейте до {{validUntil}}",
+      "body": "Визиты по абонементу уже оплачены. Выберите удобное время и приходите.",
+      "primaryLabel": "Осталось",
+      "action": "Записаться",
+      "hint": "Когда срок закончится, неиспользованные визиты сгорят."
     },
     "staff-booking-event": {
       "CREATED_ONLINE": {
@@ -325,6 +336,27 @@
       "location": "Филиал",
       "count": "Сертификатов",
       "action": "Открыть сертификаты",
+      "footerNote": "Эти письма настраиваются в разделе «Уведомления», вкладка «Мои уведомления»."
+    },
+    "staff-abonements-expiring": {
+      "ONE": {
+        "subject": "Абонемент истекает {{untilLabel}}",
+        "heading": "Абонемент скоро истечёт",
+        "body": "Предложите клиенту прийти, пока абонемент действует.",
+        "visits": "Осталось визитов",
+        "until": "Действует до"
+      },
+      "MANY": {
+        "subject": "Абонементы истекают: {{count}} до {{untilLabel}}",
+        "heading": "Абонементы скоро истекут",
+        "body": "Предложите клиентам прийти, пока абонементы действуют.",
+        "visits": "Всего визитов",
+        "until": "Действуют до"
+      },
+      "chip": "Абонементы",
+      "location": "Филиал",
+      "count": "Абонементов",
+      "action": "Открыть абонементы",
       "footerNote": "Эти письма настраиваются в разделе «Уведомления», вкладка «Мои уведомления»."
     },
     "billing": {
@@ -603,7 +635,17 @@
     "CERTIFICATE_CLIENT_CHANGED": "Клиент сертификата изменён",
     "CERTIFICATE_EXTENDED": "Сертификат продлён",
     "CERTIFICATE_VOIDED": "Сертификат аннулирован",
-    "CERTIFICATE_EXPIRED": "Сертификат истёк"
+    "CERTIFICATE_EXPIRED": "Сертификат истёк",
+    "ABONEMENT_TEMPLATE_CREATED": "Шаблон абонемента создан",
+    "ABONEMENT_TEMPLATE_UPDATED": "Шаблон абонемента изменён",
+    "ABONEMENT_TEMPLATE_DELETED": "Шаблон абонемента удалён",
+    "ABONEMENT_SETTINGS_UPDATED": "Настройки абонементов изменены",
+    "ABONEMENT_WRITTEN_OFF": "Визиты абонемента списаны",
+    "ABONEMENT_FROZEN": "Абонемент заморожен",
+    "ABONEMENT_CLIENT_CHANGED": "Абонемент передан другому клиенту",
+    "ABONEMENT_EXTENDED": "Абонемент продлён",
+    "ABONEMENT_REFUNDED": "Абонемент возвращён",
+    "ABONEMENT_EXPIRED": "Абонемент истёк"
   },
   "actorRole": {
     "UNKNOWN": "роль не сохранена",
@@ -715,7 +757,8 @@
     "FIXED_SALARY": "Оклад",
     "BONUS": "Бонус",
     "DEDUCTION": "Удержание",
-    "CORRECTION": "Корректировка"
+    "CORRECTION": "Корректировка",
+    "LOYALTY_SALE_COMMISSION": "Процент с сертификатов и абонементов"
   },
   "salaryMode": {
     "ADDITIVE": "Оклад добавляется к начислениям",
@@ -818,6 +861,30 @@
       "balance": "Остаток",
       "currency": "Валюта",
       "issuedAt": "Продан",
+      "validUntil": "Действует до",
+      "soldLocation": "Филиал продажи",
+      "clientName": "Клиент",
+      "clientPhone": "Телефон клиента"
+    },
+    "abonements": {
+      "sheet": "Абонементы",
+      "serialNumber": "Номер",
+      "name": "Название",
+      "status": "Статус",
+      "statusActive": "Активен",
+      "statusExpiring": "Истекает",
+      "statusNotStarted": "Не активирован",
+      "statusFrozen": "Заморожен",
+      "statusUsed": "Использован",
+      "statusExpired": "Истёк",
+      "statusVoided": "Возвращён",
+      "initialVisits": "Визитов",
+      "balance": "Осталось",
+      "reserved": "В резерве",
+      "price": "Цена",
+      "currency": "Валюта",
+      "issuedAt": "Продан",
+      "validFrom": "Начало срока",
       "validUntil": "Действует до",
       "soldLocation": "Филиал продажи",
       "clientName": "Клиент",
@@ -1063,7 +1130,8 @@
       "logoFileId": "Логотип",
       "legalName": "Юридическое название",
       "taxId": "УНП",
-      "legalAddress": "Юридический адрес"
+      "legalAddress": "Юридический адрес",
+      "abonementNoShowWritesOff": "Неявка списывает визит"
     },
     "REVIEW": {
       "rating": "Оценка",
@@ -1144,7 +1212,8 @@
       "productCommissionPercent": "Процент с товаров",
       "fixedSalaryAmount": "Оклад",
       "hourlyRate": "Почасовая ставка",
-      "salaryMode": "Режим оклада"
+      "salaryMode": "Режим оклада",
+      "loyaltySaleCommissionPercent": "Процент с сертификатов и абонементов"
     },
     "PRICE_LEVEL": {
       "name": "Название",
@@ -1242,7 +1311,10 @@
       "balance": "Остаток",
       "status": "Статус",
       "reason": "Причина",
-      "refund": "Возврат денег"
+      "refund": "Возврат денег",
+      "visits": "Визиты",
+      "counter": "Услуга",
+      "freeze": "Заморозка"
     },
     "CERTIFICATE_TEMPLATE": {
       "name": "Название",
@@ -1257,6 +1329,21 @@
       "allLocations": "Все филиалы",
       "locationIds": "Филиалы",
       "terms": "Условия",
+      "onSale": "Продаётся"
+    },
+    "ABONEMENT_TEMPLATE": {
+      "name": "Название",
+      "price": "Цена",
+      "counterMode": "Счётчик визитов",
+      "visits": "Визитов",
+      "lines": "Состав",
+      "priceLevelIds": "Уровни мастеров",
+      "validityValue": "Срок действия",
+      "validityUnit": "Единица срока",
+      "startMode": "Начало срока",
+      "startWithinDays": "Начать в течение (дней)",
+      "freezeMaxTimes": "Заморозок за срок",
+      "freezeMaxDays": "Дней заморозки за срок",
       "onSale": "Продаётся"
     }
   }

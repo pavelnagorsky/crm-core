@@ -114,6 +114,8 @@ function candidatesWhere(
   if (query.staffId === null) return null;
   return {
     locationId,
+    // A visit by an abonement is paid by the sale, not discounted (docs/loyalty-stage3-api.md).
+    abonementCounterId: null,
     ...(query.staffId !== undefined && { staffId: query.staffId }),
     // locationId on the booking too: the (locationId, deletedAt, startAt) index of Booking.
     booking: {

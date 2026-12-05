@@ -13,4 +13,15 @@ export interface BookingRepricing {
   clientId: string | null;
   /** Earliest item start: the per-client limit window is counted from it. */
   visitStartAt: Date;
+  /**
+   * The abonements the items go by after the edit, in item order, for the re-check of their
+   * free visits under the account locks; null when abonements were not looked at.
+   */
+  abonementHold: {
+    brandId: string;
+    items: {
+      abonementAccountId: string | null;
+      abonementCounterId: string | null;
+    }[];
+  } | null;
 }

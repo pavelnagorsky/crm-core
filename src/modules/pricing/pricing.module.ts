@@ -3,6 +3,7 @@ import { AppCacheModule } from '../../shared/cache/app-cache.module.js';
 import { ClientsModule } from '../clients/clients.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { LocationModule } from '../location/location.module.js';
+import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { ProductsModule } from '../products/products.module.js';
 import { UserModule } from '../user/user.module.js';
 import { ServiceWriteModule } from '../services/service-write/service-write.module.js';
@@ -62,6 +63,7 @@ import { PriceRuleTargetCleanupSubscriber } from './subscribers/price-rule-targe
     ClientsModule,
     InventoryModule,
     LocationModule,
+    LoyaltyModule,
     ProductsModule,
     ServiceCatalogModule,
     ServiceWriteModule,

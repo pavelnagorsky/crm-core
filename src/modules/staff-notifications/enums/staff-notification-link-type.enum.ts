@@ -20,4 +20,6 @@ export enum StaffNotificationLinkType {
   TEAM_MEMBER = 'TEAM_MEMBER',
   /** Certificates sold by the location that expire soon. */
   CERTIFICATES_EXPIRING = 'CERTIFICATES_EXPIRING',
+  /** Abonements sold by the location that expire soon. */
+  ABONEMENTS_EXPIRING = 'ABONEMENTS_EXPIRING',
 }

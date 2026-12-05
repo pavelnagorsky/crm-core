@@ -29,6 +29,7 @@ import { ProductPriceLineRequest } from './interfaces/product-price-line-request
 import { ProductPriceQuote } from './interfaces/product-price-quote.interface.js';
 import { ProductPriceRequest } from './interfaces/product-price-request.interface.js';
 import { PromotionNotApplicable } from './interfaces/promotion-not-applicable.interface.js';
+import { AbonementNotApplicable } from './interfaces/abonement-not-applicable.interface.js';
 import { ServiceDiscountOption } from './interfaces/service-discount-option.interface.js';
 import { ServiceLinePrice } from './interfaces/service-line-price.interface.js';
 import { ServicePriceAdjustment } from './interfaces/service-price-adjustment.interface.js';
@@ -90,7 +91,10 @@ export class PricingFacade {
       visit: request.visit,
       context,
     });
-    if (context !== null) this.assertChoices(quote, context);
+    if (context !== null) {
+      this.assertAbonementChoices(quote);
+      this.assertChoices(quote, context);
+    }
     return this.toQuote(quote);
   }
 
@@ -364,7 +368,12 @@ export class PricingFacade {
     for (const [key, choice] of Object.entries(context.choice ?? {})) {
       const lineIndex = Number(key);
       const line = quote.lines[lineIndex];
-      if (!line || line.customPrice !== null || choice.fallbackToAuto)
+      if (
+        !line ||
+        line.customPrice !== null ||
+        line.abonement !== null ||
+        choice.fallbackToAuto
+      )
         continue;
       if (
         choice.mode !== DiscountChoiceMode.RULE &&
@@ -388,6 +397,22 @@ export class PricingFacade {
     }
   }
 
+  /** A picked abonement (ACCOUNT) that does not fit its line: 409 ABONEMENT_NOT_APPLICABLE. */
+  private assertAbonementChoices(quote: VisitQuote): void {
+    quote.lines.forEach((line, lineIndex) => {
+      if (line.abonementRejected === null) return;
+      const payload: AbonementNotApplicable = {
+        lineIndex,
+        ...line.abonementRejected,
+      };
+      throw new AppException(
+        ErrorCode.ABONEMENT_NOT_APPLICABLE,
+        HttpStatus.CONFLICT,
+        payload,
+      );
+    });
+  }
+
   private toLinePrice(line: LineQuote): ServiceLinePrice {
     const adjustments = line.adjustments.map((adjustment, sortOrder) =>
       this.toAdjustment(adjustment, sortOrder),
@@ -407,6 +432,15 @@ export class PricingFacade {
       discount: line.discount === null ? null : adjustments[adjustments.length - 1],
       eligible: line.eligible.map((candidate) => this.toOption(candidate)),
       ineligible: line.ineligible,
+      abonement:
+        line.abonement === null
+          ? null
+          : {
+              ...line.abonement,
+              visitPrice: MoneyUtils.fromMinor(line.abonement.visitPrice),
+            },
+      abonementOptions: line.abonementOptions,
+      abonementChoice: line.abonementChoice,
     };
   }
 

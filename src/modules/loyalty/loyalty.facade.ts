@@ -8,6 +8,7 @@ import { PublishCertificateRedeemedInput } from './interfaces/publish-certificat
 import { IFrontendConfig } from '../../config/interfaces/frontend-config.interface.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { CertificateLedgerRange } from './interfaces/certificate-ledger-range.interface.js';
+import { AbonementRedeemedHere } from './interfaces/abonement-redeemed-here.interface.js';
 import { CertificateMovement } from './interfaces/certificate-movement.interface.js';
 import { CertificateRedeemedHere } from './interfaces/certificate-redeemed-here.interface.js';
 import { CertificateRevenueSeriesRange } from './interfaces/certificate-revenue-series-range.interface.js';
@@ -17,8 +18,17 @@ import { CertificateUnusableReason } from './enums/certificate-unusable-reason.e
 import { CertificateIneligibility } from './interfaces/certificate-ineligibility.interface.js';
 import { CertificateRedeemCheck } from './interfaces/certificate-redeem-check.interface.js';
 import { CertificateSaleTerms } from './interfaces/certificate-sale-terms.interface.js';
-import { ChangeCertificateClientInput } from './interfaces/change-certificate-client-input.interface.js';
-import { ExtendCertificateInput } from './interfaces/extend-certificate-input.interface.js';
+import { ChangeAccountClientInput } from './interfaces/change-account-client-input.interface.js';
+import { ExtendAccountInput } from './interfaces/extend-account-input.interface.js';
+import { AbonementFreezeResult } from './interfaces/abonement-freeze-result.interface.js';
+import { AbonementVisitInput } from './interfaces/abonement-visit-input.interface.js';
+import { AbonementVisitResult } from './interfaces/abonement-visit-result.interface.js';
+import { AbonementVisitReversalInput } from './interfaces/abonement-visit-reversal-input.interface.js';
+import { AbonementWriteOffInput } from './interfaces/abonement-write-off-input.interface.js';
+import { EndAbonementFreezeInput } from './interfaces/end-abonement-freeze-input.interface.js';
+import { FreezeAbonementInput } from './interfaces/freeze-abonement-input.interface.js';
+import { IssueAbonementInput } from './interfaces/issue-abonement-input.interface.js';
+import { StartAbonementInput } from './interfaces/start-abonement-input.interface.js';
 import { IssueCertificateInput } from './interfaces/issue-certificate-input.interface.js';
 import { LoyaltyAccountChange } from './interfaces/loyalty-account-change.interface.js';
 import { LoyaltyAccountWithLocations } from './interfaces/loyalty-account-with-locations.interface.js';
@@ -27,8 +37,8 @@ import { RedeemCertificateInput } from './interfaces/redeem-certificate-input.in
 import { RedeemCertificateResult } from './interfaces/redeem-certificate-result.interface.js';
 import { RefundToCertificateInput } from './interfaces/refund-to-certificate-input.interface.js';
 import { ReverseRedeemInput } from './interfaces/reverse-redeem-input.interface.js';
-import { VoidCertificateInput } from './interfaces/void-certificate-input.interface.js';
-import { VoidSaleCertificatesInput } from './interfaces/void-sale-certificates-input.interface.js';
+import { VoidLoyaltyAccountInput } from './interfaces/void-loyalty-account-input.interface.js';
+import { VoidSaleAccountsInput } from './interfaces/void-sale-accounts-input.interface.js';
 import {
   certificatePublicUrl,
   formatCertificateCode,
@@ -43,11 +53,19 @@ import {
 import {
   certificateEntryDate,
   certificateToday,
-  isCertificateExpiringSoon,
+  isAccountExpiringSoon,
 } from './rules/certificate-validity.rules.js';
+import { CertificateColumns } from './interfaces/certificate-columns.interface.js';
+import { certificateColumns } from './rules/certificate-columns.rules.js';
 import { SoldCertificate } from './interfaces/sold-certificate.interface.js';
 import { CertificateOrderReadsService } from './services/certificate-order-reads.service.js';
 import { CertificateTemplatesService } from './services/certificate-templates.service.js';
+import { AbonementTemplatesService } from './services/abonement-templates.service.js';
+import { AbonementCoverageService } from './services/abonement-coverage.service.js';
+import { AbonementsForOptions } from './interfaces/abonements-for-options.interface.js';
+import { PricingAbonementEntry } from '../pricing/engine/interfaces/pricing-abonement-entry.interface.js';
+import { SoldAbonement } from './interfaces/sold-abonement.interface.js';
+import { AbonementSaleTerms } from './interfaces/abonement-sale-terms.interface.js';
 import { LoyaltyAccountsService } from './services/loyalty-accounts.service.js';
 import { LoyaltyAnalyticsService } from './services/loyalty-analytics.service.js';
 import { LoyaltyPublicService } from './services/loyalty-public.service.js';
@@ -71,8 +89,10 @@ export class LoyaltyFacade {
     private readonly publicReads: LoyaltyPublicService,
     private readonly analytics: LoyaltyAnalyticsService,
     private readonly orderReads: CertificateOrderReadsService,
+    private readonly abonementTemplates: AbonementTemplatesService,
     config: ConfigService,
     private readonly publisher: DomainEventPublisher,
+    private readonly abonementCoverage: AbonementCoverageService,
   ) {
     this.frontendDomain = config.get<IFrontendConfig>('frontend')!.domain;
   }
@@ -119,45 +139,113 @@ export class LoyaltyFacade {
     return this.ledger.refund(tx, input);
   }
 
-  /** Voids the untouched certificates of a voided sale; 409 CERTIFICATE_ALREADY_USED otherwise. */
+  /**
+   * Voids the untouched certificates and abonements of a voided sale; 409
+   * CERTIFICATE_ALREADY_USED or ABONEMENT_ALREADY_USED `{ accountIds }` otherwise.
+   */
   voidForSale(
     tx: Tx,
-    input: VoidSaleCertificatesInput,
+    input: VoidSaleAccountsInput,
   ): Promise<LoyaltyAccountWithLocations[]> {
     return this.ledger.voidForSale(tx, input);
   }
 
-  /** Manual void of the whole balance; an already VOIDED account is returned unchanged. */
+  /**
+   * Manual void of a certificate or «Вернуть» of an abonement: VOID of what is left, the refund on
+   * the last line; an already VOIDED account is returned unchanged.
+   */
   voidAccount(
     tx: Tx,
-    input: VoidCertificateInput,
+    input: VoidLoyaltyAccountInput,
   ): Promise<LoyaltyAccountChange> {
     return this.ledger.voidAccount(tx, input);
   }
 
-  /** Expiry of an ACTIVE account (EXPIRE, or USED without a line at balance 0). */
+  /**
+   * Expiry of an ACTIVE account (EXPIRE, or USED without a line at balance 0). An abonement
+   * keeps the visits held by bookings (`reserved` by counter id) and stays ACTIVE while any are.
+   */
   expire(
     tx: Tx,
     accountId: string,
     meta: LoyaltyEntryMeta,
+    reserved?: ReadonlyMap<string, number>,
   ): Promise<LoyaltyAccountChange> {
-    return this.ledger.expire(tx, accountId, meta);
+    return this.ledger.expire(tx, accountId, meta, reserved);
   }
 
-  /** Later last day; an EXPIRED account gets its burnt balance back. */
+  /** Later last day; an EXPIRED account gets its burnt balance (an abonement: visits) back. */
   extend(
     tx: Tx,
-    input: ExtendCertificateInput,
+    input: ExtendAccountInput,
   ): Promise<LoyaltyAccountWithLocations> {
     return this.ledger.extend(tx, input);
   }
 
-  /** Manual client link or unlink (CLIENT_LINKED with the reason). */
+  /** Manual client link or unlink of a certificate, transfer of an abonement (CLIENT_LINKED with the reason). */
   changeClient(
     tx: Tx,
-    input: ChangeCertificateClientInput,
+    input: ChangeAccountClientInput,
   ): Promise<LoyaltyAccountChange> {
     return this.ledger.changeClient(tx, input);
+  }
+
+  // ─── Abonement journal writes (caller's transaction) ───────────────────────
+
+  /** ACTIVE abonement of a confirmed ABONEMENT line: number, counters, ISSUE, CLIENT_LINKED, START with ON_SALE. */
+  issueAbonement(
+    tx: Tx,
+    input: IssueAbonementInput,
+  ): Promise<LoyaltyAccountWithLocations> {
+    return this.ledger.issueAbonement(tx, input);
+  }
+
+  /** START of a term that has not started (the start deadline passed). */
+  startAbonement(
+    tx: Tx,
+    input: StartAbonementInput,
+  ): Promise<LoyaltyAccountChange> {
+    return this.ledger.startAbonement(tx, input);
+  }
+
+  /** VISIT of a booking item; the first visit of ON_FIRST_VISIT starts the term. */
+  recordAbonementVisit(
+    tx: Tx,
+    input: AbonementVisitInput,
+  ): Promise<AbonementVisitResult> {
+    return this.ledger.recordVisit(tx, input);
+  }
+
+  /** VISIT_REVERSAL of a booking item with the money its visit took; nothing without a net VISIT. */
+  reverseAbonementVisit(
+    tx: Tx,
+    input: AbonementVisitReversalInput,
+  ): Promise<LoyaltyAccountChange> {
+    return this.ledger.reverseVisit(tx, input);
+  }
+
+  /** WRITE_OFF by hand; 409 ABONEMENT_NOT_ENOUGH_VISITS `{ free }`. */
+  writeOffAbonementVisits(
+    tx: Tx,
+    input: AbonementWriteOffInput,
+  ): Promise<LoyaltyAccountWithLocations> {
+    return this.ledger.writeOff(tx, input);
+  }
+
+  /** A freeze: checks, the freeze row, FREEZE moving the last day later. */
+  freezeAbonement(
+    tx: Tx,
+    input: FreezeAbonementInput,
+  ): Promise<AbonementFreezeResult> {
+    return this.ledger.freeze(tx, input);
+  }
+
+  /** Early end (or cancel) of a freeze: the last day moves back by the days not used. */
+  endAbonementFreeze(
+    tx: Tx,
+    input: EndAbonementFreezeInput,
+  ): Promise<AbonementFreezeResult> {
+    return this.ledger.endFreeze(tx, input);
   }
 
   // ─── Notifications ─────────────────────────────────────────────────────────
@@ -198,7 +286,56 @@ export class LoyaltyFacade {
     return this.templates.resolveForSale(locationId, templateId, amount, tx);
   }
 
+  /**
+   * The abonement template a location sells, as the terms its abonement copies (counters with
+   * visit prices at this location). 404 for another brand, 409 ABONEMENT_TEMPLATE_NOT_ON_SALE.
+   */
+  resolveAbonementTemplateForSale(
+    locationId: string,
+    templateId: string,
+    tx?: Tx,
+  ): Promise<AbonementSaleTerms> {
+    return this.abonementTemplates.resolveForSale(locationId, templateId, tx);
+  }
+
+  /**
+   * Call in the transaction that deletes a price level, before the delete: abonement templates
+   * with it get the default level of its location, so sold abonements keep its masters.
+   */
+  replaceDeletedAbonementLevel(
+    tx: Tx,
+    priceLevelId: string,
+    defaultLevelId: string,
+  ): Promise<void> {
+    return this.abonementTemplates.replaceDeletedLevel(
+      tx,
+      priceLevelId,
+      defaultLevelId,
+    );
+  }
+
   // ─── Reads ─────────────────────────────────────────────────────────────────
+
+  /**
+   * ACTIVE abonements of the client with the services and levels they cover and the free
+   * visits of each counter, for the price engine (docs/loyalty-stage3-api.md, section 5). One
+   * query; `excludeBookingId` - the booking priced again holds none of the reserve.
+   */
+  abonementsFor(
+    brandId: string,
+    clientId: string,
+    options: AbonementsForOptions = {},
+  ): Promise<PricingAbonementEntry[]> {
+    return this.abonementCoverage.abonementsFor(brandId, clientId, options);
+  }
+
+  /**
+   * Locks abonement accounts (FOR UPDATE, id order) in a booking write, before their reserve
+   * is read again with `abonementsFor`.
+   */
+  lockAbonementAccounts(tx: Tx, accountIds: readonly string[]): Promise<void> {
+    return this.abonementCoverage.lock(tx, accountIds);
+  }
 
   findAccount(
     accountId: string,
@@ -234,6 +371,13 @@ export class LoyaltyFacade {
     orderItemIds: readonly string[],
   ): Promise<Map<string, SoldCertificate>> {
     return this.orderReads.soldByOrderItems(orderItemIds);
+  }
+
+  /** Abonements sold by ABONEMENT order lines, by order item id. */
+  soldAbonements(
+    orderItemIds: readonly string[],
+  ): Promise<Map<string, SoldAbonement>> {
+    return this.orderReads.abonementsByOrderItems(orderItemIds);
   }
 
   // ─── Online booking ────────────────────────────────────────────────────────
@@ -283,13 +427,30 @@ export class LoyaltyFacade {
     return this.analytics.redeemedHere(range);
   }
 
-  /** Certificate adjustment of the dashboard revenue: sales - redemptions - money paid back at a void. */
-  certificateRevenue(range: CertificateLedgerRange): Promise<Prisma.Decimal> {
+  /** Balance and movement of the abonements sold at the location, in money (docs/loyalty-stage3-api.md, section 10). */
+  abonementMovement(
+    range: CertificateLedgerRange,
+  ): Promise<CertificateMovement> {
+    return this.analytics.abonementMovement(range);
+  }
+
+  /** Visits taken from abonements at the location in the period, any abonement. */
+  abonementRedeemedHere(
+    range: CertificateLedgerRange,
+  ): Promise<AbonementRedeemedHere> {
+    return this.analytics.abonementRedeemedHere(range);
+  }
+
+  /**
+   * Loyalty adjustment of the dashboard revenue: certificate and abonement sales - certificate
+   * redemptions - money paid back at a void.
+   */
+  loyaltyRevenue(range: CertificateLedgerRange): Promise<Prisma.Decimal> {
     return this.analytics.revenue(range);
   }
 
   /** The same adjustment per bucket of the revenue series. */
-  certificateRevenueSeries(
+  loyaltyRevenueSeries(
     range: CertificateRevenueSeriesRange,
   ): Promise<CertificateRevenueSeriesRow[]> {
     return this.analytics.revenueSeries(range);
@@ -351,7 +512,7 @@ export class LoyaltyFacade {
     >,
     now: Date,
   ): boolean {
-    return isCertificateExpiringSoon(account, now);
+    return isAccountExpiringSoon(account, now);
   }
 
   /** Day "YYYY-MM-DD" of a moment in the account zone (payment day, today). */
@@ -372,6 +533,11 @@ export class LoyaltyFacade {
       certificateEntryDate(account, occurredAt),
       account.timezone,
     );
+  }
+
+  /** The certificate columns (last day, scope, terms) of a certificate account, not null. */
+  certificateColumns(account: LoyaltyAccountWithLocations): CertificateColumns {
+    return certificateColumns(account);
   }
 
   /** Stored form of an entered code, or null when it cannot be a code. */

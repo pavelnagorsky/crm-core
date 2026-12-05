@@ -1,5 +1,6 @@
 import { BookingStatus, ClientNoticeType } from '@prisma/client';
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
+import { AbonementReleaseRequest } from '../interfaces/abonement-release-request.interface.js';
 import { BookingBefore } from '../interfaces/booking-before.interface.js';
 import { UnansweredRequest } from '../interfaces/unanswered-request.interface.js';
 
@@ -22,10 +23,15 @@ export const BookingRescheduled = defineDomainEvent<{
   previousServicesTotal: string;
 }>('booking.rescheduled');
 
-/** Staff changed services, masters, prices or details without a move. */
+/**
+ * Staff changed services, masters, prices or details without a move. `abonementRelease`: the
+ * system took items off an abonement and priced them again (docs/loyalty-stage3-api.md,
+ * section 5), with the reason.
+ */
 export const BookingUpdated = defineDomainEvent<{
   bookingId: string;
   before: BookingBefore;
+  abonementRelease?: AbonementReleaseRequest['reason'];
 }>('booking.updated');
 
 /** A request confirmed by staff, or the client confirmed the visit by the link (actor CLIENT). */

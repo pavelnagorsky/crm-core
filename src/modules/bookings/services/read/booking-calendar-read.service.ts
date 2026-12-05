@@ -27,6 +27,7 @@ const calendarItemSelect = {
   sortOrder: true,
   chargedPrice: true,
   customPrice: true,
+  abonementCounterId: true,
   startAt: true,
   endAt: true,
   calendarEventId: true,
@@ -260,6 +261,7 @@ export class BookingCalendarReadService {
       staffName:
         ordered.map((row) => row.staffName.trim()).find((name) => name) ?? '',
       serviceTitles: ordered.map((row) => row.serviceTitle),
+      hasAbonement: ordered.some((row) => Boolean(row.abonementCounterId)),
       price: MoneyUtils.format(price),
       startAt: ordered.reduce(
         (min, row) => (row.startAt < min ? row.startAt : min),

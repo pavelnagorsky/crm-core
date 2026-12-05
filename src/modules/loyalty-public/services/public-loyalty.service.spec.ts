@@ -76,8 +76,10 @@ function setup() {
   };
   const clients = { findByPhoneForBooking: vi.fn() };
   const phoneTokens = { resolve: vi.fn().mockResolvedValue('+375291112233') };
+  const abonements = { usableForClient: vi.fn().mockResolvedValue([]) };
   const service = new PublicLoyaltyService(
     loyalty as unknown as LoyaltyFacade,
+    abonements as never,
     locations as never,
     brands as never,
     bookingPages as never,
@@ -87,6 +89,7 @@ function setup() {
   return {
     service,
     loyalty,
+    abonements,
     locations,
     brands,
     bookingPages,
@@ -137,7 +140,40 @@ describe('PublicLoyaltyService.me', () => {
           expiringSoon: true,
         },
       ],
+      abonements: [],
     });
+  });
+
+  it('lists the abonements that work at the location next to the certificates', async () => {
+    const { service, abonements, clients } = setup();
+    clients.findByPhoneForBooking.mockResolvedValue({ id: 'client-1' });
+    const massage = {
+      name: 'Массаж спины x10',
+      remaining: 5,
+      total: 10,
+      validUntil: '2027-05-24',
+      frozenUntil: null,
+      services: ['Массаж спины'],
+    };
+    abonements.usableForClient.mockResolvedValue([massage]);
+
+    const me = await service.me('l1', 'token');
+
+    expect(abonements.usableForClient).toHaveBeenCalledWith(
+      'brand-1',
+      'client-1',
+      'l1',
+    );
+    expect(me.abonements).toEqual([massage]);
+  });
+
+  it('reads no abonements for a phone nobody in the brand has', async () => {
+    const { service, abonements, clients } = setup();
+    clients.findByPhoneForBooking.mockResolvedValue(null);
+
+    await service.me('l1', 'token');
+
+    expect(abonements.usableForClient).not.toHaveBeenCalled();
   });
 
   it('answers an empty list when nobody in the brand has this phone', async () => {
@@ -146,6 +182,7 @@ describe('PublicLoyaltyService.me', () => {
 
     await expect(service.me('l1', 'token')).resolves.toEqual({
       certificates: [],
+      abonements: [],
     });
     expect(loyalty.findUsableForClient).not.toHaveBeenCalled();
   });
@@ -156,6 +193,7 @@ describe('PublicLoyaltyService.me', () => {
 
     await expect(service.me('l1', 'token')).resolves.toEqual({
       certificates: [],
+      abonements: [],
     });
   });
 

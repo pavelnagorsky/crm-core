@@ -30,6 +30,21 @@ import {
 import { servicesTotal } from '../../rules/booking-services-total.rules.js';
 import { visitTimeAt } from '../../rules/booking-visit-time.rules.js';
 import { PricingContextService } from '../../../pricing/services/pricing-context.service.js';
+import { BookingStatus } from '../../enums/booking-status.enum.js';
+import {
+  abonementChoiceMap,
+  repeatedAbonementChoice,
+  requestedAbonementChoice,
+  storedAbonement,
+} from '../../rules/booking-abonement-choice.rules.js';
+import { BookingAbonementService } from '../booking-abonement.service.js';
+
+/** A visit that is over keeps its prices and its abonements. */
+const FINISHED: readonly string[] = [
+  BookingStatus.COMPLETED,
+  BookingStatus.CANCELLED,
+  BookingStatus.NO_SHOW,
+];
 
 /**
  * New prices of an existing booking (docs/pricing-stage4-api.md, docs/pricing-stage5-api.md),
@@ -49,6 +64,7 @@ export class BookingRepricingService {
     private readonly pricingContext: PricingContextService,
     private readonly locations: LocationService,
     private readonly orders: OrdersFacade,
+    private readonly abonements: BookingAbonementService,
   ) {}
 
   /**
@@ -69,7 +85,29 @@ export class BookingRepricingService {
     const promoCode =
       dto.promoCode !== undefined ? (dto.promoCode ?? null) : old.promoCode;
     const codeChanged = promoCode !== old.promoCode;
-    if (!recalculate && !picked && !codeChanged) return null;
+    const finished = FINISHED.includes(old.status);
+    const abonementPicked = (dto.items ?? []).some((patch) => patch.abonement);
+    if (finished && abonementPicked)
+      throw new AppException(
+        ErrorCode.BOOKING_REPRICE_COMPLETED,
+        HttpStatus.BAD_REQUEST,
+      );
+    // A new pick, another staff member, time or client: the abonements are chosen again
+    // (AUTO picks anew, ACCOUNT is checked), and items whose abonement changes are re-priced.
+    const abonementsChanged =
+      !finished &&
+      (abonementPicked ||
+        clientId !== old.clientId ||
+        items.some((item) => {
+          const before = old.items.find((other) => other.id === item.id);
+          return (
+            !before ||
+            before.staffId !== item.staffId ||
+            before.startAt.getTime() !== item.startAt.getTime()
+          );
+        }));
+    const priced = recalculate || picked || codeChanged;
+    if (!priced && !abonementsChanged) return null;
 
     const all = recalculate || codeChanged || old.bundleId !== null;
     const repricing = await this.reprice(old, {
@@ -90,11 +128,26 @@ export class BookingRepricingService {
           ? { mode: promotion.mode, ruleId: promotion.ruleId ?? null }
           : repeatedDiscountChoice(item);
       },
-      repriced: (item) => all || Boolean(patches.get(item.id)?.promotion),
+      repriced: (item) =>
+        (priced && all) ||
+        Boolean(patches.get(item.id)?.promotion) ||
+        Boolean(patches.get(item.id)?.abonement),
+      abonementChoice: finished
+        ? undefined
+        : (item) => {
+            const abonement = patches.get(item.id)?.abonement;
+            return abonement
+              ? requestedAbonementChoice(abonement)
+              : repeatedAbonementChoice(item);
+          },
       // An unchanged code stays as it was booked, unless everything is recalculated.
       keepPromoCode: !recalculate && !codeChanged,
       expectedTotal: recalculate ? dto.expectedTotal : undefined,
     });
+    // A move alone of a booking that cannot be priced any more keeps its prices.
+    if (!repricing && !priced && !abonementPicked) return null;
+    // A move that leaves every abonement as it was changes no price.
+    if (repricing && !priced && repricing.itemIds.length === 0) return null;
     // A service deactivated or a bundle edited since booking: there is no current price.
     if (!repricing)
       throw new AppException(
@@ -124,6 +177,8 @@ export class BookingRepricingService {
       customPrice: (item) => item.customPrice,
       choice: repeatedDiscountChoice,
       repriced: () => true,
+      // The client cannot pick: an abonement that no longer fits gives AUTO.
+      abonementChoice: (item) => repeatedAbonementChoice(item, true),
       keepPromoCode: false,
       expectedTotal,
       bookedAt: old.createdAt,
@@ -139,6 +194,27 @@ export class BookingRepricingService {
       );
     }
     return repricing;
+  }
+
+  /**
+   * An abonement taken off future items (docs/loyalty-stage3-api.md, section 5): those items
+   * are priced again by the current rules of the booking channel as «Без абонемента», the
+   * others and the promo code stay. Null when the booking cannot be priced any more.
+   */
+  async planRelease(
+    old: BookingWithItems,
+    itemIds: ReadonlySet<string>,
+  ): Promise<BookingRepricing | null> {
+    return this.reprice(old, {
+      items: old.items,
+      channel: promotionChannelOf(old.channel),
+      clientId: old.clientId,
+      promoCode: old.promoCode,
+      customPrice: (item) => item.customPrice,
+      choice: repeatedDiscountChoice,
+      repriced: (item) => itemIds.has(item.id),
+      keepPromoCode: true,
+    });
   }
 
   /**
@@ -165,13 +241,26 @@ export class BookingRepricingService {
     };
   }
 
-  /** In the write transaction: the limited promotions the new layers use still have room. */
+  /**
+   * In the write transaction: the limited promotions the new layers use still have room, and
+   * the abonements the items go by still have a visit for each of them (locked first).
+   */
   async holdLimits(
     tx: Prisma.TransactionClient,
     booking: Pick<Booking, 'id' | 'locationId'>,
     repricing: BookingRepricing | null,
   ): Promise<void> {
     if (!repricing) return;
+    if (repricing.abonementHold)
+      await this.abonements.holdForEdit(
+        tx,
+        {
+          id: booking.id,
+          brandId: repricing.abonementHold.brandId,
+          clientId: repricing.clientId,
+        },
+        repricing.abonementHold.items,
+      );
     await this.pricingContext.assertLimitsHeld(
       tx,
       booking.locationId,
@@ -210,6 +299,7 @@ export class BookingRepricingService {
     choices.forEach((picked, index) => {
       if (picked) choice[index] = picked;
     });
+    const abonementChoice = request.abonementChoice;
     const context = await this.pricingContext.build({
       locationId: old.locationId,
       brandId: location.brandId,
@@ -219,6 +309,10 @@ export class BookingRepricingService {
       clientId: request.clientId,
       promoCode: request.promoCode,
       choice,
+      abonements: abonementChoice !== undefined,
+      abonementChoice: abonementChoice
+        ? abonementChoiceMap(items.map((item) => abonementChoice(item)))
+        : undefined,
       bookingId: old.id,
       bookedAt: request.bookedAt,
     });
@@ -241,9 +335,16 @@ export class BookingRepricingService {
         quote.promoCode,
       );
 
+    // An item whose abonement comes out different gets the new layers with it.
+    const abonementMoved = (item: (typeof items)[number], index: number) =>
+      abonementChoice !== undefined &&
+      (quote.lines[index].abonement?.counterId ?? null) !==
+        (item.abonementCounterId ?? null);
+    const isRepriced = (item: (typeof items)[number], index: number) =>
+      request.repriced(item) || abonementMoved(item, index);
     const repriced = items
       .map((item, index) => ({ item, index, line: quote.lines[index] }))
-      .filter(({ item }) => request.repriced(item));
+      .filter(({ item, index }) => isRepriced(item, index));
     const promoCode = request.keepPromoCode
       ? request.promoCode
       : await this.appliedPromoCode(old, request, location, {
@@ -253,7 +354,7 @@ export class BookingRepricingService {
           servicesListTotal: items.reduce(
             (sum, item, index) =>
               sum.plus(
-                request.repriced(item)
+                isRepriced(item, index)
                   ? quote.lines[index].listPrice
                   : item.listPrice,
               ),
@@ -270,9 +371,11 @@ export class BookingRepricingService {
           listPrice: line.listPrice,
           discountTotal: line.discountTotal,
           chargedPrice: line.chargedPrice,
-          customPrice: customPrices[index],
+          // A line by an abonement has no custom price.
+          customPrice: line.abonement ? null : customPrices[index],
           priceAdjustments: { deleteMany: {}, create: line.adjustments },
           ...this.choiceWrite(choices[index], line),
+          ...(abonementChoice !== undefined && storedAbonement(line)),
         },
       })),
       promoCode,
@@ -287,6 +390,17 @@ export class BookingRepricingService {
       ),
       clientId: request.clientId,
       visitStartAt,
+      abonementHold:
+        abonementChoice === undefined
+          ? null
+          : {
+              brandId: location.brandId,
+              items: items.map((item, index) =>
+                isRepriced(item, index)
+                  ? storedAbonement(quote.lines[index])
+                  : item,
+              ),
+            },
     };
   }
 
@@ -350,7 +464,10 @@ export class BookingRepricingService {
     );
   }
 
-  /** As an online booking: the total the caller saw must still hold, else 409 PRICE_CHANGED. */
+  /**
+   * As an online booking: a total above the one the caller saw is 409 PRICE_CHANGED; a lower
+   * one is taken (docs/loyalty-stage3-api.md, section 9).
+   */
   private assertExpectedTotal(
     expected: string,
     total: Prisma.Decimal,
@@ -358,7 +475,7 @@ export class BookingRepricingService {
     prices: Prisma.Decimal[],
     promoCode: PromoCodeResult | null,
   ): void {
-    if (total.equals(expected)) return;
+    if (total.lte(expected)) return;
     throw new AppException(ErrorCode.PRICE_CHANGED, HttpStatus.CONFLICT, {
       expectedTotal: expected,
       total: MoneyUtils.format(total),

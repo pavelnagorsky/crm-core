@@ -99,7 +99,7 @@ export class CertificateTemplatesService {
     const brandLocations = await this.locations.listByBrand(brandId);
     if (new Set(brandLocations.map((location) => location.currency)).size > 1)
       throw new AppException(
-        ErrorCode.CERTIFICATE_CURRENCY_MIXED,
+        ErrorCode.LOYALTY_CURRENCY_MIXED,
         HttpStatus.CONFLICT,
       );
     this.assertBrandLocations(data, brandLocations);

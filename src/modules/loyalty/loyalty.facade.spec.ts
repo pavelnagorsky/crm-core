@@ -16,8 +16,10 @@ function facade(publish: ReturnType<typeof vi.fn>) {
     none,
     none,
     none,
+    none,
     { get: () => ({ domain: 'https://klendo.by' }) } as never,
     { publish } as never,
+    none,
   );
 }
 

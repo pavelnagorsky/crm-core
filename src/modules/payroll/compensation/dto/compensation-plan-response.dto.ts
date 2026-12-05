@@ -35,6 +35,9 @@ export class CompensationPlanResponseDto {
   @ApiPercent({ nullable: true, example: '10.00' })
   productCommissionPercent: string | null;
 
+  @ApiPercent({ nullable: true, example: '5.00' })
+  loyaltySaleCommissionPercent: string | null;
+
   @ApiProperty({
     enum: CompensationSalaryMode,
     enumName: 'CompensationSalaryMode',
@@ -79,6 +82,10 @@ export class CompensationPlanResponseDto {
     dto.productCommissionPercent =
       plan.productCommissionPercent !== null
         ? MoneyUtils.format(plan.productCommissionPercent)
+        : null;
+    dto.loyaltySaleCommissionPercent =
+      plan.loyaltySaleCommissionPercent !== null
+        ? MoneyUtils.format(plan.loyaltySaleCommissionPercent)
         : null;
     dto.salaryMode = plan.salaryMode;
     dto.commissionBase = plan.commissionBase;

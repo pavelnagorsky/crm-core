@@ -33,3 +33,14 @@ export const CERTIFICATE_VALIDITY_MAX_MONTHS = 36;
 
 /** Longest typed code a booking request accepts: room for spaces and hyphens around 7 characters. */
 export const CERTIFICATE_CODE_INPUT_MAX_LENGTH = 32;
+
+/** Abonement template limits (docs/loyalty-stage3-api.md, section 2). */
+export const ABONEMENT_TEMPLATE_MIN_PRICE = '1.00';
+export const ABONEMENT_TEMPLATE_MAX_PRICE = '100000.00';
+export const ABONEMENT_MAX_VISITS = 200;
+export const ABONEMENT_MAX_LINES = 20;
+export const ABONEMENT_MAX_SERVICES = 500;
+export const ABONEMENT_MAX_LEVELS = 500;
+export const ABONEMENT_START_WITHIN_MAX_DAYS = 365;
+export const ABONEMENT_FREEZE_MAX_TIMES = 12;
+export const ABONEMENT_FREEZE_MAX_DAYS = 365;

@@ -35,6 +35,7 @@ import { BookingCancelled, BookingCompleted } from './events/booking.events.js';
 import { BookingSlotLockService } from './services/booking-slot-lock.service.js';
 import { BookingWriteLockService } from './services/booking-write-lock.service.js';
 import { BookingCalendarReadService } from './services/read/booking-calendar-read.service.js';
+import { BookingAbonementReleaseService } from './services/write/booking-abonement-release.service.js';
 import { ClientNotificationsFacade } from '../client-notifications/client-notifications.facade.js';
 import { BookingReadService } from './services/read/booking-read.service.js';
 import { BillingFacade } from '../billing/billing.facade.js';
@@ -217,6 +218,7 @@ describe('BookingsFacade.completeElapsed', () => {
         },
         { provide: BookingPriceRuleStatsService, useValue: {} },
         { provide: BookingStaffingPreviewService, useValue: {} },
+        { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         { provide: PricingContextService, useValue: {} },
@@ -415,6 +417,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         },
         { provide: BookingPriceRuleStatsService, useValue: {} },
         { provide: BookingStaffingPreviewService, useValue: {} },
+        { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         { provide: PricingContextService, useValue: {} },
@@ -526,6 +529,7 @@ describe('BookingsFacade.search', () => {
         },
         { provide: BookingPriceRuleStatsService, useValue: {} },
         { provide: BookingStaffingPreviewService, useValue: {} },
+        { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         { provide: PricingContextService, useValue: {} },
@@ -840,6 +844,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         { provide: DatabaseService, useValue: db },
         { provide: BookingPriceRuleStatsService, useValue: {} },
         { provide: BookingStaffingPreviewService, useValue: {} },
+        { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         { provide: PricingContextService, useValue: {} },
@@ -973,6 +978,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         sortOrder: true,
         chargedPrice: true,
         customPrice: true,
+        abonementCounterId: true,
         startAt: true,
         endAt: true,
         calendarEventId: true,
@@ -1080,6 +1086,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         clientPhone: null,
         smsProblem: false,
         serviceTitles: ['Стрижка', 'Окрашивание', 'Укладка'],
+        hasAbonement: false,
         price: '150.00',
         startAt: new Date('2026-09-22T07:00:00.000Z'),
         endAt: new Date('2026-09-22T09:30:00.000Z'),
@@ -1095,6 +1102,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         clientPhone: null,
         smsProblem: false,
         serviceTitles: ['Брови'],
+        hasAbonement: false,
         price: '20.00',
         startAt: new Date('2026-09-22T07:00:00.000Z'),
         endAt: new Date('2026-09-22T07:30:00.000Z'),
@@ -1170,6 +1178,7 @@ describe('BookingsFacade catalog selection', () => {
         },
         { provide: BookingPriceRuleStatsService, useValue: {} },
         { provide: BookingStaffingPreviewService, useValue: {} },
+        { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         { provide: PricingContextService, useValue: {} },
@@ -1467,6 +1476,7 @@ describe('BookingsFacade.update details and item prices', () => {
         },
         { provide: BookingPriceRuleStatsService, useValue: {} },
         { provide: BookingStaffingPreviewService, useValue: {} },
+        { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         { provide: PricingContextService, useValue: pricingContext },
@@ -1533,6 +1543,10 @@ describe('BookingsFacade.update details and item prices', () => {
           calendarEventId: null,
           discountChoice: null,
           discountChoiceRuleId: null,
+          abonementChoice: null,
+          abonementAccountId: null,
+          abonementCounterId: null,
+          abonementVisitPrice: null,
         },
         {
           id: 'item-2',
@@ -1551,6 +1565,10 @@ describe('BookingsFacade.update details and item prices', () => {
           calendarEventId: null,
           discountChoice: null,
           discountChoiceRuleId: null,
+          abonementChoice: null,
+          abonementAccountId: null,
+          abonementCounterId: null,
+          abonementVisitPrice: null,
         },
       ],
     });
@@ -1634,6 +1652,36 @@ describe('BookingsFacade.update details and item prices', () => {
     );
   });
 
+  it('an unchanged price of an item without a custom price is not a custom price', async () => {
+    const current = visit();
+    findFirst.mockResolvedValue(current);
+    update.mockResolvedValue(current);
+
+    await service.update(
+      await service.findByIdInLocation('biz', 'booking-1'),
+      auditActorFromToken(token, 'biz'),
+      {
+        items: [
+          { id: 'item-1', customPrice: '50.00' },
+          { id: 'item-2', customPrice: '70.00' },
+        ],
+      },
+    );
+
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          items: {
+            update: [
+              { where: { id: 'item-1' }, data: { customPrice: null } },
+              { where: { id: 'item-2' }, data: { customPrice: '70.00' } },
+            ],
+          },
+        }),
+      }),
+    );
+  });
+
   it('checks the limits of a re-picked promotion without counting the booking itself', async () => {
     const current = visit();
     const visitStartAt = new Date('2026-09-24T10:00:00.000Z');
@@ -1646,6 +1694,7 @@ describe('BookingsFacade.update details and item prices', () => {
       ruleIds: ['autumn'],
       clientId: current.clientId,
       visitStartAt,
+      abonementHold: null,
     });
 
     await service.update(
@@ -2039,6 +2088,7 @@ describe('BookingsFacade.update manual interval', () => {
         },
         { provide: BookingPriceRuleStatsService, useValue: {} },
         { provide: BookingStaffingPreviewService, useValue: {} },
+        { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         { provide: PricingContextService, useValue: {} },
@@ -2111,6 +2161,10 @@ describe('BookingsFacade.update manual interval', () => {
           calendarEventId: 'event-1',
           discountChoice: null,
           discountChoiceRuleId: null,
+          abonementChoice: null,
+          abonementAccountId: null,
+          abonementCounterId: null,
+          abonementVisitPrice: null,
         },
         {
           id: 'item-2',
@@ -2129,6 +2183,10 @@ describe('BookingsFacade.update manual interval', () => {
           calendarEventId: 'event-2',
           discountChoice: null,
           discountChoiceRuleId: null,
+          abonementChoice: null,
+          abonementAccountId: null,
+          abonementCounterId: null,
+          abonementVisitPrice: null,
         },
       ],
       ...overrides,
@@ -2364,6 +2422,7 @@ describe('BookingsFacade.addProduct', () => {
         },
         { provide: BookingPriceRuleStatsService, useValue: {} },
         { provide: BookingStaffingPreviewService, useValue: {} },
+        { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         { provide: PricingContextService, useValue: {} },
@@ -2508,6 +2567,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         },
         { provide: BookingPriceRuleStatsService, useValue: {} },
         { provide: BookingStaffingPreviewService, useValue: {} },
+        { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         { provide: PricingContextService, useValue: {} },

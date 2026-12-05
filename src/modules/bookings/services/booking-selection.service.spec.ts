@@ -1,3 +1,4 @@
+import { bookingAbonementStub } from '../testing/booking-abonement.stub.js';
 import { BookingExecutionMode, Prisma } from '@prisma/client';
 import { DiscountChoiceMode } from '../../pricing/engine/enums/discount-choice-mode.enum.js';
 import { PromoCodeStatus } from '../../pricing/engine/enums/promo-code-status.enum.js';
@@ -112,6 +113,7 @@ function setup() {
     bookings as never,
     { assignTeam: vi.fn(async () => null) } as never,
     { namesByIds: vi.fn(async () => new Map()) } as never,
+    bookingAbonementStub(),
   );
   return { selection, bookings, orders };
 }

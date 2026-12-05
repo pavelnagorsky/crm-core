@@ -114,7 +114,11 @@ export class OrderResponseDto {
     dto.createdAt = entity.createdAt;
     dto.updatedAt = entity.updatedAt;
     dto.items = entity.items.map((item) =>
-      OrderItemResponseDto.fromEntity(item, payment.certificates.get(item.id)),
+      OrderItemResponseDto.fromEntity(
+        item,
+        payment.certificates.get(item.id),
+        payment.abonements.get(item.id),
+      ),
     );
     dto.payment = PaymentSummaryDto.from(
       orderAmountDue(entity),

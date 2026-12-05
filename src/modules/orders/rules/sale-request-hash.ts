@@ -56,6 +56,19 @@ export function saleRequestHash(
                 ),
             }
           : {}),
+        // Only when present, so sales without abonements keep their earlier hash.
+        ...(dto.abonements?.length
+          ? {
+              abonements: dto.abonements
+                .map((item) => ({
+                  templateId: item.templateId,
+                  sellerStaffId: item.sellerStaffId ?? null,
+                }))
+                .sort((left, right) =>
+                  JSON.stringify(left).localeCompare(JSON.stringify(right)),
+                ),
+            }
+          : {}),
         // Only when present, so sales without a payment keep their earlier hash.
         ...(dto.payment ? { payment: paymentIntent(dto.payment) } : {}),
       }),

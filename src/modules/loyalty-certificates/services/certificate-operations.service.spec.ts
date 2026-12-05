@@ -1,3 +1,4 @@
+import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import {
   AuditEvent,
   LoyaltyAccountStatus,
@@ -39,10 +40,15 @@ function setup(
       return new Map([[account.id, account]]);
     }),
     changeClient: vi.fn(async () => ({ account, changed: true })),
-    extend: vi.fn(async (_tx: unknown, input: { validUntil: string }) => ({
-      ...account,
-      validUntil: new Date(`${input.validUntil}T00:00:00Z`),
-    })),
+    extend: vi.fn(
+      async (
+        _tx: unknown,
+        input: { validUntil: string },
+      ): Promise<LoyaltyAccountWithLocations> => ({
+        ...account,
+        validUntil: new Date(`${input.validUntil}T00:00:00Z`),
+      }),
+    ),
     voidAccount: vi.fn(async (_tx: unknown, _input: unknown) => {
       log.push('voidAccount');
       return { account, changed: true };
@@ -89,6 +95,7 @@ function setup(
     detail: vi.fn().mockResolvedValue({ marker: 'detail' }),
   };
   const events = { publish: vi.fn() };
+  const earnings = { reverseForLoyaltyRefund: vi.fn().mockResolvedValue(null) };
   const service = new CertificateOperationsService(
     db as never,
     loyalty as never,
@@ -98,8 +105,10 @@ function setup(
     locations as never,
     reads as never,
     events as never,
+    earnings as never,
   );
   return {
+    earnings,
     service,
     account,
     tx,
@@ -300,8 +309,11 @@ describe('void', () => {
   });
 
   it('without a refund: the void line only, no payment is touched, audit shows the written-off balance', async () => {
-    const { service, loyalty, payments, orders, locations, events } = setup();
+    const { service, loyalty, payments, orders, locations, events, earnings } =
+      setup();
     await service.void('brand', 'a1', dto() as never, actor);
+    // Without money back the seller keeps the commission.
+    expect(earnings.reverseForLoyaltyRefund).not.toHaveBeenCalled();
     expect(loyalty.voidAccount).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -333,7 +345,8 @@ describe('void', () => {
   });
 
   it('with a refund: key, sale order, certificate, void, then the REFUND of the sale order at the sale location', async () => {
-    const { service, payments, loyalty, log, events } = setup();
+    const { service, payments, loyalty, log, events, earnings, account } =
+      setup();
     await service.void(
       'brand',
       'a1',
@@ -369,6 +382,14 @@ describe('void', () => {
       refundAmount: Prisma.Decimal;
     };
     expect(voidInput.refundAmount.toFixed(2)).toBe('20.00');
+    const commission = earnings.reverseForLoyaltyRefund.mock.calls[0][0] as {
+      orderItemId: string;
+      refundAmount: Prisma.Decimal;
+      reason: string;
+    };
+    expect(commission.orderItemId).toBe(account.orderItemId);
+    expect(commission.refundAmount.toFixed(2)).toBe('20.00');
+    expect(commission.reason).toBe('Ошибочная продажа');
     const refundChange = events.publish.mock.calls[0][6].changes.find(
       (item: { field: string }) => item.field === 'refund',
     );
@@ -422,7 +443,9 @@ describe('void', () => {
     await service.void(
       'brand',
       'a1',
-      dto({ refund: { amount: '5.00', occurredAt: '2026-11-19T10:00:00' } }) as never,
+      dto({
+        refund: { amount: '5.00', occurredAt: '2026-11-19T10:00:00' },
+      }) as never,
       actor,
     );
     expect(log).toEqual(['lockAccounts', 'voidAccount']);
@@ -444,7 +467,12 @@ describe('void', () => {
       since: new Date('2026-01-01T00:00:00Z'),
     });
     const error = await thrownAsync(() =>
-      service.void('brand', 'a1', dto({ refund: { amount: '35.01' } }) as never, actor),
+      service.void(
+        'brand',
+        'a1',
+        dto({ refund: { amount: '35.01' } }) as never,
+        actor,
+      ),
     );
     expect(error.errorCode).toBe('CERTIFICATE_REFUND_EXCEEDS_BALANCE');
     expect(loyalty.voidAccount).not.toHaveBeenCalled();
@@ -453,7 +481,12 @@ describe('void', () => {
   it('the method follows payment tracking of the sale location: 400 VALIDATION_ERROR otherwise', async () => {
     const { service, locations, loyalty } = setup();
     const missing = await thrownAsync(() =>
-      service.void('brand', 'a1', dto({ refund: { amount: '5.00' } }) as never, actor),
+      service.void(
+        'brand',
+        'a1',
+        dto({ refund: { amount: '5.00' } }) as never,
+        actor,
+      ),
     );
     expect(missing.errorCode).toBe('VALIDATION_ERROR');
     expect(missing.getStatus()).toBe(400);

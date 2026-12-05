@@ -3,6 +3,7 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
 import { SMS_DEFAULT_TEXTS } from '../constants/sms-default-texts.js';
 import { UpdateClientNotificationsDto } from '../dto/update-client-notifications.dto.js';
+import { smsLength, worstCaseAbonementText } from '../rules/sms-length.rules.js';
 import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
 import { ClientNotificationSettingsService } from './client-notification-settings.service.js';
 import { ClientNotificationsService } from './client-notifications.service.js';
@@ -20,6 +21,7 @@ function dto(
       staffCancelled: true,
       certificateRedeemed: true,
       certificateExpiring: true,
+      abonementExpiring: true,
     },
     sms: {
       selfBooked: event(null, true),
@@ -31,6 +33,7 @@ function dto(
       reviewRequest: event(),
       certificateRedeemed: event(),
       certificateExpiring: event(),
+      abonementExpiring: event(),
     },
     reminders: [
       { enabled: true, kind: SmsReminderKind.DAYS_AT_TIME, days: 1, time: '12:00', hours: 5 },
@@ -151,6 +154,96 @@ describe('ClientNotificationsService.update', () => {
     expect(
       (await codeOf(service.update('l1', dto({ reminderText: 'я'.repeat(135) })))).code,
     ).toBe('SMS_TEXT_TOO_LONG');
+  });
+
+  describe('abonement expiring row', () => {
+    it('keeps its email switch and SMS switch instead of resetting them', async () => {
+      const { service, settings } = setup();
+      await service.update(
+        'l1',
+        dto({
+          email: { ...dto().email, abonementExpiring: false },
+          sms: { ...dto().sms, abonementExpiring: event(null, true) },
+        }),
+      );
+      expect(settings.save.mock.calls[0][1]).toMatchObject({
+        emailAbonementExpiring: false,
+        smsAbonementExpiring: true,
+        textAbonementExpiring: null,
+      });
+    });
+
+    it('stores a changed text and drops the default one', async () => {
+      const { service, settings } = setup();
+      await service.update(
+        'l1',
+        dto({
+          sms: {
+            ...dto().sms,
+            abonementExpiring: event(' {salon}: осталось {visits}, ждём до {validUntil} ', true),
+          },
+        }),
+      );
+      expect(settings.save.mock.calls[0][1].textAbonementExpiring).toBe(
+        '{salon}: осталось {visits}, ждём до {validUntil}',
+      );
+      await service.update(
+        'l1',
+        dto({
+          sms: {
+            ...dto().sms,
+            abonementExpiring: event(SMS_DEFAULT_TEXTS.ABONEMENT_EXPIRING, true),
+          },
+        }),
+      );
+      expect(settings.save.mock.calls[1][1].textAbonementExpiring).toBeNull();
+    });
+
+    it('takes the abonement variables and no certificate or booking ones', async () => {
+      const { service } = setup();
+      const field = (text: string) =>
+        service.update(
+          'l1',
+          dto({ sms: { ...dto().sms, abonementExpiring: event(text, true) } }),
+        );
+      await expect(field('{salon}: {name}, {visits}, {validUntil} {link}')).resolves.toBeDefined();
+      expect(await codeOf(field('{salon}: {balance}'))).toEqual({
+        code: 'SMS_TEXT_UNKNOWN_VARIABLE',
+        payload: { field: 'sms.abonementExpiring' },
+      });
+      expect((await codeOf(field('{salon}: {date}'))).code).toBe(
+        'SMS_TEXT_UNKNOWN_VARIABLE',
+      );
+    });
+
+    it('rejects a text that no longer fits two SMS', async () => {
+      const { service } = setup();
+      const error = await codeOf(
+        service.update(
+          'l1',
+          dto({
+            sms: { ...dto().sms, abonementExpiring: event('я'.repeat(135) + '{name}', true) },
+          }),
+        ),
+      );
+      expect(error.code).toBe('SMS_TEXT_TOO_LONG');
+    });
+
+    it('its default text fits two SMS with the longest values', () => {
+      const text = worstCaseAbonementText(
+        SMS_DEFAULT_TEXTS.ABONEMENT_EXPIRING,
+        {
+          salon: 'Лотос',
+          address: null,
+          locationPhone: null,
+          longestStaff: 'Ольга',
+          link: 'klendo.by/v/Ab3dE7k',
+          certificateLink: 'https://klendo.by/c/Ab3dE7kLm2',
+          currency: 'BYN',
+        },
+      );
+      expect(smsLength(text).segments).toBeLessThanOrEqual(2);
+    });
   });
 
   it('rejects the same reminder twice', async () => {

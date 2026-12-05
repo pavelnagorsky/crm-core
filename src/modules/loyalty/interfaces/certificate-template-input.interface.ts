@@ -1,5 +1,5 @@
 import { CertificateAmountType } from '../enums/certificate-amount-type.enum.js';
-import { CertificateValidityUnit } from '../enums/certificate-validity-unit.enum.js';
+import { ValidityUnit } from '../enums/validity-unit.enum.js';
 
 /** A template as the cabinet sends it (SaveCertificateTemplateDto). */
 export interface CertificateTemplateInput {
@@ -9,7 +9,7 @@ export interface CertificateTemplateInput {
   minAmount?: string | null;
   maxAmount?: string | null;
   validityValue: number;
-  validityUnit: CertificateValidityUnit;
+  validityUnit: ValidityUnit;
   forServices: boolean;
   forProducts: boolean;
   allLocations: boolean;

@@ -1,3 +1,4 @@
+import { SoldAbonement } from '../../loyalty/interfaces/sold-abonement.interface.js';
 import { SoldCertificate } from '../../loyalty/interfaces/sold-certificate.interface.js';
 import { OrderPaymentTotals } from '../../payments/interfaces/order-payment-totals.interface.js';
 
@@ -9,4 +10,6 @@ export interface OrderPaymentView {
   tracked: boolean;
   /** Certificates sold by the CERTIFICATE lines of the order, by order item id. */
   certificates: ReadonlyMap<string, SoldCertificate>;
+  /** Abonements sold by the ABONEMENT lines of the order, by order item id. */
+  abonements: ReadonlyMap<string, SoldAbonement>;
 }

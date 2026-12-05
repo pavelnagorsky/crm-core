@@ -21,6 +21,8 @@ import { OrderStateRules } from './rules/order-state.rules.js';
 import { ClientOrderHistoryService } from './services/client-order-history.service.js';
 import { OrderAuditService } from './services/order-audit.service.js';
 import { OrderBookingSyncService } from './services/order-booking-sync.service.js';
+import { OrderAbonementReleaseService } from './services/order-abonement-release.service.js';
+import { OrderAbonementSaleService } from './services/order-abonement-sale.service.js';
 import { OrderCertificateSaleService } from './services/order-certificate-sale.service.js';
 import { OrderCreationService } from './services/order-creation.service.js';
 import { OrderDraftMutationService } from './services/order-draft-mutation.service.js';
@@ -62,6 +64,8 @@ import { OrderReturnService } from './services/order-return.service.js';
     OrderDraftMutationService,
     OrderCreationService,
     OrderCertificateSaleService,
+    OrderAbonementSaleService,
+    OrderAbonementReleaseService,
     OrderPricingCalculator,
     OrderProductPricingService,
     OrderPricingPreviewService,

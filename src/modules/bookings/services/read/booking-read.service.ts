@@ -74,6 +74,8 @@ export class BookingReadService {
             serviceId: true,
             discountChoice: true,
             discountChoiceRuleId: true,
+            abonementChoice: true,
+            abonementAccountId: true,
           },
         },
       },

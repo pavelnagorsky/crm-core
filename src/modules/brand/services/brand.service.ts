@@ -171,6 +171,47 @@ export class BrandService {
     return rows[0].lastCertificateNumber;
   }
 
+  /** Next abonement serial number of the brand: abonements are numbered apart from certificates. */
+  async nextAbonementNumber(
+    tx: Prisma.TransactionClient,
+    brandId: string,
+  ): Promise<number> {
+    const rows = await tx.$queryRaw<{ lastAbonementNumber: number }[]>`
+      UPDATE "Brand" SET "lastAbonementNumber" = "lastAbonementNumber" + 1
+      WHERE "id" = ${brandId}
+      RETURNING "lastAbonementNumber"
+    `;
+    if (!rows.length) throw new NotFoundException('Brand not found');
+    return rows[0].lastAbonementNumber;
+  }
+
+  /** Whether a no-show of a booking item paid by an abonement writes the visit off. */
+  async abonementNoShowWritesOff(
+    brandId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const brand = await (tx ?? this.db).brand.findUnique({
+      where: { id: brandId },
+      select: { abonementNoShowWritesOff: true },
+    });
+    if (!brand) throw new NotFoundException('Brand not found');
+    return brand.abonementNoShowWritesOff;
+  }
+
+  /** Sets the abonement no-show setting; returns the value it had. */
+  async setAbonementNoShowWritesOff(
+    tx: Prisma.TransactionClient,
+    brandId: string,
+    writesOff: boolean,
+  ): Promise<boolean> {
+    const before = await this.abonementNoShowWritesOff(brandId, tx);
+    await tx.brand.update({
+      where: { id: brandId },
+      data: { abonementNoShowWritesOff: writesOff },
+    });
+    return before;
+  }
+
   async findById(brandId: string): Promise<BrandWithLogo> {
     const brand = await this.db.brand.findUnique({
       where: { id: brandId, ...ACTIVE_BRAND_WHERE },

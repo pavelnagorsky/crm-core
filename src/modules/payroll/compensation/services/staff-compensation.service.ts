@@ -146,6 +146,8 @@ export class StaffCompensationService {
             hourlyRate: dto.hourlyRate ?? null,
             serviceCommissionPercent: dto.serviceCommissionPercent ?? null,
             productCommissionPercent: dto.productCommissionPercent ?? null,
+            loyaltySaleCommissionPercent:
+              dto.loyaltySaleCommissionPercent ?? null,
             salaryMode:
               dto.salaryMode ?? CompensationSalaryMode.GUARANTEED_MINIMUM,
             commissionBase: dto.commissionBase ?? CommissionBase.CHARGED,
@@ -183,6 +185,8 @@ export class StaffCompensationService {
             effectiveFrom: dto.effectiveFrom,
             serviceCommissionPercent: dto.serviceCommissionPercent ?? null,
             productCommissionPercent: dto.productCommissionPercent ?? null,
+            loyaltySaleCommissionPercent:
+              dto.loyaltySaleCommissionPercent ?? null,
             fixedSalaryAmount: dto.fixedSalaryAmount ?? null,
             hourlyRate: dto.hourlyRate ?? null,
             salaryMode: plan.salaryMode,

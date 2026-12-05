@@ -1,4 +1,5 @@
 import { StaffNotificationDefinition } from '../interfaces/staff-notification-definition.type.js';
+import { abonementsExpiring } from './abonements-expiring.definition.js';
 import { certificatesExpiring } from './certificates-expiring.definition.js';
 import { clientBookingCancelled } from './client-booking-cancelled.definition.js';
 import { clientBookingConfirmed } from './client-booking-confirmed.definition.js';
@@ -41,4 +42,5 @@ export const STAFF_NOTIFICATION_DEFINITIONS: readonly StaffNotificationDefinitio
     transferCancelled,
     invitationAccepted,
     certificatesExpiring,
+    abonementsExpiring,
   ];

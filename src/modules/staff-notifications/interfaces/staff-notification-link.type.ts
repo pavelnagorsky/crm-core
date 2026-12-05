@@ -1,3 +1,4 @@
+import { StaffNotificationAbonementsLink } from './staff-notification-abonements-link.interface.js';
 import { StaffNotificationBillingLink } from './staff-notification-billing-link.interface.js';
 import { StaffNotificationBookingLink } from './staff-notification-booking-link.interface.js';
 import { StaffNotificationCalendarDayLink } from './staff-notification-calendar-day-link.interface.js';
@@ -20,4 +21,5 @@ export type StaffNotificationLink =
   | StaffNotificationStaffScheduleLink
   | StaffNotificationInventoryDocumentLink
   | StaffNotificationTeamMemberLink
-  | StaffNotificationCertificatesLink;
+  | StaffNotificationCertificatesLink
+  | StaffNotificationAbonementsLink;

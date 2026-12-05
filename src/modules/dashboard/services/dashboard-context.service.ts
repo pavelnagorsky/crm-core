@@ -56,13 +56,13 @@ export class DashboardContextService {
     const needsPreviousProductSeries =
       compare && selected.has(DashboardWidgetKey.REVENUE_SERIES);
     const needsStaff = selected.has(DashboardWidgetKey.REVENUE_BY_STAFF);
-    // Staff, service and category filters narrow revenue to what they own: certificates are none of it.
+    // Staff, service and category filters narrow revenue to what they own: certificates and abonements are none of it.
     const unfiltered = !dto.staffId && !dto.catalogItemId && !dto.categoryId;
-    const needsCertificateSnapshot =
+    const needsLoyaltySnapshot =
       unfiltered && wants(selected, CERTIFICATE_SNAPSHOT_KEYS);
-    const needsCertificateSeries =
+    const needsLoyaltySeries =
       unfiltered && wants(selected, CERTIFICATE_SERIES_KEYS);
-    const needsPreviousCertificateSeries =
+    const needsPreviousLoyaltySeries =
       compare && unfiltered && selected.has(DashboardWidgetKey.REVENUE_SERIES);
     const current = windowRange(locationId, dto, range.from, range.to);
     const previous = windowRange(
@@ -86,10 +86,10 @@ export class DashboardContextService {
       staffCompletedRows,
       productStaffRows,
       trafficTotals,
-      certificateRevenue,
-      previousCertificateRevenue,
-      certificateSeries,
-      previousCertificateSeries,
+      loyaltyRevenue,
+      previousLoyaltyRevenue,
+      loyaltySeries,
+      previousLoyaltySeries,
     ] = await Promise.all([
       needsBookingSnapshot || needsRevenueBySaleType
         ? this.bookingsAggregates.snapshot(current)
@@ -157,22 +157,22 @@ export class DashboardContextService {
       selected.has(DashboardWidgetKey.BOOKINGS_BY_TRAFFIC_SOURCE)
         ? this.bookingsAggregates.trafficSourceTotals(current)
         : Promise.resolve(undefined),
-      needsCertificateSnapshot
-        ? this.loyalty.certificateRevenue({ locationId, ...bounds(current) })
+      needsLoyaltySnapshot
+        ? this.loyalty.loyaltyRevenue({ locationId, ...bounds(current) })
         : Promise.resolve(MoneyUtils.decimal(0)),
-      needsCertificateSnapshot && compare
-        ? this.loyalty.certificateRevenue({ locationId, ...bounds(previous) })
+      needsLoyaltySnapshot && compare
+        ? this.loyalty.loyaltyRevenue({ locationId, ...bounds(previous) })
         : Promise.resolve(undefined),
-      needsCertificateSeries
-        ? this.loyalty.certificateRevenueSeries({
+      needsLoyaltySeries
+        ? this.loyalty.loyaltyRevenueSeries({
             locationId,
             ...bounds(current),
             granularity: range.granularity,
             timezone: range.timezone,
           })
         : Promise.resolve([]),
-      needsPreviousCertificateSeries
-        ? this.loyalty.certificateRevenueSeries({
+      needsPreviousLoyaltySeries
+        ? this.loyalty.loyaltyRevenueSeries({
             locationId,
             ...bounds(previous),
             granularity: range.granularity,
@@ -198,10 +198,10 @@ export class DashboardContextService {
       staffCompletedRows,
       productStaffRows,
       trafficTotals,
-      certificateRevenue,
-      previousCertificateRevenue,
-      certificateSeries,
-      previousCertificateSeries,
+      loyaltyRevenue,
+      previousLoyaltyRevenue,
+      loyaltySeries,
+      previousLoyaltySeries,
     };
   }
 }

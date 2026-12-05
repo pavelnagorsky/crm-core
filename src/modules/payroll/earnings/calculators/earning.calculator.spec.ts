@@ -1,4 +1,4 @@
-import { StaffEarningType } from '@prisma/client';
+import { CommissionBase, Prisma, StaffEarningType } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -13,6 +13,41 @@ describe('EarningCalculator', () => {
       '10.00',
     );
     expect(MoneyUtils.format(calculator.commission('10.00', '0'))).toBe('0.00');
+  });
+
+  describe('a visit paid by an abonement', () => {
+    const visit = {
+      customPrice: null,
+      chargedPrice: new Prisma.Decimal(0),
+      listPrice: new Prisma.Decimal('40.00'),
+      abonementVisitPrice: new Prisma.Decimal('27.69'),
+    };
+
+    it('takes the price of the visit of the counter with the CHARGED base', () => {
+      expect(
+        MoneyUtils.format(calculator.serviceBase(visit, CommissionBase.CHARGED)),
+      ).toBe('27.69');
+      expect(MoneyUtils.format(calculator.serviceBase(visit, undefined))).toBe(
+        '27.69',
+      );
+    });
+
+    it('takes the list price with the LIST base', () => {
+      expect(
+        MoneyUtils.format(calculator.serviceBase(visit, CommissionBase.LIST)),
+      ).toBe('40.00');
+    });
+
+    it('keeps the charged price for a visit that no abonement paid', () => {
+      const paid = {
+        ...visit,
+        chargedPrice: new Prisma.Decimal('35.00'),
+        abonementVisitPrice: null,
+      };
+      expect(
+        MoneyUtils.format(calculator.serviceBase(paid, CommissionBase.CHARGED)),
+      ).toBe('35.00');
+    });
   });
 
   it('computes planned shift hours including overnight', () => {

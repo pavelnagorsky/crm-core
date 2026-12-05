@@ -21,6 +21,7 @@ function booking(
     clientPhone: '+375291112233',
     smsProblem: false,
     serviceTitles: ['Стрижка'],
+    hasAbonement: false,
     price: '1500.50',
     startAt: new Date('2026-09-22T07:00:00.000Z'),
     endAt: new Date('2026-09-22T08:00:00.000Z'),

@@ -116,4 +116,46 @@ describe('sale request identity', () => {
       );
     });
   });
+
+  describe('abonements', () => {
+    const abonements = [
+      { templateId: 'a-1', sellerStaffId: 's-1' },
+      { templateId: 'a-2' },
+    ];
+
+    it('ignores the order of lines and empty sellers', () => {
+      expect(saleRequestHash('location', { ...request, abonements })).toBe(
+        saleRequestHash('location', {
+          ...request,
+          abonements: [
+            { templateId: 'a-2', sellerStaffId: null },
+            { templateId: 'a-1', sellerStaffId: 's-1' },
+          ],
+        }),
+      );
+    });
+
+    it('tells a sale with an abonement from one without or with another', () => {
+      expect(saleRequestHash('location', { ...request, abonements })).not.toBe(
+        saleRequestHash('location', request),
+      );
+      expect(
+        saleRequestHash('location', {
+          ...request,
+          abonements: [{ templateId: 'a-1', sellerStaffId: 'other' }],
+        }),
+      ).not.toBe(
+        saleRequestHash('location', {
+          ...request,
+          abonements: [{ templateId: 'a-1', sellerStaffId: 's-1' }],
+        }),
+      );
+    });
+
+    it('keeps the hash of a sale without abonements', () => {
+      expect(saleRequestHash('location', { ...request, abonements: [] })).toBe(
+        saleRequestHash('location', request),
+      );
+    });
+  });
 });

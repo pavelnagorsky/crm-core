@@ -9,4 +9,12 @@ export interface EntryLine extends LedgerPlannedEntry {
   validUntilTo?: Date | null;
   /** VOID: money given back to the buyer. */
   refundAmount?: Prisma.Decimal | null;
+  /** Abonement: the counter of the visits. */
+  counterId?: string | null;
+  /** Abonement: money of the line, signed. */
+  value?: Prisma.Decimal | null;
+  /** VISIT, VISIT_REVERSAL. */
+  bookingItemId?: string | null;
+  /** FREEZE. */
+  freezeId?: string | null;
 }

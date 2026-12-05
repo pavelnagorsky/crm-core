@@ -1,3 +1,4 @@
+import { certificateValidUntilOf } from './certificate-columns.rules.js';
 import { HttpStatus } from '@nestjs/common';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -56,7 +57,7 @@ export function certificateRedeemIneligibility(
       status: HttpStatus.CONFLICT,
       responseValue: {
         accountId,
-        validUntil: TimeUtils.dateOnlyStr(account.validUntil),
+        validUntil: TimeUtils.dateOnlyStr(certificateValidUntilOf(account)),
       },
     };
   if (!isValidAtLocation(account, check.locationId))

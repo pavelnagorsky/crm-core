@@ -9,6 +9,7 @@ import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
+import { PayrollModule } from '../payroll/payroll.module.js';
 import { CertificatesController } from './controllers/certificates.controller.js';
 import { ClientCertificatesController } from './controllers/client-certificates.controller.js';
 import { LocationCertificatesController } from './controllers/location-certificates.controller.js';
@@ -37,6 +38,7 @@ import { CertificateSendService } from './services/certificate-send.service.js';
     NotificationsModule,
     OrdersModule,
     PaymentsModule,
+    PayrollModule,
   ],
   controllers: [
     CertificatesController,

@@ -5,6 +5,9 @@ import { BookingItemWithAdjustments } from '../interfaces/booking-item-with-adju
 import { itemDiscount } from '../rules/booking-item-discount.rules.js';
 import { BookingItemAdjustmentResponseDto } from './booking-item-adjustment-response.dto.js';
 import { BookingItemDiscountChoiceResponseDto } from './booking-item-discount-choice-response.dto.js';
+import { BookingLineAbonementDto } from './booking-line-abonement.dto.js';
+import { AbonementChoiceMode } from '../../pricing/engine/enums/abonement-choice-mode.enum.js';
+import { TimeUtils } from '../../../shared/time/time.utils.js';
 
 export class BookingItemResponseDto {
   @ApiProperty({ type: String })
@@ -63,6 +66,22 @@ export class BookingItemResponseDto {
   })
   discountChoice: BookingItemDiscountChoiceResponseDto | null;
 
+  @ApiProperty({
+    type: () => BookingLineAbonementDto,
+    nullable: true,
+    description:
+      'The abonement that pays for the item (chargedPrice 0; popover «Оплачено абонементом · визит 8 из 10»); remaining - visits of the counter not written off yet. Null - the item goes at its price',
+  })
+  abonement: BookingLineAbonementDto | null;
+
+  @ApiProperty({
+    enum: AbonementChoiceMode,
+    enumName: 'AbonementChoiceMode',
+    description:
+      'The abonement choice kept when the booking is priced again: AUTO, NONE («Без абонемента», also after the abonement was frozen, transferred or refunded) or ACCOUNT',
+  })
+  abonementChoice: AbonementChoiceMode;
+
   @ApiProperty({ type: String })
   staffId: string;
 
@@ -100,6 +119,28 @@ export class BookingItemResponseDto {
         ? null
         : BookingItemAdjustmentResponseDto.fromEntity(discount);
     dto.discountChoice = BookingItemDiscountChoiceResponseDto.fromItem(item);
+    const counter = item.abonementCounter;
+    dto.abonement =
+      item.abonementAccountId &&
+      item.abonementCounterId &&
+      item.abonementVisitPrice &&
+      counter
+        ? Object.assign(new BookingLineAbonementDto(), {
+            accountId: item.abonementAccountId,
+            counterId: item.abonementCounterId,
+            name: counter.account.name,
+            visitPrice: MoneyUtils.format(item.abonementVisitPrice),
+            remaining: counter.balance,
+            total: counter.initialVisits,
+            validUntil:
+              counter.account.validUntil === null
+                ? null
+                : TimeUtils.dateOnlyStr(counter.account.validUntil),
+          })
+        : null;
+    dto.abonementChoice =
+      (item.abonementChoice as AbonementChoiceMode | null) ??
+      AbonementChoiceMode.AUTO;
     dto.staffId = item.staffId;
     dto.staffName = item.staffName;
     dto.startAt = item.startAt;

@@ -29,6 +29,7 @@ import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.constants.js';
 import { paymentIntent } from '../../payments/rules/payment-request-hash.js';
 import { OrderItemsConfirmed, OrderVoided } from '../events/order.events.js';
+import { OrderAbonementReleaseService } from './order-abonement-release.service.js';
 import { OrderAuditService } from './order-audit.service.js';
 import { OrderPaymentService } from './order-payment.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
@@ -49,6 +50,7 @@ export class OrderProductTransitionService {
     private readonly productPricing: OrderProductPricingService,
     private readonly loyalty: LoyaltyFacade,
     private readonly audits: OrderAuditService,
+    private readonly abonementReleases: OrderAbonementReleaseService,
   ) {}
 
   async confirmItems(
@@ -173,7 +175,11 @@ export class OrderProductTransitionService {
       this.assertActive(order.status);
       this.assertStandaloneOrder(order);
       await this.orderPayments.assertNothingPaid(tx, orderId);
-      // Its certificates must be untouched (409 CERTIFICATE_ALREADY_USED { accountIds }).
+      // Future bookings of its abonements go back to their own price first; a used abonement
+      // then fails the void below (409 ABONEMENT_ALREADY_USED) and the transaction rolls back.
+      await this.releaseAbonementBookings(tx, order);
+      // Its certificates and abonements must be untouched (409 CERTIFICATE_ALREADY_USED or
+      // ABONEMENT_ALREADY_USED { accountIds }).
       await this.loyalty.voidForSale(tx, {
         orderId,
         reason,
@@ -181,6 +187,13 @@ export class OrderProductTransitionService {
         actor,
       });
       await this.earnings.reverseForProductOrder(
+        locationId,
+        orderId,
+        reason,
+        actor,
+        tx,
+      );
+      await this.earnings.reverseForLoyaltyOrder(
         locationId,
         orderId,
         reason,
@@ -222,6 +235,22 @@ export class OrderProductTransitionService {
       );
       return { order: voided, changed: true };
     });
+  }
+
+  /** Takes the future bookings off every abonement the sale sold. */
+  private async releaseAbonementBookings(
+    tx: Prisma.TransactionClient,
+    order: OrderWithItems,
+  ): Promise<void> {
+    const itemIds = order.items
+      .filter((item) => item.type === OrderItemType.ABONEMENT)
+      .map((item) => item.id);
+    if (!itemIds.length) return;
+    const sold = await this.loyalty.soldAbonements(itemIds);
+    for (const abonement of [...sold.values()].sort((left, right) =>
+      left.id.localeCompare(right.id),
+    ))
+      await this.abonementReleases.release(tx, abonement.id);
   }
 
   async confirmProductItemsInTransaction(

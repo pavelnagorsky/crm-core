@@ -43,6 +43,8 @@ import { BookingStaffLoadService } from './services/booking-staff-load.service.j
 import { BookingStaffingPreviewService } from './services/booking-staffing-preview.service.js';
 import { PublicSlotPricingService } from './services/public-slot-pricing.service.js';
 import { BookingWriteLockService } from './services/booking-write-lock.service.js';
+import { BookingAbonementReleaseService } from './services/write/booking-abonement-release.service.js';
+import { BookingAbonementService } from './services/booking-abonement.service.js';
 import { BookingClientLinkService } from './services/write/booking-client-link.service.js';
 import { ClientNotificationsModule } from '../client-notifications/client-notifications.module.js';
 import { BookingLifecycleService } from './services/write/booking-lifecycle.service.js';
@@ -111,6 +113,8 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingLifecycleService,
     BookingRescheduleService,
     BookingClientLinkService,
+    BookingAbonementReleaseService,
+    BookingAbonementService,
     BookingPaymentService,
     BookingPaymentReadService,
 

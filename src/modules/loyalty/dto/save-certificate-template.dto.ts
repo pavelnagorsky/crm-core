@@ -15,7 +15,7 @@ import {
 import { IsOptionalPositivePrice } from '../../../shared/decorators/is-price.decorator.js';
 import { CERTIFICATE_VALIDITY_MAX_DAYS } from '../constants/loyalty.constants.js';
 import { CertificateAmountType } from '../enums/certificate-amount-type.enum.js';
-import { CertificateValidityUnit } from '../enums/certificate-validity-unit.enum.js';
+import { ValidityUnit } from '../enums/validity-unit.enum.js';
 import { CertificateTemplateInput } from '../interfaces/certificate-template-input.interface.js';
 
 const MAX_LOCATIONS = 500;
@@ -26,7 +26,10 @@ export class SaveCertificateTemplateDto implements CertificateTemplateInput {
   @MaxLength(100)
   name: string;
 
-  @ApiProperty({ enum: CertificateAmountType, enumName: 'CertificateAmountType' })
+  @ApiProperty({
+    enum: CertificateAmountType,
+    enumName: 'CertificateAmountType',
+  })
   @IsEnum(CertificateAmountType)
   amountType: CertificateAmountType;
 
@@ -55,11 +58,11 @@ export class SaveCertificateTemplateDto implements CertificateTemplateInput {
   validityValue: number;
 
   @ApiProperty({
-    enum: CertificateValidityUnit,
-    enumName: 'CertificateValidityUnit',
+    enum: ValidityUnit,
+    enumName: 'ValidityUnit',
   })
-  @IsEnum(CertificateValidityUnit)
-  validityUnit: CertificateValidityUnit;
+  @IsEnum(ValidityUnit)
+  validityUnit: ValidityUnit;
 
   @ApiProperty({
     type: Boolean,

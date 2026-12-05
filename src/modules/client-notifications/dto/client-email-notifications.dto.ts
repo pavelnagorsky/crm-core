@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { IsBoolean } from 'class-validator';
 
 /**
- * Emails about staff changes and about certificates; emails about the client's own actions
+ * Emails about staff changes, certificates and abonements; emails about the client's own actions
  * always go.
  */
 export class ClientEmailNotificationsDto {
@@ -33,4 +33,12 @@ export class ClientEmailNotificationsDto {
   })
   @IsBoolean()
   certificateExpiring: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'The abonement expires in 14 days with visits left, to the client of the abonement (default on)',
+  })
+  @IsBoolean()
+  abonementExpiring: boolean;
 }
