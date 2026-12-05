@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { PayrollNoteField } from '../../../shared/decorators/payroll-note-field.decorator.js';
 import {
   IsEnum,
   IsNotEmpty,
@@ -22,4 +23,7 @@ export class UpdateBookingStatusDto {
   @IsNotEmpty()
   @MaxLength(1000)
   reason?: string;
+
+  @PayrollNoteField()
+  payrollNote?: string;
 }

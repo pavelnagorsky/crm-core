@@ -30,3 +30,31 @@ export function expiringWhere(
       : [{ id: { in: [] } }],
   };
 }
+
+/**
+ * The client was not told yet about the current last day: `expiringNoticeFor` is empty or
+ * another day (an extension or a freeze moved it). `validUntil` is the column reference
+ * (`db.loyaltyAccount.fields.validUntil`).
+ */
+export function notToldExpiringWhere(
+  validUntil: Prisma.DateTimeFieldRefInput<'LoyaltyAccount'>,
+): Prisma.LoyaltyAccountWhereInput {
+  return {
+    OR: [
+      { expiringNoticeFor: null },
+      { NOT: { expiringNoticeFor: { equals: validUntil } } },
+    ],
+  };
+}
+
+/** The client was already told that the account ends on its current last day. */
+export function toldExpiring(account: {
+  validUntil: Date | null;
+  expiringNoticeFor: Date | null;
+}): boolean {
+  return (
+    account.validUntil !== null &&
+    account.expiringNoticeFor !== null &&
+    account.expiringNoticeFor.getTime() === account.validUntil.getTime()
+  );
+}

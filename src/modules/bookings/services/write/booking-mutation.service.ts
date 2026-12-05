@@ -9,7 +9,6 @@ import { OrderProductItemDto } from '../../../orders/dto/order-product-item.dto.
 import { OrderWithItems } from '../../../orders/interfaces/order-with-items.interface.js';
 import { LoyaltyFacade } from '../../../loyalty/loyalty.facade.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
-import { StaffEarningsService } from '../../../payroll/earnings/services/staff-earnings.service.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { CancelBookingDto } from '../../dto/cancel-booking.dto.js';
 import { UpdateBookingItemPriceDto } from '../../dto/update-booking-item-price.dto.js';
@@ -41,7 +40,6 @@ import { BookingRepricing } from '../../interfaces/booking-repricing.interface.j
 export class BookingMutationService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly staffEarnings: StaffEarningsService,
     private readonly orders: OrdersFacade,
     private readonly read: BookingReadService,
     private readonly write: BookingWriteLockService,
@@ -179,19 +177,15 @@ export class BookingMutationService {
             old.status === BookingStatus.COMPLETED &&
             (pricePatches.length > 0 || priced.repricing)
           ) {
-            const order = await this.orders.syncCompletedBooking(
-              result,
-              actor,
-              tx,
-            );
-            await this.staffEarnings.syncForCompletedBooking(
-              result,
-              actor,
-              tx,
-              order,
-            );
+            await this.orders.syncForBooking(tx, result, actor);
           }
-          await this.events.edited(tx, old, result, actor);
+          await this.events.edited(
+            tx,
+            old,
+            result,
+            actor,
+            dto.payrollNote?.trim() || null,
+          );
           await hooks.afterUpdate?.(result, tx);
           return result;
           // The hooks may complete, sell and pay the visit in the same transaction.
@@ -262,8 +256,12 @@ export class BookingMutationService {
     return this.lifecycle.cancel(booking, actor, cancelledBy, dto);
   }
 
-  delete(booking: BookingWithItems, actor: AuditActor): Promise<void> {
-    return this.lifecycle.delete(booking, actor);
+  delete(
+    booking: BookingWithItems,
+    actor: AuditActor,
+    payrollNote: string | null = null,
+  ): Promise<void> {
+    return this.lifecycle.delete(booking, actor, payrollNote);
   }
 
   /** Staff pick the source of a manual booking only; an online one keeps what was recorded. */

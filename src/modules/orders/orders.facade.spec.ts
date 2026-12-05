@@ -11,7 +11,12 @@ import {
   ProductStatus,
   ProductUnit,
 } from '@prisma/client';
+import { BookingStatus } from '../bookings/enums/booking-status.enum.js';
 import { createHash } from 'crypto';
+import {
+  OrderItemsConfirmed,
+  OrderItemsReturned,
+} from './events/order.events.js';
 import { PrismaErrorCode } from '../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
@@ -197,14 +202,6 @@ function setup() {
     reverseSaleItemQuantity: vi.fn(),
   };
   const staff = { resolveForProductSale: vi.fn().mockResolvedValue([]) };
-  const earnings = {
-    recordForProductOrder: vi.fn(),
-    reverseForProductOrder: vi.fn(),
-    reverseForLoyaltyOrder: vi.fn(),
-    recordForLoyaltySale: vi.fn(),
-    reverseForProductOrderItem: vi.fn(),
-    reverseForProductOrderItemAmount: vi.fn(),
-  };
   const clients = { findInBrand: vi.fn() };
   const locations = {
     findById: vi.fn().mockResolvedValue({
@@ -274,7 +271,6 @@ function setup() {
     products as never,
     inventory as never,
     staff as never,
-    earnings as never,
     persistence,
     orderPayments,
     productPricing as never,
@@ -284,7 +280,6 @@ function setup() {
   );
   const returns = new OrderReturnService(
     inventory as never,
-    earnings as never,
     persistence,
     stateAssertions,
     locations as never,
@@ -303,9 +298,8 @@ function setup() {
     new OrderCertificateSaleService(
       {} as never,
       {} as never,
-      earnings as never,
     ),
-    new OrderAbonementSaleService({} as never, {} as never, earnings as never),
+    new OrderAbonementSaleService({} as never, {} as never,),
   );
   const mutations = new OrderDraftMutationService(
     locations as never,
@@ -338,7 +332,6 @@ function setup() {
     products,
     inventory,
     staff,
-    earnings,
     events,
     locations,
     payments,
@@ -406,6 +399,21 @@ function confirmItemsHash(
       }),
     )
     .digest('hex');
+}
+
+/** The booking as a completed visit. */
+function completed<T>(booking: T): T {
+  return { ...(booking as object), status: BookingStatus.COMPLETED } as T;
+}
+
+/** The booking as a visit that is no longer completed. */
+function reopened<T>(booking: T): T {
+  return { ...(booking as object), status: BookingStatus.CONFIRMED } as T;
+}
+
+/** The booking as a cancelled visit. */
+function cancelled<T>(booking: T): T {
+  return { ...(booking as object), status: BookingStatus.CANCELLED } as T;
 }
 
 /** Completed booking with one service item; its price layers default to a plain 1500.00. */
@@ -650,7 +658,7 @@ describe('OrdersFacade', () => {
   });
 
   it('keeps owner custom price separate from discounts', async () => {
-    const { service, tx, products, inventory, earnings } = setup();
+    const { service, tx, products, inventory, events } = setup();
     products.resolveForSale.mockResolvedValue([product()]);
     tx.order.create.mockResolvedValue({ id: 'order-1' });
     tx.order.findFirst.mockResolvedValue(order(OrderStatus.ACTIVE));
@@ -683,7 +691,6 @@ describe('OrdersFacade', () => {
     expect(data.discountTotal.toFixed(2)).toBe('0.00');
     expect(data.totalAmount.toFixed(2)).toBe('15.00');
     expect(inventory.postSale).not.toHaveBeenCalled();
-    expect(earnings.recordForProductOrder).not.toHaveBeenCalled();
   });
 
   it('rejects custom price creation by staff', async () => {
@@ -734,7 +741,7 @@ describe('OrdersFacade', () => {
   });
 
   it('creates and confirms a multi-item product sale atomically', async () => {
-    const { service, tx, products, staff, inventory, earnings, events } =
+    const { service, tx, products, staff, inventory, events } =
       setup();
     const now = new Date('2026-10-01T10:00:00.000Z');
     const base = order(OrderStatus.ACTIVE);
@@ -821,7 +828,6 @@ describe('OrdersFacade', () => {
         lineCost: null,
       },
     ]);
-    earnings.recordForProductOrder.mockResolvedValue([]);
 
     const result = await service.create(
       'location-1',
@@ -874,21 +880,10 @@ describe('OrdersFacade', () => {
       ]),
       tx,
     );
-    expect(earnings.recordForProductOrder).toHaveBeenCalledWith(
-      'location-1',
-      'order-1',
-      now,
-      'BYN',
-      [
-        {
-          orderItemId: 'item-1',
-          staffId: 'staff-1',
-          amount: expect.objectContaining({}),
-          listAmount: expect.objectContaining({}),
-          description: 'Shampoo',
-        },
-      ],
+    expect(events.publish).toHaveBeenCalledWith(
       tx,
+      OrderItemsConfirmed,
+      expect.objectContaining({ data: { orderId: 'order-1' } }),
     );
     expect(tx.orderItem.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['item-1', 'item-2'] } },
@@ -915,7 +910,7 @@ describe('OrdersFacade', () => {
   });
 
   it('rejects fractional quantities for immediate piece product sales', async () => {
-    const { service, tx, products, inventory, earnings } = setup();
+    const { service, tx, products, inventory, events } = setup();
     products.resolveForSale.mockResolvedValue([product()]);
     tx.order.findFirst.mockResolvedValueOnce(null);
 
@@ -942,11 +937,10 @@ describe('OrdersFacade', () => {
     );
     expect(tx.order.upsert).not.toHaveBeenCalled();
     expect(inventory.postSale).not.toHaveBeenCalled();
-    expect(earnings.recordForProductOrder).not.toHaveBeenCalled();
   });
 
   it('returns an existing confirmed sale on idempotent retry', async () => {
-    const { service, tx, products, inventory, earnings, events } = setup();
+    const { service, tx, products, inventory, events } = setup();
     const existing = {
       ...order(OrderStatus.ACTIVE, OrderItemStatus.CONFIRMED),
       idempotencyKey: 'sale-key-1',
@@ -973,14 +967,13 @@ describe('OrdersFacade', () => {
     expect(products.resolveForSale).not.toHaveBeenCalled();
     expect(tx.order.upsert).not.toHaveBeenCalled();
     expect(inventory.postSale).not.toHaveBeenCalled();
-    expect(earnings.recordForProductOrder).not.toHaveBeenCalled();
     expect(events.publish).not.toHaveBeenCalled();
   });
 
   it.each([null, 'different-request-hash'])(
     'rejects a reused sale key with an unknown or different request (%s)',
     async (creationRequestHash) => {
-      const { service, tx, inventory, earnings, events } = setup();
+      const { service, tx, inventory, events } = setup();
       tx.order.findFirst.mockResolvedValueOnce({
         ...order(OrderStatus.ACTIVE, OrderItemStatus.CONFIRMED),
         creationRequestHash,
@@ -1004,7 +997,6 @@ describe('OrdersFacade', () => {
       });
       expect(tx.order.create).not.toHaveBeenCalled();
       expect(inventory.postSale).not.toHaveBeenCalled();
-      expect(earnings.recordForProductOrder).not.toHaveBeenCalled();
       expect(events.publish).not.toHaveBeenCalled();
     },
   );
@@ -1029,7 +1021,7 @@ describe('OrdersFacade', () => {
   });
 
   it('does not confirm any item when immediate sale stock posting fails', async () => {
-    const { service, tx, products, inventory, earnings } = setup();
+    const { service, tx, products, inventory, events } = setup();
     const draftOrder = {
       ...order(OrderStatus.ACTIVE),
       idempotencyKey: 'sale-key-1',
@@ -1066,11 +1058,10 @@ describe('OrdersFacade', () => {
     ).rejects.toThrow('insufficient stock');
 
     expect(tx.orderItem.updateMany).not.toHaveBeenCalled();
-    expect(earnings.recordForProductOrder).not.toHaveBeenCalled();
   });
 
   it('rejects voiding an order linked to a booking', async () => {
-    const { service, tx, inventory, earnings, events } = setup();
+    const { service, tx, inventory, events } = setup();
     tx.order.findFirst.mockResolvedValue({
       ...order(OrderStatus.ACTIVE, OrderItemStatus.CONFIRMED),
       bookingId: 'booking-1',
@@ -1093,7 +1084,6 @@ describe('OrdersFacade', () => {
     expect((error as AppException).errorCode).toBe(
       'ORDER_LINKED_BOOKING_VOID_NOT_ALLOWED',
     );
-    expect(earnings.reverseForProductOrder).not.toHaveBeenCalled();
     expect(inventory.reverseSale).not.toHaveBeenCalled();
     expect(tx.orderItem.updateMany).not.toHaveBeenCalled();
     expect(tx.order.update).not.toHaveBeenCalled();
@@ -1556,19 +1546,14 @@ describe('OrdersFacade', () => {
       items: [confirmedProduct],
     });
 
-    const removed = await service.removeDraftProductsForBooking(
-      {
+    const removed = await service.syncForBooking(tx as never, cancelled({
         id: 'booking-1',
         locationId: 'location-1',
-      } as never,
-      tx as never,
-    );
+      } as never), owner);
 
     expect(tx.orderItem.deleteMany).toHaveBeenCalledWith({
       where: {
-        orderId: 'order-1',
         id: { in: ['draft-product-1'] },
-        type: OrderItemType.PRODUCT,
         status: OrderItemStatus.DRAFT,
       },
     });
@@ -1603,7 +1588,6 @@ describe('OrdersFacade', () => {
       products,
       staff,
       inventory,
-      earnings,
       events,
       productPricing,
     } = setup();
@@ -1672,7 +1656,6 @@ describe('OrdersFacade', () => {
         lineCost: null,
       },
     ]);
-    earnings.recordForProductOrder.mockResolvedValue([]);
 
     const result = await service.confirmItems(
       'location-1',
@@ -1713,21 +1696,10 @@ describe('OrdersFacade', () => {
       ]),
       tx,
     );
-    expect(earnings.recordForProductOrder).toHaveBeenCalledWith(
-      'location-1',
-      'order-1',
-      expect.any(Date),
-      'BYN',
-      [
-        {
-          orderItemId: 'item-1',
-          staffId: 'staff-1',
-          amount: draftOrder.items[0].lineTotal,
-          listAmount: expect.objectContaining({}),
-          description: 'Shampoo',
-        },
-      ],
+    expect(events.publish).toHaveBeenCalledWith(
       tx,
+      OrderItemsConfirmed,
+      expect.objectContaining({ data: { orderId: 'order-1' } }),
     );
     expect(tx.orderItem.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1748,7 +1720,7 @@ describe('OrdersFacade', () => {
   });
 
   it('confirms only selected draft products and leaves the rest untouched', async () => {
-    const { service, tx, products, inventory, earnings } = setup();
+    const { service, tx, products, inventory, events } = setup();
     const active = order(OrderStatus.ACTIVE);
     const draftOrder = {
       ...active,
@@ -1782,7 +1754,6 @@ describe('OrdersFacade', () => {
         lineCost: null,
       },
     ]);
-    earnings.recordForProductOrder.mockResolvedValue([]);
 
     await service.confirmItems(
       'location-1',
@@ -1804,7 +1775,7 @@ describe('OrdersFacade', () => {
   });
 
   it('returns the existing order for a repeated group confirmation idempotency key', async () => {
-    const { service, tx, db, inventory, earnings } = setup();
+    const { service, tx, db, inventory, events } = setup();
     const hash = confirmItemsHash('location-1', 'order-1', ['item-1']);
     tx.orderOperation.create.mockRejectedValue({
       code: PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION,
@@ -1832,7 +1803,6 @@ describe('OrdersFacade', () => {
 
     expect(result.items[0].status).toBe(OrderItemStatus.CONFIRMED);
     expect(inventory.postSale).not.toHaveBeenCalled();
-    expect(earnings.recordForProductOrder).not.toHaveBeenCalled();
   });
 
   it('rejects a reused group confirmation idempotency key with different items', async () => {
@@ -1870,7 +1840,7 @@ describe('OrdersFacade', () => {
   });
 
   it('rejects service items in group confirmation without touching stock', async () => {
-    const { service, tx, inventory, earnings } = setup();
+    const { service, tx, inventory, events } = setup();
     const active = order(OrderStatus.ACTIVE);
     tx.order.findFirst.mockResolvedValue({
       ...active,
@@ -1903,11 +1873,10 @@ describe('OrdersFacade', () => {
     expect(error).toBeInstanceOf(AppException);
     expect((error as AppException).errorCode).toBe('ORDER_ITEM_NOT_DRAFT');
     expect(inventory.postSale).not.toHaveBeenCalled();
-    expect(earnings.recordForProductOrder).not.toHaveBeenCalled();
   });
 
   it('does not confirm any selected products when one stock write fails', async () => {
-    const { service, tx, products, inventory, earnings } = setup();
+    const { service, tx, products, inventory, events } = setup();
     const active = order(OrderStatus.ACTIVE);
     tx.order.findFirst.mockResolvedValue({
       ...active,
@@ -1938,7 +1907,6 @@ describe('OrdersFacade', () => {
     ).rejects.toThrow('insufficient stock');
 
     expect(tx.orderItem.updateMany).not.toHaveBeenCalled();
-    expect(earnings.recordForProductOrder).not.toHaveBeenCalled();
   });
 
   it('creates confirmed service lines when a booking is completed', async () => {
@@ -1971,8 +1939,7 @@ describe('OrdersFacade', () => {
     tx.order.findFirst.mockResolvedValueOnce(orderWithService);
     tx.order.update.mockResolvedValue(orderWithService);
 
-    const result = await service.syncCompletedBooking(
-      {
+    const result = await service.syncForBooking(tx as never, completed({
         id: 'booking-1',
         locationId: 'location-1',
         clientId: 'client-1',
@@ -1996,10 +1963,7 @@ describe('OrdersFacade', () => {
             endAt: new Date('2026-10-01T11:00:00.000Z'),
           },
         ],
-      } as never,
-      owner,
-      tx as never,
-    );
+      } as never), owner);
 
     expect(tx.order.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2036,7 +2000,7 @@ describe('OrdersFacade', () => {
         }),
       }),
     );
-    expect(result.items[0].bookingItemId).toBe('booking-item-1');
+    expect(result).toEqual([]);
   });
 
   it('rejects syncing completed booking services into a voided order', async () => {
@@ -2048,7 +2012,7 @@ describe('OrdersFacade', () => {
     });
 
     const error = await service
-      .syncCompletedBooking(bookingWithService('1500.00'), owner, tx as never)
+      .syncForBooking(tx as never, completed(bookingWithService('1500.00')), owner)
       .then(
         () => null,
         (caught: unknown) => caught,
@@ -2097,8 +2061,7 @@ describe('OrdersFacade', () => {
     tx.order.findFirst.mockResolvedValueOnce(orderWithNewService);
     tx.order.update.mockResolvedValue(orderWithNewService);
 
-    await service.syncCompletedBooking(
-      {
+    await service.syncForBooking(tx as never, completed({
         id: 'booking-1',
         locationId: 'location-1',
         clientId: 'client-1',
@@ -2122,10 +2085,7 @@ describe('OrdersFacade', () => {
             endAt: new Date('2026-10-01T11:00:00.000Z'),
           },
         ],
-      } as never,
-      owner,
-      tx as never,
-    );
+      } as never), owner);
 
     expect(tx.orderItem.update).not.toHaveBeenCalled();
     expect(tx.orderItem.create).toHaveBeenCalledWith(
@@ -2430,8 +2390,7 @@ describe('OrdersFacade', () => {
     tx.order.findFirst.mockResolvedValueOnce(orderWithVersionedService);
     tx.order.update.mockResolvedValue(orderWithVersionedService);
 
-    await service.syncCompletedBooking(
-      {
+    await service.syncForBooking(tx as never, completed({
         id: 'booking-1',
         locationId: 'location-1',
         clientId: 'client-1',
@@ -2455,10 +2414,7 @@ describe('OrdersFacade', () => {
             endAt: new Date('2026-10-01T11:00:00.000Z'),
           },
         ],
-      } as never,
-      owner,
-      tx as never,
-    );
+      } as never), owner);
 
     expect(tx.orderItem.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['service-item-old'] } },
@@ -2497,13 +2453,13 @@ describe('OrdersFacade', () => {
         chargedPrice: new Prisma.Decimal('1500.00'),
       });
 
-    await service.syncCompletedBooking(booking(), owner, tx as never);
-    await service.reverseCompletedBookingServices(booking(), tx as never);
-    await service.syncCompletedBooking(booking(), owner, tx as never);
-    await service.reverseCompletedBookingServices(booking(), tx as never);
-    await service.syncCompletedBooking(booking(), owner, tx as never);
+    await service.syncForBooking(tx as never, completed(booking()), owner);
+    await service.syncForBooking(tx as never, reopened(booking()), owner);
+    await service.syncForBooking(tx as never, completed(booking()), owner);
+    await service.syncForBooking(tx as never, reopened(booking()), owner);
+    await service.syncForBooking(tx as never, completed(booking()), owner);
     // A repeated sync after the cycles finds the line with its stored layers.
-    await service.syncCompletedBooking(booking(), owner, tx as never);
+    await service.syncForBooking(tx as never, completed(booking()), owner);
 
     const confirmed = state.order.items.filter(
       (item) => item.status === OrderItemStatus.CONFIRMED,
@@ -2529,21 +2485,9 @@ describe('OrdersFacade', () => {
     const { service, tx } = setup();
     const state = attachStatefulBookingOrder(tx);
 
-    await service.syncCompletedBooking(
-      bookingWithService('1500.00'),
-      owner,
-      tx as never,
-    );
-    await service.syncCompletedBooking(
-      bookingWithService('1200.00'),
-      owner,
-      tx as never,
-    );
-    await service.syncCompletedBooking(
-      bookingWithService('1800.00'),
-      owner,
-      tx as never,
-    );
+    await service.syncForBooking(tx as never, completed(bookingWithService('1500.00')), owner);
+    await service.syncForBooking(tx as never, completed(bookingWithService('1200.00')), owner);
+    await service.syncForBooking(tx as never, completed(bookingWithService('1800.00')), owner);
 
     const confirmed = state.order.items.filter(
       (item) => item.status === OrderItemStatus.CONFIRMED,
@@ -2561,16 +2505,8 @@ describe('OrdersFacade', () => {
     const { service, tx } = setup();
     const state = attachStatefulBookingOrder(tx);
 
-    await service.syncCompletedBooking(
-      bookingWithService('1500.00', 'staff-a', 'Anna'),
-      owner,
-      tx as never,
-    );
-    await service.syncCompletedBooking(
-      bookingWithService('1500.00', 'staff-b', 'Boris'),
-      owner,
-      tx as never,
-    );
+    await service.syncForBooking(tx as never, completed(bookingWithService('1500.00', 'staff-a', 'Anna')), owner);
+    await service.syncForBooking(tx as never, completed(bookingWithService('1500.00', 'staff-b', 'Boris')), owner);
 
     const confirmed = state.order.items.filter(
       (item) => item.status === OrderItemStatus.CONFIRMED,
@@ -2584,16 +2520,8 @@ describe('OrdersFacade', () => {
     const { service, tx } = setup();
     const state = attachStatefulBookingOrder(tx);
 
-    await service.syncCompletedBooking(
-      bookingWithService('1500.00'),
-      owner,
-      tx as never,
-    );
-    await service.syncCompletedBooking(
-      bookingWithService('1500.00'),
-      owner,
-      tx as never,
-    );
+    await service.syncForBooking(tx as never, completed(bookingWithService('1500.00')), owner);
+    await service.syncForBooking(tx as never, completed(bookingWithService('1500.00')), owner);
 
     const confirmed = state.order.items.filter(
       (item) => item.status === OrderItemStatus.CONFIRMED,
@@ -2630,11 +2558,7 @@ describe('OrdersFacade', () => {
       const state = attachStatefulBookingOrder(tx);
       state.bookingLayers = [surcharge, promotion];
 
-      await service.syncCompletedBooking(
-        bookingWithItem(discounted),
-        owner,
-        tx as never,
-      );
+      await service.syncForBooking(tx as never, completed(bookingWithItem(discounted)), owner);
 
       const created = tx.orderItem.create.mock.calls[0][0].data;
       expect(created.baseUnitPrice.toFixed(2)).toBe('50.00');
@@ -2658,14 +2582,10 @@ describe('OrdersFacade', () => {
       const state = attachStatefulBookingOrder(tx);
       state.bookingLayers = [surcharge, promotion];
 
-      await service.syncCompletedBooking(
-        bookingWithItem({
+      await service.syncForBooking(tx as never, completed(bookingWithItem({
           ...discounted,
           customPrice: new Prisma.Decimal('45.00'),
-        }),
-        owner,
-        tx as never,
-      );
+        })), owner);
 
       const created = tx.orderItem.create.mock.calls[0][0].data;
       expect(created.baseUnitPrice.toFixed(2)).toBe('50.00');
@@ -2709,7 +2629,7 @@ describe('OrdersFacade', () => {
       };
       state.order.items.push(legacy);
 
-      await service.syncCompletedBooking(bookingWithItem(), owner, tx as never);
+      await service.syncForBooking(tx as never, completed(bookingWithItem()), owner);
 
       expect(tx.orderItem.create).not.toHaveBeenCalled();
       expect(tx.orderItem.updateMany).not.toHaveBeenCalled();
@@ -2742,10 +2662,10 @@ describe('OrdersFacade', () => {
           staffPrice: new Prisma.Decimal('1500.00'),
         });
       state.bookingLayers = [level];
-      await service.syncCompletedBooking(booking(), owner, tx as never);
+      await service.syncForBooking(tx as never, completed(booking()), owner);
 
       state.bookingLayers = [personal];
-      await service.syncCompletedBooking(booking(), owner, tx as never);
+      await service.syncForBooking(tx as never, completed(booking()), owner);
 
       expect(tx.orderItem.updateMany).toHaveBeenCalledWith({
         where: { id: { in: ['service-item-1'] } },
@@ -2810,7 +2730,7 @@ describe('OrdersFacade', () => {
   });
 
   it('creates a partial product return with explicit quantity', async () => {
-    const { service, tx, inventory, earnings } = setup();
+    const { service, tx, inventory, events } = setup();
     const confirmed = {
       ...order(OrderStatus.ACTIVE, OrderItemStatus.CONFIRMED),
       items: [
@@ -2903,28 +2823,18 @@ describe('OrdersFacade', () => {
       tx,
       'return-item-1',
     );
-    expect(earnings.reverseForProductOrderItemAmount).toHaveBeenCalledWith(
-      'location-1',
-      'order-1',
-      'item-1',
-      expect.objectContaining({}),
-      'customer returned part',
-      owner,
+    expect(events.publish).toHaveBeenCalledWith(
       tx,
-      'return-item-1',
+      OrderItemsReturned,
       expect.objectContaining({
-        lineQuantity: expect.objectContaining({}),
-        returnedQuantity: expect.objectContaining({}),
+        data: { orderId: 'order-1', payrollNote: null },
       }),
     );
-    expect(
-      earnings.reverseForProductOrderItemAmount.mock.calls[0][3].toFixed(2),
-    ).toBe('30.00');
     expect(result.totalAmount.toFixed(2)).toBe('20.00');
   });
 
   it('rejects a product return quantity above the remaining quantity', async () => {
-    const { service, tx, inventory, earnings } = setup();
+    const { service, tx, inventory, events } = setup();
     const confirmed = order(OrderStatus.ACTIVE, OrderItemStatus.CONFIRMED);
     tx.order.findFirst.mockResolvedValue(confirmed);
 
@@ -2950,11 +2860,10 @@ describe('OrdersFacade', () => {
     );
     expect(tx.orderReturn.create).not.toHaveBeenCalled();
     expect(inventory.reverseSaleItemQuantity).not.toHaveBeenCalled();
-    expect(earnings.reverseForProductOrderItemAmount).not.toHaveBeenCalled();
   });
 
   it('rejects a fractional product return for piece items', async () => {
-    const { service, tx, inventory, earnings } = setup();
+    const { service, tx, inventory, events } = setup();
     const confirmed = order(OrderStatus.ACTIVE, OrderItemStatus.CONFIRMED);
     tx.order.findFirst.mockResolvedValue(confirmed);
 
@@ -2980,11 +2889,10 @@ describe('OrdersFacade', () => {
     );
     expect(tx.orderReturn.create).not.toHaveBeenCalled();
     expect(inventory.reverseSaleItemQuantity).not.toHaveBeenCalled();
-    expect(earnings.reverseForProductOrderItemAmount).not.toHaveBeenCalled();
   });
 
   it('returns the existing order on an idempotent return retry', async () => {
-    const { service, tx, inventory, earnings } = setup();
+    const { service, tx, inventory, events } = setup();
     const dto = {
       idempotencyKey: 'return-key-1',
       reason: 'customer returned part',
@@ -3039,7 +2947,6 @@ describe('OrdersFacade', () => {
 
     expect(result).toBe(existing);
     expect(inventory.reverseSaleItemQuantity).not.toHaveBeenCalled();
-    expect(earnings.reverseForProductOrderItemAmount).not.toHaveBeenCalled();
   });
 
   it('counts orders by status for the same search filters', async () => {

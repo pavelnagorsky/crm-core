@@ -98,6 +98,16 @@ export class OrderPersistenceService {
     `);
   }
 
+  /** Locks the visit order of a booking, if it has one, before it is read. */
+  lockBookingOrder(
+    tx: Prisma.TransactionClient,
+    bookingId: string,
+  ): Promise<unknown> {
+    return tx.$queryRaw(Prisma.sql`
+      SELECT "id" FROM "Order" WHERE "bookingId" = ${bookingId} FOR UPDATE
+    `);
+  }
+
   async lockSaleRequest(
     tx: Prisma.TransactionClient,
     locationId: string,
@@ -160,6 +170,17 @@ export class OrderPersistenceService {
       include: orderInclude,
     });
     return order && order.locationId === locationId ? order : null;
+  }
+
+  /** An order of any status, a visit order by its booking; null when unknown. */
+  findAnyInTransaction(
+    tx: Prisma.TransactionClient,
+    ref: { orderId: string } | { bookingId: string },
+  ): Promise<OrderWithItems | null> {
+    return tx.order.findUnique({
+      where: 'orderId' in ref ? { id: ref.orderId } : { bookingId: ref.bookingId },
+      include: orderInclude,
+    });
   }
 
   /** The booking of an order in the location (null for a sale). 404 for an unknown order. */

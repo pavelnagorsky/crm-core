@@ -10,7 +10,6 @@ import { LocationModule } from '../location/location.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
-import { PayrollModule } from '../payroll/payroll.module.js';
 import { ProductsModule } from '../products/products.module.js';
 import { PhoneVerificationModule } from '../phone-verification/phone-verification.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
@@ -75,7 +74,6 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     CalendarModule,
     ClientsModule,
     StaffModule,
-    PayrollModule,
     PricingModule,
     ServiceCatalogModule,
     ProductsModule,

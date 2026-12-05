@@ -11,7 +11,11 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
-import { expiringWhere } from '../../loyalty/rules/loyalty-expiring.rules.js';
+import {
+  expiringWhere,
+  notToldExpiringWhere,
+  toldExpiring,
+} from '../../loyalty/rules/loyalty-expiring.rules.js';
 import {
   certificateToday,
   isPastValidity,
@@ -38,8 +42,8 @@ const ABONEMENT = LoyaltyAccountType.ABONEMENT;
  * Hourly job of abonements (docs/loyalty-stage3-api.md, section 8): starts the terms whose start
  * deadline passed, burns the free visits of terms that ended, and from 12:00 of the account zone
  * reminds the client of a term that ends within 14 days with free visits left (once per last
- * day: a freeze or an extension moves the day and reminds again), with the staff summary of the
- * sale location in the same transaction. Only events are published here; the notices are sent
+ * day, marked in `expiringNoticeFor`: a freeze or an extension moves the day and reminds
+ * again), with the staff summary of the sale location in the same transaction. Only events are published here; the notices are sent
  * by their subscribers. Accounts go in batches, each under its own lock; a failure is logged and
  * left for the next run.
  */
@@ -125,6 +129,7 @@ export class AbonementExpiryService {
       type: ABONEMENT,
       balance: { gt: 0 },
       ...expiringWhere(timezones, now),
+      AND: [notToldExpiringWhere(this.db.loyaltyAccount.fields.validUntil)],
     };
     const groups = new Map<string, string[]>();
     let cursor: string | undefined;
@@ -168,23 +173,23 @@ export class AbonementExpiryService {
           where: { accountId: { in: ids } },
           select: { id: true, accountId: true, balance: true },
         });
-        const told = await this.alreadyReminded(tx, ids);
         const reminded: AbonementExpiringCandidate[] = [];
         for (const id of ids) {
           const account = locked.get(id);
           if (
             !account?.validUntil ||
             account.status !== LoyaltyAccountStatus.ACTIVE ||
-            isPastValidity(account.validUntil, certificateToday(now, account.timezone))
+            isPastValidity(account.validUntil, certificateToday(now, account.timezone)) ||
+            toldExpiring(account)
           )
             continue;
           const validUntil = TimeUtils.dateOnlyStr(account.validUntil);
-          if (told.get(id)?.has(validUntil)) continue;
           const visits = freeVisits(
             counters.filter((counter) => counter.accountId === id),
             reserved,
           );
           if (visits <= 0) continue;
+          await this.loyalty.markExpiringNotice(tx, id, account.validUntil);
           await this.publisher.publish(tx, AbonementExpiring, {
             brandId: account.brandId,
             locationId,
@@ -212,33 +217,6 @@ export class AbonementExpiryService {
       for (const id of ids) reminded += await this.remindGroup(locationId, [id], now);
       return reminded;
     }
-  }
-
-  /**
-   * The last days each abonement was already reminded of: the reminder event itself is the mark
-   * (kept 30 days after delivery, longer than the 14-day window).
-   */
-  private async alreadyReminded(
-    tx: Prisma.TransactionClient,
-    ids: string[],
-  ): Promise<Map<string, Set<string>>> {
-    const events = await tx.domainEvent.findMany({
-      where: {
-        type: AbonementExpiring.type,
-        subjectType: AuditEntity.LOYALTY_ACCOUNT,
-        subjectId: { in: ids },
-      },
-      select: { subjectId: true, data: true },
-    });
-    const told = new Map<string, Set<string>>();
-    for (const event of events) {
-      const data = event.data as { validUntil?: unknown } | null;
-      if (!event.subjectId || typeof data?.validUntil !== 'string') continue;
-      const days = told.get(event.subjectId) ?? new Set<string>();
-      days.add(data.validUntil);
-      told.set(event.subjectId, days);
-    }
-    return told;
   }
 
   /** Runs `work` on the locked account in its own transaction. */

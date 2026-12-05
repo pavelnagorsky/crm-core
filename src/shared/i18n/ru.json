@@ -760,6 +760,16 @@
     "CORRECTION": "Корректировка",
     "LOYALTY_SALE_COMMISSION": "Процент с сертификатов и абонементов"
   },
+  "earningChangeReason": {
+    "VISIT_EDITED": "визит изменён",
+    "VISIT_CANCELLED": "визит отменён",
+    "VISIT_REOPENED": "визит снова не завершён",
+    "VISIT_DELETED": "визит удалён",
+    "PRODUCT_RETURNED": "возврат товара",
+    "SALE_VOIDED": "продажа аннулирована",
+    "LOYALTY_REFUNDED": "возврат денег за сертификат или абонемент",
+    "BONUS_PART_CHANGED": "изменилась оплата бонусами"
+  },
   "salaryMode": {
     "ADDITIVE": "Оклад добавляется к начислениям",
     "GUARANTEED_MINIMUM": "Гарантированный минимум"
@@ -826,7 +836,8 @@
       "corrections": "Корректировки",
       "toPay": "К выплате",
       "totalToPay": "Итого к выплате",
-      "fallbackSheet": "сотрудник"
+      "fallbackSheet": "сотрудник",
+      "correctionFor": "Поправка за {date}"
     },
     "staff": {
       "sheet": "Сотрудники"

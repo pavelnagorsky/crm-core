@@ -819,12 +819,14 @@ BonusReachDto {
   влияет.
 - Пример: стрижка 60,00 (Анна, 40%) и маникюр 40,00 (Ольга, 30%), оплачено 20 бонусами. Доли 12,00 и 8,00. Анна: 40% от
   48,00 = 19,20 вместо 24,00. Ольга: 30% от 32,00 = 9,60 вместо 12,00.
-- Пересчёт: услуги - `StaffEarningsService.syncForCompletedBooking` (разница строкой, как при смене цены), товары -
-  путь `recordForProductOrder` и обратные операции. Оплату бонусами записывают после завершения визита или вместе с ним,
-  а замена и отмена оплаты меняют долю, поэтому новый подписчик `payroll.bonus-part` на `payment.recorded`,
-  `payment.replaced`, `payment.voided`, `payment.refunded` (только заказы с оплатой `BONUS`, план мастера с включённым
-  правилом) вызывает пересчёт заказа. План берётся на дату начисления, как сейчас: смена правила прошлые начисления не
-  меняет.
+- Пересчёт идёт через синхронизацию зарплаты (docs/refactoring-plan.md, Ф2, D1). Бонусная доля строки - вход
+  `CommissionSourceLine.bonusPart` (сейчас всегда 0): подписчик `payroll.earnings` (модуль `payroll-sync`) заполняет
+  его из доли бонусов по строкам, `CommissionTargetCalculator` вычитает его из базы, когда план включает правило, а
+  `StaffEarningSyncService.syncSource` пишет разницу строкой с `changeReason = BONUS_PART_CHANGED`. Отдельного подписчика
+  `payroll.bonus-part` нет: `payroll.earnings` слушает ещё `payment.recorded`, `payment.replaced`, `payment.voided`,
+  `payment.refunded` и пересчитывает визит или продажу этого заказа. Строка поправки закрытого дня уходит в открытый
+  период (`EarningPlacementPolicy`). План и ставка строки фиксированы её первой записью: смена правила прошлые
+  начисления не меняет.
 - Начисление хранит вычтенное: `StaffEarning.bonusPaidAmount Decimal?` (сумма бонусной доли, вычтенная из базы; `null` -
   правило не действовало). `StaffEarningResponseDto` += `bonusPaidAmount: string | null`. В зарплатной ведомости и
   карточке начисления кабинет пишет «Из базы вычтено 12,00 BYN, оплаченных бонусами».

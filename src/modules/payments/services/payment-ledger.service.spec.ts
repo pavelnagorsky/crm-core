@@ -257,6 +257,8 @@ describe('PaymentLedgerService.record with certificates', () => {
     expect(loyalty.redeem.mock.calls[0][1]).toMatchObject({
       accountId: 'acc-a',
       paymentId: 'new-0',
+      paymentOperationId: change.operation.id,
+      replacedAmount: null,
       orderId: 'order-1',
       bookingId: 'booking-1',
       clientId: 'client-1',
@@ -382,6 +384,8 @@ describe('PaymentLedgerService.record with certificates', () => {
     expect(loyalty.reverseRedeem.mock.invocationCallOrder[0]).toBeLessThan(
       loyalty.redeem.mock.invocationCallOrder[0],
     );
+    // The ledger compares it with the new amount to tell the client only of a change.
+    expect(loyalty.redeem.mock.calls[0][1].replacedAmount).toEqual(d('1500'));
   });
 
   it('replacing with another certificate unlinks the client of the first one', async () => {
@@ -407,7 +411,10 @@ describe('PaymentLedgerService.record with certificates', () => {
       accountId: 'acc-a',
       keepClientLink: false,
     });
-    expect(loyalty.redeem.mock.calls[0][1]).toMatchObject({ accountId: 'acc-b' });
+    expect(loyalty.redeem.mock.calls[0][1]).toMatchObject({
+      accountId: 'acc-b',
+      replacedAmount: null,
+    });
   });
 });
 

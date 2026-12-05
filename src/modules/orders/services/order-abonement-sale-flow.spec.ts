@@ -1,3 +1,4 @@
+import { OrderVoided } from '../events/order.events.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { OrderAbonementSaleService } from './order-abonement-sale.service.js';
 import { OrderCreationService } from './order-creation.service.js';
@@ -9,7 +10,7 @@ import { OrderStatus } from '@prisma/client';
 const none = undefined as never;
 
 describe('abonement sale validation', () => {
-  const abonementSales = new OrderAbonementSaleService(none, none, none);
+  const abonementSales = new OrderAbonementSaleService(none, none);
   const creation = new OrderCreationService(
     none,
     none,
@@ -104,10 +105,9 @@ describe('void of a sale with abonements', () => {
         return Promise.resolve([]);
       }),
     };
-    const earnings = {
-      reverseForProductOrder: vi.fn(),
-      reverseForLoyaltyOrder: vi.fn().mockImplementation(() => {
-        calls.push('reverseForLoyaltyOrder');
+    const audits = {
+      record: vi.fn().mockImplementation((_tx: unknown, type: { type: string }) => {
+        calls.push(type.type);
         return Promise.resolve();
       }),
     };
@@ -116,15 +116,14 @@ describe('void of a sale with abonements', () => {
       none,
       { reverseSale: vi.fn() } as never,
       none,
-      earnings as never,
       persistence as never,
       { assertNothingPaid: vi.fn() } as never,
       none,
       loyalty as never,
-      { record: vi.fn() } as never,
+      audits as never,
       releases as never,
     );
-    return { service, loyalty, releases, earnings, calls, persistence };
+    return { service, loyalty, releases, audits, calls, persistence };
   }
 
   beforeEach(() => {
@@ -137,36 +136,41 @@ describe('void of a sale with abonements', () => {
     });
   });
 
-  it('releases the future bookings, voids the untouched abonements and reverses the commission', async () => {
-    const { service, loyalty, releases, earnings, calls } = setup([
+  it('releases the future bookings, voids the untouched abonements and publishes the void for payroll', async () => {
+    const { service, loyalty, releases, audits, calls } = setup([
       { id: 'item-a', type: 'ABONEMENT' },
       { id: 'item-b', type: 'ABONEMENT' },
       { id: 'item-p', type: 'PRODUCT' },
     ]);
-    await service.void('loc-1', 'order-1', 'oops', actor);
+    await service.void('loc-1', 'order-1', 'oops', actor, 'Ошибка кассира');
     expect(loyalty.soldAbonements).toHaveBeenCalledWith(['item-a', 'item-b']);
     expect(releases.release).toHaveBeenCalledTimes(2);
     expect(calls).toEqual([
       'release:acc-a',
       'release:acc-b',
       'voidForSale',
-      'reverseForLoyaltyOrder',
+      OrderVoided.type,
     ]);
     expect(loyalty.voidForSale).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({ orderId: 'order-1', reason: 'oops' }),
     );
-    expect(earnings.reverseForLoyaltyOrder).toHaveBeenCalledWith(
+    expect(audits.record).toHaveBeenCalledWith(
+      tx,
+      OrderVoided,
+      null,
       'loc-1',
       'order-1',
-      'oops',
+      expect.anything(),
+      expect.anything(),
       actor,
-      tx,
+      expect.anything(),
+      { payrollNote: 'Ошибка кассира' },
     );
   });
 
   it('fails with ABONEMENT_ALREADY_USED and changes nothing else when an abonement has visits', async () => {
-    const { service, loyalty, earnings } = setup([
+    const { service, loyalty, audits } = setup([
       { id: 'item-a', type: 'ABONEMENT' },
     ]);
     const error = Object.assign(new Error('used'), {
@@ -177,7 +181,7 @@ describe('void of a sale with abonements', () => {
     await expect(service.void('loc-1', 'order-1', 'oops', actor)).rejects.toBe(
       error,
     );
-    expect(earnings.reverseForLoyaltyOrder).not.toHaveBeenCalled();
+    expect(audits.record).not.toHaveBeenCalled();
     expect(tx.order.update).not.toHaveBeenCalled();
   });
 

@@ -624,7 +624,7 @@ RefundAbonementDto {
   value, если резерва нет. Статус `EXPIRED`, если резерва нет; иначе счёт остаётся `ACTIVE` до последнего списания или
   возврата резерва. `occurredAt` - как у сертификатов.
 - **Напоминание клиенту.** В 12:00 по поясу счёта, `validUntil` через 14 дней, свободных визитов > 0: событие
-  `loyalty.abonement-expiring` (одно на счёт, отметка - `SmsMessage`/`EmailMessage` с `accountId`, как у сертификатов).
+  `loyalty.abonement-expiring` (одно на последний день, отметка - `LoyaltyAccount.expiringNoticeFor`, как у сертификатов).
 - **Сводка сотрудникам.** Вместе со сводкой сертификатов: по филиалу продажи, раз в день, абонементы со свободными
   визитами, истекающие через 14 дней - событие `loyalty.abonements-expiring` `{ count, visits, until }`.
 
@@ -691,7 +691,7 @@ LoyaltyMovementDto { opening: string; sold: string; redeemed: string; expired: s
 - `{visits}` - свободные визиты с числительным («3 визита»), `{link}` - короткая ссылка на страницу записи филиала
   продажи (без страницы - без ссылки). Письмо: карточка абонемента (название, осталось, до какого числа, где действует),
   кнопка «Записаться».
-- Отправляет подписчик `loyalty.abonement-expiring` с `DomainEventInbox`, как уведомления сертификатов. Подписчик (`AbonementNoticesService`) живёт в модуле `loyalty-abonement-notices`, очередь `loyalty-abonement-notices.events`: ему нужны страницы записи (`BookingChannelsModule`), которые `loyalty-abonements` не подключает. Повтор события и второе событие по тому же счёту ничего не шлют (отметка - `SmsMessage` с `accountId` или письмо `abonement-expiring` с `accountId` в данных; `ClientNotificationsFacade.hasAbonementSms`, `NotificationsService.hasAbonementEmail`).
+- Отправляет подписчик `loyalty.abonement-expiring` с `DomainEventInbox`, как уведомления сертификатов. Подписчик (`AbonementNoticesService`) живёт в `client-notifications/loyalty` (`ClientLoyaltyNoticesModule`), очередь `client-notifications.abonements`: модуль отдельный, потому что ему нужны страницы записи (`BookingChannelsModule`), а они импортируют bookings. Повтор события ничего не шлёт (отметка в инбоксе). Повтор напоминания задача не публикует: `expiringNoticeFor` уже равен `validUntil`. Событие, у которого последний день уже сдвинулся, ничего не шлёт.
 - Настройки филиала: ключ `abonementExpiring` в картах `email` (boolean) и `sms` (`{ enabled, text }`), как `certificateExpiring`; `defaults.ABONEMENT_EXPIRING`. Переменные текста: `{salon}`, `{name}`, `{visits}`, `{validUntil}`, `{link}`; при проверке длины имя считается в 20 знаков.
 - `{link}` - `klendo.by/b/<slug>` (первая опубликованная страница филиала продажи): отдельного короткого кода у страницы нет, он есть только у записи. В письме - полный `https://.../b/<slug>`. Без страницы ссылки нет: в SMS пропадает «: ссылка», в письме - кнопка. «Где действует» в письме - филиалы с услугами состава.
 - Сотрудникам: `ABONEMENTS_EXPIRING` в теме `CERTIFICATES` (подпись темы и раздела настроек - «Сертификаты и
@@ -799,14 +799,14 @@ LoyaltyMovementDto { opening: string; sold: string; redeemed: string; expired: s
   Позиция перешла на другой абонемент - `VISIT_REVERSAL` со старого и `VISIT` на новый. После синхронизации счёт,
   чей срок уже прошёл, сгорает сразу (отменённая запись из резерва не ждёт часовой задачи).
 - **Ручное списание:** повтор с тем же `idempotencyKey` возвращает карточку без второго списания. Ключ хранится в
-  данных события `loyalty.abonement-visit-written-off` (поле `idempotencyKey`, только у `WRITE_OFF`). Без `counterId`
+  строке `WRITE_OFF` (`LoyaltyEntry.idempotencyKey`, уникален в пределах счёта). Без `counterId`
   у PER_SERVICE и чужой `counterId` - 400 `VALIDATION_ERROR { field: counterId }`.
 - **«Вернуть».** Способ обязателен только при учёте оплат филиала продажи и `amount > 0`, иначе его не должно быть
   (400 `VALIDATION_ERROR { field: method }`). При `amount` 0 строка `VOID` без `refundAmount`, процент продавцу не
   снимается, событие `refundAmount: '0.00'`. Порядок блокировок: ключ оплаты, заказ продажи, счёт, записи.
 - **Напоминание клиенту** - как сводка сертификатов: с 12:00 пояса счёта, `validUntil` в пределах 14 дней (не ровно
-  14), свободных визитов > 0. Отметка - само событие `loyalty.abonement-expiring` с этим `validUntil` (события
-  хранятся 30 дней): заморозка или продление, сдвинувшие последний день, дают новое напоминание. Сводка сотрудникам
+  14), свободных визитов > 0. Отметка - `LoyaltyAccount.expiringNoticeFor` (последний день, о котором напомнили):
+  заморозка или продление, сдвинувшие последний день, дают новое напоминание. Сводка сотрудникам
   `loyalty.abonements-expiring` - по филиалу продажи в той же транзакции, только по абонементам, о которых только что
   напомнили, `locationId` - филиал продажи.
 

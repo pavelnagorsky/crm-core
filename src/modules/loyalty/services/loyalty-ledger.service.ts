@@ -3,7 +3,9 @@ import { AbonementFreeze, Prisma } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { BrandService } from '../../brand/services/brand.service.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { CERTIFICATE_UNIQUE_ATTEMPTS } from '../constants/loyalty.constants.js';
 import { LOYALTY_ACCOUNT_INCLUDE } from '../constants/loyalty-account.include.js';
 import { AbonementCounterMode } from '../enums/abonement-counter-mode.enum.js';
@@ -12,6 +14,7 @@ import { LoyaltyAccountStatus } from '../enums/loyalty-account-status.enum.js';
 import { LoyaltyAccountType } from '../enums/loyalty-account-type.enum.js';
 import { LoyaltyEntryKind } from '../enums/loyalty-entry-kind.enum.js';
 import { ValidityUnit } from '../enums/validity-unit.enum.js';
+import { CertificateRedeemed } from '../events/loyalty.events.js';
 import { AbonementBurntVisits } from '../interfaces/abonement-burnt-visits.interface.js';
 import { AbonementFreezeResult } from '../interfaces/abonement-freeze-result.interface.js';
 import { AbonementLedgerPlan } from '../interfaces/abonement-ledger-plan.interface.js';
@@ -114,7 +117,10 @@ const day = (date: Date): string => TimeUtils.dateOnlyStr(date);
  */
 @Injectable()
 export class LoyaltyLedgerService {
-  constructor(private readonly brands: BrandService) {}
+  constructor(
+    private readonly brands: BrandService,
+    private readonly publisher: DomainEventPublisher,
+  ) {}
 
   /** Locks the accounts in id order and reads them; missing ids are absent from the map. */
   async lockAccounts(
@@ -258,6 +264,19 @@ export class LoyaltyLedgerService {
           }
         : {}),
     });
+    // The client of the certificate learns that the payment spent it, unless the payment only
+    // replaces one that spent the same amount of it.
+    if (!input.replacedAmount?.equals(input.amount))
+      await this.publisher.publish(tx, CertificateRedeemed, {
+        locationId: input.locationId,
+        actor: input.actor,
+        subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.id },
+        data: {
+          accountId: account.id,
+          amount: input.amount.toFixed(2),
+          paymentOperationId: input.paymentOperationId,
+        },
+      });
     return { account: updated, linkedClient: link };
   }
 
@@ -596,13 +615,47 @@ export class LoyaltyLedgerService {
         { free: Math.max(0, free) },
       );
     const plan = planAbonementWriteOff(state, counterId, input.visits);
-    await this.writeAbonementEntries(tx, account, plan, {
-      occurredAt: input.occurredAt,
-      actor: input.actor,
-      locationId: input.locationId,
-      reason: input.reason,
-    });
+    await this.writeAbonementEntries(
+      tx,
+      account,
+      plan,
+      {
+        occurredAt: input.occurredAt,
+        actor: input.actor,
+        locationId: input.locationId,
+        reason: input.reason,
+      },
+      { idempotencyKey: input.idempotencyKey },
+    );
     return this.saveAbonement(tx, account.id, state, plan, {});
+  }
+
+  /**
+   * The client was told the account ends on `validUntil`: the expiring notice of this last day
+   * does not go again. The caller holds the account lock.
+   */
+  async markExpiringNotice(
+    tx: Tx,
+    accountId: string,
+    validUntil: Date,
+  ): Promise<void> {
+    await tx.loyaltyAccount.update({
+      where: { id: accountId },
+      data: { expiringNoticeFor: validUntil },
+    });
+  }
+
+  /** A manual write-off with this request key was already written to the abonement. */
+  async writeOffDone(
+    tx: Tx,
+    accountId: string,
+    idempotencyKey: string,
+  ): Promise<boolean> {
+    const entry = await tx.loyaltyEntry.findUnique({
+      where: { accountId_idempotencyKey: { accountId, idempotencyKey } },
+      select: { id: true },
+    });
+    return entry !== null;
   }
 
   /**
@@ -1281,6 +1334,7 @@ export class LoyaltyLedgerService {
         value: entry.value ?? null,
         bookingItemId: entry.bookingItemId ?? null,
         freezeId: entry.freezeId ?? null,
+        idempotencyKey: entry.idempotencyKey ?? null,
         reason: meta.reason ?? null,
         occurredAt,
         createdById: meta.actor.id ?? null,

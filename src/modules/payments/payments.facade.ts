@@ -7,7 +7,6 @@ import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { DomainEventType } from '../domain-events/interfaces/domain-event-type.interface.js';
 import { DomainEventPublisher } from '../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../location/services/location.service.js';
-import { LoyaltyFacade } from '../loyalty/loyalty.facade.js';
 import { PaymentChangeKind } from './enums/payment-change-kind.enum.js';
 import {
   PaymentRecorded,
@@ -26,7 +25,6 @@ import { VoidPaymentCommand } from './interfaces/void-payment-command.interface.
 import { PaymentLedgerService } from './services/payment-ledger.service.js';
 import { PaymentReadService } from './services/payment-read.service.js';
 import { paymentAuditPayload } from './rules/payment-audit.rules.js';
-import { redeemNoticeRecords } from './rules/payment-redeem-notice.rules.js';
 import { assertPaymentAllowedByTracking } from './rules/payment-tracking.rules.js';
 
 const AUDIT_EVENT_BY_CHANGE: Record<PaymentChangeKind, AuditEvent> = {
@@ -58,7 +56,6 @@ export class PaymentsFacade {
     private readonly ledger: PaymentLedgerService,
     private readonly reads: PaymentReadService,
     private readonly locations: LocationService,
-    private readonly loyalty: LoyaltyFacade,
     private readonly publisher: DomainEventPublisher,
   ) {}
 
@@ -172,7 +169,7 @@ export class PaymentsFacade {
     return this.reads.totalsByOrders(orderIds, client);
   }
 
-  /** Order history entry and certificate notices of a journal write, in the transaction of the write. */
+  /** The payment event with the order history entry of a journal write, in the transaction of the write. */
   private async publishChange(
     tx: Prisma.TransactionClient,
     change: PaymentChange,
@@ -192,14 +189,5 @@ export class PaymentsFacade {
         payload: paymentAuditPayload(change, bookingId),
       },
     });
-    // The «оплачено сертификатом» notice of each new or changed certificate amount.
-    for (const record of redeemNoticeRecords(change))
-      await this.loyalty.publishRedeemed(tx, {
-        accountId: record.accountId!,
-        amount: record.amount,
-        locationId: change.locationId,
-        paymentOperationId: change.operation.id,
-        actor,
-      });
   }
 }

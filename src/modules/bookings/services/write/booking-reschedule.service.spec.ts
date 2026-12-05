@@ -54,7 +54,6 @@ function setup() {
     staff as never,
     location as never,
     {} as never,
-    {} as never,
     { lockActiveLocation: vi.fn(), lockUnchangedBooking: vi.fn() } as never,
     new BookingSlotLockService(staff as never, calendar as never),
     { cancelPendingForBooking: vi.fn() } as never,
@@ -103,7 +102,7 @@ describe('Parallel booking rescheduling', () => {
       db,
     );
     // The move is published in its own transaction.
-    expect(events.edited).toHaveBeenCalledExactlyOnceWith(db, old, old, actor);
+    expect(events.edited).toHaveBeenCalledExactlyOnceWith(db, old, old, actor, null);
   });
 
   it('changes only the specified saved item and preserves all prices', async () => {

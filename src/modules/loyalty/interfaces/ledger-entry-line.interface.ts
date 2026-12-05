@@ -17,4 +17,6 @@ export interface EntryLine extends LedgerPlannedEntry {
   bookingItemId?: string | null;
   /** FREEZE. */
   freezeId?: string | null;
+  /** WRITE_OFF by hand: the key of the request, unique per account. */
+  idempotencyKey?: string | null;
 }

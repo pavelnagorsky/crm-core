@@ -41,6 +41,7 @@ function account(
     issuedAt: new Date('2026-06-10T10:00:00Z'),
     voidedAt: null,
     voidReason: null,
+    expiringNoticeFor: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     locations: [{ locationId: 'l1' }, { locationId: 'l2' }],

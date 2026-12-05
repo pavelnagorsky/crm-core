@@ -25,8 +25,6 @@ export const AbonementVisitWrittenOff = defineDomainEvent<{
   visits: number;
   balance: number;
   bookingId: string | null;
-  /** WRITE_OFF: the key of the request, a retry with it does not write off again. */
-  idempotencyKey?: string | null;
 }>('loyalty.abonement-visit-written-off');
 
 /** A freeze was added or ended early; `validUntil` is the last day after it. */

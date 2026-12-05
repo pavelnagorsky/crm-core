@@ -29,6 +29,7 @@ import {
   assertNoPaymentExpected,
 } from '../rules/payment-expectations.rules.js';
 import { recordedPaymentDate } from '../rules/payment-occurred-at.rules.js';
+import { replacedCertificateAmount } from '../rules/payment-replaced-certificate.rules.js';
 import {
   planPaymentParts,
   requiredPaymentAmount,
@@ -209,6 +210,11 @@ export class PaymentLedgerService {
           accountId: record.accountId,
           amount: record.amount,
           paymentId: record.id,
+          paymentOperationId: operation.id,
+          replacedAmount: replacedCertificateAmount(
+            previous?.payments ?? [],
+            record.accountId,
+          ),
           orderId: command.orderId,
           bookingId: command.bookingId,
           locationId: command.locationId,

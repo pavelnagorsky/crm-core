@@ -1,12 +1,12 @@
 import { AuditEvent, LoyaltyAccountStatus } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
-import { CertificateExpired } from '../../loyalty/events/loyalty.events.js';
-import { LOYALTY_SYSTEM_ACTOR_NAME } from '../../loyalty/constants/loyalty.constants.js';
+import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
 import {
-  certificateAccount,
-  certificateRow,
-  d,
-} from '../testing/certificate.factory.js';
+  CertificateExpired,
+  CertificateExpiring,
+} from '../../loyalty/events/loyalty.events.js';
+import { LOYALTY_SYSTEM_ACTOR_NAME } from '../../loyalty/constants/loyalty.constants.js';
+import { certificateAccount, d } from '../testing/certificate.factory.js';
 import { CertificatesExpiring } from '../events/loyalty-certificates.events.js';
 import { CertificateExpiryService } from './certificate-expiry.service.js';
 
@@ -25,16 +25,11 @@ function setup(options: { expire?: Account[]; warn?: Account[] } = {}) {
       account,
     ]),
   );
-  const tx = {
-    loyaltyAccount: {
-      findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) =>
-        certificateRow({ ...accounts.get(where.id) }),
-      ),
-    },
-  };
+  const tx = { marker: 'tx' };
   const db = {
     $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => run(tx)),
     loyaltyAccount: {
+      fields: { validUntil: 'validUntil-ref' },
       groupBy: vi.fn().mockResolvedValue([{ timezone: 'Europe/Minsk' }]),
       // The notice query is the one with a balance condition; both honour the id cursor.
       findMany: vi.fn(
@@ -73,20 +68,17 @@ function setup(options: { expire?: Account[]; warn?: Account[] } = {}) {
       account: certificateAccount(),
       changed: true,
     })),
-  };
-  const notices = {
-    expiring: vi.fn().mockResolvedValue({ sms: true, email: false }),
+    markExpiringNotice: vi.fn(async () => undefined),
   };
   const events = { publish: vi.fn() };
-  const publisher = { publish: vi.fn().mockResolvedValue('event-1') };
+  const published = new RecordingPublisher();
   const service = new CertificateExpiryService(
     db as never,
     loyalty as never,
-    notices as never,
     events as never,
-    publisher as never,
+    published.publisher,
   );
-  return { service, db, tx, loyalty, notices, events, publisher };
+  return { service, db, tx, loyalty, events, published };
 }
 
 const account = (id: string, overrides: Partial<Account> = {}) =>
@@ -213,18 +205,31 @@ describe('expiring notices', () => {
   const soon = (id: string, overrides: Partial<Account> = {}) =>
     account(id, { validUntil: new Date('2026-12-01T00:00:00Z'), ...overrides });
 
-  it('warns the client under the lock of the certificate, in the transaction', async () => {
-    const { service, notices, tx, loyalty } = setup({ warn: [soon('a1')] });
+  it('marks the last day and publishes loyalty.certificate-expiring under the lock, in the transaction', async () => {
+    const { service, tx, loyalty, published } = setup({ warn: [soon('a1')] });
     const result = await service.runOnce(NOON_MINSK);
     expect(result).toEqual({ expired: 0, used: 0, notified: 1 });
     expect(loyalty.lockAccounts).toHaveBeenCalledWith(tx, ['a1']);
-    expect(notices.expiring).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'a1' }),
+    expect(loyalty.markExpiringNotice).toHaveBeenCalledWith(
       tx,
+      'a1',
+      new Date('2026-12-01T00:00:00Z'),
     );
+    const event = published.expectPublished(CertificateExpiring, {
+      accountId: 'a1',
+      balance: '35.00',
+      validUntil: '2026-12-01',
+    });
+    expect(event.tx).toBe(tx);
+    expect(event.input).toMatchObject({
+      brandId: 'brand',
+      locationId: 'l1',
+      subject: { type: 'LOYALTY_ACCOUNT', id: 'a1' },
+      actor: { role: AuditActorRole.SYSTEM },
+    });
   });
 
-  it('asks for ACTIVE certificates with a client and a balance, within 14 days, in zones past 12:00', async () => {
+  it('asks for ACTIVE certificates with a client and a balance, within 14 days, in zones past 12:00, not told about this last day', async () => {
     const { service, db } = setup({ warn: [soon('a1')] });
     await service.runOnce(NOON_MINSK);
     const where = db.loyaltyAccount.findMany.mock.calls.find(
@@ -241,17 +246,25 @@ describe('expiring notices', () => {
           validUntil: { lte: new Date('2026-12-04T00:00:00Z') },
         },
       ],
+      AND: [
+        {
+          OR: [
+            { expiringNoticeFor: null },
+            { NOT: { expiringNoticeFor: { equals: expect.anything() } } },
+          ],
+        },
+      ],
     });
   });
 
   it('does not warn before 12:00 of the zone', async () => {
-    const { service, notices, db } = setup({ warn: [soon('a1')] });
+    const { service, db, published } = setup({ warn: [soon('a1')] });
     expect(await service.runOnce(MORNING_MINSK)).toEqual({
       expired: 0,
       used: 0,
       notified: 0,
     });
-    expect(notices.expiring).not.toHaveBeenCalled();
+    published.expectNotPublished();
     expect(
       db.loyaltyAccount.findMany.mock.calls.some(
         ([args]) => args.where.balance,
@@ -259,16 +272,27 @@ describe('expiring notices', () => {
     ).toBe(false);
   });
 
-  it('counts a certificate once, whichever channel went; none went: not counted', async () => {
-    const { service, notices } = setup({ warn: [soon('a1'), soon('a2')] });
-    notices.expiring
-      .mockResolvedValueOnce({ sms: false, email: true })
-      .mockResolvedValueOnce({ sms: false, email: false });
+  it('a certificate already told about its current last day is a no-op on a rerun', async () => {
+    const told = soon('a1', {
+      expiringNoticeFor: new Date('2026-12-01T00:00:00Z'),
+    });
+    const { service, loyalty, published } = setup({ warn: [told] });
+    expect((await service.runOnce(NOON_MINSK)).notified).toBe(0);
+    expect(loyalty.markExpiringNotice).not.toHaveBeenCalled();
+    published.expectNotPublished();
+  });
+
+  it('a last day moved by an extension is told again', async () => {
+    const extended = soon('a1', {
+      expiringNoticeFor: new Date('2026-11-25T00:00:00Z'),
+    });
+    const { service, published } = setup({ warn: [extended] });
     expect((await service.runOnce(NOON_MINSK)).notified).toBe(1);
+    published.expectPublished(CertificateExpiring, { validUntil: '2026-12-01' });
   });
 
   it('skips a certificate that lost its client, its balance or its ACTIVE status before the lock', async () => {
-    const { service, notices } = setup({
+    const { service, loyalty, published } = setup({
       warn: [
         soon('nobody', { clientId: null }),
         soon('empty', { balance: d('0.00') }),
@@ -276,26 +300,29 @@ describe('expiring notices', () => {
       ],
     });
     expect((await service.runOnce(NOON_MINSK)).notified).toBe(0);
-    expect(notices.expiring).not.toHaveBeenCalled();
+    expect(loyalty.markExpiringNotice).not.toHaveBeenCalled();
+    published.expectNotPublished();
   });
 
-  it('a failing notice rolls back its location, which is retried certificate by certificate', async () => {
-    const { service, notices, publisher } = setup({
+  it('a failing mark rolls back its location, which is retried certificate by certificate', async () => {
+    const { service, loyalty, published } = setup({
       warn: [soon('a1'), soon('a2')],
     });
-    notices.expiring
-      .mockRejectedValueOnce(new Error('queue down'))
-      .mockRejectedValueOnce(new Error('queue down'))
-      .mockResolvedValueOnce({ sms: true, email: true });
+    loyalty.markExpiringNotice
+      .mockRejectedValueOnce(new Error('deadlock'))
+      .mockRejectedValueOnce(new Error('deadlock'))
+      .mockResolvedValue(undefined);
     expect((await service.runOnce(NOON_MINSK)).notified).toBe(1);
-    expect(publisher.publish).toHaveBeenCalledTimes(1);
-    expect(publisher.publish.mock.calls[0][2].data).toMatchObject({
-      count: 1,
-    });
+    const summaries = published.published.filter(
+      (event) => event.type === CertificatesExpiring.type,
+    );
+    expect(summaries.map((event) => event.input.data)).toEqual([
+      expect.objectContaining({ count: 1 }),
+    ]);
   });
 
-  it('publishes one summary per sale location in the transaction of the notices', async () => {
-    const { service, tx, publisher } = setup({
+  it('publishes one summary per sale location in the transaction of the marks', async () => {
+    const { service, tx, published } = setup({
       warn: [
         soon('a1', { balance: d('35.00') }),
         soon('a2', {
@@ -306,30 +333,22 @@ describe('expiring notices', () => {
       ],
     });
     expect((await service.runOnce(NOON_MINSK)).notified).toBe(3);
-    expect(publisher.publish).toHaveBeenCalledTimes(2);
-    expect(publisher.publish).toHaveBeenCalledWith(tx, CertificatesExpiring, {
+    const summary = published.expectPublished(CertificatesExpiring, {
+      count: 2,
+      balance: '50.50',
+      currency: 'BYN',
+      until: '2026-12-03',
+    });
+    expect(summary.tx).toBe(tx);
+    expect(summary.input).toMatchObject({
       locationId: 'l1',
       actor: { name: LOYALTY_SYSTEM_ACTOR_NAME, role: AuditActorRole.SYSTEM },
-      data: {
-        count: 2,
-        balance: '50.50',
-        currency: 'BYN',
-        until: '2026-12-03',
-      },
     });
-    expect(publisher.publish.mock.calls[1][2]).toMatchObject({
-      locationId: 'l2',
-      data: { count: 1, balance: '20.00', until: '2026-12-01' },
+    published.expectPublished(CertificatesExpiring, {
+      count: 1,
+      balance: '20.00',
+      until: '2026-12-01',
     });
-  });
-
-  it('counts only certificates whose client was told; nobody told: no summary', async () => {
-    const { service, notices, publisher } = setup({
-      warn: [soon('a1'), soon('a2')],
-    });
-    notices.expiring.mockResolvedValue({ sms: false, email: false });
-    expect((await service.runOnce(NOON_MINSK)).notified).toBe(0);
-    expect(publisher.publish).not.toHaveBeenCalled();
   });
 });
 

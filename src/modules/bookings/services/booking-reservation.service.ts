@@ -9,7 +9,6 @@ import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { OrdersFacade } from '../../orders/orders.facade.js';
-import { StaffEarningsService } from '../../payroll/earnings/services/staff-earnings.service.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { bookingWithItemsInclude } from '../constants/booking-with-items.include.js';
 import { BookingCreationOutcome } from '../interfaces/booking-creation-outcome.interface.js';
@@ -29,7 +28,6 @@ export class BookingReservationService {
     private readonly calendar: CalendarFacade,
     private readonly slots: BookingSlotLockService,
     private readonly orders: OrdersFacade,
-    private readonly staffEarnings: StaffEarningsService,
     private readonly clients: ClientsService,
     private readonly bookingPayment: BookingPaymentService,
     private readonly events: BookingEventsService,
@@ -266,20 +264,8 @@ export class BookingReservationService {
       name: 'System',
       role: AuditActorRole.SYSTEM,
     };
-    if (status === BookingStatus.COMPLETED) {
-      const order = await this.orders.syncCompletedBooking(
-        booking,
-        operationActor,
-        tx,
-      );
-      await this.staffEarnings.recordForCompletedBooking(booking, tx, order);
-      await this.staffEarnings.syncForCompletedBooking(
-        booking,
-        operationActor,
-        tx,
-        order,
-      );
-    }
+    if (status === BookingStatus.COMPLETED)
+      await this.orders.syncForBooking(tx, booking, operationActor);
     const productsAdded =
       manualProducts.length > 0
         ? await this.orders.addDraftProductsToBookingOrder(

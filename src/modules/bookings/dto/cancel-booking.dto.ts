@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { PayrollNoteField } from '../../../shared/decorators/payroll-note-field.decorator.js';
 import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { TrimString } from '../../../shared/transforms/trim-string.transform.js';
 
@@ -15,4 +16,7 @@ export class CancelBookingDto {
   @IsNotEmpty()
   @MaxLength(1000)
   reason?: string;
+
+  @PayrollNoteField()
+  payrollNote?: string;
 }

@@ -1,10 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
-import { AuditEntity } from '../audit/enums/audit-entity.enum.js';
-import { DomainEventPublisher } from '../domain-events/services/domain-event-publisher.service.js';
-import { CertificateRedeemed } from './events/loyalty.events.js';
-import { PublishCertificateRedeemedInput } from './interfaces/publish-certificate-redeemed-input.interface.js';
+import { CertificateNoticeRow } from './constants/certificate-notice.include.js';
 import { IFrontendConfig } from '../../config/interfaces/frontend-config.interface.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { CertificateLedgerRange } from './interfaces/certificate-ledger-range.interface.js';
@@ -93,7 +90,6 @@ export class LoyaltyFacade {
     private readonly orderReads: CertificateOrderReadsService,
     private readonly abonementTemplates: AbonementTemplatesService,
     config: ConfigService,
-    private readonly publisher: DomainEventPublisher,
     private readonly abonementCoverage: AbonementCoverageService,
     private readonly abonementReserveQuery: AbonementReserveQuery,
   ) {
@@ -235,6 +231,15 @@ export class LoyaltyFacade {
     return this.ledger.writeOff(tx, input);
   }
 
+  /** A manual write-off with this request key was already written to the abonement. */
+  abonementWriteOffDone(
+    tx: Tx,
+    accountId: string,
+    idempotencyKey: string,
+  ): Promise<boolean> {
+    return this.ledger.writeOffDone(tx, accountId, idempotencyKey);
+  }
+
   /** A freeze: checks, the freeze row, FREEZE moving the last day later. */
   freezeAbonement(
     tx: Tx,
@@ -253,25 +258,21 @@ export class LoyaltyFacade {
 
   // ─── Notifications ─────────────────────────────────────────────────────────
 
-  /**
-   * A payment spent a certificate: publishes `CertificateRedeemed` in the payment transaction,
-   * once per certificate whose amount in this payment is new or changed (a replacement that
-   * leaves the amount as it was does not repeat the notice).
-   */
-  async publishRedeemed(
+  /** The certificate with its client for a notice; null when there is none. */
+  certificateForNotice(
+    accountId: string,
+    tx?: Tx,
+  ): Promise<CertificateNoticeRow | null> {
+    return this.accounts.findCertificateForNotice(accountId, tx);
+  }
+
+  /** The client was told the account ends on `validUntil`; the caller holds the account lock. */
+  markExpiringNotice(
     tx: Tx,
-    input: PublishCertificateRedeemedInput,
+    accountId: string,
+    validUntil: Date,
   ): Promise<void> {
-    await this.publisher.publish(tx, CertificateRedeemed, {
-      locationId: input.locationId,
-      actor: input.actor,
-      subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: input.accountId },
-      data: {
-        accountId: input.accountId,
-        amount: new Prisma.Decimal(input.amount).toFixed(2),
-        paymentOperationId: input.paymentOperationId,
-      },
-    });
+    return this.ledger.markExpiringNotice(tx, accountId, validUntil);
   }
 
   // ─── Templates ─────────────────────────────────────────────────────────────
@@ -392,6 +393,14 @@ export class LoyaltyFacade {
     orderItemIds: readonly string[],
   ): Promise<Map<string, SoldAbonement>> {
     return this.orderReads.abonementsByOrderItems(orderItemIds);
+  }
+
+  /** Money given back per sold certificate or abonement line, by order item id. */
+  refundedByOrderItems(
+    orderItemIds: readonly string[],
+    tx?: Tx,
+  ): Promise<Map<string, Prisma.Decimal>> {
+    return this.orderReads.refundedByOrderItems(orderItemIds, tx);
   }
 
   // ─── Online booking ────────────────────────────────────────────────────────

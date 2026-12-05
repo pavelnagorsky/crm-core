@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
-import { LoyaltyAccountType } from '@prisma/client';
+import { LoyaltyAccountType, LoyaltyEntryKind, Prisma } from '@prisma/client';
 import { SoldAbonement } from '../interfaces/sold-abonement.interface.js';
 import { SoldCertificate } from '../interfaces/sold-certificate.interface.js';
 import {
@@ -95,5 +95,32 @@ export class CertificateOrderReadsService {
         },
       ]),
     );
+  }
+
+  /**
+   * Money given back to the buyer per sold certificate or abonement line (sum of `refundAmount` on VOID),
+   * by order item id; lines without a refund are absent. Payroll lowers the seller commission by it.
+   */
+  async refundedByOrderItems(
+    orderItemIds: readonly string[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<Map<string, Prisma.Decimal>> {
+    const ids = [...new Set(orderItemIds)];
+    if (!ids.length) return new Map();
+    const entries = await (tx ?? this.db).loyaltyEntry.findMany({
+      where: {
+        kind: LoyaltyEntryKind.VOID,
+        refundAmount: { not: null },
+        account: { orderItemId: { in: ids } },
+      },
+      select: { refundAmount: true, account: { select: { orderItemId: true } } },
+    });
+    const refunded = new Map<string, Prisma.Decimal>();
+    for (const entry of entries) {
+      const itemId = entry.account.orderItemId;
+      if (!itemId || !entry.refundAmount) continue;
+      refunded.set(itemId, (refunded.get(itemId) ?? new Prisma.Decimal(0)).add(entry.refundAmount));
+    }
+    return refunded;
   }
 }

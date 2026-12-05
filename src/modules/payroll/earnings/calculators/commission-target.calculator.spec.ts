@@ -1,0 +1,186 @@
+import {
+  CommissionBase,
+  EarningChangeReason,
+  Prisma,
+  StaffEarningType,
+} from '@prisma/client';
+import { CompensationPlanWithRates } from '../../compensation/interfaces/compensation-plan-with-rates.interface.js';
+import { CommissionSourceLine } from '../interfaces/commission-source-line.interface.js';
+import { CommissionTargetCalculator } from './commission-target.calculator.js';
+import { EarningCalculator } from './earning.calculator.js';
+
+const d = (value: string) => new Prisma.Decimal(value);
+
+function plan(
+  overrides: Partial<CompensationPlanWithRates> = {},
+): CompensationPlanWithRates {
+  return {
+    id: 'plan-1',
+    commissionBase: CommissionBase.CHARGED,
+    serviceCommissionPercent: d('40'),
+    productCommissionPercent: d('10'),
+    loyaltySaleCommissionPercent: d('5'),
+    serviceRates: [],
+    ...overrides,
+  } as CompensationPlanWithRates;
+}
+
+function line(overrides: Partial<CommissionSourceLine>): CommissionSourceLine {
+  return {
+    lineKey: 'booking-item:item-1',
+    type: StaffEarningType.SERVICE_COMMISSION,
+    staffId: 'anna',
+    active: true,
+    originalOn: new Date('2026-11-28'),
+    correctionReason: EarningChangeReason.VISIT_EDITED,
+    description: 'Стрижка',
+    refs: {},
+    ...overrides,
+  };
+}
+
+const service = (prices: Partial<CommissionSourceLine> = {}) =>
+  line({
+    serviceId: 'service-1',
+    listPrice: d('100.00'),
+    chargedPrice: d('80.00'),
+    customPrice: null,
+    ...prices,
+  });
+
+const product = (fields: Partial<CommissionSourceLine> = {}) =>
+  line({
+    lineKey: 'order-item:item-1',
+    type: StaffEarningType.PRODUCT_COMMISSION,
+    lineTotal: d('90.00'),
+    listLineTotal: d('100.00'),
+    quantity: d('3'),
+    returnedQuantity: d('0'),
+    returnedLineTotal: d('0'),
+    ...fields,
+  });
+
+const loyalty = (fields: Partial<CommissionSourceLine> = {}) =>
+  line({
+    lineKey: 'order-item:item-1',
+    type: StaffEarningType.LOYALTY_SALE_COMMISSION,
+    price: d('200.00'),
+    refundedAmount: d('0'),
+    ...fields,
+  });
+
+describe('CommissionTargetCalculator', () => {
+  const calculator = new CommissionTargetCalculator(new EarningCalculator());
+
+  it('earns nothing for an inactive line, a line without a master or without a plan', () => {
+    expect(calculator.target(service({ active: false }), plan())).toBeNull();
+    expect(calculator.target(service({ staffId: null }), plan())).toBeNull();
+    expect(calculator.target(service(), null)).toBeNull();
+    expect(
+      calculator.target(service(), plan({ serviceCommissionPercent: null })),
+    ).toBeNull();
+  });
+
+  it.each([
+    [CommissionBase.CHARGED, null, '80.00', '32.00'],
+    [CommissionBase.LIST, null, '100.00', '40.00'],
+    [CommissionBase.CHARGED, '60.00', '60.00', '24.00'],
+    [CommissionBase.LIST, '60.00', '100.00', '40.00'],
+    [CommissionBase.LIST, '130.00', '130.00', '52.00'],
+  ])(
+    'takes a visit commission from the right price (plan %s, own price %s)',
+    (commissionBase, customPrice, base, amount) => {
+      const target = calculator.target(
+        service({ customPrice: customPrice ? d(customPrice) : null }),
+        plan({ commissionBase }),
+      );
+      expect(target?.base.toFixed(2)).toBe(base);
+      expect(target?.amount.toFixed(2)).toBe(amount);
+      expect(target?.planId).toBe('plan-1');
+    },
+  );
+
+  it('takes a visit paid by an abonement from the visit price, or from the list price with LIST', () => {
+    const visit = service({
+      listPrice: d('40.00'),
+      chargedPrice: d('40.00'),
+      abonementVisitPrice: d('27.69'),
+    });
+    expect(calculator.target(visit, plan())?.amount.toFixed(2)).toBe('11.08');
+    expect(
+      calculator
+        .target(visit, plan({ commissionBase: CommissionBase.LIST }))
+        ?.amount.toFixed(2),
+    ).toBe('16.00');
+  });
+
+  it('uses the rate of the service when the plan has one', () => {
+    const target = calculator.target(
+      service(),
+      plan({
+        serviceRates: [
+          { serviceId: 'service-1', commissionPercent: d('50') },
+        ] as CompensationPlanWithRates['serviceRates'],
+      }),
+    );
+    expect(target?.amount.toFixed(2)).toBe('40.00');
+  });
+
+  it('keeps the rate the line already earns at over the plan of today (B12)', () => {
+    expect(
+      calculator.target(service(), plan(), d('30'))?.amount.toFixed(2),
+    ).toBe('24.00');
+    expect(
+      calculator
+        .target(product(), plan({ productCommissionPercent: null }), d('8'))
+        ?.amount.toFixed(2),
+    ).toBe('7.20');
+  });
+
+  it('takes back the returned money of a product line with the CHARGED base', () => {
+    const target = calculator.target(
+      product({ returnedQuantity: d('1'), returnedLineTotal: d('30.00') }),
+      plan(),
+    );
+    expect(target?.amount.toFixed(2)).toBe('6.00');
+    expect(target?.base.toFixed(2)).toBe('60.00');
+  });
+
+  it('takes back the same share of a LIST base as of the quantity', () => {
+    const lines = [d('1'), d('2')].map((returnedQuantity) =>
+      calculator.target(
+        product({ returnedQuantity }),
+        plan({ commissionBase: CommissionBase.LIST }),
+      ),
+    );
+    // 10% of 100.00 less 10% of 33.33, then of 66.67.
+    expect(lines.map((target) => target?.amount.toFixed(2))).toEqual([
+      '6.67',
+      '3.33',
+    ]);
+  });
+
+  it('earns nothing for a product line returned in full', () => {
+    const target = calculator.target(
+      product({ returnedQuantity: d('3'), returnedLineTotal: d('90.00') }),
+      plan({ commissionBase: CommissionBase.LIST }),
+    );
+    expect(target?.amount.toFixed(2)).toBe('0.00');
+  });
+
+  it('takes back commission x refunded / price of a sold certificate or abonement', () => {
+    expect(calculator.target(loyalty(), plan())?.amount.toFixed(2)).toBe(
+      '10.00',
+    );
+    expect(
+      calculator
+        .target(loyalty({ refundedAmount: d('50.00') }), plan())
+        ?.amount.toFixed(2),
+    ).toBe('7.50');
+    expect(
+      calculator
+        .target(loyalty({ refundedAmount: d('200.00') }), plan())
+        ?.amount.toFixed(2),
+    ).toBe('0.00');
+  });
+});

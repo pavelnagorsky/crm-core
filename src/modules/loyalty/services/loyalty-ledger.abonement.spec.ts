@@ -8,6 +8,7 @@ import { LoyaltyEntryKind } from '../enums/loyalty-entry-kind.enum.js';
 import { ValidityUnit } from '../enums/validity-unit.enum.js';
 import { AbonementSaleTerms } from '../interfaces/abonement-sale-terms.interface.js';
 import { LoyaltyLedgerService } from './loyalty-ledger.service.js';
+import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
 
 const d = (value: string | number) => new Prisma.Decimal(value);
 const actor = { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER };
@@ -191,7 +192,7 @@ function setup() {
   const brands = {
     nextAbonementNumber: vi.fn(async () => 31),
   } as unknown as BrandService;
-  const ledger = new LoyaltyLedgerService(brands);
+  const ledger = new LoyaltyLedgerService(brands, new RecordingPublisher().publisher);
   const tx = db.tx as unknown as Prisma.TransactionClient;
   const issue = (saleTerms = terms()) =>
     ledger.issueAbonement(tx, {
@@ -325,6 +326,7 @@ describe('LoyaltyLedgerService: abonements', () => {
       reason: 'Забыли отметить',
       locationId: 'loc',
       occurredAt: new Date('2026-03-05T10:00:00Z'),
+      idempotencyKey: 'key-1',
       actor,
     };
     await expect(s.ledger.writeOff(s.tx, input)).rejects.toMatchObject({
@@ -336,6 +338,8 @@ describe('LoyaltyLedgerService: abonements', () => {
     expect(s.journal(account.id).slice(-1)).toEqual([
       [K.WRITE_OFF, -2, '-66.66'],
     ]);
+    // The line keeps the key of the request: a retry finds it.
+    expect(s.db.entries.at(-1)?.idempotencyKey).toBe('key-1');
   });
 
   it('expiry keeps the reserve, the extension returns what burnt', async () => {

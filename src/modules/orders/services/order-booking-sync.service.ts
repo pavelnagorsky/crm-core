@@ -13,6 +13,7 @@ import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { BookingWithItems } from '../../bookings/interfaces/booking-with-items.interface.js';
+import { BookingStatus } from '../../bookings/enums/booking-status.enum.js';
 import { BookingVisitsService } from '../../bookings/visits/services/booking-visits.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { OrderUpdated } from '../events/order.events.js';
@@ -45,29 +46,54 @@ export class OrderBookingSyncService {
     private readonly productPricing: OrderProductPricingService,
   ) {}
 
-  async removeDraftProductsForBooking(
-    booking: BookingWithItems,
+  /**
+   * The order of a visit follows the visit (docs/refactoring-plan.md, D13): a completed visit has
+   * its services confirmed at its prices, any other visit has none; a cancelled or deleted visit
+   * loses its draft products. Runs under the order lock (B20) in the caller's transaction; the
+   * caller holds the booking lock. Returns the removed draft lines, for the journal of the change.
+   */
+  async syncForBooking(
     tx: Prisma.TransactionClient,
+    booking: BookingWithItems,
+    actor: AuditActor,
   ): Promise<Record<string, unknown>[]> {
+    if (booking.status === BookingStatus.COMPLETED && !booking.deletedAt) {
+      await this.syncCompletedBooking(booking, actor, tx);
+      return [];
+    }
+    await this.persistence.lockBookingOrder(tx, booking.id);
     const order = await tx.order.findUnique({
       where: { location: ACTIVE_LOCATION_WHERE, bookingId: booking.id },
       include: orderInclude,
     });
     if (!order || order.locationId !== booking.locationId) return [];
-    const draftProducts = order.items.filter(
+    const confirmedServices = order.items.filter(
       (item) =>
-        item.type === OrderItemType.PRODUCT &&
-        item.status === OrderItemStatus.DRAFT,
+        item.type === OrderItemType.SERVICE &&
+        item.status === OrderItemStatus.CONFIRMED,
     );
-    if (draftProducts.length === 0) return [];
-    await tx.orderItem.deleteMany({
-      where: {
-        orderId: order.id,
-        id: { in: draftProducts.map((item) => item.id) },
-        type: OrderItemType.PRODUCT,
-        status: OrderItemStatus.DRAFT,
-      },
-    });
+    const closed =
+      !!booking.deletedAt || booking.status === BookingStatus.CANCELLED;
+    const draftProducts = closed
+      ? order.items.filter(
+          (item) =>
+            item.type === OrderItemType.PRODUCT &&
+            item.status === OrderItemStatus.DRAFT,
+        )
+      : [];
+    if (confirmedServices.length === 0 && draftProducts.length === 0) return [];
+    if (confirmedServices.length > 0)
+      await tx.orderItem.updateMany({
+        where: { id: { in: confirmedServices.map((item) => item.id) } },
+        data: { status: OrderItemStatus.REVERSED },
+      });
+    if (draftProducts.length > 0)
+      await tx.orderItem.deleteMany({
+        where: {
+          id: { in: draftProducts.map((item) => item.id) },
+          status: OrderItemStatus.DRAFT,
+        },
+      });
     await this.persistence.refreshTotals(tx, booking.locationId, order.id);
     return draftProducts.map((item) => ({
       orderItemId: item.id,
@@ -93,11 +119,12 @@ export class OrderBookingSyncService {
     });
   }
 
-  async syncCompletedBooking(
+  private async syncCompletedBooking(
     booking: BookingWithItems,
     actor: AuditActor,
     tx: Prisma.TransactionClient,
   ): Promise<OrderWithItems> {
+    await this.persistence.lockBookingOrder(tx, booking.id);
     const existing = await tx.order.findUnique({
       where: { location: ACTIVE_LOCATION_WHERE, bookingId: booking.id },
       include: orderInclude,
@@ -181,26 +208,6 @@ export class OrderBookingSyncService {
     for (const { orderItemId, id: _id, ...layer } of rows)
       byLine.set(orderItemId, [...(byLine.get(orderItemId) ?? []), layer]);
     return byLine;
-  }
-
-  async reverseCompletedBookingServices(
-    booking: BookingWithItems,
-    tx: Prisma.TransactionClient,
-  ): Promise<OrderWithItems | null> {
-    const order = await tx.order.findUnique({
-      where: { location: ACTIVE_LOCATION_WHERE, bookingId: booking.id },
-      include: orderInclude,
-    });
-    if (!order || order.locationId !== booking.locationId) return null;
-    await tx.orderItem.updateMany({
-      where: {
-        orderId: order.id,
-        type: OrderItemType.SERVICE,
-        status: OrderItemStatus.CONFIRMED,
-      },
-      data: { status: OrderItemStatus.REVERSED },
-    });
-    return this.persistence.refreshTotals(tx, booking.locationId, order.id);
   }
 
   async addDraftProductToBookingOrder(

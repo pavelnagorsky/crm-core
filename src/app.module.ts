@@ -37,12 +37,13 @@ import { LocationModule } from './modules/location/location.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { OrdersModule } from './modules/orders/orders.module.js';
 import { PayrollModule } from './modules/payroll/payroll.module.js';
+import { PayrollSyncModule } from './modules/payroll-sync/payroll-sync.module.js';
 import { ClientNotificationsModule } from './modules/client-notifications/client-notifications.module.js';
+import { ClientLoyaltyNoticesModule } from './modules/client-notifications/loyalty/client-loyalty-notices.module.js';
 import { StaffNotificationsModule } from './modules/staff-notifications/staff-notifications.module.js';
 import { DomainEventsModule } from './modules/domain-events/domain-events.module.js';
 import { CertificateLookupModule } from './modules/loyalty/lookup/certificate-lookup.module.js';
 import { LoyaltyCertificatesModule } from './modules/loyalty-certificates/loyalty-certificates.module.js';
-import { LoyaltyAbonementNoticesModule } from './modules/loyalty-abonement-notices/loyalty-abonement-notices.module.js';
 import { LoyaltyAbonementsModule } from './modules/loyalty-abonements/loyalty-abonements.module.js';
 import { LoyaltyModule } from './modules/loyalty/loyalty.module.js';
 import { LoyaltyPublicModule } from './modules/loyalty-public/loyalty-public.module.js';
@@ -115,6 +116,7 @@ import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.j
     ReviewImportModule,
     DashboardModule,
     PayrollModule,
+    PayrollSyncModule,
     ProductsModule,
     ProductsAnalyticsModule,
     SuppliersModule,
@@ -128,7 +130,7 @@ import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.j
     LoyaltyModule,
     LoyaltyCertificatesModule,
     LoyaltyAbonementsModule,
-    LoyaltyAbonementNoticesModule,
+    ClientLoyaltyNoticesModule,
     CertificateLookupModule,
     LoyaltyPublicModule,
   ],

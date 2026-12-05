@@ -221,6 +221,7 @@ export class OrdersController {
       dto.status,
       dto.reason,
       auditActorFromToken(token, locationId),
+      dto.payrollNote?.trim() || null,
     );
     return BaseResponseDto.success({ id: order.id });
   }

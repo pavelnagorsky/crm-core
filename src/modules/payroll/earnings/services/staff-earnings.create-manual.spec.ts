@@ -6,9 +6,7 @@ import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
-import { StaffCompensationService } from '../../compensation/services/staff-compensation.service.js';
 import { EarningCalculator } from '../calculators/earning.calculator.js';
-import { ProductSaleEarningReversalService } from './product-sale-earning-reversal.service.js';
 import { StaffEarningWriterService } from './staff-earning-writer.service.js';
 import { StaffEarningsService } from './staff-earnings.service.js';
 
@@ -40,9 +38,7 @@ describe('StaffEarningsService.createManual', () => {
         StaffEarningsService,
         EarningCalculator,
         StaffEarningWriterService,
-        ProductSaleEarningReversalService,
         { provide: DatabaseService, useValue: db },
-        { provide: StaffCompensationService, useValue: {} },
         {
           provide: StaffService,
           useValue: {

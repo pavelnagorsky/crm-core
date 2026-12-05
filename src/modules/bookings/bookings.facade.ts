@@ -266,6 +266,14 @@ export class BookingsFacade {
     return this.read.findById(bookingId);
   }
 
+  /** The visit as it is now, a deleted one too, in the caller's transaction; null when unknown. */
+  findIncludingDeleted(
+    tx: Prisma.TransactionClient,
+    bookingId: string,
+  ): Promise<BookingWithItems | null> {
+    return this.read.findIncludingDeleted(tx, bookingId);
+  }
+
   async findByIdInLocation(
     locationId: string,
     bookingId: string,
@@ -305,8 +313,12 @@ export class BookingsFacade {
     return this.mutation.cancel(booking, actor, cancelledBy, dto);
   }
 
-  async delete(booking: BookingWithItems, actor: AuditActor): Promise<void> {
-    return this.mutation.delete(booking, actor);
+  async delete(
+    booking: BookingWithItems,
+    actor: AuditActor,
+    payrollNote: string | null = null,
+  ): Promise<void> {
+    return this.mutation.delete(booking, actor, payrollNote);
   }
 
   /** The short link of the booking (`klendo.by/v/<code>`), the one SMS carry. */

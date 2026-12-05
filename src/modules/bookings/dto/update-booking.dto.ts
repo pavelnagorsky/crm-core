@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { PayrollNoteField } from '../../../shared/decorators/payroll-note-field.decorator.js';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -282,4 +283,7 @@ export class UpdateBookingDto {
   @ValidateNested()
   @Type(() => PaymentInputDto)
   payment?: PaymentInputDto;
+
+  @PayrollNoteField()
+  payrollNote?: string;
 }

@@ -95,7 +95,6 @@ function setup(
     detail: vi.fn().mockResolvedValue({ marker: 'detail' }),
   };
   const events = { publish: vi.fn() };
-  const earnings = { reverseForLoyaltyRefund: vi.fn().mockResolvedValue(null) };
   const service = new CertificateOperationsService(
     db as never,
     loyalty as never,
@@ -105,10 +104,8 @@ function setup(
     locations as never,
     reads as never,
     events as never,
-    earnings as never,
   );
   return {
-    earnings,
     service,
     account,
     tx,
@@ -309,11 +306,10 @@ describe('void', () => {
   });
 
   it('without a refund: the void line only, no payment is touched, audit shows the written-off balance', async () => {
-    const { service, loyalty, payments, orders, locations, events, earnings } =
+    const { service, loyalty, payments, orders, locations, events } =
       setup();
     await service.void('brand', 'a1', dto() as never, actor);
     // Without money back the seller keeps the commission.
-    expect(earnings.reverseForLoyaltyRefund).not.toHaveBeenCalled();
     expect(loyalty.voidAccount).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -345,7 +341,7 @@ describe('void', () => {
   });
 
   it('with a refund: key, sale order, certificate, void, then the REFUND of the sale order at the sale location', async () => {
-    const { service, payments, loyalty, log, events, earnings, account } =
+    const { service, payments, loyalty, log, events, account } =
       setup();
     await service.void(
       'brand',
@@ -382,14 +378,6 @@ describe('void', () => {
       refundAmount: Prisma.Decimal;
     };
     expect(voidInput.refundAmount.toFixed(2)).toBe('20.00');
-    const commission = earnings.reverseForLoyaltyRefund.mock.calls[0][0] as {
-      orderItemId: string;
-      refundAmount: Prisma.Decimal;
-      reason: string;
-    };
-    expect(commission.orderItemId).toBe(account.orderItemId);
-    expect(commission.refundAmount.toFixed(2)).toBe('20.00');
-    expect(commission.reason).toBe('Ошибочная продажа');
     const refundChange = events.publish.mock.calls[0][6].changes.find(
       (item: { field: string }) => item.field === 'refund',
     );

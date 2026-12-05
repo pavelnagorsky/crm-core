@@ -38,9 +38,6 @@ function setup(
   const tx = {
     client: { findUnique: vi.fn(async (..._args: unknown[]) => ({ firstName: 'Иван', lastName: 'Петров' })) },
     abonementCounter: { findUniqueOrThrow: vi.fn(async (..._args: unknown[]) => ({ balance: 7 })) },
-    domainEvent: {
-      findFirst: vi.fn(async (..._args: unknown[]) => (options.writeOffDone ? { id: 'e1' } : null)),
-    },
   };
   const db = {
     $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => run(tx)),
@@ -71,6 +68,7 @@ function setup(
     changeClient: vi.fn(async (..._args: unknown[]) => ({ account, changed: true })),
     extend: vi.fn(async (..._args: unknown[]) => account),
     writeOffAbonementVisits: vi.fn(async (..._args: unknown[]) => ({ ...account, balance: d('7') })),
+    abonementWriteOffDone: vi.fn(async (..._args: unknown[]) => options.writeOffDone ?? false),
     voidAccount: vi.fn(async (..._args: unknown[]) => {
       log.push('void');
       return { account: { ...account, status: LoyaltyAccountStatus.VOIDED }, changed: true };
@@ -109,12 +107,6 @@ function setup(
     })),
     getLocale: vi.fn(async (..._args: unknown[]) => ({ timezone: 'Europe/Minsk', currency: 'BYN' })),
   };
-  const earnings = {
-    reverseForLoyaltyRefund: vi.fn(async (..._args: unknown[]) => {
-      log.push('commission');
-      return null;
-    }),
-  };
   const reads = {
     findRow: vi.fn(async (..._args: unknown[]) => row),
     detail: vi.fn(async (..._args: unknown[]) => ({ marker: 'detail' })),
@@ -132,11 +124,10 @@ function setup(
     orders as never,
     payments as never,
     locations as never,
-    earnings as never,
     reads as never,
     events as never,
   );
-  return { service, log, db, tx, loyalty, bookings, payments, orders, earnings, events, row };
+  return { service, log, db, tx, loyalty, bookings, payments, orders, events, row };
 }
 
 const refundDto = (amount: string, method: AbonementRefundMethod | null = null) => ({
@@ -161,7 +152,6 @@ describe('AbonementOperationsService.refund', () => {
       'lockAccount',
       'void',
       'release',
-      'commission',
       'paymentRefund',
       'event',
     ]);
@@ -179,10 +169,6 @@ describe('AbonementOperationsService.refund', () => {
       method: 'CASH',
       amount: d('135.00'),
     });
-    expect(t.earnings.reverseForLoyaltyRefund.mock.calls[0][0]).toMatchObject({
-      orderItemId: 'oi1',
-      refundAmount: d('135.00'),
-    });
     const [, type, data, , , audit] = t.events.publish.mock.calls[0] as unknown as [
       unknown, { type: string }, unknown, unknown, unknown, { eventType: AuditEvent },
     ];
@@ -198,14 +184,12 @@ describe('AbonementOperationsService.refund', () => {
     expect(t.payments.lockKeyForReplay).not.toHaveBeenCalled();
     expect(t.payments.refund).not.toHaveBeenCalled();
     expect(t.loyalty.voidAccount.mock.calls[0][1]).toMatchObject({ refundAmount: d('100.00') });
-    expect(t.earnings.reverseForLoyaltyRefund).toHaveBeenCalledTimes(1);
   });
 
   it('«Без возврата»: no refund amount, the commission stays, no method needed with tracking', async () => {
     const t = setup();
     await t.service.refund('brand', 'a1', refundDto('0.00'), actor);
     expect(t.loyalty.voidAccount.mock.calls[0][1]).toMatchObject({ refundAmount: null });
-    expect(t.earnings.reverseForLoyaltyRefund).not.toHaveBeenCalled();
     expect(t.payments.refund).not.toHaveBeenCalled();
     expect(t.events.publish.mock.calls[0][2]).toEqual({ accountId: 'a1', refundAmount: '0.00' });
   });
@@ -264,13 +248,14 @@ describe('AbonementOperationsService.refundPreview', () => {
 describe('AbonementOperationsService.writeOff', () => {
   const dto = { visits: 3, reason: 'Пропуск', idempotencyKey: 'w-1' };
 
-  it('passes the reserve of the counter and publishes the write-off with its key', async () => {
+  it('passes the reserve of the counter and the request key, and publishes the write-off', async () => {
     const t = setup({ reserved: 2 });
     await t.service.writeOff('brand', 'a1', dto, actor);
     expect(t.loyalty.writeOffAbonementVisits.mock.calls[0][1]).toMatchObject({
       counterId: 'k1',
       visits: 3,
       reserved: 2,
+      idempotencyKey: 'w-1',
     });
     const [, type, data, , , audit] = t.events.publish.mock.calls[0] as unknown as [
       unknown, { type: string }, unknown, unknown, unknown, { eventType: AuditEvent },
@@ -282,15 +267,16 @@ describe('AbonementOperationsService.writeOff', () => {
       visits: -3,
       balance: 7,
       bookingId: null,
-      idempotencyKey: 'w-1',
     });
     expect(audit.eventType).toBe(AuditEvent.ABONEMENT_WRITTEN_OFF);
   });
 
-  it('a retry with the same key writes nothing', async () => {
+  it('a retry with the same key writes nothing: the WRITE_OFF line holds the key', async () => {
     const t = setup({ writeOffDone: true });
     await t.service.writeOff('brand', 'a1', dto, actor);
+    expect(t.loyalty.abonementWriteOffDone).toHaveBeenCalledWith(t.tx, 'a1', 'w-1');
     expect(t.loyalty.writeOffAbonementVisits).not.toHaveBeenCalled();
+    expect(t.events.publish).not.toHaveBeenCalled();
   });
 
   it('400 without a counter on a per-service abonement', async () => {

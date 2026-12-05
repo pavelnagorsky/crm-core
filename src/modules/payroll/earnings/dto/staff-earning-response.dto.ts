@@ -8,6 +8,7 @@ import {
 } from '../../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
+import { EarningChangeReason } from '../enums/earning-change-reason.enum.js';
 import { StaffEarningSource } from '../enums/staff-earning-source.enum.js';
 import { StaffEarningType } from '../enums/staff-earning-type.enum.js';
 
@@ -66,8 +67,32 @@ export class StaffEarningResponseDto {
   @ApiProperty({ type: String, nullable: true })
   shiftId: string | null;
 
-  @ApiProperty({ type: String, nullable: true })
-  reversesEarningId: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '2026-11-28',
+    description:
+      'A commission correction of a day of a closed period, placed on an open day (earnedOn): the day it corrects. Null on a row of its own day.',
+  })
+  correctsEarnedOn: string | null;
+
+  @ApiProperty({
+    enum: EarningChangeReason,
+    enumName: 'EarningChangeReason',
+    nullable: true,
+    description:
+      'Why a commission row after the first one of its line exists: the visit was edited, cancelled, reopened or deleted, a product returned, a sale voided, a certificate or abonement refunded. Null on the first commission of a line and on rows that are not commissions.',
+  })
+  changeReason: EarningChangeReason | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    maxLength: 500,
+    description:
+      'The note for the master the manager left with the change that caused the correction.',
+  })
+  changeNote: string | null;
 
   @ApiProperty({ type: String, nullable: true })
   correctsPayrollResultId: string | null;
@@ -108,7 +133,11 @@ export class StaffEarningResponseDto {
     dto.orderId = earning.orderId;
     dto.orderItemId = earning.orderItemId;
     dto.shiftId = earning.shiftId;
-    dto.reversesEarningId = earning.reversesEarningId;
+    dto.correctsEarnedOn = earning.correctsEarnedOn
+      ? TimeUtils.dateOnlyStr(earning.correctsEarnedOn)
+      : null;
+    dto.changeReason = earning.changeReason;
+    dto.changeNote = earning.changeNote;
     dto.correctsPayrollResultId = earning.correctsPayrollResultId;
     dto.payrollResultId = earning.payrollResultId;
     dto.createdAt = earning.createdAt;

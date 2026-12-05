@@ -24,6 +24,8 @@ export const BookingRescheduled = defineDomainEvent<{
   changed: BookingChange[];
   /** Services total before the move, decimal string; for the client's price change line. */
   previousServicesTotal: string;
+  /** The manager's note for the masters whose commission the change corrects. */
+  payrollNote?: string | null;
 }>('booking.rescheduled');
 
 /**
@@ -37,34 +39,46 @@ export const BookingUpdated = defineDomainEvent<{
   before: BookingBefore;
   changed: BookingChange[];
   abonementRelease?: AbonementReleaseRequest['reason'];
+  /** The manager's note for the masters whose commission the change corrects. */
+  payrollNote?: string | null;
 }>('booking.updated');
 
 /** A request confirmed by staff, or the client confirmed the visit by the link (actor CLIENT). */
 export const BookingConfirmed = defineDomainEvent<{
   bookingId: string;
   before: BookingBefore;
+  /** The manager's note for the masters whose commission the change corrects. */
+  payrollNote?: string | null;
 }>('booking.confirmed');
 
 export const BookingCancelled = defineDomainEvent<{
   bookingId: string;
   before: BookingBefore;
   reason: string | null;
+  /** The manager's note for the masters whose commission the change corrects. */
+  payrollNote?: string | null;
 }>('booking.cancelled');
 
 /** A cancelled booking brought back. */
 export const BookingRestored = defineDomainEvent<{
   bookingId: string;
   before: BookingBefore;
+  /** The manager's note for the masters whose commission the change corrects. */
+  payrollNote?: string | null;
 }>('booking.restored');
 
 export const BookingDeleted = defineDomainEvent<{
   bookingId: string;
   before: BookingBefore;
+  /** The manager's note for the masters whose commission the change corrects. */
+  payrollNote?: string | null;
 }>('booking.deleted');
 
 /** Completed by staff, by payment or by the cron after the end. */
 export const BookingCompleted = defineDomainEvent<{
   bookingId: string;
+  /** The manager's note for the masters whose commission the change corrects. */
+  payrollNote?: string | null;
 }>('booking.completed');
 
 /** Other status changes (no-show and the like), for the journal. */
@@ -72,6 +86,8 @@ export const BookingStatusChanged = defineDomainEvent<{
   bookingId: string;
   from: BookingStatus;
   to: BookingStatus;
+  /** The manager's note for the masters whose commission the change corrects. */
+  payrollNote?: string | null;
 }>('booking.status-changed');
 
 /** A payment of the visit recorded. */

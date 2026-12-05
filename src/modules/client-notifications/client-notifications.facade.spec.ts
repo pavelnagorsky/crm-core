@@ -73,7 +73,6 @@ function setup({
     transaction: vi.fn(
       async (run: (client: Prisma.TransactionClient) => unknown) => run(tx),
     ),
-    existsForAccount: vi.fn().mockResolvedValue(false),
     deleteWaitingEvents: vi.fn(),
     recentByBookings: vi.fn(),
     latestOfKind: vi.fn(),
@@ -319,23 +318,6 @@ describe('ClientNotificationsFacade certificate SMS', () => {
     await facade.queueCertificateSms(input(SmsMessageKind.CERTIFICATE_LINK));
     expect(messages.transaction).toHaveBeenCalledTimes(1);
     expect(outbox.enqueue).toHaveBeenCalledTimes(1);
-  });
-
-  it('the mark of a one-off notice is read from the SMS log of the account', async () => {
-    const { facade, messages } = setup();
-    messages.existsForAccount.mockResolvedValue(true);
-    expect(
-      await facade.hasCertificateSms(
-        'a1',
-        SmsMessageKind.CERTIFICATE_EXPIRING,
-        tx,
-      ),
-    ).toBe(true);
-    expect(messages.existsForAccount).toHaveBeenCalledWith(
-      'a1',
-      SmsMessageKind.CERTIFICATE_EXPIRING,
-      tx,
-    );
   });
 
   it('smsReady is true only with a connection that can send', async () => {

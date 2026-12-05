@@ -21,7 +21,6 @@ describe('BookingReservationService idempotency', () => {
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
     clientNotificationsStub() as never,
   );
   const create = vi.fn();

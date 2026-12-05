@@ -38,13 +38,11 @@ function setup() {
     issueAbonement: vi.fn().mockResolvedValue({ id: 'acc-1' }),
   };
   const staff = { resolveForProductSale: vi.fn().mockResolvedValue([]) };
-  const earnings = { recordForLoyaltySale: vi.fn().mockResolvedValue(null) };
   const service = new OrderAbonementSaleService(
     loyalty as never,
     staff as never,
-    earnings as never,
   );
-  return { service, loyalty, staff, earnings };
+  return { service, loyalty, staff };
 }
 
 function sale(
@@ -187,7 +185,7 @@ describe('OrderAbonementSaleService', () => {
     it.each([AbonementStartMode.ON_SALE, AbonementStartMode.ON_FIRST_VISIT])(
       'issues the abonement of the sale client in the sale transaction, start mode %s',
       async (mode) => {
-        const { service, loyalty, earnings } = setup();
+        const { service, loyalty } = setup();
         const line = {
           terms: terms(mode),
           sellerStaffId: null,
@@ -214,39 +212,8 @@ describe('OrderAbonementSaleService', () => {
           issuedAt: new Date('2026-12-04T10:00:00Z'),
           actor,
         });
-        expect(earnings.recordForLoyaltySale).not.toHaveBeenCalled();
       },
     );
-
-    it('pays the seller the loyalty sale commission on the line price', async () => {
-      const { service, earnings } = setup();
-      await service.issue(
-        tx,
-        sale([abonementItem('item-1', 's-1')]),
-        location,
-        [
-          {
-            terms: terms(AbonementStartMode.ON_SALE),
-            sellerStaffId: 's-1',
-            sellerName: 'Анна',
-          },
-        ],
-        actor,
-      );
-      expect(earnings.recordForLoyaltySale).toHaveBeenCalledWith(
-        {
-          locationId: 'loc-1',
-          orderId: 'order-1',
-          orderItemId: 'item-1',
-          sellerStaffId: 's-1',
-          price: d('400.00'),
-          currency: 'BYN',
-          occurredAt: new Date('2026-12-04T10:00:00Z'),
-          description: 'Массаж спины ×10',
-        },
-        tx,
-      );
-    });
 
     it('matches equal lines to equal items one by one', async () => {
       const { service, loyalty } = setup();

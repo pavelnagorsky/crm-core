@@ -2,6 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { CompensationVersionSpan } from '../interfaces/compensation-version-span.interface.js';
+import { CompensationPlanWithRates } from '../interfaces/compensation-plan-with-rates.interface.js';
 
 export function assertCompensationVersionStart(
   latest: CompensationVersionSpan | null,
@@ -30,4 +31,18 @@ export function planCoversDate(
     plan.effectiveFrom <= day &&
     (plan.effectiveTo === null || plan.effectiveTo >= day)
   );
+}
+
+/** The commission percent of a service by the plan: its own rate, else the plan's; null - none. */
+export function servicePercentOf(
+  plan: CompensationPlanWithRates,
+  serviceId: string,
+): string | null {
+  const override = plan.serviceRates.find(
+    (rate) => rate.serviceId === serviceId,
+  );
+  if (override) return override.commissionPercent.toString();
+  if (plan.serviceCommissionPercent !== null)
+    return plan.serviceCommissionPercent.toString();
+  return null;
 }

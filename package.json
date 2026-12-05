@@ -27,7 +27,8 @@
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
     "template:reviews-import": "tsx scripts/build-reviews-import-template.ts",
-    "events:replay": "tsx scripts/replay-domain-event.ts"
+    "events:replay": "tsx scripts/replay-domain-event.ts",
+    "payroll:convergence": "tsx scripts/payroll-convergence.ts"
   },
   "dependencies": {
     "@google-cloud/storage": "^8.2.0",

@@ -73,7 +73,6 @@ function setup() {
     staff as never,
     locations as never,
     { repriceBookingDrafts: vi.fn() } as never,
-    {} as never,
     write as never,
     slots as never,
     { cancelPendingForBooking: vi.fn() } as never,
@@ -179,6 +178,7 @@ describe('Client booking changes', () => {
       old,
       expect.objectContaining({ startAt: new Date('2026-10-29T11:00:00Z') }),
       expect.objectContaining({ role: AuditActorRole.CLIENT }),
+      null,
     );
     expect(clientNotifications.emailSettings).not.toHaveBeenCalled();
   });

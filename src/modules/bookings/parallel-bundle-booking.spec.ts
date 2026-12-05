@@ -256,7 +256,6 @@ function setup() {
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
     { created: vi.fn() } as never,
   );
   const clients = { resolveForBooking: vi.fn() };

@@ -10,7 +10,6 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
-import { StaffEarningsService } from '../../payroll/earnings/services/staff-earnings.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { OrderCertificateItemDto } from '../dto/order-certificate-item.dto.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
@@ -27,7 +26,6 @@ export class OrderCertificateSaleService {
   constructor(
     private readonly loyalty: LoyaltyFacade,
     private readonly staff: StaffService,
-    private readonly earnings: StaffEarningsService,
   ) {}
 
   /**
@@ -112,7 +110,7 @@ export class OrderCertificateSaleService {
 
   /**
    * Issues the certificate of each CERTIFICATE line of a sale just created in this
-   * transaction from `lines` it was created from, with the seller's commission (docs/loyalty-stage3-api.md, section 4). Lines created together have no order of
+   * transaction from `lines` it was created from; the seller's commission comes from the payroll subscriber (docs/loyalty-stage3-api.md, section 4). Lines created together have no order of
    * their own: each takes a resolved line with its template, nominal and seller (equal ones
    * are interchangeable).
    */
@@ -149,20 +147,6 @@ export class OrderCertificateSaleService {
         issuedAt: order.occurredAt,
         actor,
       });
-      if (item.sellerStaffId)
-        await this.earnings.recordForLoyaltySale(
-          {
-            locationId: location.id,
-            orderId: order.id,
-            orderItemId: item.id,
-            sellerStaffId: item.sellerStaffId,
-            price: item.lineTotal,
-            currency: order.currency,
-            occurredAt: order.occurredAt,
-            description: item.title,
-          },
-          tx,
-        );
     }
   }
 }

@@ -14,4 +14,17 @@ export class UpdateOrderStatusDto {
   @TrimString()
   @MaxLength(500)
   reason?: string;
+
+  @ApiProperty({
+    type: String,
+    maxLength: 500,
+    required: false,
+    description:
+      'Note for the masters whose commission the change corrects, for example when the sale is in a closed payroll period. Goes on their correction rows in payroll.',
+  })
+  @IsOptional()
+  @IsString()
+  @TrimString()
+  @MaxLength(500)
+  payrollNote?: string;
 }

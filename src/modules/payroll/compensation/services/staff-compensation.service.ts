@@ -87,17 +87,17 @@ export class StaffCompensationService {
     });
   }
 
-  resolveServicePercent(
-    plan: CompensationPlanWithRates,
-    serviceId: string,
-  ): string | null {
-    const override = plan.serviceRates.find(
-      (rate) => rate.serviceId === serviceId,
-    );
-    if (override) return override.commissionPercent.toString();
-    if (plan.serviceCommissionPercent !== null)
-      return plan.serviceCommissionPercent.toString();
-    return null;
+  /** Plans by id with their service rates; a line keeps the plan of its first commission. */
+  async findByIds(
+    planIds: readonly string[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<Map<string, CompensationPlanWithRates>> {
+    if (planIds.length === 0) return new Map();
+    const plans = await (tx ?? this.db).staffCompensationPlan.findMany({
+      where: { id: { in: [...new Set(planIds)] } },
+      include: { serviceRates: true },
+    });
+    return new Map(plans.map((plan) => [plan.id, plan]));
   }
 
   async replace(

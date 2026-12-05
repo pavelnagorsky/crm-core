@@ -36,6 +36,7 @@ export function certificateAccount(
     issuedAt: new Date('2026-06-10T10:00:00Z'),
     voidedAt: null,
     voidReason: null,
+    expiringNoticeFor: null,
     createdAt: new Date('2026-06-10T10:00:00Z'),
     updatedAt: new Date('2026-06-10T10:00:00Z'),
     locations: [],

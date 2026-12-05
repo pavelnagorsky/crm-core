@@ -45,6 +45,8 @@ export interface DocumentMessages {
     toPay: string;
     totalToPay: string;
     fallbackSheet: string;
+    /** Reason of a commission correction of another day: «Поправка за {date}». */
+    correctionFor: string;
   };
   staff: {
     sheet: string;

@@ -691,6 +691,18 @@ enum StaffEarningSource {
   LOYALTY_SALE
 }
 
+/// Why the payroll sync wrote a commission correction (docs/refactoring-plan.md, D4).
+enum EarningChangeReason {
+  VISIT_EDITED
+  VISIT_CANCELLED
+  VISIT_REOPENED
+  VISIT_DELETED
+  PRODUCT_RETURNED
+  SALE_VOIDED
+  LOYALTY_REFUNDED
+  BONUS_PART_CHANGED
+}
+
 enum PayrollPeriodStatus {
   DRAFT
   CALCULATED
@@ -1322,7 +1334,6 @@ model OrderReturnItem {
   return    OrderReturn         @relation(fields: [returnId], references: [id], onDelete: Cascade)
   orderItem OrderItem           @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
   movements InventoryMovement[]
-  earnings  StaffEarning[]
 
   @@unique([returnId, orderItemId])
   @@index([returnId])
@@ -1478,6 +1489,9 @@ model LoyaltyAccount {
   issuedAt       DateTime
   voidedAt       DateTime?
   voidReason     String?              @db.VarChar(500)
+  /// The last day the client was told the account ends: the expiring notice goes once per last
+  /// day (an extension or a freeze moves the day and tells again).
+  expiringNoticeFor DateTime?         @db.Date
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
 
@@ -1716,6 +1730,8 @@ model LoyaltyEntry {
   createdById    String?
   /// «Автоматически» for EXPIRE.
   createdByName  String           @db.VarChar(300)
+  /// WRITE_OFF by hand: the key of the request; a retry with it writes nothing.
+  idempotencyKey String?
   createdAt      DateTime         @default(now())
 
   account     LoyaltyAccount    @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -1728,6 +1744,7 @@ model LoyaltyEntry {
   bookingItem BookingItem?      @relation(fields: [bookingItemId], references: [id], onDelete: SetNull)
   freeze      AbonementFreeze?  @relation(fields: [freezeId], references: [id], onDelete: Cascade)
 
+  @@unique([accountId, idempotencyKey])
   @@index([accountId, createdAt])
   @@index([bookingItemId])
   @@index([bookingId])
@@ -2973,8 +2990,19 @@ model StaffEarning {
   shiftId                 String?
   orderId                 String?
   orderItemId             String?
-  orderReturnItemId       String?
-  reversesEarningId       String?            @unique
+  /// The commission source line of a BOOKING, PRODUCT_SALE or LOYALTY_SALE row:
+  /// `booking-item:<id>` or `order-item:<id>` (docs/refactoring-plan.md, D1). CHECK: set for those
+  /// sources (raw SQL, migration payroll_sync).
+  lineKey                 String?
+  /// A correction placed in an open period for a day of a closed one: that day. Null on a row
+  /// dated its own day.
+  correctsEarnedOn        DateTime?          @db.Date
+  /// Why a commission row after the first one exists; null on the first row of a line.
+  changeReason            EarningChangeReason?
+  /// The domain event the payroll sync wrote the row for.
+  sourceEventId           String?
+  /// Optional note of the manager for the master, from the change that caused the correction.
+  changeNote              String?            @db.VarChar(500)
   correctsPayrollResultId String?
   payrollResultId         String?
   createdAt               DateTime           @default(now())
@@ -2987,21 +3015,18 @@ model StaffEarning {
   shift                 StaffShift?            @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   order                 Order?                 @relation(fields: [orderId], references: [id], onDelete: SetNull)
   orderItem             OrderItem?             @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
-  orderReturnItem       OrderReturnItem?       @relation(fields: [orderReturnItemId], references: [id], onDelete: SetNull)
-  reversesEarning       StaffEarning?          @relation("EarningReversal", fields: [reversesEarningId], references: [id])
-  reversedBy            StaffEarning?          @relation("EarningReversal")
   correctsPayrollResult PayrollResult?         @relation("PayrollCorrections", fields: [correctsPayrollResultId], references: [id], onDelete: SetNull)
   payrollResult         PayrollResult?         @relation("PayrollResultEarnings", fields: [payrollResultId], references: [id], onDelete: SetNull)
 
   @@unique([locationId, idempotencyKey])
   @@index([locationId, staffId, earnedOn])
   @@index([locationId, earnedOn])
+  @@index([locationId, lineKey, staffId])
   @@index([bookingId])
   @@index([bookingItemId])
   @@index([shiftId])
   @@index([orderId])
   @@index([orderItemId])
-  @@index([orderReturnItemId])
   @@index([payrollResultId])
 }
 

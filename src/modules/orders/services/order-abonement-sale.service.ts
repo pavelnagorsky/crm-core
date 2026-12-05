@@ -10,7 +10,6 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
-import { StaffEarningsService } from '../../payroll/earnings/services/staff-earnings.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { OrderAbonementItemDto } from '../dto/order-abonement-item.dto.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
@@ -20,14 +19,13 @@ import { ResolvedAbonementLine } from '../interfaces/resolved-abonement-line.int
  * Abonements sold in a sale (docs/loyalty-stage3-api.md, section 3): an ABONEMENT line costs
  * the template price, takes no promotion, discount or custom price and is not priced by the
  * pricing core. The line is confirmed with the sale and issues its abonement in the same
- * transaction, with the seller's commission.
+ * transaction; the seller's commission comes from the payroll subscriber.
  */
 @Injectable()
 export class OrderAbonementSaleService {
   constructor(
     private readonly loyalty: LoyaltyFacade,
     private readonly staff: StaffService,
-    private readonly earnings: StaffEarningsService,
   ) {}
 
   /**
@@ -126,7 +124,7 @@ export class OrderAbonementSaleService {
 
   /**
    * Issues the abonement of each ABONEMENT line of a sale just created in this transaction,
-   * from the `lines` it was created from, with the seller's commission
+   * from the `lines` it was created from (the seller's commission comes from the payroll subscriber)
    * (docs/loyalty-stage3-api.md, section 4). Lines created together have no order of their
    * own: each takes a resolved line with its template, price and seller (equal ones are
    * interchangeable). The revenue does not wait for a payment mark.
@@ -172,20 +170,6 @@ export class OrderAbonementSaleService {
         issuedAt: order.occurredAt,
         actor,
       });
-      if (item.sellerStaffId)
-        await this.earnings.recordForLoyaltySale(
-          {
-            locationId: location.id,
-            orderId: order.id,
-            orderItemId: item.id,
-            sellerStaffId: item.sellerStaffId,
-            price: item.lineTotal,
-            currency: order.currency,
-            occurredAt: order.occurredAt,
-            description: item.title,
-          },
-          tx,
-        );
     }
   }
 }

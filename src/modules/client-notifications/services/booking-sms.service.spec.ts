@@ -71,7 +71,6 @@ function setup({
     transaction: vi.fn(
       async (run: (client: Prisma.TransactionClient) => unknown) => run(tx),
     ),
-    existsForAccount: vi.fn().mockResolvedValue(false),
     deleteWaitingEvents: vi.fn(),
     recentByBookings: vi.fn(),
     latestOfKind: vi.fn(),

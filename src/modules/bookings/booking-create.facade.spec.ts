@@ -71,15 +71,8 @@ function channelDeps(): [never] {
   return [{ assertAllowed: vi.fn().mockResolvedValue(undefined) } as never];
 }
 
-function commercialDeps(): [never, OrderPricingCalculator, never] {
-  return [
-    { syncCompletedBooking: vi.fn() } as never,
-    new OrderPricingCalculator(),
-    {
-      recordForCompletedBooking: vi.fn(),
-      syncForCompletedBooking: vi.fn(),
-    } as never,
-  ];
+function commercialDeps(): [never, OrderPricingCalculator] {
+  return [{ syncForBooking: vi.fn() } as never, new OrderPricingCalculator()];
 }
 
 type CatalogServiceRow = {
@@ -300,7 +293,7 @@ function pricingSetup(priceRules: PriceRuleRecord[] = []) {
   };
   const catalog = catalogMock(db);
   const orders = {
-    syncCompletedBooking: vi.fn(),
+    syncForBooking: vi.fn(),
     priceVisitProducts: vi.fn().mockResolvedValue({
       lines: [
         {
@@ -349,10 +342,6 @@ function pricingSetup(priceRules: PriceRuleRecord[] = []) {
     ...channelDeps(),
     orders as never,
     new OrderPricingCalculator(),
-    {
-      recordForCompletedBooking: vi.fn(),
-      syncForCompletedBooking: vi.fn(),
-    } as never,
     ...catalogDeps(db, catalog),
     undefined,
     priceRules,
@@ -1302,9 +1291,7 @@ function customTimeSetup(
     ),
   };
   const orders = {
-    syncCompletedBooking: vi
-      .fn()
-      .mockResolvedValue({ id: 'order-1', items: [] }),
+    syncForBooking: vi.fn().mockResolvedValue([]),
     addDraftProductsToBookingOrder: vi.fn().mockResolvedValue({
       order: { id: 'order-1', items: [] },
       brandId: 'brand-1',
@@ -1315,10 +1302,6 @@ function customTimeSetup(
       lines: [],
       quote: { lines: [], promoCode: null },
     }),
-  };
-  const earnings = {
-    recordForCompletedBooking: vi.fn().mockResolvedValue([]),
-    syncForCompletedBooking: vi.fn().mockResolvedValue([]),
   };
   const publisher = { publish: vi.fn() };
   const clientNotifications = clientNotificationsStub();
@@ -1331,7 +1314,6 @@ function customTimeSetup(
     ...channelDeps(),
     orders as never,
     new OrderPricingCalculator(),
-    earnings as never,
     ...catalogDeps(db),
     undefined,
     options.priceRules,
@@ -1346,7 +1328,6 @@ function customTimeSetup(
     clients,
     staff,
     orders,
-    earnings,
     publisher,
   };
 }
@@ -1355,7 +1336,7 @@ describe('BookingCreateFacade custom time', () => {
   it.each([undefined, false])(
     'keeps ordinary manual creation behavior when isCustomTime is %s',
     async (isCustomTime) => {
-      const { service, tx, orders, earnings } = customTimeSetup();
+      const { service, tx, orders } = customTimeSetup();
 
       const booking = await service.createManualBooking(
         'business-1',
@@ -1373,8 +1354,7 @@ describe('BookingCreateFacade custom time', () => {
       expect(booking.status).toBe(BookingStatus.CONFIRMED);
       expect(booking.endAt.toISOString()).toBe('2020-09-20T08:04:00.000Z');
       expect(tx.booking.create).toHaveBeenCalledOnce();
-      expect(orders.syncCompletedBooking).not.toHaveBeenCalled();
-      expect(earnings.recordForCompletedBooking).not.toHaveBeenCalled();
+      expect(orders.syncForBooking).not.toHaveBeenCalled();
     },
   );
 
@@ -1684,7 +1664,7 @@ describe('BookingCreateFacade custom time', () => {
   });
 
   it('lets a master complete their elapsed custom-time visit like a status change', async () => {
-    const { service, tx, orders, earnings } = customTimeSetup();
+    const { service, tx, orders } = customTimeSetup();
     await service.createManualBooking(
       'business-1',
       {
@@ -1699,16 +1679,14 @@ describe('BookingCreateFacade custom time', () => {
     expect(tx.booking.create.mock.calls[0][0].data.status).toBe(
       BookingStatus.COMPLETED,
     );
-    expect(orders.syncCompletedBooking).toHaveBeenCalledOnce();
-    expect(earnings.recordForCompletedBooking).toHaveBeenCalledOnce();
-    expect(earnings.syncForCompletedBooking).toHaveBeenCalledOnce();
+    expect(orders.syncForBooking).toHaveBeenCalledOnce();
   });
 
   it('keeps an ongoing booking with custom time confirmed under the manual channel', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-20T07:10:00.000Z'));
     try {
-      const { service, tx, orders, earnings } = customTimeSetup();
+      const { service, tx, orders } = customTimeSetup();
 
       await service.createManualBooking(
         'business-1',
@@ -1744,8 +1722,7 @@ describe('BookingCreateFacade custom time', () => {
       expect(created.data.items.create[0].endAt.toISOString()).toBe(
         '2026-09-20T07:30:00.000Z',
       );
-      expect(orders.syncCompletedBooking).not.toHaveBeenCalled();
-      expect(earnings.recordForCompletedBooking).not.toHaveBeenCalled();
+      expect(orders.syncForBooking).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
@@ -1784,11 +1761,11 @@ describe('BookingCreateFacade custom time', () => {
     expect(tx.booking.create).not.toHaveBeenCalled();
   });
 
-  it('completes an elapsed booking with custom time under the manual channel and syncs order and earnings', async () => {
+  it('completes an elapsed booking with custom time under the manual channel and syncs its order', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-20T07:30:00.000Z'));
     try {
-      const { service, tx, orders, earnings } = customTimeSetup();
+      const { service, tx, orders } = customTimeSetup();
 
       await service.createManualBooking(
         'business-1',
@@ -1805,21 +1782,10 @@ describe('BookingCreateFacade custom time', () => {
       expect(booking.channel).toBe(BookingChannel.MANUAL);
       expect(booking.isCustomTime).toBe(true);
       expect(booking.status).toBe(BookingStatus.COMPLETED);
-      expect(orders.syncCompletedBooking).toHaveBeenCalledWith(
+      expect(orders.syncForBooking).toHaveBeenCalledWith(
+        tx,
         booking,
         expect.objectContaining({ name: 'Olga' }),
-        tx,
-      );
-      expect(earnings.recordForCompletedBooking).toHaveBeenCalledWith(
-        booking,
-        tx,
-        { id: 'order-1', items: [] },
-      );
-      expect(earnings.syncForCompletedBooking).toHaveBeenCalledWith(
-        booking,
-        expect.objectContaining({ name: 'Olga' }),
-        tx,
-        { id: 'order-1', items: [] },
       );
     } finally {
       vi.useRealTimers();
@@ -1866,7 +1832,7 @@ describe('BookingCreateFacade manual status', () => {
     expect(tx.booking.create.mock.calls[0][0].data.status).toBe(
       BookingStatus.CONFIRMED,
     );
-    expect(orders.syncCompletedBooking).not.toHaveBeenCalled();
+    expect(orders.syncForBooking).not.toHaveBeenCalled();
   });
 
   it.each([BookingStatus.COMPLETED, BookingStatus.NO_SHOW] as const)(
@@ -1891,7 +1857,7 @@ describe('BookingCreateFacade manual status', () => {
   );
 
   it('completes a started visit with the usual order and payroll sync, without an email', async () => {
-    const { service, tx, orders, earnings, clients } = customTimeSetup();
+    const { service, tx, orders, clients } = customTimeSetup();
     clients.resolveForBooking.mockResolvedValue({
       id: 'client-1',
       firstName: 'Anna',
@@ -1908,8 +1874,7 @@ describe('BookingCreateFacade manual status', () => {
     const data = tx.booking.create.mock.calls[0][0].data;
     expect(data.status).toBe(BookingStatus.COMPLETED);
     expect(data.clientNoticeType).toBeNull();
-    expect(orders.syncCompletedBooking).toHaveBeenCalledOnce();
-    expect(earnings.recordForCompletedBooking).toHaveBeenCalledOnce();
+    expect(orders.syncForBooking).toHaveBeenCalledOnce();
   });
 
   it('lets a master create their own started visit as COMPLETED', async () => {
@@ -1923,11 +1888,11 @@ describe('BookingCreateFacade manual status', () => {
     expect(tx.booking.create.mock.calls[0][0].data.status).toBe(
       BookingStatus.COMPLETED,
     );
-    expect(orders.syncCompletedBooking).toHaveBeenCalledOnce();
+    expect(orders.syncForBooking).toHaveBeenCalledOnce();
   });
 
   it('records a no-show of a started visit without payroll or email', async () => {
-    const { service, tx, orders, earnings, clients } = customTimeSetup();
+    const { service, tx, orders, clients } = customTimeSetup();
     clients.resolveForBooking.mockResolvedValue({
       id: 'client-1',
       firstName: 'Anna',
@@ -1944,8 +1909,7 @@ describe('BookingCreateFacade manual status', () => {
     const data = tx.booking.create.mock.calls[0][0].data;
     expect(data.status).toBe(BookingStatus.NO_SHOW);
     expect(data.clientNoticeAt).toBeNull();
-    expect(orders.syncCompletedBooking).not.toHaveBeenCalled();
-    expect(earnings.recordForCompletedBooking).not.toHaveBeenCalled();
+    expect(orders.syncForBooking).not.toHaveBeenCalled();
   });
 
   it('records the creation status in the audit entry', async () => {
@@ -2844,7 +2808,6 @@ function createBookingService(
   limiter: ConstructorParameters<typeof BookingCreateFacade>[1],
   orders: ConstructorParameters<typeof BookingReservationService>[4],
   compute: OrderPricingCalculator,
-  earnings: ConstructorParameters<typeof BookingReservationService>[5],
   services: ConstructorParameters<typeof BookingSelectionService>[1],
   location: ConstructorParameters<typeof BookingReservationService>[1],
   billing: { isOnlineBookingOpen: ReturnType<typeof vi.fn> } = {
@@ -2926,7 +2889,6 @@ function createBookingService(
       calendar,
       slots,
       orders,
-      earnings,
       bookingClients,
       { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
       new BookingEventsService(publisher, location),

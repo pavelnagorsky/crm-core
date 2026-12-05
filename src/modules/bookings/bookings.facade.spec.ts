@@ -14,7 +14,6 @@ import { authorizeTestToken } from '../auth/testing/factories/token-payload.fact
 import { CalendarFacade } from '../calendar/calendar.facade.js';
 import { LocationService } from '../location/services/location.service.js';
 import { OrdersFacade } from '../orders/orders.facade.js';
-import { StaffEarningsService } from '../payroll/earnings/services/staff-earnings.service.js';
 import { ProductsService } from '../products/services/products.service.js';
 import { ServiceCatalogFacade } from '../services/catalog/service-catalog.facade.js';
 import { ServiceCatalogKind } from '../services/enums/service-catalog-kind.enum.js';
@@ -100,7 +99,6 @@ describe('Booking mutations during business deletion', () => {
     lifecycle as never,
     {} as never,
     {} as never,
-    {} as never,
     read as never,
   );
 
@@ -163,13 +161,8 @@ describe('BookingsFacade.completeElapsed', () => {
     },
   } as any;
   db.$transaction = vi.fn((callback) => callback(db));
-  const earnings = {
-    recordForCompletedBooking: vi.fn(),
-    syncForCompletedBooking: vi.fn(),
-  };
-  const order = { id: 'order-1', items: [] };
   const orders = {
-    syncCompletedBooking: vi.fn().mockResolvedValue(order),
+    syncForBooking: vi.fn().mockResolvedValue([]),
     repriceBookingDrafts: vi.fn(),
   };
   const publisher = { publish: vi.fn() };
@@ -255,7 +248,6 @@ describe('BookingsFacade.completeElapsed', () => {
           useValue: businessLifecycle,
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
-        { provide: StaffEarningsService, useValue: earnings },
         { provide: OrdersFacade, useValue: orders },
         { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
@@ -263,7 +255,7 @@ describe('BookingsFacade.completeElapsed', () => {
     service = module.get(BookingsFacade);
   });
 
-  it('marks elapsed open bookings completed and records payroll', async () => {
+  it('marks elapsed open bookings completed and syncs their order', async () => {
     const row = booking();
     db.booking.findMany.mockResolvedValue([row]);
     db.booking.updateMany.mockResolvedValue({ count: 1 });
@@ -276,22 +268,10 @@ describe('BookingsFacade.completeElapsed', () => {
     await expect(
       service.completeElapsed(new Date('2026-09-24T12:00:00.000Z')),
     ).resolves.toBe(1);
-    expect(earnings.recordForCompletedBooking).toHaveBeenCalledWith(
-      {
-        ...row,
-        status: BookingStatus.COMPLETED,
-      },
+    expect(orders.syncForBooking).toHaveBeenCalledWith(
       db,
-      order,
-    );
-    expect(earnings.syncForCompletedBooking).toHaveBeenCalledWith(
-      {
-        ...row,
-        status: BookingStatus.COMPLETED,
-      },
+      { ...row, status: BookingStatus.COMPLETED },
       SYSTEM_ACTOR,
-      db,
-      order,
     );
     expect(publisher.publish).toHaveBeenCalledWith(
       db,
@@ -309,8 +289,7 @@ describe('BookingsFacade.completeElapsed', () => {
     await expect(
       service.completeElapsed(new Date('2026-09-24T12:00:00.000Z')),
     ).resolves.toBe(0);
-    expect(earnings.recordForCompletedBooking).not.toHaveBeenCalled();
-    expect(earnings.syncForCompletedBooking).not.toHaveBeenCalled();
+    expect(orders.syncForBooking).not.toHaveBeenCalled();
   });
 
   it('leaves pre-restoration bookings for manual decisions without orders or payroll', async () => {
@@ -322,8 +301,7 @@ describe('BookingsFacade.completeElapsed', () => {
       service.completeElapsed(new Date('2026-09-26T00:00:00Z')),
     ).resolves.toBe(0);
     expect(db.booking.updateMany).not.toHaveBeenCalled();
-    expect(orders.syncCompletedBooking).not.toHaveBeenCalled();
-    expect(earnings.recordForCompletedBooking).not.toHaveBeenCalled();
+    expect(orders.syncForBooking).not.toHaveBeenCalled();
   });
 
   it('skips a location deleted after selecting due bookings', async () => {
@@ -331,7 +309,7 @@ describe('BookingsFacade.completeElapsed', () => {
     businessLifecycle.acquireActiveOperationLock.mockResolvedValue(false);
     await expect(service.completeElapsed()).resolves.toBe(0);
     expect(db.booking.updateMany).not.toHaveBeenCalled();
-    expect(orders.syncCompletedBooking).not.toHaveBeenCalled();
+    expect(orders.syncForBooking).not.toHaveBeenCalled();
   });
 });
 
@@ -349,15 +327,11 @@ describe('BookingsFacade.updateStatus transactionality', () => {
     },
     $transaction: vi.fn(),
   };
-  const order = { id: 'order-1', items: [] };
   const orders = {
-    syncCompletedBooking: vi.fn(),
+    syncForBooking: vi.fn(),
     repriceBookingDrafts: vi.fn(),
   };
-  const earnings = {
-    recordForCompletedBooking: vi.fn(),
-    syncForCompletedBooking: vi.fn(),
-  };
+  const publish = vi.fn();
   let service: BookingsFacade;
 
   beforeEach(async () => {
@@ -379,16 +353,11 @@ describe('BookingsFacade.updateStatus transactionality', () => {
       committed.orderChanged = tx.orderChanged;
       return result;
     });
-    orders.syncCompletedBooking.mockImplementation(
-      async (_booking, _actor, tx) => {
-        tx.orderChanged = true;
-        return order;
-      },
-    );
-    earnings.recordForCompletedBooking.mockResolvedValue([]);
-    earnings.syncForCompletedBooking.mockRejectedValue(
-      new Error('payroll period locked'),
-    );
+    orders.syncForBooking.mockImplementation(async (tx) => {
+      tx.orderChanged = true;
+      return [];
+    });
+    publish.mockRejectedValue(new Error('outbox unavailable'));
 
     const module = await Test.createTestingModule({
       providers: [
@@ -407,7 +376,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
-        { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
+        { provide: DomainEventPublisher, useValue: { publish } },
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -461,7 +430,6 @@ describe('BookingsFacade.updateStatus transactionality', () => {
           },
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
-        { provide: StaffEarningsService, useValue: earnings },
         { provide: OrdersFacade, useValue: orders },
         { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
@@ -469,7 +437,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
     service = module.get(BookingsFacade);
   });
 
-  it('rolls back order sync when payroll sync rejects', async () => {
+  it('rolls back the order sync when the event cannot be published', async () => {
     await expect(
       service.updateStatus(
         await service.findByIdInLocation('biz', 'booking-1'),
@@ -478,10 +446,9 @@ describe('BookingsFacade.updateStatus transactionality', () => {
           status: BookingStatus.COMPLETED,
         },
       ),
-    ).rejects.toThrow('payroll period locked');
+    ).rejects.toThrow('outbox unavailable');
 
-    expect(orders.syncCompletedBooking).toHaveBeenCalled();
-    expect(earnings.syncForCompletedBooking).toHaveBeenCalled();
+    expect(orders.syncForBooking).toHaveBeenCalled();
     expect(committed.orderChanged).toBe(false);
   });
 });
@@ -573,7 +540,6 @@ describe('BookingsFacade.search', () => {
           },
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
-        { provide: StaffEarningsService, useValue: {} },
         { provide: OrdersFacade, useValue: {} },
         { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
@@ -1224,7 +1190,6 @@ describe('BookingsFacade catalog selection', () => {
           },
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
-        { provide: StaffEarningsService, useValue: {} },
         { provide: OrdersFacade, useValue: {} },
         { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
@@ -1439,7 +1404,7 @@ describe('BookingsFacade.update details and item prices', () => {
     locationMemberships: [],
   } as TokenPayloadDto);
   const orders = {
-    syncCompletedBooking: vi.fn(),
+    syncForBooking: vi.fn().mockResolvedValue([]),
     repriceBookingDrafts: vi.fn(),
     syncBookingClient: vi.fn(),
   };
@@ -1518,7 +1483,6 @@ describe('BookingsFacade.update details and item prices', () => {
           },
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
-        { provide: StaffEarningsService, useValue: {} },
         {
           provide: OrdersFacade,
           useValue: orders,
@@ -2054,7 +2018,7 @@ describe('BookingsFacade.update manual interval', () => {
     locationMemberships: [],
   } as TokenPayloadDto);
   const orders = {
-    syncCompletedBooking: vi.fn(),
+    syncForBooking: vi.fn().mockResolvedValue([]),
     repriceBookingDrafts: vi.fn(),
     syncBookingClient: vi.fn(),
   };
@@ -2135,7 +2099,6 @@ describe('BookingsFacade.update manual interval', () => {
           },
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
-        { provide: StaffEarningsService, useValue: {} },
         {
           provide: OrdersFacade,
           useValue: orders,
@@ -2468,7 +2431,6 @@ describe('BookingsFacade.addProduct', () => {
           },
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
-        { provide: StaffEarningsService, useValue: {} },
         { provide: OrdersFacade, useValue: orders },
         { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
@@ -2523,13 +2485,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
     $transaction: vi.fn((callback) => callback(db)),
   };
   const orders = {
-    removeDraftProductsForBooking: vi
-      .fn()
-      .mockResolvedValue(removedDraftProductItems),
-    reverseCompletedBookingServices: vi.fn(),
-  };
-  const earnings = {
-    reverseForBooking: vi.fn(),
+    syncForBooking: vi.fn().mockResolvedValue(removedDraftProductItems),
   };
   const publisher = { publish: vi.fn() };
   let service: BookingsFacade;
@@ -2539,9 +2495,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
     db.booking.findFirst.mockResolvedValue(sourceBooking);
     db.booking.update.mockResolvedValue(cancelledBooking);
     db.location.findUnique.mockResolvedValue({ brandId: 'brand-1' });
-    orders.removeDraftProductsForBooking.mockResolvedValue(
-      removedDraftProductItems,
-    );
+    orders.syncForBooking.mockResolvedValue(removedDraftProductItems);
     const module = await Test.createTestingModule({
       providers: [
         {
@@ -2613,7 +2567,6 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
           },
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
-        { provide: StaffEarningsService, useValue: earnings },
         { provide: OrdersFacade, useValue: orders },
         { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
@@ -2631,12 +2584,11 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
       },
     );
 
-    expect(orders.removeDraftProductsForBooking).toHaveBeenCalledWith(
-      cancelledBooking,
+    expect(orders.syncForBooking).toHaveBeenCalledWith(
       db,
+      cancelledBooking,
+      expect.anything(),
     );
-    expect(orders.reverseCompletedBookingServices).not.toHaveBeenCalled();
-    expect(earnings.reverseForBooking).not.toHaveBeenCalled();
     expect(publisher.publish).toHaveBeenCalledWith(
       db,
       BookingCancelled,
@@ -2663,10 +2615,9 @@ function createMutationService(
   calendar: ConstructorParameters<typeof BookingRescheduleService>[1],
   staff: ConstructorParameters<typeof BookingRescheduleService>[2],
   location: ConstructorParameters<typeof BookingRescheduleService>[3],
-  earnings: ConstructorParameters<typeof BookingMutationService>[1],
-  orders: ConstructorParameters<typeof BookingMutationService>[2],
+  orders: ConstructorParameters<typeof BookingMutationService>[1],
   publisher: ConstructorParameters<typeof BookingEventsService>[0],
-  read: ConstructorParameters<typeof BookingMutationService>[3],
+  read: ConstructorParameters<typeof BookingMutationService>[2],
 ): BookingMutationService {
   const write = new BookingWriteLockService(location);
   const events = new BookingEventsService(publisher, location);
@@ -2682,7 +2633,6 @@ function createMutationService(
     staff,
     location,
     orders,
-    earnings,
     write,
     slots,
     { cancelPendingForBooking: vi.fn() } as never,
@@ -2692,7 +2642,6 @@ function createMutationService(
   );
   return new BookingMutationService(
     db,
-    earnings,
     orders,
     read,
     write,
@@ -2701,7 +2650,6 @@ function createMutationService(
       db,
       calendar,
       location,
-      earnings,
       orders,
       write,
       events,

@@ -5,7 +5,7 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { HttpStatus } from '@nestjs/common';
 import { certificateRow, d } from '../testing/certificate.factory.js';
 import { thrownAsync } from '../testing/thrown.js';
-import { CertificateNoticesService } from './certificate-notices.service.js';
+import { CertificateNoticesService } from '../../client-notifications/loyalty/services/certificate-notices.service.js';
 import { CertificateSendService } from './certificate-send.service.js';
 
 const NOW = new Date('2026-11-20T09:00:00Z');

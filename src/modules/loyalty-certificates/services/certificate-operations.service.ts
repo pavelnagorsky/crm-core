@@ -20,7 +20,6 @@ import {
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import { OrdersFacade } from '../../orders/orders.facade.js';
-import { StaffEarningsService } from '../../payroll/earnings/services/staff-earnings.service.js';
 import { PaymentMethod } from '../../payments/enums/payment-method.enum.js';
 import { PaymentsFacade } from '../../payments/payments.facade.js';
 import { resolvePaymentDate } from '../../payments/rules/payment-occurred-at.rules.js';
@@ -59,7 +58,6 @@ export class CertificateOperationsService {
     private readonly locations: LocationService,
     private readonly reads: CertificateReadService,
     private readonly events: CertificateEventsService,
-    private readonly earnings: StaffEarningsService,
   ) {}
 
   /**
@@ -268,18 +266,6 @@ export class CertificateOperationsService {
       actor: command.actor,
     });
     if (!voided.changed) return { changed: false, before };
-    // The seller loses the refunded share of the commission; without money back it stays.
-    if (refund)
-      await this.earnings.reverseForLoyaltyRefund(
-        {
-          orderItemId: account.orderItemId,
-          refundAmount: refund.amount,
-          occurredAt: command.refundAt,
-          reason: command.reason,
-          actor: command.actor,
-        },
-        tx,
-      );
     if (refund && method)
       await this.payments.refund(tx, {
         locationId: account.soldLocationId,

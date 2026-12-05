@@ -1,12 +1,28 @@
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
 
-/** A payment spent a certificate. Subject: `LOYALTY_ACCOUNT`; location of the payment. */
+/**
+ * A payment spent a certificate: the ledger publishes it with the REDEEM line, except when the
+ * payment replaces one that spent the same amount of it. Subject: `LOYALTY_ACCOUNT`; location of
+ * the payment.
+ */
 export const CertificateRedeemed = defineDomainEvent<{
   accountId: string;
   /** What this payment took, decimal with two digits: `15.00`. */
   amount: string;
   paymentOperationId: string;
 }>('loyalty.certificate-redeemed');
+
+/**
+ * The certificate ends within 14 days with money left: the client is told once per last day
+ * (`LoyaltyAccount.expiringNoticeFor`). Subject: `LOYALTY_ACCOUNT`; the sale location.
+ */
+export const CertificateExpiring = defineDomainEvent<{
+  accountId: string;
+  /** The balance when the job ran, decimal with two digits. */
+  balance: string;
+  /** The last valid day `YYYY-MM-DD`. */
+  validUntil: string;
+}>('loyalty.certificate-expiring');
 
 /**
  * Manual operations on a certificate and its end of term, for the journal. Subject:

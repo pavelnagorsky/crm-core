@@ -15,7 +15,6 @@ import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { PaymentsFacade } from '../../../payments/payments.facade.js';
-import { StaffEarningsService } from '../../../payroll/earnings/services/staff-earnings.service.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { elapsedBookingSelect } from '../../constants/elapsed-booking.select.js';
 import { CancelBookingDto } from '../../dto/cancel-booking.dto.js';
@@ -52,7 +51,6 @@ export class BookingLifecycleService {
     private readonly db: DatabaseService,
     private readonly calendar: CalendarFacade,
     private readonly locationService: LocationService,
-    private readonly staffEarnings: StaffEarningsService,
     private readonly orders: OrdersFacade,
     private readonly write: BookingWriteLockService,
     private readonly events: BookingEventsService,
@@ -133,23 +131,14 @@ export class BookingLifecycleService {
       });
       // A pending "awaiting confirmation" or reminder email would contradict the new status.
       await this.notifications.cancelPendingForBooking(bookingId, tx);
-      if (dto.status === BookingStatus.COMPLETED) {
-        await this.syncCompletion(result, actor, tx);
-      } else if (reversesCommission) {
-        await this.orders.reverseCompletedBookingServices(result, tx);
-        await this.staffEarnings.reverseForBooking(
-          result,
-          reversalReason,
-          actor,
-          tx,
-        );
-      }
+      await this.orders.syncForBooking(tx, result, actor);
       await this.events.statusChanged(
         tx,
         old,
         dto.status,
         actor,
         reversalReason,
+        this.optionalReason(dto.payrollNote),
       );
       return result;
     });
@@ -161,7 +150,7 @@ export class BookingLifecycleService {
 
   /**
    * Completes a PENDING or CONFIRMED visit inside the caller's transaction, as PATCH status
-   * does: status, order services, staff earnings and `BookingCompleted`. The caller holds the
+   * does: status, order services and `BookingCompleted` (payroll follows the event). The caller holds the
    * booking lock.
    */
   async completeInTransaction(
@@ -177,7 +166,7 @@ export class BookingLifecycleService {
       },
       include: bookingWithItemsInclude,
     });
-    await this.syncCompletion(result, actor, tx);
+    await this.orders.syncForBooking(tx, result, actor);
     await this.events.completed(
       tx,
       booking,
@@ -192,7 +181,7 @@ export class BookingLifecycleService {
 
   /**
    * Completes CONFIRMED visits that have ended, in pages of `CRON_BATCH_SIZE` by end time. Each
-   * visit has its own transaction: one that fails (a closed payroll period, any error) is logged
+   * visit has its own transaction: one that fails is logged
    * and left for the next run, the others are completed.
    */
   async completeElapsed(now = new Date()): Promise<number> {
@@ -263,7 +252,7 @@ export class BookingLifecycleService {
           where: { id: booking.id },
           include: bookingWithItemsInclude,
         });
-        await this.syncCompletion(updated, actor, tx);
+        await this.orders.syncForBooking(tx, updated, actor);
         await this.events.completed(
           tx,
           booking,
@@ -288,7 +277,13 @@ export class BookingLifecycleService {
     cancelledBy: CancelledBy,
     dto: CancelBookingDto,
   ): Promise<Booking> {
-    return this.executeCancellation(booking, cancelledBy, dto.reason, actor);
+    return this.executeCancellation(
+      booking,
+      cancelledBy,
+      dto.reason,
+      actor,
+      this.optionalReason(dto.payrollNote),
+    );
   }
 
   async cancelByClient(
@@ -313,7 +308,11 @@ export class BookingLifecycleService {
     );
   }
 
-  async delete(booking: BookingWithItems, actor: AuditActor): Promise<void> {
+  async delete(
+    booking: BookingWithItems,
+    actor: AuditActor,
+    payrollNote: string | null = null,
+  ): Promise<void> {
     await this.db.$transaction(async (tx) => {
       await this.write.lockUnchangedBooking(tx, booking);
       // Deleting fixes a mistake; money on record is voided or refunded first. Only writes
@@ -324,12 +323,13 @@ export class BookingLifecycleService {
           ErrorCode.BOOKING_HAS_PAYMENTS,
           HttpStatus.CONFLICT,
         );
-      await tx.booking.update({
+      const deleted = await tx.booking.update({
         where: { id: booking.id },
         data: {
           deletedAt: new Date(),
           ...NO_CLIENT_NOTICE,
         },
+        include: bookingWithItemsInclude,
       });
       await this.notifications.cancelPendingForBooking(booking.id, tx);
       // A deleted first booking no longer acquires its client: the earliest one left does.
@@ -345,29 +345,22 @@ export class BookingLifecycleService {
         ),
         tx,
       );
-      if (booking.status === BookingStatus.COMPLETED) {
-        await this.orders.reverseCompletedBookingServices(booking, tx);
-        await this.staffEarnings.reverseForBooking(booking, null, actor, tx);
-      }
-      const removedDraftProductItems =
-        booking.status === BookingStatus.COMPLETED
-          ? []
-          : await this.orders.removeDraftProductsForBooking(booking, tx);
-      await this.events.deleted(tx, booking, actor, removedDraftProductItems);
+      const removedDraftProductItems = await this.orders.syncForBooking(
+        tx,
+        deleted,
+        actor,
+      );
+      await this.events.deleted(
+        tx,
+        booking,
+        actor,
+        removedDraftProductItems,
+        this.optionalReason(payrollNote),
+      );
     });
     this.logger.log(
       `booking deleted: id=${booking.id} locationId=${booking.locationId}`,
     );
-  }
-
-  private async syncCompletion(
-    booking: BookingWithItems,
-    actor: AuditActor,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    const order = await this.orders.syncCompletedBooking(booking, actor, tx);
-    await this.staffEarnings.recordForCompletedBooking(booking, tx, order);
-    await this.staffEarnings.syncForCompletedBooking(booking, actor, tx, order);
   }
 
   private optionalReason(reason?: string | null): string | null {
@@ -380,6 +373,7 @@ export class BookingLifecycleService {
     cancelledBy: CancelledBy,
     reason: string | undefined,
     actor: AuditActor,
+    payrollNote: string | null = null,
   ): Promise<BookingWithItems> {
     if (booking.status === BookingStatus.CANCELLED) {
       throw new AppException(
@@ -388,7 +382,6 @@ export class BookingLifecycleService {
       );
     }
     const storedReason = this.optionalReason(reason);
-    let removedDraftProductItems: Record<string, unknown>[] = [];
     // Staff cancellations wait out the undo window like other staff changes.
     const staffNotice =
       cancelledBy === CancelledBy.STAFF
@@ -432,18 +425,11 @@ export class BookingLifecycleService {
         ),
         tx,
       );
-      if (booking.status === BookingStatus.COMPLETED) {
-        await this.orders.reverseCompletedBookingServices(result, tx);
-        await this.staffEarnings.reverseForBooking(
-          result,
-          storedReason,
-          actor,
-          tx,
-        );
-      } else {
-        removedDraftProductItems =
-          await this.orders.removeDraftProductsForBooking(result, tx);
-      }
+      const removedDraftProductItems = await this.orders.syncForBooking(
+        tx,
+        result,
+        actor,
+      );
       await this.events.cancelled(
         tx,
         booking,
@@ -451,6 +437,7 @@ export class BookingLifecycleService {
         cancelledBy,
         storedReason,
         removedDraftProductItems,
+        payrollNote,
       );
       return result;
     });

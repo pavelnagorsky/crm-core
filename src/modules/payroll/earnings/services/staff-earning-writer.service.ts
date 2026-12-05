@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
+import { PAYROLL_SYNC_KEY_PREFIX } from '../../constants/payroll-sync.constants.js';
 import { lockedPeriodWhere } from '../../periods/utils/locked-period.js';
 
 export type StaffEarningIdempotencyInput =
@@ -12,15 +13,13 @@ export type StaffEarningIdempotencyInput =
   | { kind: 'salary'; periodId: string; staffId: string }
   | { kind: 'salaryPeriod'; periodId: string }
   | { kind: 'correction'; resultId: string }
-  | { kind: 'bookingItem'; bookingItemId: string }
-  | { kind: 'bookingAdjustment'; bookingItemId: string }
-  | { kind: 'earningReversal'; earningId: string }
-  | { kind: 'orderItem'; orderItemId: string; type?: StaffEarningType }
-  | { kind: 'loyaltyRefund'; orderItemId: string }
   | {
-      kind: 'orderItemReversal';
-      orderItemId: string;
-      cumulativeBaseAmount?: Prisma.Decimal;
+      kind: 'sync';
+      lineKey: string;
+      staffId: string;
+      /** The day the commission belongs to, YYYY-MM-DD. */
+      originalOn: string;
+      eventId: string;
     };
 
 @Injectable()
@@ -56,22 +55,8 @@ export class StaffEarningWriterService {
         return `salary:${input.periodId}:`;
       case 'correction':
         return `correction:${input.resultId}:${randomUUID()}`;
-      case 'bookingItem':
-        return `booking-item:${input.bookingItemId}:${StaffEarningType.SERVICE_COMMISSION}`;
-      case 'bookingAdjustment':
-        return `booking-item:${input.bookingItemId}:adjustment:${randomUUID()}`;
-      case 'earningReversal':
-        return `earning:${input.earningId}:reversal`;
-      case 'orderItem':
-        return `order-item:${input.orderItemId}:${input.type ?? StaffEarningType.PRODUCT_COMMISSION}`;
-      case 'loyaltyRefund':
-        return `order-item:${input.orderItemId}:${StaffEarningType.LOYALTY_SALE_COMMISSION}:refund`;
-      case 'orderItemReversal':
-        return `order-item:${input.orderItemId}:${StaffEarningType.PRODUCT_COMMISSION}:reversal${
-          input.cumulativeBaseAmount
-            ? `:${input.cumulativeBaseAmount.toFixed(2)}`
-            : ''
-        }`;
+      case 'sync':
+        return `${PAYROLL_SYNC_KEY_PREFIX}:${input.lineKey}:${input.staffId}:${input.originalOn}:${input.eventId}`;
     }
   }
 

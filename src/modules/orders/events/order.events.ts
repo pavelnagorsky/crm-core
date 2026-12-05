@@ -15,7 +15,10 @@ export const OrderDeleted = defineDomainEvent<OrderEventData>('order.deleted');
 
 export const OrderVoided = defineDomainEvent<OrderEventData>('order.voided');
 
-/** Draft product lines confirmed: stock written off, seller commission earned. */
+/**
+ * Lines sold: draft products confirmed (stock written off), or a sale created confirmed with its
+ * products, certificates and abonements. The payroll subscriber pays the sellers.
+ */
 export const OrderItemsConfirmed = defineDomainEvent<OrderEventData>(
   'order.items-confirmed',
 );

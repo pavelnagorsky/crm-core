@@ -36,10 +36,12 @@ import { CreatePayrollCorrectionDto } from '../dto/create-payroll-correction.dto
 import { CreatePayrollPeriodDto } from '../dto/create-payroll-period.dto.js';
 import { PayrollPeriodSearchRequestDto } from '../dto/payroll-period-search-request.dto.js';
 import { PayrollPeriodSearchOrderBy } from '../enums/payroll-period-search-order-by.enum.js';
+import { LockedPayrollRange } from '../interfaces/locked-payroll-range.interface.js';
 import { PayrollPeriodWithResults } from '../interfaces/payroll-period-with-results.interface.js';
 import { lockedPeriodWhere } from '../utils/locked-period.js';
 import { PayrollCalculationService } from './payroll-calculation.service.js';
 import { PayrollPeriodLockService } from './payroll-period-lock.service.js';
+import { PayrollSyncStatusService } from './payroll-sync-status.service.js';
 
 const EDITABLE_STATUSES: PayrollPeriodStatus[] = [
   PayrollPeriodStatus.DRAFT,
@@ -55,6 +57,7 @@ export class PayrollPeriodService {
     private readonly publisher: DomainEventPublisher,
     private readonly calculations: PayrollCalculationService,
     private readonly locks: PayrollPeriodLockService,
+    private readonly syncStatus: PayrollSyncStatusService,
   ) {}
 
   async create(
@@ -152,12 +155,22 @@ export class PayrollPeriodService {
     return rows.map((r) => ({ status: r.status, count: r._count._all }));
   }
 
-  /** Date ranges where a new earning is rejected. Same filter as `assertDateUnlocked`. */
+  /**
+   * Closed periods: a new manual earning on a day inside is rejected (same filter as
+   * `assertDateUnlocked`), a commission correction of such a day goes to an open one. With
+   * `from`/`to` only the periods that touch [from, to].
+   */
   async listLockedRanges(
     locationId: string,
-  ): Promise<{ startDate: Date; endDate: Date }[]> {
+    from?: Date,
+    to?: Date,
+  ): Promise<LockedPayrollRange[]> {
     return this.db.payrollPeriod.findMany({
-      where: lockedPeriodWhere(locationId),
+      where: {
+        ...lockedPeriodWhere(locationId),
+        ...(to ? { startDate: { lte: to } } : {}),
+        ...(from ? { endDate: { gte: from } } : {}),
+      },
       select: { startDate: true, endDate: true },
       orderBy: { startDate: 'asc' },
     });
@@ -219,6 +232,7 @@ export class PayrollPeriodService {
         ErrorCode.PAYROLL_PERIOD_INVALID_STATUS,
         HttpStatus.CONFLICT,
       );
+    await this.syncStatus.assertSynced(period.locationId);
     return this.calculations.calculate(period, (tx, updated) =>
       this.publishPayrollAudit(
         tx,
@@ -242,6 +256,7 @@ export class PayrollPeriodService {
         HttpStatus.CONFLICT,
       );
     }
+    await this.syncStatus.assertSynced(period.locationId);
     const updated = await this.db.$transaction(async (tx) => {
       await this.locks.lockUnchangedPeriod(period, tx);
       const saved = await tx.payrollPeriod.update({

@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { SmsMessageDto } from '../../client-notifications/dto/sms-message.dto.js';
-import { CertificateSendResult } from '../interfaces/certificate-send-result.interface.js';
+import { CertificateSendResult } from '../../client-notifications/loyalty/interfaces/certificate-send-result.interface.js';
 
 export class SendCertificateResultDto {
   @ApiProperty({ type: () => SmsMessageDto, nullable: true, description: 'The queued SMS; null without a phone.' })

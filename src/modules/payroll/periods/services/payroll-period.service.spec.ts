@@ -29,6 +29,7 @@ describe('PayrollPeriodService write coordination', () => {
       events as never,
       {} as never,
       locks as never,
+      { assertSynced: vi.fn() } as never,
     );
     return { service, tx, locks, events, period };
   }

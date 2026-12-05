@@ -11,7 +11,6 @@ import { CalendarFacade } from '../../../calendar/calendar.facade.js';
 import { ClientNotificationsFacade } from '../../../client-notifications/client-notifications.facade.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
-import { StaffEarningsService } from '../../../payroll/earnings/services/staff-earnings.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { UpdateBookingDto } from '../../dto/update-booking.dto.js';
@@ -43,7 +42,6 @@ export class BookingRescheduleService {
     private readonly staffService: StaffService,
     private readonly locationService: LocationService,
     private readonly orders: OrdersFacade,
-    private readonly staffEarnings: StaffEarningsService,
     private readonly write: BookingWriteLockService,
     private readonly slots: BookingSlotLockService,
     private readonly notifications: NotificationsService,
@@ -208,20 +206,15 @@ export class BookingRescheduleService {
         // Emails not yet sent name the old time.
         if (nextStartAt.getTime() !== old.startAt.getTime())
           await this.notifications.cancelPendingForBooking(old.id, tx);
-        await this.events.edited(tx, old, updated, actor);
-        if (old.status === BookingStatus.COMPLETED) {
-          const order = await this.orders.syncCompletedBooking(
-            updated,
-            actor,
-            tx,
-          );
-          await this.staffEarnings.syncForCompletedBooking(
-            updated,
-            actor,
-            tx,
-            order,
-          );
-        }
+        await this.events.edited(
+          tx,
+          old,
+          updated,
+          actor,
+          dto.payrollNote?.trim() || null,
+        );
+        if (old.status === BookingStatus.COMPLETED)
+          await this.orders.syncForBooking(tx, updated, actor);
         await hooks.afterUpdate?.(updated, tx);
         return updated;
         // The hooks may complete, sell and pay the visit in the same transaction.

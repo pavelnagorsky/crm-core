@@ -63,19 +63,12 @@ export class PayrollCalculator {
   }
 
   /**
-   * Work-based earnings that a guaranteed salary may top up.
-   * Manual lines stay outside the floor. A reversed original does not count.
+   * Work-based earnings that a guaranteed salary may top up: commissions and hours with their
+   * corrections (a correction keeps the commission type, B10). Manual lines stay outside.
    */
   floorBase(earnings: EarningLine[]): Prisma.Decimal {
-    const reversedIds = new Set(
-      earnings
-        .map((row) => row.reversesEarningId)
-        .filter((id): id is string => Boolean(id)),
-    );
     return earnings
-      .filter(
-        (row) => FLOOR_TYPES.has(row.type) && !reversedIds.has(row.id ?? ''),
-      )
+      .filter((row) => FLOOR_TYPES.has(row.type))
       .reduce((acc, row) => acc.plus(row.amount), MoneyUtils.decimal(0));
   }
 

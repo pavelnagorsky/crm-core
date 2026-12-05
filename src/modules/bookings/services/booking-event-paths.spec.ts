@@ -84,14 +84,7 @@ function lifecycleSetup(stored: BookingWithItems) {
     { deleteBookingEvents: vi.fn() } as never,
     locations as never,
     {
-      recordForCompletedBooking: vi.fn(),
-      syncForCompletedBooking: vi.fn(),
-      reverseForBooking: vi.fn(),
-    } as never,
-    {
-      syncCompletedBooking: vi.fn(),
-      reverseCompletedBookingServices: vi.fn(),
-      removeDraftProductsForBooking: vi.fn().mockResolvedValue([]),
+      syncForBooking: vi.fn().mockResolvedValue([]),
       findBookingOrder: vi.fn().mockResolvedValue(null),
     } as never,
     {
@@ -119,7 +112,7 @@ describe('Every bookings path publishes an event', () => {
           booking: { create: vi.fn().mockResolvedValue(created) },
         };
         const orders = {
-          syncCompletedBooking: vi.fn(),
+          syncForBooking: vi.fn(),
           addDraftProductsToBookingOrder: vi.fn(),
         };
         const service = new BookingReservationService(
@@ -128,10 +121,6 @@ describe('Every bookings path publishes an event', () => {
           { createBookingEvent: vi.fn() } as never,
           { lockSlots: vi.fn(), assertSlotsAvailable: vi.fn() } as never,
           orders as never,
-          {
-            recordForCompletedBooking: vi.fn(),
-            syncForCompletedBooking: vi.fn(),
-          } as never,
           { recordAcquisition: vi.fn() } as never,
           {} as never,
           events,
@@ -176,7 +165,7 @@ describe('Every bookings path publishes an event', () => {
         expect(published().map(({ type }) => type)).toEqual([BookingCreated]);
         expect(published()[0].data).toMatchObject({ status });
         expect(stateTypes).toContain(BookingCreated.type);
-        expect(orders.syncCompletedBooking).toHaveBeenCalledTimes(
+        expect(orders.syncForBooking).toHaveBeenCalledTimes(
           status === BookingStatus.COMPLETED ? 1 : 0,
         );
       },

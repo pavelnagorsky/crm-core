@@ -18,17 +18,13 @@ import { DomainEventType } from '../../domain-events/interfaces/domain-event-typ
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { InventoryFacade } from '../../inventory/inventory.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
-import { StaffEarningsService } from '../../payroll/earnings/services/staff-earnings.service.js';
 import { OrderItemsReturned, OrderUpdated } from '../events/order.events.js';
 import { OrderEventData } from '../interfaces/order-event-data.interface.js';
 import { CreateOrderReturnItemDto } from '../dto/create-order-return-item.dto.js';
 import { CreateOrderReturnDto } from '../dto/create-order-return.dto.js';
 import { OrderReturnPreview } from '../interfaces/order-return-preview.interface.js';
 import { ResolvedReturnLine } from '../interfaces/resolved-return-line.interface.js';
-import {
-  allocateReturn,
-  postedReturns,
-} from '../rules/order-return-allocation.rules.js';
+import { allocateReturn } from '../rules/order-return-allocation.rules.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 import { OrderStateRules } from '../rules/order-state.rules.js';
 import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.constants.js';
@@ -49,7 +45,6 @@ import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.
 export class OrderReturnService {
   constructor(
     private readonly inventory: InventoryFacade,
-    private readonly earnings: StaffEarningsService,
     private readonly persistence: OrderPersistenceService,
     private readonly stateAssertions: OrderStateRules,
     private readonly locations: LocationService,
@@ -113,27 +108,6 @@ export class OrderReturnService {
             tx,
             item.id,
           );
-          const orderItem = order.items.find(
-            (line) => line.id === item.orderItemId,
-          );
-          if (item.sellerStaffId && orderItem) {
-            await this.earnings.reverseForProductOrderItemAmount(
-              locationId,
-              orderId,
-              item.orderItemId,
-              item.lineTotal,
-              reason,
-              actor,
-              tx,
-              item.id,
-              {
-                lineQuantity: orderItem.quantity,
-                lineTotal: orderItem.lineTotal,
-                returnedQuantity: postedReturns(orderItem).quantity,
-                quantity: item.quantity,
-              },
-            );
-          }
         }
 
         const updated = await this.persistence.refreshTotals(
@@ -182,6 +156,7 @@ export class OrderReturnService {
             totalAmount: updated.totalAmount.toFixed(2),
             currency: updated.currency,
           },
+          { payrollNote: dto.payrollNote?.trim() || null },
         );
         const refund = await this.refundWithReturn(
           tx,
@@ -473,13 +448,14 @@ export class OrderReturnService {
     eventType: AuditEvent,
     actionType: AuditActionType,
     payload: Record<string, unknown>,
+    data: Omit<OrderEventData, 'orderId'> = {},
   ): Promise<void> {
     await this.publisher.publish(tx, type, {
       brandId,
       locationId,
       actor,
       subject: { type: AuditEntity.ORDER, id: orderId },
-      data: { orderId },
+      data: { orderId, ...data },
       audit: {
         entityType: AuditEntity.ORDER,
         entityId: orderId,

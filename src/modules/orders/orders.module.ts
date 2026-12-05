@@ -7,7 +7,6 @@ import { LocationModule } from '../location/location.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { PaymentsAggregatesModule } from '../payments/aggregates/payments-aggregates.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
-import { PayrollModule } from '../payroll/payroll.module.js';
 import { PricingModule } from '../pricing/pricing.module.js';
 import { ProductsModule } from '../products/products.module.js';
 import { StaffModule } from '../staff/staff.module.js';
@@ -48,7 +47,6 @@ import { OrderReturnService } from './services/order-return.service.js';
     ProductsModule,
     InventoryModule,
     StaffModule,
-    PayrollModule,
     ClientsModule,
     PaymentsModule,
     PaymentsAggregatesModule,

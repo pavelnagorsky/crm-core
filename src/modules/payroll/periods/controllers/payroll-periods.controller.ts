@@ -39,6 +39,8 @@ import { StaffEarningSearchResponseDto } from '../../earnings/dto/staff-earning-
 import { StaffEarningsService } from '../../earnings/services/staff-earnings.service.js';
 import { PayrollReportResponseDto } from '../../report/dto/payroll-report-response.dto.js';
 import { PayrollReportService } from '../../report/services/payroll-report.service.js';
+import { TimeUtils } from '../../../../shared/time/time.utils.js';
+import { ClosedPayrollRangesRequestDto } from '../dto/closed-payroll-ranges-request.dto.js';
 import { CreatePayrollCorrectionDto } from '../dto/create-payroll-correction.dto.js';
 import { CreatePayrollPeriodDto } from '../dto/create-payroll-period.dto.js';
 import { LockedPayrollRangeDto } from '../dto/locked-payroll-range.dto.js';
@@ -86,6 +88,36 @@ export class PayrollPeriodsController {
     @Param('locationId', ParseUUIDPipe) locationId: string,
   ): Promise<BaseResponseDto<LockedPayrollRangeDto[]>> {
     const ranges = await this.payroll.listLockedRanges(locationId);
+    return BaseResponseDto.success(
+      ranges.map(LockedPayrollRangeDto.fromEntity),
+    );
+  }
+
+  @ApiOperation({
+    summary: 'Closed payroll periods for a change of a visit or a sale',
+    description:
+      'Approved and paid periods that touch [from, to], for the warning before a change: a change of a visit or a sale of a day inside is not refused, its commission correction goes to the first open day with `correctsEarnedOn`. Readable by whoever edits visits, sales or certificates.',
+  })
+  @ApiOkResponse({ type: ApiResponseArray(LockedPayrollRangeDto) })
+  @Permissions([
+    Read(Claim.PAYROLL),
+    Write(Claim.BOOKING),
+    Write(Claim.BOOKING_OWN),
+    Write(Claim.ORDER),
+    Write(Claim.ORDER_RETURN),
+    Write(Claim.ORDER_VOID),
+    Write(Claim.LOYALTY_MANAGE),
+  ])
+  @Get('closed-ranges')
+  async closedRanges(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Query() dto: ClosedPayrollRangesRequestDto,
+  ): Promise<BaseResponseDto<LockedPayrollRangeDto[]>> {
+    const ranges = await this.payroll.listLockedRanges(
+      locationId,
+      dto.from ? TimeUtils.dateOnly(dto.from.slice(0, 10)) : undefined,
+      dto.to ? TimeUtils.dateOnly(dto.to.slice(0, 10)) : undefined,
+    );
     return BaseResponseDto.success(
       ranges.map(LockedPayrollRangeDto.fromEntity),
     );

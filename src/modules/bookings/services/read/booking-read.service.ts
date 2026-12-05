@@ -35,6 +35,20 @@ export class BookingReadService {
     return booking;
   }
 
+  /**
+   * A booking with its items as it is now, a deleted one too, in the caller's transaction; null
+   * when unknown. For subscribers that sync to the state of a visit (payroll).
+   */
+  findIncludingDeleted(
+    tx: Prisma.TransactionClient,
+    bookingId: string,
+  ): Promise<BookingWithItems | null> {
+    return tx.booking.findUnique({
+      where: { id: bookingId },
+      include: bookingWithItemsInclude,
+    });
+  }
+
   async findByIdInLocation(
     locationId: string,
     bookingId: string,

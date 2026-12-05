@@ -130,7 +130,7 @@ describe('PayrollCalculator', () => {
     expect(totals.earningsCount).toBe(6);
   });
 
-  it('does not count a reversed commission toward the guaranteed floor', () => {
+  it('counts a commission correction of the same type toward the guaranteed floor (B10)', () => {
     const proration = compute.prorateSalary(
       [salaryPlan('p1', '2026-09-01', null, '40000')],
       september,
@@ -143,9 +143,8 @@ describe('PayrollCalculator', () => {
       },
       {
         id: 'rev',
-        type: StaffEarningType.CORRECTION,
+        type: StaffEarningType.SERVICE_COMMISSION,
         amount: '-28000',
-        reversesEarningId: 'orig',
       },
     ];
     expect(MoneyUtils.format(compute.floorBase(rows))).toBe('0.00');

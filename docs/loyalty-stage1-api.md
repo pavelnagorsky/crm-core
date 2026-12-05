@@ -630,7 +630,7 @@ PublicCertificateDto {
   (`K7M-4QX2`), `{link}` (полная ссылка `/c/<token>`). Худший случай для подсчёта длины - фактические значения, сумма 9
   знаков.
 - `CERTIFICATE_REDEEMED` при замене оплаты не повторяется, если сумма по этому сертификату не изменилась.
-- Хук для оплат: после коммита оплаты `loyaltyFacade.notifyRedeemed({ accountId, amount, locationId, paymentOperationId })` по каждому сертификату с новой или изменённой суммой. Вызов - в `PaymentsFacade.publish` (его зовут все пути оплаты после коммита, повтор по ключу его не зовёт; правило `payment-redeem-notice.rules.ts`), событие `loyalty.certificate.redeemed`, слушатель `CertificateNoticesService.onRedeemed`. Не бросает ошибок. `{amount}` в `CERTIFICATE_LINK` - номинал.
+- Событие `loyalty.certificate-redeemed` `{ accountId, amount, paymentOperationId }` публикует сам журнал лояльности (`LoyaltyLedgerService.redeem`) в транзакции оплаты, вместе со строкой `REDEEM`. Замена оплаты передаёт `replacedAmount` - сумму этого сертификата в заменённой оплате; та же сумма события не даёт. Подписчик - `CertificateNoticesService` в `client-notifications/loyalty` (очередь `client-notifications.certificates`, `DomainEventInbox`). `{amount}` в `CERTIFICATE_LINK` - номинал.
 - Аннулированная или отменённая за 10 минут оплата не отменяет уже отправленное уведомление.
 
 Аудит: `CERTIFICATE_TEMPLATE_CREATED`, `_UPDATED`, `_DELETED`; `CERTIFICATE_CLIENT_CHANGED` (только ручная привязка),
@@ -643,7 +643,9 @@ PublicCertificateDto {
 остаток (`occurredAt` = max(начало дня после `validUntil` в поясе счёта, последний `occurredAt` журнала счёта)), статус
 `EXPIRED`. Так строка не ложится раньше уже записанных и не делает остаток периода отрицательным. Остаток 0 - статус `USED` без
 строки. Пакетами, каждый счёт под своей блокировкой. Та же задача ставит уведомление `CERTIFICATE_EXPIRING`, одно на
-счёт (`SmsMessage` или `EmailMessage` с `accountId` и видом - признак отправки).
+последний день: отмечает `LoyaltyAccount.expiringNoticeFor = validUntil` и публикует `loyalty.certificate-expiring`
+`{ accountId, balance, validUntil }`. Письмо и SMS шлёт подписчик в `client-notifications/loyalty`. Продление сдвигает
+последний день, и клиент узнаёт о новом.
 
 ## 10. Отчёт и аналитика
 

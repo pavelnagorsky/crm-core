@@ -1,6 +1,8 @@
 import { LoyaltyAccount, LoyaltyEntry, Prisma } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { BrandService } from '../../brand/services/brand.service.js';
+import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
+import { CertificateRedeemed } from '../events/loyalty.events.js';
 import { ValidityUnit } from '../enums/validity-unit.enum.js';
 import { LoyaltyAccountStatus } from '../enums/loyalty-account-status.enum.js';
 import { LoyaltyEntryKind } from '../enums/loyalty-entry-kind.enum.js';
@@ -141,7 +143,8 @@ function setup() {
   const brands = {
     nextCertificateNumber: vi.fn(async () => ++serial),
   } as unknown as BrandService;
-  const ledger = new LoyaltyLedgerService(brands);
+  const events = new RecordingPublisher();
+  const ledger = new LoyaltyLedgerService(brands, events.publisher);
   const tx = db.tx as unknown as Prisma.TransactionClient;
   const issue = (amount = '100.00') =>
     ledger.issueCertificate(tx, {
@@ -176,6 +179,8 @@ function setup() {
     accountId,
     amount: d(amount),
     paymentId,
+    paymentOperationId: `op-${paymentId}`,
+    replacedAmount: null as Prisma.Decimal | null,
     orderId: 'visit',
     bookingId: 'booking',
     locationId: 'l2',
@@ -224,6 +229,7 @@ function setup() {
     ...db,
     tx,
     ledger,
+    events,
     issue,
     payment,
     reversal,
@@ -277,6 +283,38 @@ describe('LoyaltyLedgerService', () => {
       [REDEEM, '-30.00'],
     ]);
     s.assertInvariants(account.id);
+  });
+
+  it('publishes loyalty.certificate-redeemed with the REDEEM line, in its transaction', async () => {
+    const s = setup();
+    const account = await s.issue();
+    await s.ledger.redeem(s.tx, s.payment(account.id, 'p1', 'anna', '7.5'));
+    const event = s.events.expectPublished(CertificateRedeemed, {
+      accountId: account.id,
+      amount: '7.50',
+      paymentOperationId: 'op-p1',
+    });
+    expect(event.tx).toBe(s.tx);
+    expect(event.input.locationId).toBe('l2');
+    expect(event.input.subject).toEqual({
+      type: 'LOYALTY_ACCOUNT',
+      id: account.id,
+    });
+  });
+
+  it('a replacement that spends the same amount does not tell the client again', async () => {
+    const s = setup();
+    const account = await s.issue();
+    await s.ledger.redeem(s.tx, {
+      ...s.payment(account.id, 'p2', 'anna'),
+      replacedAmount: d('30.00'),
+    });
+    s.events.expectNotPublished(CertificateRedeemed);
+    await s.ledger.redeem(s.tx, {
+      ...s.payment(account.id, 'p3', 'anna', '20.00'),
+      replacedAmount: d('30.00'),
+    });
+    s.events.expectPublished(CertificateRedeemed, { amount: '20.00' });
   });
 
   it('does not link without an order client', async () => {

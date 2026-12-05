@@ -33,6 +33,8 @@ import { OrderItemsConfirmed } from './events/order.events.js';
 import { OrderTransition } from './interfaces/order-transition.interface.js';
 import { OrderWithItems } from './interfaces/order-with-items.interface.js';
 import { orderProductsNet } from './rules/order-payment-due.rules.js';
+import { orderSoldLines } from './rules/order-sold-lines.rules.js';
+import { OrderSoldLines } from './interfaces/order-sold-lines.interface.js';
 import { OrderAuditService } from './services/order-audit.service.js';
 import { OrderBookingSyncService } from './services/order-booking-sync.service.js';
 import { OrderCreationService } from './services/order-creation.service.js';
@@ -98,26 +100,30 @@ export class OrdersFacade {
     return this.bookingSync.syncBookingClient(booking, tx);
   }
 
-  syncCompletedBooking(
+  /**
+   * The order of a visit follows the visit: services confirmed while it is completed, reversed
+   * otherwise, draft products removed when it is cancelled or deleted. Under the order lock in the
+   * caller's transaction; the caller holds the booking lock. Returns the removed draft lines.
+   */
+  syncForBooking(
+    tx: Prisma.TransactionClient,
     booking: BookingWithItems,
     actor: AuditActor,
-    tx: Prisma.TransactionClient,
-  ): Promise<OrderWithItems> {
-    return this.bookingSync.syncCompletedBooking(booking, actor, tx);
-  }
-
-  reverseCompletedBookingServices(
-    booking: BookingWithItems,
-    tx: Prisma.TransactionClient,
-  ): Promise<OrderWithItems | null> {
-    return this.bookingSync.reverseCompletedBookingServices(booking, tx);
-  }
-
-  removeDraftProductsForBooking(
-    booking: BookingWithItems,
-    tx: Prisma.TransactionClient,
   ): Promise<Record<string, unknown>[]> {
-    return this.bookingSync.removeDraftProductsForBooking(booking, tx);
+    return this.bookingSync.syncForBooking(tx, booking, actor);
+  }
+
+  /**
+   * The lines sellers earn from (products, certificates, abonements) of an order of any status, a
+   * visit order by its booking, in the caller's transaction; null when there is no such order.
+   * For the payroll sync.
+   */
+  async soldLines(
+    tx: Prisma.TransactionClient,
+    ref: { orderId: string } | { bookingId: string },
+  ): Promise<OrderSoldLines | null> {
+    const order = await this.persistence.findAnyInTransaction(tx, ref);
+    return order ? orderSoldLines(order) : null;
   }
 
   addDraftProductToBookingOrder(
@@ -199,7 +205,7 @@ export class OrdersFacade {
   }
 
   /**
-   * Confirms draft product lines of a locked visit order: stock, cost and seller commission
+   * Confirms draft product lines of a locked visit order: stock and cost
    * like a group confirmation. The lines are priced again with fresh data and must add up to
    * `expectedProductTotal` (409 PRICE_CHANGED). 404 ORDER_ITEM_NOT_FOUND, 409
    * ORDER_ITEM_NOT_DRAFT, ORDER_PRODUCT_NOT_SELLABLE, ORDER_SELLER_INVALID.
@@ -322,12 +328,14 @@ export class OrdersFacade {
     _status: OrderTargetStatus,
     reason: string | undefined,
     actor: AuditActor,
+    payrollNote: string | null = null,
   ): Promise<OrderWithItems> {
     const transition = await this.transitions.void(
       locationId,
       orderId,
       reason,
       actor,
+      payrollNote,
     );
     return transition.order;
   }

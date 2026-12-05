@@ -81,15 +81,6 @@ export class ClientNotificationsFacade {
       : row.emailCertificateExpiring;
   }
 
-  /** An SMS of this kind was queued for the certificate: the mark of a one-off notice. */
-  hasCertificateSms(
-    accountId: string,
-    kind: SmsCertificateKind,
-    tx?: Prisma.TransactionClient,
-  ): Promise<boolean> {
-    return this.messages.existsForAccount(accountId, kind, tx);
-  }
-
   /**
    * SMS about a certificate. `CERTIFICATE_LINK` is sent by hand: it needs the connection (409
    * SMS_NOT_CONNECTED) and has no switch. The automatic kinds go only when their switch is on
@@ -137,18 +128,6 @@ export class ClientNotificationsFacade {
   /** Whether the email about an expiring abonement is on at the location (the client must have an address). */
   async abonementEmailEnabled(locationId: string): Promise<boolean> {
     return (await this.settings.get(locationId)).emailAbonementExpiring;
-  }
-
-  /** An SMS about the expiring abonement was queued: the mark of a one-off notice. */
-  hasAbonementSms(
-    accountId: string,
-    tx?: Prisma.TransactionClient,
-  ): Promise<boolean> {
-    return this.messages.existsForAccount(
-      accountId,
-      SmsMessageKind.ABONEMENT_EXPIRING,
-      tx,
-    );
   }
 
   /**

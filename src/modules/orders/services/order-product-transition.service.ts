@@ -9,7 +9,6 @@ import { createHash } from 'crypto';
 import { DatabaseService } from '../../../database/database.service.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
-import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -17,8 +16,6 @@ import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { InventorySaleLine } from '../../inventory/interfaces/inventory-sale-line.interface.js';
 import { InventoryFacade } from '../../inventory/inventory.facade.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
-import { ProductOrderCommissionLine } from '../../payroll/earnings/interfaces/product-order-commission-line.interface.js';
-import { StaffEarningsService } from '../../payroll/earnings/services/staff-earnings.service.js';
 import { ProductsService } from '../../products/services/products.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { orderInclude } from '../constants/order-include.constant.js';
@@ -44,7 +41,6 @@ export class OrderProductTransitionService {
     private readonly products: ProductsService,
     private readonly inventory: InventoryFacade,
     private readonly staff: StaffService,
-    private readonly earnings: StaffEarningsService,
     private readonly persistence: OrderPersistenceService,
     private readonly orderPayments: OrderPaymentService,
     private readonly productPricing: OrderProductPricingService,
@@ -154,6 +150,7 @@ export class OrderProductTransitionService {
     orderId: string,
     rawReason: string | undefined,
     actor: AuditActor,
+    payrollNote: string | null = null,
   ): Promise<OrderTransition> {
     const reason = rawReason;
     if (!reason) {
@@ -186,20 +183,6 @@ export class OrderProductTransitionService {
         occurredAt: new Date(),
         actor,
       });
-      await this.earnings.reverseForProductOrder(
-        locationId,
-        orderId,
-        reason,
-        actor,
-        tx,
-      );
-      await this.earnings.reverseForLoyaltyOrder(
-        locationId,
-        orderId,
-        reason,
-        actor,
-        tx,
-      );
       await this.inventory.reverseSale(locationId, orderId, new Date(), tx);
       await tx.orderItem.updateMany({
         where: {
@@ -232,6 +215,7 @@ export class OrderProductTransitionService {
           currency: voided.currency,
           reason: voided.voidReason,
         },
+        { payrollNote },
       );
       return { order: voided, changed: true };
     });
@@ -304,14 +288,6 @@ export class OrderProductTransitionService {
         },
       });
     }
-    await this.recordProductCommissions(
-      locationId,
-      orderId,
-      order,
-      pending,
-      occurredAt,
-      tx,
-    );
     await tx.orderItem.updateMany({
       where: { id: { in: pending.map((item) => item.id) } },
       data: {
@@ -421,40 +397,6 @@ export class OrderProductTransitionService {
     });
 
     return saleLines;
-  }
-
-  private async recordProductCommissions(
-    locationId: string,
-    orderId: string,
-    order: OrderWithItems,
-    pending: OrderWithItems['items'],
-    occurredAt: Date,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    const commissionLines: ProductOrderCommissionLine[] = pending.flatMap(
-      (item) =>
-        item.sellerStaffId
-          ? [
-              {
-                orderItemId: item.id,
-                staffId: item.sellerStaffId,
-                amount: item.lineTotal,
-                listAmount: MoneyUtils.quantize(
-                  item.quantity.mul(item.listUnitPrice),
-                ),
-                description: item.title,
-              },
-            ]
-          : [],
-    );
-    await this.earnings.recordForProductOrder(
-      locationId,
-      orderId,
-      occurredAt,
-      order.currency,
-      commissionLines,
-      tx,
-    );
   }
 
   private assertUniqueOrderItemIds(orderItemIds: string[]): void {

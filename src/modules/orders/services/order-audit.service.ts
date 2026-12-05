@@ -24,13 +24,14 @@ export class OrderAuditService {
     actionType: AuditActionType,
     actor: AuditActor,
     payload: Record<string, unknown>,
+    data: Omit<OrderEventData, 'orderId'> = {},
   ): Promise<void> {
     await this.publisher.publish(tx, type, {
       brandId,
       locationId,
       actor,
       subject: { type: AuditEntity.ORDER, id: orderId },
-      data: { orderId },
+      data: { orderId, ...data },
       audit: {
         entityType: AuditEntity.ORDER,
         entityId: orderId,
@@ -38,6 +39,24 @@ export class OrderAuditService {
         actionType,
         payload,
       },
+    });
+  }
+
+  /** An order fact without a history entry of its own (the entry of the same action has it). */
+  async publish(
+    tx: Prisma.TransactionClient,
+    type: DomainEventType<OrderEventData>,
+    brandId: string | null,
+    locationId: string,
+    orderId: string,
+    actor: AuditActor,
+  ): Promise<void> {
+    await this.publisher.publish(tx, type, {
+      brandId,
+      locationId,
+      actor,
+      subject: { type: AuditEntity.ORDER, id: orderId },
+      data: { orderId },
     });
   }
 }

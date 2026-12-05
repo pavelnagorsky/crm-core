@@ -1,4 +1,5 @@
 import { LoyaltyAccountStatus } from '@prisma/client';
+import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
 import {
   AbonementExpiring,
   AbonementsExpiring,
@@ -9,11 +10,19 @@ import { AbonementExpiryService } from './abonement-expiry.service.js';
 /** 12:30 in Minsk on 4 Dec; the abonements end on 15 Dec (11 days ahead). */
 const NOW = new Date('2026-12-04T09:30:00Z');
 
-function setup(remindedBefore: { subjectId: string; data: unknown }[] = []) {
+/** `told`: the last day each abonement was already reminded of (`expiringNoticeFor`). */
+function setup(told: Record<string, string> = {}) {
+  const account = (id: string, balance: string, validUntil: string) =>
+    abonementAccount({
+      id,
+      balance: d(balance),
+      validUntil: new Date(`${validUntil}T00:00:00Z`),
+      expiringNoticeFor: told[id] ? new Date(`${told[id]}T00:00:00Z`) : null,
+    });
   const accounts = [
-    abonementAccount({ id: 'a1', balance: d('3'), validUntil: new Date('2026-12-15T00:00:00Z') }),
-    abonementAccount({ id: 'a2', balance: d('1'), validUntil: new Date('2026-12-15T00:00:00Z') }),
-    abonementAccount({ id: 'a3', balance: d('2'), validUntil: new Date('2026-12-18T00:00:00Z') }),
+    account('a1', '3', '2026-12-15'),
+    account('a2', '1', '2026-12-15'),
+    account('a3', '2', '2026-12-18'),
   ];
   const tx = {
     abonementCounter: {
@@ -23,12 +32,12 @@ function setup(remindedBefore: { subjectId: string; data: unknown }[] = []) {
         { id: 'k3', accountId: 'a3', balance: 2 },
       ]),
     },
-    domainEvent: { findMany: vi.fn(async (..._args: unknown[]) => remindedBefore) },
   };
   const pages = [accounts.map((row) => ({ id: row.id, soldLocationId: 'l1' })), []];
   const db = {
     $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => run(tx)),
     loyaltyAccount: {
+      fields: { validUntil: 'validUntil-ref' },
       groupBy: vi.fn(async (..._args: unknown[]) => [{ timezone: 'Europe/Minsk' }]),
       findMany: vi.fn(async (args: { select: { soldLocationId?: boolean } }) =>
         args.select.soldLocationId ? (pages.shift() ?? []) : [],
@@ -42,51 +51,75 @@ function setup(remindedBefore: { subjectId: string; data: unknown }[] = []) {
       held: [],
       byCounter: new Map([['k2', 1]]),
     })),
+    markExpiringNotice: vi.fn(async (..._args: unknown[]) => undefined),
   };
-  const publisher = { publish: vi.fn() };
+  const events = new RecordingPublisher();
   const term = { startIfDue: vi.fn(), expireIfDue: vi.fn() };
   const service = new AbonementExpiryService(
     db as never,
     loyalty as never,
     term as never,
-    publisher as never,
+    events.publisher,
   );
-  return { service, publisher, accounts };
+  return { service, events, accounts, loyalty, db, tx };
 }
 
 describe('AbonementExpiryService reminders', () => {
-  it('reminds of free visits once per last day, with one staff summary per sale location', async () => {
+  it('reminds of free visits, marks the last day, with one staff summary per sale location', async () => {
     const t = setup();
     const result = await t.service.runOnce(NOW);
     expect(result.reminded).toBe(2);
-    const calls = t.publisher.publish.mock.calls;
-    expect(calls.map((call) => call[1])).toEqual([AbonementExpiring, AbonementExpiring, AbonementsExpiring]);
-    expect(calls[0][2]).toMatchObject({
+    expect(t.events.published.map((event) => event.type)).toEqual([
+      AbonementExpiring.type,
+      AbonementExpiring.type,
+      AbonementsExpiring.type,
+    ]);
+    const reminder = t.events.expectPublished(AbonementExpiring, {
+      accountId: 'a1',
+      visits: 3,
+      validUntil: '2026-12-15',
+    });
+    expect(reminder.tx).toBe(t.tx);
+    expect(reminder.input).toMatchObject({
       locationId: 'l1',
       subject: { type: 'LOYALTY_ACCOUNT', id: 'a1' },
-      data: { accountId: 'a1', visits: 3, validUntil: '2026-12-15' },
     });
-    expect(calls[2][2]).toMatchObject({
-      locationId: 'l1',
-      data: { count: 2, visits: 5, until: '2026-12-18' },
-    });
+    expect(t.loyalty.markExpiringNotice.mock.calls).toEqual([
+      [t.tx, 'a1', new Date('2026-12-15T00:00:00Z')],
+      [t.tx, 'a3', new Date('2026-12-18T00:00:00Z')],
+    ]);
+    t.events.expectPublished(AbonementsExpiring, { count: 2, visits: 5, until: '2026-12-18' });
   });
 
-  it('skips the abonements already reminded of this last day', async () => {
-    const t = setup([
-      { subjectId: 'a1', data: { validUntil: '2026-12-15' } },
-      { subjectId: 'a3', data: { validUntil: '2026-12-10' } },
+  it('asks only for abonements not told about their current last day', async () => {
+    const t = setup();
+    await t.service.runOnce(NOW);
+    const where = t.db.loyaltyAccount.findMany.mock.calls.find(
+      ([args]) => args.select.soldLocationId,
+    )![0] as unknown as { where: Record<string, unknown> };
+    expect(where.where.AND).toEqual([
+      {
+        OR: [
+          { expiringNoticeFor: null },
+          { NOT: { expiringNoticeFor: { equals: 'validUntil-ref' } } },
+        ],
+      },
     ]);
+  });
+
+  it('a rerun is a no-op for an abonement already told about this last day; a moved day is told again', async () => {
+    const t = setup({ a1: '2026-12-15', a3: '2026-12-10' });
     const result = await t.service.runOnce(NOW);
     expect(result.reminded).toBe(1);
-    expect(t.publisher.publish.mock.calls[0][2]).toMatchObject({ data: { accountId: 'a3' } });
+    t.events.expectPublished(AbonementExpiring, { accountId: 'a3', validUntil: '2026-12-18' });
+    expect(t.loyalty.markExpiringNotice).toHaveBeenCalledTimes(1);
   });
 
   it('waits until 12:00 of the account zone', async () => {
     const t = setup();
     const result = await t.service.runOnce(new Date('2026-12-04T08:30:00Z'));
     expect(result.reminded).toBe(0);
-    expect(t.publisher.publish).not.toHaveBeenCalled();
+    t.events.expectNotPublished();
   });
 
   it('a closed abonement is not reminded', async () => {

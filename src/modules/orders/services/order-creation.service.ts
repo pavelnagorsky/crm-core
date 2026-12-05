@@ -16,7 +16,7 @@ import {
 } from '../rules/certificate-sale-total.rules.js';
 import { saleRequestHash } from '../rules/sale-request-hash.js';
 import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.constants.js';
-import { OrderCreated } from '../events/order.events.js';
+import { OrderCreated, OrderItemsConfirmed } from '../events/order.events.js';
 import { OrderAuditService } from './order-audit.service.js';
 import { OrderAbonementSaleService } from './order-abonement-sale.service.js';
 import { OrderCertificateSaleService } from './order-certificate-sale.service.js';
@@ -268,6 +268,15 @@ export class OrderCreationService {
         AuditActionType.CREATE,
         actor,
         this.createdPayload(sold),
+      );
+      // Created confirmed: its lines are sold now (the history entry is ORDER_CREATED).
+      await this.audits.publish(
+        tx,
+        OrderItemsConfirmed,
+        draft.location.brandId,
+        locationId,
+        sold.id,
+        actor,
       );
       const payment = paymentRequest
         ? await this.orderPayments.recordInLockedSale(

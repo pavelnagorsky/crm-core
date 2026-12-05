@@ -1,0 +1,180 @@
+import { CancelledBy } from '@prisma/client';
+import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
+import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
+import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
+import { BookingStatus } from '../../bookings/enums/booking-status.enum.js';
+import { BOOKING_STATE_EVENTS } from '../../bookings/events/booking.events.js';
+import { BookingEventsService } from '../../bookings/services/booking-events.service.js';
+import { booking } from '../../bookings/testing/factories/booking.factory.js';
+import {
+  domainEventRoutesOf,
+  routeDomainEvent,
+} from '../../domain-events/domain-event-routes.js';
+import { DomainEventRoutes } from '../../domain-events/interfaces/domain-event-routes.interface.js';
+import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
+import { AbonementRefunded } from '../../loyalty-abonements/events/abonement.events.js';
+import { CertificateVoided } from '../../loyalty/events/loyalty.events.js';
+import {
+  OrderItemsConfirmed,
+  OrderItemsReturned,
+  OrderVoided,
+} from '../../orders/events/order.events.js';
+import { OrderAuditService } from '../../orders/services/order-audit.service.js';
+import { PAYROLL_EARNINGS_QUEUE } from '../../payroll/constants/payroll-sync.constants.js';
+import { PayrollEarningsSubscriber } from './payroll-earnings.subscriber.js';
+
+const actor = { id: 'u1', name: 'Ольга', role: AuditActorRole.OWNER };
+const NOTE = 'Ошибка администратора';
+
+function setup() {
+  const sync = {
+    syncBooking: vi.fn(),
+    syncOrder: vi.fn(),
+    syncLoyaltyAccount: vi.fn(),
+  };
+  const routes = domainEventRoutesOf(
+    new PayrollEarningsSubscriber(sync as never),
+  ) as DomainEventRoutes;
+  const events = new RecordingPublisher();
+  const locations = {
+    getLocale: vi.fn().mockResolvedValue({ timezone: 'UTC', currency: 'BYN' }),
+  };
+  const bookingEvents = new BookingEventsService(
+    events.publisher,
+    locations as never,
+  );
+  const orderAudits = new OrderAuditService(events.publisher);
+  /** Hands every recorded event to the subscriber, as the relay would. */
+  const deliver = async () => {
+    for (const event of events.published)
+      await routeDomainEvent(routes, {
+        id: event.id,
+        type: event.type,
+        version: event.version,
+        occurredAt: '2026-12-03T09:00:00.000Z',
+        brandId: null,
+        locationId: event.input.locationId ?? null,
+        actor,
+        subject: null,
+        data: event.input.data,
+      });
+  };
+  return { sync, routes, events, bookingEvents, orderAudits, deliver };
+}
+
+/**
+ * Every path that used to call payroll directly publishes an event the payroll subscriber listens
+ * to, with the manager's note (docs/refactoring-plan.md, Ф2).
+ */
+describe('Every path publishes an event payroll listens to', () => {
+  it('listens on its own queue to every visit, sale and loyalty change that moves a commission', () => {
+    const { routes } = setup();
+    expect(routes.queue).toBe(PAYROLL_EARNINGS_QUEUE);
+    expect([...routes.handlers.keys()].sort()).toEqual(
+      [
+        ...BOOKING_STATE_EVENTS,
+        OrderItemsConfirmed,
+        OrderItemsReturned,
+        OrderVoided,
+        CertificateVoided,
+        AbonementRefunded,
+      ]
+        .map(({ type }) => type)
+        .sort(),
+    );
+  });
+
+  it('visit edit, status change, cancel and delete carry the note to the visit sync', async () => {
+    const { sync, events, bookingEvents, deliver } = setup();
+    const old = booking({ status: BookingStatus.COMPLETED });
+    const moved = { ...old, startAt: new Date(old.startAt.getTime() + 3_600_000) };
+    const repriced = {
+      ...old,
+      items: old.items.map((item) => ({ ...item, customPrice: item.listPrice.minus(10) })),
+    };
+
+    await bookingEvents.edited({} as never, old, moved, actor, NOTE);
+    await bookingEvents.edited({} as never, old, repriced, actor, NOTE);
+    await bookingEvents.statusChanged(
+      {} as never,
+      old,
+      BookingStatus.CONFIRMED,
+      actor,
+      null,
+      NOTE,
+    );
+    await bookingEvents.cancelled({} as never, old, actor, CancelledBy.STAFF, null, [], NOTE);
+    await bookingEvents.deleted({} as never, old, actor, [], NOTE);
+    await bookingEvents.statusChanged(
+      {} as never,
+      { ...old, status: BookingStatus.CONFIRMED },
+      BookingStatus.COMPLETED,
+      actor,
+      null,
+    );
+    await deliver();
+
+    expect(events.published).toHaveLength(6);
+    expect(sync.syncBooking).toHaveBeenCalledTimes(6);
+    for (const [bookingId, message] of sync.syncBooking.mock.calls.slice(0, 5)) {
+      expect(bookingId).toBe(old.id);
+      expect(message.data.payrollNote).toBe(NOTE);
+    }
+    expect(sync.syncBooking.mock.calls[5][1].data).not.toHaveProperty('payrollNote');
+  });
+
+  it('sale, return and void reach the order sync with the note', async () => {
+    const { sync, orderAudits, deliver } = setup();
+    const record = (type: typeof OrderVoided, data = {}) =>
+      orderAudits.record(
+        {} as never,
+        type,
+        null,
+        'location-1',
+        'order-1',
+        AuditEvent.ORDER_UPDATED,
+        AuditActionType.ACTION,
+        actor,
+        {},
+        data,
+      );
+
+    await orderAudits.publish({} as never, OrderItemsConfirmed, null, 'location-1', 'order-1', actor);
+    await record(OrderItemsReturned, { payrollNote: NOTE });
+    await record(OrderVoided, { payrollNote: NOTE });
+    await deliver();
+
+    expect(sync.syncOrder.mock.calls.map(([orderId, message]) => [
+      orderId,
+      message.type,
+      message.data.payrollNote ?? null,
+    ])).toEqual([
+      ['order-1', OrderItemsConfirmed.type, null],
+      ['order-1', OrderItemsReturned.type, NOTE],
+      ['order-1', OrderVoided.type, NOTE],
+    ]);
+  });
+
+  it('a voided certificate and a refunded abonement reach the sync of their sale', async () => {
+    const { sync, events, deliver } = setup();
+
+    await events.publisher.publish({} as never, CertificateVoided, {
+      locationId: null,
+      actor,
+      subject: null,
+      data: { accountId: 'certificate-1' },
+    });
+    await events.publisher.publish({} as never, AbonementRefunded, {
+      locationId: null,
+      actor,
+      subject: null,
+      data: { accountId: 'abonement-1', refundAmount: '50.00' },
+    });
+    await deliver();
+
+    expect(sync.syncLoyaltyAccount.mock.calls.map(([accountId]) => accountId)).toEqual([
+      'certificate-1',
+      'abonement-1',
+    ]);
+  });
+});

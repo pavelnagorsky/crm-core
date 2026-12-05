@@ -99,6 +99,7 @@ export class BookingEventsService {
     old: BookingWithItems,
     updated: BookingWithItems,
     actor: AuditActor,
+    payrollNote: string | null = null,
   ): Promise<void> {
     const changed = bookingChanges(old, updated);
     if (changed.length === 0) return;
@@ -142,6 +143,7 @@ export class BookingEventsService {
           before,
           changed,
           previousServicesTotal: servicesTotal(old.items).toFixed(2),
+          ...noteOf(payrollNote),
         },
         audit,
       );
@@ -151,7 +153,7 @@ export class BookingEventsService {
         old,
         actor,
         BookingUpdated,
-        { bookingId: old.id, before, changed },
+        { bookingId: old.id, before, changed, ...noteOf(payrollNote) },
         audit,
       );
   }
@@ -211,6 +213,7 @@ export class BookingEventsService {
     to: BookingStatus,
     actor: AuditActor,
     reason: string | null,
+    payrollNote: string | null = null,
   ): Promise<void> {
     const audit = this.audit(
       old,
@@ -228,7 +231,7 @@ export class BookingEventsService {
         old,
         actor,
         BookingRestored,
-        { bookingId, before: toBookingBefore(old) },
+        { bookingId, before: toBookingBefore(old), ...noteOf(payrollNote) },
         audit,
       );
     if (
@@ -240,7 +243,7 @@ export class BookingEventsService {
         old,
         actor,
         BookingCompleted,
-        { bookingId },
+        { bookingId, ...noteOf(payrollNote) },
         audit,
       );
     if (to === BookingStatus.CONFIRMED && old.status === BookingStatus.PENDING)
@@ -249,7 +252,7 @@ export class BookingEventsService {
         old,
         actor,
         BookingConfirmed,
-        { bookingId, before: toBookingBefore(old) },
+        { bookingId, before: toBookingBefore(old), ...noteOf(payrollNote) },
         audit,
       );
     return this.publish(
@@ -257,7 +260,12 @@ export class BookingEventsService {
       old,
       actor,
       BookingStatusChanged,
-      { bookingId, from: old.status, to: to as BookingStatusValue },
+      {
+        bookingId,
+        from: old.status,
+        to: to as BookingStatusValue,
+        ...noteOf(payrollNote),
+      },
       audit,
     );
   }
@@ -291,13 +299,19 @@ export class BookingEventsService {
     cancelledBy: CancelledBy,
     reason: string | null,
     removedDraftProductItems: Record<string, unknown>[],
+    payrollNote: string | null = null,
   ): Promise<void> {
     return this.publish(
       tx,
       old,
       actor,
       BookingCancelled,
-      { bookingId: old.id, before: toBookingBefore(old), reason },
+      {
+        bookingId: old.id,
+        before: toBookingBefore(old),
+        reason,
+        ...noteOf(payrollNote),
+      },
       this.audit(old, AuditEvent.BOOKING_CANCELLED, AuditActionType.MODIFY, {
         cancelledBy,
         reason: reason ?? undefined,
@@ -311,13 +325,18 @@ export class BookingEventsService {
     old: BookingWithItems,
     actor: AuditActor,
     removedDraftProductItems: Record<string, unknown>[],
+    payrollNote: string | null = null,
   ): Promise<void> {
     return this.publish(
       tx,
       old,
       actor,
       BookingDeleted,
-      { bookingId: old.id, before: toBookingBefore(old) },
+      {
+        bookingId: old.id,
+        before: toBookingBefore(old),
+        ...noteOf(payrollNote),
+      },
       this.audit(old, AuditEvent.BOOKING_DELETED, AuditActionType.DELETE, {
         serviceTitles: old.items.map((item) => item.serviceTitle).join(', '),
         removedDraftProductItems,
@@ -415,4 +434,9 @@ export class BookingEventsService {
     }
     return changes;
   }
+}
+
+/** The manager's note for the masters goes into the event only when there is one. */
+function noteOf(payrollNote: string | null): { payrollNote?: string } {
+  return payrollNote ? { payrollNote } : {};
 }

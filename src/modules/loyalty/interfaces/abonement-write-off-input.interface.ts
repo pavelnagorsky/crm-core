@@ -11,5 +11,7 @@ export interface AbonementWriteOffInput {
   reason: string;
   locationId: string | null;
   occurredAt: Date;
+  /** The key of the request: a retry finds the line by it (`writeOffDone`). */
+  idempotencyKey: string;
   actor: AuditActor;
 }

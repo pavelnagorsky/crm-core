@@ -8,6 +8,13 @@ export interface RedeemCertificateInput {
   amount: Prisma.Decimal;
   /** The CERTIFICATE Payment record. */
   paymentId: string;
+  /** The payment operation of the record: `loyalty.certificate-redeemed` carries it. */
+  paymentOperationId: string;
+  /**
+   * What this certificate paid in the payment this one replaces; null when it replaces none or
+   * did not use the certificate. The same amount does not tell the client again.
+   */
+  replacedAmount: Prisma.Decimal | null;
   orderId: string;
   bookingId: string | null;
   locationId: string;

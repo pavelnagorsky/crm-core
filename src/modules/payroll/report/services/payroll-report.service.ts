@@ -237,10 +237,29 @@ export class PayrollReportService {
         earning.rateAmount ?? '',
         earning.quantity ?? '',
         earning.amount,
-        earning.reason ?? '',
+        this.reasonOf(earning, messages),
       ]);
     }
     sheet.addRow([]);
     sheet.addRow([text.payroll.totalToPay, slip.result.totalAmount]);
+  }
+
+  /**
+   * The reason column: what a person wrote, or for a commission correction why it exists, the day
+   * it corrects and the manager's note («Поправка за 28.11.2026: визит отменён. Ошибка администратора»).
+   */
+  private reasonOf(
+    earning: StaffEarningResponseDto,
+    messages: I18nLocale,
+  ): string {
+    if (!earning.changeReason) return earning.reason ?? '';
+    const reason = labelOf(messages.earningChangeReason, earning.changeReason);
+    const text = earning.correctsEarnedOn
+      ? `${messages.documents.payroll.correctionFor.replace(
+          '{date}',
+          earning.correctsEarnedOn.split('-').reverse().join('.'),
+        )}: ${reason}`
+      : reason.charAt(0).toUpperCase() + reason.slice(1);
+    return earning.changeNote ? `${text}. ${earning.changeNote}` : text;
   }
 }

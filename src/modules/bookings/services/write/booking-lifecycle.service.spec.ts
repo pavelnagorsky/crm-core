@@ -43,13 +43,8 @@ function setup() {
     getLocale: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
   };
   const clientNotifications = clientNotificationsStub();
-  const earnings = {
-    recordForCompletedBooking: vi.fn(),
-    syncForCompletedBooking: vi.fn(),
-  };
   const orders = {
-    removeDraftProductsForBooking: vi.fn().mockResolvedValue([]),
-    syncCompletedBooking: vi.fn(),
+    syncForBooking: vi.fn().mockResolvedValue([]),
     findBookingOrder: vi.fn().mockResolvedValue(null),
   };
   const payments = { paidAmount: vi.fn() };
@@ -68,7 +63,6 @@ function setup() {
     db as never,
     calendar as never,
     locations as never,
-    earnings as never,
     orders as never,
     write as never,
     events,
@@ -87,7 +81,6 @@ function setup() {
     reschedule,
     service,
     orders,
-    earnings,
     write,
     clientNotifications,
     clientLink,
@@ -95,7 +88,7 @@ function setup() {
   };
 }
 describe('Booking lifecycle transaction boundaries', () => {
-  it('lets a client cancel an upcoming visit without touching completed-order operations', async () => {
+  it('lets a client cancel an upcoming visit and syncs its order as cancelled', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-23T10:00:00Z'));
     try {
@@ -109,7 +102,7 @@ describe('Booking lifecycle transaction boundaries', () => {
           }),
         }),
       );
-      expect(orders.syncCompletedBooking).not.toHaveBeenCalled();
+      expect(orders.syncForBooking).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
     }
@@ -442,7 +435,7 @@ describe('Booking lifecycle transaction boundaries', () => {
   });
 
   it('does not complete a booking changed since the cron selected it', async () => {
-    const { service, old, tx, orders, earnings } = setup();
+    const { service, old, tx, orders } = setup();
     const now = new Date('2026-10-17');
     await expect(service.completeElapsed(now)).resolves.toBe(0);
     expect(tx.booking.updateMany).toHaveBeenCalledWith(
@@ -453,8 +446,7 @@ describe('Booking lifecycle transaction boundaries', () => {
         }),
       }),
     );
-    expect(orders.syncCompletedBooking).not.toHaveBeenCalled();
-    expect(earnings.recordForCompletedBooking).not.toHaveBeenCalled();
+    expect(orders.syncForBooking).not.toHaveBeenCalled();
   });
 });
 
@@ -550,9 +542,10 @@ describe('Auto-completion of elapsed visits (cron)', () => {
     const third = due('b3', new Date('2026-10-01T12:00:00Z'));
     db.booking.findMany.mockResolvedValue([first, second, third]);
     tx.booking.updateMany.mockResolvedValue({ count: 1 });
-    orders.syncCompletedBooking.mockImplementation(
-      async (completed: { id: string }) => {
-        if (completed.id === 'b2') throw new Error('STAFF_EARNING_DATE_LOCKED');
+    orders.syncForBooking.mockImplementation(
+      async (_tx: unknown, completed: { id: string }) => {
+        if (completed.id === 'b2') throw new Error('ORDER_CHANGED');
+        return [];
       },
     );
     const logged = vi

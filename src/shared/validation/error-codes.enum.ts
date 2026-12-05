@@ -380,6 +380,11 @@ export const ErrorCode = {
     code: 'PAYROLL_PERIOD_INVALID_STATUS',
     message: 'Payroll period is not in a valid status for this action',
   },
+  PAYROLL_SYNC_PENDING: {
+    code: 'PAYROLL_SYNC_PENDING',
+    message:
+      'Commissions of this location are still being synced; retry in a few seconds',
+  },
   PAYROLL_RESULT_NOT_FOUND: {
     code: 'PAYROLL_RESULT_NOT_FOUND',
     message: 'Payroll result not found',
@@ -392,10 +397,6 @@ export const ErrorCode = {
   STAFF_EARNING_NOT_FOUND: {
     code: 'STAFF_EARNING_NOT_FOUND',
     message: 'Staff earning not found',
-  },
-  STAFF_EARNING_ALREADY_REVERSED: {
-    code: 'STAFF_EARNING_ALREADY_REVERSED',
-    message: 'This earning has already been reversed',
   },
   STAFF_EARNING_DATE_LOCKED: {
     code: 'STAFF_EARNING_DATE_LOCKED',

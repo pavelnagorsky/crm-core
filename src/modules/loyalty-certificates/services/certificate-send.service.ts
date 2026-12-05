@@ -2,12 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { SendCertificateDto } from '../dto/send-certificate.dto.js';
-import { CertificateSendResult } from '../interfaces/certificate-send-result.interface.js';
+import { CertificateSendResult } from '../../client-notifications/loyalty/interfaces/certificate-send-result.interface.js';
 import {
   assertSendable,
   assertSendContacts,
 } from '../rules/certificate-send.rules.js';
-import { CertificateNoticesService } from './certificate-notices.service.js';
+import { CertificateNoticesService } from '../../client-notifications/loyalty/services/certificate-notices.service.js';
 import { CertificateReadService } from './certificate-read.service.js';
 
 /** The «Отправить» action: the link to a typed phone and address, from the location of the administrator. */

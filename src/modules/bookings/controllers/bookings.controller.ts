@@ -66,6 +66,7 @@ import { BookingSearchResponseDto } from '../dto/booking-search-response.dto.js'
 import { BookingSetupResponseDto } from '../dto/booking-setup-response.dto.js';
 import { BookingStatusCountResponseDto } from '../dto/booking-status-count-response.dto.js';
 import { BookingWriteResponseDto } from '../dto/booking-write-response.dto.js';
+import { DeleteBookingQueryDto } from '../dto/delete-booking-query.dto.js';
 import { CancelBookingDto } from '../dto/cancel-booking.dto.js';
 import { ClientBookingSummaryResponseDto } from '../dto/client-booking-summary-response.dto.js';
 import { ClientLinkResponseDto } from '../dto/client-link-response.dto.js';
@@ -735,6 +736,7 @@ export class BookingsController {
   async delete(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: DeleteBookingQueryDto,
     @TokenPayload() tokenPayload: TokenPayloadDto,
   ): Promise<void> {
     const current = await this.bookings.findByIdInLocation(locationId, id);
@@ -743,6 +745,7 @@ export class BookingsController {
     await this.bookings.delete(
       current,
       auditActorFromToken(tokenPayload, locationId),
+      query.payrollNote?.trim() || null,
     );
   }
 }

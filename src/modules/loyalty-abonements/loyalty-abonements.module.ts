@@ -8,7 +8,6 @@ import { LocationModule } from '../location/location.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
-import { PayrollModule } from '../payroll/payroll.module.js';
 import { AbonementsController } from './controllers/abonements.controller.js';
 import { ClientAbonementsController } from './controllers/client-abonements.controller.js';
 import { AbonementEventsService } from './services/abonement-events.service.js';
@@ -37,7 +36,6 @@ import { AbonementBookingEventsSubscriber } from './subscribers/abonement-bookin
     LoyaltyModule,
     OrdersModule,
     PaymentsModule,
-    PayrollModule,
   ],
   controllers: [AbonementsController, ClientAbonementsController],
   providers: [

@@ -13,6 +13,7 @@ export interface I18nLocale {
   employmentType: Record<string, string>;
   payoutMethod: Record<string, string>;
   earningType: Record<string, string>;
+  earningChangeReason: Record<string, string>;
   salaryMode: Record<string, string>;
   payrollPeriodStatus: Record<string, string>;
   inventoryMovementType: Record<string, string>;

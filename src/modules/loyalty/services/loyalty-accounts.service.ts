@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { LoyaltyAccountType, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import {
+  CERTIFICATE_NOTICE_INCLUDE,
+  CertificateNoticeRow,
+} from '../constants/certificate-notice.include.js';
 import { LOYALTY_ACCOUNT_INCLUDE } from '../constants/loyalty-account.include.js';
 import { LoyaltyAccountWithLocations } from '../interfaces/loyalty-account-with-locations.interface.js';
 import { normalizeCertificateCode } from '../rules/certificate-code.rules.js';
@@ -38,6 +42,17 @@ export class LoyaltyAccountsService {
       include: LOYALTY_ACCOUNT_INCLUDE,
     });
     return account?.brandId === brandId ? account : null;
+  }
+
+  /** The certificate with its client for a notice; null when there is none. */
+  findCertificateForNotice(
+    accountId: string,
+    tx: Tx = this.db,
+  ): Promise<CertificateNoticeRow | null> {
+    return tx.loyaltyAccount.findFirst({
+      where: { id: accountId, type: LoyaltyAccountType.CERTIFICATE },
+      include: CERTIFICATE_NOTICE_INCLUDE,
+    });
   }
 
   findByPublicToken(

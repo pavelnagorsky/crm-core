@@ -23,7 +23,6 @@ import { assertExtendTarget } from '../../loyalty-certificates/rules/certificate
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { OrdersFacade } from '../../orders/orders.facade.js';
-import { StaffEarningsService } from '../../payroll/earnings/services/staff-earnings.service.js';
 import { PaymentMethod } from '../../payments/enums/payment-method.enum.js';
 import { PaymentsFacade } from '../../payments/payments.facade.js';
 import { resolvePaymentDate } from '../../payments/rules/payment-occurred-at.rules.js';
@@ -84,7 +83,6 @@ export class AbonementOperationsService {
     private readonly orders: OrdersFacade,
     private readonly payments: PaymentsFacade,
     private readonly locations: LocationService,
-    private readonly earnings: StaffEarningsService,
     private readonly reads: AbonementReadService,
     private readonly events: AbonementEventsService,
   ) {}
@@ -276,7 +274,7 @@ export class AbonementOperationsService {
   /**
    * Write-off by hand (WRITE_OFF) of free visits of a counter (balance less the visits held by
    * bookings): 409 ABONEMENT_NOT_ENOUGH_VISITS `{ free }`. A retry with the same key returns
-   * the card without a second write-off: the key travels in the event of the write-off.
+   * the card without a second write-off: the WRITE_OFF line keeps the key.
    */
   async writeOff(
     brandId: string,
@@ -302,7 +300,10 @@ export class AbonementOperationsService {
     const reason = dto.reason.trim();
     await this.db.$transaction(async (tx) => {
       const before = await this.lockOwned(tx, brandId, accountId);
-      if (await this.writeOffDone(tx, accountId, dto.idempotencyKey)) return;
+      if (
+        await this.loyalty.abonementWriteOffDone(tx, accountId, dto.idempotencyKey)
+      )
+        return;
       const { byCounter: reserved } = await this.loyalty.abonementReserve([accountId], { tx });
       const after = await this.loyalty.writeOffAbonementVisits(tx, {
         accountId,
@@ -312,6 +313,7 @@ export class AbonementOperationsService {
         reason,
         locationId: null,
         occurredAt: new Date(),
+        idempotencyKey: dto.idempotencyKey,
         actor,
       });
       const { balance } = await tx.abonementCounter.findUniqueOrThrow({
@@ -327,7 +329,6 @@ export class AbonementOperationsService {
           visits: -dto.visits,
           balance,
           bookingId: null,
-          idempotencyKey: dto.idempotencyKey,
         },
         before,
         actor,
@@ -440,17 +441,6 @@ export class AbonementOperationsService {
           accountId,
           reason: 'REFUND',
         });
-        if (amount.gt(0))
-          await this.earnings.reverseForLoyaltyRefund(
-            {
-              orderItemId: row.orderItemId,
-              refundAmount: amount,
-              occurredAt: refundAt,
-              reason,
-              actor,
-            },
-            tx,
-          );
         if (amount.gt(0) && method)
           await this.payments.refund(tx, {
             locationId: row.soldLocationId,
@@ -523,23 +513,6 @@ export class AbonementOperationsService {
         payload: frozenPayload(before, after, freeze, reason),
       },
     );
-  }
-
-  /** A write-off with this key was already done for the abonement (its event carries the key). */
-  private async writeOffDone(
-    tx: Tx,
-    accountId: string,
-    idempotencyKey: string,
-  ): Promise<boolean> {
-    const done = await tx.domainEvent.findFirst({
-      where: {
-        type: AbonementVisitWrittenOff.type,
-        subjectId: accountId,
-        data: { path: ['idempotencyKey'], equals: idempotencyKey },
-      },
-      select: { id: true },
-    });
-    return done !== null;
   }
 
   /**
