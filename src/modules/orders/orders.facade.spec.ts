@@ -276,7 +276,6 @@ function setup() {
     productPricing as never,
     { voidForSale: vi.fn(), soldAbonements: vi.fn() } as never,
     audits,
-    { release: vi.fn() } as never,
     idempotency,
   );
   const returns = new OrderReturnService(

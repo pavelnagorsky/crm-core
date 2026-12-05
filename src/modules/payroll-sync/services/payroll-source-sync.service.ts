@@ -167,7 +167,7 @@ export class PayrollSourceSyncService {
   ): Promise<T> {
     return this.db.$transaction(
       async (tx) => {
-        await AdvisoryLock.xact32(tx, `payroll-sync:${sourceId}`);
+        await AdvisoryLock.xact(tx, 'payroll-sync', sourceId);
         return operation(tx);
       },
       { maxWait: 5_000, timeout: 30_000 },

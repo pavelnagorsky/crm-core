@@ -26,7 +26,6 @@ import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.cons
 import { paymentIntent } from '../../payments/rules/payment-request-hash.js';
 import { OrderItemsConfirmed, OrderVoided } from '../events/order.events.js';
 import { IdempotentOperation } from './idempotent-operation.service.js';
-import { OrderAbonementReleaseService } from './order-abonement-release.service.js';
 import { OrderAuditService } from './order-audit.service.js';
 import { OrderPaymentService } from './order-payment.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
@@ -43,7 +42,6 @@ export class OrderProductTransitionService {
     private readonly productPricing: OrderProductPricingService,
     private readonly loyalty: LoyaltyFacade,
     private readonly audits: OrderAuditService,
-    private readonly abonementReleases: OrderAbonementReleaseService,
     private readonly idempotency: IdempotentOperation,
   ) {}
 
@@ -170,11 +168,9 @@ export class OrderProductTransitionService {
       this.assertActive(order.status);
       this.assertStandaloneOrder(order);
       await this.orderPayments.assertNothingPaid(tx, orderId);
-      // Future bookings of its abonements go back to their own price first; a used abonement
-      // then fails the void below (409 ABONEMENT_ALREADY_USED) and the transaction rolls back.
-      await this.releaseAbonementBookings(tx, order);
       // Its certificates and abonements must be untouched (409 CERTIFICATE_ALREADY_USED or
-      // ABONEMENT_ALREADY_USED { accountIds }).
+      // ABONEMENT_ALREADY_USED { accountIds }). Bookings take the future visits off a voided
+      // abonement on `loyalty.abonement-voided`.
       await this.loyalty.voidForSale(tx, {
         orderId,
         reason,
@@ -217,22 +213,6 @@ export class OrderProductTransitionService {
       );
       return { order: voided, changed: true };
     });
-  }
-
-  /** Takes the future bookings off every abonement the sale sold. */
-  private async releaseAbonementBookings(
-    tx: Prisma.TransactionClient,
-    order: OrderWithItems,
-  ): Promise<void> {
-    const itemIds = order.items
-      .filter((item) => item.type === OrderItemType.ABONEMENT)
-      .map((item) => item.id);
-    if (!itemIds.length) return;
-    const sold = await this.loyalty.soldAbonements(itemIds);
-    for (const abonement of [...sold.values()].sort((left, right) =>
-      left.id.localeCompare(right.id),
-    ))
-      await this.abonementReleases.release(tx, abonement.id);
   }
 
   async confirmProductItemsInTransaction(

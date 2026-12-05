@@ -73,8 +73,8 @@ export class BookingPhoneGuardService {
     ip: string,
   ): Promise<void> {
     // Always in this order; parallel requests must not both see a free place.
-    for (const key of [`phone-request:ip:${ip}`, `phone-request:${phone}`])
-      await AdvisoryLock.xact(tx, key);
+    await AdvisoryLock.xact(tx, 'phone-request-ip', ip);
+    await AdvisoryLock.xact(tx, 'phone-request', phone);
     const now = new Date();
     const open = await tx.booking.count({
       where: {

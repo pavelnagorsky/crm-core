@@ -508,8 +508,8 @@ describe('withSubjectLock', () => {
     const tx = { $executeRaw: vi.fn().mockResolvedValue(1) };
     await withSubjectLock(tx as never, { type: 'BOOKING', id: 'b-1' });
     const [sql, key] = tx.$executeRaw.mock.calls[0] as [string[], string];
-    expect(sql.join('?')).toContain('pg_advisory_xact_lock(hashtext(?))');
-    expect(key).toBe('domain-subject:BOOKING:b-1');
+    expect(sql.join('?')).toContain('pg_advisory_xact_lock(hashtextextended(?, 0))');
+    expect(key).toBe('["domain-subject","BOOKING","b-1"]');
   });
 });
 

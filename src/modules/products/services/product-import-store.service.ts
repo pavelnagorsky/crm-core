@@ -36,7 +36,7 @@ export class ProductImportStore {
   ): Promise<void> {
     if (!(await this.locations.acquireActiveOperationLock(locationId, tx)))
       throw new NotFoundException('Location not found');
-    await AdvisoryLock.xact(tx, `product-import:${brandId}`);
+    await AdvisoryLock.xact(tx, 'product-import', brandId);
     await tx.$executeRaw`
       SELECT 1 FROM "Product" WHERE "brandId" = ${brandId} ORDER BY "id" FOR UPDATE
     `;

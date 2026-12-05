@@ -54,8 +54,6 @@ import { QuoteContext } from '../pricing/engine/interfaces/quote-context.interfa
 import { TimeUtils } from '../../shared/time/time.utils.js';
 import { AbonementReleasePreviewItem } from './interfaces/abonement-release-preview-item.interface.js';
 import { AbonementReleaseRange } from './interfaces/abonement-release-range.interface.js';
-import { AbonementReleaseRequest } from './interfaces/abonement-release-request.interface.js';
-import { ReleasedAbonementBooking } from './interfaces/released-abonement-booking.interface.js';
 import { BookingAbonementReleaseService } from './services/write/booking-abonement-release.service.js';
 import { BookingChangeDraftService } from './services/write/booking-change-draft.service.js';
 
@@ -103,18 +101,6 @@ export class BookingsFacade {
   /** The booking as DELETE bookings/:id would leave it, in memory. */
   draftDelete(old: BookingWithItems): BookingWithItems {
     return this.drafts.delete(old);
-  }
-
-  /**
-   * Takes the future bookings off the abonement in the caller's transaction. Only the sale void
-   * still calls it (`OrderAbonementReleaseService`); `BookingAbonementReleaseSubscriber` does the
-   * same on `loyalty.abonement-voided`, so this call goes with that service.
-   */
-  releaseAbonementBookings(
-    tx: Prisma.TransactionClient,
-    request: AbonementReleaseRequest,
-  ): Promise<ReleasedAbonementBooking[]> {
-    return this.abonementRelease.release(tx, request);
   }
 
   /**

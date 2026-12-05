@@ -12,5 +12,5 @@ export async function withSubjectLock(
   tx: Prisma.TransactionClient,
   subject: DomainEventSubject,
 ): Promise<void> {
-  await AdvisoryLock.xact32(tx, `domain-subject:${subject.type}:${subject.id}`);
+  await AdvisoryLock.xact(tx, 'domain-subject', subject.type, subject.id);
 }

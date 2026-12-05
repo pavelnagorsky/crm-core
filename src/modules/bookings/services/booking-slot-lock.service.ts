@@ -1,6 +1,5 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { createHash } from 'crypto';
 import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -24,8 +23,20 @@ export class BookingSlotLockService {
     timezone: string,
     tx: Prisma.TransactionClient,
   ): Promise<void> {
-    for (const key of this.lockKeysForItems(items, timezone)) {
-      await AdvisoryLock.xact(tx, key);
+    // One lock per staff member and day, always in the same order: no deadlock between bookings.
+    const days = [
+      ...new Set(
+        items.map((item) =>
+          JSON.stringify([
+            item.staffId,
+            TimeUtils.zonedDateStr(item.startAt, timezone),
+          ]),
+        ),
+      ),
+    ].sort();
+    for (const day of days) {
+      const [staffId, date] = JSON.parse(day) as [string, string];
+      await AdvisoryLock.xact(tx, 'booking-slot', staffId, date);
     }
   }
 
@@ -78,26 +89,5 @@ export class BookingSlotLockService {
         );
       }
     }
-  }
-
-  private lockKeysForItems(items: BookingSlot[], timezone: string): bigint[] {
-    return [
-      ...new Set(
-        items.map(
-          (item) =>
-            `${item.staffId}:${TimeUtils.zonedDateStr(item.startAt, timezone)}`,
-        ),
-      ),
-    ]
-      .map((key) => {
-        const [staffId, dateStr] = key.split(':');
-        return this.buildLockKey(staffId, dateStr);
-      })
-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  }
-
-  private buildLockKey(staffId: string, dateStr: string): bigint {
-    const hash = createHash('sha256').update(`${staffId}:${dateStr}`).digest();
-    return hash.readBigInt64BE(0);
   }
 }

@@ -100,12 +100,6 @@ describe('void of a sale with abonements', () => {
         return Promise.resolve([]);
       }),
     };
-    const releases = {
-      release: vi.fn().mockImplementation((_: unknown, id: string) => {
-        calls.push(`release:${id}`);
-        return Promise.resolve([]);
-      }),
-    };
     const audits = {
       record: vi.fn().mockImplementation((_tx: unknown, type: { type: string }) => {
         calls.push(type.type);
@@ -121,10 +115,9 @@ describe('void of a sale with abonements', () => {
       none,
       loyalty as never,
       audits as never,
-      releases as never,
       none,
     );
-    return { service, loyalty, releases, audits, calls, persistence };
+    return { service, loyalty, audits, calls, persistence };
   }
 
   beforeEach(() => {
@@ -137,18 +130,15 @@ describe('void of a sale with abonements', () => {
     });
   });
 
-  it('releases the future bookings, voids the untouched abonements and publishes the void for payroll', async () => {
-    const { service, loyalty, releases, audits, calls } = setup([
+  // Bookings take the future visits off on `loyalty.abonement-voided` (test/abonement-release.e2e-spec.ts).
+  it('voids the untouched abonements and publishes the void for payroll', async () => {
+    const { service, loyalty, audits, calls } = setup([
       { id: 'item-a', type: 'ABONEMENT' },
       { id: 'item-b', type: 'ABONEMENT' },
       { id: 'item-p', type: 'PRODUCT' },
     ]);
     await service.void('loc-1', 'order-1', 'oops', actor, 'Ошибка кассира');
-    expect(loyalty.soldAbonements).toHaveBeenCalledWith(['item-a', 'item-b']);
-    expect(releases.release).toHaveBeenCalledTimes(2);
     expect(calls).toEqual([
-      'release:acc-a',
-      'release:acc-b',
       'voidForSale',
       OrderVoided.type,
     ]);
@@ -184,14 +174,5 @@ describe('void of a sale with abonements', () => {
     );
     expect(audits.record).not.toHaveBeenCalled();
     expect(tx.order.update).not.toHaveBeenCalled();
-  });
-
-  it('does not touch bookings in a sale without abonements', async () => {
-    const { service, loyalty, releases } = setup([
-      { id: 'item-p', type: 'PRODUCT' },
-    ]);
-    await service.void('loc-1', 'order-1', 'oops', actor);
-    expect(loyalty.soldAbonements).not.toHaveBeenCalled();
-    expect(releases.release).not.toHaveBeenCalled();
   });
 });

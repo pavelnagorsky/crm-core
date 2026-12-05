@@ -12,7 +12,7 @@ export class PayrollPeriodLockService {
     tx: Prisma.TransactionClient,
   ): Promise<void> {
     // A row lock cannot protect a date range that has no period yet.
-    await AdvisoryLock.xact(tx, `payroll-period:${locationId}`);
+    await AdvisoryLock.xact(tx, 'payroll-period', locationId);
   }
 
   async lockUnchangedPeriod(

@@ -357,12 +357,9 @@ OrderAbonementItemDto {
 - Хэш запроса включает `abonements` (`templateId`, `sellerStaffId`, по возрастанию) только когда они есть: прежние хэши не меняются.
 - `OrderItemResponseDto.abonement` читается `LoyaltyFacade.soldAbonements(orderItemIds)` (новый метод, по `orderItemId`),
   `OrderPaymentView.abonements`. `returnableAmount` строки `ABONEMENT` всегда 0.
-- Аннулирование: до `voidForSale` для каждого проданного абонемента (по `id`) вызывается снятие будущих записей
-  (`releaseAbonementBookings`, причина `SALE_VOIDED`). Занятый абонемент роняет `voidForSale` (409 `ABONEMENT_ALREADY_USED`), транзакция
-  откатывает и снятие. Снятые записи в ответ аннулирования не возвращаются (ответ - заказ, как раньше).
-- **Отступление: `BookingsFacade` не внедряется.** `BookingsModule` импортирует `OrdersModule`, обратный импорт дал бы цикл модулей и
-  провайдеров. `OrderAbonementReleaseService` берёт фасад через `ModuleRef.get(BookingsFacade, { strict: false })` с ленивым
-  `import()` в момент вызова. Если снятие понадобится в других местах заказов, переносить его в общий слабый модуль, а не в `forwardRef`.
+- Аннулирование: занятый абонемент роняет `voidForSale` (409 `ABONEMENT_ALREADY_USED`). Будущие записи занятым абонемент не
+  делают. Аннулированный абонемент публикует `loyalty.abonement-voided`; записи снимают будущие визиты в подписчике
+  `BookingAbonementReleaseSubscriber` (причина `SALE_VOIDED`). Ответ аннулирования - заказ, как раньше.
 - Оплата сертификатом: `ABONEMENT` не входит в `SERVICE_TYPES` базы сертификата (`certificateEligibleBase`), поэтому
   `CERTIFICATE_SCOPE_EXCEEDED` возникает без отдельной проверки. Возврат товара строки `ABONEMENT` отклоняет: 409 `ORDER_ITEM_NOT_RETURNABLE`.
 
@@ -858,7 +855,7 @@ abonementChoice: 'AUTO' | 'NONE' | 'ACCOUNT';
   «По абонементу» на всю цену (`discount`, `listPrice`).
 - **Календарь.** `CalendarEventItemDto.hasAbonement` - у карточки есть позиция по абонементу (false у блоков и
   интеграций).
-- **Снятие.** `BookingsFacade.releaseAbonementBookings(tx, { accountId, from?, to?, reason })` блокирует записи
+- **Снятие.** Подписчик записей `BookingAbonementReleaseService.release(tx, { accountId, from?, to?, reason })` блокирует записи
   (`FOR UPDATE`, по `id`), филиал не блокирует. Позиции `PENDING`/`CONFIRMED` с `startAt` от начала сегодняшнего дня
   в поясе филиала записи (и `from`, до конца `to`) получают `NONE` и цену по текущим правилам канала записи; промокод
   остаётся. Запись, которую посчитать уже нельзя (услуга выключена, комплекс изменён), - `listPrice` без слоёв.

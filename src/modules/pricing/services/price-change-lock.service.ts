@@ -9,6 +9,6 @@ export class PriceChangeLock {
     tx: Prisma.TransactionClient,
     locationId: string,
   ): Promise<void> {
-    await AdvisoryLock.xact(tx, `price-change:${locationId}`);
+    await AdvisoryLock.xact(tx, 'price-change', locationId);
   }
 }
