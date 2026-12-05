@@ -21,6 +21,7 @@ describe('abonement sale validation', () => {
     none,
     none,
     abonementSales,
+    none,
   );
   const actor = { id: 'u', name: 'U', role: AuditActorRole.STAFF };
 
@@ -113,7 +114,6 @@ describe('void of a sale with abonements', () => {
     };
     const service = new OrderProductTransitionService(
       none,
-      none,
       { reverseSale: vi.fn() } as never,
       none,
       persistence as never,
@@ -122,6 +122,7 @@ describe('void of a sale with abonements', () => {
       loyalty as never,
       audits as never,
       releases as never,
+      none,
     );
     return { service, loyalty, releases, audits, calls, persistence };
   }

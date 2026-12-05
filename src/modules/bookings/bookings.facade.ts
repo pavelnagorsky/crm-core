@@ -106,9 +106,9 @@ export class BookingsFacade {
   }
 
   /**
-   * Takes PENDING and CONFIRMED bookings from today (location zone) in [from, to] off the
-   * abonement: items with this account go to choice NONE and are repriced by current rules,
-   * each booking gets `booking.updated` with the reason. Runs in the caller's transaction.
+   * Takes the future bookings off the abonement in the caller's transaction. Only the sale void
+   * still calls it (`OrderAbonementReleaseService`); `BookingAbonementReleaseSubscriber` does the
+   * same on `loyalty.abonement-voided`, so this call goes with that service.
    */
   releaseAbonementBookings(
     tx: Prisma.TransactionClient,
@@ -117,12 +117,18 @@ export class BookingsFacade {
     return this.abonementRelease.release(tx, request);
   }
 
-  /** The bookings `releaseAbonementBookings` would take off the abonement now. */
+  /**
+   * PENDING and CONFIRMED bookings from today (location zone) in [from, to] that go by the
+   * abonement, read only. An operation that stops covering them lists them from here, in its
+   * own transaction; bookings take them off the abonement when its event arrives
+   * (`BookingAbonementReleaseSubscriber`).
+   */
   previewAbonementRelease(
     accountId: string,
     range: AbonementReleaseRange,
+    tx?: Prisma.TransactionClient,
   ): Promise<AbonementReleasePreviewItem[]> {
-    return this.abonementRelease.preview(accountId, range);
+    return this.abonementRelease.preview(accountId, range, tx);
   }
 
   async getBookingSetup(

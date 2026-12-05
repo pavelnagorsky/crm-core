@@ -25,6 +25,7 @@ import { SmsQueueService } from './services/sms-queue.service.js';
 import { SmsReadyConnectionService } from './services/sms-ready-connection.service.js';
 import { SmsTestService } from './services/sms-test.service.js';
 import { BookingEventsSubscriber } from './subscribers/booking-events.subscriber.js';
+import { BookingPendingEmailsSubscriber } from './subscribers/booking-pending-emails.subscriber.js';
 
 /**
  * Client SMS and booking emails: settings, texts, night, reminders, queue, log and delivery
@@ -44,6 +45,7 @@ import { BookingEventsSubscriber } from './subscribers/booking-events.subscriber
   providers: [
     BookingEmailService,
     BookingEventsSubscriber,
+    BookingPendingEmailsSubscriber,
     BookingShortLinkService,
     BookingSmsService,
     ClientNotificationSettingsService,

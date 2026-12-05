@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { hasStaffOverlap } from '../../../shared/scheduling/has-staff-overlap.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -42,12 +43,12 @@ export class BookingReservationService {
       async (tx) => {
         await this.lockActiveLocation(locationId, tx);
         // Lock before preparation: a retry must not resolve staff against its own occupied slot.
-        const key = JSON.stringify([
+        await AdvisoryLock.xact(
+          tx,
           'booking-create',
           locationId,
           request.idempotencyKey,
-        ]);
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+        );
         const existing = await tx.booking.findUnique({
           where: {
             locationId_idempotencyKey: {
@@ -240,19 +241,7 @@ export class BookingReservationService {
       },
       include: bookingWithItemsInclude,
     });
-    // The first booking of a brand client tells where the client came from. Imported clients and
-    // clients acquired by a concurrent booking keep theirs: the update is guarded in the row lock.
-    if (client.id)
-      await this.clients.recordAcquisition(
-        client.id,
-        {
-          bookingId: booking.id,
-          source: traffic.source,
-          detail: traffic.detail,
-          acquiredAt: booking.createdAt,
-        },
-        tx,
-      );
+    // Where the client came from follows `booking.created` (clients.acquisition subscriber).
     await this.events.created(
       tx,
       booking,

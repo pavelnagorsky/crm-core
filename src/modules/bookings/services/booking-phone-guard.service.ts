@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import {
@@ -73,7 +74,7 @@ export class BookingPhoneGuardService {
   ): Promise<void> {
     // Always in this order; parallel requests must not both see a free place.
     for (const key of [`phone-request:ip:${ip}`, `phone-request:${phone}`])
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+      await AdvisoryLock.xact(tx, key);
     const now = new Date();
     const open = await tx.booking.count({
       where: {

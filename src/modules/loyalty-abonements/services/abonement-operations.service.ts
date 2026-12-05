@@ -59,8 +59,9 @@ const ZERO = new Prisma.Decimal(0);
 /**
  * Manual operations on an abonement (docs/loyalty-stage3-api.md, sections 6 and 7): freeze and
  * its early end, transfer to another client, extension, write-off by hand, «Вернуть». Each runs in
- * one transaction under the lock of the abonement, publishes its event with the audit entry and
- * takes the future bookings the abonement no longer covers off it (`releasedBookings`).
+ * one transaction under the lock of the abonement and publishes its event with the audit entry.
+ * The future bookings the abonement no longer covers are listed in the same transaction
+ * (`releasedBookings`); bookings take them off it on the event (docs/refactoring-plan.md, D10).
  */
 @Injectable()
 export class AbonementOperationsService {
@@ -119,11 +120,9 @@ export class AbonementOperationsService {
         occurredAt: now,
         actor,
       });
-      const released = await this.bookings.releaseAbonementBookings(tx, {
-        accountId,
+      const released = await this.releasing(tx, accountId, {
         from: dto.startDate,
         to: dto.endDate,
-        reason: 'FREEZE',
       });
       await this.publishFrozen(tx, before, result.account, result.freeze, reason, actor);
       return released;
@@ -175,7 +174,7 @@ export class AbonementOperationsService {
     const releasedBookings = await this.operations.changeClient(
       POLICY,
       { brandId, accountId, client, reason: dto.reason?.trim() || null, actor },
-      (tx) => this.bookings.releaseAbonementBookings(tx, { accountId, reason: 'TRANSFER' }),
+      (tx) => this.releasing(tx, accountId, {}),
     );
     return this.result(brandId, accountId, releasedBookings ?? []);
   }
@@ -351,9 +350,26 @@ export class AbonementOperationsService {
         requestHash,
         actor,
       },
-      (tx) => this.bookings.releaseAbonementBookings(tx, { accountId, reason: 'REFUND' }),
+      (tx) => this.releasing(tx, accountId, {}),
     );
     return this.result(brandId, accountId, releasedBookings ?? []);
+  }
+
+  /**
+   * The future bookings the operation takes off the abonement, read in its transaction before
+   * commit; the bookings themselves follow its event.
+   */
+  private async releasing(
+    tx: Tx,
+    accountId: string,
+    range: { from?: string; to?: string },
+  ): Promise<ReleasedAbonementBooking[]> {
+    const items = await this.bookings.previewAbonementRelease(accountId, range, tx);
+    return items.map(({ bookingId, startAt, serviceTitle }) => ({
+      bookingId,
+      startAt,
+      serviceTitle,
+    }));
   }
 
   /** The card after an operation. */

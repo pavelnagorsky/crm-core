@@ -8,6 +8,7 @@ import { LocationService } from '../../location/services/location.service.js';
 import { ImportedProductLine } from '../interfaces/imported-product-line.interface.js';
 import { ProductImportLine } from '../interfaces/product-import-line.interface.js';
 import { ProductImportRef } from '../interfaces/product-import-ref.interface.js';
+import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 
 const BATCH = 1000;
 
@@ -35,8 +36,7 @@ export class ProductImportStore {
   ): Promise<void> {
     if (!(await this.locations.acquireActiveOperationLock(locationId, tx)))
       throw new NotFoundException('Location not found');
-    const key = `product-import:${brandId}`;
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    await AdvisoryLock.xact(tx, `product-import:${brandId}`);
     await tx.$executeRaw`
       SELECT 1 FROM "Product" WHERE "brandId" = ${brandId} ORDER BY "id" FOR UPDATE
     `;

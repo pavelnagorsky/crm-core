@@ -6,12 +6,14 @@ import { ClientsController } from './controllers/clients.controller.js';
 import { ClientsImportService } from './import/services/clients-import.service.js';
 import { ClientsSheetService } from './import/services/clients-sheet.service.js';
 import { ClientsService } from './services/clients.service.js';
+import { ClientAcquisitionSubscriber } from './subscribers/client-acquisition.subscriber.js';
 
 @Module({
   imports: [BookingsAggregatesModule, I18nModule],
   controllers: [ClientsController],
   providers: [
     ClientsService,
+    ClientAcquisitionSubscriber,
     ClientsSheetService,
     ClientsImportService,
     ClientsExportService,

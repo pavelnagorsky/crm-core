@@ -14,5 +14,8 @@ export default defineConfig({
     // Real-database specs run inside one transaction with a 30s timeout; a cold database
     // connection alone can take longer than the default 5s per test.
     testTimeout: 30_000,
+    // One file at a time: the specs share one database, some commit side by side and one measures
+    // NOTIFY latency, which a parallel boot of the whole app pushes past its bound.
+    fileParallelism: false,
   },
 });

@@ -75,8 +75,9 @@ export class PaymentsFacade {
   }
 
   /**
-   * First step of a payment of something created in the same request: locks the key, which
-   * no earlier request may have used (409 PAYMENT_IDEMPOTENCY_CONFLICT).
+   * First step of a payment whose retries another key guards (a new booking, a keyed order
+   * operation): locks the key, which no earlier payment may have used (409
+   * PAYMENT_IDEMPOTENCY_CONFLICT).
    */
   async lockUnusedKey(
     tx: Prisma.TransactionClient,

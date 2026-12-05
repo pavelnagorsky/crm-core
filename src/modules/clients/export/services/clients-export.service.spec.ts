@@ -48,6 +48,7 @@ function client(overrides: Partial<Client> = {}): Client {
     banReason: null,
     acquisitionSource: null,
     acquisitionSourceDetail: null,
+    acquisitionSourceFromBooking: false,
     acquisitionBookingId: null,
     acquiredAt: null,
     importedAt: null,

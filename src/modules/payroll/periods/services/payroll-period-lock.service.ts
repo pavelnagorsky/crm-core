@@ -3,6 +3,7 @@ import { PayrollPeriod, Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { PayrollPeriodVersion } from '../interfaces/payroll-period-version.interface.js';
+import { AdvisoryLock } from '../../../../shared/database/advisory-lock.js';
 
 @Injectable()
 export class PayrollPeriodLockService {
@@ -11,7 +12,7 @@ export class PayrollPeriodLockService {
     tx: Prisma.TransactionClient,
   ): Promise<void> {
     // A row lock cannot protect a date range that has no period yet.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`payroll-period:${locationId}`}, 0))`;
+    await AdvisoryLock.xact(tx, `payroll-period:${locationId}`);
   }
 
   async lockUnchangedPeriod(

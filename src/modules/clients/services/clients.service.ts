@@ -364,79 +364,62 @@ export class ClientsService {
     });
   }
 
-  /**
-   * Inside the booking transaction: makes this booking the client's first one, unless the client
-   * already has one (also set by a concurrent booking: the row lock serializes the check) or was
-   * imported. A source staff set on the profile is kept; otherwise the booking's source is taken.
-   * Returns whether this booking acquired the client.
-   */
-  async recordAcquisition(
-    clientId: string,
-    acquisition: ClientAcquisition,
-    tx: Prisma.TransactionClient,
-  ): Promise<boolean> {
-    const unacquired: Prisma.ClientWhereInput = {
-      id: clientId,
-      acquiredAt: null,
-      importedAt: null,
-    };
-    const withSource = await tx.client.updateMany({
-      where: { ...unacquired, acquisitionSource: null },
-      data: {
-        acquisitionBookingId: acquisition.bookingId,
-        acquiredAt: acquisition.acquiredAt,
-        acquisitionSource: acquisition.source,
-        acquisitionSourceDetail: acquisition.detail,
-      },
-    });
-    if (withSource.count > 0) return true;
-    const keepingSource = await tx.client.updateMany({
-      where: unacquired,
-      data: {
-        acquisitionBookingId: acquisition.bookingId,
-        acquiredAt: acquisition.acquiredAt,
-      },
-    });
-    return keepingSource.count > 0;
-  }
-
-  /** The source of the client's first booking was corrected: the client's source follows it. */
-  async syncAcquisitionSource(
-    clientId: string,
+  /** The client the booking acquired; null when it acquired nobody. */
+  async acquiredBy(
     bookingId: string,
-    source: TrafficSource | null,
-    detail: string | null,
     tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    await tx.client.updateMany({
-      where: { id: clientId, acquisitionBookingId: bookingId },
-      data: { acquisitionSource: source, acquisitionSourceDetail: detail },
+  ): Promise<string | null> {
+    const client = await tx.client.findUnique({
+      where: { acquisitionBookingId: bookingId },
+      select: { id: true },
     });
+    return client?.id ?? null;
   }
 
   /**
-   * Inside the booking transaction: the booking was deleted or moved to another client. If it was
-   * this client's first booking, the client is acquired again by `next` - the earliest booking
-   * left, read only then - with its source, or stays unacquired when there is none.
+   * The acquisition projection (docs/refactoring-plan.md, D9): the client is acquired by `first`,
+   * its earliest booking that is not deleted, or by nothing. The booking's source becomes the
+   * client's unless staff set one on the profile. Imported clients are never acquired. Writes
+   * only what differs, so a repeated sync changes nothing.
    */
-  async recomputeAcquisition(
-    clientId: string,
-    bookingId: string,
-    next: () => Promise<ClientAcquisition | null>,
+  async syncAcquisition(
     tx: Prisma.TransactionClient,
+    clientId: string,
+    first: ClientAcquisition | null,
   ): Promise<void> {
-    const { count } = await tx.client.updateMany({
-      where: { id: clientId, acquisitionBookingId: bookingId },
-      data: {
-        acquisitionBookingId: null,
-        acquiredAt: null,
-        acquisitionSource: null,
-        acquisitionSourceDetail: null,
-      },
-    });
-    if (count === 0) return;
-    const acquisition = await next();
-    if (acquisition) await this.recordAcquisition(clientId, acquisition, tx);
+    const client = await tx.client.findUnique({ where: { id: clientId } });
+    if (!client || client.importedAt) return;
+    const followsBooking =
+      client.acquisitionSourceFromBooking || client.acquisitionSource === null;
+    const next = first
+      ? {
+          acquisitionBookingId: first.bookingId,
+          acquiredAt: first.acquiredAt,
+          ...(followsBooking && {
+            acquisitionSource: first.source,
+            acquisitionSourceDetail: first.detail,
+            acquisitionSourceFromBooking: true,
+          }),
+        }
+      : {
+          acquisitionBookingId: null,
+          acquiredAt: null,
+          ...(client.acquisitionSourceFromBooking && {
+            acquisitionSource: null,
+            acquisitionSourceDetail: null,
+            acquisitionSourceFromBooking: false,
+          }),
+        };
+    const unchanged =
+      client.acquisitionBookingId === next.acquisitionBookingId &&
+      client.acquiredAt?.getTime() === next.acquiredAt?.getTime() &&
+      (next.acquisitionSource === undefined ||
+        (client.acquisitionSource === next.acquisitionSource &&
+          client.acquisitionSourceDetail === next.acquisitionSourceDetail &&
+          client.acquisitionSourceFromBooking ===
+            next.acquisitionSourceFromBooking));
+    if (unchanged) return;
+    await tx.client.update({ where: { id: clientId }, data: next });
   }
 
   /** Clients of an active brand acquired in [from, to), per acquisition source. */
@@ -589,7 +572,8 @@ export class ClientsService {
 
   /**
    * Source fields of a create (old is null) or an update: an omitted source is kept, a changed
-   * source without a detail drops the old detail, and a detail needs a source.
+   * source without a detail drops the old detail, and a detail needs a source. A source staff
+   * changed stops following the first booking.
    */
   private acquisitionSourceWrite(
     old: Client | null,
@@ -597,6 +581,7 @@ export class ClientsService {
   ): {
     acquisitionSource: TrafficSource | null;
     acquisitionSourceDetail: string | null;
+    acquisitionSourceFromBooking?: false;
   } {
     const { source, detail } = editTrafficSource(
       {
@@ -606,7 +591,15 @@ export class ClientsService {
       dto.acquisitionSource,
       dto.acquisitionSourceDetail,
     );
-    return { acquisitionSource: source, acquisitionSourceDetail: detail };
+    const changed =
+      old !== null &&
+      (source !== old.acquisitionSource ||
+        detail !== old.acquisitionSourceDetail);
+    return {
+      acquisitionSource: source,
+      acquisitionSourceDetail: detail,
+      ...(changed && { acquisitionSourceFromBooking: false }),
+    };
   }
 
   private buildClientFields(dto: CreateClientDto | UpdateClientDto) {

@@ -9,6 +9,7 @@ import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import {
   BookingCancelled,
   BookingConfirmed,
+  BookingDeleted,
   BookingRestored,
   BookingStatusChanged,
 } from '../../events/booking.events.js';
@@ -58,7 +59,6 @@ function setup() {
     locations as never,
   );
   const reschedule = { restoreBookingEvents: vi.fn() };
-  const clientLink = { releaseAcquisition: vi.fn() };
   const service = new BookingLifecycleService(
     db as never,
     calendar as never,
@@ -67,10 +67,8 @@ function setup() {
     write as never,
     events,
     reschedule as never,
-    { cancelPendingForBooking: vi.fn() } as never,
     payments as never,
     clientNotifications as never,
-    clientLink as never,
   );
   return {
     old,
@@ -83,7 +81,6 @@ function setup() {
     orders,
     write,
     clientNotifications,
-    clientLink,
     locations,
   };
 }
@@ -497,24 +494,20 @@ describe('Booking status rules (PATCH status)', () => {
 });
 
 describe('Booking deletion and the client acquisition', () => {
-  it('hands the acquisition of the client to the earliest booking left, in the deletion transaction', async () => {
-    const { service, old, tx, clientLink } = setup();
+  it('publishes booking.deleted in the deletion transaction; bookings write no acquisition', async () => {
+    const { service, old, tx, publisher } = setup();
     await service.delete(old, actor);
-    expect(clientLink.releaseAcquisition).toHaveBeenCalledExactlyOnceWith(
-      old.clientId,
-      old.id,
+    // The clients.acquisition subscriber hands the client to the earliest booking left.
+    expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
       tx,
+      BookingDeleted,
+      expect.objectContaining({
+        data: expect.objectContaining({ bookingId: old.id }),
+      }),
     );
-    // After the booking is marked deleted, so it is not its own successor.
     expect(tx.booking.update.mock.invocationCallOrder[0]).toBeLessThan(
-      clientLink.releaseAcquisition.mock.invocationCallOrder[0],
+      publisher.publish.mock.invocationCallOrder[0],
     );
-  });
-
-  it('an anonymous booking touches no client', async () => {
-    const { service, clientLink } = setup();
-    await service.delete(booking({ clientId: null }), actor);
-    expect(clientLink.releaseAcquisition).not.toHaveBeenCalled();
   });
 });
 

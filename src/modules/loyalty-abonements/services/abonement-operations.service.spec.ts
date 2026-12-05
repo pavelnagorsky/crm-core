@@ -76,11 +76,11 @@ function setup(
     }),
   };
   const bookings = {
-    releaseAbonementBookings: vi.fn(async (..._args: unknown[]) => {
-      log.push('release');
-      return released;
+    // In the operation transaction it lists what bookings release on the event.
+    previewAbonementRelease: vi.fn(async (..._args: unknown[]) => {
+      if (_args[2]) log.push('release');
+      return [{ ...released[0], staffName: 'Олег' }];
     }),
-    previewAbonementRelease: vi.fn(async (..._args: unknown[]) => [{ ...released[0], staffName: 'Олег' }]),
   };
   const clients = {
     findInBrand: vi.fn(async (..._args: unknown[]) => ({ id: 'c2', firstName: 'Олег', lastName: 'Орлов' })),
@@ -152,7 +152,7 @@ const refundDto = (amount: string, method: AbonementRefundMethod | null = null) 
 });
 
 describe('AbonementOperationsService.refund', () => {
-  it('with payment tracking: VOID with the amount, REFUND to the sale order, commission back, bookings released', async () => {
+  it('with payment tracking: VOID with the amount, REFUND to the sale order, commission back, the released bookings listed', async () => {
     const t = setup();
     const result = await t.service.refund(
       'brand',
@@ -173,10 +173,7 @@ describe('AbonementOperationsService.refund', () => {
       accountId: 'a1',
       refundAmount: d('135.00'),
     });
-    expect(t.bookings.releaseAbonementBookings.mock.calls[0][1]).toEqual({
-      accountId: 'a1',
-      reason: 'REFUND',
-    });
+    expect(t.bookings.previewAbonementRelease.mock.calls[0]).toEqual(['a1', {}, expect.anything()]);
     expect(t.payments.refund.mock.calls[0][1]).toMatchObject({
       orderId: 'o1',
       locationId: 'l1',
@@ -302,7 +299,7 @@ describe('AbonementOperationsService.writeOff', () => {
 });
 
 describe('AbonementOperationsService freeze and transfer', () => {
-  it('a freeze releases the bookings on its days and publishes the frozen event', async () => {
+  it('a freeze lists the bookings on its days and publishes the frozen event', async () => {
     const t = setup();
     const result = await t.service.freeze(
       'brand',
@@ -310,12 +307,11 @@ describe('AbonementOperationsService freeze and transfer', () => {
       { startDate: '2026-12-10', endDate: '2026-12-19', reason: 'Отпуск' },
       actor,
     );
-    expect(t.bookings.releaseAbonementBookings.mock.calls[0][1]).toEqual({
-      accountId: 'a1',
-      from: '2026-12-10',
-      to: '2026-12-19',
-      reason: 'FREEZE',
-    });
+    expect(t.bookings.previewAbonementRelease.mock.calls[0]).toEqual([
+      'a1',
+      { from: '2026-12-10', to: '2026-12-19' },
+      expect.anything(),
+    ]);
     expect(published(t).type).toBe(AbonementFrozen);
     expect(published(t).data).toEqual({
       accountId: 'a1',
@@ -327,13 +323,10 @@ describe('AbonementOperationsService freeze and transfer', () => {
     expect(result.releasedBookings).toEqual(released);
   });
 
-  it('a transfer releases all future bookings', async () => {
+  it('a transfer lists all future bookings', async () => {
     const t = setup();
     await t.service.changeClient('brand', 'a1', { clientId: 'c2' }, actor);
-    expect(t.bookings.releaseAbonementBookings.mock.calls[0][1]).toEqual({
-      accountId: 'a1',
-      reason: 'TRANSFER',
-    });
+    expect(t.bookings.previewAbonementRelease.mock.calls[0]).toEqual(['a1', {}, expect.anything()]);
     expect(published(t).type).toBe(AbonementClientChanged);
     expect(published(t).data).toEqual({
       accountId: 'a1',
@@ -346,7 +339,7 @@ describe('AbonementOperationsService freeze and transfer', () => {
     const t = setup();
     t.loyalty.changeClient.mockResolvedValueOnce({ account: abonementAccount(), changed: false });
     const result = await t.service.changeClient('brand', 'a1', { clientId: 'c1' }, actor);
-    expect(t.bookings.releaseAbonementBookings).not.toHaveBeenCalled();
+    expect(t.bookings.previewAbonementRelease).not.toHaveBeenCalled();
     expect(result.releasedBookings).toEqual([]);
   });
 

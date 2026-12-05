@@ -2,7 +2,6 @@ import { BookingSelectionService } from './services/booking-selection.service.js
 import { TrafficSource } from '../../shared/traffic/enums/traffic-source.enum.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { BookingChannel, CancelledBy, Prisma, UserRole } from '@prisma/client';
 import { DatabaseService } from '../../database/database.service.js';
@@ -36,6 +35,8 @@ import { BookingWriteLockService } from './services/booking-write-lock.service.j
 import { BookingCalendarReadService } from './services/read/booking-calendar-read.service.js';
 import { BookingAbonementReleaseService } from './services/write/booking-abonement-release.service.js';
 import { BookingChangeDraftService } from './services/write/booking-change-draft.service.js';
+import { BookingChange } from './enums/booking-change.enum.js';
+import { BookingUpdated } from './events/booking.events.js';
 import { ClientNotificationsFacade } from '../client-notifications/client-notifications.facade.js';
 import { BookingReadService } from './services/read/booking-read.service.js';
 import { BillingFacade } from '../billing/billing.facade.js';
@@ -74,9 +75,6 @@ const products = { listForPublicCatalog: vi.fn().mockResolvedValue([]) };
 const bookingClients = {
   findForBooking: vi.fn(),
   resolveForBooking: vi.fn(),
-  recordAcquisition: vi.fn(),
-  recomputeAcquisition: vi.fn(),
-  syncAcquisitionSource: vi.fn(),
 };
 
 describe('Booking mutations during business deletion', () => {
@@ -251,7 +249,6 @@ describe('BookingsFacade.completeElapsed', () => {
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
         { provide: OrdersFacade, useValue: orders },
-        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
     }).compile();
     service = module.get(BookingsFacade);
@@ -434,7 +431,6 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
         { provide: OrdersFacade, useValue: orders },
-        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
     }).compile();
     service = module.get(BookingsFacade);
@@ -545,7 +541,6 @@ describe('BookingsFacade.search', () => {
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
         { provide: OrdersFacade, useValue: {} },
-        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
     }).compile();
     service = module.get(BookingsFacade);
@@ -1197,7 +1192,6 @@ describe('BookingsFacade catalog selection', () => {
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
         { provide: OrdersFacade, useValue: {} },
-        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
     }).compile();
     service = module.get(BookingsFacade);
@@ -1416,6 +1410,7 @@ describe('BookingsFacade.update details and item prices', () => {
   };
   const pricingContext = { assertLimitsHeld: vi.fn(async () => undefined) };
   const repricing = bookingRepricingStub(pricingContext as never);
+  const publisher = { publish: vi.fn() };
   let service: BookingsFacade;
 
   beforeEach(async () => {
@@ -1437,7 +1432,7 @@ describe('BookingsFacade.update details and item prices', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
-        { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
+        { provide: DomainEventPublisher, useValue: publisher },
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -1494,7 +1489,6 @@ describe('BookingsFacade.update details and item prices', () => {
           provide: OrdersFacade,
           useValue: orders,
         },
-        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
     }).compile();
     service = module.get(BookingsFacade);
@@ -1848,17 +1842,10 @@ describe('BookingsFacade.update details and item prices', () => {
       expect(update.mock.calls[0][0].data.client).toBeUndefined();
       expect(update.mock.calls[0][0].data.clientFirstName).toBe('Новое');
       expect(orders.syncBookingClient).not.toHaveBeenCalled();
-      expect(bookingClients.recomputeAcquisition).not.toHaveBeenCalled();
-      expect(bookingClients.recordAcquisition).not.toHaveBeenCalled();
     });
 
-    it('moves the first booking: the old client gets its earliest booking left, the new one may take it', async () => {
-      const createdAt = new Date('2026-09-01T08:00:00.000Z');
-      const current = booking({
-        clientId: 'client-1',
-        createdAt,
-        trafficSource: TrafficSource.WALK_IN,
-      });
+    it('moves the booking to another client: booking.updated names the client, bookings write no acquisition', async () => {
+      const current = booking({ clientId: 'client-1' });
       bookingClients.findForBooking.mockResolvedValueOnce(profile);
       update.mockResolvedValueOnce({ ...current, clientId: 'client-2' });
 
@@ -1866,49 +1853,23 @@ describe('BookingsFacade.update details and item prices', () => {
         clientId: 'client-2',
       });
 
-      expect(bookingClients.recomputeAcquisition).toHaveBeenCalledWith(
-        'client-1',
-        'booking-1',
-        expect.any(Function),
+      // The clients.acquisition subscriber syncs both clients from the event.
+      expect(publisher.publish).toHaveBeenCalledWith(
         expect.anything(),
+        BookingUpdated,
+        expect.objectContaining({
+          data: expect.objectContaining({
+            bookingId: 'booking-1',
+            changed: expect.arrayContaining([BookingChange.CLIENT]),
+          }),
+        }),
       );
-      expect(bookingClients.recordAcquisition).toHaveBeenCalledWith(
-        'client-2',
-        {
-          bookingId: 'booking-1',
-          source: TrafficSource.WALK_IN,
-          detail: null,
-          acquiredAt: createdAt,
-        },
-        expect.anything(),
-      );
-      expect(
-        bookingClients.recomputeAcquisition.mock.invocationCallOrder[0],
-      ).toBeLessThan(
-        bookingClients.recordAcquisition.mock.invocationCallOrder[0],
-      );
-    });
-
-    it('only recomputes the old client when the booking becomes anonymous', async () => {
-      const current = booking({ clientId: 'client-1' });
-      update.mockResolvedValueOnce({ ...current, clientId: null });
-
-      await service.update(current, auditActorFromToken(token, 'biz'), {
-        anonymous: true,
-      });
-
-      expect(bookingClients.recomputeAcquisition).toHaveBeenCalledWith(
-        'client-1',
-        'booking-1',
-        expect.any(Function),
-        expect.anything(),
-      );
-      expect(bookingClients.recordAcquisition).not.toHaveBeenCalled();
+      expect(bookingClients).not.toHaveProperty('syncAcquisition');
     });
   });
 
   describe('traffic source', () => {
-    it('sets the source of a manual booking and syncs the client acquisition', async () => {
+    it('sets the source of a manual booking; booking.updated names the source', async () => {
       const current = booking({
         channel: BookingChannel.MANUAL,
         trafficSource: TrafficSource.PHONE_CALL,
@@ -1928,12 +1889,14 @@ describe('BookingsFacade.update details and item prices', () => {
         trafficSource: TrafficSource.REFERRAL,
         trafficSourceDetail: null,
       });
-      expect(bookingClients.syncAcquisitionSource).toHaveBeenCalledWith(
-        'client',
-        'booking-1',
-        TrafficSource.REFERRAL,
-        null,
+      expect(publisher.publish).toHaveBeenCalledWith(
         expect.anything(),
+        BookingUpdated,
+        expect.objectContaining({
+          data: expect.objectContaining({
+            changed: expect.arrayContaining([BookingChange.SOURCE]),
+          }),
+        }),
       );
     });
 
@@ -1968,7 +1931,6 @@ describe('BookingsFacade.update details and item prices', () => {
       });
 
       expect(update.mock.calls[0][0].data).not.toHaveProperty('trafficSource');
-      expect(bookingClients.syncAcquisitionSource).not.toHaveBeenCalled();
     });
 
     it.each([BookingChannel.PUBLIC_PAGE, BookingChannel.WIDGET])(
@@ -2111,7 +2073,6 @@ describe('BookingsFacade.update manual interval', () => {
           provide: OrdersFacade,
           useValue: orders,
         },
-        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
     }).compile();
     service = module.get(BookingsFacade);
@@ -2441,7 +2402,6 @@ describe('BookingsFacade.addProduct', () => {
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
         { provide: OrdersFacade, useValue: orders },
-        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
     }).compile();
     service = module.get(BookingsFacade);
@@ -2578,7 +2538,6 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
         { provide: OrdersFacade, useValue: orders },
-        { provide: EventEmitter2, useValue: { emit: vi.fn() } },
       ],
     }).compile();
     service = module.get(BookingsFacade);
@@ -2645,7 +2604,6 @@ function createMutationService(
     orders,
     write,
     slots,
-    { cancelPendingForBooking: vi.fn() } as never,
     repricing,
     clientNotificationsStub() as never,
     events,
@@ -2664,10 +2622,8 @@ function createMutationService(
       write,
       events,
       reschedule,
-      { cancelPendingForBooking: vi.fn() } as never,
       { paidAmount: vi.fn() } as never,
       clientNotificationsStub() as never,
-      clientLink,
     ),
     reschedule,
     clientLink,

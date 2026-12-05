@@ -576,6 +576,14 @@ enum OrderItemStatus {
   REVERSED
 }
 
+enum OrderOperationType {
+  SALE
+  CONFIRM_PRODUCT_ITEMS
+  RETURN
+  PAYMENT
+  REFUND
+}
+
 enum OrderReturnStatus {
   POSTED
   VOIDED
@@ -1160,7 +1168,6 @@ model Order {
   /// Promo code of a sale as entered, upper case; null for a visit order (the booking holds it).
   promoCode           String?     @db.VarChar(32)
   idempotencyKey      String?
-  creationRequestHash String?     @db.Char(64)
   createdById         String?
   createdByName       String      @db.VarChar(300)
   voidedAt            DateTime?
@@ -1187,14 +1194,19 @@ model Order {
   @@index([clientId, occurredAt])
 }
 
+/// One keyed write through the order endpoints (IdempotentOperation): a retry with the key gets the
+/// stored result back, another request with it gets 409.
 model OrderOperation {
-  id             String   @id @default(uuid())
+  id             String             @id @default(uuid())
   locationId     String
+  /// The order the operation wrote: the new one for SALE.
   orderId        String
   idempotencyKey String
-  operationType  String   @db.VarChar(80)
-  requestHash    String   @db.Char(64)
-  createdAt      DateTime @default(now())
+  operationType  OrderOperationType
+  requestHash    String             @db.Char(64)
+  /// Ids of what the operation created, for the replayed response (OrderOperationResult).
+  resultRef      Json               @default("{}")
+  createdAt      DateTime           @default(now())
 
   location Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
   order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -1805,7 +1817,10 @@ model Client {
   // Where the client came from: the source of the first booking in the brand, or set by staff.
   acquisitionSource       TrafficSource?
   acquisitionSourceDetail String?        @db.VarChar(64)
-  // The first booking; null for a client added by staff or by import before any booking.
+  /// The source above is the first booking's and follows it; false once staff set it on the profile.
+  acquisitionSourceFromBooking Boolean   @default(false)
+  // The first booking, kept by the clients.acquisition subscriber (the earliest booking not
+  // deleted); null for a client added by staff or by import before any booking.
   acquisitionBookingId    String?        @unique
   acquiredAt              DateTime?
   // Imported clients were acquired before Klendo and are never counted as new.

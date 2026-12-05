@@ -14,6 +14,7 @@ import { PayrollFacade } from '../../payroll/payroll.facade.js';
 import { PayrollNoteData } from '../interfaces/payroll-note-data.interface.js';
 import { orderCommissionLines } from '../rules/order-commission-lines.rules.js';
 import { visitCommissionLines } from '../rules/visit-commission-lines.rules.js';
+import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 
 /**
  * Brings the commissions of a visit or an order to their state now (docs/refactoring-plan.md, D1):
@@ -166,7 +167,7 @@ export class PayrollSourceSyncService {
   ): Promise<T> {
     return this.db.$transaction(
       async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`payroll-sync:${sourceId}`}))`;
+        await AdvisoryLock.xact32(tx, `payroll-sync:${sourceId}`);
         return operation(tx);
       },
       { maxWait: 5_000, timeout: 30_000 },

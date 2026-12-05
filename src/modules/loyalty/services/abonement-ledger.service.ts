@@ -23,6 +23,7 @@ import { AccountLedgerPart } from '../interfaces/account-ledger-part.interface.j
 import { EndAbonementFreezeInput } from '../interfaces/end-abonement-freeze-input.interface.js';
 import { FreezeAbonementInput } from '../interfaces/freeze-abonement-input.interface.js';
 import { IssueAbonementInput } from '../interfaces/issue-abonement-input.interface.js';
+import { AbonementFreezePeriod } from '../interfaces/abonement-freeze-period.interface.js';
 import { EntryLine } from '../interfaces/ledger-entry-line.interface.js';
 import { LoyaltyAccountChange } from '../interfaces/loyalty-account-change.interface.js';
 import { LoyaltyAccountWithLocations } from '../interfaces/loyalty-account-with-locations.interface.js';
@@ -297,6 +298,16 @@ export class AbonementLedgerService implements AccountLedgerPart {
       select: { id: true },
     });
     return entry !== null;
+  }
+
+  /** The freezes of the abonement as they stand (an early end shortens one), earliest first. */
+  async freezePeriods(tx: Tx, accountId: string): Promise<AbonementFreezePeriod[]> {
+    const rows = await tx.abonementFreeze.findMany({
+      where: { accountId },
+      orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
+      select: { startDate: true, endDate: true },
+    });
+    return rows.map((row) => ({ startDate: day(row.startDate), endDate: day(row.endDate) }));
   }
 
   /**

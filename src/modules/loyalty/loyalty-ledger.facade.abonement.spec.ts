@@ -17,6 +17,7 @@ import { AbonementLedgerService } from './services/abonement-ledger.service.js';
 import { CertificateLedgerService } from './services/certificate-ledger.service.js';
 import { LoyaltyJournalService } from './services/loyalty-journal.service.js';
 import { RecordingPublisher } from '../domain-events/testing/recording-publisher.js';
+import { AbonementVoided } from './events/loyalty.events.js';
 
 const d = (value: string | number) => new Prisma.Decimal(value);
 const actor = { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER };
@@ -203,9 +204,10 @@ function setup() {
   } as unknown as BrandService;
   const journalService = new LoyaltyJournalService();
   const abonements = new AbonementLedgerService(brands, journalService);
+  const events = new RecordingPublisher();
   const facade = new LoyaltyLedgerFacade(
     journalService,
-    new RecordingPublisher().publisher,
+    events.publisher,
     new CertificateLedgerService(brands, journalService),
     abonements,
   );
@@ -271,7 +273,7 @@ function setup() {
         entry.amount.toNumber(),
         entry.value?.toFixed(2) ?? null,
       ]);
-  return { db, tx, ledger, issue, visit, journal };
+  return { db, tx, ledger, issue, visit, journal, events };
 }
 
 describe('loyalty ledger: abonements', () => {
@@ -426,6 +428,29 @@ describe('loyalty ledger: abonements', () => {
       [K.VOID, -2, '-66.67'],
     );
     expect(last.refundAmount?.toFixed(2)).toBe('50.00');
+  });
+
+  it('a sale void voids an untouched abonement and publishes loyalty.abonement-voided', async () => {
+    const s = setup();
+    const account = await s.issue();
+
+    const voided = await s.ledger.voidForSale(s.tx, {
+      orderId: 'order',
+      reason: 'Ошибка',
+      occurredAt: new Date('2026-03-02T10:00:00Z'),
+      actor,
+    });
+
+    expect(voided.map((row) => row.status)).toEqual([VOIDED]);
+    const event = s.events.expectPublished(AbonementVoided, {
+      accountId: account.id,
+      orderId: 'order',
+    });
+    expect(event.tx).toBe(s.tx);
+    expect(event.input).toMatchObject({
+      locationId: 'loc',
+      subject: { type: 'LOYALTY_ACCOUNT', id: account.id },
+    });
   });
 
   it('a sale void refuses a used abonement', async () => {

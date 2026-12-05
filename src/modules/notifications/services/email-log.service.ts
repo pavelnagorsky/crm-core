@@ -269,12 +269,18 @@ export class EmailLogService {
     });
   }
 
-  async findPendingClientIds(bookingId: string, tx: Db): Promise<string[]> {
+  /** Client emails of the booking not sent yet, queued before `queuedBefore`. */
+  async findPendingClientIds(
+    bookingId: string,
+    queuedBefore: Date,
+    tx: Db,
+  ): Promise<string[]> {
     const rows = await tx.emailMessage.findMany({
       where: {
         bookingId,
         audience: EmailAudience.CLIENT,
         status: { in: CANCELLABLE_STATUSES },
+        queuedAt: { lt: queuedBefore },
       },
       select: { id: true },
     });

@@ -93,10 +93,8 @@ function lifecycleSetup(stored: BookingWithItems) {
     } as never,
     events,
     { restoreBookingEvents: vi.fn() } as never,
-    { cancelPendingForBooking: vi.fn() } as never,
     { paidAmount: vi.fn() } as never,
     clientNotificationsStub() as never,
-    { releaseAcquisition: vi.fn() } as never,
   );
   return { service, tx, published };
 }
@@ -121,7 +119,7 @@ describe('Every bookings path publishes an event', () => {
           { createBookingEvent: vi.fn() } as never,
           { lockSlots: vi.fn(), assertSlotsAvailable: vi.fn() } as never,
           orders as never,
-          { recordAcquisition: vi.fn() } as never,
+          {} as never,
           {} as never,
           events,
         );

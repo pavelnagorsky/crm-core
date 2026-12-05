@@ -4,6 +4,7 @@ import {
   OrderItemPriceAdjustment,
   OrderItemStatus,
   OrderItemType,
+  OrderOperationType,
   OrderStatus,
   PriceAdjustmentKind,
   PriceValueType,
@@ -41,6 +42,7 @@ import { OrderProductTransitionService } from './services/order-product-transiti
 import { OrderReturnService } from './services/order-return.service.js';
 import { OrderLockService } from './services/order-lock.service.js';
 import { OrderPaymentService } from './services/order-payment.service.js';
+import { IdempotentOperation } from './services/idempotent-operation.service.js';
 
 const owner = { id: 'owner-1', name: 'Owner', role: AuditActorRole.OWNER };
 const employee = { id: 'staff-1', name: 'Staff', role: AuditActorRole.STAFF };
@@ -55,7 +57,6 @@ function order(
     locationId: 'location-1',
     bookingId: null,
     idempotencyKey: null,
-    creationRequestHash: null,
     clientId: null,
     clientName: null,
     clientPhone: null,
@@ -161,6 +162,7 @@ function setup() {
     },
     orderOperation: {
       create: vi.fn(),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
     orderReturn: {
       create: vi.fn(),
@@ -186,9 +188,6 @@ function setup() {
       groupBy: vi.fn(),
       update: vi.fn(),
       upsert: vi.fn(),
-    },
-    orderOperation: {
-      findUnique: vi.fn(),
     },
     $transaction: vi.fn((callback: (value: typeof tx) => unknown) =>
       callback(tx),
@@ -258,16 +257,17 @@ function setup() {
   };
   const visits = { lockForOrder: vi.fn().mockResolvedValue(null) };
   const locks = new OrderLockService(persistence, visits as never);
+  const idempotency = new IdempotentOperation();
   const orderPayments = new OrderPaymentService(
     locations as never,
     persistence,
     payments as never,
     stateAssertions,
     locks,
+    idempotency,
   );
   const audits = new OrderAuditService(events as never);
   const transitions = new OrderProductTransitionService(
-    db as never,
     products as never,
     inventory as never,
     staff as never,
@@ -277,6 +277,7 @@ function setup() {
     { voidForSale: vi.fn(), soldAbonements: vi.fn() } as never,
     audits,
     { release: vi.fn() } as never,
+    idempotency,
   );
   const returns = new OrderReturnService(
     inventory as never,
@@ -286,6 +287,7 @@ function setup() {
     events as never,
     payments as never,
     locks,
+    idempotency,
   );
   const creation = new OrderCreationService(
     db as never,
@@ -300,6 +302,7 @@ function setup() {
       {} as never,
     ),
     new OrderAbonementSaleService({} as never, {} as never,),
+    idempotency,
   );
   const mutations = new OrderDraftMutationService(
     locations as never,
@@ -810,7 +813,6 @@ describe('OrdersFacade', () => {
       { id: 'staff-1', name: 'Seller' },
     ]);
     tx.order.findFirst
-      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(draftOrder)
       .mockResolvedValueOnce(draftOrder)
       .mockResolvedValueOnce(confirmedOrder);
@@ -860,9 +862,19 @@ describe('OrdersFacade', () => {
         }),
       }),
     );
+    // The key is locked before it is looked up, and stored with the sale.
     expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
-      tx.order.findFirst.mock.invocationCallOrder[0],
+      tx.orderOperation.findUnique.mock.invocationCallOrder[0],
     );
+    expect(tx.orderOperation.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        locationId: 'location-1',
+        orderId: draftOrder.id,
+        idempotencyKey: 'sale-key-1',
+        operationType: OrderOperationType.SALE,
+        resultRef: { paymentOperationId: null },
+      }),
+    });
     expect(inventory.postSale).toHaveBeenCalledWith(
       'location-1',
       'order-1',
@@ -944,11 +956,16 @@ describe('OrdersFacade', () => {
     const existing = {
       ...order(OrderStatus.ACTIVE, OrderItemStatus.CONFIRMED),
       idempotencyKey: 'sale-key-1',
-      creationRequestHash: saleRequestHash('location-1', {
+    };
+    tx.orderOperation.findUnique.mockResolvedValueOnce({
+      orderId: 'order-1',
+      operationType: OrderOperationType.SALE,
+      requestHash: saleRequestHash('location-1', {
         expectedTotal: '15.00',
         items: [{ productId: 'product-1', quantity: '1.000' }],
       }),
-    };
+      resultRef: { paymentOperationId: null },
+    });
     tx.order.findFirst.mockResolvedValueOnce(existing);
 
     const result = await service.create(
@@ -965,18 +982,29 @@ describe('OrdersFacade', () => {
 
     expect(result).toBe(existing);
     expect(products.resolveForSale).not.toHaveBeenCalled();
-    expect(tx.order.upsert).not.toHaveBeenCalled();
+    expect(tx.order.create).not.toHaveBeenCalled();
+    expect(tx.orderOperation.create).not.toHaveBeenCalled();
     expect(inventory.postSale).not.toHaveBeenCalled();
     expect(events.publish).not.toHaveBeenCalled();
   });
 
-  it.each([null, 'different-request-hash'])(
-    'rejects a reused sale key with an unknown or different request (%s)',
-    async (creationRequestHash) => {
+  it.each([
+    { operationType: OrderOperationType.SALE, requestHash: 'different' },
+    {
+      operationType: OrderOperationType.CONFIRM_PRODUCT_ITEMS,
+      requestHash: saleRequestHash('location-1', {
+        expectedTotal: '15.00',
+        items: [{ productId: 'product-1', quantity: '2.000' }],
+      }),
+    },
+  ])(
+    'rejects a reused sale key with another request: %j',
+    async (stored) => {
       const { service, tx, inventory, events } = setup();
-      tx.order.findFirst.mockResolvedValueOnce({
-        ...order(OrderStatus.ACTIVE, OrderItemStatus.CONFIRMED),
-        creationRequestHash,
+      tx.orderOperation.findUnique.mockResolvedValueOnce({
+        ...stored,
+        orderId: 'order-1',
+        resultRef: {},
       });
       await expect(
         service.create(
@@ -1037,7 +1065,6 @@ describe('OrdersFacade', () => {
     };
     products.resolveForSale.mockResolvedValue([product()]);
     tx.order.findFirst
-      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(draftOrder)
       .mockResolvedValueOnce(draftOrder);
     tx.order.create.mockResolvedValue(draftOrder);
@@ -1684,6 +1711,8 @@ describe('OrdersFacade', () => {
         locationId: 'location-1',
         orderId: 'order-1',
         idempotencyKey: 'confirm-key-1',
+        operationType: OrderOperationType.CONFIRM_PRODUCT_ITEMS,
+        resultRef: { paymentOperationId: null },
       }),
     });
     expect(inventory.postSale).toHaveBeenCalledWith(
@@ -1775,18 +1804,15 @@ describe('OrdersFacade', () => {
   });
 
   it('returns the existing order for a repeated group confirmation idempotency key', async () => {
-    const { service, tx, db, inventory, events } = setup();
+    const { service, tx, inventory } = setup();
     const hash = confirmItemsHash('location-1', 'order-1', ['item-1']);
-    tx.orderOperation.create.mockRejectedValue({
-      code: PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION,
-    });
-    tx.order.findFirst.mockResolvedValue(order(OrderStatus.ACTIVE));
-    db.orderOperation.findUnique.mockResolvedValue({
+    tx.orderOperation.findUnique.mockResolvedValue({
       orderId: 'order-1',
-      operationType: 'CONFIRM_PRODUCT_ITEMS',
+      operationType: OrderOperationType.CONFIRM_PRODUCT_ITEMS,
       requestHash: hash,
+      resultRef: { paymentOperationId: 'payment-1' },
     });
-    db.order.findFirst.mockResolvedValue(
+    tx.order.findFirst.mockResolvedValue(
       order(OrderStatus.ACTIVE, OrderItemStatus.CONFIRMED),
     );
 
@@ -1803,18 +1829,16 @@ describe('OrdersFacade', () => {
 
     expect(result.items[0].status).toBe(OrderItemStatus.CONFIRMED);
     expect(inventory.postSale).not.toHaveBeenCalled();
+    expect(tx.orderOperation.create).not.toHaveBeenCalled();
   });
 
   it('rejects a reused group confirmation idempotency key with different items', async () => {
-    const { service, tx, db } = setup();
-    tx.orderOperation.create.mockRejectedValue({
-      code: PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION,
-    });
-    tx.order.findFirst.mockResolvedValue(order(OrderStatus.ACTIVE));
-    db.orderOperation.findUnique.mockResolvedValue({
+    const { service, tx } = setup();
+    tx.orderOperation.findUnique.mockResolvedValue({
       orderId: 'order-1',
-      operationType: 'CONFIRM_PRODUCT_ITEMS',
+      operationType: OrderOperationType.CONFIRM_PRODUCT_ITEMS,
       requestHash: 'different',
+      resultRef: {},
     });
 
     const error = await service
@@ -1837,6 +1861,29 @@ describe('OrdersFacade', () => {
     expect((error as AppException).errorCode).toBe(
       'ORDER_IDEMPOTENCY_CONFLICT',
     );
+    expect(tx.order.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('lets a foreign unique conflict inside a group confirmation through as is', async () => {
+    const { service, tx } = setup();
+    const conflict = Object.assign(new Error('Unique constraint failed'), {
+      code: PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION,
+    });
+    tx.order.findFirst.mockRejectedValue(conflict);
+
+    await expect(
+      service.confirmItems(
+        'location-1',
+        'order-1',
+        {
+          itemIds: ['item-1'],
+          expectedTotal: '15.00',
+          idempotencyKey: 'confirm-key-7',
+        },
+        owner,
+      ),
+    ).rejects.toBe(conflict);
+    expect(tx.orderOperation.create).not.toHaveBeenCalled();
   });
 
   it('rejects service items in group confirmation without touching stock', async () => {
@@ -2925,18 +2972,13 @@ describe('OrdersFacade', () => {
         }),
       )
       .digest('hex');
-    tx.order.findFirst
-      .mockResolvedValueOnce({ bookingId: null })
-      .mockResolvedValueOnce(confirmed)
-      .mockResolvedValueOnce(existing);
-    tx.orderReturn.create.mockRejectedValue({
-      code: PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION,
-    });
-    tx.orderReturn.findUnique.mockResolvedValue({
-      id: 'return-1',
+    tx.orderOperation.findUnique.mockResolvedValue({
       orderId: 'order-1',
+      operationType: OrderOperationType.RETURN,
       requestHash,
+      resultRef: { orderReturnId: 'return-1', paymentOperationId: null },
     });
+    tx.order.findFirst.mockResolvedValueOnce(existing);
 
     const result = await service.createReturn(
       'location-1',
@@ -2946,7 +2988,36 @@ describe('OrdersFacade', () => {
     );
 
     expect(result).toBe(existing);
+    expect(tx.orderReturn.create).not.toHaveBeenCalled();
     expect(inventory.reverseSaleItemQuantity).not.toHaveBeenCalled();
+    expect(events.publish).not.toHaveBeenCalled();
+  });
+
+  it('lets a foreign unique conflict inside a return through as is', async () => {
+    const { service, tx } = setup();
+    const confirmed = order(OrderStatus.ACTIVE, OrderItemStatus.CONFIRMED);
+    tx.order.findFirst
+      .mockResolvedValueOnce({ bookingId: null })
+      .mockResolvedValueOnce(confirmed);
+    const conflict = Object.assign(new Error('Unique constraint failed'), {
+      code: PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION,
+      meta: { target: ['locationId', 'idempotencyKey'] },
+    });
+    tx.orderReturn.create.mockRejectedValue(conflict);
+
+    await expect(
+      service.createReturn(
+        'location-1',
+        'order-1',
+        {
+          idempotencyKey: 'return-key-2',
+          reason: 'customer returned part',
+          items: [{ orderItemId: 'item-1', quantity: '1.000' }],
+        },
+        owner,
+      ),
+    ).rejects.toBe(conflict);
+    expect(tx.orderOperation.create).not.toHaveBeenCalled();
   });
 
   it('counts orders by status for the same search filters', async () => {

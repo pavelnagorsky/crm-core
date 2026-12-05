@@ -40,9 +40,7 @@ import {
 } from '../../rules/booking-client.rules.js';
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
-import { BookingClientLinkService } from './booking-client-link.service.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
-import { NotificationsService } from '../../../notifications/services/notifications.service.js';
 
 @Injectable()
 export class BookingLifecycleService {
@@ -55,10 +53,8 @@ export class BookingLifecycleService {
     private readonly write: BookingWriteLockService,
     private readonly events: BookingEventsService,
     private readonly reschedule: BookingRescheduleService,
-    private readonly notifications: NotificationsService,
     private readonly payments: PaymentsFacade,
     private readonly clientNotifications: ClientNotificationsFacade,
-    private readonly clientLink: BookingClientLinkService,
   ) {}
 
   updateStatus(
@@ -129,8 +125,6 @@ export class BookingLifecycleService {
         },
         include: bookingWithItemsInclude,
       });
-      // A pending "awaiting confirmation" or reminder email would contradict the new status.
-      await this.notifications.cancelPendingForBooking(bookingId, tx);
       await this.orders.syncForBooking(tx, result, actor);
       await this.events.statusChanged(
         tx,
@@ -331,14 +325,6 @@ export class BookingLifecycleService {
         },
         include: bookingWithItemsInclude,
       });
-      await this.notifications.cancelPendingForBooking(booking.id, tx);
-      // A deleted first booking no longer acquires its client: the earliest one left does.
-      if (booking.clientId)
-        await this.clientLink.releaseAcquisition(
-          booking.clientId,
-          booking.id,
-          tx,
-        );
       await this.calendar.deleteBookingEvents(
         booking.items.flatMap((item) =>
           item.calendarEventId ? [item.calendarEventId] : [],
@@ -417,8 +403,6 @@ export class BookingLifecycleService {
         },
         include: bookingWithItemsInclude,
       });
-      // Older pending emails would contradict the cancellation.
-      await this.notifications.cancelPendingForBooking(booking.id, tx);
       await this.calendar.deleteBookingEvents(
         booking.items.flatMap((item) =>
           item.calendarEventId ? [item.calendarEventId] : [],

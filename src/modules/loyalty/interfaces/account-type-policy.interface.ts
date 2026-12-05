@@ -3,6 +3,7 @@ import { DomainEventType } from '../../domain-events/interfaces/domain-event-typ
 import { LoyaltyAccountType } from '../enums/loyalty-account-type.enum.js';
 import { LoyaltyEntryKind } from '../enums/loyalty-entry-kind.enum.js';
 import { AccountRedeemedData } from './account-redeemed-data.interface.js';
+import { AccountVoidedForSaleData } from './account-voided-for-sale-data.interface.js';
 import { LoyaltyAccountWithLocations } from './loyalty-account-with-locations.interface.js';
 import { RedeemCheck } from './redeem-check.interface.js';
 import { RedeemIneligibility } from './redeem-ineligibility.interface.js';
@@ -31,4 +32,6 @@ export interface AccountTypePolicy {
   ): RedeemIneligibility | null;
   /** Published with a REDEEM line, unless the payment replaces one that took the same amount. */
   redeemed?: DomainEventType<AccountRedeemedData>;
+  /** Published for each account of this type a sale void voided (`voidForSale`). */
+  voidedForSale?: DomainEventType<AccountVoidedForSaleData>;
 }

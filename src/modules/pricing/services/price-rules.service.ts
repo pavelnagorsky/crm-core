@@ -57,6 +57,7 @@ import { normalizePriceRuleInput } from '../rules/price-rule-input.rules.js';
 import { priceRuleSchedule } from '../rules/price-rule-schedule.rules.js';
 import { PriceRuleCatalogService } from './price-rule-catalog.service.js';
 import { PriceRuleReadService } from './price-rule-read.service.js';
+import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 
 /** Cabinet operations on the price rules (surcharges and promotions), a table the pricing module owns. */
 @Injectable()
@@ -794,6 +795,5 @@ async function lockRules(
   tx: Prisma.TransactionClient,
   locationId: string,
 ): Promise<void> {
-  const key = JSON.stringify(['price-rules', locationId]);
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+  await AdvisoryLock.xact(tx, 'price-rules', locationId);
 }

@@ -2,12 +2,11 @@ import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import {
   OrderItemStatus,
   OrderItemType,
+  OrderOperationType,
   OrderStatus,
   Prisma,
 } from '@prisma/client';
 import { createHash } from 'crypto';
-import { DatabaseService } from '../../../database/database.service.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -26,18 +25,16 @@ import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.constants.js';
 import { paymentIntent } from '../../payments/rules/payment-request-hash.js';
 import { OrderItemsConfirmed, OrderVoided } from '../events/order.events.js';
+import { IdempotentOperation } from './idempotent-operation.service.js';
 import { OrderAbonementReleaseService } from './order-abonement-release.service.js';
 import { OrderAuditService } from './order-audit.service.js';
 import { OrderPaymentService } from './order-payment.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
 import { OrderProductPricingService } from './order-product-pricing.service.js';
 
-const CONFIRM_PRODUCT_ITEMS_OPERATION = 'CONFIRM_PRODUCT_ITEMS';
-
 @Injectable()
 export class OrderProductTransitionService {
   constructor(
-    private readonly db: DatabaseService,
     private readonly products: ProductsService,
     private readonly inventory: InventoryFacade,
     private readonly staff: StaffService,
@@ -47,6 +44,7 @@ export class OrderProductTransitionService {
     private readonly loyalty: LoyaltyFacade,
     private readonly audits: OrderAuditService,
     private readonly abonementReleases: OrderAbonementReleaseService,
+    private readonly idempotency: IdempotentOperation,
   ) {}
 
   async confirmItems(
@@ -67,82 +65,82 @@ export class OrderProductTransitionService {
     const paymentRequest = dto.payment
       ? await this.orderPayments.prepareRequest(locationId, dto.payment, now)
       : null;
-    const operation = {
-      locationId,
-      orderId,
-      idempotencyKey,
-      operationType: CONFIRM_PRODUCT_ITEMS_OPERATION,
-      requestHash,
-    };
-
-    try {
-      return await this.persistence.inTransaction(async (tx) => {
-        // Lock order: the limited promotions, then the order (a booking edit takes them
-        // before the booking and its order).
-        await this.productPricing.lockLimits(tx, locationId);
-        await this.persistence.lockOrder(tx, orderId);
-        const locked = await this.persistence.findInTransaction(
-          tx,
+    return this.persistence.inTransaction((tx) =>
+      this.idempotency.run(
+        tx,
+        {
           locationId,
-          orderId,
-        );
-        // A visit order is paid through its booking: refuse before any effect.
-        if (paymentRequest) this.orderPayments.assertSale(locked);
-        await tx.orderOperation.create({ data: operation });
-        const transition = await this.confirmProductItemsInTransaction(
-          locationId,
-          orderId,
-          dto.itemIds,
-          tx,
-          { expectedTotal: new Prisma.Decimal(dto.expectedTotal) },
-          now,
-          { order: locked },
-        );
-        const payment = paymentRequest
-          ? await this.orderPayments.recordInLockedSale(
-              tx,
-              transition.order,
-              paymentRequest,
-              NESTED_PAYMENT_KEY_PREFIX.CONFIRM + idempotencyKey,
-              requestHash,
-              actor,
-              now,
-            )
-          : null;
-        if (transition.changed)
-          await this.audits.record(
+          idempotencyKey,
+          type: OrderOperationType.CONFIRM_PRODUCT_ITEMS,
+          requestHash,
+        },
+        async () => {
+          // Lock order: the key, the limited promotions, then the order (a booking edit takes
+          // the last two before the booking and its order).
+          await this.productPricing.lockLimits(tx, locationId);
+          await this.persistence.lockOrder(tx, orderId);
+          const locked = await this.persistence.findInTransaction(
             tx,
-            OrderItemsConfirmed,
-            null,
             locationId,
             orderId,
-            AuditEvent.ORDER_ITEM_CONFIRMED,
-            AuditActionType.ACTION,
-            actor,
-            {
-              orderItemIds: dto.itemIds,
-              repricedItemIds: transition.repricedItemIds ?? [],
-              totalAmount: transition.order.totalAmount.toFixed(2),
-              currency: transition.order.currency,
-            },
           );
-        return { ...transition, payment };
-      });
-    } catch (error) {
-      const prismaError = error as { code?: string };
-      if (prismaError.code === PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION) {
-        return {
-          order: await this.resolveIdempotentConfirmItems(
+          // A visit order is paid through its booking: refuse before any effect.
+          if (paymentRequest) this.orderPayments.assertSale(locked);
+          const transition = await this.confirmProductItemsInTransaction(
             locationId,
             orderId,
-            idempotencyKey,
-            requestHash,
+            dto.itemIds,
+            tx,
+            { expectedTotal: new Prisma.Decimal(dto.expectedTotal) },
+            now,
+            { order: locked },
+          );
+          const payment = paymentRequest
+            ? await this.orderPayments.recordInLockedSale(
+                tx,
+                transition.order,
+                paymentRequest,
+                NESTED_PAYMENT_KEY_PREFIX.CONFIRM + idempotencyKey,
+                requestHash,
+                actor,
+                now,
+              )
+            : null;
+          if (transition.changed)
+            await this.audits.record(
+              tx,
+              OrderItemsConfirmed,
+              null,
+              locationId,
+              orderId,
+              AuditEvent.ORDER_ITEM_CONFIRMED,
+              AuditActionType.ACTION,
+              actor,
+              {
+                orderItemIds: dto.itemIds,
+                repricedItemIds: transition.repricedItemIds ?? [],
+                totalAmount: transition.order.totalAmount.toFixed(2),
+                currency: transition.order.currency,
+              },
+            );
+          const paymentOperationId = payment?.operation.id ?? null;
+          return {
+            value: { ...transition, paymentOperationId },
+            orderId,
+            ref: { paymentOperationId },
+          };
+        },
+        async (replayTx, storedOrderId, ref) => ({
+          order: await this.persistence.findInTransaction(
+            replayTx,
+            locationId,
+            storedOrderId,
           ),
           changed: false,
-        };
-      }
-      throw error;
-    }
+          paymentOperationId: ref.paymentOperationId ?? null,
+        }),
+      ),
+    );
   }
 
   async void(
@@ -424,34 +422,6 @@ export class OrderProductTransitionService {
         }),
       )
       .digest('hex');
-  }
-
-  private async resolveIdempotentConfirmItems(
-    locationId: string,
-    orderId: string,
-    idempotencyKey: string,
-    requestHash: string,
-  ): Promise<OrderWithItems> {
-    const operation = await this.db.orderOperation.findUnique({
-      where: {
-        locationId_idempotencyKey: {
-          locationId,
-          idempotencyKey,
-        },
-      },
-    });
-    if (
-      !operation ||
-      operation.orderId !== orderId ||
-      operation.operationType !== CONFIRM_PRODUCT_ITEMS_OPERATION ||
-      operation.requestHash !== requestHash
-    ) {
-      throw new AppException(
-        ErrorCode.ORDER_IDEMPOTENCY_CONFLICT,
-        HttpStatus.CONFLICT,
-      );
-    }
-    return this.persistence.findById(locationId, orderId);
   }
 
   private assertActive(status: OrderStatus): void {

@@ -2,12 +2,12 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   OrderItemStatus,
   OrderItemType,
+  OrderOperationType,
   OrderReturnStatus,
   Prisma,
   ProductUnit,
 } from '@prisma/client';
 import { createHash } from 'crypto';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -37,9 +37,9 @@ import {
   lockedOrderAmountDue,
   returnRefundAmount,
 } from '../rules/order-payment-due.rules.js';
+import { IdempotentOperation } from './idempotent-operation.service.js';
 import { OrderLockService } from './order-lock.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 
 @Injectable()
 export class OrderReturnService {
@@ -51,6 +51,7 @@ export class OrderReturnService {
     private readonly publisher: DomainEventPublisher,
     private readonly payments: PaymentsFacade,
     private readonly locks: OrderLockService,
+    private readonly idempotency: IdempotentOperation,
   ) {}
 
   async create(
@@ -64,122 +65,136 @@ export class OrderReturnService {
     const requestHash = this.requestHash(orderId, dto);
     const location = await this.locations.findById(locationId);
 
-    try {
-      return await this.persistence.inTransaction(async (tx) => {
-        // Booking first, then the order: the refund depends on the visit's services.
-        const { order, visit } = await this.locks.lockOrderWithVisit(
-          tx,
+    return this.persistence.inTransaction((tx) =>
+      this.idempotency.run(
+        tx,
+        {
           locationId,
-          orderId,
-        );
-        this.stateAssertions.assertActive(order.status);
-        const occurredAt = dto.occurredAt
-          ? new Date(dto.occurredAt)
-          : new Date();
-        if (occurredAt.getTime() > Date.now()) {
-          throw new AppException(
-            ErrorCode.ORDER_FUTURE_DATE,
-            HttpStatus.BAD_REQUEST,
-          );
-        }
-        const returnItems = this.resolveReturnItems(order, dto.items);
-        const orderReturn = await tx.orderReturn.create({
-          data: {
-            locationId,
-            orderId,
-            reason,
-            occurredAt,
-            idempotencyKey,
-            requestHash,
-            createdById: actor.id ?? null,
-            createdByName: actor.name,
-            items: { create: returnItems },
-          },
-          include: { items: true },
-        });
-
-        for (const item of orderReturn.items) {
-          await this.inventory.reverseSaleItemQuantity(
-            locationId,
-            orderId,
-            item.orderItemId,
-            item.quantity,
-            occurredAt,
-            tx,
-            item.id,
-          );
-        }
-
-        const updated = await this.persistence.refreshTotals(
-          tx,
-          locationId,
-          orderId,
-        );
-        // One return is two history rows: the order changed, and the lines went back.
-        await this.publishOrderEvent(
-          tx,
-          OrderUpdated,
-          location.brandId,
-          locationId,
-          orderId,
-          actor,
-          AuditEvent.ORDER_UPDATED,
-          AuditActionType.MODIFY,
-          {
-            orderReturnId: orderReturn.id,
-            reason,
-            totalAmount: updated.totalAmount.toFixed(2),
-            currency: updated.currency,
-            itemChanges: {
-              added: [],
-              removed: [],
-              changed: orderReturn.items.map((item) => ({
-                orderItemId: item.orderItemId,
-                returnedQuantity: item.quantity.toFixed(3),
-                returnedTotal: item.lineTotal.toFixed(2),
-              })),
-            },
-          },
-        );
-        await this.publishOrderEvent(
-          tx,
-          OrderItemsReturned,
-          location.brandId,
-          locationId,
-          orderId,
-          actor,
-          AuditEvent.ORDER_ITEM_REVERSED,
-          AuditActionType.ACTION,
-          {
-            itemReturns: dto.items,
-            reason: dto.reason,
-            totalAmount: updated.totalAmount.toFixed(2),
-            currency: updated.currency,
-          },
-          { payrollNote: dto.payrollNote?.trim() || null },
-        );
-        const refund = await this.refundWithReturn(
-          tx,
-          { order: updated, visit },
-          orderReturn,
-          dto,
+          idempotencyKey,
+          type: OrderOperationType.RETURN,
           requestHash,
-          actor,
-        );
-        return { order: updated, refund };
-      });
-    } catch (error) {
-      if (!this.isReturnIdempotencyError(error)) {
-        throw error;
-      }
-      const existing = await this.resolveIdempotentReturn(
-        locationId,
-        orderId,
-        idempotencyKey,
-        requestHash,
-      );
-      return { order: existing, refund: null };
-    }
+        },
+        async () => {
+          // After the key: booking first, then the order (the refund depends on the visit's services).
+          const { order, visit } = await this.locks.lockOrderWithVisit(
+            tx,
+            locationId,
+            orderId,
+          );
+          this.stateAssertions.assertActive(order.status);
+          const occurredAt = dto.occurredAt
+            ? new Date(dto.occurredAt)
+            : new Date();
+          if (occurredAt.getTime() > Date.now()) {
+            throw new AppException(
+              ErrorCode.ORDER_FUTURE_DATE,
+              HttpStatus.BAD_REQUEST,
+            );
+          }
+          const returnItems = this.resolveReturnItems(order, dto.items);
+          const orderReturn = await tx.orderReturn.create({
+            data: {
+              locationId,
+              orderId,
+              reason,
+              occurredAt,
+              idempotencyKey,
+              requestHash,
+              createdById: actor.id ?? null,
+              createdByName: actor.name,
+              items: { create: returnItems },
+            },
+            include: { items: true },
+          });
+
+          for (const item of orderReturn.items) {
+            await this.inventory.reverseSaleItemQuantity(
+              locationId,
+              orderId,
+              item.orderItemId,
+              item.quantity,
+              occurredAt,
+              tx,
+              item.id,
+            );
+          }
+
+          const updated = await this.persistence.refreshTotals(
+            tx,
+            locationId,
+            orderId,
+          );
+          // One return is two history rows: the order changed, and the lines went back.
+          await this.publishOrderEvent(
+            tx,
+            OrderUpdated,
+            location.brandId,
+            locationId,
+            orderId,
+            actor,
+            AuditEvent.ORDER_UPDATED,
+            AuditActionType.MODIFY,
+            {
+              orderReturnId: orderReturn.id,
+              reason,
+              totalAmount: updated.totalAmount.toFixed(2),
+              currency: updated.currency,
+              itemChanges: {
+                added: [],
+                removed: [],
+                changed: orderReturn.items.map((item) => ({
+                  orderItemId: item.orderItemId,
+                  returnedQuantity: item.quantity.toFixed(3),
+                  returnedTotal: item.lineTotal.toFixed(2),
+                })),
+              },
+            },
+          );
+          await this.publishOrderEvent(
+            tx,
+            OrderItemsReturned,
+            location.brandId,
+            locationId,
+            orderId,
+            actor,
+            AuditEvent.ORDER_ITEM_REVERSED,
+            AuditActionType.ACTION,
+            {
+              itemReturns: dto.items,
+              reason: dto.reason,
+              totalAmount: updated.totalAmount.toFixed(2),
+              currency: updated.currency,
+            },
+            { payrollNote: dto.payrollNote?.trim() || null },
+          );
+          const refund = await this.refundWithReturn(
+            tx,
+            { order: updated, visit },
+            orderReturn,
+            dto,
+            requestHash,
+            actor,
+          );
+          const refundOperationId = refund?.operation.id ?? null;
+          return {
+            value: { order: updated, refundOperationId },
+            orderId,
+            ref: {
+              orderReturnId: orderReturn.id,
+              paymentOperationId: refundOperationId,
+            },
+          };
+        },
+        async (replayTx, storedOrderId, ref) => ({
+          order: await this.persistence.findInTransaction(
+            replayTx,
+            locationId,
+            storedOrderId,
+          ),
+          refundOperationId: ref.paymentOperationId ?? null,
+        }),
+      ),
+    );
   }
 
   /**
@@ -365,34 +380,6 @@ export class OrderReturnService {
     );
   }
 
-  private async resolveIdempotentReturn(
-    locationId: string,
-    orderId: string,
-    idempotencyKey: string,
-    requestHash: string,
-  ): Promise<OrderWithItems> {
-    const existing = await this.persistence.inTransaction(async (tx) => {
-      const orderReturn = await tx.orderReturn.findUnique({
-        where: {
-          location: ACTIVE_LOCATION_WHERE,
-          locationId_idempotencyKey: { locationId, idempotencyKey },
-        },
-      });
-      if (
-        !orderReturn ||
-        orderReturn.orderId !== orderId ||
-        orderReturn.requestHash !== requestHash
-      ) {
-        throw new AppException(
-          ErrorCode.ORDER_IDEMPOTENCY_CONFLICT,
-          HttpStatus.CONFLICT,
-        );
-      }
-      return this.persistence.findInTransaction(tx, locationId, orderId);
-    });
-    return existing;
-  }
-
   private requestHash(orderId: string, dto: CreateOrderReturnDto): string {
     return createHash('sha256')
       .update(
@@ -422,20 +409,6 @@ export class OrderReturnService {
         }),
       )
       .digest('hex');
-  }
-
-  private isReturnIdempotencyError(error: unknown): boolean {
-    const prismaError = error as {
-      code?: string;
-      meta?: { target?: string[] | string };
-    };
-    if (prismaError.code !== PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION) {
-      return false;
-    }
-    const target = prismaError.meta?.target;
-    if (!target) return true;
-    const columns = Array.isArray(target) ? target : [target];
-    return columns.includes('locationId') && columns.includes('idempotencyKey');
   }
 
   private async publishOrderEvent(

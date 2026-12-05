@@ -27,6 +27,7 @@ function stored(
     banReason: null,
     acquisitionSource: null,
     acquisitionSourceDetail: null,
+    acquisitionSourceFromBooking: false,
     acquisitionBookingId: null,
     acquiredAt: null,
     importedAt: null,

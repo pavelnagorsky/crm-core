@@ -30,7 +30,6 @@ import {
 } from '../../rules/booking-client-notice.rules.js';
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
-import { NotificationsService } from '../../../notifications/services/notifications.service.js';
 import { BookingRepricing } from '../../interfaces/booking-repricing.interface.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
 
@@ -44,7 +43,6 @@ export class BookingRescheduleService {
     private readonly orders: OrdersFacade,
     private readonly write: BookingWriteLockService,
     private readonly slots: BookingSlotLockService,
-    private readonly notifications: NotificationsService,
     private readonly repricing: BookingRepricingService,
     private readonly clientNotifications: ClientNotificationsFacade,
     private readonly events: BookingEventsService,
@@ -181,9 +179,6 @@ export class BookingRescheduleService {
           },
           include: bookingWithItemsInclude,
         });
-        // Emails not yet sent name the old time.
-        if (nextStartAt.getTime() !== old.startAt.getTime())
-          await this.notifications.cancelPendingForBooking(old.id, tx);
         await this.events.edited(
           tx,
           old,

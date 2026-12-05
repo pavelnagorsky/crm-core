@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { LoggerModule } from 'nestjs-pino';
-import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule, ThrottlerStorage } from '@nestjs/throttler';
 import { appRole, runsBackgroundWork } from './config/app-role.config.js';
@@ -83,7 +82,6 @@ import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.j
       inject: [ConfigService],
       useFactory: loggerConfig,
     }),
-    EventEmitterModule.forRoot({ wildcard: true }),
     DomainEventsModule,
     DatabaseModule,
     RedisModule,

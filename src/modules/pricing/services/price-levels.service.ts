@@ -27,6 +27,7 @@ import { ServiceLevelPriceItemDto } from '../dto/service-level-price-item.dto.js
 import { UpdatePriceLevelDto } from '../dto/update-price-level.dto.js';
 import { PriceLevelView } from '../interfaces/price-level-view.interface.js';
 import { PriceLevelReadService } from './price-level-read.service.js';
+import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 
 /** Cabinet operations on the price levels and the level prices, the tables the pricing module owns. */
 @Injectable()
@@ -315,8 +316,7 @@ async function lockLevels(
   tx: Prisma.TransactionClient,
   locationId: string,
 ): Promise<void> {
-  const key = JSON.stringify(['price-levels', locationId]);
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+  await AdvisoryLock.xact(tx, 'price-levels', locationId);
 }
 
 interface UniqueViolation {

@@ -27,6 +27,7 @@ import { ReservedPhoneCode } from '../interfaces/reserved-phone-code.interface.j
 import { StartPhoneVerification } from '../interfaces/start-phone-verification.interface.js';
 import { verificationResult } from '../rules/verification-result.rules.js';
 import { PhoneCodeService } from './phone-code.service.js';
+import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 
 /** SMS that cost money or may have: a failed one takes no limit. */
 const COUNTED: Prisma.PhoneCodeSmsWhereInput = {
@@ -43,7 +44,7 @@ export class PhoneCodeReservationService {
     tx: Prisma.TransactionClient,
   ): Promise<ReservedPhoneCode> {
     // One lock for all: the limits are shared, the transaction is short and waits for no provider.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('phone-code', 0))`;
+    await AdvisoryLock.xact(tx, 'phone-code');
     const now = new Date();
     const { phone } = input;
     // A verified phone starts a code like any other: that opens its certificates in a new browser.

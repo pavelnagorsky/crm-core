@@ -1,4 +1,5 @@
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
+import type { AccountVoidedForSaleData } from '../interfaces/account-voided-for-sale-data.interface.js';
 
 /**
  * A payment spent a certificate: the ledger publishes it with the REDEEM line, except when the
@@ -45,6 +46,14 @@ export const CertificateExtended = defineDomainEvent<{
 export const CertificateVoided = defineDomainEvent<{
   accountId: string;
 }>('loyalty.certificate-voided');
+
+/**
+ * An abonement voided with the void of the sale that sold it (`voidForSale`). Bookings take its
+ * future visits off it. Subject: `LOYALTY_ACCOUNT`; the sale location.
+ */
+export const AbonementVoided = defineDomainEvent<AccountVoidedForSaleData>(
+  'loyalty.abonement-voided',
+);
 
 /** The term ended with a balance left: it burnt. Actor SYSTEM. */
 export const CertificateExpired = defineDomainEvent<{

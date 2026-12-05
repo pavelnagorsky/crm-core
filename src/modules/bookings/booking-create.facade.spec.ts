@@ -784,7 +784,6 @@ describe('BookingCreateFacade calendar link', () => {
   it('creates the linked calendar event as a booking event', async () => {
     const bookingCreatedAt = new Date('2026-09-19T10:05:00.000Z');
     const clients = {
-      recordAcquisition: vi.fn().mockResolvedValue(true),
       resolveForBooking: vi.fn().mockResolvedValue({
         id: 'client-1',
         firstName: 'Анна',
@@ -944,16 +943,6 @@ describe('BookingCreateFacade calendar link', () => {
           trafficTouch: { create: touch },
         }),
       }),
-    );
-    expect(clients.recordAcquisition).toHaveBeenCalledWith(
-      'client-1',
-      {
-        bookingId: 'booking-1',
-        source: TrafficSource.INSTAGRAM,
-        detail: null,
-        acquiredAt: bookingCreatedAt,
-      },
-      tx,
     );
     expect(tx.calendarEvent.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -2854,12 +2843,6 @@ function createBookingService(
       } as never,
     ),
   );
-  // Acquisition is recorded in the reservation transaction; tests that care pass their own mock.
-  const bookingClients = Object.assign(Object.create(clients), {
-    recordAcquisition:
-      (clients as { recordAcquisition?: unknown }).recordAcquisition ??
-      vi.fn().mockResolvedValue(true),
-  }) as typeof clients;
   const scheduling = new BookingSchedulingService(
     db,
     staff,
@@ -2868,7 +2851,7 @@ function createBookingService(
     new BookingStaffLoadService(db),
   );
   return new BookingCreateFacade(
-    bookingClients,
+    clients,
     limiter,
     bookingLocation,
     new BookingSelectionService(
@@ -2889,7 +2872,7 @@ function createBookingService(
       calendar,
       slots,
       orders,
-      bookingClients,
+      clients,
       { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
       new BookingEventsService(publisher, location),
     ),

@@ -279,7 +279,17 @@ export class LoyaltyLedgerFacade {
         },
         null,
       );
-      if (result) voided.push(result);
+      if (!result) continue;
+      voided.push(result);
+      const published = ACCOUNT_TYPE_POLICIES[account.type].voidedForSale;
+      if (published)
+        await this.publisher.publish(tx, published, {
+          locationId: account.soldLocationId,
+          actor: input.actor,
+          subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.id },
+          data: { accountId: account.id, orderId: input.orderId },
+          occurredAt: input.occurredAt,
+        });
     }
     return voided;
   }

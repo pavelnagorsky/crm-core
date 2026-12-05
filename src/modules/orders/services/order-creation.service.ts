@@ -1,7 +1,6 @@
 import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
-import { OrderItemType, Prisma } from '@prisma/client';
+import { OrderItemType, OrderOperationType, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -9,6 +8,8 @@ import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { orderInclude } from '../constants/order-include.constant.js';
 import { CreateOrderDto } from '../dto/create-order.dto.js';
+import { KeyedSale } from '../interfaces/keyed-sale.interface.js';
+import { OrderOperationOutcome } from '../interfaces/order-operation-outcome.interface.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 import {
   assertCertificatesOnlyTotal,
@@ -17,6 +18,7 @@ import {
 import { saleRequestHash } from '../rules/sale-request-hash.js';
 import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.constants.js';
 import { OrderCreated, OrderItemsConfirmed } from '../events/order.events.js';
+import { IdempotentOperation } from './idempotent-operation.service.js';
 import { OrderAuditService } from './order-audit.service.js';
 import { OrderAbonementSaleService } from './order-abonement-sale.service.js';
 import { OrderCertificateSaleService } from './order-certificate-sale.service.js';
@@ -38,6 +40,7 @@ export class OrderCreationService {
     private readonly productPricing: OrderProductPricingService,
     private readonly certificateSales: OrderCertificateSaleService,
     private readonly abonementSales: OrderAbonementSaleService,
+    private readonly idempotency: IdempotentOperation,
   ) {}
   async create(
     locationId: string,
@@ -159,139 +162,147 @@ export class OrderCreationService {
     const paymentRequest = dto.payment
       ? await this.orderPayments.prepareRequest(locationId, dto.payment, now)
       : null;
-    const result = await this.persistence.inTransaction(async (tx) => {
-      await this.persistence.lockSaleRequest(tx, locationId, idempotencyKey);
-      const existing = await tx.order.findFirst({
-        where: { location: ACTIVE_LOCATION_WHERE, locationId, idempotencyKey },
-        include: orderInclude,
-      });
-      if (existing) {
-        // Older sales have no original request hash. Their current, editable items
-        // cannot prove a match, so fail without creating or conducting another sale.
-        if (existing.creationRequestHash !== requestHash) {
-          throw new AppException(
-            ErrorCode.ORDER_IDEMPOTENCY_CONFLICT,
-            HttpStatus.CONFLICT,
-            { orderId: existing.id },
-          );
-        }
-        return {
-          order: existing,
-          draft: null,
-          created: false,
-          payment: null,
-        };
-      }
-      const draft = await this.drafts.resolveDraft(
-        locationId,
-        dto,
-        actor,
-        undefined,
+    return this.persistence.inTransaction((tx) =>
+      this.idempotency.run(
         tx,
         {
-          allowEmptyItems:
-            !!dto.certificates?.length || !!dto.abonements?.length,
-        },
-        canOverridePrice,
-      );
-      const certificates = await this.certificateSales.resolve(
-        locationId,
-        dto.certificates ?? [],
-        tx,
-      );
-      const abonements = await this.abonementSales.resolve(
-        locationId,
-        dto.abonements ?? [],
-        tx,
-      );
-      // Lines with their own price: nothing of the pricing core touches them.
-      const fixedLinesTotal = this.certificateSales
-        .total(certificates)
-        .plus(this.abonementSales.total(abonements));
-      const order = await tx.order.create({
-        data: {
           locationId,
-          bookingId: null,
-          clientId: draft.clientId,
-          clientName: draft.clientName,
-          clientPhone: draft.clientPhone,
-          currency: draft.location.currency,
-          occurredAt: draft.occurredAt,
-          note: draft.note,
-          promoCode: draft.promoCode,
           idempotencyKey,
-          creationRequestHash: requestHash,
-          createdById: actor.id ?? null,
-          createdByName: actor.name,
-          ...draft.totals,
-          items: {
-            create: [
-              ...draft.items,
-              ...this.certificateSales.orderItems(
-                certificates,
-                draft.occurredAt,
-              ),
-              ...this.abonementSales.orderItems(abonements, draft.occurredAt),
-            ],
-          },
+          type: OrderOperationType.SALE,
+          requestHash,
         },
-        include: orderInclude,
-      });
-      const sold = await this.confirmSale(
-        tx,
-        order,
-        expectedTotal,
-        fixedLinesTotal,
-        dto,
-      );
-      await this.certificateSales.issue(
-        tx,
-        sold,
-        draft.location,
-        certificates,
-        actor,
-      );
-      await this.abonementSales.issue(
-        tx,
-        sold,
-        draft.location,
-        abonements,
-        actor,
-      );
-      await this.audits.record(
-        tx,
-        OrderCreated,
-        draft.location.brandId,
-        locationId,
-        sold.id,
-        AuditEvent.ORDER_CREATED,
-        AuditActionType.CREATE,
-        actor,
-        this.createdPayload(sold),
-      );
-      // Created confirmed: its lines are sold now (the history entry is ORDER_CREATED).
-      await this.audits.publish(
-        tx,
-        OrderItemsConfirmed,
-        draft.location.brandId,
-        locationId,
-        sold.id,
-        actor,
-      );
-      const payment = paymentRequest
-        ? await this.orderPayments.recordInLockedSale(
-            tx,
-            sold,
-            paymentRequest,
-            NESTED_PAYMENT_KEY_PREFIX.SALE + idempotencyKey,
+        () =>
+          this.sellInTransaction(tx, locationId, dto, actor, canOverridePrice, {
+            idempotencyKey,
             requestHash,
-            actor,
+            expectedTotal,
+            paymentRequest,
             now,
-          )
-        : null;
-      return { order: sold, draft, created: true, payment };
+          }),
+        (replayTx, orderId) =>
+          this.persistence.findInTransaction(replayTx, locationId, orderId),
+      ),
+    );
+  }
+
+  /** The sale itself, under the lock of its key: create, confirm, issue, publish, pay. */
+  private async sellInTransaction(
+    tx: Prisma.TransactionClient,
+    locationId: string,
+    dto: CreateOrderDto,
+    actor: AuditActor,
+    canOverridePrice: boolean,
+    sale: KeyedSale,
+  ): Promise<OrderOperationOutcome<OrderWithItems>> {
+    const { idempotencyKey, requestHash, expectedTotal, paymentRequest, now } =
+      sale;
+    const draft = await this.drafts.resolveDraft(
+      locationId,
+      dto,
+      actor,
+      undefined,
+      tx,
+      {
+        allowEmptyItems: !!dto.certificates?.length || !!dto.abonements?.length,
+      },
+      canOverridePrice,
+    );
+    const certificates = await this.certificateSales.resolve(
+      locationId,
+      dto.certificates ?? [],
+      tx,
+    );
+    const abonements = await this.abonementSales.resolve(
+      locationId,
+      dto.abonements ?? [],
+      tx,
+    );
+    // Lines with their own price: nothing of the pricing core touches them.
+    const fixedLinesTotal = this.certificateSales
+      .total(certificates)
+      .plus(this.abonementSales.total(abonements));
+    const order = await tx.order.create({
+      data: {
+        locationId,
+        bookingId: null,
+        clientId: draft.clientId,
+        clientName: draft.clientName,
+        clientPhone: draft.clientPhone,
+        currency: draft.location.currency,
+        occurredAt: draft.occurredAt,
+        note: draft.note,
+        promoCode: draft.promoCode,
+        idempotencyKey,
+        createdById: actor.id ?? null,
+        createdByName: actor.name,
+        ...draft.totals,
+        items: {
+          create: [
+            ...draft.items,
+            ...this.certificateSales.orderItems(certificates, draft.occurredAt),
+            ...this.abonementSales.orderItems(abonements, draft.occurredAt),
+          ],
+        },
+      },
+      include: orderInclude,
     });
-    return result.order;
+    const sold = await this.confirmSale(
+      tx,
+      order,
+      expectedTotal,
+      fixedLinesTotal,
+      dto,
+    );
+    await this.certificateSales.issue(
+      tx,
+      sold,
+      draft.location,
+      certificates,
+      actor,
+    );
+    await this.abonementSales.issue(
+      tx,
+      sold,
+      draft.location,
+      abonements,
+      actor,
+    );
+    await this.audits.record(
+      tx,
+      OrderCreated,
+      draft.location.brandId,
+      locationId,
+      sold.id,
+      AuditEvent.ORDER_CREATED,
+      AuditActionType.CREATE,
+      actor,
+      this.createdPayload(sold),
+    );
+    // Created confirmed: its lines are sold now (the history entry is ORDER_CREATED).
+    await this.audits.publish(
+      tx,
+      OrderItemsConfirmed,
+      draft.location.brandId,
+      locationId,
+      sold.id,
+      actor,
+    );
+    const payment = paymentRequest
+      ? await this.orderPayments.recordInLockedSale(
+          tx,
+          sold,
+          paymentRequest,
+          NESTED_PAYMENT_KEY_PREFIX.SALE + idempotencyKey,
+          requestHash,
+          actor,
+          now,
+        )
+      : null;
+    return {
+      value: sold,
+      orderId: sold.id,
+      ref: { paymentOperationId: payment?.operation.id ?? null },
+    };
   }
 
   /**

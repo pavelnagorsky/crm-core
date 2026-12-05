@@ -50,6 +50,7 @@ import {
   assertVoidNotLinkedToReturn,
   isOperationVoided,
 } from '../rules/payment-void.rules.js';
+import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 
 type Accounts = Map<string, LoyaltyAccountWithLocations>;
 /** The account a CERTIFICATE payment record moves: payments call the ledger by account type. */
@@ -95,12 +96,7 @@ export class PaymentLedgerService {
     locationId: string,
     idempotencyKey: string,
   ): Promise<void> {
-    const key = JSON.stringify([
-      'payment-operation',
-      locationId,
-      idempotencyKey,
-    ]);
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    await AdvisoryLock.xact(tx, 'payment-operation', locationId, idempotencyKey);
   }
 
   /**

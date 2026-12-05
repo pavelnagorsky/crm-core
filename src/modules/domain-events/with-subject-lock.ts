@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { DomainEventSubject } from './interfaces/domain-event-subject.interface.js';
+import { AdvisoryLock } from '../../shared/database/advisory-lock.js';
 
 /**
  * The standard for subscribers to which order matters: events are delivered at least once and may
@@ -11,5 +12,5 @@ export async function withSubjectLock(
   tx: Prisma.TransactionClient,
   subject: DomainEventSubject,
 ): Promise<void> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`domain-subject:${subject.type}:${subject.id}`}))`;
+  await AdvisoryLock.xact32(tx, `domain-subject:${subject.type}:${subject.id}`);
 }

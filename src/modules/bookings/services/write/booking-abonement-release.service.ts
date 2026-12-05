@@ -35,9 +35,10 @@ export class BookingAbonementReleaseService {
   ) {}
 
   /**
-   * In the caller's transaction: the items go to «Без абонемента», are priced again by the
-   * current rules, and each booking gets `booking.updated` with the reason. Bookings are
-   * locked in id order; the location lock is not taken.
+   * In the caller's transaction (the abonement release subscriber): the items go to «Без
+   * абонемента», are priced again by the current rules, and each booking gets `booking.updated`
+   * with the reason. Bookings are locked in id order; the location lock is not taken. Items
+   * released already are not found again, so a repeat changes nothing.
    */
   async release(
     tx: Tx,
@@ -79,16 +80,20 @@ export class BookingAbonementReleaseService {
     return released.sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
   }
 
-  /** The bookings `release` would take off the abonement now, earliest first. */
+  /**
+   * The bookings `release` would take off the abonement now, earliest first; in `tx` when an
+   * operation on the abonement lists them in its own transaction.
+   */
   async preview(
     accountId: string,
     range: AbonementReleaseRange,
+    tx: Tx = this.db,
   ): Promise<AbonementReleasePreviewItem[]> {
-    const rows = await this.db.$queryRaw<AbonementReleaseRow[]>(
+    const rows = await tx.$queryRaw<AbonementReleaseRow[]>(
       this.candidates(accountId, range, false),
     );
     if (rows.length === 0) return [];
-    const items = await this.db.bookingItem.findMany({
+    const items = await tx.bookingItem.findMany({
       where: { id: { in: rows.map((row) => row.itemId) } },
       select: {
         bookingId: true,
@@ -113,13 +118,17 @@ export class BookingAbonementReleaseService {
 
   /**
    * Items going by the abonement in PENDING and CONFIRMED bookings, from the start of today
-   * (and of `from`) to the end of `to`, in the zone of the booking location.
+   * (and of `from`) to the end of `to`, in the zone of the booking location; with
+   * `exceptClientId`, only bookings of other clients.
    */
   private candidates(
     accountId: string,
-    range: AbonementReleaseRange,
+    range: AbonementReleaseRange & Pick<AbonementReleaseRequest, 'exceptClientId'>,
     lock: boolean,
   ): Prisma.Sql {
+    const otherClient = range.exceptClientId
+      ? Prisma.sql`AND b."clientId" IS DISTINCT FROM ${range.exceptClientId}`
+      : Prisma.empty;
     const fromStart = range.from
       ? Prisma.sql`AND bi."startAt" >= ((${range.from}::date)::timestamp AT TIME ZONE l."timezone") AT TIME ZONE 'UTC'`
       : Prisma.empty;
@@ -138,6 +147,7 @@ export class BookingAbonementReleaseService {
         AND bi."startAt" >= (date_trunc('day', now() AT TIME ZONE l."timezone") AT TIME ZONE l."timezone") AT TIME ZONE 'UTC'
         ${fromStart}
         ${toEnd}
+        ${otherClient}
       ORDER BY b."id", bi."id"
       ${forUpdate}`;
   }

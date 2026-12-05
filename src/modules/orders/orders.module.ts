@@ -28,6 +28,7 @@ import { OrderDraftMutationService } from './services/order-draft-mutation.servi
 import { OrderDraftService } from './services/order-draft.service.js';
 import { OrderCertificateTargetService } from './services/order-certificate-target.service.js';
 import { OrderLockService } from './services/order-lock.service.js';
+import { IdempotentOperation } from './services/idempotent-operation.service.js';
 import { OrderPaymentCorrectionService } from './services/order-payment-correction.service.js';
 import { OrderPaymentTrackingService } from './services/order-payment-tracking.service.js';
 import { OrderPaymentService } from './services/order-payment.service.js';
@@ -56,6 +57,7 @@ import { OrderReturnService } from './services/order-return.service.js';
   providers: [
     OrdersFacade,
     OrderPaymentsFacade,
+    IdempotentOperation,
     OrderLockService,
     OrderCertificateTargetService,
     OrderAuditService,

@@ -75,7 +75,6 @@ function setup() {
     { repriceBookingDrafts: vi.fn() } as never,
     write as never,
     slots as never,
-    { cancelPendingForBooking: vi.fn() } as never,
     repricing,
     clientNotifications as never,
     events as never,

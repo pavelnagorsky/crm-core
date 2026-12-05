@@ -5,6 +5,8 @@ import { IFrontendConfig } from '../../config/interfaces/frontend-config.interfa
 import { PricingAbonementEntry } from '../pricing/engine/interfaces/pricing-abonement-entry.interface.js';
 import { CertificateNoticeRow } from './constants/certificate-notice.include.js';
 import { CertificateUnusableReason } from './enums/certificate-unusable-reason.enum.js';
+import { LoyaltyAccountType } from './enums/loyalty-account-type.enum.js';
+import { AbonementCoverageState } from './interfaces/abonement-coverage-state.interface.js';
 import { AbonementRedeemedHere } from './interfaces/abonement-redeemed-here.interface.js';
 import { AbonementReserve } from './interfaces/abonement-reserve.interface.js';
 import { AbonementSaleTerms } from './interfaces/abonement-sale-terms.interface.js';
@@ -188,6 +190,20 @@ export class LoyaltyFacade {
    */
   async lockAbonementAccounts(tx: Tx, accountIds: readonly string[]): Promise<void> {
     await this.journal.lockAccountRows(tx, accountIds);
+  }
+
+  /**
+   * Status, owner and freezes of an abonement as they are now: which future bookings it still
+   * covers (docs/refactoring-plan.md, D10). Null for an unknown account or not an abonement.
+   */
+  async abonementCoverageState(tx: Tx, accountId: string): Promise<AbonementCoverageState | null> {
+    const account = await this.accounts.findSoldById(accountId, tx);
+    if (!account || account.type !== LoyaltyAccountType.ABONEMENT) return null;
+    return {
+      status: account.status,
+      clientId: account.clientId,
+      freezes: await this.abonementLedger.freezePeriods(tx, accountId),
+    };
   }
 
   /** A certificate or an abonement by id (the sale columns set); null when there is none. */

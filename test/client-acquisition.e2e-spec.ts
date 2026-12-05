@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   BookingChannel,
@@ -5,26 +6,47 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
-import { TrafficSource } from '../src/shared/traffic/enums/traffic-source.enum.js';
-import { BookingClientLinkService } from '../src/modules/bookings/services/write/booking-client-link.service.js';
+import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
+import { AuditEntity } from '../src/modules/audit/enums/audit-entity.enum.js';
+import { ClientAcquisitionReadService } from '../src/modules/bookings/aggregates/services/client-acquisition-read.service.js';
+import { BookingChange } from '../src/modules/bookings/enums/booking-change.enum.js';
+import {
+  BookingCreated,
+  BookingDeleted,
+  BookingUpdated,
+} from '../src/modules/bookings/events/booking.events.js';
 import { ClientsService } from '../src/modules/clients/services/clients.service.js';
+import { ClientAcquisitionSubscriber } from '../src/modules/clients/subscribers/client-acquisition.subscriber.js';
+import { DomainEventPublisher } from '../src/modules/domain-events/services/domain-event-publisher.service.js';
+import { DomainEventTestBus } from '../src/modules/domain-events/testing/domain-event-test-bus.js';
+import { TrafficSource } from '../src/shared/traffic/enums/traffic-source.enum.js';
 
 /**
- * The client's first booking after it is deleted or moved to another client (B4), against a real
- * PostgreSQL. Needs a migrated database in TEST_DATABASE_URL; everything runs in one transaction
- * that is rolled back.
+ * The client acquisition projection against a real PostgreSQL (docs/refactoring-plan.md, D9): the
+ * booking events run through `ClientAcquisitionSubscriber` with `DomainEventTestBus`. A client is
+ * acquired by its earliest booking that is not deleted; deleted and moved first bookings hand the
+ * client over (B4). Needs a migrated database in TEST_DATABASE_URL; everything runs in one
+ * transaction that is rolled back.
  */
 const url = process.env.TEST_DATABASE_URL;
-
-/** Thrown to roll the seeded transaction back. */
 const ROLLBACK = new Error('rollback');
+const actor = { name: 'Ольга', role: AuditActorRole.OWNER };
+const before = {
+  status: BookingStatus.CONFIRMED,
+  startAt: '2026-12-10T10:00:00.000Z',
+  endAt: '2026-12-10T11:00:00.000Z',
+  staffIds: [],
+  serviceIds: [],
+};
 
-describe.skipIf(!url)('Client acquisition after a booking leaves the client', () => {
+describe.skipIf(!url)('Client acquisition projection on PostgreSQL', () => {
   const db = new PrismaClient({
     adapter: new PrismaPg({ connectionString: url }),
   });
-  const clients = new ClientsService(db as never, { publish: vi.fn() } as never);
-  const link = new BookingClientLinkService(clients, {} as never);
+
+  beforeAll(() => {
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  });
 
   afterAll(() => db.$disconnect());
 
@@ -34,6 +56,11 @@ describe.skipIf(!url)('Client acquisition after a booking leaves the client', ()
     await db
       .$transaction(
         async (tx) => {
+          // Only the events of this test go through the bus.
+          await tx.domainEvent.updateMany({
+            where: { dispatchedAt: null },
+            data: { dispatchedAt: new Date() },
+          });
           await run(tx);
           throw ROLLBACK;
         },
@@ -45,6 +72,19 @@ describe.skipIf(!url)('Client acquisition after a booking leaves the client', ()
   }
 
   async function world(tx: Prisma.TransactionClient) {
+    const inTx = new Proxy(tx, {
+      get: (target, key) =>
+        key === '$transaction'
+          ? (run: (client: Prisma.TransactionClient) => unknown) => run(tx)
+          : (target as unknown as Record<PropertyKey, unknown>)[key],
+    }) as never;
+    const publisher = new DomainEventPublisher({} as never);
+    const subscriber = new ClientAcquisitionSubscriber(
+      inTx,
+      new ClientsService(inTx, publisher),
+      new ClientAcquisitionReadService(inTx),
+    );
+    const bus = new DomainEventTestBus(tx, [subscriber]);
     const brand = await tx.brand.create({
       data: { name: 'client-acquisition e2e' },
     });
@@ -58,7 +98,7 @@ describe.skipIf(!url)('Client acquisition after a booking leaves the client', ()
       },
     });
     let counter = 0;
-    const client = () => {
+    const client = (data: Partial<Prisma.ClientUncheckedCreateInput> = {}) => {
       counter += 1;
       return tx.client.create({
         data: {
@@ -66,20 +106,34 @@ describe.skipIf(!url)('Client acquisition after a booking leaves the client', ()
           firstName: 'Maria',
           lastName: `Test ${counter}`,
           phone: `+37529100${String(counter).padStart(4, '0')}`,
+          ...data,
         },
       });
     };
-    const booking = (
+    const publish = (
+      type: typeof BookingCreated,
+      bookingId: string,
+      data: Record<string, unknown> = {},
+    ) =>
+      publisher.publish(tx, type, {
+        brandId: brand.id,
+        locationId: location.id,
+        actor,
+        subject: { type: AuditEntity.BOOKING, id: bookingId },
+        data: { bookingId, status: BookingStatus.CONFIRMED, ...data },
+      });
+    /** A booking created as the create path does it: the row and `booking.created`. */
+    const booking = async (
       clientId: string,
       createdAt: string,
       trafficSource: TrafficSource | null,
-    ) =>
-      tx.booking.create({
+    ) => {
+      const created = await tx.booking.create({
         data: {
           locationId: location.id,
           clientId,
-          startAt: new Date('2026-12-10T10:00:00.000Z'),
-          endAt: new Date('2026-12-10T11:00:00.000Z'),
+          startAt: new Date(before.startAt),
+          endAt: new Date(before.endAt),
           status: BookingStatus.CONFIRMED,
           channel: BookingChannel.MANUAL,
           trafficSource,
@@ -88,18 +142,25 @@ describe.skipIf(!url)('Client acquisition after a booking leaves the client', ()
           createdAt: new Date(createdAt),
         },
       });
-    const acquire = (clientId: string, bookingId: string, at: Date) =>
-      clients.recordAcquisition(
-        clientId,
-        {
-          bookingId,
-          source: TrafficSource.INSTAGRAM,
-          detail: null,
-          acquiredAt: at,
-        },
-        tx,
-      );
-    return { client, booking, acquire };
+      await publish(BookingCreated, created.id);
+      return created;
+    };
+    const remove = async (bookingId: string) => {
+      await tx.booking.update({
+        where: { id: bookingId },
+        data: { deletedAt: new Date() },
+      });
+      await publish(BookingDeleted as never, bookingId, { before });
+    };
+    const edit = async (
+      bookingId: string,
+      data: Prisma.BookingUncheckedUpdateInput,
+      changed: BookingChange[],
+    ) => {
+      await tx.booking.update({ where: { id: bookingId }, data });
+      await publish(BookingUpdated as never, bookingId, { before, changed });
+    };
+    return { bus, client, booking, remove, edit };
   }
 
   const acquisition = (tx: Prisma.TransactionClient, id: string) =>
@@ -109,87 +170,193 @@ describe.skipIf(!url)('Client acquisition after a booking leaves the client', ()
         acquisitionBookingId: true,
         acquiredAt: true,
         acquisitionSource: true,
+        acquisitionSourceDetail: true,
+        acquisitionSourceFromBooking: true,
       },
     });
 
-  it('a deleted first booking hands the client to the earliest booking left', async () => {
+  it('the earliest created booking acquires the client with its source', async () => {
     await inRolledBackTransaction(async (tx) => {
-      const { client, booking, acquire } = await world(tx);
+      const { bus, client, booking } = await world(tx);
       const maria = await client();
-      const first = await booking(maria.id, '2026-11-01T09:00:00Z', TrafficSource.INSTAGRAM);
-      // Inserted before the second one but created later: order is by creation.
-      await booking(maria.id, '2026-11-03T09:00:00Z', null);
-      const second = await booking(maria.id, '2026-11-02T09:00:00Z', TrafficSource.VK);
-      await acquire(maria.id, first.id, first.createdAt);
+      // Inserted first but created later: order is by creation.
+      await booking(maria.id, '2026-11-03T09:00:00Z', TrafficSource.VK);
+      const first = await booking(
+        maria.id,
+        '2026-11-01T09:00:00Z',
+        TrafficSource.INSTAGRAM,
+      );
 
-      await tx.booking.update({
-        where: { id: first.id },
-        data: { deletedAt: new Date() },
-      });
-      await link.releaseAcquisition(maria.id, first.id, tx);
+      await bus.drain();
 
       expect(await acquisition(tx, maria.id)).toEqual({
+        acquisitionBookingId: first.id,
+        acquiredAt: first.createdAt,
+        acquisitionSource: TrafficSource.INSTAGRAM,
+        acquisitionSourceDetail: null,
+        acquisitionSourceFromBooking: true,
+      });
+    });
+  });
+
+  it('a deleted first booking hands the client to the earliest booking left, a repeat changes nothing', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const { bus, client, booking, remove } = await world(tx);
+      const maria = await client();
+      const first = await booking(
+        maria.id,
+        '2026-11-01T09:00:00Z',
+        TrafficSource.INSTAGRAM,
+      );
+      await booking(maria.id, '2026-11-03T09:00:00Z', null);
+      const second = await booking(
+        maria.id,
+        '2026-11-02T09:00:00Z',
+        TrafficSource.VK,
+      );
+      await bus.drain();
+
+      await remove(first.id);
+      const [deleted] = await bus.drain();
+
+      const expected = {
         acquisitionBookingId: second.id,
         acquiredAt: second.createdAt,
         acquisitionSource: TrafficSource.VK,
+        acquisitionSourceDetail: null,
+        acquisitionSourceFromBooking: true,
+      };
+      expect(await acquisition(tx, maria.id)).toEqual(expected);
+      const { updatedAt } = await tx.client.findUniqueOrThrow({
+        where: { id: maria.id },
       });
+
+      // The same event delivered again.
+      await tx.domainEvent.update({
+        where: { id: deleted.id },
+        data: { dispatchedAt: null },
+      });
+      await bus.drain();
+
+      expect(await acquisition(tx, maria.id)).toEqual(expected);
+      expect(
+        (await tx.client.findUniqueOrThrow({ where: { id: maria.id } }))
+          .updatedAt,
+      ).toEqual(updatedAt);
     });
   });
 
-  it('deleting a later booking leaves the first one in place', async () => {
+  it('a first booking moved to another client: the old client gets its earliest left, then none', async () => {
     await inRolledBackTransaction(async (tx) => {
-      const { client, booking, acquire } = await world(tx);
-      const maria = await client();
-      const first = await booking(maria.id, '2026-11-01T09:00:00Z', TrafficSource.INSTAGRAM);
-      const later = await booking(maria.id, '2026-11-02T09:00:00Z', TrafficSource.VK);
-      await acquire(maria.id, first.id, first.createdAt);
-
-      await tx.booking.update({
-        where: { id: later.id },
-        data: { deletedAt: new Date() },
-      });
-      await link.releaseAcquisition(maria.id, later.id, tx);
-
-      expect(await acquisition(tx, maria.id)).toMatchObject({
-        acquisitionBookingId: first.id,
-        acquisitionSource: TrafficSource.INSTAGRAM,
-      });
-    });
-  });
-
-  it('a first booking moved to another client: the old client gets its earliest left, or none', async () => {
-    await inRolledBackTransaction(async (tx) => {
-      const { client, booking, acquire } = await world(tx);
+      const { bus, client, booking, remove, edit } = await world(tx);
       const maria = await client();
       const olga = await client();
-      const first = await booking(maria.id, '2026-11-01T09:00:00Z', TrafficSource.INSTAGRAM);
+      const first = await booking(
+        maria.id,
+        '2026-11-01T09:00:00Z',
+        TrafficSource.INSTAGRAM,
+      );
       const second = await booking(maria.id, '2026-11-02T09:00:00Z', null);
-      await acquire(maria.id, first.id, first.createdAt);
+      await bus.drain();
 
-      await tx.booking.update({
-        where: { id: first.id },
-        data: { clientId: olga.id },
-      });
-      await link.syncAcquisition(first, { ...first, clientId: olga.id }, tx);
+      await edit(first.id, { clientId: olga.id }, [BookingChange.CLIENT]);
+      await bus.drain();
 
-      expect(await acquisition(tx, maria.id)).toEqual({
+      expect(await acquisition(tx, maria.id)).toMatchObject({
         acquisitionBookingId: second.id,
         acquiredAt: second.createdAt,
         acquisitionSource: null,
       });
       expect(await acquisition(tx, olga.id)).toMatchObject({
         acquisitionBookingId: first.id,
+        acquisitionSource: TrafficSource.INSTAGRAM,
       });
 
-      await tx.booking.update({
-        where: { id: second.id },
-        data: { deletedAt: new Date() },
-      });
-      await link.releaseAcquisition(maria.id, second.id, tx);
+      await remove(second.id);
+      await bus.drain();
       expect(await acquisition(tx, maria.id)).toEqual({
         acquisitionBookingId: null,
         acquiredAt: null,
         acquisitionSource: null,
+        acquisitionSourceDetail: null,
+        acquisitionSourceFromBooking: false,
+      });
+    });
+  });
+
+  it('a corrected source of the first booking becomes the client source', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const { bus, client, booking, edit } = await world(tx);
+      const maria = await client();
+      const first = await booking(
+        maria.id,
+        '2026-11-01T09:00:00Z',
+        TrafficSource.INSTAGRAM,
+      );
+      await bus.drain();
+
+      await edit(
+        first.id,
+        { trafficSource: TrafficSource.REFERRAL, trafficSourceDetail: 'анна' },
+        [BookingChange.SOURCE],
+      );
+      await bus.drain();
+
+      expect(await acquisition(tx, maria.id)).toMatchObject({
+        acquisitionSource: TrafficSource.REFERRAL,
+        acquisitionSourceDetail: 'анна',
+      });
+    });
+  });
+
+  it('an imported client is never acquired', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const { bus, client, booking } = await world(tx);
+      const imported = await client({ importedAt: new Date('2026-10-01') });
+      await booking(imported.id, '2026-11-01T09:00:00Z', TrafficSource.VK);
+
+      await bus.drain();
+
+      expect(await acquisition(tx, imported.id)).toEqual({
+        acquisitionBookingId: null,
+        acquiredAt: null,
+        acquisitionSource: null,
+        acquisitionSourceDetail: null,
+        acquisitionSourceFromBooking: false,
+      });
+    });
+  });
+
+  it('a source staff set on the profile stays through the bookings', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const { bus, client, booking, remove } = await world(tx);
+      const maria = await client({
+        acquisitionSource: TrafficSource.WALK_IN,
+        acquisitionSourceDetail: 'вывеска',
+      });
+      const first = await booking(
+        maria.id,
+        '2026-11-01T09:00:00Z',
+        TrafficSource.INSTAGRAM,
+      );
+      await bus.drain();
+
+      expect(await acquisition(tx, maria.id)).toEqual({
+        acquisitionBookingId: first.id,
+        acquiredAt: first.createdAt,
+        acquisitionSource: TrafficSource.WALK_IN,
+        acquisitionSourceDetail: 'вывеска',
+        acquisitionSourceFromBooking: false,
+      });
+
+      await remove(first.id);
+      await bus.drain();
+      expect(await acquisition(tx, maria.id)).toEqual({
+        acquisitionBookingId: null,
+        acquiredAt: null,
+        acquisitionSource: TrafficSource.WALK_IN,
+        acquisitionSourceDetail: 'вывеска',
+        acquisitionSourceFromBooking: false,
       });
     });
   });

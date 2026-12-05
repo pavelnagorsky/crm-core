@@ -119,11 +119,16 @@ describe('NotificationsService', () => {
     expect(delivery.sendDirect).not.toHaveBeenCalled();
   });
 
-  it('cancels pending client emails of a changed booking in its transaction', async () => {
+  it('cancels client emails queued before the booking change, in the transaction', async () => {
     const tx = {};
+    const changedAt = new Date('2026-12-05T10:00:00.000Z');
     log.findPendingClientIds.mockResolvedValue(['m1', 'm2']);
-    await service.cancelPendingForBooking('booking-1', tx as never);
-    expect(log.findPendingClientIds).toHaveBeenCalledWith('booking-1', tx);
+    await service.cancelPendingForBooking('booking-1', changedAt, tx as never);
+    expect(log.findPendingClientIds).toHaveBeenCalledWith(
+      'booking-1',
+      changedAt,
+      tx,
+    );
     expect(log.cancel).toHaveBeenCalledWith(
       ['m1', 'm2'],
       EmailCancelReason.BOOKING_CHANGED,

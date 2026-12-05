@@ -28,6 +28,7 @@ function stored(overrides: Partial<Client> = {}): Client {
     banReason: null,
     acquisitionSource: null,
     acquisitionSourceDetail: null,
+    acquisitionSourceFromBooking: false,
     acquisitionBookingId: null,
     acquiredAt: null,
     importedAt: null,
@@ -43,6 +44,7 @@ function setup() {
       create: vi.fn(async ({ data }) => stored(data)),
       update: vi.fn(async ({ data }) => stored(data)),
       findFirst: vi.fn(),
+      findUnique: vi.fn(),
       updateMany: vi.fn(),
       groupBy: vi.fn(),
       findMany: vi.fn().mockResolvedValue([]),
@@ -60,155 +62,137 @@ function setup() {
   return { db, service, tx: db as never };
 }
 
-describe('ClientsService.recordAcquisition', () => {
-  const acquisition = {
+describe('ClientsService.syncAcquisition', () => {
+  const first = {
     bookingId: 'b1',
     source: TrafficSource.INSTAGRAM,
     detail: 'bio',
     acquiredAt,
   };
 
-  it('takes the booking source for a client acquired for the first time', async () => {
+  it('a client without a source takes the first booking and its source', async () => {
     const { db, service, tx } = setup();
-    db.client.updateMany.mockResolvedValueOnce({ count: 1 });
+    db.client.findUnique.mockResolvedValue(stored());
 
-    await expect(
-      service.recordAcquisition('c1', acquisition, tx),
-    ).resolves.toBe(true);
+    await service.syncAcquisition(tx, 'c1', first);
 
-    expect(db.client.updateMany).toHaveBeenCalledExactlyOnceWith({
-      where: {
-        id: 'c1',
-        acquiredAt: null,
-        importedAt: null,
-        acquisitionSource: null,
-      },
+    expect(db.client.update).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'c1' },
       data: {
         acquisitionBookingId: 'b1',
         acquiredAt,
         acquisitionSource: TrafficSource.INSTAGRAM,
         acquisitionSourceDetail: 'bio',
+        acquisitionSourceFromBooking: true,
       },
     });
   });
 
   it('keeps a source staff set on the profile', async () => {
     const { db, service, tx } = setup();
-    db.client.updateMany
-      .mockResolvedValueOnce({ count: 0 })
-      .mockResolvedValueOnce({ count: 1 });
+    db.client.findUnique.mockResolvedValue(
+      stored({ acquisitionSource: TrafficSource.WALK_IN }),
+    );
 
-    await expect(
-      service.recordAcquisition('c1', acquisition, tx),
-    ).resolves.toBe(true);
+    await service.syncAcquisition(tx, 'c1', first);
 
-    expect(db.client.updateMany).toHaveBeenLastCalledWith({
-      where: { id: 'c1', acquiredAt: null, importedAt: null },
+    expect(db.client.update).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'c1' },
       data: { acquisitionBookingId: 'b1', acquiredAt },
     });
   });
 
-  it('leaves an acquired or imported client as is', async () => {
+  it('a source from the booking follows a corrected source of that booking', async () => {
     const { db, service, tx } = setup();
-    db.client.updateMany.mockResolvedValue({ count: 0 });
-
-    await expect(
-      service.recordAcquisition('c1', acquisition, tx),
-    ).resolves.toBe(false);
-    expect(db.client.updateMany).toHaveBeenCalledTimes(2);
-    for (const [args] of db.client.updateMany.mock.calls)
-      expect(args.where).toMatchObject({ acquiredAt: null, importedAt: null });
-  });
-});
-
-describe('ClientsService acquisition booking changes', () => {
-  it('syncs the source only while the booking is the acquisition booking', async () => {
-    const { db, service, tx } = setup();
-    db.client.updateMany.mockResolvedValue({ count: 1 });
-
-    await service.syncAcquisitionSource(
-      'c1',
-      'b1',
-      TrafficSource.REFERRAL,
-      'анна',
-      tx,
-    );
-
-    expect(db.client.updateMany).toHaveBeenCalledExactlyOnceWith({
-      where: { id: 'c1', acquisitionBookingId: 'b1' },
-      data: {
-        acquisitionSource: TrafficSource.REFERRAL,
-        acquisitionSourceDetail: 'анна',
-      },
-    });
-  });
-
-  it('leaves a client alone when the removed booking was not the first one', async () => {
-    const { db, service, tx } = setup();
-    db.client.updateMany.mockResolvedValue({ count: 0 });
-    const next = vi.fn();
-
-    await service.recomputeAcquisition('c1', 'b2', next, tx);
-
-    expect(db.client.updateMany).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        where: { id: 'c1', acquisitionBookingId: 'b2' },
+    db.client.findUnique.mockResolvedValue(
+      stored({
+        acquisitionBookingId: 'b1',
+        acquiredAt,
+        acquisitionSource: TrafficSource.VK,
+        acquisitionSourceFromBooking: true,
       }),
     );
-    expect(next).not.toHaveBeenCalled();
+
+    await service.syncAcquisition(tx, 'c1', first);
+
+    expect(db.client.update.mock.calls[0][0].data).toMatchObject({
+      acquisitionSource: TrafficSource.INSTAGRAM,
+      acquisitionSourceDetail: 'bio',
+    });
   });
 
-  it('a removed first booking hands the acquisition to the earliest booking left', async () => {
+  it('writes nothing when the client is in sync already', async () => {
     const { db, service, tx } = setup();
-    db.client.updateMany.mockResolvedValue({ count: 1 });
-    const next = vi.fn().mockResolvedValue({
-      bookingId: 'b2',
-      source: TrafficSource.VK,
-      detail: null,
-      acquiredAt,
-    });
+    db.client.findUnique.mockResolvedValue(
+      stored({
+        acquisitionBookingId: 'b1',
+        acquiredAt: new Date(acquiredAt),
+        acquisitionSource: TrafficSource.INSTAGRAM,
+        acquisitionSourceDetail: 'bio',
+        acquisitionSourceFromBooking: true,
+      }),
+    );
 
-    await service.recomputeAcquisition('c1', 'b1', next, tx);
+    await service.syncAcquisition(tx, 'c1', first);
 
-    expect(db.client.updateMany).toHaveBeenNthCalledWith(1, {
-      where: { id: 'c1', acquisitionBookingId: 'b1' },
+    expect(db.client.update).not.toHaveBeenCalled();
+  });
+
+  it('a client without bookings left loses the acquisition and the source it brought', async () => {
+    const { db, service, tx } = setup();
+    db.client.findUnique.mockResolvedValue(
+      stored({
+        acquisitionBookingId: 'b1',
+        acquiredAt,
+        acquisitionSource: TrafficSource.INSTAGRAM,
+        acquisitionSourceDetail: 'bio',
+        acquisitionSourceFromBooking: true,
+      }),
+    );
+
+    await service.syncAcquisition(tx, 'c1', null);
+
+    expect(db.client.update).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'c1' },
       data: {
         acquisitionBookingId: null,
         acquiredAt: null,
         acquisitionSource: null,
         acquisitionSourceDetail: null,
-      },
-    });
-    expect(db.client.updateMany).toHaveBeenNthCalledWith(2, {
-      where: {
-        id: 'c1',
-        acquiredAt: null,
-        importedAt: null,
-        acquisitionSource: null,
-      },
-      data: {
-        acquisitionBookingId: 'b2',
-        acquiredAt,
-        acquisitionSource: TrafficSource.VK,
-        acquisitionSourceDetail: null,
+        acquisitionSourceFromBooking: false,
       },
     });
   });
 
-  it('a client whose only booking was removed stays unacquired', async () => {
+  it('a manual source stays when the bookings are gone', async () => {
     const { db, service, tx } = setup();
-    db.client.updateMany.mockResolvedValue({ count: 1 });
-
-    await service.recomputeAcquisition(
-      'c1',
-      'b1',
-      vi.fn().mockResolvedValue(null),
-      tx,
+    db.client.findUnique.mockResolvedValue(
+      stored({
+        acquisitionBookingId: 'b1',
+        acquiredAt,
+        acquisitionSource: TrafficSource.WALK_IN,
+      }),
     );
 
-    expect(db.client.updateMany).toHaveBeenCalledOnce();
+    await service.syncAcquisition(tx, 'c1', null);
+
+    expect(db.client.update).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'c1' },
+      data: { acquisitionBookingId: null, acquiredAt: null },
+    });
   });
 
+  it('never acquires an imported client', async () => {
+    const { db, service, tx } = setup();
+    db.client.findUnique.mockResolvedValue(stored({ importedAt: acquiredAt }));
+
+    await service.syncAcquisition(tx, 'c1', first);
+
+    expect(db.client.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('ClientsService acquisition reads', () => {
   it('counts clients of an active brand acquired in the period by source', async () => {
     const { db, service } = setup();
     db.client.groupBy.mockResolvedValue([
@@ -329,6 +313,49 @@ describe('ClientsService acquisition source edits', () => {
     );
 
     expect(db.client.update.mock.calls[0][0].data).toMatchObject(expected);
+  });
+
+  it('a source staff change stops following the first booking', async () => {
+    const { db, service } = setup();
+    db.client.findFirst.mockResolvedValue(
+      stored({
+        acquisitionSource: TrafficSource.VK,
+        acquisitionSourceFromBooking: true,
+      }),
+    );
+
+    await service.update(
+      'brand-1',
+      'c1',
+      { ...base, acquisitionSource: TrafficSource.REFERRAL } as UpdateClientDto,
+      actor,
+    );
+
+    expect(db.client.update.mock.calls[0][0].data).toMatchObject({
+      acquisitionSource: TrafficSource.REFERRAL,
+      acquisitionSourceFromBooking: false,
+    });
+  });
+
+  it('a profile save with the same source keeps it following the booking', async () => {
+    const { db, service } = setup();
+    db.client.findFirst.mockResolvedValue(
+      stored({
+        acquisitionSource: TrafficSource.VK,
+        acquisitionSourceFromBooking: true,
+      }),
+    );
+
+    await service.update(
+      'brand-1',
+      'c1',
+      { ...base, acquisitionSource: TrafficSource.VK } as UpdateClientDto,
+      actor,
+    );
+
+    expect(db.client.update.mock.calls[0][0].data).not.toHaveProperty(
+      'acquisitionSourceFromBooking',
+    );
   });
 
   it('rejects a detail without a source', async () => {

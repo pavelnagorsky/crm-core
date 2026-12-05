@@ -79,12 +79,16 @@ export class NotificationsService {
       );
   }
 
-  /** The booking changed under its client emails: what has not gone out yet would mislead. */
+  /**
+   * The booking changed under its client emails: what was queued before the change and has not
+   * gone out yet would mislead. Emails queued after it describe the booking as it is now.
+   */
   async cancelPendingForBooking(
     bookingId: string,
+    changedAt: Date,
     tx: Prisma.TransactionClient,
   ): Promise<void> {
-    const ids = await this.log.findPendingClientIds(bookingId, tx);
+    const ids = await this.log.findPendingClientIds(bookingId, changedAt, tx);
     if (!ids.length) return;
     await this.log.cancel(ids, EmailCancelReason.BOOKING_CHANGED, null, tx);
     this.logger.log(
