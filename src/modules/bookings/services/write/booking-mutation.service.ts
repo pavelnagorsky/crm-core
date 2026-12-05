@@ -11,7 +11,6 @@ import { LoyaltyFacade } from '../../../loyalty/loyalty.facade.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { CancelBookingDto } from '../../dto/cancel-booking.dto.js';
-import { UpdateBookingItemPriceDto } from '../../dto/update-booking-item-price.dto.js';
 import { UpdateBookingStatusDto } from '../../dto/update-booking-status.dto.js';
 import { UpdateBookingDto } from '../../dto/update-booking.dto.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
@@ -34,6 +33,10 @@ import { BookingPaymentService } from './booking-payment.service.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
 import { assertRepricingAllowed } from '../../rules/booking-repricing.rules.js';
+import {
+  bookingPricePatches,
+  editMovesBooking,
+} from '../../rules/booking-price-patches.rules.js';
 import { BookingRepricing } from '../../interfaces/booking-repricing.interface.js';
 
 @Injectable()
@@ -66,13 +69,8 @@ export class BookingMutationService {
       );
     assertRepricingAllowed(old, dto.pricing);
 
-    const manualIntervalChanging = dto.endAt !== undefined;
-    const slotChanging =
-      dto.startAt !== undefined ||
-      dto.staffId !== undefined ||
-      Boolean(dto.staffAssignments?.length);
     const trafficWrite = this.trafficWrite(old, dto);
-    const pricePatches = this.pricePatches(old, dto);
+    const pricePatches = bookingPricePatches(old, dto);
     const clientLink = await this.clientLink.resolve(old, dto);
     const certificateWrite = await this.certificateWrite(old, dto);
     // Confirming products and paying come after the edit, in the same transaction.
@@ -155,7 +153,7 @@ export class BookingMutationService {
       },
     };
     let updated: BookingWithItems;
-    if (manualIntervalChanging || slotChanging) {
+    if (editMovesBooking(dto)) {
       updated = await this.reschedule.reschedule(
         old,
         dto,
@@ -311,31 +309,6 @@ export class BookingMutationService {
         dto.certificateCode,
       ),
     };
-  }
-
-  private pricePatches(
-    old: BookingWithItems,
-    dto: UpdateBookingDto,
-  ): UpdateBookingItemPriceDto[] {
-    const patches = dto.items ?? [];
-    if (patches.length === 0) return [];
-    const known = new Map(old.items.map((item) => [item.id, item]));
-    return patches.map((patch) => {
-      const item = known.get(patch.id);
-      if (!item) {
-        throw new AppException(
-          ErrorCode.BOOKING_ITEM_NOT_FOUND,
-          HttpStatus.NOT_FOUND,
-        );
-      }
-      // The dialog sends every price back: the price of an item without a custom one, unchanged,
-      // is not a custom price (an abonement visit at 0.00 stays by the abonement).
-      return item.customPrice === null &&
-        patch.customPrice != null &&
-        new Prisma.Decimal(patch.customPrice).equals(item.chargedPrice)
-        ? { ...patch, customPrice: null }
-        : patch;
-    });
   }
 
   private clientLinkWrite(

@@ -479,29 +479,7 @@ export class BookingsController {
     @TokenPayload() tokenPayload: TokenPayloadDto,
   ): Promise<BaseResponseDto<BookingWriteResponseDto>> {
     const current = await this.bookings.findByIdInLocation(locationId, id);
-    await this.access.assertEdit(tokenPayload, current);
-    if (
-      dto.items?.some((patch) => {
-        const previous = current.items.find(
-          (item) => item.id === patch.id,
-        )?.customPrice;
-        return patch.customPrice == null
-          ? previous != null
-          : previous == null || !previous.equals(patch.customPrice);
-      })
-    )
-      assertPermission(
-        tokenPayload,
-        Write(Claim.SALE_PRICE_OVERRIDE),
-        locationId,
-      );
-    this.assertDiscountChoice(
-      tokenPayload,
-      locationId,
-      dto.items?.map((item) => item.promotion) ?? [],
-    );
-    if (dto.confirmProductItemIds?.length)
-      assertPermission(tokenPayload, Write(Claim.ORDER), locationId);
+    await this.access.assertUpdate(tokenPayload, current, dto);
     const booking = await this.bookings.update(
       current,
       auditActorFromToken(tokenPayload, locationId),
@@ -529,12 +507,7 @@ export class BookingsController {
     @TokenPayload() tokenPayload: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
     const current = await this.bookings.findByIdInLocation(locationId, id);
-    await this.access.assertManage(tokenPayload, current);
-    if (
-      current.status === BookingStatus.COMPLETED &&
-      dto.status !== BookingStatus.COMPLETED
-    )
-      assertPermission(tokenPayload, Write(Claim.ORDER_RETURN), locationId);
+    await this.access.assertStatusChange(tokenPayload, current, dto.status);
     const booking = await this.bookings.updateStatus(
       current,
       auditActorFromToken(tokenPayload, locationId),
@@ -711,9 +684,7 @@ export class BookingsController {
     @TokenPayload() tokenPayload: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
     const current = await this.bookings.findByIdInLocation(locationId, id);
-    await this.access.assertManage(tokenPayload, current);
-    if (current.status === BookingStatus.COMPLETED)
-      assertPermission(tokenPayload, Write(Claim.ORDER_RETURN), locationId);
+    await this.access.assertCancel(tokenPayload, current);
     const booking = await this.bookings.cancel(
       current,
       auditActorFromToken(tokenPayload, locationId),
@@ -740,8 +711,7 @@ export class BookingsController {
     @TokenPayload() tokenPayload: TokenPayloadDto,
   ): Promise<void> {
     const current = await this.bookings.findByIdInLocation(locationId, id);
-    if (current.status === BookingStatus.COMPLETED)
-      assertPermission(tokenPayload, Write(Claim.ORDER_RETURN), locationId);
+    this.access.assertDelete(tokenPayload, current);
     await this.bookings.delete(
       current,
       auditActorFromToken(tokenPayload, locationId),

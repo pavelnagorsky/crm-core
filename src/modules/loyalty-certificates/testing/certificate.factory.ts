@@ -1,13 +1,14 @@
 import { LoyaltyAccountStatus, LoyaltyAccountType, Prisma } from '@prisma/client';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
+import { Sold } from '../../loyalty/interfaces/sold.interface.js';
 import { CertificateRow } from '../interfaces/certificate-row.interface.js';
 
 export const d = (value: string) => new Prisma.Decimal(value);
 
 /** A certificate account as the ledger holds it. */
 export function certificateAccount(
-  overrides: Partial<LoyaltyAccountWithLocations> = {},
-): LoyaltyAccountWithLocations {
+  overrides: Partial<Sold<LoyaltyAccountWithLocations>> = {},
+): Sold<LoyaltyAccountWithLocations> {
   return {
     id: 'a1',
     brandId: 'brand',

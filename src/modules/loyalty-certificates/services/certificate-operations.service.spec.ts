@@ -13,10 +13,33 @@ import {
   d,
 } from '../testing/certificate.factory.js';
 import { thrownAsync } from '../testing/thrown.js';
+import { AccountOperationsService } from '../../loyalty-cabinet/services/account-operations.service.js';
+import { AccountPublication } from '../../loyalty-cabinet/interfaces/account-publication.interface.js';
+import { LoyaltyAccountType } from '../../loyalty/enums/loyalty-account-type.enum.js';
 import { CertificateOperationsService } from './certificate-operations.service.js';
 
 const actor = { id: 'u1', name: 'Анна', role: AuditActorRole.OWNER };
 const NOW = new Date('2026-11-20T09:00:00Z');
+const CERTIFICATE = LoyaltyAccountType.CERTIFICATE;
+
+/** The audit entry of the n-th published event. */
+function audit(events: { publish: { mock: { calls: unknown[][] } } }, n = 0) {
+  const publication = events.publish.mock.calls[n][3] as AccountPublication;
+  if (!publication.audit) throw new Error('no audit entry');
+  return publication.audit;
+}
+
+/** The publication of an account event with its audit entry. */
+function published(eventType: AuditEvent, payload: unknown) {
+  return [
+    expect.anything(),
+    expect.objectContaining({ id: 'a1' }),
+    actor,
+    expect.objectContaining({
+      audit: expect.objectContaining({ eventType, payload }),
+    }),
+  ];
+}
 
 function setup(
   accountOverrides: Parameters<typeof certificateAccount>[0] = {},
@@ -34,7 +57,6 @@ function setup(
   };
   const log: string[] = [];
   const loyalty = {
-    accountDay: vi.fn(() => '2026-11-20'),
     lockAccounts: vi.fn(async () => {
       log.push('lockAccounts');
       return new Map([[account.id, account]]);
@@ -43,13 +65,14 @@ function setup(
     extend: vi.fn(
       async (
         _tx: unknown,
+        _type: unknown,
         input: { validUntil: string },
       ): Promise<LoyaltyAccountWithLocations> => ({
         ...account,
         validUntil: new Date(`${input.validUntil}T00:00:00Z`),
       }),
     ),
-    voidAccount: vi.fn(async (_tx: unknown, _input: unknown) => {
+    voidAccount: vi.fn(async (_tx: unknown, _type: unknown, _input: unknown) => {
       log.push('voidAccount');
       return { account, changed: true };
     }),
@@ -95,15 +118,18 @@ function setup(
     detail: vi.fn().mockResolvedValue({ marker: 'detail' }),
   };
   const events = { publish: vi.fn() };
-  const service = new CertificateOperationsService(
+  const operations = new AccountOperationsService(
     db as never,
     loyalty as never,
-    clients as never,
     orders as never,
     payments as never,
+    events as never,
+  );
+  const service = new CertificateOperationsService(
+    operations,
+    clients as never,
     locations as never,
     reads as never,
-    events as never,
   );
   return {
     service,
@@ -139,6 +165,7 @@ describe('changeClient (relink)', () => {
     expect(clients.findInBrand).toHaveBeenCalledWith('brand', 'c2');
     expect(loyalty.changeClient).toHaveBeenCalledWith(
       expect.anything(),
+      CERTIFICATE,
       expect.objectContaining({
         accountId: 'a1',
         clientId: 'c2',
@@ -147,18 +174,12 @@ describe('changeClient (relink)', () => {
       }),
     );
     expect(events.publish).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      AuditEvent.CERTIFICATE_CLIENT_CHANGED,
-      expect.objectContaining({ id: 'a1' }),
-      actor,
-      expect.objectContaining({
+      ...published(AuditEvent.CERTIFICATE_CLIENT_CHANGED, expect.objectContaining({
         changes: expect.arrayContaining([
           { field: 'client', from: 'Иван Петров', to: 'Олег Орлов' },
           { field: 'reason', from: '-', to: 'Передарили' },
         ]),
-      }),
+      })),
     );
   });
 
@@ -168,10 +189,11 @@ describe('changeClient (relink)', () => {
     expect(clients.findInBrand).not.toHaveBeenCalled();
     expect(loyalty.changeClient).toHaveBeenCalledWith(
       expect.anything(),
+      CERTIFICATE,
       expect.objectContaining({ clientId: null, reason: null }),
     );
-    const payload = events.publish.mock.calls[0][6];
-    expect(payload.changes[0]).toEqual({
+    const { payload } = audit(events);
+    expect(payload.changes?.[0]).toEqual({
       field: 'client',
       from: 'Иван Петров',
       to: '-',
@@ -240,13 +262,14 @@ describe('extend', () => {
     );
     expect(loyalty.extend).toHaveBeenCalledWith(
       expect.anything(),
+      CERTIFICATE,
       expect.objectContaining({
         accountId: 'a1',
         validUntil: '2027-02-01',
         reason: 'По просьбе',
       }),
     );
-    const [, , , event, , , payload] = events.publish.mock.calls[0];
+    const { eventType: event, payload } = audit(events);
     expect(event).toBe(AuditEvent.CERTIFICATE_EXTENDED);
     expect(payload.changes).toEqual([
       { field: 'validUntil', from: '10.11.2026', to: '01.02.2027' },
@@ -312,6 +335,7 @@ describe('void', () => {
     // Without money back the seller keeps the commission.
     expect(loyalty.voidAccount).toHaveBeenCalledWith(
       expect.anything(),
+      CERTIFICATE,
       expect.objectContaining({
         accountId: 'a1',
         reason: 'Ошибочная продажа',
@@ -325,18 +349,15 @@ describe('void', () => {
     expect(orders.lockSaleOrder).not.toHaveBeenCalled();
     expect(locations.getPaymentTracking).not.toHaveBeenCalled();
     expect(events.publish).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      expect.anything(),
-      AuditEvent.CERTIFICATE_VOIDED,
-      expect.objectContaining({ id: 'a1' }),
-      actor,
-      expect.objectContaining({
-        changes: [
-          { field: 'balance', from: '35.00', to: '0.00' },
-          { field: 'reason', from: '-', to: 'Ошибочная продажа' },
-        ],
-      }),
+      ...published(
+        AuditEvent.CERTIFICATE_VOIDED,
+        expect.objectContaining({
+          changes: [
+            { field: 'balance', from: '35.00', to: '0.00' },
+            { field: 'reason', from: '-', to: 'Ошибочная продажа' },
+          ],
+        }),
+      ),
     );
   });
 
@@ -374,11 +395,11 @@ describe('void', () => {
       }),
     );
     expect(payments.refund.mock.calls[0][1].amount.toFixed(2)).toBe('20.00');
-    const voidInput = loyalty.voidAccount.mock.calls[0][1] as {
+    const voidInput = loyalty.voidAccount.mock.calls[0][2] as {
       refundAmount: Prisma.Decimal;
     };
     expect(voidInput.refundAmount.toFixed(2)).toBe('20.00');
-    const refundChange = events.publish.mock.calls[0][6].changes.find(
+    const refundChange = audit(events).payload.changes?.find(
       (item: { field: string }) => item.field === 'refund',
     );
     expect(refundChange).toEqual({
@@ -440,7 +461,7 @@ describe('void', () => {
     expect(payments.lockKeyForReplay).not.toHaveBeenCalled();
     expect(orders.lockSaleOrder).not.toHaveBeenCalled();
     expect(payments.refund).not.toHaveBeenCalled();
-    const input = loyalty.voidAccount.mock.calls[0][1] as {
+    const input = loyalty.voidAccount.mock.calls[0][2] as {
       refundAmount: Prisma.Decimal;
       occurredAt: Date;
     };
@@ -555,7 +576,7 @@ describe('void', () => {
       new Date('2026-11-19T07:00:00Z'),
     );
     expect(
-      (loyalty.voidAccount.mock.calls[0][1] as { occurredAt: Date }).occurredAt,
+      (loyalty.voidAccount.mock.calls[0][2] as { occurredAt: Date }).occurredAt,
     ).toEqual(new Date('2026-11-19T07:00:00Z'));
     const future = await thrownAsync(() =>
       service.void(

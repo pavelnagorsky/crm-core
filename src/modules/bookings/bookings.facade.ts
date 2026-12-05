@@ -57,6 +57,7 @@ import { AbonementReleaseRange } from './interfaces/abonement-release-range.inte
 import { AbonementReleaseRequest } from './interfaces/abonement-release-request.interface.js';
 import { ReleasedAbonementBooking } from './interfaces/released-abonement-booking.interface.js';
 import { BookingAbonementReleaseService } from './services/write/booking-abonement-release.service.js';
+import { BookingChangeDraftService } from './services/write/booking-change-draft.service.js';
 
 @Injectable()
 export class BookingsFacade {
@@ -75,7 +76,34 @@ export class BookingsFacade {
     private readonly priceAnalytics: BookingPriceAnalyticsService,
     private readonly clientNotifications: ClientNotificationsFacade,
     private readonly abonementRelease: BookingAbonementReleaseService,
+    private readonly drafts: BookingChangeDraftService,
   ) {}
+
+  /**
+   * The booking as PUT bookings/:id (a move included) would leave it, in memory; nothing is
+   * written. Fails as the edit would on a bad request.
+   */
+  draftUpdate(
+    old: BookingWithItems,
+    dto: UpdateBookingDto,
+  ): Promise<BookingWithItems> {
+    return this.drafts.update(old, dto);
+  }
+
+  /** The booking as PATCH bookings/:id/status would leave it, in memory. */
+  draftStatus(old: BookingWithItems, status: BookingStatus): BookingWithItems {
+    return this.drafts.status(old, status);
+  }
+
+  /** The booking as POST bookings/:id/cancel would leave it, in memory. */
+  draftCancel(old: BookingWithItems): BookingWithItems {
+    return this.drafts.cancel(old);
+  }
+
+  /** The booking as DELETE bookings/:id would leave it, in memory. */
+  draftDelete(old: BookingWithItems): BookingWithItems {
+    return this.drafts.delete(old);
+  }
 
   /**
    * Takes PENDING and CONFIRMED bookings from today (location zone) in [from, to] off the

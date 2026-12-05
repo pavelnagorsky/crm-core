@@ -630,7 +630,7 @@ PublicCertificateDto {
   (`K7M-4QX2`), `{link}` (полная ссылка `/c/<token>`). Худший случай для подсчёта длины - фактические значения, сумма 9
   знаков.
 - `CERTIFICATE_REDEEMED` при замене оплаты не повторяется, если сумма по этому сертификату не изменилась.
-- Событие `loyalty.certificate-redeemed` `{ accountId, amount, paymentOperationId }` публикует сам журнал лояльности (`LoyaltyLedgerService.redeem`) в транзакции оплаты, вместе со строкой `REDEEM`. Замена оплаты передаёт `replacedAmount` - сумму этого сертификата в заменённой оплате; та же сумма события не даёт. Подписчик - `CertificateNoticesService` в `client-notifications/loyalty` (очередь `client-notifications.certificates`, `DomainEventInbox`). `{amount}` в `CERTIFICATE_LINK` - номинал.
+- Событие `loyalty.certificate-redeemed` `{ accountId, amount, paymentOperationId }` публикует сам журнал лояльности (`LoyaltyLedgerFacade.redeem`) в транзакции оплаты, вместе со строкой `REDEEM`. Замена оплаты передаёт `replacedAmount` - сумму этого сертификата в заменённой оплате; та же сумма события не даёт. Подписчик - `CertificateNoticesService` в `client-notifications/loyalty` (очередь `client-notifications.certificates`, `DomainEventInbox`). `{amount}` в `CERTIFICATE_LINK` - номинал.
 - Аннулированная или отменённая за 10 минут оплата не отменяет уже отправленное уведомление.
 
 Аудит: `CERTIFICATE_TEMPLATE_CREATED`, `_UPDATED`, `_DELETED`; `CERTIFICATE_CLIENT_CHANGED` (только ручная привязка),

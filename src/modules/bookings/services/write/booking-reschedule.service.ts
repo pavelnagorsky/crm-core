@@ -97,11 +97,7 @@ export class BookingRescheduleService {
     clientInitiated = false,
     hooks: BookingWriteHooks = {},
   ): Promise<BookingWithItems> {
-    if (old.items.length === 0)
-      throw new AppException(
-        ErrorCode.BOOKING_SERVICE_NOT_FOUND,
-        HttpStatus.NOT_FOUND,
-      );
+    this.assertHasItems(old);
     const location = await this.locationService.findById(old.locationId);
     const startAt = dto.startAt
       ? clientInitiated
@@ -113,25 +109,7 @@ export class BookingRescheduleService {
       assertClientRescheduleTime(startAt, location);
     }
     const manualInterval = dto.endAt !== undefined;
-    const endAt = manualInterval
-      ? TimeUtils.localToUtc(dto.endAt!, location.timezone)
-      : null;
-    if (endAt && endAt.getTime() <= startAt.getTime()) {
-      throw new AppException(
-        ErrorCode.BOOKING_INVALID_INTERVAL,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    const assigned = await this.assignItemStaff(old, dto);
-    const items = manualInterval
-      ? this.manualIntervalItems(assigned, startAt, endAt!)
-      : this.shiftItems(assigned, startAt);
-    if (hasStaffOverlap(items)) {
-      throw new AppException(
-        ErrorCode.BOOKING_STAFF_ASSIGNMENT_OVERLAP,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
+    const items = await this.movedItems(old, dto, startAt, location.timezone);
     // Prices of the new staff and time, if the caller re-prices.
     const priceWrite = (await hooks.prepare?.(items)) ?? {};
     const emailOnMove = clientInitiated
@@ -221,6 +199,58 @@ export class BookingRescheduleService {
       },
       { maxWait: 5_000, timeout: 30_000 },
     );
+  }
+
+  /**
+   * The items a staff move (PUT bookings/:id with startAt, endAt or staff) gives, at their new
+   * staff and time, checked as the move checks them before its transaction; nothing is written.
+   */
+  async plannedItems(
+    old: BookingWithItems,
+    dto: UpdateBookingDto,
+  ): Promise<BookingWithItems['items']> {
+    this.assertHasItems(old);
+    const location = await this.locationService.findById(old.locationId);
+    const startAt = dto.startAt
+      ? TimeUtils.localToUtc(dto.startAt, location.timezone)
+      : old.startAt;
+    return this.movedItems(old, dto, startAt, location.timezone);
+  }
+
+  private assertHasItems(old: BookingWithItems): void {
+    if (old.items.length === 0)
+      throw new AppException(
+        ErrorCode.BOOKING_SERVICE_NOT_FOUND,
+        HttpStatus.NOT_FOUND,
+      );
+  }
+
+  /** The items at their new staff and time: shifted with the start, or spread over [start, end]. */
+  private async movedItems(
+    old: BookingWithItems,
+    dto: UpdateBookingDto,
+    startAt: Date,
+    timezone: string,
+  ): Promise<BookingWithItems['items']> {
+    const endAt =
+      dto.endAt !== undefined ? TimeUtils.localToUtc(dto.endAt, timezone) : null;
+    if (endAt && endAt.getTime() <= startAt.getTime()) {
+      throw new AppException(
+        ErrorCode.BOOKING_INVALID_INTERVAL,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const assigned = await this.assignItemStaff(old, dto);
+    const items = endAt
+      ? this.manualIntervalItems(assigned, startAt, endAt)
+      : this.shiftItems(assigned, startAt);
+    if (hasStaffOverlap(items)) {
+      throw new AppException(
+        ErrorCode.BOOKING_STAFF_ASSIGNMENT_OVERLAP,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    return items;
   }
 
   async restoreBookingEvents(

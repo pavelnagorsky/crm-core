@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
+import { BookingWithItems } from '../../bookings/interfaces/booking-with-items.interface.js';
 import { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
@@ -82,13 +83,32 @@ export class PayrollSourceSyncService {
     return order ? this.syncOrderIn(tx, order, null) : [];
   }
 
+  /**
+   * Dry run for a preview: what a sync would write if the visit were `draft` (the visit as an
+   * action would leave it, not saved), with its order as it is now.
+   */
+  differencesOfDraft(
+    tx: Prisma.TransactionClient,
+    draft: BookingWithItems,
+  ): Promise<CommissionSyncDifference[]> {
+    return this.syncVisit(tx, draft, null);
+  }
+
   private async syncBookingIn(
     tx: Prisma.TransactionClient,
     bookingId: string,
     trigger: CommissionSyncTrigger | null,
   ): Promise<CommissionSyncDifference[]> {
     const booking = await this.bookings.findIncludingDeleted(tx, bookingId);
-    if (!booking) return [];
+    return booking ? this.syncVisit(tx, booking, trigger) : [];
+  }
+
+  private async syncVisit(
+    tx: Prisma.TransactionClient,
+    booking: BookingWithItems,
+    trigger: CommissionSyncTrigger | null,
+  ): Promise<CommissionSyncDifference[]> {
+    const bookingId = booking.id;
     const locale = await this.localeOf(booking.locationId);
     if (!locale) return [];
     const order = await this.orders.soldLines(tx, { bookingId });

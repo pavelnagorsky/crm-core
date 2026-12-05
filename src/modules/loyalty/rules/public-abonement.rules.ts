@@ -2,6 +2,7 @@ import { ServiceStatus } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AbonementPublicRow } from '../constants/abonement-public.include.js';
 import { PublicAbonement } from '../interfaces/public-abonement.interface.js';
+import { soldAccount } from './loyalty-sale.rules.js';
 
 /** A line, a service or a level covers the abonement when it was not removed before the sale (docs/loyalty-stage3-api.md, «Состав»). */
 function covers(removedAt: Date | null, issuedAt: Date): boolean {
@@ -12,7 +13,8 @@ function covers(removedAt: Date | null, issuedAt: Date): boolean {
  * Locations where the abonement works: those with a covered, active service on a covered
  * line (the rule «Состав» of docs/loyalty-stage3-api.md).
  */
-export function abonementLocationIds(row: AbonementPublicRow): string[] {
+export function abonementLocationIds(account: AbonementPublicRow): string[] {
+  const row = soldAccount(account);
   const ids = new Set<string>();
   for (const counter of row.counters) {
     const line = counter.templateLine;
@@ -34,11 +36,12 @@ export function abonementLocationIds(row: AbonementPublicRow): string[] {
  * covers `today` (`YYYY-MM-DD`). Null when nothing of it works at the location or the term is over.
  */
 export function publicAbonement(
-  row: AbonementPublicRow,
+  account: AbonementPublicRow,
   locationId: string,
   reserved: ReadonlyMap<string, number>,
   today: string,
 ): PublicAbonement | null {
+  const row = soldAccount(account);
   const validUntil = row.validUntil ? TimeUtils.dateOnlyStr(row.validUntil) : null;
   if (validUntil !== null && validUntil < today) return null;
   const startDeadline = row.abonement?.startDeadline;

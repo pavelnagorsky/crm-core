@@ -4,7 +4,6 @@ import {
   certificateDayLabel,
   certificateEmailDayLabel,
   expiringSummary,
-  isExpiringNoticeTime,
 } from './certificate-notice.rules.js';
 
 describe('certificate notice labels', () => {
@@ -35,22 +34,6 @@ describe('certificate notice labels', () => {
     expect(certificateEmailDayLabel(new Date('2027-12-31T00:00:00Z'))).toBe(
       '31 декабря 2027',
     );
-  });
-
-  it('the expiring notice goes from 12:00 of the zone of the certificate', () => {
-    // 2026-11-20 08:59 UTC is 11:59 in Minsk, 09:00 UTC is 12:00.
-    expect(
-      isExpiringNoticeTime(new Date('2026-11-20T08:59:00Z'), 'Europe/Minsk'),
-    ).toBe(false);
-    expect(
-      isExpiringNoticeTime(new Date('2026-11-20T09:00:00Z'), 'Europe/Minsk'),
-    ).toBe(true);
-    expect(
-      isExpiringNoticeTime(
-        new Date('2026-11-20T09:00:00Z'),
-        'America/New_York',
-      ),
-    ).toBe(false);
   });
 });
 

@@ -6,7 +6,7 @@ export interface CertificateRedeemCheck {
   brandId: string;
   /** Location of the order. */
   locationId: string;
-  /** Day of the payment "YYYY-MM-DD" in the account zone (`certificateToday(occurredAt, timezone)`). */
+  /** Day of the payment "YYYY-MM-DD" in the account zone (`certificateRedeemDay`). */
   payDay: string;
   amount: Prisma.Decimal;
 }

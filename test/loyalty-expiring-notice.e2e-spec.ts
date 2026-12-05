@@ -11,11 +11,15 @@ import { CertificateNoticesService } from '../src/modules/client-notifications/l
 import { DomainEventInbox } from '../src/modules/domain-events/services/domain-event-inbox.service.js';
 import { DomainEventPublisher } from '../src/modules/domain-events/services/domain-event-publisher.service.js';
 import { DomainEventTestBus } from '../src/modules/domain-events/testing/domain-event-test-bus.js';
-import { CertificateExpiryService } from '../src/modules/loyalty-certificates/services/certificate-expiry.service.js';
+import { LoyaltyExpiryJob } from '../src/modules/loyalty-cabinet/jobs/loyalty-expiry.job.js';
+import { CertificateExpiryHandler } from '../src/modules/loyalty-certificates/services/certificate-expiry.handler.js';
 import { CertificateExpiring } from '../src/modules/loyalty/events/loyalty.events.js';
+import { LoyaltyLedgerFacade } from '../src/modules/loyalty/loyalty-ledger.facade.js';
 import { LoyaltyFacade } from '../src/modules/loyalty/loyalty.facade.js';
+import { AbonementLedgerService } from '../src/modules/loyalty/services/abonement-ledger.service.js';
+import { CertificateLedgerService } from '../src/modules/loyalty/services/certificate-ledger.service.js';
 import { LoyaltyAccountsService } from '../src/modules/loyalty/services/loyalty-accounts.service.js';
-import { LoyaltyLedgerService } from '../src/modules/loyalty/services/loyalty-ledger.service.js';
+import { LoyaltyJournalService } from '../src/modules/loyalty/services/loyalty-journal.service.js';
 import { PrismaErrorCode } from '../src/shared/database/prisma-error-codes.js';
 
 /**
@@ -75,9 +79,15 @@ describe.skipIf(!url)('loyalty expiring notice on PostgreSQL', () => {
     }) as never;
     const publisher = new DomainEventPublisher({} as never);
     const none = {} as never;
-    const ledger = new LoyaltyLedgerService(none, publisher);
+    const journal = new LoyaltyJournalService();
+    const certificates = new CertificateLedgerService(none, journal);
+    const ledger = new AbonementLedgerService(none, journal);
+    const ledgerFacade = new LoyaltyLedgerFacade(journal, publisher, certificates, ledger);
     const loyalty = new LoyaltyFacade(
+      ledgerFacade,
+      certificates,
       ledger,
+      journal,
       new LoyaltyAccountsService(inTx),
       none,
       none,
@@ -88,12 +98,13 @@ describe.skipIf(!url)('loyalty expiring notice on PostgreSQL', () => {
       none,
       none,
     );
-    const expiry = new CertificateExpiryService(
-      inTx,
-      loyalty,
-      { publish: async () => undefined } as never,
-      publisher,
-    );
+    const expiry = new LoyaltyExpiryJob(inTx, ledgerFacade, [
+      new CertificateExpiryHandler(
+        ledgerFacade,
+        { publish: async () => undefined } as never,
+        publisher,
+      ),
+    ]);
     const clientNotifications = {
       queueCertificateSms: vi.fn(async () => ({ id: 'sms' })),
       certificateEmailEnabled: vi.fn(async () => true),

@@ -1,3 +1,5 @@
+import { LoyaltyAccountType } from '../enums/loyalty-account-type.enum.js';
+
 /** Certificate code characters: no 0, O, 1, I, L (docs/loyalty-stage1-api.md, «Код и ссылка»). */
 export const CERTIFICATE_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const CERTIFICATE_CODE_LENGTH = 7;
@@ -44,3 +46,9 @@ export const ABONEMENT_MAX_LEVELS = 500;
 export const ABONEMENT_START_WITHIN_MAX_DAYS = 365;
 export const ABONEMENT_FREEZE_MAX_TIMES = 12;
 export const ABONEMENT_FREEZE_MAX_DAYS = 365;
+
+/** Account types sold by an order line: their sale columns are set (`LoyaltyAccount_sale_check`). */
+export const SOLD_ACCOUNT_TYPES: readonly LoyaltyAccountType[] = [
+  LoyaltyAccountType.CERTIFICATE,
+  LoyaltyAccountType.ABONEMENT,
+];

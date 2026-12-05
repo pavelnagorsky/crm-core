@@ -59,18 +59,24 @@ export class CertificateOrderReadsService {
       },
     });
     return new Map(
-      accounts.map((account) => [
-        account.orderItemId,
-        {
-          id: account.id,
-          code: account.code ? formatCertificateCode(account.code) : '',
+      accounts.flatMap((account) =>
+        account.orderItemId === null
+          ? []
+          : [
+              [
+                account.orderItemId,
+                {
+                  id: account.id,
+                  code: account.code ? formatCertificateCode(account.code) : '',
           serialNumber: account.serialNumber ?? 0,
           publicUrl: account.publicToken
             ? certificatePublicUrl(this.frontendDomain, account.publicToken)
             : '',
-          validUntil: TimeUtils.dateOnlyStr(certificateValidUntilOf(account)),
-        },
-      ]),
+                  validUntil: TimeUtils.dateOnlyStr(certificateValidUntilOf(account)),
+                },
+              ] as const,
+            ],
+      ),
     );
   }
 
@@ -85,15 +91,21 @@ export class CertificateOrderReadsService {
       select: { id: true, orderItemId: true, serialNumber: true, name: true, status: true },
     });
     return new Map(
-      accounts.map((account) => [
-        account.orderItemId,
-        {
-          id: account.id,
-          serialNumber: account.serialNumber ?? 0,
-          name: account.name,
-          status: account.status,
-        },
-      ]),
+      accounts.flatMap((account) =>
+        account.orderItemId === null || account.name === null
+          ? []
+          : [
+              [
+                account.orderItemId,
+                {
+                  id: account.id,
+                  serialNumber: account.serialNumber ?? 0,
+                  name: account.name,
+                  status: account.status,
+                },
+              ] as const,
+            ],
+      ),
     );
   }
 

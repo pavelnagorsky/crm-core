@@ -6,10 +6,16 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { CertificateUnusableReason } from '../enums/certificate-unusable-reason.enum.js';
 import { LoyaltyAccountStatus } from '../enums/loyalty-account-status.enum.js';
 import { LoyaltyAccountType } from '../enums/loyalty-account-type.enum.js';
-import { CertificateIneligibility } from '../interfaces/certificate-ineligibility.interface.js';
+import { RedeemIneligibility } from '../interfaces/redeem-ineligibility.interface.js';
 import { CertificateRedeemCheck } from '../interfaces/certificate-redeem-check.interface.js';
 import { LoyaltyAccountWithLocations } from '../interfaces/loyalty-account-with-locations.interface.js';
-import { isPastValidity } from './certificate-validity.rules.js';
+import { RedeemCheck } from '../interfaces/redeem-check.interface.js';
+import {
+  certificateEntryDate,
+  certificateToday,
+  isPastValidity,
+} from './certificate-validity.rules.js';
+import { soldAccount } from './loyalty-sale.rules.js';
 
 /** The certificate may be spent at the location: all locations or one of its snapshot. */
 export function isValidAtLocation(
@@ -30,7 +36,7 @@ export function isValidAtLocation(
 export function certificateRedeemIneligibility(
   account: LoyaltyAccountWithLocations | null,
   check: CertificateRedeemCheck,
-): CertificateIneligibility | null {
+): RedeemIneligibility | null {
   if (
     !account ||
     account.type !== LoyaltyAccountType.CERTIFICATE ||
@@ -96,4 +102,33 @@ export function certificateUnusableReason(
   if (!isValidAtLocation(account, locationId))
     return CertificateUnusableReason.WRONG_LOCATION;
   return null;
+}
+
+/**
+ * `certificateRedeemIneligibility` of a payment at `check.occurredAt`: the day is the payment day
+ * in the certificate zone, or the sale day when the payment is dated before the sale (its REDEEM
+ * is dated at the sale, see `certificateEntryDate`).
+ */
+export function certificatePaymentIneligibility(
+  account: LoyaltyAccountWithLocations | null,
+  check: RedeemCheck,
+): RedeemIneligibility | null {
+  const payDay =
+    account?.type === LoyaltyAccountType.CERTIFICATE
+      ? certificateRedeemDay(soldAccount(account), check.occurredAt)
+      : '';
+  return certificateRedeemIneligibility(account, {
+    brandId: check.brandId,
+    locationId: check.locationId,
+    payDay,
+    amount: check.amount,
+  });
+}
+
+/** Day "YYYY-MM-DD" of a payment with the certificate, in its zone (see `certificatePaymentIneligibility`). */
+export function certificateRedeemDay(
+  account: { timezone: string; issuedAt: Date },
+  occurredAt: Date,
+): string {
+  return certificateToday(certificateEntryDate(account, occurredAt), account.timezone);
 }

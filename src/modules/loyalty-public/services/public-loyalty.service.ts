@@ -15,6 +15,7 @@ import { ClientsService } from '../../clients/services/clients.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyAccountStatus } from '../../loyalty/enums/loyalty-account-status.enum.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
+import { Sold } from '../../loyalty/interfaces/sold.interface.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { AbonementPublicReadsService } from '../../loyalty/services/abonement-public-reads.service.js';
 import { PhoneTokenService } from '../../phone-verification/services/phone-token.service.js';
@@ -95,7 +96,7 @@ export class PublicLoyaltyService {
   }
 
   private listed(
-    account: LoyaltyAccountWithLocations,
+    account: Sold<LoyaltyAccountWithLocations>,
     code: string,
     now: Date,
   ): PublicLoyaltyCertificateDto {
@@ -112,7 +113,7 @@ export class PublicLoyaltyService {
 
   /** The stored status, EXPIRED once the last day has passed even before the hourly job runs. */
   private pageStatus(
-    account: LoyaltyAccountWithLocations,
+    account: Sold<LoyaltyAccountWithLocations>,
     now: Date,
   ): LoyaltyAccountStatus {
     const pastLastDay =

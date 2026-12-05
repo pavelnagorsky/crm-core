@@ -12,6 +12,10 @@ import { BrandService } from '../../brand/services/brand.service.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { certificateToday } from '../../loyalty/rules/certificate-validity.rules.js';
+import { AbonementLedgerService } from '../../loyalty/services/abonement-ledger.service.js';
+import { LOYALTY_CABINET_TRANSACTION } from '../../loyalty-cabinet/constants/loyalty-cabinet.constants.js';
+import { accountPublication } from '../../loyalty-cabinet/rules/account-publication.rules.js';
+import { LoyaltyAccountEventsService } from '../../loyalty-cabinet/services/loyalty-account-events.service.js';
 import {
   AbonementStarted,
   AbonementVisitWrittenOff,
@@ -19,12 +23,10 @@ import {
 import { AbonementBookingState } from '../interfaces/abonement-booking-state.interface.js';
 import { AbonementSyncItem } from '../interfaces/abonement-sync-item.interface.js';
 import { planVisitSync } from '../rules/abonement-visit-sync.rules.js';
-import { AbonementEventsService } from './abonement-events.service.js';
 import { AbonementTermService } from './abonement-term.service.js';
 
 type Tx = Prisma.TransactionClient;
 
-const TRANSACTION = { maxWait: 5_000, timeout: 30_000 } as const;
 /** Rounds of «lock, read again» before giving up on a booking whose abonements keep changing. */
 const LOCK_ROUNDS = 3;
 
@@ -42,8 +44,9 @@ export class AbonementVisitsService {
   constructor(
     private readonly db: DatabaseService,
     private readonly loyalty: LoyaltyFacade,
+    private readonly abonements: AbonementLedgerService,
     private readonly brands: BrandService,
-    private readonly events: AbonementEventsService,
+    private readonly events: LoyaltyAccountEventsService,
     private readonly term: AbonementTermService,
   ) {}
 
@@ -74,7 +77,7 @@ export class AbonementVisitsService {
         const account = await this.loyalty.findAccount(accountId, tx);
         if (account) await this.term.expireIfDue(tx, account, now);
       }
-    }, TRANSACTION);
+    }, LOYALTY_CABINET_TRANSACTION);
   }
 
   /**
@@ -89,7 +92,7 @@ export class AbonementVisitsService {
     const locked = new Set<string>();
     let wanted = [...accountIds];
     for (let round = 0; round < LOCK_ROUNDS; round++) {
-      await this.loyalty.lockAccounts(tx, wanted);
+      await this.loyalty.lockAbonementAccounts(tx, wanted);
       wanted.forEach((id) => locked.add(id));
       const state = await this.readState(tx, bookingId);
       if (!state) return null;
@@ -226,7 +229,7 @@ export class AbonementVisitsService {
           line.accountId === accountId &&
           line.kind === LoyaltyEntryKind.VISIT,
       );
-    const change = await this.loyalty.reverseAbonementVisit(tx, {
+    const change = await this.abonements.reverseVisit(tx, {
       accountId,
       bookingId: state.id,
       bookingItemId,
@@ -274,7 +277,7 @@ export class AbonementVisitsService {
       );
       return;
     }
-    const result = await this.loyalty.recordAbonementVisit(tx, {
+    const result = await this.abonements.recordVisit(tx, {
       accountId,
       counterId,
       visitPrice: item.visitPrice ?? new Prisma.Decimal(0),
@@ -293,16 +296,18 @@ export class AbonementVisitsService {
     if (result.started && result.account.validUntil)
       await this.events.publish(
         tx,
-        AbonementStarted,
-        {
-          accountId,
-          validFrom: certificateToday(item.startAt, account.timezone),
-          validUntil: TimeUtils.dateOnlyStr(result.account.validUntil),
-          reason: 'FIRST_VISIT',
-        },
         result.account,
         actor,
-        null,
+        accountPublication(
+          AbonementStarted,
+          {
+            accountId,
+            validFrom: certificateToday(item.startAt, account.timezone),
+            validUntil: TimeUtils.dateOnlyStr(result.account.validUntil),
+            reason: 'FIRST_VISIT',
+          },
+          null,
+        ),
       );
     await this.publishVisit(tx, result.account, counterId, -1, state.id, actor);
   }
@@ -322,11 +327,13 @@ export class AbonementVisitsService {
     });
     await this.events.publish(
       tx,
-      AbonementVisitWrittenOff,
-      { accountId: account.id, counterId, visits, balance: counter.balance, bookingId },
       account,
       actor,
-      null,
+      accountPublication(
+        AbonementVisitWrittenOff,
+        { accountId: account.id, counterId, visits, balance: counter.balance, bookingId },
+        null,
+      ),
     );
   }
 }

@@ -1,15 +1,6 @@
-import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { DomainEventData } from '../../domain-events/interfaces/domain-event-type.interface.js';
-import { ABONEMENT_EXPIRING_NOTICE_HOUR } from '../constants/loyalty-abonements.constants.js';
 import { AbonementsExpiring } from '../events/abonement.events.js';
 import { AbonementExpiringCandidate } from '../interfaces/abonement-expiring-candidate.interface.js';
-
-/** The reminder goes from 12:00 of the account zone, not earlier in the day. */
-export function isReminderTime(now: Date, timezone: string): boolean {
-  return (
-    TimeUtils.toZonedParts(now, timezone).hour >= ABONEMENT_EXPIRING_NOTICE_HOUR
-  );
-}
 
 /** The staff summary of the abonements of one sale location whose clients were just reminded. */
 export function abonementsExpiringSummary(

@@ -59,26 +59,32 @@ export function isPastValidity(validUntil: Date | null, day: string): boolean {
   return validUntil !== null && TimeUtils.dateOnlyStr(validUntil) < day;
 }
 
-/** The account is past its last day at the moment `at`, in its own zone. */
+/**
+ * The account is past its last day at the moment `at`, in its own zone. An account without a zone
+ * (no sale: a bonus account) has no last day of its own and is not.
+ */
 export function isPastValidityAt(
-  account: { validUntil: Date | null; timezone: string },
+  account: { validUntil: Date | null; timezone: string | null },
   at: Date,
 ): boolean {
-  return isPastValidity(
-    account.validUntil,
-    certificateToday(at, account.timezone),
+  return (
+    account.timezone !== null &&
+    isPastValidity(account.validUntil, certificateToday(at, account.timezone))
   );
 }
 
 /**
  * Date of a journal line of the account: never before its ISSUE. A visit of a past day paid
- * with a certificate sold later gets its REDEEM (and REDEEM_REVERSAL) at the sale moment.
+ * with a certificate sold later gets its REDEEM (and REDEEM_REVERSAL) at the sale moment. An
+ * account without a sale has no such bound.
  */
 export function certificateEntryDate(
-  account: { issuedAt: Date },
+  account: { issuedAt: Date | null },
   occurredAt: Date,
 ): Date {
-  return occurredAt < account.issuedAt ? account.issuedAt : occurredAt;
+  return account.issuedAt && occurredAt < account.issuedAt
+    ? account.issuedAt
+    : occurredAt;
 }
 
 /**

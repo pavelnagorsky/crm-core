@@ -16,6 +16,8 @@ import {
   AbonementVisitWrittenOff,
 } from '../events/abonement.events.js';
 import { abonementAccount, abonementRow, d } from '../testing/abonement.factory.js';
+import { AccountPublication } from '../../loyalty-cabinet/interfaces/account-publication.interface.js';
+import { AccountOperationsService } from '../../loyalty-cabinet/services/account-operations.service.js';
 import { AbonementOperationsService } from './abonement-operations.service.js';
 
 const actor = { id: 'u1', name: 'Анна', role: AuditActorRole.OWNER };
@@ -49,12 +51,11 @@ function setup(
       held: [],
       byCounter: new Map([['k1', options.reserved ?? 0]]),
     })),
-    accountDay: vi.fn(() => '2026-12-04'),
     lockAccounts: vi.fn(async (..._args: unknown[]) => {
       log.push('lockAccount');
       return new Map([[account.id, account]]);
     }),
-    freezeAbonement: vi.fn(async (..._args: unknown[]) => ({
+    freeze: vi.fn(async (..._args: unknown[]) => ({
       account: { ...account, validUntil: new Date('2027-02-09T00:00:00Z') },
       freeze: {
         id: 'f1',
@@ -64,11 +65,11 @@ function setup(
       },
       changed: true,
     })),
-    endAbonementFreeze: vi.fn(),
+    endFreeze: vi.fn(),
     changeClient: vi.fn(async (..._args: unknown[]) => ({ account, changed: true })),
     extend: vi.fn(async (..._args: unknown[]) => account),
-    writeOffAbonementVisits: vi.fn(async (..._args: unknown[]) => ({ ...account, balance: d('7') })),
-    abonementWriteOffDone: vi.fn(async (..._args: unknown[]) => options.writeOffDone ?? false),
+    writeOff: vi.fn(async (..._args: unknown[]) => ({ ...account, balance: d('7') })),
+    writeOffDone: vi.fn(async (..._args: unknown[]) => options.writeOffDone ?? false),
     voidAccount: vi.fn(async (..._args: unknown[]) => {
       log.push('void');
       return { account: { ...account, status: LoyaltyAccountStatus.VOIDED }, changed: true };
@@ -116,18 +117,31 @@ function setup(
       log.push('event');
     }),
   };
+  // One mock stands for the loyalty facade, the ledger facade and the abonement ledger.
+  const operations = new AccountOperationsService(
+    db as never,
+    loyalty as never,
+    orders as never,
+    payments as never,
+    events as never,
+  );
   const service = new AbonementOperationsService(
     db as never,
+    operations,
+    loyalty as never,
     loyalty as never,
     bookings as never,
     clients as never,
-    orders as never,
-    payments as never,
     locations as never,
     reads as never,
     events as never,
   );
   return { service, log, db, tx, loyalty, bookings, payments, orders, events, row };
+}
+
+/** The n-th published event: its type, data and audit entry. */
+function published(t: { events: { publish: { mock: { calls: unknown[][] } } } }, n = 0) {
+  return t.events.publish.mock.calls[n][3] as AccountPublication;
 }
 
 const refundDto = (amount: string, method: AbonementRefundMethod | null = null) => ({
@@ -155,7 +169,7 @@ describe('AbonementOperationsService.refund', () => {
       'paymentRefund',
       'event',
     ]);
-    expect(t.loyalty.voidAccount.mock.calls[0][1]).toMatchObject({
+    expect(t.loyalty.voidAccount.mock.calls[0][2]).toMatchObject({
       accountId: 'a1',
       refundAmount: d('135.00'),
     });
@@ -169,12 +183,10 @@ describe('AbonementOperationsService.refund', () => {
       method: 'CASH',
       amount: d('135.00'),
     });
-    const [, type, data, , , audit] = t.events.publish.mock.calls[0] as unknown as [
-      unknown, { type: string }, unknown, unknown, unknown, { eventType: AuditEvent },
-    ];
+    const { type, data, audit } = published(t);
     expect(type.type).toBe(AbonementRefunded.type);
     expect(data).toEqual({ accountId: 'a1', refundAmount: '135.00' });
-    expect(audit.eventType).toBe(AuditEvent.ABONEMENT_REFUNDED);
+    expect(audit?.eventType).toBe(AuditEvent.ABONEMENT_REFUNDED);
     expect(result.releasedBookings).toEqual(released);
   });
 
@@ -183,15 +195,15 @@ describe('AbonementOperationsService.refund', () => {
     await t.service.refund('brand', 'a1', refundDto('100.00'), actor);
     expect(t.payments.lockKeyForReplay).not.toHaveBeenCalled();
     expect(t.payments.refund).not.toHaveBeenCalled();
-    expect(t.loyalty.voidAccount.mock.calls[0][1]).toMatchObject({ refundAmount: d('100.00') });
+    expect(t.loyalty.voidAccount.mock.calls[0][2]).toMatchObject({ refundAmount: d('100.00') });
   });
 
   it('«Без возврата»: no refund amount, the commission stays, no method needed with tracking', async () => {
     const t = setup();
     await t.service.refund('brand', 'a1', refundDto('0.00'), actor);
-    expect(t.loyalty.voidAccount.mock.calls[0][1]).toMatchObject({ refundAmount: null });
+    expect(t.loyalty.voidAccount.mock.calls[0][2]).toMatchObject({ refundAmount: null });
     expect(t.payments.refund).not.toHaveBeenCalled();
-    expect(t.events.publish.mock.calls[0][2]).toEqual({ accountId: 'a1', refundAmount: '0.00' });
+    expect(published(t).data).toEqual({ accountId: 'a1', refundAmount: '0.00' });
   });
 
   it('works on a USED abonement (a zero VOID with the refund)', async () => {
@@ -251,15 +263,13 @@ describe('AbonementOperationsService.writeOff', () => {
   it('passes the reserve of the counter and the request key, and publishes the write-off', async () => {
     const t = setup({ reserved: 2 });
     await t.service.writeOff('brand', 'a1', dto, actor);
-    expect(t.loyalty.writeOffAbonementVisits.mock.calls[0][1]).toMatchObject({
+    expect(t.loyalty.writeOff.mock.calls[0][1]).toMatchObject({
       counterId: 'k1',
       visits: 3,
       reserved: 2,
       idempotencyKey: 'w-1',
     });
-    const [, type, data, , , audit] = t.events.publish.mock.calls[0] as unknown as [
-      unknown, { type: string }, unknown, unknown, unknown, { eventType: AuditEvent },
-    ];
+    const { type, data, audit } = published(t);
     expect(type.type).toBe(AbonementVisitWrittenOff.type);
     expect(data).toEqual({
       accountId: 'a1',
@@ -268,14 +278,14 @@ describe('AbonementOperationsService.writeOff', () => {
       balance: 7,
       bookingId: null,
     });
-    expect(audit.eventType).toBe(AuditEvent.ABONEMENT_WRITTEN_OFF);
+    expect(audit?.eventType).toBe(AuditEvent.ABONEMENT_WRITTEN_OFF);
   });
 
   it('a retry with the same key writes nothing: the WRITE_OFF line holds the key', async () => {
     const t = setup({ writeOffDone: true });
     await t.service.writeOff('brand', 'a1', dto, actor);
-    expect(t.loyalty.abonementWriteOffDone).toHaveBeenCalledWith(t.tx, 'a1', 'w-1');
-    expect(t.loyalty.writeOffAbonementVisits).not.toHaveBeenCalled();
+    expect(t.loyalty.writeOffDone).toHaveBeenCalledWith(t.tx, 'a1', 'w-1');
+    expect(t.loyalty.writeOff).not.toHaveBeenCalled();
     expect(t.events.publish).not.toHaveBeenCalled();
   });
 
@@ -306,8 +316,8 @@ describe('AbonementOperationsService freeze and transfer', () => {
       to: '2026-12-19',
       reason: 'FREEZE',
     });
-    expect(t.events.publish.mock.calls[0][1]).toBe(AbonementFrozen);
-    expect(t.events.publish.mock.calls[0][2]).toEqual({
+    expect(published(t).type).toBe(AbonementFrozen);
+    expect(published(t).data).toEqual({
       accountId: 'a1',
       freezeId: 'f1',
       startDate: '2026-12-10',
@@ -324,8 +334,8 @@ describe('AbonementOperationsService freeze and transfer', () => {
       accountId: 'a1',
       reason: 'TRANSFER',
     });
-    expect(t.events.publish.mock.calls[0][1]).toBe(AbonementClientChanged);
-    expect(t.events.publish.mock.calls[0][2]).toEqual({
+    expect(published(t).type).toBe(AbonementClientChanged);
+    expect(published(t).data).toEqual({
       accountId: 'a1',
       fromClientId: 'c1',
       toClientId: 'c2',

@@ -2,7 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { PaymentMethod, PaymentType, Prisma } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
-import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
+import { LoyaltyLedgerFacade } from '../../loyalty/loyalty-ledger.facade.js';
 import { PaymentInputMethod } from '../enums/payment-input-method.enum.js';
 import { PaymentCommand } from '../interfaces/payment-command.interface.js';
 import { RefundCommand } from '../interfaces/refund-command.interface.js';
@@ -58,13 +58,11 @@ function fakeLoyalty(accounts: LoyaltyAccountWithLocations[]) {
       );
     }),
     assertCanRedeem: vi.fn(),
-    redeemDay: vi.fn(() => '2026-11-21'),
     redeem: vi.fn(),
-    reverseRedeem: vi.fn(async (_tx: unknown, input: { accountId: string }) =>
+    reverseRedeem: vi.fn(async (_tx: unknown, _type: unknown, input: { accountId: string }) =>
       byId.get(input.accountId),
     ),
     refund: vi.fn(),
-    formatCode: vi.fn((code: string) => `${code.slice(0, 3)}-${code.slice(3)}`),
   };
 }
 
@@ -106,7 +104,7 @@ function setup(
   return {
     tx,
     loyalty,
-    ledger: new PaymentLedgerService(loyalty as unknown as LoyaltyFacade),
+    ledger: new PaymentLedgerService(loyalty as unknown as LoyaltyLedgerFacade),
   };
 }
 
@@ -254,7 +252,9 @@ describe('PaymentLedgerService.record with certificates', () => {
       { method: PaymentMethod.CARD, amount: '1100.00', accountId: null },
     ]);
     expect(loyalty.redeem).toHaveBeenCalledOnce();
-    expect(loyalty.redeem.mock.calls[0][1]).toMatchObject({
+    expect(loyalty.redeem.mock.calls[0][1]).toBe('CERTIFICATE');
+    expect(loyalty.redeem.mock.calls[0][2]).toMatchObject({
+      brandId: 'brand-1',
       accountId: 'acc-a',
       paymentId: 'new-0',
       paymentOperationId: change.operation.id,
@@ -334,10 +334,11 @@ describe('PaymentLedgerService.record with certificates', () => {
       withCertificates([{ accountId: 'acc-a', amount: '400' }], PaymentInputMethod.CASH),
       context,
     );
-    expect(loyalty.assertCanRedeem.mock.calls[0][1]).toMatchObject({
+    expect(loyalty.assertCanRedeem.mock.calls[0][0]).toBe('CERTIFICATE');
+    expect(loyalty.assertCanRedeem.mock.calls[0][2]).toMatchObject({
       brandId: 'brand-1',
       locationId: 'location-1',
-      payDay: '2026-11-21',
+      occurredAt: expect.any(Date),
     });
   });
 
@@ -374,7 +375,7 @@ describe('PaymentLedgerService.record with certificates', () => {
     );
     expect(change.kind).toBe('REPLACED');
     expect(loyalty.lockAccounts.mock.calls[0][1]).toEqual(['acc-a', 'acc-a']);
-    expect(loyalty.reverseRedeem.mock.calls[0][1]).toMatchObject({
+    expect(loyalty.reverseRedeem.mock.calls[0][2]).toMatchObject({
       accountId: 'acc-a',
       amount: d('1500'),
       paymentId: paidByCertificate.id,
@@ -385,7 +386,7 @@ describe('PaymentLedgerService.record with certificates', () => {
       loyalty.redeem.mock.invocationCallOrder[0],
     );
     // The ledger compares it with the new amount to tell the client only of a change.
-    expect(loyalty.redeem.mock.calls[0][1].replacedAmount).toEqual(d('1500'));
+    expect(loyalty.redeem.mock.calls[0][2].replacedAmount).toEqual(d('1500'));
   });
 
   it('replacing with another certificate unlinks the client of the first one', async () => {
@@ -407,11 +408,11 @@ describe('PaymentLedgerService.record with certificates', () => {
       }),
       context,
     );
-    expect(loyalty.reverseRedeem.mock.calls[0][1]).toMatchObject({
+    expect(loyalty.reverseRedeem.mock.calls[0][2]).toMatchObject({
       accountId: 'acc-a',
       keepClientLink: false,
     });
-    expect(loyalty.redeem.mock.calls[0][1]).toMatchObject({
+    expect(loyalty.redeem.mock.calls[0][2]).toMatchObject({
       accountId: 'acc-b',
       replacedAmount: null,
     });
@@ -446,7 +447,7 @@ describe('PaymentLedgerService.refund to a certificate', () => {
     expect(createdParts(tx)).toEqual([
       { method: PaymentMethod.CERTIFICATE, amount: '300.00', accountId: 'acc-a' },
     ]);
-    expect(loyalty.refund.mock.calls[0][1]).toMatchObject({
+    expect(loyalty.refund.mock.calls[0][2]).toMatchObject({
       accountId: 'acc-a',
       amount: d('300'),
       paymentId: 'new-0',
@@ -496,7 +497,7 @@ describe('PaymentLedgerService.void with certificates', () => {
     tx.payment.count.mockResolvedValue(0);
     const change = await ledger.void(tx as never, voidCommand, 'BYN');
     expect(loyalty.reverseRedeem).toHaveBeenCalledOnce();
-    expect(loyalty.reverseRedeem.mock.calls[0][1]).toMatchObject({
+    expect(loyalty.reverseRedeem.mock.calls[0][2]).toMatchObject({
       accountId: 'acc-a',
       amount: d('400'),
       bookingId: 'booking-1',
@@ -565,7 +566,7 @@ describe('PaymentLedgerService.void after a replacement', () => {
       },
       'BYN',
     );
-    expect(loyalty.reverseRedeem.mock.calls[0][1]).toMatchObject({
+    expect(loyalty.reverseRedeem.mock.calls[0][2]).toMatchObject({
       paymentId: 'op-3-acc-a',
       keepClientLink: false,
       replacedPaymentIds: ['op-2-acc-a', 'op-1-acc-a'],
@@ -597,7 +598,7 @@ describe('PaymentLedgerService.void after a replacement', () => {
       },
       'BYN',
     );
-    expect(loyalty.reverseRedeem.mock.calls[0][1]).toMatchObject({
+    expect(loyalty.reverseRedeem.mock.calls[0][2]).toMatchObject({
       replacedPaymentIds: [],
     });
   });
@@ -666,7 +667,7 @@ describe('PaymentLedgerService.undo', () => {
     );
     tx.payment.count.mockResolvedValue(0);
     await ledger.undo(tx as never, undo, 'BYN');
-    expect(loyalty.reverseRedeem.mock.calls[0][1]).toMatchObject({
+    expect(loyalty.reverseRedeem.mock.calls[0][2]).toMatchObject({
       accountId: 'acc-a',
       reason: 'Отменено сразу после записи',
       keepClientLink: false,

@@ -15,6 +15,7 @@ import { DashboardRangeDto } from '../../dashboard/dto/dashboard-range.dto.js';
 import { DashboardRangeService } from '../../dashboard/services/dashboard-range.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
+import { soldAccount } from '../../loyalty/rules/loyalty-sale.rules.js';
 import { PaymentMethod } from '../../payments/enums/payment-method.enum.js';
 import { PaymentsFacade } from '../../payments/payments.facade.js';
 import {
@@ -74,7 +75,7 @@ export class CertificateReadService {
       }),
       this.db.loyaltyAccount.count({ where }),
     ]);
-    return { items, totalItems, now };
+    return { items: items.map(soldAccount), totalItems, now };
   }
 
   /** A certificate of the brand; 404 CERTIFICATE_NOT_FOUND for an unknown one or another brand's. */
@@ -93,7 +94,7 @@ export class CertificateReadService {
         HttpStatus.NOT_FOUND,
         { accountId },
       );
-    return row;
+    return soldAccount(row);
   }
 
   /** The card of a certificate with its locations, issuer and how the sale was paid. */
@@ -102,16 +103,17 @@ export class CertificateReadService {
     accountId: string,
     db: Prisma.TransactionClient = this.db,
   ): Promise<CertificateDetailView> {
-    const row = await db.loyaltyAccount.findFirst({
+    const found = await db.loyaltyAccount.findFirst({
       where: { id: accountId, brandId, type: LoyaltyAccountType.CERTIFICATE },
       include: CERTIFICATE_DETAIL_INCLUDE,
     });
-    if (!row)
+    if (!found)
       throw new AppException(
         ErrorCode.CERTIFICATE_NOT_FOUND,
         HttpStatus.NOT_FOUND,
         { accountId },
       );
+    const row = soldAccount(found);
     const [locations, brand, methods] = await Promise.all([
       this.validLocations(row),
       this.brands.findById(brandId),
@@ -190,7 +192,7 @@ export class CertificateReadService {
         include: CERTIFICATE_ROW_INCLUDE,
       }),
     ]);
-    return { items: [...active, ...others], now: new Date() };
+    return { items: [...active, ...others].map(soldAccount), now: new Date() };
   }
 
   /** The four cards of the tab: the balance now, and the period's sales, redemptions and expiries. */
@@ -275,9 +277,10 @@ export class CertificateReadService {
         brandId,
         type: LoyaltyAccountType.CERTIFICATE,
         status: LoyaltyAccountStatus.ACTIVE,
+        timezone: { not: null },
       },
     });
-    return rows.map((row) => row.timezone);
+    return rows.flatMap((row) => (row.timezone ? [row.timezone] : []));
   }
 
   /** The active locations the certificate is valid at: its snapshot, or all of the brand's. */

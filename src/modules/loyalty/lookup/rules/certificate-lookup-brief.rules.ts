@@ -1,4 +1,5 @@
 import { certificateColumns } from '../../rules/certificate-columns.rules.js';
+import { soldAccount } from '../../rules/loyalty-sale.rules.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { CertificateBriefDto } from '../../../loyalty-certificates/dto/certificate-brief.dto.js';
@@ -8,7 +9,8 @@ import { CertificateBriefView } from '../../interfaces/certificate-brief-view.in
 export function certificateLookupBrief(
   view: CertificateBriefView,
 ): CertificateBriefDto {
-  const { account, client } = view;
+  const { client } = view;
+  const account = soldAccount(view.account);
   return {
     id: account.id,
     code: view.code,

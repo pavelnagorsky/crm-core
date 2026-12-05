@@ -7,23 +7,28 @@ import {
 } from '../constants/certificate-notice.include.js';
 import { LOYALTY_ACCOUNT_INCLUDE } from '../constants/loyalty-account.include.js';
 import { LoyaltyAccountWithLocations } from '../interfaces/loyalty-account-with-locations.interface.js';
+import { Sold } from '../interfaces/sold.interface.js';
+import { SOLD_ACCOUNT_TYPES } from '../constants/loyalty.constants.js';
 import { normalizeCertificateCode } from '../rules/certificate-code.rules.js';
+import { soldAccount } from '../rules/loyalty-sale.rules.js';
 
 type Tx = Prisma.TransactionClient;
 
-/** Reads of LoyaltyAccount without locks. Writes go through LoyaltyLedgerService. */
+/** Reads of LoyaltyAccount without locks. Writes go through the ledger (`LoyaltyLedgerFacade`). */
 @Injectable()
 export class LoyaltyAccountsService {
   constructor(private readonly db: DatabaseService) {}
 
-  findById(
+  /** A certificate or an abonement by id; null for an unknown id or an account without a sale. */
+  async findSoldById(
     accountId: string,
     tx: Tx = this.db,
-  ): Promise<LoyaltyAccountWithLocations | null> {
-    return tx.loyaltyAccount.findUnique({
-      where: { id: accountId },
+  ): Promise<Sold<LoyaltyAccountWithLocations> | null> {
+    const account = await tx.loyaltyAccount.findFirst({
+      where: { id: accountId, type: { in: [...SOLD_ACCOUNT_TYPES] } },
       include: LOYALTY_ACCOUNT_INCLUDE,
     });
+    return account && soldAccount(account);
   }
 
   /**
@@ -34,33 +39,36 @@ export class LoyaltyAccountsService {
     brandId: string,
     input: string,
     tx: Tx = this.db,
-  ): Promise<LoyaltyAccountWithLocations | null> {
+  ): Promise<Sold<LoyaltyAccountWithLocations> | null> {
     const code = normalizeCertificateCode(input);
     if (!code) return null;
     const account = await tx.loyaltyAccount.findUnique({
       where: { code },
       include: LOYALTY_ACCOUNT_INCLUDE,
     });
-    return account?.brandId === brandId ? account : null;
+    return account?.brandId === brandId ? soldAccount(account) : null;
   }
 
   /** The certificate with its client for a notice; null when there is none. */
-  findCertificateForNotice(
+  async findCertificateForNotice(
     accountId: string,
     tx: Tx = this.db,
-  ): Promise<CertificateNoticeRow | null> {
-    return tx.loyaltyAccount.findFirst({
+  ): Promise<Sold<CertificateNoticeRow> | null> {
+    const account = await tx.loyaltyAccount.findFirst({
       where: { id: accountId, type: LoyaltyAccountType.CERTIFICATE },
       include: CERTIFICATE_NOTICE_INCLUDE,
     });
+    return account && soldAccount(account);
   }
 
-  findByPublicToken(
+  /** The certificate of a public page link. */
+  async findByPublicToken(
     token: string,
-  ): Promise<LoyaltyAccountWithLocations | null> {
-    return this.db.loyaltyAccount.findUnique({
+  ): Promise<Sold<LoyaltyAccountWithLocations> | null> {
+    const account = await this.db.loyaltyAccount.findUnique({
       where: { publicToken: token },
       include: LOYALTY_ACCOUNT_INCLUDE,
     });
+    return account && soldAccount(account);
   }
 }

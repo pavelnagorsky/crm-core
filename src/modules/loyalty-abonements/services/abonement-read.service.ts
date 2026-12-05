@@ -42,6 +42,7 @@ import {
   needsTimezones,
 } from '../rules/abonement-search.rules.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
+import { soldAccount } from '../../loyalty/rules/loyalty-sale.rules.js';
 
 const ZERO = new Prisma.Decimal(0);
 const ABONEMENT = LoyaltyAccountType.ABONEMENT;
@@ -88,7 +89,7 @@ export class AbonementReadService {
     const { byCounter: reserved } = await this.loyalty.abonementReserve(
       items.map((row) => row.id),
     );
-    return { items, totalItems, reserved, now };
+    return { items: items.map(soldAccount), totalItems, reserved, now };
   }
 
   /** An abonement of the brand; 404 ABONEMENT_NOT_FOUND for an unknown one or another brand's. */
@@ -102,16 +103,17 @@ export class AbonementReadService {
       include: ABONEMENT_ROW_INCLUDE,
     });
     if (!row) throw notFound(accountId);
-    return row;
+    return soldAccount(row);
   }
 
   /** The card: live composition, freezes, the sale, bookings holding visits, the refund. */
   async detail(brandId: string, accountId: string): Promise<AbonementDetailView> {
-    const row = await this.db.loyaltyAccount.findFirst({
+    const found = await this.db.loyaltyAccount.findFirst({
       where: { id: accountId, brandId, type: ABONEMENT },
       include: ABONEMENT_DETAIL_INCLUDE,
     });
-    if (!row) throw notFound(accountId);
+    if (!found) throw notFound(accountId);
+    const row = soldAccount(found);
     const [locations, methods, reserve, refund] = await Promise.all([
       this.composition(row),
       this.saleMethods([row.orderId]),
@@ -186,7 +188,7 @@ export class AbonementReadService {
         orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
         include: ABONEMENT_ROW_INCLUDE,
       }),
-    ]);
+    ]).then((lists) => lists.map((list) => list.map(soldAccount)));
     active.sort((a, b) => {
       const byDay = lastDay(a).localeCompare(lastDay(b));
       return byDay || a.issuedAt.getTime() - b.issuedAt.getTime();
@@ -276,9 +278,14 @@ export class AbonementReadService {
   private async activeTimezones(brandId: string): Promise<string[]> {
     const rows = await this.db.loyaltyAccount.groupBy({
       by: ['timezone'],
-      where: { brandId, type: ABONEMENT, status: LoyaltyAccountStatus.ACTIVE },
+      where: {
+        brandId,
+        type: ABONEMENT,
+        status: LoyaltyAccountStatus.ACTIVE,
+        timezone: { not: null },
+      },
     });
-    return rows.map((row) => row.timezone);
+    return rows.flatMap((row) => (row.timezone ? [row.timezone] : []));
   }
 
   /**

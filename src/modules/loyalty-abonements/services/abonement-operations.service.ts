@@ -3,7 +3,6 @@ import {
   AbonementCounterMode,
   AuditEvent,
   LoyaltyAccountStatus,
-  LoyaltyAccountType,
   LoyaltyEntryKind,
   Prisma,
 } from '@prisma/client';
@@ -19,12 +18,14 @@ import { ReleasedAbonementBooking } from '../../bookings/interfaces/released-abo
 import { ClientsService } from '../../clients/services/clients.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ExtendCertificateDto } from '../../loyalty-certificates/dto/extend-certificate.dto.js';
-import { assertExtendTarget } from '../../loyalty-certificates/rules/certificate-extend.rules.js';
+import { LoyaltyAccountEventsService } from '../../loyalty-cabinet/services/loyalty-account-events.service.js';
+import { AccountOperationsService } from '../../loyalty-cabinet/services/account-operations.service.js';
+import { accountPublication } from '../../loyalty-cabinet/rules/account-publication.rules.js';
+import { LOYALTY_CABINET_TRANSACTION } from '../../loyalty-cabinet/constants/loyalty-cabinet.constants.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
-import { OrdersFacade } from '../../orders/orders.facade.js';
+import { AbonementLedgerService } from '../../loyalty/services/abonement-ledger.service.js';
 import { PaymentMethod } from '../../payments/enums/payment-method.enum.js';
-import { PaymentsFacade } from '../../payments/payments.facade.js';
 import { resolvePaymentDate } from '../../payments/rules/payment-occurred-at.rules.js';
 import { isMoneyTracked } from '../../payments/rules/payment-tracking.rules.js';
 import { AbonementReleasePreviewRequestDto } from '../dto/abonement-release-preview-request.dto.js';
@@ -35,23 +36,11 @@ import { RefundAbonementDto } from '../dto/refund-abonement.dto.js';
 import { WriteOffAbonementDto } from '../dto/write-off-abonement.dto.js';
 import { AbonementRefundMethod } from '../enums/abonement-refund-method.enum.js';
 import { AbonementReleaseOperation } from '../enums/abonement-release-operation.enum.js';
-import {
-  AbonementClientChanged,
-  AbonementExtended,
-  AbonementFrozen,
-  AbonementRefunded,
-  AbonementVisitWrittenOff,
-} from '../events/abonement.events.js';
+import { AbonementFrozen, AbonementVisitWrittenOff } from '../events/abonement.events.js';
 import { AbonementOperationResult } from '../interfaces/abonement-operation-result.interface.js';
 import { AbonementRefundPreview } from '../interfaces/abonement-refund-preview.interface.js';
 import { AbonementUsedVisit } from '../interfaces/abonement-used-visit.interface.js';
-import {
-  clientChangedPayload,
-  extendedPayload,
-  frozenPayload,
-  refundedPayload,
-  writtenOffPayload,
-} from '../rules/abonement-audit.rules.js';
+import { frozenPayload, writtenOffPayload } from '../rules/abonement-audit.rules.js';
 import {
   assertRefundMethod,
   assertRefundWithinPrice,
@@ -59,12 +48,12 @@ import {
   refundRequestHash,
 } from '../rules/abonement-refund.rules.js';
 import { netVisitsByItem } from '../rules/abonement-reserve.rules.js';
-import { AbonementEventsService } from './abonement-events.service.js';
+import { ABONEMENT_OPERATIONS_POLICY } from '../policies/abonement-operations.policy.js';
 import { AbonementReadService } from './abonement-read.service.js';
 
 type Tx = Prisma.TransactionClient;
 
-const TRANSACTION = { maxWait: 5_000, timeout: 30_000 } as const;
+const POLICY = ABONEMENT_OPERATIONS_POLICY;
 const ZERO = new Prisma.Decimal(0);
 
 /**
@@ -77,14 +66,14 @@ const ZERO = new Prisma.Decimal(0);
 export class AbonementOperationsService {
   constructor(
     private readonly db: DatabaseService,
+    private readonly operations: AccountOperationsService,
     private readonly loyalty: LoyaltyFacade,
+    private readonly ledger: AbonementLedgerService,
     private readonly bookings: BookingsFacade,
     private readonly clients: ClientsService,
-    private readonly orders: OrdersFacade,
-    private readonly payments: PaymentsFacade,
     private readonly locations: LocationService,
     private readonly reads: AbonementReadService,
-    private readonly events: AbonementEventsService,
+    private readonly events: LoyaltyAccountEventsService,
   ) {}
 
   /** The future bookings an operation would take off the abonement now. */
@@ -121,8 +110,8 @@ export class AbonementOperationsService {
     const reason = dto.reason?.trim() || null;
     const now = new Date();
     const releasedBookings = await this.db.$transaction(async (tx) => {
-      const before = await this.lockOwned(tx, brandId, accountId);
-      const result = await this.loyalty.freezeAbonement(tx, {
+      const before = await this.operations.lockOwned(tx, POLICY, brandId, accountId);
+      const result = await this.ledger.freeze(tx, {
         accountId,
         startDate: dto.startDate,
         endDate: dto.endDate,
@@ -138,7 +127,7 @@ export class AbonementOperationsService {
       });
       await this.publishFrozen(tx, before, result.account, result.freeze, reason, actor);
       return released;
-    }, TRANSACTION);
+    }, LOYALTY_CABINET_TRANSACTION);
     return this.result(brandId, accountId, releasedBookings);
   }
 
@@ -156,8 +145,8 @@ export class AbonementOperationsService {
     await this.reads.findRow(brandId, accountId);
     const now = new Date();
     await this.db.$transaction(async (tx) => {
-      const before = await this.lockOwned(tx, brandId, accountId);
-      const result = await this.loyalty.endAbonementFreeze(tx, {
+      const before = await this.operations.lockOwned(tx, POLICY, brandId, accountId);
+      const result = await this.ledger.endFreeze(tx, {
         accountId,
         freezeId,
         endDate: dto.endDate,
@@ -166,7 +155,7 @@ export class AbonementOperationsService {
       });
       if (result.changed)
         await this.publishFrozen(tx, before, result.account, result.freeze, null, actor);
-    }, TRANSACTION);
+    }, LOYALTY_CABINET_TRANSACTION);
     return this.result(brandId, accountId, []);
   }
 
@@ -183,45 +172,12 @@ export class AbonementOperationsService {
   ): Promise<AbonementOperationResult> {
     await this.reads.findRow(brandId, accountId);
     const client = await this.clients.findInBrand(brandId, dto.clientId);
-    const reason = dto.reason?.trim() || null;
-    const releasedBookings = await this.db.$transaction(async (tx) => {
-      const before = await this.lockOwned(tx, brandId, accountId);
-      const change = await this.loyalty.changeClient(tx, {
-        accountId,
-        clientId: client.id,
-        reason,
-        occurredAt: new Date(),
-        actor,
-      });
-      if (!change.changed) return [];
-      const released = await this.bookings.releaseAbonementBookings(tx, {
-        accountId,
-        reason: 'TRANSFER',
-      });
-      const previous = before.clientId
-        ? await tx.client.findUnique({
-            where: { id: before.clientId },
-            select: { firstName: true, lastName: true },
-          })
-        : null;
-      await this.events.publish(
-        tx,
-        AbonementClientChanged,
-        {
-          accountId,
-          fromClientId: before.clientId ?? '',
-          toClientId: client.id,
-        },
-        before,
-        actor,
-        {
-          eventType: AuditEvent.ABONEMENT_CLIENT_CHANGED,
-          payload: clientChangedPayload(before, previous, client, reason),
-        },
-      );
-      return released;
-    }, TRANSACTION);
-    return this.result(brandId, accountId, releasedBookings);
+    const releasedBookings = await this.operations.changeClient(
+      POLICY,
+      { brandId, accountId, client, reason: dto.reason?.trim() || null, actor },
+      (tx) => this.bookings.releaseAbonementBookings(tx, { accountId, reason: 'TRANSFER' }),
+    );
+    return this.result(brandId, accountId, releasedBookings ?? []);
   }
 
   /**
@@ -238,36 +194,13 @@ export class AbonementOperationsService {
     const row = await this.reads.findRow(brandId, accountId);
     if (!row.validUntil)
       throw new AppException(ErrorCode.ABONEMENT_NOT_STARTED, HttpStatus.CONFLICT);
-    const now = new Date();
-    assertExtendTarget(dto.validUntil, this.loyalty.accountDay(row, now));
-    const reason = dto.reason.trim();
-    await this.db.$transaction(async (tx) => {
-      const before = await this.lockOwned(tx, brandId, accountId);
-      const after = await this.loyalty.extend(tx, {
-        accountId,
-        validUntil: dto.validUntil,
-        reason,
-        occurredAt: now,
-        actor,
-      });
-      await this.events.publish(
-        tx,
-        AbonementExtended,
-        {
-          accountId,
-          validUntilFrom: before.validUntil
-            ? TimeUtils.dateOnlyStr(before.validUntil)
-            : '',
-          validUntilTo: dto.validUntil,
-        },
-        before,
-        actor,
-        {
-          eventType: AuditEvent.ABONEMENT_EXTENDED,
-          payload: extendedPayload(before, after, reason),
-        },
-      );
-    }, TRANSACTION);
+    await this.operations.extend(POLICY, {
+      brandId,
+      account: row,
+      validUntil: dto.validUntil,
+      reason: dto.reason.trim(),
+      actor,
+    });
     return this.result(brandId, accountId, []);
   }
 
@@ -299,13 +232,10 @@ export class AbonementOperationsService {
       ]);
     const reason = dto.reason.trim();
     await this.db.$transaction(async (tx) => {
-      const before = await this.lockOwned(tx, brandId, accountId);
-      if (
-        await this.loyalty.abonementWriteOffDone(tx, accountId, dto.idempotencyKey)
-      )
-        return;
+      const before = await this.operations.lockOwned(tx, POLICY, brandId, accountId);
+      if (await this.ledger.writeOffDone(tx, accountId, dto.idempotencyKey)) return;
       const { byCounter: reserved } = await this.loyalty.abonementReserve([accountId], { tx });
-      const after = await this.loyalty.writeOffAbonementVisits(tx, {
+      const after = await this.ledger.writeOff(tx, {
         accountId,
         counterId: counter.id,
         visits: dto.visits,
@@ -322,29 +252,25 @@ export class AbonementOperationsService {
       });
       await this.events.publish(
         tx,
-        AbonementVisitWrittenOff,
-        {
-          accountId,
-          counterId: counter.id,
-          visits: -dto.visits,
-          balance,
-          bookingId: null,
-        },
         before,
         actor,
-        {
-          eventType: AuditEvent.ABONEMENT_WRITTEN_OFF,
-          payload: writtenOffPayload(
-            before,
-            after,
-            row.abonement?.counterMode === AbonementCounterMode.PER_SERVICE
-              ? counter.title
-              : null,
-            reason,
-          ),
-        },
+        accountPublication(
+          AbonementVisitWrittenOff,
+          { accountId, counterId: counter.id, visits: -dto.visits, balance, bookingId: null },
+          {
+            eventType: AuditEvent.ABONEMENT_WRITTEN_OFF,
+            payload: writtenOffPayload(
+              before,
+              after,
+              row.abonement?.counterMode === AbonementCounterMode.PER_SERVICE
+                ? counter.title
+                : null,
+              reason,
+            ),
+          },
+        ),
       );
-    }, TRANSACTION);
+    }, LOYALTY_CABINET_TRANSACTION);
     return this.result(brandId, accountId, []);
   }
 
@@ -411,71 +337,23 @@ export class AbonementOperationsService {
       method,
       occurredAt: dto.occurredAt ?? null,
     });
-    const releasedBookings = await this.db.$transaction(
-      async (tx): Promise<ReleasedAbonementBooking[]> => {
-        let currency = row.currency;
-        // Lock order: payment key, sale order, the abonement, then its bookings.
-        if (method) {
-          const replay = await this.payments.lockKeyForReplay(
-            tx,
-            row.soldLocationId,
-            dto.idempotencyKey,
-            requestHash,
-          );
-          if (replay) return [];
-          currency = (
-            await this.orders.lockSaleOrder(tx, row.soldLocationId, row.orderId)
-          ).currency;
-        }
-        const before = await this.lockOwned(tx, brandId, accountId);
-        const voided = await this.loyalty.voidAccount(tx, {
-          accountId,
-          reason,
-          occurredAt: refundAt,
-          refundAmount: amount.gt(0) ? amount : null,
-          locationId: null,
-          actor,
-        });
-        if (!voided.changed) return [];
-        const released = await this.bookings.releaseAbonementBookings(tx, {
-          accountId,
-          reason: 'REFUND',
-        });
-        if (amount.gt(0) && method)
-          await this.payments.refund(tx, {
-            locationId: row.soldLocationId,
-            orderId: row.orderId,
-            bookingId: null,
-            currency,
-            method:
-              method === AbonementRefundMethod.CASH
-                ? PaymentMethod.CASH
-                : PaymentMethod.CARD,
-            accountId: null,
-            amount,
-            occurredAt: refundAt,
-            reason,
-            idempotencyKey: dto.idempotencyKey,
-            requestHash,
-            orderReturnId: null,
-            actor,
-          });
-        await this.events.publish(
-          tx,
-          AbonementRefunded,
-          { accountId, refundAmount: amount.toFixed(2) },
-          before,
-          actor,
-          {
-            eventType: AuditEvent.ABONEMENT_REFUNDED,
-            payload: refundedPayload(before, { amount, currency }, reason),
-          },
-        );
-        return released;
+    const releasedBookings = await this.operations.voidWithRefund(
+      POLICY,
+      {
+        brandId,
+        account: row,
+        reason,
+        amount,
+        method:
+          method && (method === AbonementRefundMethod.CASH ? PaymentMethod.CASH : PaymentMethod.CARD),
+        refundAt,
+        idempotencyKey: dto.idempotencyKey,
+        requestHash,
+        actor,
       },
-      TRANSACTION,
+      (tx) => this.bookings.releaseAbonementBookings(tx, { accountId, reason: 'REFUND' }),
     );
-    return this.result(brandId, accountId, releasedBookings);
+    return this.result(brandId, accountId, releasedBookings ?? []);
   }
 
   /** The card after an operation. */
@@ -498,20 +376,22 @@ export class AbonementOperationsService {
   ): Promise<void> {
     await this.events.publish(
       tx,
-      AbonementFrozen,
-      {
-        accountId: before.id,
-        freezeId: freeze.id,
-        startDate: TimeUtils.dateOnlyStr(freeze.startDate),
-        endDate: TimeUtils.dateOnlyStr(freeze.endDate),
-        validUntil: after.validUntil ? TimeUtils.dateOnlyStr(after.validUntil) : '',
-      },
       before,
       actor,
-      {
-        eventType: AuditEvent.ABONEMENT_FROZEN,
-        payload: frozenPayload(before, after, freeze, reason),
-      },
+      accountPublication(
+        AbonementFrozen,
+        {
+          accountId: before.id,
+          freezeId: freeze.id,
+          startDate: TimeUtils.dateOnlyStr(freeze.startDate),
+          endDate: TimeUtils.dateOnlyStr(freeze.endDate),
+          validUntil: after.validUntil ? TimeUtils.dateOnlyStr(after.validUntil) : '',
+        },
+        {
+          eventType: AuditEvent.ABONEMENT_FROZEN,
+          payload: frozenPayload(before, after, freeze, reason),
+        },
+      ),
     );
   }
 
@@ -581,23 +461,5 @@ export class AbonementOperationsService {
           regularPrice: visitPrice(line.counterId),
         });
     return used;
-  }
-
-  /** The abonement locked FOR UPDATE; 404 ABONEMENT_NOT_FOUND for an unknown one or another brand's. */
-  private async lockOwned(
-    tx: Tx,
-    brandId: string,
-    accountId: string,
-  ): Promise<LoyaltyAccountWithLocations> {
-    const account = (await this.loyalty.lockAccounts(tx, [accountId])).get(accountId);
-    if (
-      !account ||
-      account.brandId !== brandId ||
-      account.type !== LoyaltyAccountType.ABONEMENT
-    )
-      throw new AppException(ErrorCode.ABONEMENT_NOT_FOUND, HttpStatus.NOT_FOUND, {
-        accountId,
-      });
-    return account;
   }
 }

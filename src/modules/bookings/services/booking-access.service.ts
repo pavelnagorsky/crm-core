@@ -1,7 +1,12 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Claim } from '../../access/enums/claim.enum.js';
 import { Read, Write } from '../../access/utils/permission.js';
-import { hasPermission } from '../../access/utils/assert-permission.js';
+import {
+  assertPermission,
+  hasPermission,
+} from '../../access/utils/assert-permission.js';
+import { DiscountChoiceMode } from '../../pricing/engine/enums/discount-choice-mode.enum.js';
+import { UpdateBookingDto } from '../dto/update-booking.dto.js';
 import { canReadBrandClients } from '../../access/utils/can-read-brand-clients.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { StaffAccessService } from '../../staff/services/staff-access.service.js';
@@ -88,6 +93,65 @@ export class BookingAccessService {
     }
   }
 
+  /**
+   * PUT bookings/:id: editing the booking, plus sale-price:override for a changed custom price or
+   * a discount picked by hand and order:write for confirming products.
+   */
+  async assertUpdate(
+    token: TokenPayloadDto,
+    current: BookingWithItems,
+    dto: UpdateBookingDto,
+  ): Promise<void> {
+    await this.assertEdit(token, current);
+    const { locationId } = current;
+    const priceChanged = dto.items?.some((patch) => {
+      const previous = current.items.find(
+        (item) => item.id === patch.id,
+      )?.customPrice;
+      return patch.customPrice == null
+        ? previous != null
+        : previous == null || !previous.equals(patch.customPrice);
+    });
+    const discountPicked = dto.items?.some(
+      (patch) =>
+        patch.promotion !== undefined &&
+        patch.promotion.mode !== DiscountChoiceMode.AUTO,
+    );
+    if (priceChanged || discountPicked)
+      assertPermission(token, Write(Claim.SALE_PRICE_OVERRIDE), locationId);
+    if (dto.confirmProductItemIds?.length)
+      assertPermission(token, Write(Claim.ORDER), locationId);
+  }
+
+  /** PATCH bookings/:id/status: taking a visit out of COMPLETED also needs order-return:write. */
+  async assertStatusChange(
+    token: TokenPayloadDto,
+    current: BookingWithItems,
+    status: BookingStatus,
+  ): Promise<void> {
+    await this.assertManage(token, current);
+    if (
+      current.status === BookingStatus.COMPLETED &&
+      status !== BookingStatus.COMPLETED
+    )
+      assertPermission(token, Write(Claim.ORDER_RETURN), current.locationId);
+  }
+
+  /** POST bookings/:id/cancel: a completed visit also needs order-return:write. */
+  async assertCancel(
+    token: TokenPayloadDto,
+    current: BookingWithItems,
+  ): Promise<void> {
+    await this.assertManage(token, current);
+    this.assertReturnOfCompleted(token, current);
+  }
+
+  /** DELETE bookings/:id: booking-delete:write; a completed visit also order-return:write. */
+  assertDelete(token: TokenPayloadDto, current: BookingWithItems): void {
+    assertPermission(token, Write(Claim.BOOKING_DELETE), current.locationId);
+    this.assertReturnOfCompleted(token, current);
+  }
+
   /** Client history follows client reading: client:read, or creating bookings in the brand. */
   assertClientRead(token: TokenPayloadDto, brandId: string): void {
     if (!canReadBrandClients(token, brandId))
@@ -97,6 +161,14 @@ export class BookingAccessService {
   /** Reviews are a separate permission: staff reading their own bookings do not see them. */
   canReadReview(token: TokenPayloadDto, locationId: string): boolean {
     return hasPermission(token, Read(Claim.REVIEW), locationId);
+  }
+
+  private assertReturnOfCompleted(
+    token: TokenPayloadDto,
+    current: BookingWithItems,
+  ): void {
+    if (current.status === BookingStatus.COMPLETED)
+      assertPermission(token, Write(Claim.ORDER_RETURN), current.locationId);
   }
 
   private assertParticipant(

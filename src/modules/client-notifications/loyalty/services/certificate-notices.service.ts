@@ -16,6 +16,7 @@ import type { DomainEventData } from '../../../domain-events/interfaces/domain-e
 import { DomainEventInbox } from '../../../domain-events/services/domain-event-inbox.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { CertificateNoticeRow } from '../../../loyalty/constants/certificate-notice.include.js';
+import { Sold } from '../../../loyalty/interfaces/sold.interface.js';
 import {
   CertificateExpiring,
   CertificateRedeemed,
@@ -73,7 +74,7 @@ export class CertificateNoticesService {
    * transaction: SMS not connected (409 SMS_NOT_CONNECTED) queues nothing, the email too.
    */
   async sendLink(
-    row: CertificateNoticeRow,
+    row: Sold<CertificateNoticeRow>,
     locationId: string,
     contacts: { phone?: string | null; email?: string | null },
   ): Promise<CertificateSendResult> {
@@ -217,7 +218,7 @@ export class CertificateNoticesService {
   /** The automatic notice of a kind to the client by SMS and email, each only if its switch is on. */
   private async notifyClient(
     kind: 'CERTIFICATE_REDEEMED' | 'CERTIFICATE_EXPIRING',
-    row: CertificateNoticeRow,
+    row: Sold<CertificateNoticeRow>,
     locationId: string,
     amount: Prisma.Decimal,
     tx: Prisma.TransactionClient | undefined,
@@ -273,7 +274,7 @@ export class CertificateNoticesService {
   }
 
   private smsValues(
-    row: CertificateNoticeRow,
+    row: Sold<CertificateNoticeRow>,
     amount: Prisma.Decimal,
     balance: Prisma.Decimal,
   ): CertificateSmsValues {
@@ -287,7 +288,7 @@ export class CertificateNoticesService {
   }
 
   private async emailData(
-    row: CertificateNoticeRow,
+    row: Sold<CertificateNoticeRow>,
     locationId: string,
     amount: Prisma.Decimal,
     balance: Prisma.Decimal,

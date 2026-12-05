@@ -3,7 +3,6 @@ import { LoyaltyAccount, Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { DomainEventData } from '../../domain-events/interfaces/domain-event-type.interface.js';
-import { CERTIFICATE_EXPIRING_NOTICE_HOUR } from '../constants/loyalty-certificates.constants.js';
 import { CertificatesExpiring } from '../events/loyalty-certificates.events.js';
 
 const MONTHS_GENITIVE = [
@@ -41,14 +40,6 @@ export function certificateEmailDayLabel(day: string | Date): string {
   const text = typeof day === 'string' ? day : TimeUtils.dateOnlyStr(day);
   const [year, month, date] = text.split('-');
   return `${Number(date)} ${MONTHS_GENITIVE[Number(month) - 1]} ${year}`;
-}
-
-/** The expiring notice goes from 12:00 of the account zone, not earlier in the day. */
-export function isExpiringNoticeTime(now: Date, timezone: string): boolean {
-  return (
-    TimeUtils.toZonedParts(now, timezone).hour >=
-    CERTIFICATE_EXPIRING_NOTICE_HOUR
-  );
 }
 
 /**

@@ -4,13 +4,17 @@ import { LocationModule } from '../location/location.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { PayrollModule } from '../payroll/payroll.module.js';
+import { StaffModule } from '../staff/staff.module.js';
+import { PayrollCorrectionPreviewController } from './controllers/payroll-correction-preview.controller.js';
+import { PayrollCorrectionPreviewService } from './services/payroll-correction-preview.service.js';
 import { PayrollSourceSyncService } from './services/payroll-source-sync.service.js';
 import { PayrollEarningsSubscriber } from './subscribers/payroll-earnings.subscriber.js';
 
 /**
  * Staff commissions as a reaction to visits, sales and loyalty (docs/refactoring-plan.md, D1): the
  * one module that knows both payroll and its sources, so bookings, orders and loyalty do not
- * import payroll and payroll does not import them.
+ * import payroll and payroll does not import them. Also previews the corrections a visit change
+ * would make in closed periods (D3).
  */
 @Module({
   imports: [
@@ -19,7 +23,13 @@ import { PayrollEarningsSubscriber } from './subscribers/payroll-earnings.subscr
     LoyaltyModule,
     LocationModule,
     PayrollModule,
+    StaffModule,
   ],
-  providers: [PayrollSourceSyncService, PayrollEarningsSubscriber],
+  controllers: [PayrollCorrectionPreviewController],
+  providers: [
+    PayrollSourceSyncService,
+    PayrollEarningsSubscriber,
+    PayrollCorrectionPreviewService,
+  ],
 })
 export class PayrollSyncModule {}

@@ -1,11 +1,12 @@
-import { AuditEvent, LoyaltyAccountStatus } from '@prisma/client';
+import { AuditEvent, LoyaltyAccountStatus, LoyaltyAccountType } from '@prisma/client';
+import { AccountPublication } from '../../loyalty-cabinet/interfaces/account-publication.interface.js';
 import { AbonementExpired, AbonementStarted } from '../events/abonement.events.js';
 import { abonementAccount, d } from '../testing/abonement.factory.js';
 import { AbonementTermService } from './abonement-term.service.js';
 
 function setup(reserved = new Map<string, number>()) {
   const loyalty = {
-    startAbonement: vi.fn(async (_tx: unknown, input: { startDay: string }) => ({
+    start: vi.fn(async (_tx: unknown, input: { startDay: string }) => ({
       account: abonementAccount({ validUntil: new Date(`${input.startDay}T00:00:00Z`) }),
       changed: true,
     })),
@@ -14,8 +15,15 @@ function setup(reserved = new Map<string, number>()) {
   };
   const events = { publish: vi.fn() };
   const tx = { abonementDetails: { findUnique: vi.fn() } };
-  const service = new AbonementTermService(loyalty as never, events as never);
-  return { service, loyalty, events, tx };
+  // One mock stands for the loyalty facade, the ledger facade and the abonement ledger.
+  const service = new AbonementTermService(
+    loyalty as never,
+    loyalty as never,
+    loyalty as never,
+    events as never,
+  );
+  const published = (n = 0) => events.publish.mock.calls[n][3] as AccountPublication;
+  return { service, loyalty, events, tx, published };
 }
 
 describe('AbonementTermService.startIfDue', () => {
@@ -30,13 +38,13 @@ describe('AbonementTermService.startIfDue', () => {
     });
     const started = await t.service.startIfDue(t.tx as never, notStarted, new Date('2027-03-31T09:00:00Z'));
     expect(started).toBe(true);
-    expect(t.loyalty.startAbonement.mock.calls[0][1]).toMatchObject({
+    expect(t.loyalty.start.mock.calls[0][1]).toMatchObject({
       startDay: '2027-03-31',
       occurredAt: new Date('2027-03-30T21:00:00Z'),
     });
-    expect(t.events.publish.mock.calls[0][1]).toBe(AbonementStarted);
-    expect(t.events.publish.mock.calls[0][2]).toMatchObject({ reason: 'DEADLINE', validFrom: '2027-03-31' });
-    expect(t.events.publish.mock.calls[0][5]).toBeNull();
+    expect(t.published().type).toBe(AbonementStarted);
+    expect(t.published().data).toMatchObject({ reason: 'DEADLINE', validFrom: '2027-03-31' });
+    expect(t.published().audit).toBeNull();
   });
 
   it('waits on the deadline day itself and leaves a started term alone', async () => {
@@ -47,7 +55,7 @@ describe('AbonementTermService.startIfDue', () => {
     });
     expect(await t.service.startIfDue(t.tx as never, notStarted, new Date('2027-03-30T20:00:00Z'))).toBe(false);
     expect(await t.service.startIfDue(t.tx as never, abonementAccount(), new Date('2027-04-30T20:00:00Z'))).toBe(false);
-    expect(t.loyalty.startAbonement).not.toHaveBeenCalled();
+    expect(t.loyalty.start).not.toHaveBeenCalled();
   });
 });
 
@@ -60,13 +68,14 @@ describe('AbonementTermService.expireIfDue', () => {
     t.loyalty.expire.mockResolvedValue({ account: { ...ended, balance: d('1') }, changed: true });
     const after = await t.service.expireIfDue({} as never, ended, new Date('2027-01-31T09:00:00Z'));
     expect(after?.balance.toNumber()).toBe(1);
-    const [, accountId, meta, passed] = t.loyalty.expire.mock.calls[0];
+    const [, type, accountId, meta, passed] = t.loyalty.expire.mock.calls[0];
+    expect(type).toBe(LoyaltyAccountType.ABONEMENT);
     expect(accountId).toBe('a1');
     expect(meta.occurredAt).toEqual(new Date('2027-01-30T21:00:00Z'));
     expect(passed).toBe(reserved);
-    expect(t.events.publish.mock.calls[0][1]).toBe(AbonementExpired);
-    expect(t.events.publish.mock.calls[0][2]).toEqual({ accountId: 'a1', visits: 2 });
-    expect(t.events.publish.mock.calls[0][5]).toMatchObject({ eventType: AuditEvent.ABONEMENT_EXPIRED });
+    expect(t.published().type).toBe(AbonementExpired);
+    expect(t.published().data).toEqual({ accountId: 'a1', visits: 2 });
+    expect(t.published().audit).toMatchObject({ eventType: AuditEvent.ABONEMENT_EXPIRED });
   });
 
   it('nothing before the day after the last day, nothing for a closed abonement', async () => {

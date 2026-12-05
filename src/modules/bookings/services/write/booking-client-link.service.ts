@@ -29,10 +29,15 @@ export class BookingClientLinkService {
     private readonly locations: LocationService,
   ) {}
 
-  /** Null when the request does not change the client; contact fields then edit the snapshot only. */
+  /**
+   * Null when the request does not change the client; contact fields then edit the snapshot only.
+   * `create: false` (a preview) writes nothing: a phone no client has yet links a new client,
+   * which has no history, so it is `clientId: null` there.
+   */
   async resolve(
     booking: BookingWithItems,
     dto: UpdateBookingDto,
+    { create }: { create: boolean } = { create: true },
   ): Promise<BookingClientLink | null> {
     const anonymous = dto.anonymous === true;
     const byPhone = dto.linkClientByPhone === true;
@@ -68,6 +73,18 @@ export class BookingClientLinkService {
     const phone = dto.phone?.trim();
     if (!firstName || !phone)
       throw new BadRequestException('Client first name and phone are required');
+    if (!create) {
+      const known = await this.clients.findByPhoneForBooking(brandId, phone);
+      return known
+        ? this.fromClient(known)
+        : {
+            clientId: null,
+            clientFirstName: firstName,
+            clientLastName: dto.lastName?.trim() || '',
+            clientPhone: phone,
+            clientEmail: dto.email ?? null,
+          };
+    }
     const found = await this.clients.resolveForBooking(
       brandId,
       phone,

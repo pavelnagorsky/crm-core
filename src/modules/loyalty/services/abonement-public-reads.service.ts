@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { soldAccount } from '../rules/loyalty-sale.rules.js';
+import { Sold } from '../interfaces/sold.interface.js';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -25,12 +27,12 @@ export class AbonementPublicReadsService {
   async forNotice(
     accountId: string,
     tx: Prisma.TransactionClient = this.db,
-  ): Promise<AbonementNoticeRow | null> {
+  ): Promise<Sold<AbonementNoticeRow> | null> {
     const row = await tx.loyaltyAccount.findFirst({
       where: { id: accountId, type: LoyaltyAccountType.ABONEMENT },
       include: ABONEMENT_NOTICE_INCLUDE,
     });
-    return row;
+    return row && soldAccount(row);
   }
 
   /**
@@ -63,7 +65,7 @@ export class AbonementPublicReadsService {
         row,
         locationId,
         reserved,
-        TimeUtils.zonedDateStr(now, row.timezone),
+        TimeUtils.zonedDateStr(now, soldAccount(row).timezone),
       );
       return listed ? [listed] : [];
     });

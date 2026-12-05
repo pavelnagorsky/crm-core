@@ -11,6 +11,7 @@ import {
   AbonementStarted,
   AbonementVisitWrittenOff,
 } from '../events/abonement.events.js';
+import { AccountPublication } from '../../loyalty-cabinet/interfaces/account-publication.interface.js';
 import { AbonementVisitsService } from './abonement-visits.service.js';
 
 const actor = { id: 'u1', name: 'Анна', role: AuditActorRole.OWNER };
@@ -85,9 +86,9 @@ function setup(options: { noShowSetting?: boolean; status?: LoyaltyAccountStatus
   };
   const db = { ...tx, $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => run(tx)) };
   const loyalty = {
-    lockAccounts: vi.fn(async (..._args: unknown[]) => new Map([[account.id, account]])),
+    lockAbonementAccounts: vi.fn(async (..._args: unknown[]) => undefined),
     findAccount: vi.fn(async (..._args: unknown[]) => account),
-    recordAbonementVisit: vi.fn(async (_tx: unknown, input: { bookingItemId: string; counterId: string }) => {
+    recordVisit: vi.fn(async (_tx: unknown, input: { bookingItemId: string; counterId: string }) => {
       lines.push({ bookingItemId: input.bookingItemId, accountId: 'a1', kind: LoyaltyEntryKind.VISIT, counterId: input.counterId });
       counter.balance -= 1;
       const started = lines.filter((line) => line.kind === LoyaltyEntryKind.VISIT).length === 1;
@@ -96,7 +97,7 @@ function setup(options: { noShowSetting?: boolean; status?: LoyaltyAccountStatus
         started,
       };
     }),
-    reverseAbonementVisit: vi.fn(async (_tx: unknown, input: { bookingItemId: string }) => {
+    reverseVisit: vi.fn(async (_tx: unknown, input: { bookingItemId: string }) => {
       lines.push({ bookingItemId: input.bookingItemId, accountId: 'a1', kind: LoyaltyEntryKind.VISIT_REVERSAL, counterId: 'c1' });
       counter.balance += 1;
       return { account, changed: true };
@@ -105,15 +106,20 @@ function setup(options: { noShowSetting?: boolean; status?: LoyaltyAccountStatus
   const brands = { abonementNoShowWritesOff: vi.fn(async (..._args: unknown[]) => options.noShowSetting ?? false) };
   const events = { publish: vi.fn() };
   const term = { expireIfDue: vi.fn(async (..._args: unknown[]) => null) };
+  // One mock stands for the loyalty facade and the abonement ledger.
   const service = new AbonementVisitsService(
     db as never,
+    loyalty as never,
     loyalty as never,
     brands as never,
     events as never,
     term as never,
   );
   const published = () =>
-    events.publish.mock.calls.map((call) => ({ type: (call[1] as { type: string }).type, data: call[2] }));
+    events.publish.mock.calls.map((call) => {
+      const publication = call[3] as AccountPublication;
+      return { type: publication.type.type, data: publication.data };
+    });
   return { service, booking, lines, counter, loyalty, brands, events, term, decisions, published };
 }
 
@@ -123,8 +129,8 @@ describe('AbonementVisitsService.syncBookingVisits', () => {
     t.booking.status = BookingStatus.COMPLETED;
     await t.service.syncBookingVisits('b1', actor);
     await t.service.syncBookingVisits('b1', actor);
-    expect(t.loyalty.recordAbonementVisit).toHaveBeenCalledTimes(1);
-    expect(t.loyalty.recordAbonementVisit.mock.calls[0][1]).toMatchObject({
+    expect(t.loyalty.recordVisit).toHaveBeenCalledTimes(1);
+    expect(t.loyalty.recordVisit.mock.calls[0][1]).toMatchObject({
       accountId: 'a1',
       counterId: 'c1',
       bookingItemId: 'i1',
@@ -151,7 +157,7 @@ describe('AbonementVisitsService.syncBookingVisits', () => {
     t.booking.status = BookingStatus.CONFIRMED;
     await t.service.syncBookingVisits('b1', actor);
     await t.service.syncBookingVisits('b1', actor);
-    expect(t.loyalty.reverseAbonementVisit).toHaveBeenCalledTimes(1);
+    expect(t.loyalty.reverseVisit).toHaveBeenCalledTimes(1);
     expect(t.counter.balance).toBe(10);
     expect(t.published().at(-1)).toEqual({
       type: AbonementVisitWrittenOff.type,
@@ -160,7 +166,7 @@ describe('AbonementVisitsService.syncBookingVisits', () => {
     // Completed again: written off again, the term is not started twice.
     t.booking.status = BookingStatus.COMPLETED;
     await t.service.syncBookingVisits('b1', actor);
-    expect(t.loyalty.recordAbonementVisit).toHaveBeenCalledTimes(2);
+    expect(t.loyalty.recordVisit).toHaveBeenCalledTimes(2);
     expect(t.counter.balance).toBe(9);
   });
 
@@ -191,7 +197,7 @@ describe('AbonementVisitsService.syncBookingVisits', () => {
     t.booking.status = BookingStatus.NO_SHOW;
     await t.service.syncBookingVisits('b1', actor);
     expect(t.decisions.get('i1')).toBe(false);
-    expect(t.loyalty.recordAbonementVisit).not.toHaveBeenCalled();
+    expect(t.loyalty.recordVisit).not.toHaveBeenCalled();
     t.booking.status = BookingStatus.CONFIRMED;
     await t.service.syncBookingVisits('b1', actor);
     expect(t.decisions.size).toBe(0);
@@ -203,8 +209,8 @@ describe('AbonementVisitsService.syncBookingVisits', () => {
     await t.service.syncBookingVisits('b1', actor);
     t.booking.status = BookingStatus.COMPLETED;
     await t.service.syncBookingVisits('b1', actor);
-    expect(t.loyalty.recordAbonementVisit).toHaveBeenCalledTimes(1);
-    expect(t.loyalty.reverseAbonementVisit).not.toHaveBeenCalled();
+    expect(t.loyalty.recordVisit).toHaveBeenCalledTimes(1);
+    expect(t.loyalty.reverseVisit).not.toHaveBeenCalled();
     expect(t.counter.balance).toBe(9);
   });
 
@@ -212,11 +218,11 @@ describe('AbonementVisitsService.syncBookingVisits', () => {
     const closed = setup({ status: LoyaltyAccountStatus.VOIDED });
     closed.booking.status = BookingStatus.COMPLETED;
     await closed.service.syncBookingVisits('b1', actor);
-    expect(closed.loyalty.recordAbonementVisit).not.toHaveBeenCalled();
+    expect(closed.loyalty.recordVisit).not.toHaveBeenCalled();
     const empty = setup({ balance: 0 });
     empty.booking.status = BookingStatus.COMPLETED;
     await empty.service.syncBookingVisits('b1', actor);
-    expect(empty.loyalty.recordAbonementVisit).not.toHaveBeenCalled();
+    expect(empty.loyalty.recordVisit).not.toHaveBeenCalled();
   });
 
   it('does nothing for a booking without abonements', async () => {
@@ -225,6 +231,6 @@ describe('AbonementVisitsService.syncBookingVisits', () => {
     t.booking.items[0].abonementCounterId = null;
     t.booking.status = BookingStatus.COMPLETED;
     await t.service.syncBookingVisits('b1', actor);
-    expect(t.loyalty.lockAccounts).not.toHaveBeenCalled();
+    expect(t.loyalty.lockAbonementAccounts).not.toHaveBeenCalled();
   });
 });

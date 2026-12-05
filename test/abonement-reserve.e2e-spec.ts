@@ -360,8 +360,8 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
         const read = await readers(w);
         expect(read.fromCoverage.get(counter.id)).toBe(held);
         expect(read.cabinet.get(counter.id)).toBe(held);
-        expect(read.publicRemaining.get(account.name)).toBe(10 - held);
-        expect(read.coverageRemaining.get(account.name)).toBe(10 - held);
+        expect(read.publicRemaining.get(account.name ?? '')).toBe(10 - held);
+        expect(read.coverageRemaining.get(account.name ?? '')).toBe(10 - held);
 
         const detail = await w.cabinet.detail(w.brand.id, account.id);
         expect(detail.reserved.get(counter.id)).toBe(held);
@@ -413,8 +413,8 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
       ]);
       expect(read.fromCoverage).toEqual(expected);
       expect(read.cabinet).toEqual(expected);
-      expect(read.publicRemaining.get(account.name)).toBe(8 + 8);
-      expect(read.coverageRemaining.get(account.name)).toBe(8 + 8);
+      expect(read.publicRemaining.get(account.name ?? '')).toBe(8 + 8);
+      expect(read.coverageRemaining.get(account.name ?? '')).toBe(8 + 8);
 
       const excluded = await readers(w, second.id);
       expect(excluded.fromCoverage).toEqual(

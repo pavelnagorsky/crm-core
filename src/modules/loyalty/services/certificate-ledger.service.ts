@@ -1,0 +1,220 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { BrandService } from '../../brand/services/brand.service.js';
+import { CERTIFICATE_UNIQUE_ATTEMPTS } from '../constants/loyalty.constants.js';
+import { LOYALTY_ACCOUNT_INCLUDE } from '../constants/loyalty-account.include.js';
+import { LoyaltyAccountStatus } from '../enums/loyalty-account-status.enum.js';
+import { LoyaltyAccountType } from '../enums/loyalty-account-type.enum.js';
+import { LoyaltyEntryKind } from '../enums/loyalty-entry-kind.enum.js';
+import { AccountLedgerPart } from '../interfaces/account-ledger-part.interface.js';
+import { IssueCertificateInput } from '../interfaces/issue-certificate-input.interface.js';
+import { LoyaltyAccountChange } from '../interfaces/loyalty-account-change.interface.js';
+import { LoyaltyAccountWithLocations } from '../interfaces/loyalty-account-with-locations.interface.js';
+import { LoyaltyEntryMeta } from '../interfaces/loyalty-entry-meta.interface.js';
+import {
+  generateCertificateCode,
+  generatePublicToken,
+} from '../rules/certificate-code.rules.js';
+import { certificateValidUntil } from '../rules/certificate-validity.rules.js';
+import {
+  planClientLink,
+  planExpire,
+  planExtend,
+  planIssue,
+  planVoid,
+} from '../rules/loyalty-ledger.rules.js';
+import { LoyaltyJournalService } from './loyalty-journal.service.js';
+
+type Tx = Prisma.TransactionClient;
+
+/**
+ * Journal lines of a gift certificate: one balance of money (docs/loyalty-stage1-api.md). The sale,
+ * and its part of the operations every type has (`AccountLedgerPart`).
+ */
+@Injectable()
+export class CertificateLedgerService implements AccountLedgerPart {
+  constructor(
+    private readonly brands: BrandService,
+    private readonly journal: LoyaltyJournalService,
+  ) {}
+
+  /** A new ACTIVE certificate of a confirmed sale line, with its ISSUE line. */
+  async issue(tx: Tx, input: IssueCertificateInput): Promise<LoyaltyAccountWithLocations> {
+    const { terms } = input;
+    const plan = planIssue(terms.amount);
+    const serialNumber = await this.brands.nextCertificateNumber(tx, input.brandId);
+    const code = await this.unique(tx, generateCertificateCode, (value) => ({ code: value }));
+    const publicToken = await this.unique(tx, generatePublicToken, (value) => ({
+      publicToken: value,
+    }));
+    const validUntil = certificateValidUntil(
+      input.issuedAt,
+      input.timezone,
+      terms.validityValue,
+      terms.validityUnit,
+    );
+    const account = await tx.loyaltyAccount.create({
+      data: {
+        brandId: input.brandId,
+        type: LoyaltyAccountType.CERTIFICATE,
+        status: plan.status,
+        templateId: terms.templateId,
+        code,
+        serialNumber,
+        publicToken,
+        name: terms.name,
+        initialAmount: terms.amount,
+        balance: plan.balance,
+        currency: input.currency,
+        validUntil: TimeUtils.dateOnly(validUntil),
+        timezone: input.timezone,
+        forServices: terms.forServices,
+        forProducts: terms.forProducts,
+        allLocations: terms.allLocations,
+        terms: terms.terms,
+        soldLocationId: input.soldLocationId,
+        orderId: input.orderId,
+        orderItemId: input.orderItemId,
+        sellerStaffId: input.sellerStaffId,
+        issuedAt: input.issuedAt,
+        locations: terms.allLocations
+          ? undefined
+          : {
+              createMany: {
+                data: [...new Set(terms.locationIds)].map((locationId) => ({
+                  locationId,
+                })),
+              },
+            },
+      },
+      include: LOYALTY_ACCOUNT_INCLUDE,
+    });
+    await this.journal.writeEntries(tx, account, plan.entries, {
+      occurredAt: input.issuedAt,
+      actor: input.actor,
+      locationId: input.soldLocationId,
+      orderId: input.orderId,
+    });
+    return account;
+  }
+
+  /** EXPIRE of the balance (EXPIRED), or USED without a line at balance 0. */
+  async expire(
+    tx: Tx,
+    account: LoyaltyAccountWithLocations,
+    meta: LoyaltyEntryMeta,
+  ): Promise<LoyaltyAccountChange> {
+    const plan = planExpire(account);
+    if (!plan) return { account, changed: false };
+    await this.journal.writeEntries(tx, account, plan.entries, meta);
+    return {
+      account: await this.journal.saveState(tx, account.id, plan, {}),
+      changed: true,
+    };
+  }
+
+  /** EXTEND; an EXPIRED certificate gets back what burnt since its last extension. */
+  async extend(
+    tx: Tx,
+    account: LoyaltyAccountWithLocations,
+    validUntil: Date,
+    meta: LoyaltyEntryMeta,
+  ): Promise<LoyaltyAccountWithLocations> {
+    const burnt =
+      account.status === LoyaltyAccountStatus.EXPIRED
+        ? await this.burntSinceLastExtend(tx, account.id)
+        : new Prisma.Decimal(0);
+    const plan = planExtend(account, burnt);
+    await this.journal.writeEntries(
+      tx,
+      account,
+      plan.entries.map((entry) => ({
+        ...entry,
+        validUntilFrom: account.validUntil,
+        validUntilTo: validUntil,
+      })),
+      meta,
+    );
+    return this.journal.saveState(tx, account.id, plan, { validUntil });
+  }
+
+  /** VOID of the whole balance, the refund on the line; null when already VOIDED. */
+  async void(
+    tx: Tx,
+    account: LoyaltyAccountWithLocations,
+    meta: LoyaltyEntryMeta,
+    refundAmount: Prisma.Decimal | null,
+  ): Promise<LoyaltyAccountWithLocations | null> {
+    const plan = planVoid(account);
+    if (!plan) return null;
+    await this.journal.writeEntries(
+      tx,
+      account,
+      plan.entries.map((entry, index) => ({
+        ...entry,
+        refundAmount: index === plan.entries.length - 1 ? refundAmount : null,
+      })),
+      meta,
+    );
+    return this.journal.saveState(tx, account.id, plan, {
+      voidedAt: new Date(),
+      voidReason: meta.reason ?? null,
+    });
+  }
+
+  /** Link to a client or unlink (null); not on VOIDED (409 CERTIFICATE_VOIDED). */
+  async changeClient(
+    tx: Tx,
+    account: LoyaltyAccountWithLocations,
+    clientId: string | null,
+    meta: LoyaltyEntryMeta,
+  ): Promise<LoyaltyAccountChange> {
+    const plan = planClientLink(account);
+    if (account.clientId === clientId) return { account, changed: false };
+    await this.journal.writeEntries(
+      tx,
+      account,
+      plan.entries.map((entry) => ({ ...entry, clientId })),
+      meta,
+    );
+    return {
+      account: await this.journal.saveState(tx, account.id, plan, {
+        clientId,
+        clientLinkedAt: clientId ? new Date() : null,
+      }),
+      changed: true,
+    };
+  }
+
+  /** What EXPIRE lines wrote off since the last EXTEND, positive. */
+  private async burntSinceLastExtend(tx: Tx, accountId: string): Promise<Prisma.Decimal> {
+    const since = await this.journal.lastExtendAt(tx, accountId);
+    const burnt = await tx.loyaltyEntry.aggregate({
+      where: {
+        accountId,
+        kind: LoyaltyEntryKind.EXPIRE,
+        ...(since ? { createdAt: { gt: since } } : {}),
+      },
+      _sum: { amount: true },
+    });
+    return (burnt._sum.amount ?? new Prisma.Decimal(0)).neg();
+  }
+
+  /** A random value not taken yet; the unique index stays the final guard. */
+  private async unique(
+    tx: Tx,
+    generate: () => string,
+    where: (value: string) => Prisma.LoyaltyAccountWhereUniqueInput,
+  ): Promise<string> {
+    for (let attempt = 0; attempt < CERTIFICATE_UNIQUE_ATTEMPTS; attempt++) {
+      const value = generate();
+      const taken = await tx.loyaltyAccount.findUnique({
+        where: where(value),
+        select: { id: true },
+      });
+      if (!taken) return value;
+    }
+    throw new Error('No free certificate code or token');
+  }
+}

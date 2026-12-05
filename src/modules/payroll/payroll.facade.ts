@@ -3,8 +3,10 @@ import { Prisma } from '@prisma/client';
 import { CommissionSyncDifference } from './earnings/interfaces/commission-sync-difference.interface.js';
 import { CommissionSyncSource } from './earnings/interfaces/commission-sync-source.interface.js';
 import { CommissionSyncTrigger } from './earnings/interfaces/commission-sync-trigger.interface.js';
+import { EarningPlacement } from './earnings/interfaces/earning-placement.interface.js';
 import { StaffEarningSyncService } from './earnings/services/staff-earning-sync.service.js';
 import { LockedPayrollRange } from './periods/interfaces/locked-payroll-range.interface.js';
+import { EarningPlacementPolicy } from './periods/services/earning-placement.policy.js';
 import { PayrollPeriodService } from './periods/services/payroll-period.service.js';
 
 /** What other modules may ask of payroll. */
@@ -13,6 +15,7 @@ export class PayrollFacade {
   constructor(
     private readonly sync: StaffEarningSyncService,
     private readonly periods: PayrollPeriodService,
+    private readonly placement: EarningPlacementPolicy,
   ) {}
 
   /**
@@ -33,6 +36,20 @@ export class PayrollFacade {
     source: CommissionSyncSource,
   ): Promise<CommissionSyncDifference[]> {
     return this.sync.differences(tx, source);
+  }
+
+  /**
+   * Where a commission row of `originalOn` written at `changedAt` goes: its own day when that is
+   * open, else the first open day with `correctsEarnedOn`. Holds the covering periods FOR SHARE.
+   */
+  place(
+    tx: Prisma.TransactionClient,
+    locationId: string,
+    timezone: string,
+    originalOn: Date,
+    changedAt: Date,
+  ): Promise<EarningPlacement> {
+    return this.placement.place(tx, locationId, timezone, originalOn, changedAt);
   }
 
   /** Closed (approved or paid) periods of the location that touch [from, to]; read-only. */

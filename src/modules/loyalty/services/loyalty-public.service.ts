@@ -1,4 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { soldAccount } from '../rules/loyalty-sale.rules.js';
+import { Sold } from '../interfaces/sold.interface.js';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -75,7 +77,7 @@ export class LoyaltyPublicService {
     clientId: string,
     locationId: string,
     now = new Date(),
-  ): Promise<LoyaltyAccountWithLocations[]> {
+  ): Promise<Sold<LoyaltyAccountWithLocations>[]> {
     const linked = await this.db.loyaltyAccount.findMany({
       where: {
         brandId,
@@ -86,11 +88,13 @@ export class LoyaltyPublicService {
       include: LOYALTY_ACCOUNT_INCLUDE,
       orderBy: [{ validUntil: 'asc' }, { issuedAt: 'asc' }],
     });
-    return linked.filter(
-      (account) =>
-        this.statusAt(account, locationId, now) ===
-        PublicCertificateStatus.ACTIVE,
-    );
+    return linked
+      .filter(
+        (account) =>
+          this.statusAt(account, locationId, now) ===
+          PublicCertificateStatus.ACTIVE,
+      )
+      .map(soldAccount);
   }
 
   private statusAt(
@@ -101,7 +105,7 @@ export class LoyaltyPublicService {
     return publicCertificateStatus(
       account,
       locationId,
-      certificateToday(now, account.timezone),
+      certificateToday(now, soldAccount(account).timezone),
     );
   }
 }

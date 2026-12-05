@@ -5,7 +5,9 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
-import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
+import { LoyaltyAccountType } from '../../loyalty/enums/loyalty-account-type.enum.js';
+import { LoyaltyLedgerFacade } from '../../loyalty/loyalty-ledger.facade.js';
+import { formatCertificateCode } from '../../loyalty/rules/certificate-code.rules.js';
 import {
   PAYMENT_REPLACEMENT_VOID_REASON,
   PAYMENT_UNDO_VOID_REASON,
@@ -50,6 +52,8 @@ import {
 } from '../rules/payment-void.rules.js';
 
 type Accounts = Map<string, LoyaltyAccountWithLocations>;
+/** The account a CERTIFICATE payment record moves: payments call the ledger by account type. */
+const CERTIFICATE = LoyaltyAccountType.CERTIFICATE;
 
 const operationInclude = {
   payments: { orderBy: [{ method: 'asc' }, { id: 'asc' }] },
@@ -83,7 +87,7 @@ function certificateAccountIds(
  */
 @Injectable()
 export class PaymentLedgerService {
-  constructor(private readonly loyalty: LoyaltyFacade) {}
+  constructor(private readonly loyalty: LoyaltyLedgerFacade) {}
 
   /** First lock of a keyed payment action, taken before any read. */
   async lockKey(
@@ -206,8 +210,9 @@ export class PaymentLedgerService {
     });
     for (const record of operation.payments)
       if (record.method === PaymentMethod.CERTIFICATE && record.accountId)
-        await this.loyalty.redeem(tx, {
+        await this.loyalty.redeem(tx, CERTIFICATE, {
           accountId: record.accountId,
+          brandId: context.brandId,
           amount: record.amount,
           paymentId: record.id,
           paymentOperationId: operation.id,
@@ -270,7 +275,7 @@ export class PaymentLedgerService {
     });
     const [record] = operation.payments;
     if (command.accountId)
-      await this.loyalty.refund(tx, {
+      await this.loyalty.refund(tx, CERTIFICATE, {
         accountId: command.accountId,
         amount: command.amount,
         paymentId: record.id,
@@ -375,17 +380,17 @@ export class PaymentLedgerService {
   ): void {
     if (!parts.length) return;
     const scoped = parts.map((part) => {
-      const account = accounts.get(part.accountId) ?? null;
+      const account = accounts.get(part.accountId);
       if (!account)
         throw new AppException(
           ErrorCode.CERTIFICATE_NOT_FOUND,
           HttpStatus.NOT_FOUND,
           { accountId: part.accountId },
         );
-      this.loyalty.assertCanRedeem(account, {
+      this.loyalty.assertCanRedeem(CERTIFICATE, account, {
         brandId: at.brandId,
         locationId: at.locationId,
-        payDay: this.loyalty.redeemDay(account, at.occurredAt),
+        occurredAt: at.occurredAt,
         amount: part.amount,
       });
       return {
@@ -467,7 +472,7 @@ export class PaymentLedgerService {
       // A refund to a certificate is never voided (assertVoidNotCertificateRefund).
       if (record.type !== PaymentType.PAYMENT) continue;
       const keepClientLink = keepLinkOf.has(record.accountId);
-      const account = await this.loyalty.reverseRedeem(tx, {
+      const account = await this.loyalty.reverseRedeem(tx, CERTIFICATE, {
         accountId: record.accountId,
         amount: record.amount,
         paymentId: record.id,
@@ -597,7 +602,7 @@ export class PaymentLedgerService {
     return new Map(
       [...accounts.values()].flatMap((account) =>
         account.code
-          ? [[account.id, this.loyalty.formatCode(account.code)] as const]
+          ? [[account.id, formatCertificateCode(account.code)] as const]
           : [],
       ),
     );

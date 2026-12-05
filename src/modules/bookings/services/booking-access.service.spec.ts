@@ -101,4 +101,48 @@ describe('Booking access by participation', () => {
       service.assertEdit(tokenPayload('STAFF'), own),
     ).resolves.toBeUndefined();
   });
+
+  it('checks the permissions of each action as its endpoint does', async () => {
+    const completed = { ...own, status: BookingStatus.COMPLETED };
+    const item = own.items[0];
+
+    // A master edits their visit, but a custom price needs sale-price:override.
+    await expect(
+      service.assertUpdate(tokenPayload('STAFF'), own, { notes: 'Чай' } as never),
+    ).resolves.toBeUndefined();
+    await expect(
+      service.assertUpdate(tokenPayload('STAFF'), own, {
+        items: [{ id: item.id, customPrice: '10.00' }],
+      } as never),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.assertUpdate(tokenPayload('MANAGER'), completed, {
+        items: [{ id: item.id, customPrice: '10.00' }],
+      } as never),
+    ).resolves.toBeUndefined();
+
+    // Taking a visit out of COMPLETED needs order-return:write.
+    await expect(
+      service.assertStatusChange(tokenPayload('STAFF'), completed, BookingStatus.NO_SHOW),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.assertStatusChange(tokenPayload('STAFF'), own, BookingStatus.COMPLETED),
+    ).resolves.toBeUndefined();
+    await expect(
+      service.assertCancel(tokenPayload('STAFF'), completed),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.assertCancel(tokenPayload('MANAGER'), completed),
+    ).resolves.toBeUndefined();
+
+    // Deleting needs booking-delete:write, a completed visit order-return:write too.
+    const deleter = tokenPayload('STAFF');
+    expect(() => service.assertDelete(deleter, own)).toThrow(ForbiddenException);
+    addGrant(deleter.permissions!['L:location-1'], Write(Claim.BOOKING_DELETE));
+    expect(() => service.assertDelete(deleter, own)).not.toThrow();
+    expect(() => service.assertDelete(deleter, completed)).toThrow(
+      ForbiddenException,
+    );
+    expect(() => service.assertDelete(tokenPayload('OWNER'), completed)).not.toThrow();
+  });
 });

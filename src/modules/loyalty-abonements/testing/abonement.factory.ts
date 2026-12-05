@@ -7,14 +7,15 @@ import {
   ValidityUnit,
 } from '@prisma/client';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
+import { Sold } from '../../loyalty/interfaces/sold.interface.js';
 import { AbonementRow } from '../interfaces/abonement-row.interface.js';
 
 export const d = (value: string) => new Prisma.Decimal(value);
 
 /** An abonement account as the ledger holds it: 10 visits for 450, started 1 Dec. */
 export function abonementAccount(
-  overrides: Partial<LoyaltyAccountWithLocations> = {},
-): LoyaltyAccountWithLocations {
+  overrides: Partial<Sold<LoyaltyAccountWithLocations>> = {},
+): Sold<LoyaltyAccountWithLocations> {
   return {
     id: 'a1',
     brandId: 'brand',

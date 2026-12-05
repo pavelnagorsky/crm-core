@@ -15,7 +15,10 @@ import { CertificateOrderReadsService } from './services/certificate-order-reads
 import { CertificateTemplatesService } from './services/certificate-templates.service.js';
 import { LoyaltyAccountsService } from './services/loyalty-accounts.service.js';
 import { LoyaltyAnalyticsService } from './services/loyalty-analytics.service.js';
-import { LoyaltyLedgerService } from './services/loyalty-ledger.service.js';
+import { AbonementLedgerService } from './services/abonement-ledger.service.js';
+import { CertificateLedgerService } from './services/certificate-ledger.service.js';
+import { LoyaltyJournalService } from './services/loyalty-journal.service.js';
+import { LoyaltyLedgerFacade } from './loyalty-ledger.facade.js';
 import { LoyaltyPublicService } from './services/loyalty-public.service.js';
 
 /** Loyalty: gift certificates and abonements, their templates and the balance journal (docs/loyalty-stage1-api.md, docs/loyalty-stage3-api.md). */
@@ -35,12 +38,20 @@ import { LoyaltyPublicService } from './services/loyalty-public.service.js';
     AbonementReserveQuery,
     CertificateTemplatesService,
     LoyaltyAccountsService,
-    LoyaltyLedgerService,
+    LoyaltyJournalService,
+    CertificateLedgerService,
+    AbonementLedgerService,
+    LoyaltyLedgerFacade,
     LoyaltyPublicService,
     LoyaltyAnalyticsService,
     CertificateOrderReadsService,
     LoyaltyFacade,
   ],
-  exports: [LoyaltyFacade, AbonementPublicReadsService],
+  exports: [
+    LoyaltyFacade,
+    LoyaltyLedgerFacade,
+    AbonementLedgerService,
+    AbonementPublicReadsService,
+  ],
 })
 export class LoyaltyModule {}
