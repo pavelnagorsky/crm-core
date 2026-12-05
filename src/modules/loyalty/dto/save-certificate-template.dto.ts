@@ -39,11 +39,13 @@ export class SaveCertificateTemplateDto implements CertificateTemplateInput {
   amount?: string | null;
 
   @IsOptionalPositivePrice(
-    'RANGE: required, 1.00 <= minAmount < maxAmount <= 100000.00. Saved as null with FIXED.',
+    'RANGE: required, 1.00-100000.00. Saved as null with FIXED.',
   )
   minAmount?: string | null;
 
-  @IsOptionalPositivePrice('RANGE: required. Saved as null with FIXED.')
+  @IsOptionalPositivePrice(
+    'RANGE: optional, minAmount < maxAmount <= 100000.00; null: a sale goes up to 100000.00. Saved as null with FIXED.',
+  )
   maxAmount?: string | null;
 
   @ApiProperty({

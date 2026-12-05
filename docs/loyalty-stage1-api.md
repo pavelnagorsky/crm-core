@@ -180,8 +180,8 @@ SaveCertificateTemplateDto {
   name: string;                       // 1-100
   amountType: CertificateAmountType;
   amount?: string | null;             // FIXED: обязателен, 1.00-100000.00
-  minAmount?: string | null;          // RANGE: обязательны, 1.00 <= min < max <= 100000.00
-  maxAmount?: string | null;
+  minAmount?: string | null;          // RANGE: обязателен, 1.00-100000.00
+  maxAmount?: string | null;          // RANGE: необязателен, min < max <= 100000.00; null - продажа до 100000.00
   validityValue: number;              // DAY: 1-1095, MONTH: 1-36
   validityUnit: CertificateValidityUnit;
   forServices: boolean;               // хотя бы один из двух true (400 CERTIFICATE_SCOPE_EMPTY)
@@ -217,7 +217,7 @@ CertificateTemplateDto extends SaveCertificateTemplateDto (без locationIds) {
 ```ts
 OrderCertificateItemDto {
   templateId: string;
-  amount?: string | null;         // RANGE: обязателен, в [minAmount, maxAmount]; FIXED: игнорируется
+  amount?: string | null;         // RANGE: обязателен, в [minAmount, maxAmount ?? 100000.00]; FIXED: игнорируется
   sellerStaffId?: string | null;  // как у товара
 }
 ```

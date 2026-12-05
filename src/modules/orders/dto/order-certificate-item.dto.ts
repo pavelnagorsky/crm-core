@@ -14,7 +14,7 @@ export class OrderCertificateItemDto {
   templateId: string;
 
   @IsOptionalPositivePrice(
-    'RANGE templates: required, within [minAmount, maxAmount] (400 VALIDATION_ERROR { field: amount }). FIXED: ignored, the template amount is the nominal.',
+    'RANGE templates: required, within [minAmount, maxAmount], or [minAmount, 100000.00] without maxAmount (400 VALIDATION_ERROR { field: amount }). FIXED: ignored, the template amount is the nominal.',
   )
   amount?: string | null;
 

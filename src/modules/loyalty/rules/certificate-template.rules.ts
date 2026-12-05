@@ -61,9 +61,12 @@ export function certificateTemplateData(
     amount = amountInRange(input.amount, 'amount');
   } else {
     minAmount = amountInRange(input.minAmount, 'minAmount');
-    maxAmount = amountInRange(input.maxAmount, 'maxAmount');
-    if (!minAmount.lt(maxAmount))
-      invalid('maxAmount', 'maxAmount must be greater than minAmount');
+    // Without its own upper bound a sale is capped only by the platform maximum.
+    if (input.maxAmount !== null && input.maxAmount !== undefined) {
+      maxAmount = amountInRange(input.maxAmount, 'maxAmount');
+      if (!minAmount.lt(maxAmount))
+        invalid('maxAmount', 'maxAmount must be greater than minAmount');
+    }
   }
   const maxValidity =
     input.validityUnit === ValidityUnit.MONTH
@@ -102,7 +105,10 @@ export function certificateTemplateData(
   };
 }
 
-/** The nominal of a sale: the FIXED amount, or the chosen RANGE amount within its bounds. */
+/**
+ * The nominal of a sale: the FIXED amount, or the chosen RANGE amount from minAmount up to
+ * maxAmount, or up to the platform maximum when the template has no maxAmount.
+ */
 export function certificateSaleAmount(
   template: {
     amountType: CertificateAmountType;
@@ -117,15 +123,11 @@ export function certificateSaleAmount(
   if (chosen === null || chosen === undefined)
     invalid('amount', 'amount is required for a certificate with a range');
   const amount = new Prisma.Decimal(chosen);
-  if (
-    !template.minAmount ||
-    !template.maxAmount ||
-    amount.lt(template.minAmount) ||
-    amount.gt(template.maxAmount)
-  )
+  const max = template.maxAmount ?? MAX;
+  if (!template.minAmount || amount.lt(template.minAmount) || amount.gt(max))
     invalid(
       'amount',
-      `amount must be within ${template.minAmount?.toFixed(2)}-${template.maxAmount?.toFixed(2)}`,
+      `amount must be within ${template.minAmount?.toFixed(2)}-${max.toFixed(2)}`,
     );
   return amount;
 }

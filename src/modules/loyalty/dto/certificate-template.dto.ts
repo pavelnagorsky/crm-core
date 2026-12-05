@@ -25,7 +25,10 @@ export class CertificateTemplateDto {
   @ApiPrice({ nullable: true, description: 'RANGE only.' })
   minAmount: string | null;
 
-  @ApiPrice({ nullable: true, description: 'RANGE only.' })
+  @ApiPrice({
+    nullable: true,
+    description: 'RANGE only; null: a sale goes up to 100000.00.',
+  })
   maxAmount: string | null;
 
   @ApiProperty({ type: Number })

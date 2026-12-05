@@ -68,6 +68,10 @@ describe('certificateTemplateData', () => {
     expect(field({ ...range, maxAmount: '10.00' })).toBe('maxAmount');
     expect(field({ ...range, maxAmount: '9.00' })).toBe('maxAmount');
     expect(field({ ...range, maxAmount: '100001.00' })).toBe('maxAmount');
+    expect(failure({ ...range, maxAmount: null })).toBeNull();
+    expect(
+      certificateTemplateData({ ...range, maxAmount: undefined }).maxAmount,
+    ).toBeNull();
   });
 
   it('checks the validity per unit', () => {
@@ -146,5 +150,16 @@ describe('certificateSaleAmount', () => {
     expect(() => certificateSaleAmount(range, '9.99')).toThrow(AppException);
     expect(() => certificateSaleAmount(range, '50.01')).toThrow(AppException);
     expect(() => certificateSaleAmount(range, null)).toThrow(AppException);
+  });
+
+  it('caps a RANGE without maxAmount at the platform maximum', () => {
+    const open = { ...range, maxAmount: null };
+    expect(certificateSaleAmount(open, '100000.00').toFixed(2)).toBe(
+      '100000.00',
+    );
+    expect(() => certificateSaleAmount(open, '9.99')).toThrow(AppException);
+    expect(() => certificateSaleAmount(open, '100000.01')).toThrow(
+      AppException,
+    );
   });
 });
