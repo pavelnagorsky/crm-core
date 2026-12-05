@@ -6,10 +6,15 @@ const actor = {
 } as const;
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
+import {
+  SupplierDeactivated,
+  SupplierUpdated,
+} from '../events/supplier.events.js';
 import { SuppliersService } from './suppliers.service.js';
 
 function setup() {
-  const events = { publish: vi.fn() };
+  const events = new RecordingPublisher();
   const db = {
     supplier: {
       create: vi.fn(),
@@ -26,7 +31,7 @@ function setup() {
   return {
     db,
     events,
-    service: new SuppliersService(db as never, events as never),
+    service: new SuppliersService(db as never, events.publisher),
   };
 }
 
@@ -43,37 +48,33 @@ describe('SuppliersService', () => {
     db.supplier.findFirst.mockResolvedValue(supplier);
     db.supplier.update.mockResolvedValueOnce({ ...supplier, taxId: 'new-tax' });
     await service.update('brand', 'supplier', { taxId: 'new-tax' }, actor);
-    expect(events.publish).toHaveBeenCalledWith(
-      db,
-      expect.objectContaining({ type: 'supplier.updated' }),
-      expect.objectContaining({
-        brandId: 'brand',
-        actor,
-        data: { supplierId: 'supplier' },
-        audit: expect.objectContaining({
-          eventType: 'SUPPLIER_UPDATED',
-          payload: {
-            title: 'Acme',
-            changes: [{ field: 'taxId', from: 'old-tax', to: 'new-tax' }],
-          },
-        }),
-      }),
-    );
+    const updated = events.expectPublished(SupplierUpdated, {
+      supplierId: 'supplier',
+    });
+    expect(updated.tx).toBe(db);
+    expect(updated.input).toMatchObject({
+      brandId: 'brand',
+      actor,
+      audit: {
+        eventType: 'SUPPLIER_UPDATED',
+        payload: {
+          title: 'Acme',
+          changes: [{ field: 'taxId', from: 'old-tax', to: 'new-tax' }],
+        },
+      },
+    });
     db.supplier.update.mockResolvedValueOnce({ ...supplier, isActive: false });
     await service.deactivate('brand', 'supplier', actor);
-    expect(events.publish).toHaveBeenCalledWith(
-      db,
-      expect.objectContaining({ type: 'supplier.deactivated' }),
-      expect.objectContaining({
-        audit: expect.objectContaining({
-          eventType: 'SUPPLIER_DEACTIVATED',
-          payload: {
-            title: 'Acme',
-            changes: [{ field: 'isActive', from: 'true', to: 'false' }],
-          },
-        }),
-      }),
-    );
+    expect(
+      events.expectPublished(SupplierDeactivated, { supplierId: 'supplier' })
+        .input.audit,
+    ).toMatchObject({
+      eventType: 'SUPPLIER_DEACTIVATED',
+      payload: {
+        title: 'Acme',
+        changes: [{ field: 'isActive', from: 'true', to: 'false' }],
+      },
+    });
   });
 
   it('does not record a supplier update when saving fails', async () => {
@@ -87,7 +88,7 @@ describe('SuppliersService', () => {
     await expect(
       service.update('brand', 'supplier', { name: 'New name' }, actor),
     ).rejects.toThrow('Save failed');
-    expect(events.publish).not.toHaveBeenCalled();
+    events.expectNotPublished();
   });
   it('creates a supplier with a normalized unique name key', async () => {
     const { service, db } = setup();

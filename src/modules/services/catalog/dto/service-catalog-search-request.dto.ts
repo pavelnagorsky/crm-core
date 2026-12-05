@@ -1,9 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   IsEnum,
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
+  Min,
   MaxLength,
 } from 'class-validator';
 import { PaginationRequestDto } from '../../../../shared/dto/pagination-request.dto.js';
@@ -12,6 +16,14 @@ import { ServiceSearchOrderBy } from '../../enums/service-search-order-by.enum.j
 import { ServiceStatus } from '../../enums/service-status.enum.js';
 
 export class ServiceCatalogSearchRequestDto extends PaginationRequestDto<ServiceSearchOrderBy> {
+  /** The CRM picks services for price rules and bundles from one page of up to 500. */
+  @ApiProperty({ type: Number, default: 25, maximum: 500 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  override pageSize: number = 25;
+
   @ApiProperty({
     type: String,
     required: false,

@@ -10,6 +10,7 @@ import { LoyaltyFacade } from './loyalty.facade.js';
 import { AbonementPublicReadsService } from './services/abonement-public-reads.service.js';
 import { AbonementTemplatesService } from './services/abonement-templates.service.js';
 import { AbonementCoverageService } from './services/abonement-coverage.service.js';
+import { AbonementReserveQuery } from './services/abonement-reserve.query.js';
 import { CertificateOrderReadsService } from './services/certificate-order-reads.service.js';
 import { CertificateTemplatesService } from './services/certificate-templates.service.js';
 import { LoyaltyAccountsService } from './services/loyalty-accounts.service.js';
@@ -31,6 +32,7 @@ import { LoyaltyPublicService } from './services/loyalty-public.service.js';
     AbonementPublicReadsService,
     AbonementTemplatesService,
     AbonementCoverageService,
+    AbonementReserveQuery,
     CertificateTemplatesService,
     LoyaltyAccountsService,
     LoyaltyLedgerService,

@@ -37,16 +37,18 @@ function setup(remindedBefore: { subjectId: string; data: unknown }[] = []) {
   };
   const loyalty = {
     lockAccounts: vi.fn(async (..._args: unknown[]) => new Map(accounts.map((row) => [row.id, row]))),
+    // a2 has its only visit held by a booking: nothing free to remind of.
+    abonementReserve: vi.fn(async (..._args: unknown[]) => ({
+      held: [],
+      byCounter: new Map([['k2', 1]]),
+    })),
   };
-  // a2 has its only visit held by a booking: nothing free to remind of.
-  const reserve = { reserved: vi.fn(async (..._args: unknown[]) => new Map([['k2', 1]])) };
   const publisher = { publish: vi.fn() };
   const term = { startIfDue: vi.fn(), expireIfDue: vi.fn() };
   const service = new AbonementExpiryService(
     db as never,
     loyalty as never,
     term as never,
-    reserve as never,
     publisher as never,
   );
   return { service, publisher, accounts };

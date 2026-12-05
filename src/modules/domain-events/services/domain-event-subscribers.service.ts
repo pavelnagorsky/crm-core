@@ -5,32 +5,31 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
+import { DiscoveryService } from '@nestjs/core';
 import { JobWithMetadata } from 'pg-boss';
 import { runsBackgroundWork } from '../../../config/app-role.config.js';
 import { IAppConfig } from '../../../config/interfaces/app-config.interface.js';
 import { JobQueueService } from '../../../shared/queue/job-queue.service.js';
 import {
+  deadLetterQueueOf,
+  DOMAIN_EVENT_DEAD_LETTER_OPTIONS,
   DOMAIN_EVENT_QUEUE_OPTIONS,
-  DOMAIN_EVENT_SUBSCRIBER,
   DOMAIN_EVENT_WORKER_CONCURRENCY,
-  ON_DOMAIN_EVENT,
+  DOMAIN_EVENT_WORKER_POLLING_SECONDS,
 } from '../constants/domain-events.constants.js';
+import {
+  domainEventRoutesOf,
+  routeDomainEvent,
+} from '../domain-event-routes.js';
 import { DomainEventMessage } from '../interfaces/domain-event-message.interface.js';
-import { DomainEventType } from '../interfaces/domain-event-type.interface.js';
+import { DomainEventRoutes } from '../interfaces/domain-event-routes.interface.js';
 import { DomainEventMetrics } from './domain-event-metrics.service.js';
-
-type Handler = (message: DomainEventMessage) => Promise<unknown>;
-
-interface Subscriber {
-  queue: string;
-  handlers: Map<string, Handler[]>;
-}
 
 /**
  * Finds `@DomainEventSubscriber` providers at start, subscribes their queue to the types of their
  * `@OnDomainEvent` methods and, where background work runs, works the queue: each job is one event,
- * routed to the methods of its type. A failed handler fails the job, pg-boss retries it.
+ * routed to the methods of its type. A failed handler fails the job, pg-boss retries it; after the
+ * last attempt the job goes to the queue's dead-letter queue (`<queue>.dead-letter`).
  */
 @Injectable()
 export class DomainEventSubscribers
@@ -42,8 +41,6 @@ export class DomainEventSubscribers
 
   constructor(
     private readonly discovery: DiscoveryService,
-    private readonly scanner: MetadataScanner,
-    private readonly reflector: Reflector,
     private readonly jobQueue: JobQueueService,
     config: ConfigService,
     private readonly metrics: DomainEventMetrics,
@@ -55,16 +52,22 @@ export class DomainEventSubscribers
     const subscribers = this.collect();
     await this.jobQueue.onReady(async (boss) => {
       for (const subscriber of subscribers) {
-        await boss.createQueue(subscriber.queue, DOMAIN_EVENT_QUEUE_OPTIONS);
-        // createQueue leaves an existing queue as it was; this applies changed options.
-        await boss.updateQueue(subscriber.queue, DOMAIN_EVENT_QUEUE_OPTIONS);
+        const deadLetter = deadLetterQueueOf(subscriber.queue);
+        // createQueue leaves an existing queue as it was; updateQueue applies changed options.
+        await boss.createQueue(deadLetter, DOMAIN_EVENT_DEAD_LETTER_OPTIONS);
+        await boss.updateQueue(deadLetter, DOMAIN_EVENT_DEAD_LETTER_OPTIONS);
+        const options = { ...DOMAIN_EVENT_QUEUE_OPTIONS, deadLetter };
+        await boss.createQueue(subscriber.queue, options);
+        await boss.updateQueue(subscriber.queue, options);
         for (const type of subscriber.handlers.keys())
           await boss.subscribe(type, subscriber.queue);
         if (!this.worker) continue;
+        this.metrics.watchDeadLetter(subscriber.queue, deadLetter);
         await boss.work(
           subscriber.queue,
           {
             localConcurrency: DOMAIN_EVENT_WORKER_CONCURRENCY,
+            pollingIntervalSeconds: DOMAIN_EVENT_WORKER_POLLING_SECONDS,
             includeMetadata: true,
           },
           async ([job]: JobWithMetadata<DomainEventMessage>[]) =>
@@ -86,10 +89,11 @@ export class DomainEventSubscribers
 
   /**
    * One job: the event routed to its handlers. A failure is thrown again for pg-boss to retry;
-   * on the last attempt the event is given up, which is logged and counted for the alert.
+   * on the last attempt the event is given up (pg-boss copies it to the dead-letter queue), which
+   * is logged and counted for the alert.
    */
   async work(
-    subscriber: Subscriber,
+    subscriber: DomainEventRoutes,
     job: Pick<
       JobWithMetadata<DomainEventMessage>,
       'data' | 'retryCount' | 'retryLimit'
@@ -110,40 +114,20 @@ export class DomainEventSubscribers
     }
   }
 
-  async dispatch(
-    subscriber: Subscriber,
+  dispatch(
+    subscriber: DomainEventRoutes,
     message: DomainEventMessage,
   ): Promise<void> {
-    const handlers = subscriber.handlers.get(message.type);
-    // A handler removed in a newer version: its old subscription may still deliver.
-    if (!handlers) return;
-    for (const handler of handlers) await handler(message);
+    return routeDomainEvent(subscriber, message);
   }
 
-  private collect(): Subscriber[] {
-    const subscribers: Subscriber[] = [];
+  private collect(): DomainEventRoutes[] {
+    const subscribers: DomainEventRoutes[] = [];
     for (const wrapper of this.discovery.getProviders()) {
-      const instance = wrapper.instance as Record<string, unknown> | undefined;
+      const instance = wrapper.instance as object | undefined;
       if (!instance || !wrapper.metatype) continue;
-      const queue = this.reflector.get<string | undefined>(
-        DOMAIN_EVENT_SUBSCRIBER,
-        wrapper.metatype,
-      );
-      if (!queue) continue;
-      const handlers = new Map<string, Handler[]>();
-      const prototype = Object.getPrototypeOf(instance) as object;
-      for (const name of this.scanner.getAllMethodNames(prototype)) {
-        const method = instance[name] as (...args: unknown[]) => unknown;
-        const types = this.reflector.get<
-          DomainEventType<unknown>[] | undefined
-        >(ON_DOMAIN_EVENT, method);
-        if (!types) continue;
-        const handler: Handler = async (message) =>
-          method.call(instance, message);
-        for (const { type } of types)
-          handlers.set(type, [...(handlers.get(type) ?? []), handler]);
-      }
-      if (handlers.size) subscribers.push({ queue, handlers });
+      const routes = domainEventRoutesOf(instance);
+      if (routes) subscribers.push(routes);
     }
     return subscribers;
   }

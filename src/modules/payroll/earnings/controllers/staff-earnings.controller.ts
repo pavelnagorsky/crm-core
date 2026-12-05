@@ -25,7 +25,6 @@ import { TokenPayload } from '../../../auth/decorators/token-payload.decorator.j
 import { TokenPayloadDto } from '../../../auth/dto/token-payload.dto.js';
 import { StaffAccessService } from '../../../staff/services/staff-access.service.js';
 import { CreateManualEarningDto } from '../dto/create-manual-earning.dto.js';
-import { RecordProductSaleDto } from '../dto/record-product-sale.dto.js';
 import { StaffEarningResponseDto } from '../dto/staff-earning-response.dto.js';
 import { StaffEarningSearchRequestDto } from '../dto/staff-earning-search-request.dto.js';
 import { StaffEarningSearchResponseDto } from '../dto/staff-earning-search-response.dto.js';
@@ -116,23 +115,6 @@ export class StaffEarningsController {
     const earning = await this.earnings.createManual(
       locationId,
       id,
-      dto,
-      auditActorFromToken(tokenPayload, locationId),
-    );
-    return BaseResponseDto.success({ id: earning.id });
-  }
-
-  @ApiOperation({ summary: 'Record a product sale commission (no inventory)' })
-  @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
-  @Permissions(Write(Claim.PAYROLL))
-  @Post('locations/:locationId/payroll/product-sales')
-  async recordProductSale(
-    @Param('locationId', ParseUUIDPipe) locationId: string,
-    @Body() dto: RecordProductSaleDto,
-    @TokenPayload() tokenPayload: TokenPayloadDto,
-  ): Promise<BaseResponseDto<IdResponseDto>> {
-    const earning = await this.earnings.recordProductSale(
-      locationId,
       dto,
       auditActorFromToken(tokenPayload, locationId),
     );

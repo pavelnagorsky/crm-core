@@ -5,6 +5,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsDateString,
+  IsNotEmpty,
   IsOptional,
   IsString,
   MaxLength,
@@ -19,6 +20,7 @@ export class CreateOrderReturnDto {
   @ApiProperty({ type: String, minLength: 1, maxLength: 100 })
   @IsString()
   @TrimString()
+  @IsNotEmpty()
   @MinLength(1)
   @MaxLength(100)
   idempotencyKey: string;

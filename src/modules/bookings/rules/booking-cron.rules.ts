@@ -5,6 +5,12 @@ export const REVIEW_REQUEST_DELAY_MS = 2 * 60 * 60 * 1000;
 /** Older visits are no longer asked: the client has most likely forgotten them. */
 export const REVIEW_REQUEST_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
+/**
+ * Rows a booking cron reads at once. Each row then gets its own short transaction, one after
+ * another, so a run never holds more than one connection of the pool.
+ */
+export const CRON_BATCH_SIZE = 200;
+
 /** Bookings that still hold their slot. */
 export const ACTIVE_BOOKING_STATUSES: readonly BookingStatus[] = [
   BookingStatus.PENDING,

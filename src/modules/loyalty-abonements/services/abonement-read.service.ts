@@ -34,7 +34,6 @@ import { AbonementLocationView } from '../interfaces/abonement-location-view.int
 import { AbonementRow } from '../interfaces/abonement-row.interface.js';
 import { AbonementSummaryView } from '../interfaces/abonement-summary-view.interface.js';
 import { freeVisits } from '../rules/abonement-expiring.rules.js';
-import { reservedByCounter } from '../rules/abonement-reserve.rules.js';
 import {
   NOT_STARTED_WHERE,
   abonementOrderBy,
@@ -42,7 +41,7 @@ import {
   frozenWhere,
   needsTimezones,
 } from '../rules/abonement-search.rules.js';
-import { AbonementReserveService } from './abonement-reserve.service.js';
+import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 
 const ZERO = new Prisma.Decimal(0);
 const ABONEMENT = LoyaltyAccountType.ABONEMENT;
@@ -52,7 +51,7 @@ const ABONEMENT = LoyaltyAccountType.ABONEMENT;
 export class AbonementReadService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly reserve: AbonementReserveService,
+    private readonly loyalty: LoyaltyFacade,
     private readonly clients: ClientsService,
     private readonly payments: PaymentsFacade,
     private readonly ranges: DashboardRangeService,
@@ -86,7 +85,9 @@ export class AbonementReadService {
       }),
       this.db.loyaltyAccount.count({ where }),
     ]);
-    const reserved = await this.reserve.reserved(items.map((row) => row.id));
+    const { byCounter: reserved } = await this.loyalty.abonementReserve(
+      items.map((row) => row.id),
+    );
     return { items, totalItems, reserved, now };
   }
 
@@ -111,10 +112,10 @@ export class AbonementReadService {
       include: ABONEMENT_DETAIL_INCLUDE,
     });
     if (!row) throw notFound(accountId);
-    const [locations, methods, upcoming, refund] = await Promise.all([
+    const [locations, methods, reserve, refund] = await Promise.all([
       this.composition(row),
       this.saleMethods([row.orderId]),
-      this.reserve.held([row.id]),
+      this.loyalty.abonementReserve([row.id]),
       this.db.loyaltyEntry.aggregate({
         where: { accountId, kind: LoyaltyEntryKind.VOID },
         _sum: { refundAmount: true },
@@ -122,11 +123,11 @@ export class AbonementReadService {
     ]);
     return {
       row,
-      reserved: reservedByCounter(upcoming),
+      reserved: reserve.byCounter,
       now: new Date(),
       locations,
       paymentMethods: methods.get(row.orderId) ?? [],
-      upcoming,
+      upcoming: reserve.held,
       refundAmount: refund._sum.refundAmount,
     };
   }
@@ -191,7 +192,9 @@ export class AbonementReadService {
       return byDay || a.issuedAt.getTime() - b.issuedAt.getTime();
     });
     const items = [...active, ...others];
-    const reserved = await this.reserve.reserved(active.map((row) => row.id));
+    const { byCounter: reserved } = await this.loyalty.abonementReserve(
+      active.map((row) => row.id),
+    );
     return { items, reserved, now: new Date() };
   }
 
@@ -247,7 +250,9 @@ export class AbonementReadService {
           },
         }),
       ]);
-    const reserved = await this.reserve.reserved(expiring.map((row) => row.id));
+    const { byCounter: reserved } = await this.loyalty.abonementReserve(
+      expiring.map((row) => row.id),
+    );
     const clients = new Set<string>();
     let visits = 0;
     for (const row of expiring) {

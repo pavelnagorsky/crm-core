@@ -14,6 +14,14 @@ import { DomainEventInbox } from './services/domain-event-inbox.service.js';
 import { DomainEventMetrics } from './services/domain-event-metrics.service.js';
 import { DomainEventSubscribers } from './services/domain-event-subscribers.service.js';
 import { DomainEventMessage } from './interfaces/domain-event-message.interface.js';
+import { RecordingPublisher } from './testing/recording-publisher.js';
+import { withSubjectLock } from './with-subject-lock.js';
+import { replayDomainEvent } from './replay-domain-event.js';
+import {
+  DomainEventSubscriber,
+  OnDomainEvent,
+} from './decorators/on-domain-event.decorator.js';
+import { domainEventRoutesOf } from './domain-event-routes.js';
 
 const Happened = defineDomainEvent<{ value: number }>('test.happened');
 const actor = { id: 'user-1', name: 'Анна', role: AuditActorRole.STAFF };
@@ -86,6 +94,30 @@ describe('DomainEventPublisher', () => {
     });
   });
 
+  it('keeps the time a delayed event may be delivered', async () => {
+    const { tx, publisher, run } = publisherWithTx();
+    const deliverAt = new Date('2026-12-05T09:00:00Z');
+    await publisher.publish(run, Happened, {
+      brandId: 'brand-1',
+      actor,
+      data: { value: 1 },
+      deliverAt,
+    });
+    expect(tx.domainEvent.create.mock.calls[0][0].data.deliverAt).toBe(
+      deliverAt,
+    );
+    expect(tx.location.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('looks the brand of a location up once', async () => {
+    const { tx, publisher, run } = publisherWithTx();
+    const input = { locationId: 'loc-1', actor, data: { value: 1 } };
+    await publisher.publish(run, Happened, input);
+    await publisher.publish(run, Happened, input);
+    expect(tx.location.findUnique).toHaveBeenCalledTimes(1);
+    expect(tx.domainEvent.create.mock.calls[1][0].data.brandId).toBe('brand-1');
+  });
+
   it('refuses an audit entry without a brand', async () => {
     const { publisher, run } = publisherWithTx();
     await expect(
@@ -113,6 +145,7 @@ function row(id: string) {
     data: { value: 1 },
     occurredAt: new Date('2026-12-04T10:00:00Z'),
     dispatchedAt: null,
+    deliverAt: null as Date | null,
   };
 }
 
@@ -153,6 +186,29 @@ describe('DomainEventRelay', () => {
     });
   });
 
+  it('hands a delayed event over at once, as a job that starts at its time', async () => {
+    const deliverAt = new Date('2026-12-05T09:00:00Z');
+    const { relay, boss } = relayWith([{ ...row('e-1'), deliverAt }]);
+    await relay.dispatchBatch();
+    expect(boss.publish.mock.calls[0][2]).toMatchObject({
+      startAfter: deliverAt,
+    });
+  });
+
+  it('runs once more when woken during a run, and only once', async () => {
+    const { relay, db } = relayWith([]);
+    let release!: () => void;
+    db.$transaction.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(0))),
+    );
+    const first = relay.tick();
+    void relay.tick();
+    void relay.tick();
+    release();
+    await first;
+    expect(db.$transaction).toHaveBeenCalledTimes(2);
+  });
+
   it('does nothing while the queue is not ready', async () => {
     const { relay, db } = relayWith([row('e-1')], false);
     await relay.tick();
@@ -168,8 +224,6 @@ describe('DomainEventRelay', () => {
 
 describe('DomainEventSubscribers.dispatch', () => {
   const subscribers = new DomainEventSubscribers(
-    {} as never,
-    {} as never,
     {} as never,
     {} as never,
     { get: () => ({ role: 'api' }) } as never,
@@ -224,10 +278,8 @@ describe('DomainEventSubscribers.work', () => {
     const subscribers = new DomainEventSubscribers(
       {} as never,
       {} as never,
-      {} as never,
-      {} as never,
       { get: () => ({ role: 'api' }) } as never,
-      new DomainEventMetrics(metrics),
+      new DomainEventMetrics(metrics, {} as never),
     );
     const subscriber = {
       queue: 'q',
@@ -341,5 +393,184 @@ describe('DomainEventsCron', () => {
     expect(db.domainEventInbox.deleteMany).toHaveBeenCalledWith({
       where: { handledAt: { lt: before } },
     });
+  });
+});
+
+describe('DomainEventSubscribers.onApplicationBootstrap', () => {
+  @DomainEventSubscriber('things.events')
+  class ThingSubscriber {
+    @OnDomainEvent(Happened)
+    async handle(): Promise<void> {}
+  }
+
+  async function bootstrap(role: string) {
+    const boss = {
+      createQueue: vi.fn(),
+      updateQueue: vi.fn(),
+      subscribe: vi.fn(),
+      work: vi.fn(),
+    };
+    const jobQueue = {
+      onReady: async (listener: (b: unknown) => Promise<void>) =>
+        listener(boss),
+    };
+    const discovery = {
+      getProviders: () => [
+        { instance: new ThingSubscriber(), metatype: ThingSubscriber },
+        { instance: { other: true }, metatype: Object },
+      ],
+    };
+    const metrics = { watchDeadLetter: vi.fn() };
+    await new DomainEventSubscribers(
+      discovery as never,
+      jobQueue as never,
+      { get: () => ({ role }) } as never,
+      metrics as never,
+    ).onApplicationBootstrap();
+    return { boss, metrics };
+  }
+
+  beforeEach(() => {
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('gives each queue a dead-letter queue, created first', async () => {
+    const { boss } = await bootstrap('worker');
+    expect(boss.createQueue.mock.calls.map(([name]) => name)).toEqual([
+      'things.events.dead-letter',
+      'things.events',
+    ]);
+    expect(boss.updateQueue).toHaveBeenCalledWith(
+      'things.events',
+      expect.objectContaining({
+        deadLetter: 'things.events.dead-letter',
+        retryLimit: 5,
+      }),
+    );
+    expect(boss.subscribe).toHaveBeenCalledWith(
+      'test.happened',
+      'things.events',
+    );
+  });
+
+  it('works the queue with the shortest poll pg-boss allows', async () => {
+    const { boss, metrics } = await bootstrap('worker');
+    expect(boss.work).toHaveBeenCalledWith(
+      'things.events',
+      expect.objectContaining({ pollingIntervalSeconds: 0.5 }),
+      expect.any(Function),
+    );
+    expect(metrics.watchDeadLetter).toHaveBeenCalledWith(
+      'things.events',
+      'things.events.dead-letter',
+    );
+  });
+
+  it('an api replica only creates the queues', async () => {
+    const { boss, metrics } = await bootstrap('api');
+    expect(boss.createQueue).toHaveBeenCalledTimes(2);
+    expect(boss.work).not.toHaveBeenCalled();
+    expect(metrics.watchDeadLetter).not.toHaveBeenCalled();
+  });
+
+  it('routes are read from the decorators of the instance', () => {
+    const routes = domainEventRoutesOf(new ThingSubscriber());
+    expect(routes?.queue).toBe('things.events');
+    expect([...routes!.handlers.keys()]).toEqual(['test.happened']);
+    expect(domainEventRoutesOf({})).toBeNull();
+  });
+});
+
+describe('DomainEventMetrics dead letters', () => {
+  const GAUGE = 'klendo_domain_events_dead_letter';
+
+  it('reports the jobs waiting in each dead-letter queue under its subscriber queue', async () => {
+    const service = new MetricsService();
+    const getQueues = vi
+      .fn()
+      .mockResolvedValue([{ name: 'a.events.dead-letter', queuedCount: 2 }]);
+    const metrics = new DomainEventMetrics(service, {
+      ready: true,
+      boss: { getQueues },
+    } as never);
+    expect(await metricValue(service.registry, GAUGE)).toBeUndefined();
+    metrics.watchDeadLetter('a.events', 'a.events.dead-letter');
+    expect(
+      await metricValue(service.registry, GAUGE, { queue: 'a.events' }),
+    ).toBe(2);
+    expect(getQueues).toHaveBeenCalledWith(['a.events.dead-letter']);
+  });
+});
+
+describe('withSubjectLock', () => {
+  it('takes a transaction lock on the subject', async () => {
+    const tx = { $executeRaw: vi.fn().mockResolvedValue(1) };
+    await withSubjectLock(tx as never, { type: 'BOOKING', id: 'b-1' });
+    const [sql, key] = tx.$executeRaw.mock.calls[0] as [string[], string];
+    expect(sql.join('?')).toContain('pg_advisory_xact_lock(hashtext(?))');
+    expect(key).toBe('domain-subject:BOOKING:b-1');
+  });
+});
+
+describe('replayDomainEvent', () => {
+  function setup(found = true) {
+    const db = {
+      domainEvent: {
+        findUnique: vi.fn().mockResolvedValue(found ? row('e-1') : null),
+      },
+    };
+    const boss = {
+      publish: vi.fn(),
+      send: vi.fn(),
+      getQueue: vi.fn().mockResolvedValue({ name: 'a.events' }),
+    };
+    return { db, boss };
+  }
+
+  it('sends the event to one queue', async () => {
+    const { db, boss } = setup();
+    await expect(
+      replayDomainEvent(db as never, boss as never, 'e-1', 'a.events'),
+    ).resolves.toEqual({
+      eventId: 'e-1',
+      type: 'test.happened',
+      queue: 'a.events',
+    });
+    expect(boss.send).toHaveBeenCalledWith(
+      'a.events',
+      toMessage(row('e-1') as never),
+    );
+    expect(boss.publish).not.toHaveBeenCalled();
+  });
+
+  it('fans out to every subscriber without a queue', async () => {
+    const { db, boss } = setup();
+    await replayDomainEvent(db as never, boss as never, 'e-1');
+    expect(boss.publish).toHaveBeenCalledWith(
+      'test.happened',
+      toMessage(row('e-1') as never),
+    );
+  });
+
+  it('refuses an event that is not kept', async () => {
+    const { db, boss } = setup(false);
+    await expect(
+      replayDomainEvent(db as never, boss as never, 'e-1'),
+    ).rejects.toThrow('not found');
+  });
+});
+
+describe('RecordingPublisher', () => {
+  it('finds a published event by type and part of its data', async () => {
+    const events = new RecordingPublisher();
+    const tx = {} as Prisma.TransactionClient;
+    await events.publisher.publish(tx, Happened, {
+      actor,
+      data: { value: 7 },
+    });
+    expect(events.expectPublished(Happened, { value: 7 }).tx).toBe(tx);
+    expect(() => events.expectPublished(Happened, { value: 8 })).toThrow();
+    expect(() => events.expectNotPublished(Happened)).toThrow();
   });
 });

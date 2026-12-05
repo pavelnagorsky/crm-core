@@ -37,6 +37,7 @@ import {
 import { AbonementReleaseRequest } from '../interfaces/abonement-release-request.interface.js';
 import { BookingItemWithAdjustments } from '../interfaces/booking-item-with-adjustments.interface.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
+import { bookingChanges } from '../rules/booking-changes.rules.js';
 import { servicesTotal } from '../rules/booking-services-total.rules.js';
 import { toBookingBefore } from '../utils/booking-before.js';
 
@@ -90,7 +91,8 @@ export class BookingEventsService {
 
   /**
    * An edit of the booking by staff or a move by the client: `BookingRescheduled` when its time
-   * changed, otherwise `BookingUpdated` when anything the journal shows changed, else nothing.
+   * changed, otherwise `BookingUpdated` when anything changed, else nothing. Both name what
+   * changed; the journal entry is written only when a field it shows changed.
    */
   async edited(
     tx: Tx,
@@ -98,6 +100,8 @@ export class BookingEventsService {
     updated: BookingWithItems,
     actor: AuditActor,
   ): Promise<void> {
+    const changed = bookingChanges(old, updated);
+    if (changed.length === 0) return;
     const changes = [
       ...diffFields(old, updated, BOOKING_AUDIT_FIELDS),
       ...this.itemValueChanges(
@@ -113,12 +117,11 @@ export class BookingEventsService {
     const moved =
       old.startAt.getTime() !== updated.startAt.getTime() ||
       old.endAt.getTime() !== updated.endAt.getTime();
-    if (!moved && changes.length === 0) return;
     const currency = changes.some((change) => change.field === 'customPrice')
       ? (await this.locationService.getLocale(old.locationId)).currency
       : undefined;
     this.logger.log(
-      `booking updated: id=${old.id} locationId=${old.locationId} fields=${changes.map((change) => change.field).join(',')}`,
+      `booking updated: id=${old.id} locationId=${old.locationId} changed=${changed.join(',')}`,
     );
     const audit =
       changes.length > 0
@@ -137,6 +140,7 @@ export class BookingEventsService {
         {
           bookingId: old.id,
           before,
+          changed,
           previousServicesTotal: servicesTotal(old.items).toFixed(2),
         },
         audit,
@@ -147,7 +151,7 @@ export class BookingEventsService {
         old,
         actor,
         BookingUpdated,
-        { bookingId: old.id, before },
+        { bookingId: old.id, before, changed },
         audit,
       );
   }
@@ -183,7 +187,12 @@ export class BookingEventsService {
       old,
       SYSTEM_ACTOR,
       BookingUpdated,
-      { bookingId: old.id, before: toBookingBefore(old), abonementRelease: reason },
+      {
+        bookingId: old.id,
+        before: toBookingBefore(old),
+        changed: bookingChanges(old, updated),
+        abonementRelease: reason,
+      },
       this.audit(old, AuditEvent.BOOKING_UPDATED, AuditActionType.MODIFY, {
         changes,
         currency,

@@ -143,13 +143,34 @@ describe('ClientsService acquisition booking changes', () => {
     });
   });
 
-  it('clears the acquisition of a client whose first booking moved away', async () => {
+  it('leaves a client alone when the removed booking was not the first one', async () => {
+    const { db, service, tx } = setup();
+    db.client.updateMany.mockResolvedValue({ count: 0 });
+    const next = vi.fn();
+
+    await service.recomputeAcquisition('c1', 'b2', next, tx);
+
+    expect(db.client.updateMany).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        where: { id: 'c1', acquisitionBookingId: 'b2' },
+      }),
+    );
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('a removed first booking hands the acquisition to the earliest booking left', async () => {
     const { db, service, tx } = setup();
     db.client.updateMany.mockResolvedValue({ count: 1 });
+    const next = vi.fn().mockResolvedValue({
+      bookingId: 'b2',
+      source: TrafficSource.VK,
+      detail: null,
+      acquiredAt,
+    });
 
-    await service.clearAcquisitionBooking('c1', 'b1', tx);
+    await service.recomputeAcquisition('c1', 'b1', next, tx);
 
-    expect(db.client.updateMany).toHaveBeenCalledExactlyOnceWith({
+    expect(db.client.updateMany).toHaveBeenNthCalledWith(1, {
       where: { id: 'c1', acquisitionBookingId: 'b1' },
       data: {
         acquisitionBookingId: null,
@@ -158,6 +179,34 @@ describe('ClientsService acquisition booking changes', () => {
         acquisitionSourceDetail: null,
       },
     });
+    expect(db.client.updateMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        id: 'c1',
+        acquiredAt: null,
+        importedAt: null,
+        acquisitionSource: null,
+      },
+      data: {
+        acquisitionBookingId: 'b2',
+        acquiredAt,
+        acquisitionSource: TrafficSource.VK,
+        acquisitionSourceDetail: null,
+      },
+    });
+  });
+
+  it('a client whose only booking was removed stays unacquired', async () => {
+    const { db, service, tx } = setup();
+    db.client.updateMany.mockResolvedValue({ count: 1 });
+
+    await service.recomputeAcquisition(
+      'c1',
+      'b1',
+      vi.fn().mockResolvedValue(null),
+      tx,
+    );
+
+    expect(db.client.updateMany).toHaveBeenCalledOnce();
   });
 
   it('counts clients of an active brand acquired in the period by source', async () => {

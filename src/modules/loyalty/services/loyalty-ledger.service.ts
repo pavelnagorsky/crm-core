@@ -121,19 +121,29 @@ export class LoyaltyLedgerService {
     tx: Tx,
     accountIds: readonly string[],
   ): Promise<Map<string, LoyaltyAccountWithLocations>> {
-    const ids = [...new Set(accountIds)].sort();
+    const ids = await this.lockAccountRows(tx, accountIds);
     if (!ids.length) return new Map();
+    const accounts = await tx.loyaltyAccount.findMany({
+      where: { id: { in: ids } },
+      include: LOYALTY_ACCOUNT_INCLUDE,
+    });
+    return new Map(accounts.map((account) => [account.id, account]));
+  }
+
+  /** Locks the accounts in id order (SELECT ... FOR UPDATE) without reading them; the sorted ids. */
+  async lockAccountRows(
+    tx: Tx,
+    accountIds: readonly string[],
+  ): Promise<string[]> {
+    const ids = [...new Set(accountIds)].sort();
+    if (!ids.length) return ids;
     await tx.$queryRaw`
       SELECT "id" FROM "LoyaltyAccount"
       WHERE "id" IN (${Prisma.join(ids)})
       ORDER BY "id"
       FOR UPDATE
     `;
-    const accounts = await tx.loyaltyAccount.findMany({
-      where: { id: { in: ids } },
-      include: LOYALTY_ACCOUNT_INCLUDE,
-    });
-    return new Map(accounts.map((account) => [account.id, account]));
+    return ids;
   }
 
   // ─── Certificates ──────────────────────────────────────────────────────────

@@ -17,10 +17,13 @@ import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { PaymentsFacade } from '../../../payments/payments.facade.js';
 import { StaffEarningsService } from '../../../payroll/earnings/services/staff-earnings.service.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
+import { elapsedBookingSelect } from '../../constants/elapsed-booking.select.js';
 import { CancelBookingDto } from '../../dto/cancel-booking.dto.js';
 import { UpdateBookingStatusDto } from '../../dto/update-booking-status.dto.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
+import { ElapsedBooking } from '../../interfaces/elapsed-booking.interface.js';
+import { canHaveStatus } from '../../rules/booking-initial-status.rules.js';
 import {
   clientNoticeSendAt,
   NO_CLIENT_NOTICE,
@@ -30,6 +33,7 @@ import {
 import {
   ACTIVE_BOOKING_STATUSES,
   AUTO_COMPLETABLE_STATUSES,
+  CRON_BATCH_SIZE,
 } from '../../rules/booking-cron.rules.js';
 import {
   assertClientCanConfirmBooking,
@@ -37,6 +41,7 @@ import {
 } from '../../rules/booking-client.rules.js';
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
+import { BookingClientLinkService } from './booking-client-link.service.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
 import { NotificationsService } from '../../../notifications/services/notifications.service.js';
 
@@ -55,6 +60,7 @@ export class BookingLifecycleService {
     private readonly notifications: NotificationsService,
     private readonly payments: PaymentsFacade,
     private readonly clientNotifications: ClientNotificationsFacade,
+    private readonly clientLink: BookingClientLinkService,
   ) {}
 
   updateStatus(
@@ -87,6 +93,14 @@ export class BookingLifecycleService {
     byClient: boolean,
   ): Promise<BookingWithItems> {
     const { locationId, id: bookingId } = old;
+    // The same status again changes nothing: no write, no event.
+    if (dto.status === old.status) return old;
+    // As on creation: only a visit that has begun can be completed or be a no-show.
+    if (!canHaveStatus(dto.status, old.startAt, new Date()))
+      throw new AppException(
+        ErrorCode.BOOKING_STATUS_BEFORE_START,
+        HttpStatus.BAD_REQUEST,
+      );
     const reversesCommission =
       old.status === BookingStatus.COMPLETED &&
       dto.status !== BookingStatus.COMPLETED;
@@ -118,12 +132,8 @@ export class BookingLifecycleService {
         include: bookingWithItemsInclude,
       });
       // A pending "awaiting confirmation" or reminder email would contradict the new status.
-      if (dto.status !== old.status)
-        await this.notifications.cancelPendingForBooking(bookingId, tx);
-      if (
-        dto.status === BookingStatus.COMPLETED &&
-        old.status !== BookingStatus.COMPLETED
-      ) {
+      await this.notifications.cancelPendingForBooking(bookingId, tx);
+      if (dto.status === BookingStatus.COMPLETED) {
         await this.syncCompletion(result, actor, tx);
       } else if (reversesCommission) {
         await this.orders.reverseCompletedBookingServices(result, tx);
@@ -180,29 +190,56 @@ export class BookingLifecycleService {
     return result;
   }
 
+  /**
+   * Completes CONFIRMED visits that have ended, in pages of `CRON_BATCH_SIZE` by end time. Each
+   * visit has its own transaction: one that fails (a closed payroll period, any error) is logged
+   * and left for the next run, the others are completed.
+   */
   async completeElapsed(now = new Date()): Promise<number> {
-    const due = await this.db.booking.findMany({
-      where: {
-        endAt: { lte: now },
-        status: { in: [...AUTO_COMPLETABLE_STATUSES] },
-        deletedAt: null,
-        location: ACTIVE_LOCATION_WHERE,
-      },
-      include: bookingWithItemsInclude,
-    });
-
-    const cutoffs = await this.locationService.getAutomaticProcessingCutoffs([
-      ...new Set(due.map((booking) => booking.locationId)),
-    ]);
     let completed = 0;
-    const actor = SYSTEM_ACTOR;
+    let after: ElapsedBooking | null = null;
+    for (;;) {
+      const page: ElapsedBooking[] = await this.db.booking.findMany({
+        where: {
+          endAt: { lte: now },
+          status: { in: [...AUTO_COMPLETABLE_STATUSES] },
+          deletedAt: null,
+          location: ACTIVE_LOCATION_WHERE,
+          ...(after && {
+            OR: [
+              { endAt: { gt: after.endAt } },
+              { endAt: after.endAt, id: { gt: after.id } },
+            ],
+          }),
+        },
+        select: elapsedBookingSelect,
+        orderBy: [{ endAt: 'asc' }, { id: 'asc' }],
+        take: CRON_BATCH_SIZE,
+      });
+      if (page.length === 0) break;
+      const cutoffs = await this.locationService.getAutomaticProcessingCutoffs([
+        ...new Set(page.map((booking) => booking.locationId)),
+      ]);
+      for (const booking of page) {
+        if (!cutoffs.has(booking.locationId)) continue;
+        const cutoff = cutoffs.get(booking.locationId);
+        if (cutoff && booking.startAt <= cutoff) continue;
+        if (await this.completeOneElapsed(booking, now)) completed += 1;
+      }
+      if (page.length < CRON_BATCH_SIZE) break;
+      after = page[page.length - 1];
+    }
+    return completed;
+  }
 
-    for (const booking of due) {
-      if (!cutoffs.has(booking.locationId)) continue;
-      const cutoff = cutoffs.get(booking.locationId);
-      if (cutoff && booking.startAt <= cutoff) continue;
-      const updated = { ...booking, status: BookingStatus.COMPLETED };
-      const didComplete = await this.db.$transaction(async (tx) => {
+  /** False when the visit changed since the select or the location is closed; errors are logged. */
+  private async completeOneElapsed(
+    booking: ElapsedBooking,
+    now: Date,
+  ): Promise<boolean> {
+    const actor = SYSTEM_ACTOR;
+    try {
+      return await this.db.$transaction(async (tx) => {
         if (
           !(await this.locationService.acquireActiveOperationLock(
             booking.locationId,
@@ -222,18 +259,11 @@ export class BookingLifecycleService {
           data: { status: BookingStatus.COMPLETED },
         });
         if (count === 0) return false;
-        const order = await this.orders.syncCompletedBooking(
-          updated,
-          actor,
-          tx,
-        );
-        await this.staffEarnings.recordForCompletedBooking(updated, tx, order);
-        await this.staffEarnings.syncForCompletedBooking(
-          updated,
-          actor,
-          tx,
-          order,
-        );
+        const updated = await tx.booking.findUniqueOrThrow({
+          where: { id: booking.id },
+          include: bookingWithItemsInclude,
+        });
+        await this.syncCompletion(updated, actor, tx);
         await this.events.completed(
           tx,
           booking,
@@ -242,11 +272,14 @@ export class BookingLifecycleService {
         );
         return true;
       });
-      if (!didComplete) continue;
-      completed += 1;
+    } catch (error) {
+      // Rolled back: the visit stays as it was and the next run tries again.
+      this.logger.error(
+        `Failed to complete an elapsed booking: bookingId=${booking.id} locationId=${booking.locationId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return false;
     }
-
-    return completed;
   }
 
   async cancel(
@@ -299,6 +332,13 @@ export class BookingLifecycleService {
         },
       });
       await this.notifications.cancelPendingForBooking(booking.id, tx);
+      // A deleted first booking no longer acquires its client: the earliest one left does.
+      if (booking.clientId)
+        await this.clientLink.releaseAcquisition(
+          booking.clientId,
+          booking.id,
+          tx,
+        );
       await this.calendar.deleteBookingEvents(
         booking.items.flatMap((item) =>
           item.calendarEventId ? [item.calendarEventId] : [],

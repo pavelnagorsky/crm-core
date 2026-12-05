@@ -507,7 +507,10 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
         new BookingVisitsService(tx as never),
       ),
       payments as never,
-      { soldCertificates: async () => new Map() } as never,
+      {
+        soldCertificates: async () => new Map(),
+        soldAbonements: async () => new Map(),
+      } as never,
       {} as never,
     );
     const bookingHistory = new ClientBookingHistoryService(

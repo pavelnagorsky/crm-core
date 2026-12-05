@@ -63,6 +63,8 @@ import { CertificateTemplatesService } from './services/certificate-templates.se
 import { AbonementTemplatesService } from './services/abonement-templates.service.js';
 import { AbonementCoverageService } from './services/abonement-coverage.service.js';
 import { AbonementsForOptions } from './interfaces/abonements-for-options.interface.js';
+import { AbonementReserve } from './interfaces/abonement-reserve.interface.js';
+import { AbonementReserveQuery } from './services/abonement-reserve.query.js';
 import { PricingAbonementEntry } from '../pricing/engine/interfaces/pricing-abonement-entry.interface.js';
 import { SoldAbonement } from './interfaces/sold-abonement.interface.js';
 import { AbonementSaleTerms } from './interfaces/abonement-sale-terms.interface.js';
@@ -93,6 +95,7 @@ export class LoyaltyFacade {
     config: ConfigService,
     private readonly publisher: DomainEventPublisher,
     private readonly abonementCoverage: AbonementCoverageService,
+    private readonly abonementReserveQuery: AbonementReserveQuery,
   ) {
     this.frontendDomain = config.get<IFrontendConfig>('frontend')!.domain;
   }
@@ -330,11 +333,22 @@ export class LoyaltyFacade {
   }
 
   /**
-   * Locks abonement accounts (FOR UPDATE, id order) in a booking write, before their reserve
-   * is read again with `abonementsFor`.
+   * Visits of these abonements held by bookings (docs/loyalty-stage3-api.md, section 5,
+   * «Резерв»): the same reserve pricing, the cabinet and online booking read.
    */
-  lockAbonementAccounts(tx: Tx, accountIds: readonly string[]): Promise<void> {
-    return this.abonementCoverage.lock(tx, accountIds);
+  abonementReserve(
+    accountIds: readonly string[],
+    options: AbonementsForOptions = {},
+  ): Promise<AbonementReserve> {
+    return this.abonementReserveQuery.reserve(accountIds, options);
+  }
+
+  /**
+   * Locks abonement accounts (FOR UPDATE, id order) in a booking write, before their reserve
+   * is read again with `abonementsFor`. The lock of `lockAccounts` without reading the rows.
+   */
+  async lockAbonementAccounts(tx: Tx, accountIds: readonly string[]): Promise<void> {
+    await this.ledger.lockAccountRows(tx, accountIds);
   }
 
   findAccount(

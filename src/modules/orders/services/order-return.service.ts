@@ -67,12 +67,6 @@ export class OrderReturnService {
     const idempotencyKey = dto.idempotencyKey;
     const reason = dto.reason;
     const requestHash = this.requestHash(orderId, dto);
-    if (!idempotencyKey || !reason) {
-      throw new AppException(
-        ErrorCode.ORDER_VOID_REASON_REQUIRED,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
     const location = await this.locations.findById(locationId);
 
     try {

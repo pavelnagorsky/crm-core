@@ -1,12 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  BookingCancelled,
-  BookingCompleted,
-  BookingDeleted,
-  BookingRestored,
-  BookingStatusChanged,
-  BookingUpdated,
-} from '../../bookings/events/booking.events.js';
+import { BOOKING_STATE_EVENTS } from '../../bookings/events/booking.events.js';
 import {
   DomainEventSubscriber,
   OnDomainEvent,
@@ -16,23 +9,17 @@ import { ABONEMENT_EVENTS_QUEUE } from '../constants/loyalty-abonements.constant
 import { AbonementVisitsService } from '../services/abonement-visits.service.js';
 
 /**
- * Booking events that may write a visit off an abonement or bring it back
- * (docs/loyalty-stage3-api.md, section 6). Each one syncs the whole booking: the sync is
- * idempotent, so no inbox mark is needed and a redelivery or a late event changes nothing.
+ * Every booking event that changes a visit may write a visit off an abonement or bring it back
+ * (docs/loyalty-stage3-api.md, section 6), a visit created COMPLETED included. Each one syncs the
+ * whole booking: the sync is idempotent, so no inbox mark is needed and a redelivery or a late
+ * event changes nothing.
  */
 @Injectable()
 @DomainEventSubscriber(ABONEMENT_EVENTS_QUEUE)
 export class AbonementBookingEventsSubscriber {
   constructor(private readonly visits: AbonementVisitsService) {}
 
-  @OnDomainEvent(
-    BookingCompleted,
-    BookingStatusChanged,
-    BookingUpdated,
-    BookingCancelled,
-    BookingRestored,
-    BookingDeleted,
-  )
+  @OnDomainEvent(...BOOKING_STATE_EVENTS)
   async onBookingChanged(
     event: DomainEventMessage<{ bookingId: string }>,
   ): Promise<void> {

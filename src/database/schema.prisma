@@ -1502,6 +1502,7 @@ model LoyaltyAccount {
   @@index([brandId, type, status])
   @@index([clientId])
   @@index([status, validUntil])
+  @@index([type, status, validUntil])
   @@index([templateId])
   @@index([orderId])
 }
@@ -1729,6 +1730,7 @@ model LoyaltyEntry {
 
   @@index([accountId, createdAt])
   @@index([bookingItemId])
+  @@index([bookingId])
   @@index([counterId])
   @@index([kind, occurredAt])
   @@index([locationId, occurredAt])
@@ -2179,6 +2181,8 @@ model CalendarEvent {
   @@index([locationId])
   @@index([locationId, staffId])
   @@index([locationId, repeatType, startDateTime])
+  // Raw SQL (migration 20261205130000_indexes_and_crons): partial indexes on endDateTime for repeatType = NONE:
+  // CalendarEvent_location_end_none_idx (locationId, endDateTime), CalendarEvent_location_staff_end_none_idx (locationId, staffId, endDateTime).
 }
 
 model CalendarEventCancelledOccurrence {
@@ -2277,11 +2281,13 @@ model Booking {
   @@index([locationId, deletedAt, startAt])
   @@index([locationId, deletedAt, createdAt])
   @@index([clientId, deletedAt, startAt])
-  @@index([status])
   @@index([bundleId])
   @@index([bookingPageId])
   @@index([bookingWidgetId])
   @@index([clientNoticeAt])
+  // Raw SQL (migration 20261205130000_indexes_and_crons): partial indexes for the crons:
+  // Booking_confirmed_endAt_idx (endAt) WHERE status = 'CONFIRMED' AND deletedAt IS NULL,
+  // Booking_review_request_endAt_idx (endAt) WHERE status = 'COMPLETED' AND reviewRequestSentAt IS NULL AND deletedAt IS NULL.
 }
 
 /// The touch that led to an online booking, written once with it. The click id is erased after 90 days.
@@ -2898,9 +2904,7 @@ model AuditLog {
   payload    Json
   createdAt  DateTime        @default(now())
 
-  @@index([brandId, entityType, entityId])
   @@index([brandId, entityType, entityId, createdAt])
-  @@index([locationId, entityType, entityId])
   @@index([locationId, entityType, entityId, createdAt])
 }
 
@@ -2970,7 +2974,6 @@ model StaffEarning {
   orderId                 String?
   orderItemId             String?
   orderReturnItemId       String?
-  externalId              String?            @db.VarChar(100)
   reversesEarningId       String?            @unique
   correctsPayrollResultId String?
   payrollResultId         String?
@@ -3675,7 +3678,11 @@ model DomainEvent {
   data         Json
   occurredAt   DateTime       @default(now())
   dispatchedAt DateTime?
+  /// A delayed event: subscribers get it not before this time (pg-boss `startAfter`). Null - at once.
+  deliverAt    DateTime?      @db.Timestamptz(3)
 
-  @@index([dispatchedAt, occurredAt])
+  // Partial, in migration 20261205140000_domain_event_bus (raw SQL):
+  //   "DomainEvent_undispatched_idx" ("occurredAt", "id") WHERE "dispatchedAt" IS NULL - the relay's queue.
+  // The same migration adds the statement-level trigger `domain_event_notify` (pg_notify 'domain_event').
   @@index([subjectType, subjectId, occurredAt])
 }

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BookingStatus } from '@prisma/client';
+import { allLimited } from '../../../shared/async/all-limited.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingsAggregatesService } from '../../bookings/aggregates/services/bookings-aggregates.service.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
@@ -24,6 +25,9 @@ import {
   wants,
   windowRange,
 } from '../rules/dashboard-metrics.js';
+
+/** Dashboard queries in flight at once: one open dashboard must not take the whole connection pool. */
+const DASHBOARD_QUERY_CONCURRENCY = 4;
 
 /** The bounds of a window for the journal queries. */
 function bounds(window: { from: Date; to: Date }) {
@@ -90,14 +94,14 @@ export class DashboardContextService {
       previousLoyaltyRevenue,
       loyaltySeries,
       previousLoyaltySeries,
-    ] = await Promise.all([
-      needsBookingSnapshot || needsRevenueBySaleType
+    ] = await allLimited([
+      () => needsBookingSnapshot || needsRevenueBySaleType
         ? this.bookingsAggregates.snapshot(current)
         : Promise.resolve(emptySnapshot()),
-      needsBookingSnapshot && compare
+      () => needsBookingSnapshot && compare
         ? this.bookingsAggregates.snapshot(previous)
         : Promise.resolve(undefined),
-      needsBookingSeries
+      () => needsBookingSeries
         ? this.bookingsAggregates.series(
             {
               ...current,
@@ -107,7 +111,7 @@ export class DashboardContextService {
             true,
           )
         : Promise.resolve([]),
-      needsPreviousBookingSeries
+      () => needsPreviousBookingSeries
         ? this.bookingsAggregates.series(
             {
               ...previous,
@@ -117,53 +121,53 @@ export class DashboardContextService {
             true,
           )
         : Promise.resolve([]),
-      needsProductSnapshot || needsRevenueBySaleType
+      () => needsProductSnapshot || needsRevenueBySaleType
         ? this.ordersAggregates.productSalesSnapshot(current)
         : Promise.resolve(emptyProductSnapshot()),
-      needsProductSnapshot && compare
+      () => needsProductSnapshot && compare
         ? this.ordersAggregates.productSalesSnapshot(previous)
         : Promise.resolve(undefined),
-      needsProductSeries
+      () => needsProductSeries
         ? this.ordersAggregates.productSalesSeries({
             ...current,
             granularity: range.granularity,
             timezone: range.timezone,
           })
         : Promise.resolve([]),
-      needsPreviousProductSeries
+      () => needsPreviousProductSeries
         ? this.ordersAggregates.productSalesSeries({
             ...previous,
             granularity: range.granularity,
             timezone: range.timezone,
           })
         : Promise.resolve([]),
-      selected.has(DashboardWidgetKey.BOOKINGS_BY_CHANNEL)
+      () => selected.has(DashboardWidgetKey.BOOKINGS_BY_CHANNEL)
         ? this.bookingsAggregates.countByChannel(current)
         : Promise.resolve([]),
-      selected.has(DashboardWidgetKey.BOOKINGS_HEATMAP)
+      () => selected.has(DashboardWidgetKey.BOOKINGS_HEATMAP)
         ? this.bookingsAggregates.heatmapByWeekdayHour(current, range.timezone)
         : Promise.resolve([]),
-      needsStaff
+      () => needsStaff
         ? this.bookingsAggregates.countByStaff(current, REVENUE_STATUSES)
         : Promise.resolve([]),
-      needsStaff
+      () => needsStaff
         ? this.bookingsAggregates.countByStaff(current, [
             BookingStatus.COMPLETED,
           ])
         : Promise.resolve([]),
-      needsStaff
+      () => needsStaff
         ? this.ordersAggregates.productSalesByStaff(current)
         : Promise.resolve([]),
-      selected.has(DashboardWidgetKey.BOOKINGS_BY_TRAFFIC_SOURCE)
+      () => selected.has(DashboardWidgetKey.BOOKINGS_BY_TRAFFIC_SOURCE)
         ? this.bookingsAggregates.trafficSourceTotals(current)
         : Promise.resolve(undefined),
-      needsLoyaltySnapshot
+      () => needsLoyaltySnapshot
         ? this.loyalty.loyaltyRevenue({ locationId, ...bounds(current) })
         : Promise.resolve(MoneyUtils.decimal(0)),
-      needsLoyaltySnapshot && compare
+      () => needsLoyaltySnapshot && compare
         ? this.loyalty.loyaltyRevenue({ locationId, ...bounds(previous) })
         : Promise.resolve(undefined),
-      needsLoyaltySeries
+      () => needsLoyaltySeries
         ? this.loyalty.loyaltyRevenueSeries({
             locationId,
             ...bounds(current),
@@ -171,7 +175,7 @@ export class DashboardContextService {
             timezone: range.timezone,
           })
         : Promise.resolve([]),
-      needsPreviousLoyaltySeries
+      () => needsPreviousLoyaltySeries
         ? this.loyalty.loyaltyRevenueSeries({
             locationId,
             ...bounds(previous),
@@ -179,7 +183,7 @@ export class DashboardContextService {
             timezone: range.timezone,
           })
         : Promise.resolve([]),
-    ]);
+    ], DASHBOARD_QUERY_CONCURRENCY);
     return {
       locationId,
       dto,

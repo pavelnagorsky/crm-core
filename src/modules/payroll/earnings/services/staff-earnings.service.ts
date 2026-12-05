@@ -36,7 +36,6 @@ import {
 } from '../../events/staff-earning.events.js';
 import { CreateManualEarningDto } from '../dto/create-manual-earning.dto.js';
 import { PayrollPeriodEarningsRequestDto } from '../dto/payroll-period-earnings-request.dto.js';
-import { RecordProductSaleDto } from '../dto/record-product-sale.dto.js';
 import { StaffEarningSearchRequestDto } from '../dto/staff-earning-search-request.dto.js';
 import { StaffEarningSearchOrderBy } from '../enums/staff-earning-search-order-by.enum.js';
 import { LoyaltyRefundCommissionInput } from '../interfaces/loyalty-refund-commission-input.interface.js';
@@ -192,10 +191,9 @@ export class StaffEarningsService {
     const earnedOnStr =
       dto.earnedOn ?? TimeUtils.zonedDateStr(new Date(), timezone);
     const earnedOn = TimeUtils.dateOnly(earnedOnStr);
-    await this.writer.assertDateUnlocked(locationId, earnedOn);
-
     const amount = this.calculator.manualAmount(dto.type, dto.amount);
     return this.db.$transaction(async (tx) => {
+      await this.writer.assertDateUnlocked(locationId, earnedOn, tx);
       const earning = await this.writer.insert(
         {
           locationId,
@@ -225,75 +223,6 @@ export class StaffEarningsService {
           amount: MoneyUtils.format(amount),
           currency,
           reason: dto.reason,
-        },
-      );
-      return earning;
-    });
-  }
-
-  async recordProductSale(
-    locationId: string,
-    dto: RecordProductSaleDto,
-    actor: AuditActor,
-  ): Promise<StaffEarning> {
-    const staff = await this.staffService.findById(dto.staffId);
-    if (staff.locationId !== locationId)
-      throw new AppException(ErrorCode.NOT_FOUND, HttpStatus.NOT_FOUND);
-    const { currency } = await this.locationService.getLocale(locationId);
-    const earnedOn = TimeUtils.dateOnly(dto.soldOn);
-    const plan = await this.compensation.resolveForDate(staff.id, earnedOn);
-    if (!plan || plan.productCommissionPercent === null) {
-      throw new AppException(
-        ErrorCode.PRODUCT_COMMISSION_NOT_CONFIGURED,
-        HttpStatus.CONFLICT,
-      );
-    }
-
-    const amount = this.calculator.commission(
-      dto.amount,
-      plan.productCommissionPercent,
-    );
-    return this.db.$transaction(async (tx) => {
-      const earning = await this.writer.insert(
-        {
-          locationId,
-          staffId: staff.id,
-          type: StaffEarningType.PRODUCT_COMMISSION,
-          source: StaffEarningSource.PRODUCT_SALE,
-          earnedOn,
-          amount,
-          currency,
-          baseAmount: MoneyUtils.decimal(dto.amount),
-          ratePercent: MoneyUtils.decimal(plan.productCommissionPercent),
-          description: dto.description,
-          actorId: actor.id ?? null,
-          actorName: actor.name,
-          idempotencyKey: this.writer.idempotencyKey({
-            kind: 'product',
-            externalId: dto.externalId,
-          }),
-          compensationPlanId: plan.id,
-          externalId: dto.externalId,
-        },
-        tx,
-      );
-      await this.publishEarningAudit(
-        tx,
-        StaffEarningAdded,
-        {
-          earningId: earning.id,
-          staffId: staff.id,
-          type: StaffEarningType.PRODUCT_COMMISSION,
-        },
-        locationId,
-        staff.id,
-        AuditEvent.STAFF_EARNING_ADDED,
-        actor,
-        {
-          type: StaffEarningType.PRODUCT_COMMISSION,
-          amount: MoneyUtils.format(amount),
-          currency,
-          externalId: dto.externalId,
         },
       );
       return earning;

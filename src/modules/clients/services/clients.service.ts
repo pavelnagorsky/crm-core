@@ -415,15 +415,17 @@ export class ClientsService {
   }
 
   /**
-   * The client's first booking moved to another client: this client is no longer acquired by it.
-   * The next booking acquires the client again.
+   * Inside the booking transaction: the booking was deleted or moved to another client. If it was
+   * this client's first booking, the client is acquired again by `next` - the earliest booking
+   * left, read only then - with its source, or stays unacquired when there is none.
    */
-  async clearAcquisitionBooking(
+  async recomputeAcquisition(
     clientId: string,
     bookingId: string,
+    next: () => Promise<ClientAcquisition | null>,
     tx: Prisma.TransactionClient,
   ): Promise<void> {
-    await tx.client.updateMany({
+    const { count } = await tx.client.updateMany({
       where: { id: clientId, acquisitionBookingId: bookingId },
       data: {
         acquisitionBookingId: null,
@@ -432,6 +434,9 @@ export class ClientsService {
         acquisitionSourceDetail: null,
       },
     });
+    if (count === 0) return;
+    const acquisition = await next();
+    if (acquisition) await this.recordAcquisition(clientId, acquisition, tx);
   }
 
   /** Clients of an active brand acquired in [from, to), per acquisition source. */

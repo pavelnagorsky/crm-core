@@ -1,5 +1,7 @@
 import { BookingStatus, ClientNoticeType } from '@prisma/client';
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
+import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { BookingChange } from '../enums/booking-change.enum.js';
 import { AbonementReleaseRequest } from '../interfaces/abonement-release-request.interface.js';
 import { BookingBefore } from '../interfaces/booking-before.interface.js';
 import { UnansweredRequest } from '../interfaces/unanswered-request.interface.js';
@@ -15,22 +17,25 @@ export const BookingCreated = defineDomainEvent<{
   status: BookingStatus;
 }>('booking.created');
 
-/** Moved to another time (and maybe masters). */
+/** Moved to another time (and maybe masters); `changed` has TIME and whatever else the edit changed. */
 export const BookingRescheduled = defineDomainEvent<{
   bookingId: string;
   before: BookingBefore;
+  changed: BookingChange[];
   /** Services total before the move, decimal string; for the client's price change line. */
   previousServicesTotal: string;
 }>('booking.rescheduled');
 
 /**
- * Staff changed services, masters, prices or details without a move. `abonementRelease`: the
- * system took items off an abonement and priced them again (docs/loyalty-stage3-api.md,
- * section 5), with the reason.
+ * Anything of the booking changed without a move: masters, prices, discounts, abonements, codes,
+ * client, contacts, notes, source. Published on every such write, `changed` names what changed.
+ * `abonementRelease`: the system took items off an abonement and priced them again
+ * (docs/loyalty-stage3-api.md, section 5), with the reason.
  */
 export const BookingUpdated = defineDomainEvent<{
   bookingId: string;
   before: BookingBefore;
+  changed: BookingChange[];
   abonementRelease?: AbonementReleaseRequest['reason'];
 }>('booking.updated');
 
@@ -100,3 +105,21 @@ export const BookingRequestsUnanswered = defineDomainEvent<{
   day: string;
   requests: UnansweredRequest[];
 }>('booking.requests-unanswered');
+
+/**
+ * Every event that changes a visit: its existence, status, time, items, prices or client. A
+ * subscriber that syncs to the state of the visit listens to all of them.
+ */
+export const BOOKING_STATE_EVENTS: readonly DomainEventType<{
+  bookingId: string;
+}>[] = [
+  BookingCreated,
+  BookingUpdated,
+  BookingRescheduled,
+  BookingConfirmed,
+  BookingCompleted,
+  BookingRestored,
+  BookingStatusChanged,
+  BookingCancelled,
+  BookingDeleted,
+];

@@ -62,7 +62,6 @@ import {
 import { netVisitsByItem } from '../rules/abonement-reserve.rules.js';
 import { AbonementEventsService } from './abonement-events.service.js';
 import { AbonementReadService } from './abonement-read.service.js';
-import { AbonementReserveService } from './abonement-reserve.service.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -87,7 +86,6 @@ export class AbonementOperationsService {
     private readonly locations: LocationService,
     private readonly earnings: StaffEarningsService,
     private readonly reads: AbonementReadService,
-    private readonly reserve: AbonementReserveService,
     private readonly events: AbonementEventsService,
   ) {}
 
@@ -305,7 +303,7 @@ export class AbonementOperationsService {
     await this.db.$transaction(async (tx) => {
       const before = await this.lockOwned(tx, brandId, accountId);
       if (await this.writeOffDone(tx, accountId, dto.idempotencyKey)) return;
-      const reserved = await this.reserve.reserved([accountId], tx);
+      const { byCounter: reserved } = await this.loyalty.abonementReserve([accountId], { tx });
       const after = await this.loyalty.writeOffAbonementVisits(tx, {
         accountId,
         counterId: counter.id,

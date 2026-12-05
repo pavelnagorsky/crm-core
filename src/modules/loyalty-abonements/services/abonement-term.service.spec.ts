@@ -10,12 +10,12 @@ function setup(reserved = new Map<string, number>()) {
       changed: true,
     })),
     expire: vi.fn(),
+    abonementReserve: vi.fn(async (..._args: unknown[]) => ({ held: [], byCounter: reserved })),
   };
-  const reserve = { reserved: vi.fn(async (..._args: unknown[]) => reserved) };
   const events = { publish: vi.fn() };
   const tx = { abonementDetails: { findUnique: vi.fn() } };
-  const service = new AbonementTermService(loyalty as never, reserve as never, events as never);
-  return { service, loyalty, reserve, events, tx };
+  const service = new AbonementTermService(loyalty as never, events as never);
+  return { service, loyalty, events, tx };
 }
 
 describe('AbonementTermService.startIfDue', () => {

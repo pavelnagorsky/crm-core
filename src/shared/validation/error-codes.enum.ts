@@ -406,10 +406,6 @@ export const ErrorCode = {
     code: 'STAFF_EARNING_AMOUNT_INVALID',
     message: 'Earning amount is invalid for this type',
   },
-  PRODUCT_COMMISSION_NOT_CONFIGURED: {
-    code: 'PRODUCT_COMMISSION_NOT_CONFIGURED',
-    message: 'Staff member has no product commission for this date',
-  },
 
   // products
   PRODUCT_CATEGORY_NAME_EXISTS: {

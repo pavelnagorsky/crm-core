@@ -1,8 +1,8 @@
 import { BookingStatus } from '@prisma/client';
 
 /**
- * A booking item that holds a visit of an abonement: on it, not cancelled or deleted, not a
- * no-show without write-off, and not written off yet (no net VISIT).
+ * A booking item that holds a visit of an abonement (docs/loyalty-stage3-api.md, section 5,
+ * «Резерв»): see `AbonementReserveQuery` for the rule.
  */
 export interface AbonementHeldItem {
   bookingItemId: string;

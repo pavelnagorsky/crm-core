@@ -3,6 +3,7 @@ import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
+import { BookingChange } from '../enums/booking-change.enum.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import {
   BookingCancelled,
@@ -83,6 +84,7 @@ describe('Booking events', () => {
         staffIds: ['anna'],
         serviceIds: ['haircut'],
       },
+      changed: [BookingChange.TIME],
       previousServicesTotal: '50.00',
     });
     expect(event.input.audit.eventType).toBe(AuditEvent.BOOKING_UPDATED);

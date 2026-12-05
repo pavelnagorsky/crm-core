@@ -12,7 +12,10 @@ import {
   clientNoticeToSend,
   NO_CLIENT_NOTICE,
 } from '../rules/booking-client-notice.rules.js';
-import { reviewRequestWindow } from '../rules/booking-cron.rules.js';
+import {
+  CRON_BATCH_SIZE,
+  reviewRequestWindow,
+} from '../rules/booking-cron.rules.js';
 import { BookingEventsService } from './booking-events.service.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -32,6 +35,7 @@ export class BookingCronService {
   /**
    * Recently completed visits are due for a review request, once per booking: the claim and
    * `BookingReviewRequestDue` go in one transaction; client notifications send the email and SMS.
+   * Pages of `CRON_BATCH_SIZE` by end time, one claim after another.
    */
   @ExclusiveCron(CronExpression.EVERY_HOUR)
   async sendReviewRequests(): Promise<void> {
@@ -42,31 +46,44 @@ export class BookingCronService {
       reviewsEnabled: true,
     } satisfies Prisma.LocationWhereInput;
 
-    const candidates = await this.db.booking.findMany({
-      where: {
-        status: BookingStatus.COMPLETED,
-        endAt: { gt: from, lte: to },
-        OR: [{ clientEmail: { not: null } }, { clientPhone: { not: null } }],
-        reviewRequestSentAt: null,
-        deletedAt: null,
-        location: reviewableLocation,
-      },
-    });
-    if (!candidates.length) return;
+    let after: Booking | null = null;
+    for (;;) {
+      const candidates: Booking[] = await this.db.booking.findMany({
+        where: {
+          status: BookingStatus.COMPLETED,
+          endAt: { gt: from, lte: to },
+          OR: [{ clientEmail: { not: null } }, { clientPhone: { not: null } }],
+          reviewRequestSentAt: null,
+          deletedAt: null,
+          location: reviewableLocation,
+          ...(after && {
+            AND: [
+              {
+                OR: [
+                  { endAt: { gt: after.endAt } },
+                  { endAt: after.endAt, id: { gt: after.id } },
+                ],
+              },
+            ],
+          }),
+        },
+        orderBy: [{ endAt: 'asc' }, { id: 'asc' }],
+        take: CRON_BATCH_SIZE,
+      });
+      if (!candidates.length) return;
 
-    const reviewed = await this.reviews.findReviewedBookingIds(
-      candidates.map((booking) => booking.id),
-    );
-    const bookings = candidates.filter((booking) => !reviewed.has(booking.id));
-    if (!bookings.length) return;
-
-    this.logger.log(
-      `Sending review requests for ${bookings.length} booking(s)`,
-    );
-
-    await Promise.all(
-      bookings.map((booking) =>
-        this.claim(
+      const reviewed = await this.reviews.findReviewedBookingIds(
+        candidates.map((booking) => booking.id),
+      );
+      const bookings = candidates.filter(
+        (booking) => !reviewed.has(booking.id),
+      );
+      if (bookings.length)
+        this.logger.log(
+          `Sending review requests for ${bookings.length} booking(s)`,
+        );
+      for (const booking of bookings)
+        await this.claim(
           booking,
           {
             where: {
@@ -80,34 +97,45 @@ export class BookingCronService {
             data: { reviewRequestSentAt: now },
           },
           (tx) => this.events.reviewRequestDue(tx, booking),
-        ),
-      ),
-    );
+        );
+      if (candidates.length < CRON_BATCH_SIZE) return;
+      after = candidates[candidates.length - 1];
+    }
   }
 
   /**
    * The notices queued by staff creating, moving or cancelling a booking, once the undo window
    * passes: the claim and `BookingClientNoticeDue` go in one transaction. What to say follows
-   * the booking now; a notice that no longer applies is only cleared.
+   * the booking now; a notice that no longer applies is only cleared. Pages of
+   * `CRON_BATCH_SIZE` by due time, one claim after another.
    */
   @ExclusiveCron(CronExpression.EVERY_MINUTE)
   async sendClientNotices(): Promise<void> {
     const now = new Date();
-    const bookings = await this.db.booking.findMany({
-      where: {
-        clientNoticeAt: { lte: now },
-        deletedAt: null,
-        location: ACTIVE_LOCATION_WHERE,
-      },
-    });
-    if (!bookings.length) return;
+    let after: Booking | null = null;
+    for (;;) {
+      const bookings: Booking[] = await this.db.booking.findMany({
+        where: {
+          clientNoticeAt: { lte: now },
+          deletedAt: null,
+          location: ACTIVE_LOCATION_WHERE,
+          ...(after?.clientNoticeAt && {
+            OR: [
+              { clientNoticeAt: { gt: after.clientNoticeAt } },
+              { clientNoticeAt: after.clientNoticeAt, id: { gt: after.id } },
+            ],
+          }),
+        },
+        orderBy: [{ clientNoticeAt: 'asc' }, { id: 'asc' }],
+        take: CRON_BATCH_SIZE,
+      });
+      if (!bookings.length) return;
 
-    this.logger.log(`Sending ${bookings.length} queued client notice(s)`);
+      this.logger.log(`Sending ${bookings.length} queued client notice(s)`);
 
-    await Promise.all(
-      bookings.map((booking) => {
+      for (const booking of bookings) {
         const notice = clientNoticeToSend(booking, now);
-        return this.claim(
+        await this.claim(
           booking,
           {
             // Restoring the version below would undo an edit made since the select; retry next minute.
@@ -125,8 +153,10 @@ export class BookingCronService {
             ? (tx) => this.events.clientNoticeDue(tx, booking, notice)
             : undefined,
         );
-      }),
-    );
+      }
+      if (bookings.length < CRON_BATCH_SIZE) return;
+      after = bookings[bookings.length - 1];
+    }
   }
 
   /**

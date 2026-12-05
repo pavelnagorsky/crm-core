@@ -6,6 +6,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Max,
   Min,
 } from 'class-validator';
 import { OrderDirection } from '../enums/order-direction.enum.js';
@@ -22,6 +23,7 @@ export class PaginationRequestDto<OrderBy extends string = string> {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(100)
   pageSize: number = 25;
 
   @ApiProperty({ type: String, required: false })

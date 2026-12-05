@@ -75,7 +75,7 @@ const bookingClients = {
   findForBooking: vi.fn(),
   resolveForBooking: vi.fn(),
   recordAcquisition: vi.fn(),
-  clearAcquisitionBooking: vi.fn(),
+  recomputeAcquisition: vi.fn(),
   syncAcquisitionSource: vi.fn(),
 };
 
@@ -159,6 +159,7 @@ describe('BookingsFacade.completeElapsed', () => {
     booking: {
       findMany: vi.fn(),
       updateMany: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
     },
   } as any;
   db.$transaction = vi.fn((callback) => callback(db));
@@ -266,6 +267,11 @@ describe('BookingsFacade.completeElapsed', () => {
     const row = booking();
     db.booking.findMany.mockResolvedValue([row]);
     db.booking.updateMany.mockResolvedValue({ count: 1 });
+    // Read back with its items after the status write.
+    db.booking.findUniqueOrThrow.mockResolvedValue({
+      ...row,
+      status: BookingStatus.COMPLETED,
+    });
 
     await expect(
       service.completeElapsed(new Date('2026-09-24T12:00:00.000Z')),
@@ -1871,11 +1877,11 @@ describe('BookingsFacade.update details and item prices', () => {
       expect(update.mock.calls[0][0].data.client).toBeUndefined();
       expect(update.mock.calls[0][0].data.clientFirstName).toBe('Новое');
       expect(orders.syncBookingClient).not.toHaveBeenCalled();
-      expect(bookingClients.clearAcquisitionBooking).not.toHaveBeenCalled();
+      expect(bookingClients.recomputeAcquisition).not.toHaveBeenCalled();
       expect(bookingClients.recordAcquisition).not.toHaveBeenCalled();
     });
 
-    it('moves the first booking: the old client loses it, the new one may take it', async () => {
+    it('moves the first booking: the old client gets its earliest booking left, the new one may take it', async () => {
       const createdAt = new Date('2026-09-01T08:00:00.000Z');
       const current = booking({
         clientId: 'client-1',
@@ -1889,9 +1895,10 @@ describe('BookingsFacade.update details and item prices', () => {
         clientId: 'client-2',
       });
 
-      expect(bookingClients.clearAcquisitionBooking).toHaveBeenCalledWith(
+      expect(bookingClients.recomputeAcquisition).toHaveBeenCalledWith(
         'client-1',
         'booking-1',
+        expect.any(Function),
         expect.anything(),
       );
       expect(bookingClients.recordAcquisition).toHaveBeenCalledWith(
@@ -1905,13 +1912,13 @@ describe('BookingsFacade.update details and item prices', () => {
         expect.anything(),
       );
       expect(
-        bookingClients.clearAcquisitionBooking.mock.invocationCallOrder[0],
+        bookingClients.recomputeAcquisition.mock.invocationCallOrder[0],
       ).toBeLessThan(
         bookingClients.recordAcquisition.mock.invocationCallOrder[0],
       );
     });
 
-    it('only clears the acquisition when the booking becomes anonymous', async () => {
+    it('only recomputes the old client when the booking becomes anonymous', async () => {
       const current = booking({ clientId: 'client-1' });
       update.mockResolvedValueOnce({ ...current, clientId: null });
 
@@ -1919,9 +1926,10 @@ describe('BookingsFacade.update details and item prices', () => {
         anonymous: true,
       });
 
-      expect(bookingClients.clearAcquisitionBooking).toHaveBeenCalledWith(
+      expect(bookingClients.recomputeAcquisition).toHaveBeenCalledWith(
         'client-1',
         'booking-1',
+        expect.any(Function),
         expect.anything(),
       );
       expect(bookingClients.recordAcquisition).not.toHaveBeenCalled();
@@ -2664,6 +2672,10 @@ function createMutationService(
   const events = new BookingEventsService(publisher, location);
   const slots = new BookingSlotLockService(staff, calendar);
   const repricing = bookingRepricingStub();
+  const clientLink = new BookingClientLinkService(
+    bookingClients as never,
+    location,
+  );
   const reschedule = new BookingRescheduleService(
     db,
     calendar,
@@ -2697,9 +2709,10 @@ function createMutationService(
       { cancelPendingForBooking: vi.fn() } as never,
       { paidAmount: vi.fn() } as never,
       clientNotificationsStub() as never,
+      clientLink,
     ),
     reschedule,
-    new BookingClientLinkService(bookingClients as never, location),
+    clientLink,
     { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
     repricing,
     loyaltyStub(),

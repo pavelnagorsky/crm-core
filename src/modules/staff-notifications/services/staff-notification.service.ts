@@ -5,6 +5,8 @@ import {
   StaffNotificationKind,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
+import { withSubjectLock } from '../../domain-events/with-subject-lock.js';
 import { StaffNotificationAddressed } from '../interfaces/staff-notification-addressed.interface.js';
 import { StaffNoticeBaseline } from '../interfaces/staff-notice-baseline.interface.js';
 import { StaffNotificationCursor } from '../interfaces/staff-notification-cursor.interface.js';
@@ -26,8 +28,8 @@ export class StaffNotificationService {
   }
 
   /** Changes of one booking fold one after another, not side by side. */
-  async lockBooking(bookingId: string, tx: Db): Promise<void> {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`staff-notice:${bookingId}`}))`;
+  lockBooking(bookingId: string, tx: Db): Promise<void> {
+    return withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
   }
 
   /**

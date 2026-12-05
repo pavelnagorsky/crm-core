@@ -512,7 +512,11 @@ export class BookingsController {
     );
   }
 
-  @ApiOperation({ summary: 'Update booking status' })
+  @ApiOperation({
+    summary: 'Update booking status',
+    description:
+      'The same status again changes nothing. BOOKING_STATUS_BEFORE_START: COMPLETED or NO_SHOW for a visit that has not started.',
+  })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @ApiNotFoundResponse({ description: 'Booking not found' })
   @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])

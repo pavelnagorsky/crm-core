@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { CancelledBy, ClientNoticeType } from '@prisma/client';
 import { booking } from '../../testing/factories/booking.factory.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
@@ -12,6 +13,8 @@ import {
   BookingStatusChanged,
 } from '../../events/booking.events.js';
 import { BookingEventsService } from '../booking-events.service.js';
+import { CRON_BATCH_SIZE } from '../../rules/booking-cron.rules.js';
+import { SETTABLE_BOOKING_STATUSES } from '../../constants/settable-booking-statuses.js';
 import { clientNotificationsStub } from '../../testing/client-notifications.stub.js';
 
 const actor = { name: 'Owner', role: AuditActorRole.OWNER };
@@ -22,6 +25,9 @@ function setup() {
     booking: {
       update: vi.fn().mockResolvedValue(cancelled),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) =>
+        booking({ id: where.id, status: BookingStatus.COMPLETED }),
+      ),
     },
   };
   const db = {
@@ -37,7 +43,10 @@ function setup() {
     getLocale: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
   };
   const clientNotifications = clientNotificationsStub();
-  const earnings = { recordForCompletedBooking: vi.fn() };
+  const earnings = {
+    recordForCompletedBooking: vi.fn(),
+    syncForCompletedBooking: vi.fn(),
+  };
   const orders = {
     removeDraftProductsForBooking: vi.fn().mockResolvedValue([]),
     syncCompletedBooking: vi.fn(),
@@ -54,6 +63,7 @@ function setup() {
     locations as never,
   );
   const reschedule = { restoreBookingEvents: vi.fn() };
+  const clientLink = { releaseAcquisition: vi.fn() };
   const service = new BookingLifecycleService(
     db as never,
     calendar as never,
@@ -66,6 +76,7 @@ function setup() {
     { cancelPendingForBooking: vi.fn() } as never,
     payments as never,
     clientNotifications as never,
+    clientLink as never,
   );
   return {
     old,
@@ -79,6 +90,8 @@ function setup() {
     earnings,
     write,
     clientNotifications,
+    clientLink,
+    locations,
   };
 }
 describe('Booking lifecycle transaction boundaries', () => {
@@ -442,5 +455,135 @@ describe('Booking lifecycle transaction boundaries', () => {
     );
     expect(orders.syncCompletedBooking).not.toHaveBeenCalled();
     expect(earnings.recordForCompletedBooking).not.toHaveBeenCalled();
+  });
+});
+
+describe('Booking status rules (PATCH status)', () => {
+  it.each([BookingStatus.COMPLETED, BookingStatus.NO_SHOW] as const)(
+    'refuses %s before the visit starts, as creation does',
+    async (status) => {
+      const { service, tx, publisher } = setup();
+      const upcoming = booking({
+        startAt: new Date(Date.now() + 3_600_000),
+        endAt: new Date(Date.now() + 7_200_000),
+      });
+      await expect(
+        service.updateStatus(upcoming, actor, { status }),
+      ).rejects.toMatchObject({
+        errorCode: 'BOOKING_STATUS_BEFORE_START',
+        status: 400,
+      });
+      expect(tx.booking.update).not.toHaveBeenCalled();
+      expect(publisher.publish).not.toHaveBeenCalled();
+    },
+  );
+
+  it('lets an upcoming visit be confirmed or cancelled back', async () => {
+    const { service, tx } = setup();
+    const upcoming = booking({
+      status: BookingStatus.PENDING,
+      startAt: new Date(Date.now() + 3_600_000),
+    });
+    await service.updateStatus(upcoming, actor, {
+      status: BookingStatus.CONFIRMED,
+    });
+    expect(tx.booking.update).toHaveBeenCalledOnce();
+  });
+
+  it.each(SETTABLE_BOOKING_STATUSES)(
+    'the same status %s again writes and publishes nothing',
+    async (status) => {
+      const { service, db, publisher } = setup();
+      const current = booking({ status });
+      await expect(
+        service.updateStatus(current, actor, { status }),
+      ).resolves.toBe(current);
+      expect(db.$transaction).not.toHaveBeenCalled();
+      expect(publisher.publish).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('Booking deletion and the client acquisition', () => {
+  it('hands the acquisition of the client to the earliest booking left, in the deletion transaction', async () => {
+    const { service, old, tx, clientLink } = setup();
+    await service.delete(old, actor);
+    expect(clientLink.releaseAcquisition).toHaveBeenCalledExactlyOnceWith(
+      old.clientId,
+      old.id,
+      tx,
+    );
+    // After the booking is marked deleted, so it is not its own successor.
+    expect(tx.booking.update.mock.invocationCallOrder[0]).toBeLessThan(
+      clientLink.releaseAcquisition.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('an anonymous booking touches no client', async () => {
+    const { service, clientLink } = setup();
+    await service.delete(booking({ clientId: null }), actor);
+    expect(clientLink.releaseAcquisition).not.toHaveBeenCalled();
+  });
+});
+
+describe('Auto-completion of elapsed visits (cron)', () => {
+  const now = new Date('2026-10-17T00:00:00Z');
+  const due = (id: string, endAt: Date) =>
+    booking({ id, endAt, startAt: new Date(endAt.getTime() - 3_600_000) });
+
+  it('reads pages of 200 by end time, without the full items', async () => {
+    const { service, db } = setup();
+    await service.completeElapsed(now);
+    const args = db.booking.findMany.mock.calls[0][0];
+    expect(args).toMatchObject({
+      take: CRON_BATCH_SIZE,
+      orderBy: [{ endAt: 'asc' }, { id: 'asc' }],
+    });
+    expect(args.include).toBeUndefined();
+    expect(args.select).toMatchObject({ id: true, updatedAt: true });
+  });
+
+  it('a visit that fails is logged and the others are still completed', async () => {
+    const { service, db, tx, publisher, orders } = setup();
+    const first = due('b1', new Date('2026-10-01T10:00:00Z'));
+    const second = due('b2', new Date('2026-10-01T11:00:00Z'));
+    const third = due('b3', new Date('2026-10-01T12:00:00Z'));
+    db.booking.findMany.mockResolvedValue([first, second, third]);
+    tx.booking.updateMany.mockResolvedValue({ count: 1 });
+    orders.syncCompletedBooking.mockImplementation(
+      async (completed: { id: string }) => {
+        if (completed.id === 'b2') throw new Error('STAFF_EARNING_DATE_LOCKED');
+      },
+    );
+    const logged = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    await expect(service.completeElapsed(now)).resolves.toBe(2);
+
+    expect(db.$transaction).toHaveBeenCalledTimes(3);
+    expect(publisher.publish).toHaveBeenCalledTimes(2);
+    expect(logged).toHaveBeenCalledOnce();
+    expect(logged.mock.calls[0][0]).toContain('bookingId=b2');
+    logged.mockRestore();
+  });
+
+  it('reads the next page after a full one, from the last visit read', async () => {
+    const { service, db } = setup();
+    const page = Array.from({ length: CRON_BATCH_SIZE }, (_, index) =>
+      due(`b${index}`, new Date('2026-10-01T10:00:00Z')),
+    );
+    db.booking.findMany
+      .mockResolvedValueOnce(page)
+      .mockResolvedValueOnce([]);
+
+    await service.completeElapsed(now);
+
+    expect(db.booking.findMany).toHaveBeenCalledTimes(2);
+    const last = page[page.length - 1];
+    expect(db.booking.findMany.mock.calls[1][0].where.OR).toEqual([
+      { endAt: { gt: last.endAt } },
+      { endAt: last.endAt, id: { gt: last.id } },
+    ]);
   });
 });

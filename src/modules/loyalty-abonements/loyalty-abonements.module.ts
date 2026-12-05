@@ -16,7 +16,6 @@ import { AbonementExpiryService } from './services/abonement-expiry.service.js';
 import { AbonementExportService } from './services/abonement-export.service.js';
 import { AbonementOperationsService } from './services/abonement-operations.service.js';
 import { AbonementReadService } from './services/abonement-read.service.js';
-import { AbonementReserveService } from './services/abonement-reserve.service.js';
 import { AbonementTermService } from './services/abonement-term.service.js';
 import { AbonementVisitsService } from './services/abonement-visits.service.js';
 import { AbonementBookingEventsSubscriber } from './subscribers/abonement-booking-events.subscriber.js';
@@ -43,7 +42,6 @@ import { AbonementBookingEventsSubscriber } from './subscribers/abonement-bookin
   controllers: [AbonementsController, ClientAbonementsController],
   providers: [
     AbonementEventsService,
-    AbonementReserveService,
     AbonementReadService,
     AbonementTermService,
     AbonementVisitsService,

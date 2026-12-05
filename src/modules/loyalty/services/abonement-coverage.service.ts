@@ -7,21 +7,23 @@ import { ValidityUnit } from '../enums/validity-unit.enum.js';
 import { AbonementCoverageRow } from '../interfaces/abonement-coverage-row.interface.js';
 import { AbonementsForOptions } from '../interfaces/abonements-for-options.interface.js';
 import { validUntilFrom } from '../rules/certificate-validity.rules.js';
+import { AbonementReserveQuery } from './abonement-reserve.query.js';
 
 /**
  * ACTIVE abonements of a client as the price engine needs them (docs/loyalty-stage3-api.md,
- * section 5), in one query per pricing:
+ * section 5), in one query per pricing plus the reserve:
  * - a counter covers the services of its template line, a template the levels it lists, by
  *   the rule «Состав»: `removedAt IS NULL OR removedAt > issuedAt` of the account;
- * - the reserve of a counter: items with it in bookings of any location of the brand that are
- *   not deleted, not CANCELLED, not NO_SHOW decided without a write-off, and have no net VISIT
- *   line (a completed visit not written off yet still holds it); the priced booking excluded;
+ * - the reserve of a counter comes from `AbonementReserveQuery`, the priced booking excluded;
  * - freezes with their actual end (an early end moves endDate, a cancelled one ends before
  *   it starts).
  */
 @Injectable()
 export class AbonementCoverageService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly reserve: AbonementReserveQuery,
+  ) {}
 
   async abonementsFor(
     brandId: string,
@@ -29,7 +31,6 @@ export class AbonementCoverageService {
     options: AbonementsForOptions = {},
   ): Promise<PricingAbonementEntry[]> {
     const db = options.tx ?? this.db;
-    const excluded = options.excludeBookingId ?? null;
     const rows = await db.$queryRaw<AbonementCoverageRow[]>`
       SELECT a."id" AS "accountId",
              a."name",
@@ -58,24 +59,6 @@ export class AbonementCoverageService {
                         'initialVisits', c."initialVisits",
                         'balance', c."balance",
                         'visitPrice', c."visitPrice"::text,
-                        'reserved', (
-                          SELECT COUNT(*)
-                          FROM "BookingItem" bi
-                          JOIN "Booking" b ON b."id" = bi."bookingId"
-                          WHERE bi."abonementCounterId" = c."id"
-                            AND b."deletedAt" IS NULL
-                            AND b."status" <> 'CANCELLED'
-                            AND b."id" <> ${excluded ?? ''}
-                            AND NOT (b."status" = 'NO_SHOW' AND EXISTS (
-                              SELECT 1 FROM "AbonementNoShow" n
-                              WHERE n."bookingItemId" = bi."id" AND n."writesOff" = false))
-                            AND NOT EXISTS (
-                              SELECT 1 FROM "LoyaltyEntry" e
-                              WHERE e."bookingItemId" = bi."id"
-                                AND e."kind" IN ('VISIT', 'VISIT_REVERSAL')
-                              GROUP BY e."bookingItemId"
-                              HAVING SUM(e."amount") < 0)
-                        ),
                         'serviceIds', COALESCE((
                           SELECT json_agg(ls."serviceId")
                           FROM "AbonementTemplateLineService" ls
@@ -95,24 +78,17 @@ export class AbonementCoverageService {
         AND a."type" = 'ABONEMENT'
         AND a."status" = 'ACTIVE'
       ORDER BY a."issuedAt", a."id"`;
-    return rows.map((row) => this.entry(row));
+    const { byCounter } = await this.reserve.reserve(
+      rows.map((row) => row.accountId),
+      options,
+    );
+    return rows.map((row) => this.entry(row, byCounter));
   }
 
-  /** Locks the abonement accounts (FOR UPDATE, id order) until the transaction ends. */
-  async lock(
-    tx: Prisma.TransactionClient,
-    accountIds: readonly string[],
-  ): Promise<void> {
-    const ids = [...new Set(accountIds)].sort();
-    if (ids.length === 0) return;
-    await tx.$queryRaw`
-      SELECT "id" FROM "LoyaltyAccount"
-      WHERE "id" IN (${Prisma.join(ids)})
-      ORDER BY "id"
-      FOR UPDATE`;
-  }
-
-  private entry(row: AbonementCoverageRow): PricingAbonementEntry {
+  private entry(
+    row: AbonementCoverageRow,
+    reserved: ReadonlyMap<string, number>,
+  ): PricingAbonementEntry {
     return {
       accountId: row.accountId,
       name: row.name,
@@ -135,7 +111,7 @@ export class AbonementCoverageService {
         title: counter.title,
         total: counter.initialVisits,
         balance: counter.balance,
-        reserved: Number(counter.reserved),
+        reserved: reserved.get(counter.id) ?? 0,
         visitPrice: MoneyUtils.toMinor(new Prisma.Decimal(counter.visitPrice)),
         serviceIds: counter.serviceIds,
       })),

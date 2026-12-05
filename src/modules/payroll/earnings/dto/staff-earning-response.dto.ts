@@ -67,9 +67,6 @@ export class StaffEarningResponseDto {
   shiftId: string | null;
 
   @ApiProperty({ type: String, nullable: true })
-  externalId: string | null;
-
-  @ApiProperty({ type: String, nullable: true })
   reversesEarningId: string | null;
 
   @ApiProperty({ type: String, nullable: true })
@@ -111,7 +108,6 @@ export class StaffEarningResponseDto {
     dto.orderId = earning.orderId;
     dto.orderItemId = earning.orderItemId;
     dto.shiftId = earning.shiftId;
-    dto.externalId = earning.externalId;
     dto.reversesEarningId = earning.reversesEarningId;
     dto.correctsPayrollResultId = earning.correctsPayrollResultId;
     dto.payrollResultId = earning.payrollResultId;

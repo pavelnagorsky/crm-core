@@ -29,7 +29,6 @@ import {
   freeVisits,
   isReminderTime,
 } from '../rules/abonement-expiring.rules.js';
-import { AbonementReserveService } from './abonement-reserve.service.js';
 import { AbonementTermService } from './abonement-term.service.js';
 
 const TRANSACTION = { maxWait: 5_000, timeout: 30_000 } as const;
@@ -52,7 +51,6 @@ export class AbonementExpiryService {
     private readonly db: DatabaseService,
     private readonly loyalty: LoyaltyFacade,
     private readonly term: AbonementTermService,
-    private readonly reserve: AbonementReserveService,
     private readonly publisher: DomainEventPublisher,
   ) {}
 
@@ -165,7 +163,7 @@ export class AbonementExpiryService {
     try {
       return await this.db.$transaction(async (tx) => {
         const locked = await this.loyalty.lockAccounts(tx, ids);
-        const reserved = await this.reserve.reserved(ids, tx);
+        const { byCounter: reserved } = await this.loyalty.abonementReserve(ids, { tx });
         const counters = await tx.abonementCounter.findMany({
           where: { accountId: { in: ids } },
           select: { id: true, accountId: true, balance: true },

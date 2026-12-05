@@ -48,6 +48,10 @@ function setup(
     bookingItem: { findMany: vi.fn(async (..._args: unknown[]) => [] as unknown[]) },
   };
   const loyalty = {
+    abonementReserve: vi.fn(async (..._args: unknown[]) => ({
+      held: [],
+      byCounter: new Map([['k1', options.reserved ?? 0]]),
+    })),
     accountDay: vi.fn(() => '2026-12-04'),
     lockAccounts: vi.fn(async (..._args: unknown[]) => {
       log.push('lockAccount');
@@ -115,9 +119,6 @@ function setup(
     findRow: vi.fn(async (..._args: unknown[]) => row),
     detail: vi.fn(async (..._args: unknown[]) => ({ marker: 'detail' })),
   };
-  const reserve = {
-    reserved: vi.fn(async (..._args: unknown[]) => new Map([['k1', options.reserved ?? 0]])),
-  };
   const events = {
     publish: vi.fn(async (..._args: unknown[]) => {
       log.push('event');
@@ -133,10 +134,9 @@ function setup(
     locations as never,
     earnings as never,
     reads as never,
-    reserve as never,
     events as never,
   );
-  return { service, log, db, tx, loyalty, bookings, payments, orders, earnings, events, reserve, row };
+  return { service, log, db, tx, loyalty, bookings, payments, orders, earnings, events, row };
 }
 
 const refundDto = (amount: string, method: AbonementRefundMethod | null = null) => ({

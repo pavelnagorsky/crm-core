@@ -4,6 +4,9 @@ import { AuditService } from '../../audit/services/audit.service.js';
 import { DomainEventInput } from '../interfaces/domain-event-input.interface.js';
 import { DomainEventType } from '../interfaces/domain-event-type.interface.js';
 
+/** Locations whose brand the publisher remembers; a location never moves to another brand. */
+const BRAND_CACHE_SIZE = 5_000;
+
 /**
  * The one call a module makes when something happened: the event row and its audit entry join the
  * transaction of the change. Rolled back - neither exists; committed - the relay hands the event to
@@ -11,6 +14,8 @@ import { DomainEventType } from '../interfaces/domain-event-type.interface.js';
  */
 @Injectable()
 export class DomainEventPublisher {
+  private readonly brands = new Map<string, string>();
+
   constructor(private readonly audit: AuditService) {}
 
   async publish<TData>(
@@ -35,6 +40,7 @@ export class DomainEventPublisher {
         subjectId: input.subject?.id ?? null,
         data: input.data as Prisma.InputJsonValue,
         occurredAt,
+        deliverAt: input.deliverAt ?? null,
       },
       select: { id: true },
     });
@@ -54,14 +60,21 @@ export class DomainEventPublisher {
     return event.id;
   }
 
+  /** Read once per location: the brand of a location does not change (F11). */
   private async brandOf(
     tx: Prisma.TransactionClient,
     locationId: string,
   ): Promise<string | null> {
+    const known = this.brands.get(locationId);
+    if (known) return known;
     const location = await tx.location.findUnique({
       where: { id: locationId },
       select: { brandId: true },
     });
-    return location?.brandId ?? null;
+    if (!location) return null;
+    if (this.brands.size >= BRAND_CACHE_SIZE)
+      this.brands.delete(this.brands.keys().next().value!);
+    this.brands.set(locationId, location.brandId);
+    return location.brandId;
   }
 }

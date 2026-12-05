@@ -16,7 +16,6 @@ import { ABONEMENT_SYSTEM_ACTOR } from '../constants/abonement-system-actor.js';
 import { AbonementExpired, AbonementStarted } from '../events/abonement.events.js';
 import { expiredPayload } from '../rules/abonement-audit.rules.js';
 import { AbonementEventsService } from './abonement-events.service.js';
-import { AbonementReserveService } from './abonement-reserve.service.js';
 
 /**
  * The term of an abonement by the clock (docs/loyalty-stage3-api.md, section 8): the start
@@ -27,7 +26,6 @@ import { AbonementReserveService } from './abonement-reserve.service.js';
 export class AbonementTermService {
   constructor(
     private readonly loyalty: LoyaltyFacade,
-    private readonly reserve: AbonementReserveService,
     private readonly events: AbonementEventsService,
   ) {}
 
@@ -99,7 +97,7 @@ export class AbonementTermService {
       TimeUtils.addDaysStr(TimeUtils.dateOnlyStr(account.validUntil), 1),
       account.timezone,
     );
-    const reserved = await this.reserve.reserved([account.id], tx);
+    const { byCounter: reserved } = await this.loyalty.abonementReserve([account.id], { tx });
     const change = await this.loyalty.expire(
       tx,
       account.id,

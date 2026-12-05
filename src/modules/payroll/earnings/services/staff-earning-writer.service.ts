@@ -8,7 +8,6 @@ import { lockedPeriodWhere } from '../../periods/utils/locked-period.js';
 
 export type StaffEarningIdempotencyInput =
   | { kind: 'manual' }
-  | { kind: 'product'; externalId: string }
   | { kind: 'shift'; shiftId: string }
   | { kind: 'salary'; periodId: string; staffId: string }
   | { kind: 'salaryPeriod'; periodId: string }
@@ -49,8 +48,6 @@ export class StaffEarningWriterService {
     switch (input.kind) {
       case 'manual':
         return `manual:${randomUUID()}`;
-      case 'product':
-        return `product:${input.externalId}:${StaffEarningType.PRODUCT_COMMISSION}`;
       case 'shift':
         return `shift:${input.shiftId}:${StaffEarningType.HOURLY}`;
       case 'salary':

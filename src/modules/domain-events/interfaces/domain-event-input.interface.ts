@@ -4,7 +4,10 @@ import { DomainEventSubject } from './domain-event-subject.interface.js';
 
 /** What a module publishes. `data` must survive JSON: dates and decimals as strings. */
 export interface DomainEventInput<TData> {
-  /** Found from `locationId` when left out; one of the two is needed for the audit entry. */
+  /**
+   * Pass it when the caller has it at hand: otherwise it is looked up from `locationId` (once per
+   * location). One of the two is needed for the audit entry.
+   */
   brandId?: string | null;
   locationId?: string | null;
   actor: AuditActor;
@@ -13,4 +16,6 @@ export interface DomainEventInput<TData> {
   audit?: DomainEventAudit | null;
   /** When it happened, now by default. */
   occurredAt?: Date;
+  /** A delayed event: subscribers get it not before this time. At once by default. */
+  deliverAt?: Date | null;
 }

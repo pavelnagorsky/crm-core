@@ -6,6 +6,7 @@ import {
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
+import { BookingChange } from '../../bookings/enums/booking-change.enum.js';
 import { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
@@ -212,7 +213,12 @@ describe('BookingEventsSubscriber', () => {
     const moved = (role = AuditActorRole.CLIENT) =>
       event(
         'booking.rescheduled',
-        { bookingId: 'b1', before: BEFORE, previousServicesTotal: '35.00' },
+        {
+          bookingId: 'b1',
+          before: BEFORE,
+          changed: [BookingChange.TIME],
+          previousServicesTotal: '35.00',
+        },
         role,
       );
 

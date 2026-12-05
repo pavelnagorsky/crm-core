@@ -5,6 +5,5 @@ export interface StaffEarningAuditPayload {
   reason?: string;
   bookingId?: string;
   bookingItemId?: string | null;
-  externalId?: string;
   staffId?: string;
 }

@@ -1,6 +1,6 @@
 import { PaymentMethod, Prisma } from '@prisma/client';
 import { AbonementDetailRow } from './abonement-detail-row.interface.js';
-import { AbonementHeldItem } from './abonement-held-item.interface.js';
+import { AbonementHeldItem } from '../../loyalty/interfaces/abonement-held-item.interface.js';
 import { AbonementLocationView } from './abonement-location-view.interface.js';
 import { AbonementRowView } from './abonement-row-view.interface.js';
 

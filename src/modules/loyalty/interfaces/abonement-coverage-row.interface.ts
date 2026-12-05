@@ -16,7 +16,6 @@ export interface AbonementCoverageRow {
     title: string;
     initialVisits: number;
     balance: number;
-    reserved: number;
     visitPrice: string;
     serviceIds: string[];
   }[];

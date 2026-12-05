@@ -1,6 +1,7 @@
 import { BookingStatus, ClientNoticeType, Prisma } from '@prisma/client';
 import { booking } from '../testing/factories/booking.factory.js';
 import {
+  CRON_BATCH_SIZE,
   REVIEW_REQUEST_DELAY_MS,
   REVIEW_REQUEST_MAX_AGE_MS,
 } from '../rules/booking-cron.rules.js';
@@ -250,5 +251,126 @@ describe('BookingCronService.purgeClickIds', () => {
       },
       data: { clickId: null },
     });
+  });
+});
+
+describe('BookingCronService batches (B15)', () => {
+  const now = new Date('2026-09-25T10:00:00.000Z');
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const completed = (id: string) =>
+    booking({
+      id,
+      clientEmail: 'a@example.com',
+      status: BookingStatus.COMPLETED,
+      endAt: new Date('2026-09-25T06:00:00.000Z'),
+    });
+  const queued = (id: string) =>
+    booking({
+      id,
+      clientEmail: 'a@example.com',
+      startAt: new Date('2026-09-26T10:00:00.000Z'),
+      clientNoticeAt: new Date('2026-09-25T09:59:00.000Z'),
+      clientNoticeType: ClientNoticeType.CREATED,
+    });
+
+  /** Counts the transactions open at once. */
+  function trackConcurrency({ db, database }: ReturnType<typeof setup>) {
+    const state = { open: 0, max: 0 };
+    database.$transaction.mockImplementation(
+      async (callback: (tx: typeof db) => unknown) => {
+        state.open += 1;
+        state.max = Math.max(state.max, state.open);
+        await Promise.resolve();
+        try {
+          return await callback(db);
+        } finally {
+          state.open -= 1;
+        }
+      },
+    );
+    return state;
+  }
+
+  it('review requests: reads at most 200 by end time and claims one visit at a time', async () => {
+    const ctx = setup();
+    const { service, db, events } = ctx;
+    db.booking.findMany.mockResolvedValue([
+      completed('b1'),
+      completed('b2'),
+      completed('b3'),
+    ]);
+    const concurrency = trackConcurrency(ctx);
+    await service.sendReviewRequests();
+    expect(db.booking.findMany.mock.calls[0][0]).toMatchObject({
+      take: CRON_BATCH_SIZE,
+      orderBy: [{ endAt: 'asc' }, { id: 'asc' }],
+    });
+    expect(events.reviewRequestDue).toHaveBeenCalledTimes(3);
+    expect(concurrency.max).toBe(1);
+  });
+
+  it('review requests: one failing visit does not stop the rest', async () => {
+    const { service, db, events } = setup();
+    db.booking.findMany.mockResolvedValue([
+      completed('b1'),
+      completed('b2'),
+      completed('b3'),
+    ]);
+    events.reviewRequestDue.mockImplementation(
+      async (_tx: unknown, { id }: { id: string }) => {
+        if (id === 'b2') throw new Error('db down');
+      },
+    );
+    await service.sendReviewRequests();
+    expect(events.reviewRequestDue.mock.calls.map(([, { id }]) => id)).toEqual(
+      ['b1', 'b2', 'b3'],
+    );
+  });
+
+  it('review requests: a full page is followed by the next one after its last visit', async () => {
+    const { service, db } = setup();
+    const page = Array.from({ length: CRON_BATCH_SIZE }, (_, index) =>
+      completed(`b${String(index).padStart(3, '0')}`),
+    );
+    db.booking.findMany.mockResolvedValueOnce(page).mockResolvedValueOnce([]);
+    await service.sendReviewRequests();
+    expect(db.booking.findMany).toHaveBeenCalledTimes(2);
+    const last = page[page.length - 1];
+    expect(db.booking.findMany.mock.calls[1][0].where.AND).toEqual([
+      {
+        OR: [
+          { endAt: { gt: last.endAt } },
+          { endAt: last.endAt, id: { gt: last.id } },
+        ],
+      },
+    ]);
+  });
+
+  it('client notices: reads at most 200 by due time, one claim at a time, past a failing one', async () => {
+    const ctx = setup();
+    const { service, db, events } = ctx;
+    db.booking.findMany.mockResolvedValue([
+      queued('b1'),
+      queued('b2'),
+      queued('b3'),
+    ]);
+    events.clientNoticeDue.mockImplementation(
+      async (_tx: unknown, { id }: { id: string }) => {
+        if (id === 'b2') throw new Error('db down');
+      },
+    );
+    const concurrency = trackConcurrency(ctx);
+    await service.sendClientNotices();
+    expect(db.booking.findMany.mock.calls[0][0]).toMatchObject({
+      take: CRON_BATCH_SIZE,
+      orderBy: [{ clientNoticeAt: 'asc' }, { id: 'asc' }],
+    });
+    expect(events.clientNoticeDue).toHaveBeenCalledTimes(3);
+    expect(concurrency.max).toBe(1);
   });
 });
