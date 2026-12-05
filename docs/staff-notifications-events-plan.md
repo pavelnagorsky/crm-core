@@ -81,8 +81,8 @@ model DomainEvent {
 ### 3. Relay: из таблицы в очереди подписчиков
 
 - Работает только на роли с фоновыми задачами (`runsBackgroundWork`), как воркеры очередей сейчас.
-- Цикл раз в секунду (и сразу по `LISTEN domain_event` - триггер `NOTIFY` на insert, чтобы задержка была
-  миллисекунды): в транзакции берёт до 100 строк `dispatchedAt IS NULL ORDER BY occurredAt FOR UPDATE SKIP LOCKED`,
+- Проход запускается по `LISTEN domain_event` (триггер `NOTIFY` на insert, задержка десятки миллисекунд) и
+  резервно раз в 10 с (с 2026-12-05, до этого был только опрос раз в секунду): в транзакции берёт до 100 строк `dispatchedAt IS NULL ORDER BY occurredAt FOR UPDATE SKIP LOCKED`,
   для каждой делает `boss.publish(type, envelope, { db: fromPrisma(tx) })` и ставит `dispatchedAt`. Публикация и
   отметка в одной транзакции: событие уходит в очереди ровно один раз, несколько экземпляров relay не мешают друг
   другу.

@@ -83,6 +83,34 @@ Each module owns its domain. Data access for a given entity lives only in the se
 - Cross-domain data needs are satisfied by calling the owning service, not by importing that service's DB model or querying its tables.
 - Exception: a transactional re-check that must run inside an open `$transaction` may pass already-fetched entities to a pure computation method. Mark the call site with a comment explaining the reason.
 
+## Operations and reactions: domain events
+
+Settled 2026-12-05. The operation and its checks run synchronously, in one transaction. Reactions of other modules
+run through domain events.
+
+- **Synchronous:** the operation itself (a sale, its lines, a payment), its invariants (stock movement) and any veto
+  that must stop it. A veto owned by another module is a read-only query to that module's facade, never a write.
+  Example: a visit with payments cannot be deleted; bookings ask payments for the paid amount before saving.
+  A closed payroll period is not a veto: any change of a visit or sale passes, and the commission correction goes
+  to an open period (see below).
+- **Through events:** reactions of other modules to what already happened: staff commissions and every correction,
+  loyalty bonuses and levels, client and staff notifications, analytics. The operation's module does not know about
+  them: it publishes its event with `DomainEventPublisher.publish(tx, ...)` and nothing else.
+- **A subscriber syncs to the current state, it does not add.** It recomputes what should be there from the source
+  (the visit, the sale) and writes the difference, so a repeated or reordered event gives the same result.
+- **A subscriber never vetoes.** It cannot show an error to anyone, and a throwing subscriber ends as a lost event.
+  Example: payroll corrections for a closed period go on today with the original date kept, they are never refused.
+  Rows of a closed period never change; a correction is its own row with a reason and an optional note for the
+  staff member.
+- **Every path that changes a visit, sale or payment publishes an event.** A new path without one is a bug; tests
+  check each path.
+- **Delivery:** the relay wakes on `NOTIFY` from a trigger on `DomainEvent` (fallback poll every 10 s); delayed
+  reactions use `publish(..., { deliverAt })`; every subscriber queue has `<queue>.dead-letter`, replay with
+  `yarn events:replay`. Subscribers that care about order take `withSubjectLock(tx, subject)`.
+- **Tests:** unit specs use `RecordingPublisher` (`expectPublished`); e2e specs run the real chain with
+  `DomainEventTestBus.drain()`. e2e runs only against a local database (`TEST_DATABASE_URL`, guarded in
+  `test/setup/local-database.guard.ts`).
+
 ## Services / Controllers
 
 - Services return Prisma models, not DTOs. DTO mapping happens in the controller.
