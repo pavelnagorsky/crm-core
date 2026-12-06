@@ -11,7 +11,6 @@ const boss = {
   createQueue: vi.fn(),
   updateQueue: vi.fn(),
   work: vi.fn(),
-  offWork: vi.fn(),
   insert: vi.fn(),
 };
 const jobQueue = {
@@ -82,12 +81,6 @@ describe('EmailQueueService', () => {
     expect(tx.$queryRawUnsafe).toHaveBeenCalledWith('SELECT 1', 1);
   });
 
-  it('waits for emails being sent before the database goes away', async () => {
-    await service.onApplicationBootstrap();
-    await service.onModuleDestroy();
-    expect(boss.offWork).toHaveBeenCalledWith(EMAIL_QUEUE, { wait: true });
-  });
-
   it('only sets up the queues in api processes, leaving the work to the worker', async () => {
     const api = new EmailQueueService(
       jobQueue as never,
@@ -100,7 +93,5 @@ describe('EmailQueueService', () => {
       expect.anything(),
     );
     expect(boss.work).not.toHaveBeenCalled();
-    await api.onModuleDestroy();
-    expect(boss.offWork).not.toHaveBeenCalled();
   });
 });

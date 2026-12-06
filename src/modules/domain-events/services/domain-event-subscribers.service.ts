@@ -38,7 +38,8 @@ export class DomainEventSubscribers
 {
   private readonly logger = new Logger(DomainEventSubscribers.name);
   private readonly worker: boolean;
-  private readonly working: string[] = [];
+  /** The dead-letter replay on start: shutdown waits for it while pg-boss and the database are up. */
+  private startReplay: Promise<void> | null = null;
 
   constructor(
     private readonly discovery: DiscoveryService,
@@ -76,7 +77,6 @@ export class DomainEventSubscribers
           async ([job]: JobWithMetadata<DomainEventMessage>[]) =>
             this.work(subscriber, job),
         );
-        this.working.push(subscriber.queue);
       }
       if (subscribers.length)
         this.logger.log(
@@ -84,15 +84,22 @@ export class DomainEventSubscribers
         );
       // A deploy usually brings the fix of what was given up: hand it over again right away.
       if (this.worker)
-        void this.deadLetters.replayAll().catch((error: unknown) =>
-          this.logger.warn(`Dead-letter replay on start failed: ${errorText(error)}`),
+        this.startReplay = this.deadLetters.replayAll().then(
+          () => undefined,
+          (error: unknown) =>
+            this.logger.warn(
+              `Dead-letter replay on start failed: ${errorText(error)}`,
+            ),
         );
     });
   }
 
+  /**
+   * Workers are not stopped here: `JobQueueService.onApplicationShutdown` stops them all with one
+   * deadline and the database disconnects after it.
+   */
   async onModuleDestroy(): Promise<void> {
-    for (const queue of this.working.splice(0))
-      await this.jobQueue.boss.offWork(queue, { wait: true });
+    await this.startReplay;
   }
 
   /**

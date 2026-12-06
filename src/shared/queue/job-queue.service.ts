@@ -122,7 +122,12 @@ export class JobQueueService implements OnModuleInit, OnApplicationShutdown {
     return replayed;
   }
 
-  /** After the HTTP server closed: requests still running could queue jobs until then. */
+  /**
+   * After the HTTP server closed: requests still running could queue jobs until then. Every worker
+   * stops here under one deadline: a job still running after `STOP_TIMEOUT_MS` (an SMTP server that
+   * does not answer) is failed and retried later. Never drain workers in `onModuleDestroy`, which
+   * has no deadline. The database disconnects after this hook.
+   */
   async onApplicationShutdown(): Promise<void> {
     if (!this.isReady) return;
     this.isReady = false;

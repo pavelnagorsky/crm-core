@@ -7,6 +7,7 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ProductsService } from '../../products/services/products.service.js';
+import { BookingCatalogSnapshot } from '../../services/catalog/interfaces/booking-catalog-snapshot.interface.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import {
@@ -24,6 +25,7 @@ import { PriceAdjustmentKind } from '../engine/enums/price-adjustment-kind.enum.
 import { PriceRuleKind as EngineRuleKind } from '../engine/enums/price-rule-kind.enum.js';
 import { PromotionChannel } from '../engine/enums/promotion-channel.enum.js';
 import { PromotionClientFilter } from '../engine/enums/promotion-client-filter.enum.js';
+import { LineQuote } from '../engine/interfaces/line-quote.interface.js';
 import { PricingProductEntry } from '../engine/interfaces/pricing-product-entry.interface.js';
 import { PricingRuleEntry } from '../engine/interfaces/pricing-rule-entry.interface.js';
 import { PricingServiceEntry } from '../engine/interfaces/pricing-service-entry.interface.js';
@@ -35,8 +37,10 @@ import { PriceRulePreview } from '../interfaces/price-rule-preview.interface.js'
 import { PriceRulePreviewExample } from '../interfaces/price-rule-preview-example.interface.js';
 import { PriceRulePreviewExampleRow } from '../interfaces/price-rule-preview-example-row.interface.js';
 import { PriceRulePreviewReplaced } from '../interfaces/price-rule-preview-replaced.interface.js';
+import { PriceRulePreviewContext } from '../interfaces/price-rule-preview-context.interface.js';
 import { PriceRulePreviewSources } from '../interfaces/price-rule-preview-sources.interface.js';
 import { PriceRuleRecord } from '../interfaces/price-rule-record.interface.js';
+import { PriceRuleTargetRef } from '../interfaces/price-rule-target-ref.interface.js';
 import { PromotionMatchTarget } from '../interfaces/promotion-match-target.interface.js';
 import { PromotionOverlapScope } from '../interfaces/promotion-overlap-scope.interface.js';
 import { PromotionProductExample } from '../interfaces/promotion-product-example.interface.js';
@@ -73,6 +77,15 @@ const MS_PER_DAY = 86_400_000;
 /** One unit of a product in thousandths: product examples are priced per 1 шт / 1 ед. */
 const ONE_UNIT_MILLI = 1000;
 
+type PreviewBase = Pick<
+  PriceRulePreview,
+  | 'status'
+  | 'nextDate'
+  | 'serviceCount'
+  | 'totalServiceCount'
+  | 'totalProductCount'
+>;
+
 /**
  * What a rule input would do, without saving it: validated like a save, put into the
  * location's rules in place of the rule being edited, and priced by the same engine. Nothing
@@ -101,23 +114,7 @@ export class PriceRulePreviewService {
     now = new Date(),
     sources: PriceRulePreviewSources = {},
   ): Promise<PriceRulePreview> {
-    const rule = normalizePriceRuleInput(dto.rule);
-    await this.ruleCatalog.assertTargetsInLocation(locationId, rule.targets);
-    const existing = dto.ruleId
-      ? await this.reads.findRule(locationId, dto.ruleId)
-      : null;
-    if (existing?.archivedAt)
-      throw new AppException(
-        ErrorCode.PRICE_RULE_ARCHIVED,
-        HttpStatus.CONFLICT,
-      );
-    const draft = draftPriceRuleRecord(locationId, rule, {
-      id: existing?.id ?? DRAFT_PRICE_RULE_ID,
-      enabled: rule.enabled ?? existing?.enabled ?? true,
-      createdAt: existing?.createdAt ?? now,
-    });
-    const promotion = draft.kind === PriceRuleKind.PROMOTION;
-
+    const draft = await this.draftOf(locationId, dto, now);
     const [snapshot, live, { timezone, currency }, catalog, coverage] =
       await Promise.all([
         this.snapshots.load(locationId, ReadConsistency.CACHED),
@@ -130,69 +127,189 @@ export class PriceRulePreviewService {
         this.ruleCatalog.loadCoverage(locationId),
       ]);
     const today = TimeUtils.zonedDateStr(now, timezone);
-    const others = live.filter((item) => item.id !== draft.id);
     // The example shows what the rule does when it works, also if it is switched off now.
     const entry = toPricingRuleEntry({ ...draft, enabled: true });
-    const nextDate = nextRuleDate(entry, today);
-    const titles = new Map(
-      catalog.services
-        .filter((service) => service.status === ServiceStatus.ACTIVE)
-        .map((service) => [service.id, service.title]),
-    );
-    const serviceCount = affectedServiceCount(
-      {
-        appliesToAllServices: draft.appliesToAllServices,
-        targets: draft.targets.map((target) => ({
-          type: target.targetType,
-          id: target.targetId,
-          excluded: target.excluded,
-        })),
-      },
-      coverage,
-    );
-    const base = {
+    const context: PriceRulePreviewContext = {
+      locationId,
+      draft,
+      entry,
+      others: live.filter((item) => item.id !== draft.id),
+      snapshot,
+      catalog,
+      titles: new Map(
+        this.activeServices(catalog).map((service) => [
+          service.id,
+          service.title,
+        ]),
+      ),
+      today,
+      nextDate: nextRuleDate(entry, today),
+      now,
+      timezone,
+      currency,
+    };
+    const base: PreviewBase = {
       status: priceRuleSchedule(draft, today).status,
-      nextDate,
-      serviceCount,
+      nextDate: context.nextDate,
+      serviceCount: affectedServiceCount(
+        {
+          appliesToAllServices: draft.appliesToAllServices,
+          targets: this.targetRefs(draft),
+        },
+        coverage,
+      ),
       totalServiceCount: coverage.services.length,
       totalProductCount: snapshot.products.length,
     };
+    return draft.kind === PriceRuleKind.PROMOTION
+      ? this.promotionPreview(context, base, sources)
+      : this.surchargePreview(context, base);
+  }
 
-    if (!promotion) {
-      const withDraft: PricingSnapshot = {
-        ...snapshot,
-        rules: [...others.map(toPricingRuleEntry), entry],
-      };
-      return {
-        ...base,
-        examples:
-          nextDate === null
-            ? []
-            : this.examples(withDraft, entry, titles, nextDate, null),
-        replaces: this.replaces(draft, others, withDraft),
-        conflicts: isExclusiveHoliday(draft)
-          ? findHolidayConflicts(
-              {
-                dates: draft.dates.map((item) =>
-                  TimeUtils.dateOnlyStr(item.date),
-                ),
-                yearly: draft.yearly,
-              },
-              others.filter(isExclusiveHoliday),
-            )
-          : [],
-        conditions: [],
-        productCount: 0,
-        productExamples: [],
-        belowCostCount: 0,
-        overlaps: [],
-        matches30d: null,
-      };
-    }
+  /** The input validated like a save, in place of the rule it edits. */
+  private async draftOf(
+    locationId: string,
+    dto: PriceRulePreviewRequestDto,
+    now: Date,
+  ): Promise<PriceRuleRecord> {
+    const rule = normalizePriceRuleInput(dto.rule);
+    await this.ruleCatalog.assertTargetsInLocation(locationId, rule.targets);
+    const existing = dto.ruleId
+      ? await this.reads.findRule(locationId, dto.ruleId)
+      : null;
+    if (existing?.archivedAt)
+      throw new AppException(
+        ErrorCode.PRICE_RULE_ARCHIVED,
+        HttpStatus.CONFLICT,
+      );
+    return draftPriceRuleRecord(locationId, rule, {
+      id: existing?.id ?? DRAFT_PRICE_RULE_ID,
+      enabled: rule.enabled ?? existing?.enabled ?? true,
+      createdAt: existing?.createdAt ?? now,
+    });
+  }
 
-    // The example shows the discount itself: other promotions and the conditions on the
-    // client, booking moment, staff and limits are left out, surcharges stay.
-    const exampleEntry: PricingRuleEntry = {
+  private surchargePreview(
+    {
+      draft,
+      entry,
+      others,
+      snapshot,
+      titles,
+      nextDate,
+    }: PriceRulePreviewContext,
+    base: PreviewBase,
+  ): PriceRulePreview {
+    const withDraft: PricingSnapshot = {
+      ...snapshot,
+      rules: [...others.map(toPricingRuleEntry), entry],
+    };
+    return {
+      ...base,
+      examples:
+        nextDate === null
+          ? []
+          : this.examples(withDraft, entry, titles, nextDate, null),
+      replaces: this.replaces(draft, others, withDraft),
+      conflicts: isExclusiveHoliday(draft)
+        ? findHolidayConflicts(
+            {
+              dates: draft.dates.map((item) =>
+                TimeUtils.dateOnlyStr(item.date),
+              ),
+              yearly: draft.yearly,
+            },
+            others.filter(isExclusiveHoliday),
+          )
+        : [],
+      conditions: [],
+      productCount: 0,
+      productExamples: [],
+      belowCostCount: 0,
+      overlaps: [],
+      matches30d: null,
+    };
+  }
+
+  private async promotionPreview(
+    context: PriceRulePreviewContext,
+    base: PreviewBase,
+    sources: PriceRulePreviewSources,
+  ): Promise<PriceRulePreview> {
+    const { entry, others, snapshot, today, nextDate } = context;
+    const exampleEntry = this.promotionExampleEntry(entry);
+    const withDraft: PricingSnapshot = {
+      ...snapshot,
+      rules: [
+        ...others
+          .filter((item) => item.kind === PriceRuleKind.SURCHARGE)
+          .map(toPricingRuleEntry),
+        exampleEntry,
+      ],
+    };
+    const { conditions, items, saleLines, productNames } =
+      await this.loadPromotionFacts(context, sources);
+    const reached = this.reachedProducts(snapshot, exampleEntry);
+    const exampleContext = this.exampleQuoteContext(nextDate ?? today);
+    const productExamples =
+      nextDate === null || reached.length === 0
+        ? []
+        : await this.productExamples(
+            withDraft,
+            exampleEntry,
+            reached,
+            productNames,
+            nextDate,
+            exampleContext,
+            sources,
+          );
+    return {
+      ...base,
+      examples:
+        nextDate === null
+          ? []
+          : this.examples(
+              withDraft,
+              exampleEntry,
+              context.titles,
+              nextDate,
+              exampleContext,
+            ),
+      replaces: [],
+      conflicts: [],
+      productCount: reached.length,
+      productExamples: this.topProductExamples(productExamples),
+      belowCostCount: productExamples.filter((example) => example.belowCost)
+        .length,
+      conditions,
+      overlaps: findPromotionOverlaps(
+        entry,
+        others
+          .filter((item) => item.kind === PriceRuleKind.PROMOTION)
+          .map(toPricingRuleEntry),
+        this.overlapScopes(context, productNames),
+        today,
+      ),
+      matches30d:
+        items === null
+          ? null
+          : promotionMatches(
+              entry,
+              items,
+              this.matchTargets(snapshot),
+              context.timezone,
+              snapshot.roundingStep,
+              saleLines,
+            ),
+    };
+  }
+
+  /**
+   * The example shows the discount itself: other promotions and the conditions on the
+   * client, booking moment, staff and limits are left out, surcharges stay.
+   */
+  private promotionExampleEntry(entry: PricingRuleEntry): PricingRuleEntry {
+    return {
       ...entry,
       promotion: entry.promotion && {
         ...entry.promotion,
@@ -210,28 +327,19 @@ export class PriceRulePreviewService {
         minVisitTotal: null,
       },
     };
-    const withDraft: PricingSnapshot = {
-      ...snapshot,
-      rules: [
-        ...others
-          .filter((item) => item.kind === PriceRuleKind.SURCHARGE)
-          .map(toPricingRuleEntry),
-        exampleEntry,
-      ],
-    };
+  }
+
+  /** The conditions as clients read them, the past bookings and sales, the product names. */
+  private async loadPromotionFacts(
+    { locationId, draft, now, currency }: PriceRulePreviewContext,
+    sources: PriceRulePreviewSources,
+  ) {
     const statsFrom = new Date(
       now.getTime() - PRICE_RULE_STATS_DAYS * MS_PER_DAY,
     );
     const [targetNames, staffNames, items, saleLines, priced] =
       await Promise.all([
-        this.ruleCatalog.nameTargets(
-          locationId,
-          draft.targets.map((target) => ({
-            type: target.targetType,
-            id: target.targetId,
-            excluded: target.excluded,
-          })),
-        ),
+        this.ruleCatalog.nameTargets(locationId, this.targetRefs(draft)),
         this.staff.namesByIds(draft.staff.map((item) => item.staffId)),
         sources.loadMatchItems
           ? sources.loadMatchItems(statsFrom, now)
@@ -244,17 +352,39 @@ export class PriceRulePreviewService {
     const productNames = new Map(
       priced.map((product) => [product.productLocationId, product.name]),
     );
-    const exampleRule = new CompiledRule(exampleEntry);
-    const reached = snapshot.products.filter(
+    const conditions = buildPromotionConditions(
+      promotionConditionsInput(draft, {
+        targets: targetNames,
+        staffNames: draft.staff.flatMap(({ staffId }) => {
+          const name = staffNames.get(staffId);
+          return name === undefined ? [] : [name];
+        }),
+        currency,
+        usageCount: null,
+      }),
+    );
+    return { conditions, items, saleLines, productNames };
+  }
+
+  private reachedProducts(
+    snapshot: PricingSnapshot,
+    entry: PricingRuleEntry,
+  ): PricingProductEntry[] {
+    const rule = new CompiledRule(entry);
+    return snapshot.products.filter(
       (product) =>
-        exampleRule.targetReason(
+        rule.targetReason(
           productTargetContext(product.productId, product.categoryId),
         ) === null,
     );
-    const exampleContext: QuoteContext = {
+  }
+
+  /** An unknown online client without a code. */
+  private exampleQuoteContext(today: string): QuoteContext {
+    return {
       channel: PromotionChannel.ONLINE,
       nowMs: 0,
-      today: nextDate ?? today,
+      today,
       visitStartMs: null,
       client: {
         known: false,
@@ -266,25 +396,31 @@ export class PriceRulePreviewService {
       promoCode: null,
       usage: {},
     };
-    const productExamples =
-      nextDate === null || reached.length === 0
-        ? []
-        : await this.productExamples(
-            withDraft,
-            exampleEntry,
-            reached,
-            productNames,
-            nextDate,
-            exampleContext,
-            sources,
-          );
-    const scopes: PromotionOverlapScope[] = [
-      ...catalog.services
-        .filter((service) => service.status === ServiceStatus.ACTIVE)
-        .map((service) => ({
-          context: serviceTargetContext(service.id, service.categoryId, null),
-          title: service.title,
-        })),
+  }
+
+  /** Below the cost first, then by name. */
+  private topProductExamples(
+    examples: readonly PromotionProductExample[],
+  ): PromotionProductExample[] {
+    return [...examples]
+      .sort(
+        (a, b) =>
+          Number(b.belowCost) - Number(a.belowCost) ||
+          a.productName.localeCompare(b.productName, 'ru'),
+      )
+      .slice(0, PROMOTION_PRODUCT_EXAMPLE_LIMIT);
+  }
+
+  /** Active services, bundles and products another promotion may share with the draft. */
+  private overlapScopes(
+    { catalog, snapshot }: PriceRulePreviewContext,
+    productNames: ReadonlyMap<string, string>,
+  ): PromotionOverlapScope[] {
+    return [
+      ...this.activeServices(catalog).map((service) => ({
+        context: serviceTargetContext(service.id, service.categoryId, null),
+        title: service.title,
+      })),
       ...catalog.bundles.map((bundle) => ({
         context: serviceTargetContext(null, null, bundle.id),
         title: bundle.title,
@@ -294,7 +430,12 @@ export class PriceRulePreviewService {
         title: productNames.get(product.productLocationId) ?? product.productId,
       })),
     ];
-    const targets = new Map<string, PromotionMatchTarget>(
+  }
+
+  private matchTargets(
+    snapshot: PricingSnapshot,
+  ): Map<string, PromotionMatchTarget> {
+    return new Map<string, PromotionMatchTarget>(
       snapshot.services.map((service) => [
         service.id,
         {
@@ -304,61 +445,20 @@ export class PriceRulePreviewService {
         },
       ]),
     );
-    return {
-      ...base,
-      examples:
-        nextDate === null
-          ? []
-          : this.examples(
-              withDraft,
-              exampleEntry,
-              titles,
-              nextDate,
-              exampleContext,
-            ),
-      replaces: [],
-      conflicts: [],
-      productCount: reached.length,
-      productExamples: [...productExamples]
-        .sort(
-          (a, b) =>
-            Number(b.belowCost) - Number(a.belowCost) ||
-            a.productName.localeCompare(b.productName, 'ru'),
-        )
-        .slice(0, PROMOTION_PRODUCT_EXAMPLE_LIMIT),
-      belowCostCount: productExamples.filter((example) => example.belowCost)
-        .length,
-      conditions: buildPromotionConditions(
-        promotionConditionsInput(draft, {
-          targets: targetNames,
-          staffNames: draft.staff.flatMap(({ staffId }) => {
-            const name = staffNames.get(staffId);
-            return name === undefined ? [] : [name];
-          }),
-          currency,
-          usageCount: null,
-        }),
-      ),
-      overlaps: findPromotionOverlaps(
-        entry,
-        others
-          .filter((item) => item.kind === PriceRuleKind.PROMOTION)
-          .map(toPricingRuleEntry),
-        scopes,
-        today,
-      ),
-      matches30d:
-        items === null
-          ? null
-          : promotionMatches(
-              entry,
-              items,
-              targets,
-              timezone,
-              snapshot.roundingStep,
-              saleLines,
-            ),
-    };
+  }
+
+  private activeServices(catalog: BookingCatalogSnapshot) {
+    return catalog.services.filter(
+      (service) => service.status === ServiceStatus.ACTIVE,
+    );
+  }
+
+  private targetRefs(draft: PriceRuleRecord): PriceRuleTargetRef[] {
+    return draft.targets.map((target) => ({
+      type: target.targetType,
+      id: target.targetId,
+      excluded: target.excluded,
+    }));
   }
 
   /**
@@ -416,10 +516,8 @@ export class PriceRulePreviewService {
   }
 
   /**
-   * Up to 3 services the rule reaches, those with a price on another level first: the first
-   * service at the base level and at one other level, the rest at the base level. A
-   * promotion example is priced with `context`: before is the list price, after the
-   * discounted one.
+   * Up to 3 example rows priced at the example date. A promotion example is priced with
+   * `context`.
    */
   private examples(
     snapshot: PricingSnapshot,
@@ -428,6 +526,44 @@ export class PriceRulePreviewService {
     date: string,
     context: QuoteContext | null,
   ): PriceRulePreviewExample[] {
+    const rows = this.exampleRows(snapshot, entry, titles);
+    const minute = entry.intervals.length
+      ? Math.min(...entry.intervals.map((interval) => interval.start))
+      : WHOLE_DAY_EXAMPLE_MINUTE;
+    const today = TimeUtils.zonedDateStr(new Date(), snapshot.timezone);
+    const baseBook = new PriceBook(snapshot, today);
+    const promotion = entry.kind === EngineRuleKind.PROMOTION;
+    return rows.slice(0, EXAMPLE_LIMIT).map((row) => {
+      const scoped =
+        row.levelId === null ? null : withLevelScope(snapshot, row.levelId);
+      const book = scoped ? new PriceBook(scoped.snapshot, today) : baseBook;
+      const [line] = book.quote({
+        bundleId: null,
+        lines: [
+          {
+            serviceId: row.serviceId,
+            staffId: scoped?.staffId ?? null,
+            customPrice: null,
+          },
+        ],
+        visit: { date, minute },
+        context,
+      }).lines;
+      return promotion
+        ? this.promotionExample(row, line)
+        : this.surchargeExample(row, line);
+    });
+  }
+
+  /**
+   * Services the rule reaches, those with a price on another level first: the first service
+   * at the base level and at one other level, the rest at the base level.
+   */
+  private exampleRows(
+    snapshot: PricingSnapshot,
+    entry: PricingRuleEntry,
+    titles: ReadonlyMap<string, string>,
+  ): PriceRulePreviewExampleRow[] {
     const compiled = new CompiledRule(entry);
     const otherLevelOf = (service: PricingServiceEntry) =>
       snapshot.levels.find(
@@ -466,54 +602,41 @@ export class PriceRulePreviewService {
           levelName: other.name,
         });
     });
+    return rows;
+  }
 
-    const minute = entry.intervals.length
-      ? Math.min(...entry.intervals.map((interval) => interval.start))
-      : WHOLE_DAY_EXAMPLE_MINUTE;
-    const today = TimeUtils.zonedDateStr(new Date(), snapshot.timezone);
-    const baseBook = new PriceBook(snapshot, today);
-    const promotion = entry.kind === EngineRuleKind.PROMOTION;
-    return rows.slice(0, EXAMPLE_LIMIT).map((row) => {
-      const scoped =
-        row.levelId === null ? null : withLevelScope(snapshot, row.levelId);
-      const book = scoped ? new PriceBook(scoped.snapshot, today) : baseBook;
-      const [line] = book.quote({
-        bundleId: null,
-        lines: [
-          {
-            serviceId: row.serviceId,
-            staffId: scoped?.staffId ?? null,
-            customPrice: null,
-          },
-        ],
-        visit: { date, minute },
-        context,
-      }).lines;
-      if (promotion)
-        return {
-          serviceId: row.serviceId,
-          serviceTitle: row.serviceTitle,
-          levelName: row.levelName,
-          before: line.listPrice,
-          raw: line.chargedPrice,
-          after: line.chargedPrice,
-          amount: line.discountTotal,
-        };
-      const surcharge = line.adjustments
-        .filter(
-          (adjustment) => adjustment.kind === PriceAdjustmentKind.SURCHARGE,
-        )
-        .reduce((sum, adjustment) => sum + adjustment.amount, 0);
-      return {
-        serviceId: row.serviceId,
-        serviceTitle: row.serviceTitle,
-        levelName: row.levelName,
-        before: line.staffPrice,
-        raw: line.staffPrice + surcharge,
-        after: line.listPrice,
-        amount: line.listPrice - line.staffPrice,
-      };
-    });
+  /** Before is the list price, after the discounted one. */
+  private promotionExample(
+    row: PriceRulePreviewExampleRow,
+    line: LineQuote,
+  ): PriceRulePreviewExample {
+    return {
+      serviceId: row.serviceId,
+      serviceTitle: row.serviceTitle,
+      levelName: row.levelName,
+      before: line.listPrice,
+      raw: line.chargedPrice,
+      after: line.chargedPrice,
+      amount: line.discountTotal,
+    };
+  }
+
+  private surchargeExample(
+    row: PriceRulePreviewExampleRow,
+    line: LineQuote,
+  ): PriceRulePreviewExample {
+    const surcharge = line.adjustments
+      .filter((adjustment) => adjustment.kind === PriceAdjustmentKind.SURCHARGE)
+      .reduce((sum, adjustment) => sum + adjustment.amount, 0);
+    return {
+      serviceId: row.serviceId,
+      serviceTitle: row.serviceTitle,
+      levelName: row.levelName,
+      before: line.staffPrice,
+      raw: line.staffPrice + surcharge,
+      after: line.listPrice,
+      amount: line.listPrice - line.staffPrice,
+    };
   }
 
   /**

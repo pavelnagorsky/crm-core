@@ -1,9 +1,4 @@
-import {
-  Injectable,
-  Logger,
-  OnApplicationBootstrap,
-  OnModuleDestroy,
-} from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { fromPrisma, JobWithMetadata } from 'pg-boss';
@@ -23,12 +18,9 @@ import { SmsDeliveryService } from './sms-delivery.service.js';
 
 /** pg-boss transport of client SMS: a job only says which SmsMessage to send and when. */
 @Injectable()
-export class SmsQueueService
-  implements OnApplicationBootstrap, OnModuleDestroy
-{
+export class SmsQueueService implements OnApplicationBootstrap {
   private readonly logger = new Logger(SmsQueueService.name);
   private readonly worker: boolean;
-  private working = false;
 
   constructor(
     private readonly jobQueue: JobQueueService,
@@ -60,17 +52,8 @@ export class SmsQueueService
         async ([job]: JobWithMetadata<SmsJobData>[]) =>
           this.delivery.abandon(job.data.messageId),
       );
-      this.working = true;
       this.logger.log('SMS workers started');
     });
-  }
-
-  /** Lets SMS being sent finish while the database is still connected. */
-  async onModuleDestroy(): Promise<void> {
-    if (!this.working) return;
-    this.working = false;
-    await this.jobQueue.boss.offWork(SMS_QUEUE, { wait: true });
-    await this.jobQueue.boss.offWork(SMS_DEAD_LETTER_QUEUE, { wait: true });
   }
 
   /** Jobs exist only if `tx` commits. */

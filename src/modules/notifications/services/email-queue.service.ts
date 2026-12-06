@@ -1,9 +1,4 @@
-import {
-  Injectable,
-  Logger,
-  OnApplicationBootstrap,
-  OnModuleDestroy,
-} from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { fromPrisma, JobWithMetadata } from 'pg-boss';
@@ -23,12 +18,9 @@ import { EmailDeliveryService } from './email-delivery.service.js';
 
 /** pg-boss transport of the delivery log: a job only says which logged email to send. */
 @Injectable()
-export class EmailQueueService
-  implements OnApplicationBootstrap, OnModuleDestroy
-{
+export class EmailQueueService implements OnApplicationBootstrap {
   private readonly logger = new Logger(EmailQueueService.name);
   private readonly worker: boolean;
-  private working = false;
 
   constructor(
     private readonly jobQueue: JobQueueService,
@@ -71,17 +63,8 @@ export class EmailQueueService
         async ([job]: JobWithMetadata<EmailJobData>[]) =>
           this.delivery.abandon(job.data.messageId, job.sourceId),
       );
-      this.working = true;
       this.logger.log('Email workers started');
     });
-  }
-
-  /** Lets emails being sent finish while the database is still connected. */
-  async onModuleDestroy(): Promise<void> {
-    if (!this.working) return;
-    this.working = false;
-    await this.jobQueue.boss.offWork(EMAIL_QUEUE, { wait: true });
-    await this.jobQueue.boss.offWork(EMAIL_DEAD_LETTER_QUEUE, { wait: true });
   }
 
   /** Jobs exist only if `tx` commits. */

@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { BookingVisibility, Prisma } from '@prisma/client';
+import { BookingVisibility, Location, Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -9,6 +9,8 @@ import { LoyaltyFacade } from '../../../loyalty/loyalty.facade.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { PromotionChannel } from '../../../pricing/engine/enums/promotion-channel.enum.js';
 import { PromoCodeResult } from '../../../pricing/engine/interfaces/promo-code-result.interface.js';
+import { QuoteContext } from '../../../pricing/engine/interfaces/quote-context.interface.js';
+import { PricingSession } from '../../../pricing/session/pricing-session.js';
 import { PricingMode } from '../../../pricing/enums/pricing-mode.enum.js';
 import { QuoteSubjectKind } from '../../../pricing/enums/quote-subject-kind.enum.js';
 import { PricingFacade } from '../../../pricing/pricing.facade.js';
@@ -20,6 +22,8 @@ import { BookingCreateInput } from '../../interfaces/booking-create-input.interf
 import { BookingClientDraft } from '../../interfaces/booking-client-draft.interface.js';
 import { PreparedBookingCreate } from '../../interfaces/prepared-booking-create.interface.js';
 import { ResolvedBookingItem } from '../../interfaces/resolved-booking-item.interface.js';
+import { ResolvedBookingSelection } from '../../interfaces/resolved-booking-selection.interface.js';
+import { BookingScheduleRequest } from '../../interfaces/booking-schedule-request.interface.js';
 import { ScheduledBooking } from '../../interfaces/scheduled-booking.interface.js';
 import {
   abonementChoices,
@@ -63,33 +67,12 @@ export class BookingCreatePreparation {
     input: BookingCreateInput,
   ): Promise<PreparedBookingCreate> {
     const { attribution, dto, paymentPlan } = input;
-    const location = await this.locations.findById(locationId);
-    if (!location)
-      throw new AppException(
-        ErrorCode.BOOKING_BUSINESS_NOT_FOUND,
-        HttpStatus.NOT_FOUND,
-      );
     const internal = input.actor !== null;
     const manual = internal ? (dto as ManualCreateBookingDto) : null;
-    if (!internal && location.bookingVisibility === BookingVisibility.PRIVATE)
-      throw new AppException(
-        ErrorCode.BOOKING_NOT_AVAILABLE,
-        HttpStatus.FORBIDDEN,
-      );
-
+    const location = await this.bookableLocation(locationId, internal);
     const startAt = TimeUtils.localToUtc(dto.startAt, location.timezone);
-    const requestedStatus = manual?.status;
-    if (requestedStatus && !canHaveStatus(requestedStatus, startAt, new Date()))
-      throw new AppException(
-        ErrorCode.BOOKING_STATUS_BEFORE_START,
-        HttpStatus.BAD_REQUEST,
-      );
-    const anonymous = manual?.anonymous === true;
-    const client = await this.clientDraft(location.brandId, dto, manual);
-    // A banned guest is refused before anything is priced; the transaction checks it again.
-    if (isSelfBookingBlocked(attribution.channel, client.known.bannedAt))
-      throw new AppException(ErrorCode.CLIENT_BANNED, HttpStatus.FORBIDDEN);
-
+    this.assertRequestedStatus(manual, startAt);
+    const client = await this.admittedClient(location.brandId, input, manual);
     // The code the client names is checked before anything is priced or locked: a certificate
     // that cannot be used is the guest's to fix first. The price of the booking does not change.
     const certificateCode = dto.certificateCode?.trim()
@@ -97,17 +80,120 @@ export class BookingCreatePreparation {
       : null;
     const selection = await this.selection.resolveForBooking(locationId, dto);
     const isCustomTime = manual?.isCustomTime === true;
-    const customEndAt =
-      isCustomTime && manual?.endAt
-        ? TimeUtils.localToUtc(manual.endAt, location.timezone)
-        : null;
+    const pricing = await this.openPricing(locationId, input, manual, startAt);
+    // A session with a subject always has a context.
+    const pricingContext = (await pricing.context())!;
+    const scheduleRequest = this.scheduleRequest(location, input, selection, {
+      pricing,
+      pricingContext,
+      startAt,
+      isCustomTime,
+    });
+    const scheduled = await this.scheduling.schedule(scheduleRequest);
+    // The guest (or the administrator, who sends the total of the dialog) agreed to a total;
+    // a price edited meanwhile or another staff member must be confirmed again.
+    const checksTotal = !internal || manual?.expectedTotal != null;
+    const checkTeam = this.teamCheck(input, checksTotal);
+    checkTeam(scheduled);
+    const envelope = this.envelope(scheduled.items);
+    const status = this.bookingStatus(location, input, isCustomTime, envelope);
+    const { visitPricing, productPromoCode, productRuleIds } =
+      await this.priceProducts(
+        pricing,
+        input,
+        client,
+        envelope.startAt,
+        scheduled.items,
+      );
+
+    return {
+      locationId,
+      brandId: location.brandId,
+      timezone: location.timezone,
+      currency: location.currency,
+      internal,
+      client,
+      // Staff may add the missing email of a client they picked; it is saved with the booking.
+      clientEmailToFill:
+        client.picked && !client.picked.email && dto.email ? dto.email : null,
+      scheduleRequest,
+      scheduled,
+      attribution,
+      traffic: input.traffic,
+      executionMode: selection.executionMode,
+      bundleId: selection.bundleId,
+      bundleTitle: selection.bundleTitle,
+      startAt: envelope.startAt,
+      endAt: envelope.endAt,
+      status,
+      isCustomTime,
+      notifyClient: internal ? (manual?.notifyClient ?? true) : true,
+      notes: dto.notes ?? null,
+      internalNotes: manual?.internalNotes ?? null,
+      certificateCode,
+      products: manual?.products ?? [],
+      productPromoCode,
+      canOverridePrice: input.canOverridePrice,
+      actor: input.actor,
+      paymentPlan,
+      ...this.transactionHooks(locationId, location.brandId, input, {
+        client,
+        pricingContext,
+        visitPricing,
+        productRuleIds,
+        checksTotal,
+      }),
+      checkTeam,
+    };
+  }
+
+  private assertRequestedStatus(
+    manual: ManualCreateBookingDto | null,
+    startAt: Date,
+  ): void {
+    const requestedStatus = manual?.status;
+    if (requestedStatus && !canHaveStatus(requestedStatus, startAt, new Date()))
+      throw new AppException(
+        ErrorCode.BOOKING_STATUS_BEFORE_START,
+        HttpStatus.BAD_REQUEST,
+      );
+  }
+
+  /** The location of the booking; a private one takes bookings from staff only. */
+  private async bookableLocation(
+    locationId: string,
+    internal: boolean,
+  ): Promise<Location> {
+    const location = await this.locations.findById(locationId);
+    if (!location)
+      throw new AppException(
+        ErrorCode.BOOKING_BUSINESS_NOT_FOUND,
+        HttpStatus.NOT_FOUND,
+      );
+    if (!internal && location.bookingVisibility === BookingVisibility.PRIVATE)
+      throw new AppException(
+        ErrorCode.BOOKING_NOT_AVAILABLE,
+        HttpStatus.FORBIDDEN,
+      );
+    return location;
+  }
+
+  private async openPricing(
+    locationId: string,
+    input: BookingCreateInput,
+    manual: ManualCreateBookingDto | null,
+    startAt: Date,
+  ): Promise<PricingSession> {
+    const { dto } = input;
+    const internal = input.actor !== null;
+    const anonymous = manual?.anonymous === true;
     // Abonements are personal: staff see them, a guest only with a token of the booking phone.
     const withAbonements = internal
       ? !anonymous
       : await this.abonements.phoneTokenMatches(input.phoneToken, dto.phone);
     // The booking fixes its prices, so they are read fresh, never from a stale cache. The
     // limits of the promotions they use are re-checked under their lock in the transaction.
-    const pricing = this.pricing.open(locationId, PricingMode.STORE, {
+    return this.pricing.open(locationId, PricingMode.STORE, {
       kind: QuoteSubjectKind.VISIT,
       channel: internal ? PromotionChannel.ADMIN : PromotionChannel.ONLINE,
       visitStartAt: startAt,
@@ -120,10 +206,29 @@ export class BookingCreatePreparation {
         ? abonementChoices(dto, internal)
         : undefined,
     });
-    // A session with a subject always has a context.
-    const pricingContext = (await pricing.context())!;
-    const scheduleRequest = {
-      locationId,
+  }
+
+  private scheduleRequest(
+    location: Location,
+    input: BookingCreateInput,
+    selection: ResolvedBookingSelection,
+    {
+      pricing,
+      pricingContext,
+      startAt,
+      isCustomTime,
+    }: {
+      pricing: PricingSession;
+      pricingContext: QuoteContext;
+      startAt: Date;
+      isCustomTime: boolean;
+    },
+  ): BookingScheduleRequest {
+    const { dto } = input;
+    const manual =
+      input.actor !== null ? (dto as ManualCreateBookingDto) : null;
+    return {
+      locationId: location.id,
       bundleId: selection.bundleId,
       services: selection.services,
       pricing,
@@ -133,7 +238,10 @@ export class BookingCreatePreparation {
       staffAssignments: dto.staffAssignments,
       timezone: location.timezone,
       manualItems: dto.items ?? [],
-      customEndAt,
+      customEndAt:
+        isCustomTime && manual?.endAt
+          ? TimeUtils.localToUtc(manual.endAt, location.timezone)
+          : null,
       // Custom time is the journal's "book anyway": the staff member's schedule is not checked.
       allowConflicts: isCustomTime,
       // A master booking for themselves takes the services they can do; colleagues the rest.
@@ -144,15 +252,20 @@ export class BookingCreatePreparation {
       staffRule: location.anyStaffRule,
       pricingContext,
     };
-    const scheduled = await this.scheduling.schedule(scheduleRequest);
-    // The guest (or the administrator, who sends the total of the dialog) agreed to a total;
-    // a price edited meanwhile or another staff member must be confirmed again.
-    const checksTotal = !internal || manual?.expectedTotal != null;
-    const checkTeam = (team: ScheduledBooking) => {
-      if (checksTotal) this.assertExpectedTotal(dto, team.items, team.promoCode);
+  }
+
+  /** The checks of a team, the prepared one and one picked again under the lock. */
+  private teamCheck(
+    input: BookingCreateInput,
+    checksTotal: boolean,
+  ): (team: ScheduledBooking) => void {
+    const { dto } = input;
+    const internal = input.actor !== null;
+    return (team) => {
+      if (checksTotal)
+        this.assertExpectedTotal(dto, team.items, team.promoCode);
       // The booking dialog saves the staff it showed: another one is confirmed again too.
-      if (internal)
-        this.assertPreferredStaff(dto, team.items, team.promoCode);
+      if (internal) this.assertPreferredStaff(dto, team.items, team.promoCode);
       if (
         input.ownStaffId &&
         !team.items.some((item) => item.staffId === input.ownStaffId)
@@ -162,45 +275,57 @@ export class BookingCreatePreparation {
           HttpStatus.FORBIDDEN,
         );
     };
-    checkTeam(scheduled);
-    const items = scheduled.items;
-    const envelopeStart = new Date(
-      Math.min(...items.map((item) => item.startAt.getTime())),
-    );
-    const envelopeEnd = new Date(
-      Math.max(...items.map((item) => item.endAt.getTime())),
-    );
+  }
+
+  private bookingStatus(
+    location: Location,
+    input: BookingCreateInput,
+    isCustomTime: boolean,
+    envelope: { startAt: Date; endAt: Date },
+  ): BookingStatus {
+    const internal = input.actor !== null;
+    const { paymentPlan } = input;
     // Confirmation is for online requests; staff booking from the journal has already agreed.
     // A completed status needs no permission beyond creating the booking, as on a status change.
     const plannedStatus =
-      requestedStatus ??
+      (internal ? (input.dto as ManualCreateBookingDto).status : undefined) ??
       initialBookingStatus(
         isCustomTime,
-        envelopeEnd,
+        envelope.endAt,
         location.isBookingConfirmationRequired && !internal,
         new Date(),
       );
     // Paying a visit that has started completes it, as on an existing booking.
-    const status =
-      paymentPlan?.payment &&
+    return paymentPlan?.payment &&
       completesOnPayment(
-        { status: plannedStatus, startAt: envelopeStart },
+        { status: plannedStatus, startAt: envelope.startAt },
         paymentPlan.now,
       )
-        ? BookingStatus.COMPLETED
-        : plannedStatus;
-    // Staff may add the missing email of a client they picked; it is saved with the booking.
-    const clientEmailToFill =
-      client.picked && !client.picked.email && dto.email ? dto.email : null;
+      ? BookingStatus.COMPLETED
+      : plannedStatus;
+  }
 
+  /**
+   * Products are priced in the context of the new booking before it is written: a promo
+   * code that applies only to them is kept with the booking (docs/pricing-stage7-api.md).
+   * They go by the client the booking gets, from the same price book.
+   */
+  private async priceProducts(
+    pricing: PricingSession,
+    input: BookingCreateInput,
+    client: BookingClientDraft,
+    visitStartAt: Date,
+    items: readonly ResolvedBookingItem[],
+  ) {
+    const { dto } = input;
+    const internal = input.actor !== null;
+    const manual = internal ? (dto as ManualCreateBookingDto) : null;
+    const anonymous = manual?.anonymous === true;
     const products = manual?.products ?? [];
-    // Products are priced in the context of the new booking before it is written: a promo
-    // code that applies only to them is kept with the booking (docs/pricing-stage7-api.md).
-    // They go by the client the booking gets, from the same price book.
     const visitPricing = pricing.forSubject({
       kind: QuoteSubjectKind.VISIT,
       channel: internal ? PromotionChannel.ADMIN : PromotionChannel.ONLINE,
-      visitStartAt: envelopeStart,
+      visitStartAt,
       clientId: client.known.id,
       phone: client.known.id || anonymous ? null : (dto.phone ?? null),
       promoCode: dto.promoCode ?? null,
@@ -222,38 +347,52 @@ export class BookingCreatePreparation {
             )
           ).quote
         : null;
-    const productRuleIds = (productQuote?.lines ?? []).flatMap((line) =>
-      promotionRuleIds(line.adjustments),
-    );
-
     return {
-      locationId,
-      brandId: location.brandId,
-      timezone: location.timezone,
-      currency: location.currency,
-      internal,
-      client,
-      clientEmailToFill,
-      scheduleRequest,
-      scheduled,
-      attribution,
-      traffic: input.traffic,
-      executionMode: selection.executionMode,
-      bundleId: selection.bundleId,
-      bundleTitle: selection.bundleTitle,
-      startAt: envelopeStart,
-      endAt: envelopeEnd,
-      status,
-      isCustomTime,
-      notifyClient: internal ? (manual?.notifyClient ?? true) : true,
-      notes: dto.notes ?? null,
-      internalNotes: manual?.internalNotes ?? null,
-      certificateCode,
-      products,
+      visitPricing,
       productPromoCode: productQuote?.promoCode ?? null,
-      canOverridePrice: input.canOverridePrice,
-      actor: input.actor,
-      paymentPlan,
+      productRuleIds: (productQuote?.lines ?? []).flatMap((line) =>
+        promotionRuleIds(line.adjustments),
+      ),
+    };
+  }
+
+  /** From the first item start to the last item end. */
+  private envelope(items: readonly ResolvedBookingItem[]): {
+    startAt: Date;
+    endAt: Date;
+  } {
+    return {
+      startAt: new Date(
+        Math.min(...items.map((item) => item.startAt.getTime())),
+      ),
+      endAt: new Date(Math.max(...items.map((item) => item.endAt.getTime()))),
+    };
+  }
+
+  /** What the booking transaction runs under its locks. */
+  private transactionHooks(
+    locationId: string,
+    brandId: string,
+    input: BookingCreateInput,
+    {
+      client,
+      pricingContext,
+      visitPricing,
+      productRuleIds,
+      checksTotal,
+    }: {
+      client: BookingClientDraft;
+      pricingContext: QuoteContext;
+      visitPricing: PricingSession;
+      productRuleIds: (string | null)[];
+      checksTotal: boolean;
+    },
+  ): Pick<
+    PreparedBookingCreate,
+    'holdLimits' | 'holdAbonements' | 'admitPhone'
+  > {
+    const { dto } = input;
+    return {
       // Services and products together (docs/pricing-stage7-api.md).
       holdLimits: (tx, held) =>
         visitPricing.holdLimits(tx, [
@@ -264,7 +403,7 @@ export class BookingCreatePreparation {
       // checked as above, an ACCOUNT pick is 409 ABONEMENT_NOT_APPLICABLE.
       holdAbonements: (tx, team) =>
         this.abonements.holdForCreate(tx, {
-          brandId: location.brandId,
+          brandId,
           clientId: client.known.id,
           scheduled: team,
           context: pricingContext,
@@ -273,17 +412,17 @@ export class BookingCreatePreparation {
               this.assertExpectedTotal(dto, again.items, again.promoCode);
           },
         }),
-      checkTeam,
-      admitPhone: internal
-        ? null
-        : (tx) =>
-            this.phoneGuard.admit(
-              tx,
-              locationId,
-              dto.phone.trim(),
-              (dto as PublicCreateBookingDto).phoneVerificationId,
-              input.ip,
-            ),
+      admitPhone:
+        input.actor !== null
+          ? null
+          : (tx) =>
+              this.phoneGuard.admit(
+                tx,
+                locationId,
+                dto.phone.trim(),
+                (dto as PublicCreateBookingDto).phoneVerificationId,
+                input.ip,
+              ),
     };
   }
 
@@ -327,6 +466,18 @@ export class BookingCreatePreparation {
     );
   }
 
+  /** A banned guest is refused before anything is priced; the transaction checks it again. */
+  private async admittedClient(
+    brandId: string,
+    input: BookingCreateInput,
+    manual: ManualCreateBookingDto | null,
+  ): Promise<BookingClientDraft> {
+    const client = await this.clientDraft(brandId, input.dto, manual);
+    if (isSelfBookingBlocked(input.attribution.channel, client.known.bannedAt))
+      throw new AppException(ErrorCode.CLIENT_BANNED, HttpStatus.FORBIDDEN);
+    return client;
+  }
+
   /**
    * The booking's client before the transaction: none for an anonymous booking, the one picked
    * by clientId on a manual booking, or the one known by phone (a new phone gets its client in
@@ -339,7 +490,10 @@ export class BookingCreatePreparation {
   ): Promise<BookingClientDraft> {
     // createManual has already rejected clientId together with anonymous.
     if (manual?.clientId) {
-      const picked = await this.clients.findForBooking(brandId, manual.clientId);
+      const picked = await this.clients.findForBooking(
+        brandId,
+        manual.clientId,
+      );
       if (!picked)
         throw new AppException(
           ErrorCode.BOOKING_CLIENT_NOT_FOUND,

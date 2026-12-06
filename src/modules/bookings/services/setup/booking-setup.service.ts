@@ -20,6 +20,12 @@ import { BookingSchedulingService } from '../booking-scheduling.service.js';
 import { BookingExecutionMode } from '../../enums/booking-execution-mode.enum.js';
 import { StaffSelectionMode } from '../../enums/staff-selection-mode.enum.js';
 import { BookingSetup } from '../../interfaces/booking-setup.interface.js';
+import { BookingSelectionQuote } from '../../interfaces/booking-selection-quote.interface.js';
+import { BookingServiceStaff } from '../../interfaces/booking-service-staff.interface.js';
+import { ClientBookingWindow } from '../../interfaces/client-booking-window.interface.js';
+import { assertSingleSelectionKind } from '../../rules/booking-selection.rules.js';
+import { BookingServiceCatalog } from '../../../services/catalog/interfaces/booking-service-catalog.interface.js';
+import { BookingStaff } from '../../../staff/interfaces/booking-staff.interface.js';
 import {
   buildBookingSetupPrices,
   buildCatalogListPrices,
@@ -153,23 +159,90 @@ export class BookingSetupService {
     locationId: string,
     dto: BookingResolveRequestDto,
   ): Promise<BookingSelectionResolution> {
-    if (dto.bundleId && dto.serviceIds?.length) {
-      throw new AppException(
-        ErrorCode.BOOKING_SELECTION_CONFLICT,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
+    assertSingleSelectionKind(dto);
     const prices = this.pricing.open(locationId, PricingMode.PREVIEW);
     const [{ services, bundles }, book, location] = await Promise.all([
       this.serviceCatalog.loadForBooking(locationId),
       prices.book(),
       this.locationService.getBookingSettings(locationId),
     ]);
+    const { bundle, selected, executionMode } = this.pickSelection(
+      dto,
+      services,
+      bundles,
+    );
+    const requested = normalizeStaffAssignments(
+      selected?.map((service) => service.id) ?? [],
+      executionMode,
+      dto.staffId,
+      dto.staffAssignments,
+    );
+    const directory =
+      await this.staffService.listActiveWithServices(locationId);
+    const availableServiceIds = this.availableServiceIds(
+      dto.staffId,
+      services,
+      bundles,
+      directory,
+    );
+    if (!selected?.length)
+      return this.emptySelection(dto.staffId, directory, availableServiceIds);
+
+    const selectedIds = selected.map((service) => service.id);
+    const priceBundleId = bundle?.id ?? null;
+    this.pricing.assertPriceable(book, priceBundleId, selectedIds);
+    const { pricing, quote } = await this.selectionQuote(
+      prices,
+      book,
+      location,
+      dto,
+      priceBundleId,
+      selectedIds,
+    );
+    const staff = this.selectionStaff(
+      directory,
+      selected,
+      quote,
+      requested,
+      executionMode,
+    );
+    const preview = dto.startAt
+      ? await this.preview(locationId, dto, pricing, quote.context)
+      : null;
+    const resolvedItems = preview?.items ?? [];
+
+    return {
+      availableServiceIds,
+      availableStaff: staff.availableStaff,
+      staffByService: staff.staffByService,
+      canAssignStaff: staff.canAssignStaff,
+      resolvedItems,
+      staffSelection: staff.staffSelection,
+      executionMode,
+      totalDuration: BundleMetrics.durationMinutes({
+        executionMode,
+        items: selected.map((service) => ({ service })),
+      }),
+      totalListPrice: this.totalListPrice(quote),
+      totalPrice: dto.startAt
+        ? resolvedItems.reduce(
+            (sum, item) => sum.plus(item.chargedPrice),
+            MoneyUtils.decimal(0),
+          )
+        : null,
+      promoCode: preview?.promoCode ?? null,
+    };
+  }
+
+  /** The bundle or the services the request names, from the bookable catalog. */
+  private pickSelection(
+    dto: BookingResolveRequestDto,
+    services: BookingServiceCatalog['services'],
+    bundles: BookingServiceCatalog['bundles'],
+  ) {
     const serviceById = new Map(
       services.map((service) => [service.id, service]),
     );
-
     const bundle = dto.bundleId
       ? bundles.find((item) => item.id === dto.bundleId)
       : undefined;
@@ -193,86 +266,104 @@ export class BookingSetupService {
         HttpStatus.NOT_FOUND,
       );
     }
-    const requested = normalizeStaffAssignments(
-      selected?.map((service) => service.id) ?? [],
-      executionMode,
-      dto.staffId,
-      dto.staffAssignments,
-    );
+    return { bundle, selected, executionMode };
+  }
 
-    const directory =
-      await this.staffService.listActiveWithServices(locationId);
-    let availableServiceIds = [
-      ...services.map((service) => service.id),
-      ...bundles.map((item) => item.id),
-    ];
-    if (dto.staffId) {
-      const performable = new Set(
-        directory
-          .find((member) => member.id === dto.staffId)
-          ?.staffServices.map((item) => item.serviceId) ?? [],
-      );
-      availableServiceIds = services
-        .filter((service) => performable.has(service.id))
-        .map((service) => service.id);
-      for (const item of bundles) {
-        const parallel =
-          item.executionMode === BookingExecutionMode.PARALLEL &&
-          item.items.length > 1;
-        const team =
-          parallel &&
-          assignStaff(
-            item.items.map((entry, index) => ({
-              itemId: String(index),
-              staffIds: directory
-                .filter((member) =>
-                  member.staffServices.some(
-                    (skill) => skill.serviceId === entry.serviceId,
-                  ),
-                )
-                .map((member) => member.id),
-            })),
-            true,
-          );
-        if (
-          parallel
-            ? team
-            : item.items.every((entry) => performable.has(entry.serviceId))
-        ) {
-          availableServiceIds.push(item.id);
-        }
+  /**
+   * Everything bookable; with a staff member, the services they perform and the bundles they
+   * can take: all items of a sequential bundle, a complete team for a parallel one.
+   */
+  private availableServiceIds(
+    staffId: string | undefined,
+    services: BookingServiceCatalog['services'],
+    bundles: BookingServiceCatalog['bundles'],
+    directory: BookingStaff[],
+  ): string[] {
+    if (!staffId)
+      return [
+        ...services.map((service) => service.id),
+        ...bundles.map((item) => item.id),
+      ];
+    const performable = new Set(
+      directory
+        .find((member) => member.id === staffId)
+        ?.staffServices.map((item) => item.serviceId) ?? [],
+    );
+    const available = services
+      .filter((service) => performable.has(service.id))
+      .map((service) => service.id);
+    for (const item of bundles) {
+      const parallel =
+        item.executionMode === BookingExecutionMode.PARALLEL &&
+        item.items.length > 1;
+      const team =
+        parallel &&
+        assignStaff(
+          item.items.map((entry, index) => ({
+            itemId: String(index),
+            staffIds: directory
+              .filter((member) =>
+                member.staffServices.some(
+                  (skill) => skill.serviceId === entry.serviceId,
+                ),
+              )
+              .map((member) => member.id),
+          })),
+          true,
+        );
+      if (
+        parallel
+          ? team
+          : item.items.every((entry) => performable.has(entry.serviceId))
+      ) {
+        available.push(item.id);
       }
     }
+    return available;
+  }
 
-    if (!selected?.length) {
-      const availableStaff = directory
-        .filter((member) => !dto.staffId || member.id === dto.staffId)
-        .map(({ id, name }) => ({
-          id,
-          name,
-          price: MoneyUtils.decimal(0),
-          priceTo: MoneyUtils.decimal(0),
-        }));
-      return {
-        availableServiceIds,
-        availableStaff,
-        staffSelection: StaffSelectionMode.SINGLE,
-        executionMode: BookingExecutionMode.SEQUENTIAL,
-        totalDuration: 0,
-        totalListPrice: new Prisma.Decimal(0),
-        staffByService: [],
-        canAssignStaff: availableStaff.length > 0,
-        resolvedItems: [],
-        totalPrice: null,
-        promoCode: null,
-      };
-    }
+  /** Nothing selected yet: the staff to pick from, without prices. */
+  private emptySelection(
+    staffId: string | undefined,
+    directory: BookingStaff[],
+    availableServiceIds: string[],
+  ): BookingSelectionResolution {
+    const availableStaff = directory
+      .filter((member) => !staffId || member.id === staffId)
+      .map(({ id, name }) => ({
+        id,
+        name,
+        price: MoneyUtils.decimal(0),
+        priceTo: MoneyUtils.decimal(0),
+      }));
+    return {
+      availableServiceIds,
+      availableStaff,
+      staffSelection: StaffSelectionMode.SINGLE,
+      executionMode: BookingExecutionMode.SEQUENTIAL,
+      totalDuration: 0,
+      totalListPrice: new Prisma.Decimal(0),
+      staffByService: [],
+      canAssignStaff: availableStaff.length > 0,
+      resolvedItems: [],
+      totalPrice: null,
+      promoCode: null,
+    };
+  }
 
-    const selectedIds = selected.map((service) => service.id);
-    const priceBundleId = bundle?.id ?? null;
-    this.pricing.assertPriceable(book, priceBundleId, selectedIds);
+  private async selectionQuote(
+    prices: PricingSession,
+    book: PriceBook,
+    location: Pick<
+      ClientBookingWindow,
+      'timezone' | 'advanceBookingWindowDays'
+    >,
+    dto: BookingResolveRequestDto,
+    bundleId: string | null,
+    serviceIds: string[],
+  ): Promise<{ pricing: PricingSession; quote: BookingSelectionQuote }> {
     // Exact prices at the requested start, else ranges over the online booking window.
-    const priceWindow: BookingPriceWindow = dto.startAt
+    const window: BookingPriceWindow = dto.startAt
       ? {
           visit: visitTimeAt(
             TimeUtils.localToUtc(dto.startAt, location.timezone),
@@ -296,17 +387,50 @@ export class BookingSetupService {
       book,
       dto.clientPhone ?? null,
     );
-    const toOption = (
-      { id, name }: { id: string; name: string },
-      { min, max }: PriceRange,
-    ): BookingStaffOption => ({
-      id,
-      name,
-      price: MoneyUtils.fromMinor(min),
-      priceTo: MoneyUtils.fromMinor(max),
-    });
+    return {
+      pricing,
+      quote: { book, bundleId, serviceIds, window, context },
+    };
+  }
 
-    const coverableBySingle = directory
+  /**
+   * Who can take the selection: one staff member for all of it (sequential), or a staff
+   * member per service (parallel), with their prices.
+   */
+  private selectionStaff(
+    directory: BookingStaff[],
+    selected: readonly { id: string }[],
+    quote: BookingSelectionQuote,
+    requested: ReadonlyMap<string, string>,
+    executionMode: BookingExecutionMode,
+  ) {
+    const coverableBySingle = this.singleStaffOptions(
+      directory,
+      selected,
+      quote,
+    );
+    const parallel =
+      executionMode === BookingExecutionMode.PARALLEL && selected.length > 1;
+    const staffByService = this.staffByService(directory, selected, quote);
+    return {
+      availableStaff: parallel ? [] : coverableBySingle,
+      staffByService,
+      canAssignStaff: this.canAssignStaff(staffByService, requested, parallel),
+      staffSelection: parallel
+        ? StaffSelectionMode.PER_SERVICE
+        : coverableBySingle.length
+          ? StaffSelectionMode.SINGLE
+          : StaffSelectionMode.NONE,
+    };
+  }
+
+  /** Staff who perform every selected service, priced for the whole visit. */
+  private singleStaffOptions(
+    directory: BookingStaff[],
+    selected: readonly { id: string }[],
+    quote: BookingSelectionQuote,
+  ): BookingStaffOption[] {
+    return directory
       .filter((member) => {
         const performed = new Set(
           member.staffServices.map((item) => item.serviceId),
@@ -314,57 +438,55 @@ export class BookingSetupService {
         return selected.every((service) => performed.has(service.id));
       })
       .map((member) =>
-        toOption(
+        this.staffOption(
           member,
           staffVisitPrice(
-            book,
-            priceBundleId,
-            selectedIds,
+            quote.book,
+            quote.bundleId,
+            quote.serviceIds,
             member.id,
-            priceWindow,
-            context,
+            quote.window,
+            quote.context,
           ),
         ),
       );
-    // Catalog prices of the visit day (the location today without a start), before rules.
-    const priceDate = priceWindow.visit?.date ?? book.today;
-    const totalListPrice = MoneyUtils.fromMinor(
-      (priceBundleId === null
-        ? null
-        : book.fixedPriceAt(priceBundleId, priceDate)) ??
-        selectedIds.reduce(
-          (sum, serviceId) => sum + book.basePriceAt(serviceId, priceDate),
-          0,
-        ),
-    );
-    const totalDuration = BundleMetrics.durationMinutes({
-      executionMode,
-      items: selected.map((service) => ({ service })),
-    });
+  }
 
-    const parallel =
-      executionMode === BookingExecutionMode.PARALLEL && selected.length > 1;
-    const staffByService = selected.map((service, index) => ({
+  /** Staff who perform each selected service, priced for that line. */
+  private staffByService(
+    directory: BookingStaff[],
+    selected: readonly { id: string }[],
+    quote: BookingSelectionQuote,
+  ): BookingServiceStaff[] {
+    return selected.map((service, index) => ({
       serviceId: service.id,
       availableStaff: directory
         .filter((member) =>
           member.staffServices.some((entry) => entry.serviceId === service.id),
         )
         .map((member) =>
-          toOption(
+          this.staffOption(
             member,
             staffLinePrice(
-              book,
-              priceBundleId,
-              selectedIds,
+              quote.book,
+              quote.bundleId,
+              quote.serviceIds,
               index,
               member.id,
-              priceWindow,
-              context,
+              quote.window,
+              quote.context,
             ),
           ),
         ),
     }));
+  }
+
+  /** A complete team exists among the staff the request allows for each service. */
+  private canAssignStaff(
+    staffByService: BookingServiceStaff[],
+    requested: ReadonlyMap<string, string>,
+    parallel: boolean,
+  ): boolean {
     const candidates = staffByService.map((entry, index) => {
       const staffId = requested.get(entry.serviceId);
       const available = entry.availableStaff.filter(
@@ -380,33 +502,35 @@ export class BookingSetupService {
         staffIds: available.map((member) => member.id),
       };
     });
-    const canAssignStaff = assignStaff(candidates, parallel) !== null;
-    const preview = dto.startAt
-      ? await this.preview(locationId, dto, pricing, context)
-      : null;
-    const resolvedItems = preview?.items ?? [];
+    return assignStaff(candidates, parallel) !== null;
+  }
 
+  /** Catalog prices of the visit day (the location today without a start), before rules. */
+  private totalListPrice({
+    book,
+    bundleId,
+    serviceIds,
+    window,
+  }: BookingSelectionQuote): Prisma.Decimal {
+    const priceDate = window.visit?.date ?? book.today;
+    return MoneyUtils.fromMinor(
+      (bundleId === null ? null : book.fixedPriceAt(bundleId, priceDate)) ??
+        serviceIds.reduce(
+          (sum, serviceId) => sum + book.basePriceAt(serviceId, priceDate),
+          0,
+        ),
+    );
+  }
+
+  private staffOption(
+    { id, name }: { id: string; name: string },
+    { min, max }: PriceRange,
+  ): BookingStaffOption {
     return {
-      availableServiceIds,
-      availableStaff: parallel ? [] : coverableBySingle,
-      staffByService,
-      canAssignStaff,
-      resolvedItems,
-      staffSelection: parallel
-        ? StaffSelectionMode.PER_SERVICE
-        : coverableBySingle.length
-          ? StaffSelectionMode.SINGLE
-          : StaffSelectionMode.NONE,
-      executionMode,
-      totalDuration,
-      totalListPrice,
-      totalPrice: dto.startAt
-        ? resolvedItems.reduce(
-            (sum, item) => sum.plus(item.chargedPrice),
-            MoneyUtils.decimal(0),
-          )
-        : null,
-      promoCode: preview?.promoCode ?? null,
+      id,
+      name,
+      price: MoneyUtils.fromMinor(min),
+      priceTo: MoneyUtils.fromMinor(max),
     };
   }
 

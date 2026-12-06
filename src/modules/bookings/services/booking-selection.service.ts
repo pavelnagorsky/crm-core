@@ -31,6 +31,7 @@ import { BookingPricingResult } from '../interfaces/booking-pricing-result.inter
 import { BookingSelectionRequest } from '../interfaces/booking-selection-request.interface.js';
 import { ResolvedBookingSelection } from '../interfaces/resolved-booking-selection.interface.js';
 import { repeatedDiscountChoice } from '../rules/booking-discount-choice.rules.js';
+import { assertSingleSelectionKind } from '../rules/booking-selection.rules.js';
 import { visitTimeAt } from '../rules/booking-visit-time.rules.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { BookingLineStaffSource } from '../enums/booking-line-staff-source.enum.js';
@@ -159,16 +160,7 @@ export class BookingSelectionService {
     locationId: string,
     dto: BookingSelectionRequest,
   ): Promise<ResolvedBookingSelection> {
-    if (
-      dto.bundleId &&
-      (dto.serviceIds?.length || dto.serviceId || this.manualItems(dto).length)
-    ) {
-      throw new AppException(
-        ErrorCode.BOOKING_SELECTION_CONFLICT,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
+    assertSingleSelectionKind(dto);
     if (dto.bundleId) {
       const bundle = await this.serviceCatalog.resolveBundleForBooking(
         locationId,

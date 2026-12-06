@@ -1,9 +1,4 @@
-import {
-  Injectable,
-  Logger,
-  OnApplicationBootstrap,
-  OnModuleDestroy,
-} from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { fromPrisma, JobWithMetadata } from 'pg-boss';
@@ -28,12 +23,9 @@ import { StaffNotificationDeliveryService } from './staff-notification-delivery.
  * hourly dead-letter replay; delivery is idempotent.
  */
 @Injectable()
-export class StaffNotificationQueueService
-  implements OnApplicationBootstrap, OnModuleDestroy
-{
+export class StaffNotificationQueueService implements OnApplicationBootstrap {
   private readonly logger = new Logger(StaffNotificationQueueService.name);
   private readonly worker: boolean;
-  private working = false;
 
   constructor(
     private readonly jobQueue: JobQueueService,
@@ -70,7 +62,6 @@ export class StaffNotificationQueueService
         async ([job]: JobWithMetadata<StaffNotificationJobData>[]) =>
           this.work(job),
       );
-      this.working = true;
       this.logger.log('Staff notification worker started');
     });
   }
@@ -91,14 +82,6 @@ export class StaffNotificationQueueService
         );
       throw error;
     }
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    if (!this.working) return;
-    this.working = false;
-    await this.jobQueue.boss.offWork(STAFF_NOTIFICATION_QUEUE, {
-      wait: true,
-    });
   }
 
   /** Jobs exist only if `tx` commits. */

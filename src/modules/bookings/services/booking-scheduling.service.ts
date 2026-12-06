@@ -21,6 +21,8 @@ import { BookingTeamRequest } from '../interfaces/booking-team-request.interface
 import { BookingServiceSnapshot } from '../interfaces/booking-service-snapshot.interface.js';
 import { ResolvedBookingItem } from '../interfaces/resolved-booking-item.interface.js';
 import { ScheduledBooking } from '../interfaces/scheduled-booking.interface.js';
+import { BookingStaffRanking } from '../interfaces/booking-staff-ranking.interface.js';
+import { StaffRankCandidate } from '../interfaces/staff-rank-candidate.interface.js';
 import { storedDiscountChoice } from '../rules/booking-discount-choice.rules.js';
 import { storedAbonement } from '../rules/booking-abonement-choice.rules.js';
 import { QuoteContext } from '../../pricing/engine/interfaces/quote-context.interface.js';
@@ -158,74 +160,31 @@ export class BookingSchedulingService {
     staffIds: string[] | null;
     anyStaff: (string[] | null)[];
   }> {
-    const {
-      locationId,
-      services,
-      startAt,
-      executionMode,
-      requestedStaffId,
-      timezone,
-      manualItems,
-      customEndAt,
-    } = request;
+    const { locationId, services, startAt, executionMode, timezone } = request;
     const requested = normalizeStaffAssignments(
       services.map((service) => service.id),
       executionMode,
-      requestedStaffId,
+      request.requestedStaffId,
       request.staffAssignments,
-      manualItems,
+      request.manualItems,
     );
     const intervals = startAt
-      ? this.intervals(services, startAt, executionMode, customEndAt)
+      ? this.intervals(services, startAt, executionMode, request.customEndAt)
       : null;
     const anyStaff: (string[] | null)[] = services.map(() => null);
     // One snapshot prices the ranking and the quote, so they cannot disagree.
     const [candidates, book] = await Promise.all([
       Promise.all(
-        services.map(async (service, index) => {
-          const requestedId =
-            manualItems[index]?.staffId ?? requested.get(service.id);
-          const qualified = await this.staffService.resolveStaffForService(
-            locationId,
-            service.id,
-            requestedId,
-          );
-          if (requestedId && qualified.length === 0) {
-            throw new AppException(
-              ErrorCode.BOOKING_STAFF_NOT_FOUND,
-              HttpStatus.NOT_FOUND,
-            );
-          }
-          anyStaff[index] = requestedId
-            ? null
-            : qualified.map((staff) => staff.id);
-          if (!intervals)
-            return qualified.map((staff) => ({ id: staff.id, busy: false }));
-          const interval = intervals[index];
-          const free = tx
-            ? await this.freeUnderLock(
-                locationId,
-                qualified,
-                interval,
-                timezone,
-                tx,
-              )
-            : await this.calendar.filterAvailableStaff(
-                locationId,
-                qualified,
-                TimeUtils.zonedDateStr(interval.startAt, timezone),
-                interval.startAt,
-                interval.endAt,
-                timezone,
-              );
-          if (!request.allowConflicts)
-            return free.map((staff) => ({ id: staff.id, busy: false }));
-          const freeIds = new Set(free.map((staff) => staff.id));
-          return qualified.map((staff) => ({
-            id: staff.id,
-            busy: !freeIds.has(staff.id),
-          }));
-        }),
+        services.map((_, index) =>
+          this.itemCandidates(
+            request,
+            requested,
+            index,
+            intervals,
+            anyStaff,
+            tx,
+          ),
+        ),
       ),
       request.pricing.book(),
     ]);
@@ -252,63 +211,144 @@ export class BookingSchedulingService {
           timezone,
         )
       : null;
+    const ranking = await this.ranking(
+      request,
+      book,
+      visit,
+      staffIds,
+      countByStaff,
+    );
+    return {
+      book,
+      intervals,
+      visit,
+      staffIds: request.oneStaffForAll
+        ? this.oneStaffForAll(request, candidates, ranking)
+        : this.teamPerItem(request, candidates, ranking),
+      anyStaff,
+    };
+  }
+
+  /**
+   * Qualified staff of one item, with who is busy at its interval. Notes the "any staff"
+   * candidates of the item in `anyStaff`.
+   */
+  private async itemCandidates(
+    request: BookingTeamRequest,
+    requested: ReadonlyMap<string, string>,
+    index: number,
+    intervals: { startAt: Date; endAt: Date }[] | null,
+    anyStaff: (string[] | null)[],
+    tx: Prisma.TransactionClient | undefined,
+  ): Promise<Pick<StaffRankCandidate, 'id' | 'busy'>[]> {
+    const { locationId, timezone } = request;
+    const service = request.services[index];
+    const requestedId =
+      request.manualItems[index]?.staffId ?? requested.get(service.id);
+    const qualified = await this.staffService.resolveStaffForService(
+      locationId,
+      service.id,
+      requestedId,
+    );
+    if (requestedId && qualified.length === 0) {
+      throw new AppException(
+        ErrorCode.BOOKING_STAFF_NOT_FOUND,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    anyStaff[index] = requestedId ? null : qualified.map((staff) => staff.id);
+    if (!intervals)
+      return qualified.map((staff) => ({ id: staff.id, busy: false }));
+    const interval = intervals[index];
+    const free = tx
+      ? await this.freeUnderLock(locationId, qualified, interval, timezone, tx)
+      : await this.calendar.filterAvailableStaff(
+          locationId,
+          qualified,
+          TimeUtils.zonedDateStr(interval.startAt, timezone),
+          interval.startAt,
+          interval.endAt,
+          timezone,
+        );
+    if (!request.allowConflicts)
+      return free.map((staff) => ({ id: staff.id, busy: false }));
+    const freeIds = new Set(free.map((staff) => staff.id));
+    return qualified.map((staff) => ({
+      id: staff.id,
+      busy: !freeIds.has(staff.id),
+    }));
+  }
+
+  private async ranking(
+    request: BookingTeamRequest,
+    book: PriceBook,
+    visit: VisitTime | null,
+    staffIds: string[],
+    countByStaff: ReadonlyMap<string, number>,
+  ): Promise<BookingStaffRanking> {
     const context = request.pricingContext ?? null;
     const lastAssigned =
       request.staffRule === AnyStaffRule.ROUND_ROBIN
-        ? await this.staffLoad.lastAssignedAt(locationId, staffIds)
+        ? await this.staffLoad.lastAssignedAt(request.locationId, staffIds)
         : new Map<string, number>();
-    const price = (index: number, staffId: string) =>
-      book.candidatePrice(
-        services[index].id,
-        staffId,
-        request.bundleId,
-        visit,
-        context,
-      );
-    const rank = (
-      group: { id: string; busy: boolean }[],
-      priceOf: (staffId: string) => number,
-      preferredStaffId: string | undefined,
-    ) =>
-      rankStaff(
-        group.map((staff) => ({
-          id: staff.id,
-          busy: staff.busy,
-          price: priceOf(staff.id),
-          dayLoad: countByStaff.get(staff.id) ?? 0,
-          lastAssignedAt: lastAssigned.get(staff.id) ?? null,
-        })),
-        request.staffRule,
-        preferredStaffId,
-      );
-    if (request.oneStaffForAll) {
-      // Who can take every item, ranked by the price of the whole visit.
-      const common = candidates[0]
-        .filter((staff) =>
-          candidates.every((group) =>
-            group.some((other) => other.id === staff.id),
-          ),
-        )
-        .map((staff) => ({
-          id: staff.id,
-          busy: candidates.some(
-            (group) => group.find((other) => other.id === staff.id)?.busy,
-          ),
-        }));
-      const [first] = rank(
-        common,
-        (staffId) =>
-          services.reduce((sum, _, index) => sum + price(index, staffId), 0),
-        request.preferredStaffId,
-      );
-      return {
-        book,
-        intervals,
-        visit,
-        staffIds: first ? services.map(() => first) : null,
-        anyStaff,
-      };
-    }
+    return {
+      price: (index, staffId) =>
+        book.candidatePrice(
+          request.services[index].id,
+          staffId,
+          request.bundleId,
+          visit,
+          context,
+        ),
+      rank: (group, priceOf, preferredStaffId) =>
+        rankStaff(
+          group.map((staff) => ({
+            id: staff.id,
+            busy: staff.busy,
+            price: priceOf(staff.id),
+            dayLoad: countByStaff.get(staff.id) ?? 0,
+            lastAssignedAt: lastAssigned.get(staff.id) ?? null,
+          })),
+          request.staffRule,
+          preferredStaffId,
+        ),
+    };
+  }
+
+  /** Who can take every item, ranked by the price of the whole visit. */
+  private oneStaffForAll(
+    request: BookingTeamRequest,
+    candidates: Pick<StaffRankCandidate, 'id' | 'busy'>[][],
+    { price, rank }: BookingStaffRanking,
+  ): string[] | null {
+    const { services } = request;
+    const common = candidates[0]
+      .filter((staff) =>
+        candidates.every((group) =>
+          group.some((other) => other.id === staff.id),
+        ),
+      )
+      .map((staff) => ({
+        id: staff.id,
+        busy: candidates.some(
+          (group) => group.find((other) => other.id === staff.id)?.busy,
+        ),
+      }));
+    const [first] = rank(
+      common,
+      (staffId) =>
+        services.reduce((sum, _, index) => sum + price(index, staffId), 0),
+      request.preferredStaffId,
+    );
+    return first ? services.map(() => first) : null;
+  }
+
+  /** A staff member per item, the best ranked that make a complete team. */
+  private teamPerItem(
+    request: BookingTeamRequest,
+    candidates: Pick<StaffRankCandidate, 'id' | 'busy'>[][],
+    { price, rank }: BookingStaffRanking,
+  ): string[] | null {
     const team = assignStaff(
       candidates.map((group, index) => ({
         itemId: String(index),
@@ -318,17 +358,11 @@ export class BookingSchedulingService {
           request.preferredStaffIds?.[index] ?? request.preferredStaffId,
         ),
       })),
-      executionMode === PrismaBookingExecutionMode.PARALLEL,
+      request.executionMode === PrismaBookingExecutionMode.PARALLEL,
     );
-    return {
-      book,
-      intervals,
-      visit,
-      staffIds: team
-        ? services.map((_, index) => team.get(String(index))!)
-        : null,
-      anyStaff,
-    };
+    return team
+      ? request.services.map((_, index) => team.get(String(index))!)
+      : null;
   }
 
   /** The candidates free at the interval, read in the booking transaction. */
