@@ -29,7 +29,9 @@ describe('Application smoke test (e2e)', () => {
       });
   });
 
+  // The worker picks up jobs other specs left in the queues, and a graceful stop waits up to
+  // 10 s for them (STOP_TIMEOUT_MS in job-queue.service.ts; compose gives the container 30 s).
   afterEach(async () => {
     await app.close();
-  });
+  }, 30_000);
 });
