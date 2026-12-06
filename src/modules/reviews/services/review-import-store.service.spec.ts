@@ -6,7 +6,6 @@ import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ImportedReview } from '../interfaces/imported-review.interface.js';
 import { ReviewAggregatesService } from './review-aggregates.service.js';
-import { ReviewAuditService } from './review-audit.service.js';
 import { ReviewImportStoreService } from './review-import-store.service.js';
 
 const actor = { id: 'u1', name: 'Ольга', role: AuditActorRole.OWNER };
@@ -53,7 +52,7 @@ function setup(lock = true) {
     db as unknown as DatabaseService,
     locations as unknown as LocationService,
     aggregates as unknown as ReviewAggregatesService,
-    new ReviewAuditService(events as never),
+    events as never,
   );
   return { tx, db, locations, aggregates, events, service };
 }

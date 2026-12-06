@@ -87,7 +87,6 @@ export class AbonementsController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport ?? false,
       ),
     );
   }

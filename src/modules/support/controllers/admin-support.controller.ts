@@ -58,7 +58,6 @@ export class AdminSupportController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

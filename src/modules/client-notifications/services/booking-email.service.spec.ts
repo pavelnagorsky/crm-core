@@ -1,6 +1,6 @@
 import { BookingStatus, Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
-import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
+import { BookingClientTokenService } from '../../bookings/services/booking-client-token.service.js';
 import { EmailTemplate } from '../../notifications/enums/email-template.enum.js';
 import { HasEmailChannel } from '../../notifications/interfaces/has-email-channel.interface.js';
 import { NotificationsService } from '../../notifications/services/notifications.service.js';

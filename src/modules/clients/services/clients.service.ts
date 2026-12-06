@@ -3,6 +3,7 @@ import { Client, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_BRAND_WHERE } from '../../../shared/database/active-business.where.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { keysetWhere } from '../../../shared/database/keyset-where.js';
 import { stableOrderBy } from '../../../shared/database/stable-order-by.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -16,11 +17,12 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
-import { CLIENT_AUDIT_FIELDS } from '../../audit/fields/client.fields.js';
+import { CLIENT_AUDIT_FIELDS } from '../fields/client.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { ClientSearchRequestDto } from '../dto/client-search-request.dto.js';
+import { ClientExportRequestDto } from '../export/dto/client-export-request.dto.js';
 import { CreateClientDto } from '../dto/create-client.dto.js';
 import { SetClientBanDto } from '../dto/set-client-ban.dto.js';
 import { UpdateClientDto } from '../dto/update-client.dto.js';
@@ -34,8 +36,8 @@ import {
 import { ClientImportRow } from '../import/interfaces/client-import-row.interface.js';
 import { AcquisitionSourceCount } from '../interfaces/acquisition-source-count.interface.js';
 import { ClientAcquisition } from '../interfaces/client-acquisition.interface.js';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
-import { editTrafficSource } from '../../../shared/traffic/rules/traffic-source-edit.rules.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
+import { editTrafficSource } from '../../booking-traffic/rules/traffic-source-edit.rules.js';
 
 const PHONE_LOOKUP_CHUNK = 500;
 const IMPORT_INSERT_CHUNK = 200;
@@ -231,24 +233,10 @@ export class ClientsService {
     brandId: string,
     dto: ClientSearchRequestDto,
   ): Promise<PaginatedResult<Client>> {
-    const where: Prisma.ClientWhereInput = {
-      brand: ACTIVE_BRAND_WHERE,
-      brandId,
-    };
-    const search = dto.search?.trim();
-    if (search) where.OR = this.searchConditions(search);
-    if (dto.banned === true) where.bannedAt = { not: null };
-    else if (dto.banned === false) where.bannedAt = null;
-    if (dto.acquisitionSources?.length)
-      where.acquisitionSource = { in: dto.acquisitionSources };
-
-    const direction = dto.orderDirection ?? OrderDirection.DESC;
-    const orderBy = stableOrderBy<Prisma.ClientOrderByWithRelationInput>(
-      { [dto.orderBy ?? ClientSearchOrderBy.CREATED_AT]: direction },
-      direction,
-    );
-    const skip = dto.isExport ? 0 : (dto.page - 1) * dto.pageSize;
-    const take = dto.isExport ? undefined : dto.pageSize;
+    const where = this.searchWhere(brandId, dto);
+    const orderBy = this.searchOrder(dto);
+    const skip = (dto.page - 1) * dto.pageSize;
+    const take = dto.pageSize;
 
     if (!dto.phone) {
       const [items, totalItems] = await this.db.$transaction([
@@ -279,10 +267,8 @@ export class ClientsService {
     ]);
     // The page window [skip, skip + take) runs over the first group, then the rest.
     const firstLeft = Math.max(0, firstCount - skip);
-    const firstTake =
-      take === undefined ? undefined : Math.min(take, firstLeft);
-    const restTake =
-      take === undefined ? undefined : take - Math.min(take, firstLeft);
+    const firstTake = Math.min(take, firstLeft);
+    const restTake = take - firstTake;
     const [firstItems, restItems] = await Promise.all([
       firstLeft === 0
         ? []
@@ -305,6 +291,59 @@ export class ClientsService {
       items: [...firstItems, ...restItems],
       totalItems: firstCount + restCount,
     };
+  }
+
+  /** Up to `take` clients after `after` in the list order and search, for the export. */
+  exportPage(
+    brandId: string,
+    filter: ClientExportRequestDto,
+    after: Client | null,
+    take: number,
+  ): Promise<Client[]> {
+    const where = this.searchWhere(brandId, filter);
+    const orderBy = this.searchOrder(filter);
+    return this.db.client.findMany({
+      where: after
+        ? {
+            AND: [
+              where,
+              keysetWhere<Prisma.ClientWhereInput>(orderBy, after),
+            ],
+          }
+        : where,
+      orderBy,
+      take,
+    });
+  }
+
+  private searchWhere(
+    brandId: string,
+    filter: Pick<
+      ClientSearchRequestDto,
+      'search' | 'banned' | 'acquisitionSources'
+    >,
+  ): Prisma.ClientWhereInput {
+    const where: Prisma.ClientWhereInput = {
+      brand: ACTIVE_BRAND_WHERE,
+      brandId,
+    };
+    const search = filter.search?.trim();
+    if (search) where.OR = this.searchConditions(search);
+    if (filter.banned === true) where.bannedAt = { not: null };
+    else if (filter.banned === false) where.bannedAt = null;
+    if (filter.acquisitionSources?.length)
+      where.acquisitionSource = { in: filter.acquisitionSources };
+    return where;
+  }
+
+  private searchOrder(
+    filter: Pick<ClientSearchRequestDto, 'orderBy' | 'orderDirection'>,
+  ): Prisma.ClientOrderByWithRelationInput[] {
+    const direction = filter.orderDirection ?? OrderDirection.DESC;
+    return stableOrderBy<Prisma.ClientOrderByWithRelationInput>(
+      { [filter.orderBy ?? ClientSearchOrderBy.CREATED_AT]: direction },
+      direction,
+    );
   }
 
   /** An existing client of the brand picked for a booking; null when unknown or foreign. */

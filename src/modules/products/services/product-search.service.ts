@@ -41,10 +41,8 @@ export class ProductSearchService {
         direction,
       ),
     };
-    if (!dto.isExport) {
-      args.skip = (dto.page - 1) * dto.pageSize;
-      args.take = dto.pageSize;
-    }
+    args.skip = (dto.page - 1) * dto.pageSize;
+    args.take = dto.pageSize;
     const [items, totalItems] = await this.db.$transaction([
       this.db.product.findMany(args),
       this.db.product.count({ where }),
@@ -104,10 +102,8 @@ export class ProductSearchService {
       include: LOCATION_PRODUCT_INCLUDE,
       orderBy,
     };
-    if (!dto.isExport) {
-      args.skip = (dto.page - 1) * dto.pageSize;
-      args.take = dto.pageSize;
-    }
+    args.skip = (dto.page - 1) * dto.pageSize;
+    args.take = dto.pageSize;
     const [items, totalItems] = await this.db.$transaction([
       this.db.productLocation.findMany(args),
       this.db.productLocation.count({ where }),

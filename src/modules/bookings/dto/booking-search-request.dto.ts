@@ -21,8 +21,8 @@ import { ParseBoolean } from '../../../shared/transforms/parse-boolean.transform
 import {
   TRAFFIC_DETAIL_MAX_LENGTH,
   UTM_CAMPAIGN_MAX_LENGTH,
-} from '../../../shared/traffic/constants/traffic-limits.constants.js';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+} from '../../booking-traffic/constants/traffic-limits.constants.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 
 export function toUuidArray(value: unknown): string[] | undefined {
   if (value === undefined || value === null || value === '') return undefined;

@@ -19,7 +19,7 @@ import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import {
   SERVICE_BUNDLE_AUDIT_FIELDS,
   toServiceBundleAuditShape,
-} from '../../../audit/fields/service-bundle.fields.js';
+} from '../../fields/service-bundle.fields.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { diffFields } from '../../../audit/utils/diff-fields.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';

@@ -96,7 +96,7 @@
 
 ### Проведение
 
-- Цена фиксируется при проведении: проводимые строки считаются заново свежими данными (`ReadConsistency.FRESH`) в
+- Цена фиксируется при проведении: проводимые строки считаются заново свежими данными (сессия `PricingMode.STORE`) в
   транзакции проведения под блокировкой строк правил с лимитами, результат записывается в строку и её слои, затем
   склад, комиссия, статус - как сейчас.
 - Каждое проведение принимает ожидаемую сумму проводимых строк (сумма `lineTotal`, которую видел пользователь). Другая
@@ -291,7 +291,7 @@ ProductsQuote { lines; listTotal; discountTotal; total; promoCode: PromoCodeResu
   не дошли, с причиной (`notApplied`); наценки в списке не участвуют.
 - Контекст расчёта (клиент, «новый», день рождения, скидки, счётчики лимитов, блокировка правил) переезжает из
   `bookings/services/booking-pricing-context.service.ts` в `pricing/services/pricing-context.service.ts`
-  (`PricingContextService`, экспорт `PricingModule`; `PricingModule` импортирует `ClientsModule` и `ProductsModule`), потому
+  (`PricingContextService`, внутренний для `PricingModule`: его факты читает только `PricingSession`; `PricingModule` импортирует `ClientsModule` и `ProductsModule`), потому
   что его зовут и записи, и заказы (`OrdersModule` импортирует `PricingModule`; `bookings` уже импортирует оба). Счётчик
   использований - один raw-SQL по правилу «Использование» выше. Запрос получает `orderId`/`bookingId`, которые исключаются.
 - Последняя закупочная цена: `InventoryFacade.lastPurchaseUnitCosts(locationId, productLocationIds, tx?):

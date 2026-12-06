@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { LoyaltyAccountStatus } from '@prisma/client';
+import { ExportService } from '../../../shared/export/export.service.js';
 import {
   DEFAULT_LANG,
   LocaleService,
@@ -9,7 +10,6 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { XlsxColumn } from '../../../shared/xlsx/interfaces/xlsx-column.interface.js';
 import { XlsxFile } from '../../../shared/xlsx/interfaces/xlsx-file.interface.js';
-import { XlsxUtils } from '../../../shared/xlsx/xlsx.utils.js';
 import { certificateDayLabel } from '../../loyalty-certificates/rules/certificate-notice.rules.js';
 import { AbonementBriefDto } from '../dto/abonement-brief.dto.js';
 import { AbonementFilter } from '../interfaces/abonement-filter.interface.js';
@@ -41,6 +41,7 @@ export class AbonementExportService {
   constructor(
     private readonly reads: AbonementReadService,
     private readonly locale: LocaleService,
+    private readonly exports: ExportService,
   ) {}
 
   async file(
@@ -49,7 +50,7 @@ export class AbonementExportService {
     lang = DEFAULT_LANG,
   ): Promise<XlsxFile> {
     const text = this.locale.get(lang).documents.abonements;
-    const { items, reserved, now } = await this.reads.search(brandId, filter);
+    const now = new Date();
     const columns: XlsxColumn<AbonementExportRow>[] = [
       { header: text.serialNumber, key: 'serialNumber', width: 10 },
       { header: text.name, key: 'name', width: 28 },
@@ -66,12 +67,14 @@ export class AbonementExportService {
       { header: text.clientName, key: 'clientName', width: 28 },
       { header: text.clientPhone, key: 'clientPhone', width: 18 },
     ];
-    return XlsxUtils.table(
-      items.map((row) => this.toRow({ row, reserved, now }, text)),
+    return this.exports.table<AbonementRowView, AbonementExportRow>({
+      basename: 'abonements',
+      sheet: text.sheet,
       columns,
-      'abonements',
-      text.sheet,
-    );
+      page: (after, take) =>
+        this.reads.exportPage(brandId, filter, now, after?.row ?? null, take),
+      mapRows: (items) => items.map((view) => this.toRow(view, text)),
+    });
   }
 
   private toRow(view: AbonementRowView, text: Text): AbonementExportRow {

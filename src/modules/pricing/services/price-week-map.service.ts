@@ -1,5 +1,4 @@
 import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
-import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -10,7 +9,8 @@ import { PriceWeekMapRequestDto } from '../dto/price-week-map-request.dto.js';
 import { PriceWeekMap } from '../interfaces/price-week-map.interface.js';
 import { PriceWeekMapDay } from '../interfaces/price-week-map-day.interface.js';
 import { withLevelScope } from '../rules/price-level-scope.rules.js';
-import { PricingSnapshotService } from './pricing-snapshot.service.js';
+import { PricingMode } from '../enums/pricing-mode.enum.js';
+import { PricingFacade } from '../pricing.facade.js';
 
 const WEEK_DAYS = 7;
 const DEFAULT_HOURS = { from: 9, to: 21 };
@@ -26,7 +26,7 @@ const MINUTES_PER_DAY = 1440;
 @Injectable()
 export class PriceWeekMapService {
   constructor(
-    private readonly snapshots: PricingSnapshotService,
+    private readonly pricing: PricingFacade,
     private readonly staff: StaffService,
   ) {}
 
@@ -36,10 +36,8 @@ export class PriceWeekMapService {
   ): Promise<PriceWeekMap> {
     if (query.staffId !== undefined && query.levelId !== undefined)
       throw new BadRequestException('At most one of staffId and levelId');
-    const loaded = await this.snapshots.load(
-      locationId,
-      ReadConsistency.CACHED,
-    );
+    const pricing = this.pricing.open(locationId, PricingMode.PREVIEW);
+    const loaded = await pricing.snapshot();
     let snapshot = loaded;
     let staffId: string | null = query.staffId ?? null;
     if (staffId !== null && !loaded.staff.some((item) => item.id === staffId))
@@ -47,6 +45,7 @@ export class PriceWeekMapService {
         ErrorCode.BOOKING_STAFF_NOT_FOUND,
         HttpStatus.NOT_FOUND,
       );
+    let book: PriceBook;
     if (query.levelId !== undefined) {
       const scoped = withLevelScope(loaded, query.levelId);
       if (!scoped)
@@ -56,11 +55,11 @@ export class PriceWeekMapService {
         );
       snapshot = scoped.snapshot;
       staffId = scoped.staffId;
-    }
-    const book = new PriceBook(
-      snapshot,
-      TimeUtils.zonedDateStr(new Date(), snapshot.timezone),
-    );
+      book = new PriceBook(
+        snapshot,
+        TimeUtils.zonedDateStr(new Date(), snapshot.timezone),
+      );
+    } else book = await pricing.book();
     if (!book.hasService(query.serviceId))
       throw new AppException(
         ErrorCode.BOOKING_SERVICE_NOT_FOUND,

@@ -29,9 +29,9 @@ import { IsPhone } from '../../../shared/decorators/is-phone.decorator.js';
 import { UpdateBookingItemPriceDto } from './update-booking-item-price.dto.js';
 import { CERTIFICATE_CODE_INPUT_MAX_LENGTH } from '../../loyalty/constants/loyalty.constants.js';
 import { PromoCodeField } from '../decorators/promo-code-field.decorator.js';
-import { MANUAL_TRAFFIC_SOURCES } from '../../../shared/traffic/constants/manual-traffic-sources.constants.js';
-import { TRAFFIC_DETAIL_MAX_LENGTH } from '../../../shared/traffic/constants/traffic-limits.constants.js';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { MANUAL_TRAFFIC_SOURCES } from '../../booking-traffic/constants/manual-traffic-sources.constants.js';
+import { TRAFFIC_DETAIL_MAX_LENGTH } from '../../booking-traffic/constants/traffic-limits.constants.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { BookingItemStaffAssignmentDto } from './booking-item-staff-assignment.dto.js';
 import { PaymentInputDto } from '../../payments/dto/payment-input.dto.js';
 

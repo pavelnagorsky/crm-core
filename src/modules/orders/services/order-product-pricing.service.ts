@@ -1,34 +1,26 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
-  Location,
   OrderItemStatus,
   OrderItemType,
   OrderStatus,
   Prisma,
 } from '@prisma/client';
-import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
-import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BookingVisitsService } from '../../bookings/visits/services/booking-visits.service.js';
-import { LocationService } from '../../location/services/location.service.js';
 import { PromoCodeResultDto } from '../../pricing/dto/promo-code-result.dto.js';
-import { PromotionChannel } from '../../pricing/engine/enums/promotion-channel.enum.js';
 import { LineDiscountChoice } from '../../pricing/engine/interfaces/line-discount-choice.interface.js';
-import { QuoteContext } from '../../pricing/engine/interfaces/quote-context.interface.js';
-import { VisitTime } from '../../pricing/engine/interfaces/visit-time.interface.js';
-import { PriceBook } from '../../pricing/engine/price-book.js';
+import { PricingMode } from '../../pricing/enums/pricing-mode.enum.js';
+import { QuoteSubjectKind } from '../../pricing/enums/quote-subject-kind.enum.js';
 import { ProductPriceQuote } from '../../pricing/interfaces/product-price-quote.interface.js';
 import { PromotionNotApplicable } from '../../pricing/interfaces/promotion-not-applicable.interface.js';
+import { QuoteSubject } from '../../pricing/interfaces/quote-subject.interface.js';
 import { PricingFacade } from '../../pricing/pricing.facade.js';
-import { PricingContextService } from '../../pricing/services/pricing-context.service.js';
+import { PricingSession } from '../../pricing/session/pricing-session.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 import { ProductPricingLineInput } from '../interfaces/product-pricing-line-input.interface.js';
-import {
-  ProductPricingScope,
-  ProductPricingVisit,
-} from '../interfaces/product-pricing-scope.interface.js';
+import { ProductPricingScope } from '../interfaces/product-pricing-scope.interface.js';
 import { DraftRepricingOptions } from '../interfaces/draft-repricing-options.interface.js';
 import { RepricedDrafts } from '../interfaces/repriced-drafts.interface.js';
 import { ProductPriceData } from '../interfaces/product-price-data.interface.js';
@@ -51,8 +43,6 @@ type OrderLine = OrderWithItems['items'][number];
 export class OrderProductPricingService {
   constructor(
     private readonly pricing: PricingFacade,
-    private readonly pricingContext: PricingContextService,
-    private readonly locations: LocationService,
     private readonly visits: BookingVisitsService,
     private readonly persistence: OrderPersistenceService,
   ) {}
@@ -63,21 +53,19 @@ export class OrderProductPricingService {
    */
   async scopeOfOrder(
     order: OrderWithItems,
-    location: Pick<Location, 'id' | 'brandId' | 'timezone'>,
+    locationId: string,
     client: Prisma.TransactionClient,
     sale: { at?: Date; clientId?: string | null; promoCode?: string | null } = {},
   ): Promise<ProductPricingScope> {
     const base = {
-      locationId: location.id,
-      brandId: location.brandId,
-      timezone: location.timezone,
+      locationId,
       orderId: order.id,
       confirmedListTotal: confirmedProductListTotal(order.items),
     };
     if (order.bookingId) {
       const facts = await this.visits.pricingFacts(
         client,
-        location.id,
+        locationId,
         order.bookingId,
       );
       if (facts)
@@ -86,7 +74,6 @@ export class OrderProductPricingService {
           visit: {
             bookingId: facts.bookingId,
             startAt: facts.startAt,
-            bookedAt: facts.createdAt,
             channel: facts.channel,
             clientId: facts.clientId,
             promoCode: facts.promoCode,
@@ -109,33 +96,28 @@ export class OrderProductPricingService {
 
   /**
    * Locks the limited promotions of the location before the order (and the booking) of a
-   * confirmation: see PricingContextService.lockLimits for the lock order.
+   * confirmation: see PricingFacade.lockLimits for the lock order.
    */
   lockLimits(tx: Prisma.TransactionClient, locationId: string): Promise<void> {
-    return this.pricingContext.lockLimits(tx, locationId);
+    return this.pricing.lockLimits(tx, locationId);
   }
 
   /**
-   * The draft product lines of a visit order priced in a visit context the caller is about
-   * to write (a booking edit: new start, client or promo code), with their stored picks.
-   * Nothing is stored. Null without an active visit order with sellable drafts.
+   * The draft product lines of a visit order priced in a visit the caller is about to write
+   * (a booking edit: new start, client or promo code; `pricing` prices that visit), with their
+   * stored picks. Nothing is stored. Null without an active visit order with sellable drafts.
    */
   async quoteVisitDrafts(
-    location: Pick<Location, 'id' | 'brandId' | 'timezone'>,
-    visit: ProductPricingVisit & { bookingId: string },
+    pricing: PricingSession,
+    locationId: string,
+    bookingId: string,
+    servicesListTotal: Prisma.Decimal,
   ): Promise<ProductPriceQuote | null> {
     const order = await this.persistence.inTransaction((tx) =>
-      this.persistence.findForBookingInTransaction(
-        tx,
-        location.id,
-        visit.bookingId,
-      ),
+      this.persistence.findForBookingInTransaction(tx, locationId, bookingId),
     );
     if (!order || order.status !== OrderStatus.ACTIVE) return null;
-    const book = await this.pricing.priceBook(
-      location.id,
-      ReadConsistency.CACHED,
-    );
+    const book = await pricing.book();
     const drafts = order.items.filter(
       (item) =>
         item.type === OrderItemType.PRODUCT &&
@@ -145,50 +127,62 @@ export class OrderProductPricingService {
     );
     if (drafts.length === 0) return null;
     return this.quote(
-      {
-        locationId: location.id,
-        brandId: location.brandId,
-        timezone: location.timezone,
-        orderId: order.id,
-        visit,
-        sale: null,
-        confirmedListTotal: confirmedProductListTotal(order.items),
-      },
+      pricing,
       drafts.map((item) => this.lineInput(item, storedChoice(item))),
-      ReadConsistency.CACHED,
-      undefined,
-      book,
+      servicesListTotal.plus(confirmedProductListTotal(order.items)),
     );
   }
 
-  /** Product lines of the scope priced together. */
-  async quote(
-    scope: ProductPricingScope,
+  /**
+   * The subject of the product lines of the scope: its visit (the booking of a visit order, or
+   * the one being made) or its sale.
+   */
+  subjectOf(scope: ProductPricingScope): QuoteSubject {
+    if (scope.visit)
+      return {
+        kind: QuoteSubjectKind.VISIT,
+        channel: scope.visit.channel,
+        visitStartAt: scope.visit.startAt,
+        clientId: scope.visit.clientId,
+        promoCode: scope.visit.promoCode,
+        bookingId: scope.visit.bookingId,
+      };
+    const sale = scope.sale!;
+    return {
+      kind: QuoteSubjectKind.SALE,
+      orderId: scope.orderId,
+      clientId: sale.clientId,
+      promoCode: sale.promoCode,
+      at: sale.at,
+    };
+  }
+
+  /** Σ list prices the product lines of the scope join: its services and confirmed products. */
+  otherListTotal(scope: ProductPricingScope): Prisma.Decimal {
+    return (scope.visit?.servicesListTotal ?? MoneyUtils.decimal(0)).plus(
+      scope.confirmedListTotal,
+    );
+  }
+
+  /** Product lines priced together for the subject of `pricing`, with their picks. */
+  quote(
+    pricing: PricingSession,
     lines: readonly ProductPricingLineInput[],
-    consistency: ReadConsistency,
-    tx?: Prisma.TransactionClient,
-    book?: PriceBook,
+    otherListTotal: Prisma.Decimal,
   ): Promise<ProductPriceQuote> {
-    const priceBook =
-      book ?? (await this.pricing.priceBook(scope.locationId, consistency));
-    return this.pricing.quoteProductsWithBook(priceBook, {
+    const choice: Record<number, LineDiscountChoice> = {};
+    lines.forEach((line, index) => {
+      if (line.choice) choice[index] = line.choice;
+    });
+    return pricing.quoteProducts({
       lines: lines.map((line) => ({
         productLocationId: line.productLocationId,
         quantity: line.quantity,
         customUnitPrice: line.customUnitPrice,
         sellerStaffId: line.sellerStaffId,
       })),
-      time: this.time(scope),
-      // Only a confirmation (fresh prices) locks the limited promotions: drafts are no use.
-      context: await this.context(
-        scope,
-        lines,
-        tx,
-        consistency === ReadConsistency.FRESH,
-      ),
-      otherListTotal: (
-        scope.visit?.servicesListTotal ?? MoneyUtils.decimal(0)
-      ).plus(scope.confirmedListTotal),
+      choice,
+      otherListTotal,
     });
   }
 
@@ -210,8 +204,9 @@ export class OrderProductPricingService {
     const order =
       options.order ??
       (await this.persistence.findInTransaction(tx, locationId, orderId));
-    const consistency = options.consistency ?? ReadConsistency.CACHED;
-    const book = await this.pricing.priceBook(locationId, consistency);
+    const mode = options.mode ?? PricingMode.PREVIEW;
+    const pricing = this.pricing.open(locationId, mode);
+    const book = await pricing.book();
     const drafts = order.items.filter(
       (item) =>
         item.type === OrderItemType.PRODUCT &&
@@ -221,8 +216,7 @@ export class OrderProductPricingService {
     );
     if (drafts.length === 0)
       return { order, after: order, quote: null, lines: [], repricedIds: [] };
-    const location = await this.locations.findById(locationId, tx);
-    const scope = await this.scopeOfOrder(order, location, tx, {
+    const scope = await this.scopeOfOrder(order, locationId, tx, {
       at: options.saleAt,
     });
     const inputs = drafts.map((item) =>
@@ -233,8 +227,14 @@ export class OrderProductPricingService {
           : storedChoice(item),
       ),
     );
+    // Only a confirmation (STORE) locks the limited promotions: drafts are no use.
     const quote = await this.withRequestIndex(
-      () => this.quote(scope, inputs, consistency, tx, book),
+      () =>
+        this.quote(
+          pricing.forSubject(this.subjectOf(scope), tx),
+          inputs,
+          this.otherListTotal(scope),
+        ),
       drafts,
       options.lineIndexOf,
     );
@@ -282,7 +282,7 @@ export class OrderProductPricingService {
     order: OrderWithItems,
     confirmedIds: readonly string[],
     expectedTotal: Prisma.Decimal,
-    options: Omit<DraftRepricingOptions, 'consistency' | 'order'> = {},
+    options: Omit<DraftRepricingOptions, 'mode' | 'order'> = {},
   ): Promise<{ order: OrderWithItems; repricedItemIds: string[] }> {
     const storedTotals = new Map(
       order.items.map((item) => [item.id, item.lineTotal]),
@@ -290,7 +290,7 @@ export class OrderProductPricingService {
     const repriced = await this.repriceDrafts(tx, order.locationId, order.id, {
       ...options,
       order,
-      consistency: ReadConsistency.FRESH,
+      mode: PricingMode.STORE,
     });
     const targets = new Set(confirmedIds);
     const confirmed = repriced.lines.filter(({ item }) => targets.has(item.id));
@@ -369,57 +369,4 @@ export class OrderProductPricingService {
     }
   }
 
-  /** Date and minute of the line: the visit start or the sale moment, local. */
-  private time(scope: ProductPricingScope): VisitTime {
-    const at = scope.visit
-      ? (scope.visit.startAt ?? new Date())
-      : scope.sale!.at;
-    return {
-      date: TimeUtils.zonedDateStr(at, scope.timezone),
-      minute: TimeUtils.dateToMinutes(at, scope.timezone),
-    };
-  }
-
-  private context(
-    scope: ProductPricingScope,
-    lines: readonly ProductPricingLineInput[],
-    tx?: Prisma.TransactionClient,
-    lockLimits = true,
-  ): Promise<QuoteContext> {
-    const choice: Record<number, LineDiscountChoice> = {};
-    lines.forEach((line, index) => {
-      if (line.choice) choice[index] = line.choice;
-    });
-    const common = {
-      locationId: scope.locationId,
-      brandId: scope.brandId,
-      timezone: scope.timezone,
-      orderId: scope.orderId,
-      choice,
-      tx,
-      lockLimits,
-    };
-    if (scope.visit)
-      return this.pricingContext.build({
-        ...common,
-        channel: scope.visit.channel,
-        visitStartAt: scope.visit.startAt,
-        clientId: scope.visit.clientId,
-        phone: scope.visit.phone ?? null,
-        promoCode: scope.visit.promoCode,
-        bookingId: scope.visit.bookingId,
-        bookedAt: scope.visit.bookedAt,
-      });
-    const sale = scope.sale!;
-    return this.pricingContext.build({
-      ...common,
-      channel: PromotionChannel.ADMIN,
-      visitStartAt: null,
-      clientId: sale.clientId,
-      promoCode: sale.promoCode,
-      sale: true,
-      now: sale.at,
-      bookedAt: sale.at,
-    });
-  }
 }

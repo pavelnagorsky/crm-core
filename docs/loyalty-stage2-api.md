@@ -442,7 +442,7 @@ bonus: {
 Скидка уровня - это та же «скидка клиента» (`CLIENT_DISCOUNT`), только с другим источником (решение 2026-12-04).
 Нового вида слоя, режима выбора и причины в аналитике нет: ядро цен, раскладка, ручной выбор и отчёты не меняются.
 
-- `PricingContextService.build` считает `QuoteClient.servicesDiscountBp` и `productsDiscountBp` как бо́льшее из
+- `PricingSession.quoteClient` (одна точка, факты клиента читает `PricingContextService.facts`) считает `QuoteClient.servicesDiscountBp` и `productsDiscountBp` как бо́льшее из
   личной скидки клиента и скидки его уровня, отдельно для услуг и товаров. Уровень берётся через
   `LoyaltyFacade.levelDiscountFor(brandId, clientId)`: программа включена, `rewardType = DISCOUNT`, процент > 0.
   Клиента находит тот же `findClient` (по `clientId` или по телефону), поэтому скидка уровня видна в онлайн-записи по

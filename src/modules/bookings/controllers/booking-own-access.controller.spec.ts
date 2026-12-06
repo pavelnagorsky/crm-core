@@ -367,7 +367,7 @@ describe('Staff booking API', () => {
   });
 
   it('passes mandatory participation to lists and counters', async () => {
-    const dto = { page: 1, pageSize: 10, staffIds: ['boris'], isExport: true };
+    const dto = { page: 1, pageSize: 10, staffIds: ['boris'] };
     await controller.search('location-1', dto, tokenPayload('STAFF'));
     await controller.getStatusCounts('location-1', tokenPayload('STAFF'));
     expect(bookings.search).toHaveBeenCalledWith('location-1', dto, 'anna');

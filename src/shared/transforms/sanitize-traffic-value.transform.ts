@@ -2,7 +2,7 @@ import { Transform } from 'class-transformer';
 import {
   sanitizeTrafficValue,
   sanitizeUtmValue,
-} from '../traffic/rules/traffic-sanitize.rules.js';
+} from '../../modules/booking-traffic/rules/traffic-sanitize.rules.js';
 
 /**
  * Cleans a client-sent traffic value and never fails: a non-string or empty value becomes

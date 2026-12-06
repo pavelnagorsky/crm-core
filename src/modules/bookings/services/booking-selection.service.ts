@@ -5,9 +5,8 @@ import {
   Prisma,
   BookingExecutionMode as PrismaBookingExecutionMode,
 } from '@prisma/client';
-import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
-import { normalizeStaffAssignments } from '../../../shared/scheduling/normalize-staff-assignments.js';
+import { normalizeStaffAssignments } from '../../calendar/rules/normalize-staff-assignments.js';
 import { priceLine, sumPrices } from '../../../shared/money/line-pricing.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -19,8 +18,10 @@ import { mergePromoCodeResults } from '../../pricing/engine/promo-code-merge.js'
 import { LineDiscountChoice } from '../../pricing/engine/interfaces/line-discount-choice.interface.js';
 import { PromoCodeResult } from '../../pricing/engine/interfaces/promo-code-result.interface.js';
 import { QuoteContext } from '../../pricing/engine/interfaces/quote-context.interface.js';
-import { PriceBook } from '../../pricing/engine/price-book.js';
+import { PricingMode } from '../../pricing/enums/pricing-mode.enum.js';
+import { QuoteSubjectKind } from '../../pricing/enums/quote-subject-kind.enum.js';
 import { PricingFacade } from '../../pricing/pricing.facade.js';
+import { PricingSession } from '../../pricing/session/pricing-session.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import { BookingPricingRequestDto } from '../dto/booking-pricing-request.dto.js';
 import { ManualBookingItemDto } from '../dto/manual-booking-item.dto.js';
@@ -31,7 +32,6 @@ import { BookingSelectionRequest } from '../interfaces/booking-selection-request
 import { ResolvedBookingSelection } from '../interfaces/resolved-booking-selection.interface.js';
 import { repeatedDiscountChoice } from '../rules/booking-discount-choice.rules.js';
 import { visitTimeAt } from '../rules/booking-visit-time.rules.js';
-import { PricingContextService } from '../../pricing/services/pricing-context.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { BookingLineStaffSource } from '../enums/booking-line-staff-source.enum.js';
 import { BookingTeamRequest } from '../interfaces/booking-team-request.interface.js';
@@ -54,7 +54,6 @@ export class BookingSelectionService {
     private readonly serviceCatalog: ServiceCatalogFacade,
     private readonly orders: OrdersFacade,
     private readonly pricing: PricingFacade,
-    private readonly pricingContext: PricingContextService,
     private readonly bookings: BookingReadService,
     private readonly scheduling: BookingSchedulingService,
     private readonly staff: StaffService,
@@ -98,46 +97,42 @@ export class BookingSelectionService {
       selection && access.cabinet && dto.bookingId
         ? await this.bookings.findDiscountChoices(locationId, dto.bookingId)
         : [];
-    const context = selection
-      ? await this.pricingContext.build({
-          locationId,
-          brandId: location.brandId,
-          timezone: location.timezone,
-          channel: access.cabinet
-            ? PromotionChannel.ADMIN
-            : PromotionChannel.ONLINE,
-          visitStartAt: startAt,
-          clientId: access.cabinet ? (dto.clientId ?? null) : null,
-          phone: dto.clientPhone ?? null,
-          promoCode: dto.promoCode ?? null,
-          choice: access.cabinet
-            ? this.discountChoices(dto, selection, stored)
-            : undefined,
-          abonements: withAbonements,
-          abonementChoice: withAbonements
-            ? this.abonementChoices(dto, selection, stored, access.cabinet)
-            : undefined,
-          bookingId: access.cabinet ? (dto.bookingId ?? null) : null,
-        })
-      : null;
+    // One session prices the services and the products: one snapshot, one read of the client
+    // and the promotion uses.
+    const pricing = this.pricing.open(locationId, PricingMode.PREVIEW, {
+      kind: QuoteSubjectKind.VISIT,
+      channel: access.cabinet ? PromotionChannel.ADMIN : PromotionChannel.ONLINE,
+      visitStartAt: startAt,
+      clientId: access.cabinet ? (dto.clientId ?? null) : null,
+      phone: dto.clientPhone ?? null,
+      promoCode: dto.promoCode ?? null,
+      choice:
+        selection && access.cabinet
+          ? this.discountChoices(dto, selection, stored)
+          : undefined,
+      abonements: withAbonements,
+      abonementChoice:
+        selection && withAbonements
+          ? this.abonementChoices(dto, selection, stored, access.cabinet)
+          : undefined,
+      bookingId: access.cabinet ? (dto.bookingId ?? null) : null,
+    });
     const priced = selection
       ? await this.priceServiceLines(
+          pricing,
           locationId,
           location,
           selection,
           this.manualItems(dto),
           dto,
           startAt,
-          context,
           access,
         )
       : { lines: [], promoCode: null, listTotal: new Prisma.Decimal(0) };
     const serviceLines = priced.lines;
     const products = await this.priceProductLines(
-      locationId,
-      location,
+      pricing,
       dto,
-      startAt,
       priced.listTotal,
       access,
     );
@@ -232,13 +227,13 @@ export class BookingSelectionService {
    * (previewTeam), and the surcharges of the visit start.
    */
   private async priceServiceLines(
+    pricing: PricingSession,
     locationId: string,
     location: Location,
     selection: ResolvedBookingSelection,
     manualItems: ManualBookingItemDto[],
     dto: BookingPricingRequestDto,
     startAt: Date | null,
-    context: QuoteContext | null,
     access: BookingPricingAccess,
   ): Promise<{
     lines: BookingPricingLine[];
@@ -247,12 +242,9 @@ export class BookingSelectionService {
     listTotal: Prisma.Decimal;
   }> {
     // One snapshot ranks the staff and quotes the lines, as on creation.
-    const book = await this.pricing.priceBook(
-      locationId,
-      ReadConsistency.CACHED,
-    );
+    const context = await pricing.context();
     const team = await this.previewTeam(
-      book,
+      pricing,
       locationId,
       location,
       selection,
@@ -266,7 +258,7 @@ export class BookingSelectionService {
       [...new Set(team.staffIds)].filter((id): id is string => id !== null),
     );
     const visit = startAt ? visitTimeAt(startAt, location.timezone) : null;
-    const { lines, promoCode } = this.pricing.quoteWithBook(book, {
+    const { lines, promoCode } = await pricing.quoteServices({
       bundleId: selection.bundleId,
       lines: selection.services.map((service, index) => {
         const customPrice = manualItems[index]?.customPrice;
@@ -278,7 +270,6 @@ export class BookingSelectionService {
         };
       }),
       visit,
-      context,
     });
     const items = selection.services.map(
       (service, index): BookingPricingLine => {
@@ -338,7 +329,7 @@ export class BookingSelectionService {
    * refuses the request.
    */
   private async previewTeam(
-    book: PriceBook,
+    pricing: PricingSession,
     locationId: string,
     location: Location,
     selection: ResolvedBookingSelection,
@@ -374,7 +365,7 @@ export class BookingSelectionService {
       locationId,
       bundleId: selection.bundleId,
       services: selection.services,
-      prices: ReadConsistency.CACHED,
+      pricing,
       startAt,
       executionMode: selection.executionMode,
       requestedStaffId: dto.staffId,
@@ -389,7 +380,6 @@ export class BookingSelectionService {
       preferredStaffId: access.ownStaffId,
       staffRule: location.anyStaffRule,
       pricingContext: context,
-      book,
     };
     const assigned = await this.assignTeam(request);
     if (assigned && startAt)
@@ -433,10 +423,8 @@ export class BookingSelectionService {
    * promotion use is not counted. Discount layer, pick and purchase price are cabinet only.
    */
   private async priceProductLines(
-    locationId: string,
-    location: { brandId: string; timezone: string },
+    pricing: PricingSession,
     dto: BookingPricingRequestDto,
-    startAt: Date | null,
     servicesListTotal: Prisma.Decimal,
     access: BookingPricingAccess,
   ): Promise<{
@@ -445,31 +433,17 @@ export class BookingSelectionService {
   }> {
     const products = dto.products ?? [];
     if (products.length === 0) return { lines: [], promoCode: null };
-    const bookingId = access.cabinet ? (dto.bookingId ?? null) : null;
-    // The booking period counts from the day the edited booking was made.
-    const bookedAt = bookingId
-      ? (await this.bookings.findByIdInLocation(locationId, bookingId))
-          .createdAt
-      : new Date();
+    // The session prices them in the context of the booking: the edited one (its booking
+    // period counts from the day it was made) or the new one.
     const { lines, quote } = await this.orders.priceVisitProducts(
-      locationId,
-      { brandId: location.brandId, timezone: location.timezone },
+      pricing,
       {
-        bookingId,
-        startAt,
-        bookedAt,
-        channel: access.cabinet
-          ? PromotionChannel.ADMIN
-          : PromotionChannel.ONLINE,
-        clientId: access.cabinet ? (dto.clientId ?? null) : null,
-        phone: dto.clientPhone ?? null,
-        promoCode: dto.promoCode ?? null,
+        bookingId: access.cabinet ? (dto.bookingId ?? null) : null,
         servicesListTotal,
       },
       products.map((product) =>
         access.cabinet ? product : { ...product, promotion: undefined },
       ),
-      ReadConsistency.CACHED,
       {
         canReadPurchaseCost:
           access.cabinet && access.canReadPurchaseCost === true,

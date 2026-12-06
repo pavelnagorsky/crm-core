@@ -9,8 +9,8 @@ import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { BookingVisitsService } from '../../bookings/visits/services/booking-visits.service.js';
 import { ReviewSearchRequestDto } from '../dto/review-search-request.dto.js';
 import { ReviewSearchOrderBy } from '../enums/review-search-order-by.enum.js';
+import { ReviewWithVisit } from '../interfaces/review-with-visit.interface.js';
 import { ReviewAggregatesService } from './review-aggregates.service.js';
-import { ReviewAuditService } from './review-audit.service.js';
 import { ReviewModerationService } from './review-moderation.service.js';
 
 const actor = { id: 'u1', name: 'Мария Иванова', role: AuditActorRole.OWNER };
@@ -66,7 +66,7 @@ function setup(existing: typeof stored | null = stored) {
   const service = new ReviewModerationService(
     db as unknown as DatabaseService,
     aggregates as unknown as ReviewAggregatesService,
-    new ReviewAuditService(events as never),
+    events as never,
     visits as unknown as BookingVisitsService,
   );
   return { db, aggregates, visits, events, service };
@@ -118,17 +118,47 @@ describe('ReviewModerationService.search', () => {
     expect(db.review.count).toHaveBeenCalledWith({ where: args.where });
   });
 
-  it('does not page exports and can order by rating', async () => {
+  it('reads an export page after the cursor in the list order', async () => {
     const { db, service } = setup();
-    await service.search(
+    db.review.findMany.mockResolvedValue([]);
+    await service.exportPage(
       'loc',
-      searchDto({ isExport: true, orderBy: ReviewSearchOrderBy.RATING }),
+      { status: ReviewStatus.HIDDEN, orderBy: ReviewSearchOrderBy.RATING },
+      {
+        id: 'review-9',
+        rating: 4,
+        reviewedAt: new Date('2026-05-01T00:00:00Z'),
+      } as ReviewWithVisit,
+      500,
     );
     const args = db.review.findMany.mock.calls[0][0];
-    expect(args.skip).toBeUndefined();
-    expect(args.take).toBeUndefined();
+    expect(args.take).toBe(500);
+    expect(args.cursor).toBeUndefined();
+    expect(args.where.AND[0]).toMatchObject({
+      locationId: 'loc',
+      status: ReviewStatus.HIDDEN,
+    });
+    // Seek past the cursor values, so a deleted cursor row does not end the walk.
+    expect(args.where.AND[1].OR[0]).toEqual({ rating: { lt: 4 } });
+    expect(args.where.AND[1].OR.at(-1)).toEqual({
+      AND: [
+        { rating: 4 },
+        { reviewedAt: new Date('2026-05-01T00:00:00Z') },
+        { id: { lt: 'review-9' } },
+      ],
+    });
     expect(args.orderBy[0]).toEqual({ rating: 'desc' });
     expect(args.orderBy).toContainEqual({ reviewedAt: 'desc' });
+    expect(args.orderBy.at(-1)).toEqual({ id: 'desc' });
+  });
+
+  it('reads the first export page without a cursor', async () => {
+    const { db, service } = setup();
+    db.review.findMany.mockResolvedValue([]);
+    await service.exportPage('loc', {}, null, 500);
+    const args = db.review.findMany.mock.calls[0][0];
+    expect(args.where.AND).toBeUndefined();
+    expect(args.take).toBe(500);
   });
 });
 

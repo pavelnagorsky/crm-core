@@ -1,6 +1,7 @@
 import { certificateValidUntilOf } from '../../loyalty/rules/certificate-columns.rules.js';
 import { Injectable } from '@nestjs/common';
 import { LoyaltyAccountStatus } from '@prisma/client';
+import { ExportService } from '../../../shared/export/export.service.js';
 import {
   DEFAULT_LANG,
   LocaleService,
@@ -10,7 +11,6 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { XlsxColumn } from '../../../shared/xlsx/interfaces/xlsx-column.interface.js';
 import { XlsxFile } from '../../../shared/xlsx/interfaces/xlsx-file.interface.js';
-import { XlsxUtils } from '../../../shared/xlsx/xlsx.utils.js';
 import { formatCertificateCode } from '../../loyalty/rules/certificate-code.rules.js';
 import { isAccountExpiringSoon } from '../../loyalty/rules/certificate-validity.rules.js';
 import { CertificateFilter } from '../interfaces/certificate-filter.interface.js';
@@ -39,6 +39,7 @@ export class CertificateExportService {
   constructor(
     private readonly reads: CertificateReadService,
     private readonly locale: LocaleService,
+    private readonly exports: ExportService,
   ) {}
 
   async file(
@@ -47,7 +48,7 @@ export class CertificateExportService {
     lang = DEFAULT_LANG,
   ): Promise<XlsxFile> {
     const text = this.locale.get(lang).documents.certificates;
-    const { items, now } = await this.reads.search(brandId, filter);
+    const now = new Date();
     const columns: XlsxColumn<CertificateExportRow>[] = [
       { header: text.code, key: 'code', width: 14 },
       { header: text.serialNumber, key: 'serialNumber', width: 10 },
@@ -62,12 +63,14 @@ export class CertificateExportService {
       { header: text.clientName, key: 'clientName', width: 28 },
       { header: text.clientPhone, key: 'clientPhone', width: 18 },
     ];
-    return XlsxUtils.table(
-      items.map((row) => this.toRow(row, text, now)),
+    return this.exports.table<CertificateRow, CertificateExportRow>({
+      basename: 'certificates',
+      sheet: text.sheet,
       columns,
-      'certificates',
-      text.sheet,
-    );
+      page: (after, take) =>
+        this.reads.exportPage(brandId, filter, now, after, take),
+      mapRows: (items) => items.map((row) => this.toRow(row, text, now)),
+    });
   }
 
   private toRow(

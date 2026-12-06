@@ -1,7 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  IsBoolean,
   IsEnum,
   IsInt,
   IsOptional,
@@ -10,7 +9,6 @@ import {
   Min,
 } from 'class-validator';
 import { OrderDirection } from '../enums/order-direction.enum.js';
-import { ParseBoolean } from '../transforms/parse-boolean.transform.js';
 
 export class PaginationRequestDto<OrderBy extends string = string> {
   @ApiProperty({ type: Number, default: 1 })
@@ -39,14 +37,4 @@ export class PaginationRequestDto<OrderBy extends string = string> {
   @IsOptional()
   @IsEnum(OrderDirection)
   orderDirection?: OrderDirection = OrderDirection.DESC;
-
-  @ApiProperty({
-    type: Boolean,
-    required: false,
-    description: 'When true, returns all records ignoring pagination',
-  })
-  @IsOptional()
-  @IsBoolean()
-  @ParseBoolean()
-  isExport?: boolean;
 }

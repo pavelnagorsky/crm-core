@@ -12,6 +12,7 @@ import {
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { keysetWhere } from '../../../shared/database/keyset-where.js';
 import { stableOrderBy } from '../../../shared/database/stable-order-by.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -33,6 +34,8 @@ import { InventoryBalanceView } from '../interfaces/inventory-balance-view.inter
 import { InventoryCountsView } from '../interfaces/inventory-counts-view.interface.js';
 import { InventoryDocumentStatusCount } from '../interfaces/inventory-document-status-count.interface.js';
 import { InventoryDocumentWithItems } from '../interfaces/inventory-document-with-items.interface.js';
+import { InventoryMovementExportFilter } from '../interfaces/inventory-movement-export-filter.interface.js';
+import { InventoryStockExportFilter } from '../interfaces/inventory-stock-export-filter.interface.js';
 import { InventoryStockReadService } from './inventory-stock-read.service.js';
 
 @Injectable()
@@ -68,10 +71,8 @@ export class InventoryReadService {
         direction,
       ),
     };
-    if (!dto.isExport) {
-      args.skip = (dto.page - 1) * dto.pageSize;
-      args.take = dto.pageSize;
-    }
+    args.skip = (dto.page - 1) * dto.pageSize;
+    args.take = dto.pageSize;
     const [items, totalItems] = await this.db.$transaction([
       this.db.inventoryDocument.findMany(args),
       this.db.inventoryDocument.count({ where }),
@@ -105,6 +106,15 @@ export class InventoryReadService {
   ): Promise<PaginatedResult<InventoryBalanceView>> {
     return this.stock.search(locationId, dto);
   }
+
+  exportInventoryPage(
+    locationId: string,
+    filter: InventoryStockExportFilter,
+    after: InventoryBalanceView | null,
+    take: number,
+  ): Promise<InventoryBalanceView[]> {
+    return this.stock.exportPage(locationId, filter, after, take);
+  }
   getInventoryCounts(
     locationId: string,
     dto: InventoryCountsRequestDto,
@@ -117,6 +127,48 @@ export class InventoryReadService {
     productId: string,
     dto: InventoryMovementSearchRequestDto,
   ): Promise<PaginatedResult<InventoryMovement>> {
+    const where = await this.movementWhere(locationId, productId, dto);
+    const [items, totalItems] = await this.db.$transaction([
+      this.db.inventoryMovement.findMany({
+        where,
+        orderBy: this.movementOrder(dto),
+        skip: (dto.page - 1) * dto.pageSize,
+        take: dto.pageSize,
+      }),
+      this.db.inventoryMovement.count({ where }),
+    ]);
+    return { items, totalItems };
+  }
+
+  /** Up to `take` movements after `after` in the list order and filters, for the export. */
+  async exportMovementsPage(
+    locationId: string,
+    productId: string,
+    filter: InventoryMovementExportFilter,
+    after: InventoryMovement | null,
+    take: number,
+  ): Promise<InventoryMovement[]> {
+    const where = await this.movementWhere(locationId, productId, filter);
+    const orderBy = this.movementOrder(filter);
+    return this.db.inventoryMovement.findMany({
+      where: after
+        ? {
+            AND: [
+              where,
+              keysetWhere<Prisma.InventoryMovementWhereInput>(orderBy, after),
+            ],
+          }
+        : where,
+      orderBy,
+      take,
+    });
+  }
+
+  private async movementWhere(
+    locationId: string,
+    productId: string,
+    filter: InventoryMovementExportFilter,
+  ): Promise<Prisma.InventoryMovementWhereInput> {
     const [productLocation] = await this.products.resolveForInventory(
       locationId,
       [productId],
@@ -127,30 +179,23 @@ export class InventoryReadService {
         HttpStatus.BAD_REQUEST,
       );
     }
-    const where: Prisma.InventoryMovementWhereInput = {
+    return {
       location: ACTIVE_LOCATION_WHERE,
       locationId,
       productLocationId: productLocation.id,
-      type: dto.type,
-      occurredAt: this.occurredAtDateWhere(dto),
+      type: filter.type,
+      occurredAt: this.occurredAtDateWhere(filter),
     };
-    const direction = dto.orderDirection ?? OrderDirection.DESC;
-    const args: Prisma.InventoryMovementFindManyArgs = {
-      where,
-      orderBy: stableOrderBy(
-        { [dto.orderBy ?? InventoryMovementOrderBy.OCCURRED_AT]: direction },
-        direction,
-      ),
-    };
-    if (!dto.isExport) {
-      args.skip = (dto.page - 1) * dto.pageSize;
-      args.take = dto.pageSize;
-    }
-    const [items, totalItems] = await this.db.$transaction([
-      this.db.inventoryMovement.findMany(args),
-      this.db.inventoryMovement.count({ where }),
-    ]);
-    return { items, totalItems };
+  }
+
+  private movementOrder(
+    filter: InventoryMovementExportFilter,
+  ): Prisma.InventoryMovementOrderByWithRelationInput[] {
+    const direction = filter.orderDirection ?? OrderDirection.DESC;
+    return stableOrderBy<Prisma.InventoryMovementOrderByWithRelationInput>(
+      { [filter.orderBy ?? InventoryMovementOrderBy.OCCURRED_AT]: direction },
+      direction,
+    );
   }
 
   private documentWhere(

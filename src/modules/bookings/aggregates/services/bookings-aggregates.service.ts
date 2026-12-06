@@ -28,7 +28,7 @@ import { ClientDiscountStats } from '../../interfaces/client-discount-stats.inte
 import { StaffCount } from '../../interfaces/staff-count.interface.js';
 import { TrafficSourceTotals } from '../../interfaces/traffic-source-totals.interface.js';
 import { TrafficSourceTotalsRow } from '../../interfaces/traffic-source-totals-row.interface.js';
-import { TrafficSource } from '../../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../../booking-traffic/enums/traffic-source.enum.js';
 import {
   CLIENT_RECENCY_BOUNDS,
   isClientRecencyBucket,

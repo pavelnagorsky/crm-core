@@ -138,7 +138,6 @@ export class PayrollPeriodsController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }
@@ -205,7 +204,6 @@ export class PayrollPeriodsController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

@@ -1,8 +1,11 @@
 import { ReviewStatus } from '@prisma/client';
-import { PassThrough } from 'stream';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
+import { ExportService } from '../../../../shared/export/export.service.js';
+import {
+  fixturePages,
+  readExportTable,
+} from '../../../../shared/export/testing/read-export-table.js';
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
-import { XlsxUtils } from '../../../../shared/xlsx/xlsx.utils.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { ReviewSearchOrderBy } from '../../enums/review-search-order-by.enum.js';
 import { ReviewWithVisit } from '../../interfaces/review-with-visit.interface.js';
@@ -28,15 +31,6 @@ const labels = {
 };
 
 const reviewStatus = { PUBLISHED: 'Опубликован', HIDDEN: 'Скрыт' };
-
-function collect(stream: PassThrough): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    stream.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
-    stream.on('end', () => resolve(Buffer.concat(chunks)));
-    stream.on('error', reject);
-  });
-}
 
 function review(overrides: Partial<ReviewWithVisit> = {}): ReviewWithVisit {
   return {
@@ -76,17 +70,20 @@ function review(overrides: Partial<ReviewWithVisit> = {}): ReviewWithVisit {
 }
 
 describe('ReviewsExportService', () => {
-  const reviews = { search: vi.fn<ReviewModerationService['search']>() };
+  const reviews = { exportPage: vi.fn<ReviewModerationService['exportPage']>() };
   const locations = { getLocale: vi.fn<LocationService['getLocale']>() };
   const locale = { get: vi.fn<LocaleService['get']>() };
+  const exports = new ExportService();
+  exports.pageSize = 2;
   const service = new ReviewsExportService(
     reviews as unknown as ReviewModerationService,
     locations as unknown as LocationService,
     locale as unknown as LocaleService,
+    exports,
   );
 
   beforeEach(() => {
-    reviews.search.mockReset();
+    reviews.exportPage.mockReset();
     locations.getLocale.mockReset();
     locations.getLocale.mockResolvedValue({
       timezone: 'Europe/Minsk',
@@ -99,29 +96,41 @@ describe('ReviewsExportService', () => {
     } as unknown as ReturnType<LocaleService['get']>);
   });
 
-  it('exports every review matching the table filters and order as xlsx', async () => {
-    reviews.search.mockResolvedValue({
-      items: [
-        review(),
-        review({
-          id: 'review-2',
-          rating: 2,
-          text: 'Долго ждали',
-          authorLastName: null,
-          status: ReviewStatus.HIDDEN,
-          hiddenReason: 'спам',
-          replyText: null,
-          repliedAt: null,
-          repliedByName: null,
-          source: 'YCLIENTS',
-          staff: [],
-          visit: null,
-        }),
-      ],
-      totalItems: 2,
-    });
-
-    const file = await service.stream('location-1', {
+  it('exports every review matching the table filters and order, page by page', async () => {
+    const pages = fixturePages([
+      review(),
+      review({
+        id: 'review-2',
+        rating: 2,
+        text: 'Долго ждали',
+        authorLastName: null,
+        status: ReviewStatus.HIDDEN,
+        hiddenReason: 'спам',
+        replyText: null,
+        repliedAt: null,
+        repliedByName: null,
+        source: 'YCLIENTS',
+        staff: [],
+        visit: null,
+      }),
+      review({
+        id: 'review-3',
+        reviewedAt: new Date('2026-11-20T09:15:00Z'),
+        rating: 4,
+        text: 'Хорошо',
+        authorFirstName: 'Ольга',
+        authorLastName: 'Смирнова',
+        replyText: null,
+        repliedAt: null,
+        repliedByName: null,
+        staff: [],
+        visit: null,
+      }),
+    ]);
+    reviews.exportPage.mockImplementation(async (_, __, after, take) =>
+      pages(after, take),
+    );
+    const filter = {
       search: 'анна',
       staffId: 'staff-1',
       clientId: 'client-1',
@@ -132,50 +141,81 @@ describe('ReviewsExportService', () => {
       to: '2026-11-30T23:59:59.000Z',
       orderBy: ReviewSearchOrderBy.RATING,
       orderDirection: OrderDirection.ASC,
-    });
+    };
 
-    expect(reviews.search).toHaveBeenCalledWith('location-1', {
-      search: 'анна',
-      staffId: 'staff-1',
-      clientId: 'client-1',
-      replied: true,
-      status: ReviewStatus.PUBLISHED,
-      rating: 5,
-      from: '2026-11-01T00:00:00.000Z',
-      to: '2026-11-30T23:59:59.000Z',
-      orderBy: ReviewSearchOrderBy.RATING,
-      orderDirection: OrderDirection.ASC,
-      page: 1,
-      pageSize: 1,
-      isExport: true,
-    });
+    const file = await service.stream('location-1', filter);
+
     expect(locations.getLocale).toHaveBeenCalledWith('location-1');
     expect(file.filename).toMatch(/^reviews-\d{4}-\d{2}-\d{2}\.xlsx$/);
-
-    const grid = await XlsxUtils.read(await collect(file.stream));
-    expect(grid).not.toBeNull();
-    if (!grid) return;
-    expect(grid.rowCount).toBe(3);
-    expect(grid.row(1).text(1)).toBe('Дата отзыва');
-    expect(grid.row(1).text(14)).toBe('Источник');
-    expect(grid.row(2).text(1)).toBe('12.11.2026 00:30');
-    expect(grid.row(2).text(2)).toBe('5');
-    expect(grid.row(2).text(3)).toBe('Всё отлично');
-    expect(grid.row(2).text(4)).toBe('Анна');
-    expect(grid.row(2).text(6)).toBe('Елена, Ольга');
-    expect(grid.row(2).text(7)).toBe('11.11.2026 18:00');
-    expect(grid.row(2).text(8)).toBe('Стрижка, Укладка');
-    expect(grid.row(2).text(9)).toBe('Опубликован');
-    expect(grid.row(2).text(11)).toBe('Спасибо!');
-    expect(grid.row(2).text(12)).toBe('12.11.2026 10:00');
-    expect(grid.row(2).text(13)).toBe('Мария Петрова');
-    expect(grid.row(3).text(2)).toBe('2');
-    expect(grid.row(3).text(5)).toBe('');
-    expect(grid.row(3).text(6)).toBe('');
-    expect(grid.row(3).text(7)).toBe('');
-    expect(grid.row(3).text(9)).toBe('Скрыт');
-    expect(grid.row(3).text(10)).toBe('спам');
-    expect(grid.row(3).text(11)).toBe('');
-    expect(grid.row(3).text(14)).toBe('YCLIENTS');
+    expect(await readExportTable(file)).toEqual([
+      [
+        'Дата отзыва',
+        'Оценка',
+        'Текст отзыва',
+        'Имя автора',
+        'Фамилия автора',
+        'Сотрудники',
+        'Визит',
+        'Услуги визита',
+        'Статус',
+        'Причина скрытия',
+        'Ответ',
+        'Дата ответа',
+        'Автор ответа',
+        'Источник',
+      ],
+      [
+        '12.11.2026 00:30',
+        '5',
+        'Всё отлично',
+        'Анна',
+        'Иванова',
+        'Елена, Ольга',
+        '11.11.2026 18:00',
+        'Стрижка, Укладка',
+        'Опубликован',
+        '',
+        'Спасибо!',
+        '12.11.2026 10:00',
+        'Мария Петрова',
+        '',
+      ],
+      [
+        '12.11.2026 00:30',
+        '2',
+        'Долго ждали',
+        'Анна',
+        '',
+        '',
+        '',
+        '',
+        'Скрыт',
+        'спам',
+        '',
+        '',
+        '',
+        'YCLIENTS',
+      ],
+      [
+        '20.11.2026 12:15',
+        '4',
+        'Хорошо',
+        'Ольга',
+        'Смирнова',
+        '',
+        '',
+        '',
+        'Опубликован',
+        '',
+        '',
+        '',
+        '',
+        '',
+      ],
+    ]);
+    expect(reviews.exportPage.mock.calls).toEqual([
+      ['location-1', filter, null, 2],
+      ['location-1', filter, expect.objectContaining({ id: 'review-2' }), 2],
+    ]);
   });
 });

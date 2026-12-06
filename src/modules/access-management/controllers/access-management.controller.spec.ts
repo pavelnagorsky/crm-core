@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { BusinessRole } from '@prisma/client';
+import { AccessMembershipSearchRequestDto } from '../../access/dto/access-membership-search-request.dto.js';
 import { AccessSearchRequestDto } from '../../access/dto/access-search-request.dto.js';
 import { tokenPayload } from '../../auth/testing/factories/token-payload.factory.js';
 import { UserService } from '../../user/services/user.service.js';
@@ -183,7 +184,7 @@ describe('Access membership participant details', () => {
   });
 
   it('includes account details for every accessible assignment when exporting', async () => {
-    const request = Object.assign(new AccessSearchRequestDto(), {
+    const request = Object.assign(new AccessMembershipSearchRequestDto(), {
       page: 2,
       pageSize: 1,
       isExport: true,

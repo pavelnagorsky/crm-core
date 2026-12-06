@@ -86,10 +86,8 @@ export class FeedbackService {
         direction,
       ),
     };
-    if (!dto.isExport) {
-      args.skip = (dto.page - 1) * dto.pageSize;
-      args.take = dto.pageSize;
-    }
+    args.skip = (dto.page - 1) * dto.pageSize;
+    args.take = dto.pageSize;
     const [items, totalItems] = await this.db.$transaction([
       this.db.feedback.findMany(args),
       this.db.feedback.count({ where }),

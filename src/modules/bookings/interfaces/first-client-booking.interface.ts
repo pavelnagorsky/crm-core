@@ -1,4 +1,4 @@
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 
 /** The client's earliest booking that is not deleted, by creation: the one that acquired the client. */
 export interface FirstClientBooking {

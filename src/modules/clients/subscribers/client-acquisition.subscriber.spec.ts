@@ -1,5 +1,5 @@
 import { BookingChange } from '../../bookings/enums/booking-change.enum.js';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { ClientAcquisitionSubscriber } from './client-acquisition.subscriber.js';
 
 const createdAt = new Date('2026-11-01T09:00:00.000Z');

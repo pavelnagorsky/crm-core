@@ -143,7 +143,10 @@ describe('certificateOrderBy', () => {
         orderBy: CertificateOrderBy.VALID_UNTIL,
         orderDirection: OrderDirection.ASC,
       }),
-    ).toEqual([{ validUntil: OrderDirection.ASC }, { id: OrderDirection.ASC }]);
+    ).toEqual([
+      { validUntil: { sort: OrderDirection.ASC, nulls: 'last' } },
+      { id: OrderDirection.ASC },
+    ]);
     expect(
       certificateOrderBy({ orderBy: CertificateOrderBy.BALANCE })[0],
     ).toEqual({ balance: OrderDirection.DESC });

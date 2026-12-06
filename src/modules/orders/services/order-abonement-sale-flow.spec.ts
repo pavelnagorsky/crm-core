@@ -61,6 +61,7 @@ describe('abonement sale validation', () => {
         none,
         none,
         fixedSales,
+        none,
       );
       await expect(
         preview.preview(

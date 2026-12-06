@@ -5,5 +5,4 @@ import { ReviewSearchRequestDto } from '../../dto/review-search-request.dto.js';
 export class ReviewExportRequestDto extends OmitType(ReviewSearchRequestDto, [
   'page',
   'pageSize',
-  'isExport',
 ] as const) {}

@@ -15,7 +15,7 @@ import { DomainEventPublisher } from '../../domain-events/services/domain-event-
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
-import { LOCATION_AUDIT_FIELDS } from '../../audit/fields/location.fields.js';
+import { LOCATION_AUDIT_FIELDS } from '../fields/location.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
 import {

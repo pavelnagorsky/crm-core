@@ -1,5 +1,4 @@
 import { AnyStaffRule, BookingChannel, Prisma } from '@prisma/client';
-import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { CalendarSlotOffers } from '../../calendar/interfaces/calendar-slot-offers.interface.js';
 import {
   fixedBundle,
@@ -17,7 +16,11 @@ import { PriceScheduleType } from '../../pricing/engine/enums/price-schedule-typ
 import { PromotionChannel } from '../../pricing/engine/enums/promotion-channel.enum.js';
 import { PricingRuleEntry } from '../../pricing/engine/interfaces/pricing-rule-entry.interface.js';
 import { PublicSlotPricingService } from './public-slot-pricing.service.js';
-import { pricingContextStub } from '../../pricing/testing/pricing-context.stub.js';
+import {
+  pricingContextStub,
+  pricingSubjects,
+} from '../../pricing/testing/pricing-context.stub.js';
+import { PricingMode } from '../../pricing/enums/pricing-mode.enum.js';
 import { bookingItemPrices } from '../testing/factories/booking-item-prices.factory.js';
 import { booking } from '../testing/factories/booking.factory.js';
 
@@ -64,17 +67,18 @@ function setup(options: Options = {}) {
     ],
   };
   const calendar = { getPublicSlotOffers: vi.fn(async () => offers) };
+  const context = pricingContextStub();
   const pricing = createPricingFacadeStub(
     snapshot(options.rules, options.roundingStep),
+    context,
   );
-  const priceBook = vi.spyOn(pricing, 'priceBook');
+  const open = vi.spyOn(pricing, 'open');
   const locations = {
     getBookingSettings: vi.fn(async () => ({
       timezone: 'UTC',
       anyStaffRule: options.rule ?? AnyStaffRule.CHEAPER_AND_FREER,
     })),
   };
-  const context = pricingContextStub();
   const staffLoad = {
     dayLoads: vi.fn(
       async () =>
@@ -94,9 +98,8 @@ function setup(options: Options = {}) {
     pricing,
     locations as never,
     staffLoad as never,
-    context,
   );
-  return { service, calendar, priceBook, staffLoad, context };
+  return { service, calendar, open, staffLoad, context };
 }
 
 const slotOf = async (options: Options, dto: object = { serviceId: 'cut' }) => {
@@ -317,14 +320,15 @@ describe('PublicSlotPricingService', () => {
     ];
 
     it('does one price book, one calendar read and one day-load read whatever the slot count', async () => {
-      const { service, calendar, priceBook, staffLoad } = setup({ days });
+      const { service, calendar, open, staffLoad } = setup({ days });
 
       await service.getSlots('location-1', { serviceId: 'cut' } as never);
 
-      expect(priceBook).toHaveBeenCalledTimes(1);
-      expect(priceBook).toHaveBeenCalledWith(
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenCalledWith(
         'location-1',
-        ReadConsistency.CACHED,
+        PricingMode.PREVIEW,
+        expect.anything(),
       );
       expect(calendar.getPublicSlotOffers).toHaveBeenCalledTimes(1);
       expect(staffLoad.dayLoads).toHaveBeenCalledTimes(1);
@@ -487,7 +491,7 @@ describe('PublicSlotPricingService', () => {
         serviceId: 'cut',
         promoCode: 'AUTUMN',
       } as never);
-      expect(context.build).toHaveBeenCalledWith(
+      expect(pricingSubjects(context)).toContainEqual(
         expect.objectContaining({
           channel: 'ONLINE',
           promoCode: 'AUTUMN',
@@ -502,7 +506,7 @@ describe('PublicSlotPricingService', () => {
     it('builds no context when the location has no promotions', async () => {
       const { service, context } = setup({});
       await service.getSlots('location-1', { serviceId: 'cut' } as never);
-      expect(context.build).not.toHaveBeenCalled();
+      expect(pricingSubjects(context)).toEqual([]);
     });
   });
 });
@@ -519,7 +523,8 @@ describe('PublicSlotPricingService.getRescheduleSlots', () => {
       promotionRule('morning', { intervals: [{ start: 540, end: 720 }] }),
     ],
   ) {
-    const pricing = createPricingFacadeStub(snapshot(rules));
+    const context = pricingContextStub();
+    const pricing = createPricingFacadeStub(snapshot(rules), context);
     const calendar = {
       getRescheduleSlots: vi.fn(async () => [
         { date: DATE, slots: [{ time: '09:00' }, { time: '18:00' }] },
@@ -531,13 +536,11 @@ describe('PublicSlotPricingService.getRescheduleSlots', () => {
         timezone: 'UTC',
       })),
     };
-    const context = pricingContextStub();
     const service = new PublicSlotPricingService(
       calendar as never,
       pricing,
       locations as never,
       {} as never,
-      context,
     );
     const visit = booking({
       channel: BookingChannel.PUBLIC_PAGE,
@@ -584,7 +587,7 @@ describe('PublicSlotPricingService.getRescheduleSlots', () => {
   it('prices for the client, code and channel of the booking, by the day it was booked, without counting it', async () => {
     const { service, context, visit } = rescheduleSetup();
     await service.getRescheduleSlots(visit, '2026-11-10', '2026-11-10');
-    expect(context.build).toHaveBeenCalledWith(
+    expect(pricingSubjects(context)).toContainEqual(
       expect.objectContaining({
         channel: PromotionChannel.ONLINE,
         clientId: 'client-1',
@@ -598,7 +601,7 @@ describe('PublicSlotPricingService.getRescheduleSlots', () => {
       '2026-11-10',
       '2026-11-10',
     );
-    expect(context.build).toHaveBeenLastCalledWith(
+    expect(pricingSubjects(context).at(-1)).toEqual(
       expect.objectContaining({ channel: PromotionChannel.ADMIN }),
     );
   });
@@ -644,6 +647,6 @@ describe('PublicSlotPricingService.getRescheduleSlots', () => {
       ['09:00', '80.00', null, null, ['boris']],
       ['18:00', '80.00', null, null, ['boris']],
     ]);
-    expect(context.build).not.toHaveBeenCalled();
+    expect(pricingSubjects(context)).toEqual([]);
   });
 });

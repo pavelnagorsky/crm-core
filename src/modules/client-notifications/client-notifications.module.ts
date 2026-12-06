@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { BookingClientTokenModule } from '../../shared/booking-client-token/booking-client-token.module.js';
+import { BookingClientTokenModule } from '../bookings/booking-client-token.module.js';
 import { JobQueueModule } from '../../shared/queue/job-queue.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
@@ -22,6 +22,7 @@ import { SmsDeliveryService } from './services/sms-delivery.service.js';
 import { SmsFailureService } from './services/sms-failure.service.js';
 import { SmsLocationService } from './services/sms-location.service.js';
 import { SmsMessageService } from './services/sms-message.service.js';
+import { SmsJobOutbox } from './services/sms-job-outbox.service.js';
 import { SmsOutboxService } from './services/sms-outbox.service.js';
 import { SmsQueueService } from './services/sms-queue.service.js';
 import { SmsReadyConnectionService } from './services/sms-ready-connection.service.js';
@@ -66,6 +67,7 @@ import { BookingPendingEmailsSubscriber } from './subscribers/booking-pending-em
     SmsLocationService,
     SmsMessageService,
     SmsOutboxService,
+    SmsJobOutbox,
     SmsQueueService,
     SmsReadyConnectionService,
     SmsTestService,

@@ -4,7 +4,11 @@ import { ReadConsistency } from '../../shared/cache/enums/read-consistency.enum.
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { ServiceLinePrice } from './interfaces/service-line-price.interface.js';
 import { ServicePriceLineRequest } from './interfaces/service-price-line-request.interface.js';
+import { PricingMode } from './enums/pricing-mode.enum.js';
+import { QuoteSubjectKind } from './enums/quote-subject-kind.enum.js';
+import { ServicePriceRequest } from './interfaces/service-price-request.interface.js';
 import { PricingFacade } from './pricing.facade.js';
+import { pricingContextStub } from './testing/pricing-context.stub.js';
 import { PricingSnapshotServiceOptions } from './testing/interfaces/pricing-snapshot-service-options.interface.js';
 import {
   priceLevelRow,
@@ -50,7 +54,30 @@ function pricingFacade(
     catalog,
   });
   const load = vi.spyOn(snapshots, 'load');
-  return { facade: new PricingFacade(snapshots), load, ...spies };
+  return {
+    facade: new PricingFacade(snapshots, pricingContextStub()),
+    load,
+    ...spies,
+  };
+}
+
+/** Service lines over the book of a session: CACHED reads as PREVIEW, FRESH as STORE. */
+async function quoteServices(
+  facade: PricingFacade,
+  locationId: string,
+  request: ServicePriceRequest,
+  consistency: ReadConsistency,
+) {
+  const book = await facade
+    .open(locationId, modeOf(consistency))
+    .book();
+  return facade.quoteWithBook(book, request);
+}
+
+function modeOf(consistency: ReadConsistency): PricingMode {
+  return consistency === ReadConsistency.FRESH
+    ? PricingMode.STORE
+    : PricingMode.PREVIEW;
 }
 
 /** Senior level: cut 80.00, color 70.00. Boris is Senior, Dmitri is Senior with a personal cut 75.00. */
@@ -118,7 +145,7 @@ describe('PricingFacade', () => {
   ])('%s', (_name, bundleId, lines, expected) => {
     it('returns Decimal layers converted exactly from the catalog', async () => {
       const { facade } = pricingFacade();
-      const quote = await facade.quoteServices(
+      const quote = await quoteServices(facade, 
         'location',
         { bundleId, lines, visit: null },
         ReadConsistency.CACHED,
@@ -155,7 +182,7 @@ describe('PricingFacade', () => {
         ],
       }),
     );
-    const separate = await facade.quoteServices(
+    const separate = await quoteServices(facade, 
       'location',
       {
         bundleId: null,
@@ -168,7 +195,7 @@ describe('PricingFacade', () => {
       { basePrice: '33.33', customPrice: '12.34' },
       { basePrice: '0.01', customPrice: null },
     ]);
-    const bundle = await facade.quoteServices(
+    const bundle = await quoteServices(facade, 
       'location',
       { bundleId: 'fixed', lines: [line('cut'), line('color')], visit: null },
       ReadConsistency.FRESH,
@@ -216,7 +243,7 @@ describe('PricingFacade', () => {
         }),
       );
       const error = await rejectedAppException(
-        facade.quoteServices(
+        quoteServices(facade, 
           'location',
           { bundleId, lines: [line(serviceId)], visit: null },
           ReadConsistency.CACHED,
@@ -241,7 +268,7 @@ describe('PricingFacade', () => {
         }),
       );
       const error = await rejectedAppException(
-        facade.quoteServices(
+        quoteServices(facade, 
           'location',
           {
             bundleId: 'fixed-bundle',
@@ -258,7 +285,7 @@ describe('PricingFacade', () => {
 
   it('prices bundle lines in the caller order: item order is not part of the check', async () => {
     const { facade } = pricingFacade();
-    const { lines } = await facade.quoteServices(
+    const { lines } = await quoteServices(facade, 
       'location',
       {
         bundleId: 'fixed-bundle',
@@ -277,7 +304,7 @@ describe('PricingFacade', () => {
     'forwards %s to the snapshot loader',
     async (consistency) => {
       const { facade, load } = pricingFacade();
-      await facade.quoteServices(
+      await quoteServices(facade, 
         'location',
         { bundleId: null, lines: [line('cut')], visit: null },
         consistency,
@@ -289,7 +316,7 @@ describe('PricingFacade', () => {
   it('reads through the snapshot cache when CACHED and not when FRESH', async () => {
     const { facade, listPricingProfiles } = pricingFacade();
     const quote = (consistency: ReadConsistency) =>
-      facade.quoteServices(
+      quoteServices(facade, 
         'location',
         { bundleId: null, lines: [line('cut')], visit: null },
         consistency,
@@ -307,7 +334,7 @@ describe('PricingFacade', () => {
       lines: ServicePriceLineRequest[],
     ) => {
       const { facade } = pricingFacade(undefined, leveledSources);
-      return facade.quoteServices(
+      return quoteServices(facade, 
         'location',
         { bundleId, lines, visit: null },
         ReadConsistency.FRESH,
@@ -402,19 +429,28 @@ describe('PricingFacade', () => {
     });
   });
 
-  describe('priceBook', () => {
+  describe('session book', () => {
     it.each([ReadConsistency.CACHED, ReadConsistency.FRESH])(
-      'forwards %s to the snapshot loader',
+      'reads the snapshot %s once per session',
       async (consistency) => {
         const { facade, load } = pricingFacade();
-        await facade.priceBook('location', consistency);
+        const session = facade.open('location', modeOf(consistency));
+        const book = await session.book();
+        expect(await session.book()).toBe(book);
+        await session.forSubject({
+          kind: QuoteSubjectKind.SALE,
+          orderId: null,
+          clientId: null,
+          promoCode: null,
+          at: new Date(),
+        }).book();
         expect(load).toHaveBeenCalledExactlyOnceWith('location', consistency);
       },
     );
 
     it('prices staff in minor units and a FIXED bundle as 0', async () => {
       const { facade } = pricingFacade(undefined, leveledSources);
-      const book = await facade.priceBook('location', ReadConsistency.CACHED);
+      const book = await facade.open('location', PricingMode.PREVIEW).book();
       expect(book.staffPrice('cut', 'boris')).toBe(8000);
       expect(book.staffPrice('cut', 'dmitri')).toBe(7500);
       expect(book.staffPrice('cut', 'anna')).toBe(6000);
@@ -436,7 +472,7 @@ describe('PricingFacade', () => {
       visit: { date: string; minute: number } | null,
     ) => {
       const { facade } = pricingFacade(undefined, sources);
-      const { lines } = await facade.quoteServices(
+      const { lines } = await quoteServices(facade, 
         'location',
         { bundleId: null, lines: [line('cut')], visit },
         ReadConsistency.FRESH,

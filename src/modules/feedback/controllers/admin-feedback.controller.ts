@@ -57,7 +57,6 @@ export class AdminFeedbackController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

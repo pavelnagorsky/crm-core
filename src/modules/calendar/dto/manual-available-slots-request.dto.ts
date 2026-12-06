@@ -12,7 +12,7 @@ import {
   JsonObjectArray,
   JSON_OBJECT_ARRAY_MAX_LENGTH,
 } from '../../../shared/transforms/json-object-array.transform.js';
-import { MULTI_SERVICE_MAX_ITEMS } from '../../../shared/scheduling/constants/multi-service.constants.js';
+import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';
 import { BookingItemStaffAssignmentDto } from '../../bookings/dto/booking-item-staff-assignment.dto.js';
 import { IsDateRangeValid } from '../../staff/decorators/is-date-range-valid.decorator.js';
 import { AvailableSlotsRequestDto } from './available-slots-request.dto.js';

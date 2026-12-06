@@ -4,9 +4,11 @@ import { DatabaseService } from '../../../database/database.service.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ImportedReview } from '../interfaces/imported-review.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { ReviewImportCompletion } from '../interfaces/review-import-completion.interface.js';
+import { ReviewsImported } from '../events/review.events.js';
+import { reviewImportEvent } from '../rules/review-audit.rules.js';
 import { ReviewAggregatesService } from './review-aggregates.service.js';
-import { ReviewAuditService } from './review-audit.service.js';
 
 /** Writes reviews migrated from another CRM. */
 @Injectable()
@@ -15,7 +17,7 @@ export class ReviewImportStoreService {
     private readonly db: DatabaseService,
     private readonly locations: LocationService,
     private readonly aggregates: ReviewAggregatesService,
-    private readonly audit: ReviewAuditService,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   /**
@@ -77,7 +79,11 @@ export class ReviewImportStoreService {
     if (completion.importedCount === 0) return;
     await this.aggregates.invalidateLocation(locationId);
     await this.db.$transaction((tx) =>
-      this.audit.publishImport(tx, locationId, completion, actor),
+      this.publisher.publish(
+        tx,
+        ReviewsImported,
+        reviewImportEvent(locationId, completion, actor),
+      ),
     );
   }
 }

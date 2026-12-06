@@ -236,6 +236,7 @@ describe('DomainEventSubscribers.dispatch', () => {
     await subscribers.dispatch(
       {
         queue: 'q',
+        versions: new Map(),
         handlers: new Map([
           [
             'test.happened',
@@ -250,7 +251,10 @@ describe('DomainEventSubscribers.dispatch', () => {
 
   it('acks a type nobody handles any more', async () => {
     await expect(
-      subscribers.dispatch({ queue: 'q', handlers: new Map() }, message),
+      subscribers.dispatch(
+        { queue: 'q', handlers: new Map(), versions: new Map() },
+        message,
+      ),
     ).resolves.toBeUndefined();
   });
 
@@ -259,6 +263,7 @@ describe('DomainEventSubscribers.dispatch', () => {
       subscribers.dispatch(
         {
           queue: 'q',
+          versions: new Map(),
           handlers: new Map([
             ['test.happened', [() => Promise.reject(new Error('boom'))]],
           ]),
@@ -266,6 +271,96 @@ describe('DomainEventSubscribers.dispatch', () => {
         message,
       ),
     ).rejects.toThrow('boom');
+  });
+});
+
+describe('DomainEventSubscribers.dispatch version check', () => {
+  const LOST = 'klendo_domain_events_lost_total';
+  afterEach(() => vi.restoreAllMocks());
+
+  function setup() {
+    const metrics = new MetricsService();
+    const boss = { send: vi.fn().mockResolvedValue('job-1') };
+    const subscribers = new DomainEventSubscribers(
+      {} as never,
+      { boss } as never,
+      { get: () => ({ role: 'api' }) } as never,
+      new DomainEventMetrics(metrics, {} as never),
+    );
+    const handler = vi.fn().mockResolvedValue(undefined);
+    const routes = {
+      queue: 'q',
+      handlers: new Map([['test.happened', [handler]]]),
+      versions: new Map([['test.happened', 1]]),
+    };
+    const logged = vi
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    return { metrics, boss, subscribers, handler, routes, logged };
+  }
+
+  it('hands an event of the expected version to the handlers', async () => {
+    const { boss, subscribers, handler, routes } = setup();
+    const message = {
+      id: 'e-1',
+      type: 'test.happened',
+      version: 1,
+    } as DomainEventMessage;
+    await subscribers.dispatch(routes, message);
+    expect(handler).toHaveBeenCalledWith(message);
+    expect(boss.send).not.toHaveBeenCalled();
+  });
+
+  it('sends an event of another version to the dead-letter queue, not to the handlers', async () => {
+    const { metrics, boss, subscribers, handler, routes, logged } = setup();
+    const message = {
+      id: 'e-2',
+      type: 'test.happened',
+      version: 2,
+    } as DomainEventMessage;
+    await expect(
+      subscribers.dispatch(routes, message),
+    ).resolves.toBeUndefined();
+    expect(handler).not.toHaveBeenCalled();
+    expect(boss.send).toHaveBeenCalledWith('q.dead-letter', message);
+    expect(logged).toHaveBeenCalledWith(
+      'domain event version mismatch: queue=q type=test.happened eventId=e-2 got=2 expected=1, sent to q.dead-letter',
+    );
+    expect(
+      await metricValue(metrics.registry, LOST, {
+        queue: 'q',
+        type: 'test.happened',
+      }),
+    ).toBe(1);
+  });
+
+  it('a subscriber naming two versions of one type fails to start', () => {
+    const V2 = defineDomainEvent<{ value: number }>('test.happened', 2);
+    @DomainEventSubscriber('mixed.events')
+    class MixedSubscriber {
+      @OnDomainEvent(Happened)
+      async first(): Promise<void> {}
+
+      @OnDomainEvent(V2)
+      async second(): Promise<void> {}
+    }
+    expect(() => domainEventRoutesOf(new MixedSubscriber())).toThrow(
+      'MixedSubscriber handles test.happened in versions 1 and 2',
+    );
+  });
+
+  it('reads the version each type is handled in from the decorators', () => {
+    const V3 = defineDomainEvent<{ value: number }>('test.other', 3);
+    @DomainEventSubscriber('versions.events')
+    class VersionedSubscriber {
+      @OnDomainEvent(Happened, V3)
+      async handle(): Promise<void> {}
+    }
+    const routes = domainEventRoutesOf(new VersionedSubscriber());
+    expect(Object.fromEntries(routes!.versions)).toEqual({
+      'test.happened': 1,
+      'test.other': 3,
+    });
   });
 });
 
@@ -283,6 +378,7 @@ describe('DomainEventSubscribers.work', () => {
     );
     const subscriber = {
       queue: 'q',
+      versions: new Map(),
       handlers: new Map([['test.happened', [handler]]]),
     };
     const logged = vi
@@ -508,7 +604,9 @@ describe('withSubjectLock', () => {
     const tx = { $executeRaw: vi.fn().mockResolvedValue(1) };
     await withSubjectLock(tx as never, { type: 'BOOKING', id: 'b-1' });
     const [sql, key] = tx.$executeRaw.mock.calls[0] as [string[], string];
-    expect(sql.join('?')).toContain('pg_advisory_xact_lock(hashtextextended(?, 0))');
+    expect(sql.join('?')).toContain(
+      'pg_advisory_xact_lock(hashtextextended(?, 0))',
+    );
     expect(key).toBe('["domain-subject","BOOKING","b-1"]');
   });
 });

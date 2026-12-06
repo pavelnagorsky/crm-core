@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ExportModule } from '../../shared/export/export.module.js';
 import { I18nModule } from '../../shared/i18n/i18n.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { ProductsModule } from '../products/products.module.js';
@@ -24,7 +25,13 @@ import { InventoryShortfallReceiptService } from './services/inventory-shortfall
 import { InventoryStockReadService } from './services/inventory-stock-read.service.js';
 
 @Module({
-  imports: [LocationModule, ProductsModule, SuppliersModule, I18nModule],
+  imports: [
+    ExportModule,
+    LocationModule,
+    ProductsModule,
+    SuppliersModule,
+    I18nModule,
+  ],
   controllers: [InventoryController],
   providers: [
     InventoryReadService,

@@ -1,5 +1,9 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { SmsConnectionStatus, SmsMessage, SmsMessageKind } from '@prisma/client';
+import {
+  SmsConnectionStatus,
+  SmsMessage,
+  SmsMessageKind,
+} from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
@@ -45,27 +49,30 @@ export class SmsTestService {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     const profile = await this.locations.profile(locationId);
-    const message: SmsMessage = await this.messages.create({
-      locationId,
-      bookingId: null,
-      phone,
-      clientName: null,
-      kind: SmsMessageKind.TEST,
-      reminderKey: null,
-      text: renderSmsText(SMS_TEST_TEXT, {
-        salon: profile.salon,
-        date: '',
-        time: '',
-        clientName: '',
-        staff: '',
-        address: profile.address,
-        locationPhone: profile.locationPhone,
-        link: '',
-      }),
-      provider: connection.provider,
-      sender: connection.sender,
-      sendAt: new Date(),
-    }, null);
+    const message: SmsMessage = await this.messages.create(
+      {
+        locationId,
+        bookingId: null,
+        phone,
+        clientName: null,
+        kind: SmsMessageKind.TEST,
+        reminderKey: null,
+        text: renderSmsText(SMS_TEST_TEXT, {
+          salon: profile.salon,
+          date: '',
+          time: '',
+          clientName: '',
+          staff: '',
+          address: profile.address,
+          locationPhone: profile.locationPhone,
+          link: '',
+        }),
+        provider: connection.provider,
+        sender: connection.sender,
+        sendAt: new Date(),
+      },
+      null,
+    );
     await this.delivery.process(message.id, { jobId: null, lastAttempt: true });
     return (await this.messages.findWithBooking(message.id))!;
   }

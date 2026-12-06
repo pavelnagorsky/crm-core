@@ -118,7 +118,6 @@ export class OrdersController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

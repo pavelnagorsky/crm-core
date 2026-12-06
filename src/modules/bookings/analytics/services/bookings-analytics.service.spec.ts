@@ -18,7 +18,7 @@ import { AggregateSnapshot } from '../../interfaces/aggregate-snapshot.interface
 import { BookingsAnalyticsRequestDto } from '../dto/bookings-analytics-request.dto.js';
 import { BookingsAnalyticsWidgetKey } from '../enums/bookings-analytics-widget-key.enum.js';
 import { BookingsAnalyticsService } from './bookings-analytics.service.js';
-import { TrafficSource } from '../../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../../booking-traffic/enums/traffic-source.enum.js';
 import { TrafficSourceTotalsRow } from '../../interfaces/traffic-source-totals-row.interface.js';
 
 function snapshot(

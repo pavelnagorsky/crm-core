@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 import { fromPrisma, JobWithMetadata } from 'pg-boss';
 import { runsBackgroundWork } from '../../../config/app-role.config.js';
 import { IAppConfig } from '../../../config/interfaces/app-config.interface.js';
+import { ensureQueue } from '../../../shared/queue/ensure-queue.js';
 import { JobQueueService } from '../../../shared/queue/job-queue.service.js';
 import {
   EMAIL_DEAD_LETTER_OPTIONS,
@@ -43,21 +44,15 @@ export class EmailQueueService
 
   async onApplicationBootstrap(): Promise<void> {
     await this.jobQueue.onReady(async (boss) => {
-      await boss.createQueue(
+      await ensureQueue(
+        boss,
         EMAIL_DEAD_LETTER_QUEUE,
         EMAIL_DEAD_LETTER_OPTIONS,
       );
-      await boss.updateQueue(
-        EMAIL_DEAD_LETTER_QUEUE,
-        EMAIL_DEAD_LETTER_OPTIONS,
-      );
-      const options = {
+      await ensureQueue(boss, EMAIL_QUEUE, {
         ...EMAIL_QUEUE_OPTIONS,
         deadLetter: EMAIL_DEAD_LETTER_QUEUE,
-      };
-      await boss.createQueue(EMAIL_QUEUE, options);
-      // createQueue leaves an existing queue as it was; this applies changed options.
-      await boss.updateQueue(EMAIL_QUEUE, options);
+      });
       // `api` only puts jobs into the queue; it needs the queue to exist, not to work it.
       if (!this.worker) return;
       await boss.work(

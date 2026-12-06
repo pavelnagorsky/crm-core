@@ -63,7 +63,6 @@ export class AdminSubscriptionPaymentsController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

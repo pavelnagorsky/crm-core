@@ -116,8 +116,8 @@ export class SubscriptionPaymentService {
       this.db.subscriptionPayment.findMany({
         where,
         orderBy: stableOrderBy(orderBy, direction),
-        skip: dto.isExport ? undefined : (dto.page - 1) * dto.pageSize,
-        take: dto.isExport ? undefined : dto.pageSize,
+        skip: (dto.page - 1) * dto.pageSize,
+        take: dto.pageSize,
       }),
       this.db.subscriptionPayment.count({ where }),
     ]);

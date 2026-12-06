@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AppCacheModule } from '../../shared/cache/app-cache.module.js';
+import { ExportModule } from '../../shared/export/export.module.js';
 import { I18nModule } from '../../shared/i18n/i18n.module.js';
 import { AccessModule } from '../access/access.module.js';
 import { BillingCoreModule } from '../billing/billing-core.module.js';
@@ -18,6 +19,7 @@ import { StaffScheduleEndingCron } from './services/staff-schedule-ending.cron.j
 @Module({
   imports: [
     AppCacheModule,
+    ExportModule,
     ServiceCatalogModule,
     LocationModule,
     I18nModule,

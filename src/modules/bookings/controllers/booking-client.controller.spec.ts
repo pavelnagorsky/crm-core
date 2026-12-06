@@ -18,7 +18,7 @@ import { BookingsExportService } from '../export/services/bookings-export.servic
 import { BookingAccessService } from '../services/booking-access.service.js';
 import { BookingClientNoticeReadService } from '../services/read/booking-client-notice-read.service.js';
 import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
-import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
+import { BookingClientTokenService } from '../services/booking-client-token.service.js';
 import { BookingClientService } from '../services/booking-client.service.js';
 import { JwtBookingClientStrategy } from '../strategies/jwt-booking-client.strategy.js';
 import { booking } from '../testing/factories/booking.factory.js';

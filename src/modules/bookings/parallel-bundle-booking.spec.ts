@@ -23,6 +23,7 @@ import { BookingLineStaffSource } from './enums/booking-line-staff-source.enum.j
 import { BookingCalendarReadService } from './services/read/booking-calendar-read.service.js';
 import { createBillingFacadeStub } from '../billing/testing/billing-facade.stub.js';
 import { PricingFacade } from '../pricing/pricing.facade.js';
+import { PricingMode } from '../pricing/enums/pricing-mode.enum.js';
 import { PricingSnapshotService } from '../pricing/services/pricing-snapshot.service.js';
 import { ReadConsistency } from '../../shared/cache/enums/read-consistency.enum.js';
 import { phoneGuardStub } from './testing/phone-guard.stub.js';
@@ -185,6 +186,7 @@ function setup() {
           load(),
       } as never,
     ),
+    pricingContextStub(),
   );
   const orders = {};
   const db = {
@@ -241,7 +243,6 @@ function setup() {
     catalog as never,
     orders as never,
     pricing,
-    pricingContextStub(),
     {} as never,
     scheduling,
     staff as never,
@@ -270,7 +271,7 @@ function setup() {
     createBillingFacadeStub(),
     { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
     {} as never,
-    pricingContextStub(),
+    pricing,
     loyaltyStub(),
     bookingAbonementStub(),
   );
@@ -283,7 +284,6 @@ function setup() {
     scheduling,
     createBillingFacadeStub(),
     pricing,
-    pricingContextStub(),
     {
       listForBookingSetup: vi
         .fn()
@@ -294,7 +294,11 @@ function setup() {
     locationId: 'location',
     bundleId: 'bundle',
     services,
-    prices: ReadConsistency.FRESH,
+    // A new session per read: the book is loaded when the request is priced.
+    get pricing() {
+      return pricing.open('location', PricingMode.STORE);
+    },
+    pricingContext: null,
     startAt: new Date('2026-11-10T10:00:00Z'),
     executionMode: BookingExecutionMode.PARALLEL,
     timezone: 'UTC',

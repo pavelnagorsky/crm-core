@@ -10,7 +10,6 @@ import {
   Prisma,
   ProductUnit,
 } from '@prisma/client';
-import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -20,16 +19,16 @@ import { BookingVisitsService } from '../../bookings/visits/services/booking-vis
 import { InventoryFacade } from '../../inventory/inventory.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LineDiscountChoice } from '../../pricing/engine/interfaces/line-discount-choice.interface.js';
+import { PricingMode } from '../../pricing/enums/pricing-mode.enum.js';
 import { ProductLinePrice } from '../../pricing/interfaces/product-line-price.interface.js';
+import { PricingFacade } from '../../pricing/pricing.facade.js';
+import { PricingSession } from '../../pricing/session/pricing-session.js';
 import { OrderPricingRequestDto } from '../dto/order-pricing-request.dto.js';
 import { OrderPricingContext } from '../enums/order-pricing-context.enum.js';
 import { OrderPricingPreview } from '../interfaces/order-pricing-preview.interface.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 import { ProductPricingLineView } from '../interfaces/product-pricing-line-view.interface.js';
-import {
-  ProductPricingScope,
-  ProductPricingVisit,
-} from '../interfaces/product-pricing-scope.interface.js';
+import { ProductPricingScope } from '../interfaces/product-pricing-scope.interface.js';
 import { VisitProductsPricing } from '../interfaces/visit-products-pricing.interface.js';
 import { OrderProductItemDto } from '../dto/order-product-item.dto.js';
 import { PurchaseCostAccess } from '../interfaces/purchase-cost-access.interface.js';
@@ -63,6 +62,7 @@ export class OrderPricingPreviewService {
     private readonly visits: BookingVisitsService,
     private readonly inventory: InventoryFacade,
     private readonly fixedSales: OrderFixedPriceSales,
+    private readonly pricing: PricingFacade,
   ) {}
 
   async preview(
@@ -138,9 +138,13 @@ export class OrderPricingPreviewService {
     });
     const scope = await this.scope(location, order, bookingId, dto);
     const quote = await this.productPricing.quote(
-      scope,
+      this.pricing.open(
+        locationId,
+        PricingMode.PREVIEW,
+        this.productPricing.subjectOf(scope),
+      ),
       lines,
-      ReadConsistency.CACHED,
+      this.productPricing.otherListTotal(scope),
     );
     const views = await this.lineViews(
       locationId,
@@ -190,19 +194,18 @@ export class OrderPricingPreviewService {
   }
 
   /**
-   * New product lines of a visit (booking window, booking creation) priced in the context of
-   * the booking: its start, channel, client and promo code; the confirmed products of its
-   * order (`visit.bookingId`) count in the visit total. Custom prices and picks are checked
+   * New product lines of a visit (booking window, booking creation) priced in the visit that
+   * `pricing` prices: its start, channel, client and promo code; the confirmed products of the
+   * order of `visit.bookingId` count in the visit total. Custom prices and picks are checked
    * by the caller. Nothing is written.
    */
   async priceVisitProducts(
-    locationId: string,
-    brand: { brandId: string; timezone: string },
-    visit: ProductPricingVisit,
+    pricing: PricingSession,
+    visit: { bookingId: string | null; servicesListTotal: Prisma.Decimal },
     items: OrderProductItemDto[],
-    consistency: ReadConsistency,
     access: PurchaseCostAccess,
   ): Promise<VisitProductsPricing> {
+    const locationId = pricing.locationId;
     this.drafts.validateItems(items);
     const resolved = await this.drafts.resolveProductItems(
       locationId,
@@ -240,17 +243,11 @@ export class OrderPricingPreviewService {
       };
     });
     const quote = await this.productPricing.quote(
-      {
-        locationId,
-        brandId: brand.brandId,
-        timezone: brand.timezone,
-        orderId: order?.id ?? null,
-        visit,
-        sale: null,
-        confirmedListTotal: confirmedProductListTotal(order?.items ?? []),
-      },
+      pricing,
       lines,
-      consistency,
+      visit.servicesListTotal.plus(
+        confirmedProductListTotal(order?.items ?? []),
+      ),
     );
     return {
       lines: await this.lineViews(
@@ -345,13 +342,10 @@ export class OrderPricingPreviewService {
       if (!facts) throw new NotFoundException('Booking not found');
       return {
         locationId: location.id,
-        brandId: location.brandId,
-        timezone: location.timezone,
         orderId: order?.id ?? null,
         visit: {
           bookingId: facts.bookingId,
           startAt: facts.startAt,
-          bookedAt: facts.createdAt,
           channel: facts.channel,
           clientId: facts.clientId,
           promoCode: facts.promoCode,
@@ -366,8 +360,6 @@ export class OrderPricingPreviewService {
       throw new BadRequestException('occurredAt cannot be in the future');
     return {
       locationId: location.id,
-      brandId: location.brandId,
-      timezone: location.timezone,
       orderId: order?.id ?? null,
       visit: null,
       sale: {

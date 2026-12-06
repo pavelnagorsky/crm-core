@@ -1,6 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { CronExpression } from '@nestjs/schedule';
-import { ExclusiveCron } from '../../../shared/cron/decorators/exclusive-cron.decorator.js';
 import {
   EmailDeliveryMode,
   EmailMessage,
@@ -11,10 +9,6 @@ import {
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../../../database/database.service.js';
 import { LocationService } from '../../location/services/location.service.js';
-import {
-  EMAIL_LOG_RETENTION_DAYS,
-  EMAIL_ORPHAN_AFTER_MS,
-} from '../constants/email-queue.constants.js';
 import { EmailContent } from '../interfaces/email-content.interface.js';
 import { EmailMessageMeta } from '../interfaces/email-message-meta.interface.js';
 import { EmailReference } from '../interfaces/email-reference.interface.js';
@@ -22,9 +16,6 @@ import { emailRetryBlock } from '../rules/email-actions.rules.js';
 import { EmailDeliveryService } from './email-delivery.service.js';
 import { EmailLogService } from './email-log.service.js';
 import { EmailQueueService } from './email-queue.service.js';
-
-const ORPHAN_BATCH = 100;
-const DAY_MS = 24 * 60 * 60_000;
 
 /** Puts logged emails into the queue: new ones, retried ones and ones the queue missed. */
 @Injectable()
@@ -114,44 +105,6 @@ export class EmailOutboxService {
       retried: retryable.length,
       skipped: messages.length - retryable.length,
     };
-  }
-
-  /** Hands over emails logged while the queue was down, or retried then. */
-  @ExclusiveCron(CronExpression.EVERY_MINUTE)
-  async dispatchOrphans(): Promise<void> {
-    if (!this.queue.ready) return;
-    const orphans = await this.log.findOrphans(
-      new Date(Date.now() - EMAIL_ORPHAN_AFTER_MS),
-      ORPHAN_BATCH,
-    );
-    let dispatched = 0;
-    for (const message of orphans) {
-      const jobId = randomUUID();
-      await this.db
-        .$transaction(async (tx) => {
-          if (await this.log.assignJob(message.id, jobId, tx)) {
-            await this.queue.send([{ messageId: message.id, jobId }], tx);
-            dispatched++;
-          }
-        })
-        .catch((error: unknown) =>
-          this.logger.error(
-            `Failed to queue a waiting email: messageId=${message.id}`,
-            error instanceof Error ? error.stack : String(error),
-          ),
-        );
-    }
-    if (dispatched)
-      this.logger.log(`waiting emails queued: count=${dispatched}`);
-  }
-
-  @ExclusiveCron(CronExpression.EVERY_DAY_AT_4AM)
-  async purgeOld(): Promise<void> {
-    const count = await this.log.deleteQueuedBefore(
-      new Date(Date.now() - EMAIL_LOG_RETENTION_DAYS * DAY_MS),
-    );
-    if (count)
-      this.logger.log(`old emails removed from the log: count=${count}`);
   }
 
   /** Location emails are listed under their brand too. */

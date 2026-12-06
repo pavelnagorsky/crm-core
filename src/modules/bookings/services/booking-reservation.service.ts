@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
-import { hasStaffOverlap } from '../../../shared/scheduling/has-staff-overlap.js';
+import { hasStaffOverlap } from '../../calendar/rules/has-staff-overlap.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';

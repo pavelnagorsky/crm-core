@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Client } from '@prisma/client';
-import { trafficSourceLabel } from '../../../../shared/traffic/rules/traffic-source-label.js';
+import { trafficSourceLabel } from '../../../booking-traffic/rules/traffic-source-label.js';
+import { ExportService } from '../../../../shared/export/export.service.js';
 import {
   DEFAULT_LANG,
   LocaleService,
@@ -9,7 +10,6 @@ import { DocumentMessages } from '../../../../shared/interfaces/document-message
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { XlsxColumn } from '../../../../shared/xlsx/interfaces/xlsx-column.interface.js';
 import { XlsxFile } from '../../../../shared/xlsx/interfaces/xlsx-file.interface.js';
-import { XlsxUtils } from '../../../../shared/xlsx/xlsx.utils.js';
 import { ClientsService } from '../../services/clients.service.js';
 import { ClientExportRequestDto } from '../dto/client-export-request.dto.js';
 
@@ -31,6 +31,7 @@ export class ClientsExportService {
   constructor(
     private readonly clientsService: ClientsService,
     private readonly locale: LocaleService,
+    private readonly exports: ExportService,
   ) {}
 
   async stream(
@@ -60,20 +61,20 @@ export class ClientsExportService {
         width: 18,
       },
     ];
-    const { items } = await this.clientsService.search(brandId, {
+    const filter: ClientExportRequestDto = {
       search: dto.search,
       orderBy: dto.orderBy,
       orderDirection: dto.orderDirection,
-      page: 1,
-      pageSize: 1,
-      isExport: true,
-    });
-    return XlsxUtils.table(
-      items.map((client) => this.toRow(client, text, messages.trafficSource)),
+    };
+    return this.exports.table<Client, ClientRow>({
+      basename: 'clients',
+      sheet: text.sheet,
       columns,
-      'clients',
-      text.sheet,
-    );
+      page: (after, take) =>
+        this.clientsService.exportPage(brandId, filter, after, take),
+      mapRows: (items) =>
+        items.map((client) => this.toRow(client, text, messages.trafficSource)),
+    });
   }
 
   private toRow(

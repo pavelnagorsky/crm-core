@@ -4,7 +4,7 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { clientAccessExpiresAt } from '../rules/booking-client.rules.js';
 import { BookingReadService } from './read/booking-read.service.js';
-import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
+import { BookingClientTokenService } from './booking-client-token.service.js';
 
 const SHORT_LINK_CODE = /^[0-9A-Za-z]{7}$/;
 

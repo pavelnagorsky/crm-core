@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { I18nLocale } from '../../../shared/interfaces/i18n-locale.interface.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { TrafficSourceViews } from '../../booking-traffic/interfaces/traffic-source-views.interface.js';
 import { TrafficSourceTotals } from '../../bookings/interfaces/traffic-source-totals.interface.js';
 import { TrafficSourceTotalsRow } from '../../bookings/interfaces/traffic-source-totals-row.interface.js';

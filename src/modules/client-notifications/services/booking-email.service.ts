@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BookingStatus, Prisma } from '@prisma/client';
-import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
+import { BookingClientTokenService } from '../../bookings/services/booking-client-token.service.js';
 import { BookingConfirmedNotification } from '../../notifications/messages/booking-confirmed.notification.js';
 import { BookingPendingNotification } from '../../notifications/messages/booking-pending.notification.js';
 import {

@@ -4,7 +4,7 @@ import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { hasStaffOverlap } from '../../../shared/scheduling/has-staff-overlap.js';
+import { hasStaffOverlap } from '../../calendar/rules/has-staff-overlap.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { BookingSlot } from '../interfaces/booking-slot.interface.js';

@@ -132,9 +132,8 @@ export class PayrollPeriodService {
       where,
       orderBy: stableOrderBy(orderBy, direction),
       include: { results: { orderBy: { staffName: 'asc' as const } } },
-      ...(!dto.isExport
-        ? { skip: (dto.page - 1) * dto.pageSize, take: dto.pageSize }
-        : {}),
+      skip: (dto.page - 1) * dto.pageSize,
+      take: dto.pageSize,
     };
 
     const [items, totalItems] = await this.db.$transaction([

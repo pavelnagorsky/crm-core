@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 import { fromPrisma, JobWithMetadata } from 'pg-boss';
 import { runsBackgroundWork } from '../../../config/app-role.config.js';
 import { IAppConfig } from '../../../config/interfaces/app-config.interface.js';
+import { ensureQueue } from '../../../shared/queue/ensure-queue.js';
 import { JobQueueService } from '../../../shared/queue/job-queue.service.js';
 import {
   SMS_DEAD_LETTER_OPTIONS,
@@ -22,7 +23,9 @@ import { SmsDeliveryService } from './sms-delivery.service.js';
 
 /** pg-boss transport of client SMS: a job only says which SmsMessage to send and when. */
 @Injectable()
-export class SmsQueueService implements OnApplicationBootstrap, OnModuleDestroy {
+export class SmsQueueService
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
   private readonly logger = new Logger(SmsQueueService.name);
   private readonly worker: boolean;
   private working = false;
@@ -41,12 +44,11 @@ export class SmsQueueService implements OnApplicationBootstrap, OnModuleDestroy 
 
   async onApplicationBootstrap(): Promise<void> {
     await this.jobQueue.onReady(async (boss) => {
-      await boss.createQueue(SMS_DEAD_LETTER_QUEUE, SMS_DEAD_LETTER_OPTIONS);
-      await boss.updateQueue(SMS_DEAD_LETTER_QUEUE, SMS_DEAD_LETTER_OPTIONS);
-      const options = { ...SMS_QUEUE_OPTIONS, deadLetter: SMS_DEAD_LETTER_QUEUE };
-      await boss.createQueue(SMS_QUEUE, options);
-      // createQueue leaves an existing queue as it was; this applies changed options.
-      await boss.updateQueue(SMS_QUEUE, options);
+      await ensureQueue(boss, SMS_DEAD_LETTER_QUEUE, SMS_DEAD_LETTER_OPTIONS);
+      await ensureQueue(boss, SMS_QUEUE, {
+        ...SMS_QUEUE_OPTIONS,
+        deadLetter: SMS_DEAD_LETTER_QUEUE,
+      });
       if (!this.worker) return;
       await boss.work(
         SMS_QUEUE,

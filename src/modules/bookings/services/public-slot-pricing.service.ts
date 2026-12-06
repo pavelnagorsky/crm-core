@@ -1,8 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AnyStaffRule } from '@prisma/client';
-import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
-import { assignStaff } from '../../../shared/scheduling/assign-staff.js';
+import { assignStaff } from '../../calendar/rules/assign-staff.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { LocationService } from '../../location/services/location.service.js';
@@ -13,6 +12,8 @@ import { QuoteContext } from '../../pricing/engine/interfaces/quote-context.inte
 import { QuoteLineRequest } from '../../pricing/engine/interfaces/quote-line-request.interface.js';
 import { VisitTime } from '../../pricing/engine/interfaces/visit-time.interface.js';
 import { PriceBook } from '../../pricing/engine/price-book.js';
+import { PricingMode } from '../../pricing/enums/pricing-mode.enum.js';
+import { QuoteSubjectKind } from '../../pricing/enums/quote-subject-kind.enum.js';
 import { PricingFacade } from '../../pricing/pricing.facade.js';
 import { PublicAvailableSlotsRequestDto } from '../dto/public-available-slots-request.dto.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
@@ -26,7 +27,6 @@ import {
 import { servicesTotal } from '../rules/booking-services-total.rules.js';
 import { visitTimeOfSlot } from '../rules/booking-visit-time.rules.js';
 import { rankStaff } from '../rules/staff-ranking.rules.js';
-import { PricingContextService } from '../../pricing/services/pricing-context.service.js';
 import { BookingStaffLoadService } from './booking-staff-load.service.js';
 
 /**
@@ -57,17 +57,23 @@ export class PublicSlotPricingService {
     private readonly pricing: PricingFacade,
     private readonly locations: LocationService,
     private readonly staffLoad: BookingStaffLoadService,
-    private readonly pricingContext: PricingContextService,
   ) {}
 
   async getSlots(
     locationId: string,
     dto: PublicAvailableSlotsRequestDto,
   ): Promise<PricedSlotsDay[]> {
+    // An unknown online client: only promotions without client conditions, and the code.
+    const pricing = this.pricing.open(locationId, PricingMode.PREVIEW, {
+      kind: QuoteSubjectKind.VISIT,
+      channel: PromotionChannel.ONLINE,
+      visitStartAt: null,
+      promoCode: dto.promoCode ?? null,
+    });
     const [offers, location, book] = await Promise.all([
       this.calendar.getPublicSlotOffers(locationId, dto),
       this.locations.getBookingSettings(locationId),
-      this.pricing.priceBook(locationId, ReadConsistency.CACHED),
+      pricing.book(),
     ]);
     if (offers.days.length === 0) return [];
 
@@ -97,18 +103,8 @@ export class PublicSlotPricingService {
         : new Map<string, number>(),
     ]);
 
-    // An unknown online client: only promotions without client conditions, and the code.
     const context: QuoteContext | null =
-      book.promotionRules().length > 0
-        ? await this.pricingContext.build({
-            locationId,
-            brandId: location.brandId,
-            timezone: location.timezone,
-            channel: PromotionChannel.ONLINE,
-            visitStartAt: null,
-            promoCode: dto.promoCode ?? null,
-          })
-        : null;
+      book.promotionRules().length > 0 ? await pricing.context() : null;
     const slotContext = (date: string, time: string): QuoteContext | null =>
       context && {
         ...context,
@@ -193,6 +189,25 @@ export class PublicSlotPricingService {
     from: string,
     to: string,
   ): Promise<PricedSlotsDay[]> {
+    const items = [...booking.items].sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id),
+    );
+    const choice: Record<number, LineDiscountChoice> = {};
+    items.forEach((item, index) => {
+      const stored = repeatedDiscountChoice(item);
+      if (stored) choice[index] = stored;
+    });
+    // The per-client limit window is counted around the current start; the move re-checks it.
+    const pricing = this.pricing.open(booking.locationId, PricingMode.PREVIEW, {
+      kind: QuoteSubjectKind.VISIT,
+      channel: promotionChannelOf(booking.channel),
+      visitStartAt: booking.startAt,
+      clientId: booking.clientId,
+      promoCode: booking.promoCode,
+      choice,
+      bookingId: booking.id,
+      bookedAt: booking.createdAt,
+    });
     const [days, location, book] = await Promise.all([
       this.calendar.getRescheduleSlots(
         booking.locationId,
@@ -201,13 +216,10 @@ export class PublicSlotPricingService {
         to,
       ),
       this.locations.getBookingSettings(booking.locationId),
-      this.pricing.priceBook(booking.locationId, ReadConsistency.CACHED),
+      pricing.book(),
     ]);
     if (days.length === 0) return [];
 
-    const items = [...booking.items].sort(
-      (a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id),
-    );
     const lines: QuoteLineRequest[] = items.map((item) => ({
       serviceId: item.serviceId,
       staffId: item.staffId,
@@ -235,24 +247,7 @@ export class PublicSlotPricingService {
         })),
       }));
     }
-    const choice: Record<number, LineDiscountChoice> = {};
-    items.forEach((item, index) => {
-      const stored = repeatedDiscountChoice(item);
-      if (stored) choice[index] = stored;
-    });
-    // The per-client limit window is counted around the current start; the move re-checks it.
-    const context = await this.pricingContext.build({
-      locationId: booking.locationId,
-      brandId: location.brandId,
-      timezone: location.timezone,
-      channel: promotionChannelOf(booking.channel),
-      visitStartAt: booking.startAt,
-      clientId: booking.clientId,
-      promoCode: booking.promoCode,
-      choice,
-      bookingId: booking.id,
-      bookedAt: booking.createdAt,
-    });
+    const context = (await pricing.context())!;
     return days.map((day) => ({
       date: day.date,
       slots: day.slots.map((slot) => ({

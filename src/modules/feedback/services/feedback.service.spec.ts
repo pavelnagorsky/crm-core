@@ -162,15 +162,6 @@ describe('Feedback operations', () => {
     expect(db.feedback.count).toHaveBeenCalledWith({ where: args.where });
   });
 
-  it('supports export without pagination', async () => {
-    const { db, service } = setup();
-    await service.search(
-      Object.assign(new FeedbackSearchRequestDto(), { isExport: true }),
-    );
-    expect(db.feedback.findMany.mock.calls[0][0]).not.toHaveProperty('take');
-    expect(db.feedback.findMany.mock.calls[0][0]).not.toHaveProperty('skip');
-  });
-
   it('can clear notes without changing status and change status without erasing notes', async () => {
     const { db, service } = setup();
     await service.update('id', { notes: null });

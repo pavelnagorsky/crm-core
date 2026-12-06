@@ -64,7 +64,6 @@ export class StaffEarningsController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }
@@ -96,7 +95,6 @@ export class StaffEarningsController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

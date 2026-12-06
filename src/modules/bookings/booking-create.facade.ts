@@ -8,7 +8,6 @@ import { BookingVisibility, Client, Prisma } from '@prisma/client';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../shared/money/money.utils.js';
 import { TimeUtils } from '../../shared/time/time.utils.js';
-import { ReadConsistency } from '../../shared/cache/enums/read-consistency.enum.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
@@ -33,8 +32,8 @@ import { BookingChannel } from './enums/booking-channel.enum.js';
 import { BookingStatus } from './enums/booking-status.enum.js';
 import { ResolvedBookingChannel } from './interfaces/resolved-booking-channel.interface.js';
 import { ResolvedBookingItem } from './interfaces/resolved-booking-item.interface.js';
-import { ClassifiedTraffic } from '../../shared/traffic/interfaces/classified-traffic.interface.js';
-import { editTrafficSource } from '../../shared/traffic/rules/traffic-source-edit.rules.js';
+import { ClassifiedTraffic } from '../booking-traffic/interfaces/classified-traffic.interface.js';
+import { editTrafficSource } from '../booking-traffic/rules/traffic-source-edit.rules.js';
 import { BookingTraffic } from './interfaces/booking-traffic.interface.js';
 import { BookingCreationOutcome } from './interfaces/booking-creation-outcome.interface.js';
 import { BookingCreationResult } from './interfaces/booking-creation-result.interface.js';
@@ -48,7 +47,9 @@ import { ResolvedBookingClient } from './interfaces/resolved-booking-client.inte
 import { canHaveStatus } from './rules/booking-initial-status.rules.js';
 import { isSelfBookingBlocked } from './rules/client-ban.rules.js';
 import { bookingRequestHash } from './rules/booking-request-hash.js';
-import { PricingContextService } from '../pricing/services/pricing-context.service.js';
+import { PricingMode } from '../pricing/enums/pricing-mode.enum.js';
+import { QuoteSubjectKind } from '../pricing/enums/quote-subject-kind.enum.js';
+import { PricingFacade } from '../pricing/pricing.facade.js';
 import { BookingPhoneGuardService } from './services/booking-phone-guard.service.js';
 import { BookingReservationService } from './services/booking-reservation.service.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
@@ -80,7 +81,7 @@ export class BookingCreateFacade {
     private readonly billing: BillingFacade,
     private readonly bookingPayment: BookingPaymentService,
     private readonly orders: OrdersFacade,
-    private readonly pricingContext: PricingContextService,
+    private readonly pricing: PricingFacade,
     private readonly loyalty: LoyaltyFacade,
     private readonly abonements: BookingAbonementService,
   ) {}
@@ -271,32 +272,36 @@ export class BookingCreateFacade {
     const withAbonements = internal
       ? !anonymous
       : await this.abonements.phoneTokenMatches(phoneToken, dto.phone);
-    // Online, the limited promotions are locked and counted in the booking transaction; a
-    // manual booking re-checks the limits it uses under the location lock (limitGuard).
-    const pricingContext = await this.pricingContext.build({
+    // The booking fixes its prices, so they are read fresh, never from a stale cache. Online,
+    // the limited promotions are locked and counted in the booking transaction; a manual
+    // booking re-checks the limits it uses under the location lock (limitGuard).
+    const pricing = this.pricing.open(
       locationId,
-      brandId: location.brandId,
-      timezone: location.timezone,
-      channel: internal ? PromotionChannel.ADMIN : PromotionChannel.ONLINE,
-      visitStartAt: startAt,
-      clientId: internal && 'clientId' in dto ? (dto.clientId ?? null) : null,
-      phone: this.isAnonymousManualBooking(attribution.channel, dto)
-        ? null
-        : (dto.phone ?? null),
-      promoCode: dto.promoCode ?? null,
-      choice: internal ? this.discountChoices(dto) : undefined,
-      abonements: withAbonements,
-      abonementChoice: withAbonements
-        ? this.abonementChoices(dto, internal)
-        : undefined,
-      tx: internal ? undefined : tx,
-    });
+      PricingMode.STORE,
+      {
+        kind: QuoteSubjectKind.VISIT,
+        channel: internal ? PromotionChannel.ADMIN : PromotionChannel.ONLINE,
+        visitStartAt: startAt,
+        clientId: internal && 'clientId' in dto ? (dto.clientId ?? null) : null,
+        phone: this.isAnonymousManualBooking(attribution.channel, dto)
+          ? null
+          : (dto.phone ?? null),
+        promoCode: dto.promoCode ?? null,
+        choice: internal ? this.discountChoices(dto) : undefined,
+        abonements: withAbonements,
+        abonementChoice: withAbonements
+          ? this.abonementChoices(dto, internal)
+          : undefined,
+      },
+      internal ? undefined : tx,
+    );
+    // A session with a subject always has a context.
+    const pricingContext = (await pricing.context())!;
     const scheduled = await this.scheduling.schedule({
       locationId,
       bundleId: selection.bundleId,
       services: selection.services,
-      // The booking fixes its prices, so they are read fresh, never from a stale cache.
-      prices: ReadConsistency.FRESH,
+      pricing,
       startAt,
       executionMode: selection.executionMode,
       requestedStaffId: dto.staffId,
@@ -376,26 +381,27 @@ export class BookingCreateFacade {
     const products = this.manualProducts(dto, attribution.channel);
     // Products are priced in the context of the new booking before it is written: a promo
     // code that applies only to them is kept with the booking (docs/pricing-stage7-api.md).
+    // They go by the client the booking gets, from the same price book.
+    const visitPricing = pricing.forSubject({
+      kind: QuoteSubjectKind.VISIT,
+      channel: PromotionChannel.ADMIN,
+      visitStartAt: envelopeStart,
+      clientId: client.id,
+      promoCode: dto.promoCode ?? null,
+    });
     const productQuote =
       products.length > 0
         ? (
             await this.orders.priceVisitProducts(
-              locationId,
-              { brandId: location.brandId, timezone: location.timezone },
+              visitPricing,
               {
                 bookingId: null,
-                startAt: envelopeStart,
-                bookedAt: new Date(),
-                channel: PromotionChannel.ADMIN,
-                clientId: client.id,
-                promoCode: dto.promoCode ?? null,
                 servicesListTotal: items.reduce(
                   (sum, item) => sum.plus(item.listPrice),
                   new Prisma.Decimal(0),
                 ),
               },
               products,
-              ReadConsistency.FRESH,
               { canReadPurchaseCost: false },
             )
           ).quote
@@ -476,9 +482,8 @@ export class BookingCreateFacade {
           }),
         limitGuard: internal
           ? (guardTx) =>
-              this.pricingContext.assertLimitsHeld(
+              visitPricing.holdLimits(
                 guardTx,
-                locationId,
                 // Services and products together (docs/pricing-stage7-api.md).
                 [
                   ...items.flatMap((item) =>
@@ -488,8 +493,6 @@ export class BookingCreateFacade {
                     this.promotionRuleIds(line.adjustments),
                   ),
                 ],
-                client.id,
-                envelopeStart,
               )
           : undefined,
       },

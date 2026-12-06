@@ -5,7 +5,7 @@ import { LocationModule } from '../location/location.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { UserModule } from '../user/user.module.js';
 import { StaffNotificationsController } from './controllers/staff-notifications.controller.js';
-import { StaffNotificationsCron } from './jobs/staff-notifications.cron.js';
+import { StaffNotificationJobOutbox } from './services/staff-notification-job-outbox.service.js';
 import { StaffNotificationFeedService } from './services/staff-notification-feed.service.js';
 import { StaffNoticeReader } from './services/staff-notice-reader.service.js';
 import { StaffNotificationDeliveryService } from './services/staff-notification-delivery.service.js';
@@ -36,7 +36,7 @@ import { StaffNotificationsSubscriber } from './subscribers/staff-notifications.
     StaffNoticeReader,
     StaffNotificationDeliveryService,
     StaffNotificationQueueService,
-    StaffNotificationsCron,
+    StaffNotificationJobOutbox,
   ],
 })
 export class StaffNotificationsModule {}

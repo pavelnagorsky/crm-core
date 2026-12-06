@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { StaffAssignments } from '../../../shared/scheduling/decorators/staff-assignments.decorator.js';
-import { StaffAssignmentDto } from '../../../shared/scheduling/dto/staff-assignment.dto.js';
+import { StaffAssignments } from '../../calendar/decorators/staff-assignments.decorator.js';
+import { StaffAssignmentDto } from '../../calendar/dto/staff-assignment.dto.js';
 import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
 import {
   ArrayMaxSize,

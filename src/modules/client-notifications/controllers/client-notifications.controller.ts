@@ -98,7 +98,6 @@ export class ClientNotificationsController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

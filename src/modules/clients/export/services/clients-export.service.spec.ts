@@ -1,8 +1,11 @@
-import { Client } from '@prisma/client';
-import { PassThrough } from 'stream';
+import { Client, Prisma } from '@prisma/client';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
+import { ExportService } from '../../../../shared/export/export.service.js';
+import {
+  fixturePages,
+  readExportTable,
+} from '../../../../shared/export/testing/read-export-table.js';
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
-import { XlsxUtils } from '../../../../shared/xlsx/xlsx.utils.js';
 import { ClientSearchOrderBy } from '../../enums/client-search-order-by.enum.js';
 import { ClientsService } from '../../services/clients.service.js';
 import { ClientsExportService } from './clients-export.service.js';
@@ -22,15 +25,6 @@ const labels = {
   servicesDiscountPercent: 'Скидка на услуги, %',
   productsDiscountPercent: 'Скидка на товары, %',
 };
-
-function collect(stream: PassThrough): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    stream.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
-    stream.on('end', () => resolve(Buffer.concat(chunks)));
-    stream.on('error', reject);
-  });
-}
 
 function client(overrides: Partial<Client> = {}): Client {
   return {
@@ -62,18 +56,21 @@ function client(overrides: Partial<Client> = {}): Client {
 
 describe('ClientsExportService', () => {
   const clients = {
-    search: vi.fn<ClientsService['search']>(),
+    exportPage: vi.fn<ClientsService['exportPage']>(),
   };
   const locale = {
     get: vi.fn<LocaleService['get']>(),
   };
+  const exports = new ExportService();
+  exports.pageSize = 2;
   const service = new ClientsExportService(
     clients as unknown as ClientsService,
     locale as unknown as LocaleService,
+    exports,
   );
 
   beforeEach(() => {
-    clients.search.mockReset();
+    clients.exportPage.mockReset();
     locale.get.mockReset();
     locale.get.mockReturnValue({
       documents: { clients: labels },
@@ -81,24 +78,32 @@ describe('ClientsExportService', () => {
     } as unknown as ReturnType<LocaleService['get']>);
   });
 
-  it('exports every client matching the table search and order as xlsx', async () => {
-    clients.search.mockResolvedValue({
-      items: [
-        client({
-          acquisitionSource: 'OFFLINE',
-          acquisitionSourceDetail: 'листовки',
-        }),
-        client({
-          id: 'client-2',
-          acquisitionSource: 'VK',
-          gender: 'OTHER',
-          email: null,
-          birthDate: null,
-          notes: null,
-        }),
-      ],
-      totalItems: 2,
-    });
+  it('exports every client matching the table search and order, page by page', async () => {
+    const pages = fixturePages([
+      client({
+        acquisitionSource: 'OFFLINE',
+        acquisitionSourceDetail: 'листовки',
+      }),
+      client({
+        id: 'client-2',
+        acquisitionSource: 'VK',
+        gender: 'OTHER',
+        email: null,
+        birthDate: null,
+        notes: null,
+      }),
+      client({
+        id: 'client-3',
+        firstName: 'Олег',
+        lastName: 'Петров',
+        gender: 'MALE',
+        servicesDiscountPercent: new Prisma.Decimal('10'),
+        productsDiscountPercent: new Prisma.Decimal('5.5'),
+      }),
+    ]);
+    clients.exportPage.mockImplementation(async (_, __, after, take) =>
+      pages(after, take),
+    );
 
     const file = await service.stream('business-1', {
       search: 'анна',
@@ -106,33 +111,65 @@ describe('ClientsExportService', () => {
       orderDirection: OrderDirection.ASC,
     });
 
-    expect(clients.search).toHaveBeenCalledWith('business-1', {
+    const filter = {
       search: 'анна',
       orderBy: ClientSearchOrderBy.LAST_NAME,
       orderDirection: OrderDirection.ASC,
-      page: 1,
-      pageSize: 1,
-      isExport: true,
-    });
+    };
     expect(file.filename).toMatch(/^clients-\d{4}-\d{2}-\d{2}\.xlsx$/);
-
-    const grid = await XlsxUtils.read(await collect(file.stream));
-    expect(grid).not.toBeNull();
-    if (!grid) return;
-    expect(grid.rowCount).toBe(3);
-    expect(grid.row(1).text(1)).toBe('Имя');
-    expect(grid.row(1).text(6)).toBe('Пол');
-    expect(grid.row(2).text(1)).toBe('Анна');
-    expect(grid.row(2).text(3)).toBe('+375291112233');
-    expect(grid.row(2).text(5)).toBe('1990-02-01');
-    expect(grid.row(2).text(6)).toBe('Женский');
-    expect(grid.row(2).text(7)).toBe('постоянный клиент');
-    expect(grid.row(3).text(4)).toBe('');
-    expect(grid.row(3).text(5)).toBe('');
-    expect(grid.row(3).text(6)).toBe('OTHER');
-    expect(grid.row(3).text(7)).toBe('');
-    expect(grid.row(1).text(8)).toBe('Источник привлечения');
-    expect(grid.row(2).text(8)).toBe('Офлайн-реклама: листовки');
-    expect(grid.row(3).text(8)).toBe('ВКонтакте');
+    expect(await readExportTable(file)).toEqual([
+      [
+        'Имя',
+        'Фамилия',
+        'Телефон',
+        'Email',
+        'Дата рождения',
+        'Пол',
+        'Заметки',
+        'Источник привлечения',
+        'Скидка на услуги, %',
+        'Скидка на товары, %',
+      ],
+      [
+        'Анна',
+        'Иванова',
+        '+375291112233',
+        'anna@example.com',
+        '1990-02-01',
+        'Женский',
+        'постоянный клиент',
+        'Офлайн-реклама: листовки',
+        '',
+        '',
+      ],
+      [
+        'Анна',
+        'Иванова',
+        '+375291112233',
+        '',
+        '',
+        'OTHER',
+        '',
+        'ВКонтакте',
+        '',
+        '',
+      ],
+      [
+        'Олег',
+        'Петров',
+        '+375291112233',
+        'anna@example.com',
+        '1990-02-01',
+        'Мужской',
+        'постоянный клиент',
+        '',
+        '10',
+        '5.5',
+      ],
+    ]);
+    expect(clients.exportPage.mock.calls).toEqual([
+      ['business-1', filter, null, 2],
+      ['business-1', filter, expect.objectContaining({ id: 'client-2' }), 2],
+    ]);
   });
 });

@@ -10,8 +10,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { IsOptionalPhone } from '../../../shared/decorators/is-phone.decorator.js';
-import { StaffAssignments } from '../../../shared/scheduling/decorators/staff-assignments.decorator.js';
-import { StaffAssignmentDto } from '../../../shared/scheduling/dto/staff-assignment.dto.js';
+import { StaffAssignments } from '../../calendar/decorators/staff-assignments.decorator.js';
+import { StaffAssignmentDto } from '../../calendar/dto/staff-assignment.dto.js';
 import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
 import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';
 import { ManualBookingItemDto } from './manual-booking-item.dto.js';

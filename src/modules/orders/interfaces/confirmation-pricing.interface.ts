@@ -7,7 +7,7 @@ import { DraftRepricingOptions } from './draft-repricing-options.interface.js';
  */
 export interface ConfirmationPricing extends Omit<
   DraftRepricingOptions,
-  'consistency' | 'order'
+  'mode' | 'order'
 > {
   /** Σ lineTotal of the confirmed lines the user saw. */
   expectedTotal: Prisma.Decimal;

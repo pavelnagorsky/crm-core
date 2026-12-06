@@ -74,7 +74,6 @@ export class AdminSubscriptionsController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

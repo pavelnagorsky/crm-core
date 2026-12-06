@@ -13,7 +13,7 @@ import { AccessService } from '../../access/services/access.service.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
-import { BUSINESS_AUDIT_FIELDS } from '../../audit/fields/business.fields.js';
+import { BUSINESS_AUDIT_FIELDS } from '../fields/business.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
 import { BillingFacade } from '../../billing/billing.facade.js';

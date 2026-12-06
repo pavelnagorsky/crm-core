@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { assignStaff } from '../../../shared/scheduling/assign-staff.js';
-import { hasStaffOverlap } from '../../../shared/scheduling/has-staff-overlap.js';
+import { assignStaff } from '../rules/assign-staff.js';
+import { hasStaffOverlap } from '../rules/has-staff-overlap.js';
 import {
   CalendarEvent,
   CalendarEventRepeatType,

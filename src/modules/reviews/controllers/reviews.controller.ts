@@ -64,7 +64,6 @@ export class ReviewsController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

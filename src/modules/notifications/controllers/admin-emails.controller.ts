@@ -102,7 +102,6 @@ export class AdminEmailsController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

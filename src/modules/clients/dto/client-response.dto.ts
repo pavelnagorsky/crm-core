@@ -4,7 +4,7 @@ import { ApiPercent } from '../../../shared/decorators/api-decimal.decorator.js'
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ClientDiscountStats } from '../../bookings/interfaces/client-discount-stats.interface.js';
 import { ClientDiscountStatsDto } from './client-discount-stats.dto.js';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 
 export class ClientResponseDto {
   @ApiProperty({ type: String })

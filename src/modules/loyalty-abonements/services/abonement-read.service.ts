@@ -8,6 +8,7 @@ import {
   ServiceStatus,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { keysetWhere } from '../../../shared/database/keyset-where.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -32,6 +33,7 @@ import { AbonementDetailView } from '../interfaces/abonement-detail-view.interfa
 import { AbonementFilter } from '../interfaces/abonement-filter.interface.js';
 import { AbonementLocationView } from '../interfaces/abonement-location-view.interface.js';
 import { AbonementRow } from '../interfaces/abonement-row.interface.js';
+import { AbonementRowView } from '../interfaces/abonement-row-view.interface.js';
 import { AbonementSummaryView } from '../interfaces/abonement-summary-view.interface.js';
 import { freeVisits } from '../rules/abonement-expiring.rules.js';
 import {
@@ -58,11 +60,11 @@ export class AbonementReadService {
     private readonly ranges: DashboardRangeService,
   ) {}
 
-  /** The abonements of the brand narrowed by the filter, one page or all of them, with their reserve. */
+  /** One page of the abonements of the brand narrowed by the filter, with their reserve. */
   async search(
     brandId: string,
     filter: AbonementFilter,
-    window?: PageWindow,
+    window: PageWindow,
   ): Promise<{
     items: AbonementRow[];
     totalItems: number;
@@ -70,19 +72,14 @@ export class AbonementReadService {
     now: Date;
   }> {
     const now = new Date();
-    const timezones = needsTimezones(filter)
-      ? await this.activeTimezones(brandId)
-      : [];
-    const where = abonementWhere(brandId, filter, now, timezones);
-    const paged = window && !window.isExport;
+    const where = await this.searchWhere(brandId, filter, now);
     const [items, totalItems] = await Promise.all([
       this.db.loyaltyAccount.findMany({
         where,
         orderBy: abonementOrderBy(filter),
         include: ABONEMENT_ROW_INCLUDE,
-        ...(paged
-          ? { skip: (window.page - 1) * window.pageSize, take: window.pageSize }
-          : {}),
+        skip: (window.page - 1) * window.pageSize,
+        take: window.pageSize,
       }),
       this.db.loyaltyAccount.count({ where }),
     ]);
@@ -90,6 +87,49 @@ export class AbonementReadService {
       items.map((row) => row.id),
     );
     return { items: items.map(soldAccount), totalItems, reserved, now };
+  }
+
+  /**
+   * Up to `take` abonements after `after` in the list order and filter, each with the reserve of
+   * its page, for the export. `now` stays the same for every page.
+   */
+  async exportPage(
+    brandId: string,
+    filter: AbonementFilter,
+    now: Date,
+    after: AbonementRow | null,
+    take: number,
+  ): Promise<AbonementRowView[]> {
+    const where = await this.searchWhere(brandId, filter, now);
+    const orderBy = abonementOrderBy(filter);
+    const items = await this.db.loyaltyAccount.findMany({
+      where: after
+        ? {
+            AND: [
+              where,
+              keysetWhere<Prisma.LoyaltyAccountWhereInput>(orderBy, after),
+            ],
+          }
+        : where,
+      orderBy,
+      include: ABONEMENT_ROW_INCLUDE,
+      take,
+    });
+    const { byCounter: reserved } = await this.loyalty.abonementReserve(
+      items.map((row) => row.id),
+    );
+    return items.map((row) => ({ row: soldAccount(row), reserved, now }));
+  }
+
+  private async searchWhere(
+    brandId: string,
+    filter: AbonementFilter,
+    now: Date,
+  ): Promise<Prisma.LoyaltyAccountWhereInput> {
+    const timezones = needsTimezones(filter)
+      ? await this.activeTimezones(brandId)
+      : [];
+    return abonementWhere(brandId, filter, now, timezones);
   }
 
   /** An abonement of the brand; 404 ABONEMENT_NOT_FOUND for an unknown one or another brand's. */

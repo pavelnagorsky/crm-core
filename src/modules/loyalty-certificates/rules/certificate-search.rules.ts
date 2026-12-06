@@ -104,8 +104,16 @@ export function certificateOrderBy(
       : filter.orderBy === CertificateOrderBy.BALANCE
         ? 'balance'
         : 'issuedAt';
+  // The last day may be empty: say where it goes (the Postgres default) so the export can walk it.
   return stableOrderBy<Prisma.LoyaltyAccountOrderByWithRelationInput>(
-    { [field]: direction },
+    field === 'validUntil'
+      ? {
+          validUntil: {
+            sort: direction,
+            nulls: direction === OrderDirection.ASC ? 'last' : 'first',
+          },
+        }
+      : { [field]: direction },
     direction,
   );
 }

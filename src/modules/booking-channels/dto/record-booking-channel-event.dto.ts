@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsEnum, IsOptional, ValidateNested } from 'class-validator';
-import { TrafficTouchDto } from '../../../shared/traffic/dto/traffic-touch.dto.js';
+import { TrafficTouchDto } from '../../booking-traffic/dto/traffic-touch.dto.js';
 import { PlainObjectOrUndefined } from '../../../shared/transforms/plain-object-or-undefined.transform.js';
 import { BookingChannelEvent } from '../enums/booking-channel-event.enum.js';
 

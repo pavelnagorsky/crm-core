@@ -9,7 +9,7 @@ import { BookingsAggregatesService } from '../../bookings/aggregates/services/bo
 import { BookingChannelEvent } from '../enums/booking-channel-event.enum.js';
 import { BookingChannel } from '../../bookings/enums/booking-channel.enum.js';
 import { BookingTrafficService } from '../../booking-traffic/services/booking-traffic.service.js';
-import { TrafficTouch } from '../../../shared/traffic/interfaces/traffic-touch.interface.js';
+import { TrafficTouch } from '../../booking-traffic/interfaces/traffic-touch.interface.js';
 import { BookingChannelStats } from '../interfaces/booking-channel-stats.interface.js';
 import { BookingPagesService } from './booking-pages.service.js';
 import { BookingWidgetsService } from './booking-widgets.service.js';

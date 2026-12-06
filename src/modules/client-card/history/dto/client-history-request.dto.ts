@@ -14,7 +14,6 @@ import {
 /** Query of a list of the client card history: no export, a page of at most 100 rows. */
 export class ClientHistoryRequestDto extends OmitType(PaginationRequestDto, [
   'pageSize',
-  'isExport',
   'orderBy',
 ] as const) {
   @ApiProperty({

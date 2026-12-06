@@ -327,9 +327,8 @@ export class EmailLogService {
       this.db.emailMessage.findMany({
         where,
         orderBy,
-        ...(dto.isExport
-          ? {}
-          : { skip: (dto.page - 1) * dto.pageSize, take: dto.pageSize }),
+        skip: (dto.page - 1) * dto.pageSize,
+        take: dto.pageSize,
       }),
       this.db.emailMessage.count({ where }),
     ]);

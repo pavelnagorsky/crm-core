@@ -3,14 +3,13 @@ import { BookingExecutionMode, Prisma } from '@prisma/client';
 import { DiscountChoiceMode } from '../../pricing/engine/enums/discount-choice-mode.enum.js';
 import { PromoCodeStatus } from '../../pricing/engine/enums/promo-code-status.enum.js';
 import { PromotionChannel } from '../../pricing/engine/enums/promotion-channel.enum.js';
-import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
+import { PricingMode } from '../../pricing/enums/pricing-mode.enum.js';
 import {
   pricingSnapshot,
   promotionRule,
   sumBundle,
 } from '../../pricing/engine/testing/pricing-snapshot.factory.js';
 import { createPricingFacadeStub } from '../../pricing/testing/pricing-facade.stub.js';
-import { pricingContextStub } from '../../pricing/testing/pricing-context.stub.js';
 import { BookingSelectionService } from './booking-selection.service.js';
 
 /** A SUM bundle of cut 60 and color 90; promotions -10% and -5% on everything, all day. */
@@ -109,7 +108,6 @@ function setup() {
     catalog as never,
     orders as never,
     pricing,
-    pricingContextStub(),
     bookings as never,
     { assignTeam: vi.fn(async () => null) } as never,
     { namesByIds: vi.fn(async () => new Map()) } as never,
@@ -185,22 +183,23 @@ describe('BookingSelectionService products of the booking window', () => {
       cabinet: true,
       canReadPurchaseCost: true,
     });
+    // One session prices the services and the products of the window.
     expect(orders.priceVisitProducts).toHaveBeenCalledWith(
-      'location-1',
-      { brandId: 'brand-1', timezone: 'UTC' },
       expect.objectContaining({
-        bookingId: 'booking-1',
-        startAt: new Date('2026-12-10T10:00:00.000Z'),
-        bookedAt: new Date('2026-11-01T08:00:00.000Z'),
-        channel: PromotionChannel.ADMIN,
-        clientId: 'client-1',
-        promoCode: 'GOODS',
+        mode: PricingMode.PREVIEW,
+        subject: expect.objectContaining({
+          bookingId: 'booking-1',
+          visitStartAt: new Date('2026-12-10T10:00:00.000Z'),
+          channel: PromotionChannel.ADMIN,
+          clientId: 'client-1',
+          promoCode: 'GOODS',
+        }),
       }),
+      expect.objectContaining({ bookingId: 'booking-1' }),
       request.products,
-      ReadConsistency.CACHED,
       { canReadPurchaseCost: true },
     );
-    const visit = (orders.priceVisitProducts.mock.calls[0] as unknown[])[2] as {
+    const visit = (orders.priceVisitProducts.mock.calls[0] as unknown[])[1] as {
       servicesListTotal: Prisma.Decimal;
     };
     // The list prices of the services: cut 60 + color 90.
@@ -237,15 +236,15 @@ describe('BookingSelectionService products of the booking window', () => {
       products: [{ productId: 'shampoo', quantity: '2' }],
     });
     expect(orders.priceVisitProducts).toHaveBeenCalledWith(
-      'location-1',
-      expect.anything(),
       expect.objectContaining({
-        bookingId: null,
-        channel: PromotionChannel.ONLINE,
-        clientId: null,
+        subject: expect.objectContaining({
+          bookingId: null,
+          channel: PromotionChannel.ONLINE,
+          clientId: null,
+        }),
       }),
+      expect.objectContaining({ bookingId: null }),
       expect.anything(),
-      ReadConsistency.CACHED,
       { canReadPurchaseCost: false },
     );
     expect(result.items[2]).toMatchObject({

@@ -112,7 +112,6 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
     );
     const drafts = new BookingChangeDraftService(
       {} as never,

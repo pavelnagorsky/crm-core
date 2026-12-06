@@ -70,7 +70,8 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
     const draft = await definition.compose(event, this.reader);
     if (!draft) return;
     if (!draft.locationId && definition.scope !== 'brand') return;
-    const brandId = await this.brandOf(event, draft.locationId);
+    // The publisher sets the brand of every event with a location (F11).
+    const brandId = event.brandId;
     if (!brandId) return;
     const extra = [...draft.ownUserIds, ...draft.namedUserIds];
     const readers = draft.locationId
@@ -149,7 +150,7 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
       (userId) => (readers.get(userId)?.bookings ?? null) !== null,
     );
     if (!userIds.length) return;
-    const brandId = await this.brandOf(event, booking.locationId);
+    const brandId = event.brandId;
     if (!brandId) return;
     const baseline: StaffNoticeBaseline | null = before && {
       status: before.status,
@@ -207,16 +208,5 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
       this.logger.log(
         `staff change folded: eventId=${event.id} bookingId=${booking.id} rows=${touched}`,
       );
-  }
-
-  /** The brand of the rows; null when the location is gone. */
-  private async brandOf(
-    event: DomainEventMessage,
-    locationId: string | null,
-  ): Promise<string | null> {
-    if (event.brandId || !locationId) return event.brandId;
-    return (
-      (await this.reader.locationBrands([locationId])).get(locationId) ?? null
-    );
   }
 }

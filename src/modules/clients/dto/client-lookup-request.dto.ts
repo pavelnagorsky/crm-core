@@ -25,7 +25,6 @@ import {
  */
 export class ClientLookupRequestDto extends OmitType(PaginationRequestDto, [
   'pageSize',
-  'isExport',
   'orderBy',
   'orderDirection',
 ] as const) {
@@ -40,11 +39,6 @@ export class ClientLookupRequestDto extends OmitType(PaginationRequestDto, [
   @Min(1)
   @Max(CLIENT_LOOKUP_MAX_PAGE_SIZE)
   pageSize: number = CLIENT_LOOKUP_DEFAULT_PAGE_SIZE;
-
-  @ApiHideProperty()
-  @IsOptional()
-  @IsIn([], { message: 'isExport is not available for client lookup' })
-  isExport?: never;
 
   @ApiHideProperty()
   @IsOptional()

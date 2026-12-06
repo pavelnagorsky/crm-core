@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { BookingExecutionMode } from '@prisma/client';
-import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
@@ -67,8 +66,7 @@ export class BookingStaffingPreviewService {
                 locationId,
                 bundleId,
                 services: visit.services,
-                prices: ReadConsistency.CACHED,
-                book: request.book,
+                pricing: request.pricing,
                 startAt,
                 executionMode: visit.executionMode,
                 timezone: location.timezone,

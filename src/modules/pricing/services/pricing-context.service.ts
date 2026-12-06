@@ -9,21 +9,22 @@ import {
   PromotionLimitPeriod,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
-import { MoneyUtils } from '../../../shared/money/money.utils.js';
-import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
+import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
-import { PricingAbonementEntry } from '../engine/interfaces/pricing-abonement-entry.interface.js';
+import { PROMOTION_USAGE_CACHE } from '../cache/promotion-usage.cache.js';
 import { PriceRuleSkipReason } from '../engine/enums/price-rule-skip-reason.enum.js';
 import { PromotionUsage } from '../engine/interfaces/promotion-usage.interface.js';
-import { QuoteClient } from '../engine/interfaces/quote-client.interface.js';
-import { QuoteContext } from '../engine/interfaces/quote-context.interface.js';
-import { PricingContextRequest } from '../interfaces/pricing-context-request.interface.js';
+import { QuoteSubjectKind } from '../enums/quote-subject-kind.enum.js';
+import { SubjectFactsOptions } from '../interfaces/subject-facts-options.interface.js';
 import { PromotionLimitRow } from '../interfaces/promotion-limit-row.interface.js';
 import { PromotionNotApplicable } from '../interfaces/promotion-not-applicable.interface.js';
 import { PromotionUsageRow } from '../interfaces/promotion-usage-row.interface.js';
+import { QuoteSubject } from '../interfaces/quote-subject.interface.js';
+import { SubjectFacts } from '../interfaces/subject-facts.interface.js';
 
 const SECONDS_PER_DAY = 86_400;
 const PERIOD_DAYS: Record<PromotionLimitPeriod, number | null> = {
@@ -34,19 +35,12 @@ const PERIOD_DAYS: Record<PromotionLimitPeriod, number | null> = {
 };
 type EditedBooking = { id: string; createdAt: Date };
 
-const UNKNOWN_CLIENT: QuoteClient = {
-  known: false,
-  isNew: false,
-  birthday: null,
-  servicesDiscountBp: null,
-  productsDiscountBp: null,
-};
-
 /**
  * Facts the price engine needs for promotions and the client discounts of a visit or a sale
- * (docs/pricing-stage4-api.md, docs/pricing-stage7-api.md): the channel, the clock, the client
- * and how often the limited promotions were used. Bookings and orders both call it, so it
- * lives in pricing and reads their tables directly (pricing imports neither module).
+ * (docs/pricing-stage4-api.md, docs/pricing-stage7-api.md): the clock, the client and how often
+ * the limited promotions were used. Only PricingSession reads them, once per session. Bookings
+ * and orders are both priced here, so it reads their tables directly (pricing imports neither
+ * module).
  *
  * A use is a visit or a sale: a live booking with a PROMOTION layer of the rule on an item or
  * on a confirmed product line of its order, or an active sale with such a confirmed product
@@ -59,62 +53,59 @@ export class PricingContextService {
     private readonly db: DatabaseService,
     private readonly clients: ClientsService,
     private readonly loyalty: LoyaltyFacade,
+    private readonly locations: LocationService,
+    private readonly cache: AppCacheService,
   ) {}
 
-  async build(request: PricingContextRequest): Promise<QuoteContext> {
-    const now = request.now ?? new Date();
-    const db = request.tx ?? this.db;
-    const edited = request.bookingId
-      ? await this.editedBooking(request.bookingId, request.locationId, db)
+  async facts(
+    locationId: string,
+    subject: QuoteSubject,
+    options: SubjectFactsOptions,
+  ): Promise<SubjectFacts> {
+    const { brandId, timezone } =
+      await this.locations.getBookingSettings(locationId);
+    const visit = subject.kind === QuoteSubjectKind.VISIT ? subject : null;
+    const now =
+      subject.kind === QuoteSubjectKind.SALE
+        ? subject.at
+        : (subject.now ?? new Date());
+    const db = options.tx ?? this.db;
+    const edited = visit?.bookingId
+      ? await this.editedBooking(visit.bookingId, locationId, db)
       : null;
-    const client = await this.findClient(request);
-    const limited = await this.limitedPromotions(
-      request.locationId,
-      request.tx,
-      request.lockLimits !== false,
+    const client = await this.findClient(brandId, subject);
+    const limited =
+      options.lock && options.tx
+        ? await this.limitedPromotions(locationId, options.tx)
+        : await options.snapshotLimits();
+    const orderId =
+      subject.kind === QuoteSubjectKind.SALE ? subject.orderId : null;
+    const isNew = client
+      ? client.importedAt === null &&
+        !(await this.hasBookings(client, edited, db)) &&
+        !(
+          subject.kind === QuoteSubjectKind.SALE &&
+          (await this.hasSales(client, orderId, db))
+        )
+      : false;
+    const usage = await this.usage(
+      locationId,
+      limited,
+      client?.id ?? null,
+      visit?.visitStartAt ?? now,
+      edited?.id ?? null,
+      orderId,
+      db,
+      options.cachedUsage,
     );
-    return {
-      channel: request.channel,
-      nowMs: now.getTime(),
-      // The booking period looks at the day of booking, the lead time at now.
-      today: TimeUtils.zonedDateStr(
-        request.bookedAt ?? now,
-        request.timezone,
-      ),
-      visitStartMs: request.visitStartAt?.getTime() ?? null,
-      client:
-        client === undefined
-          ? UNKNOWN_CLIENT
-          : await this.quoteClient(client, edited, request, db),
-      promoCode: request.promoCode?.trim() || null,
-      usage: await this.usage(
-        limited,
-        client?.id ?? null,
-        request.visitStartAt ?? now,
-        edited?.id ?? null,
-        request.orderId ?? null,
-        db,
-      ),
-      ...(request.choice && { choice: request.choice }),
-      ...(request.abonementChoice && {
-        abonementChoice: request.abonementChoice,
-      }),
-      abonements: await this.abonements(request, client ?? null, edited, db),
-    };
-  }
-
-  /** Abonements of a known client when the request asks for them; none otherwise. */
-  private abonements(
-    request: PricingContextRequest,
-    client: Client | null,
-    edited: EditedBooking | null,
-    db: Prisma.TransactionClient,
-  ): Promise<PricingAbonementEntry[]> {
-    if (!request.abonements || client === null) return Promise.resolve([]);
-    return this.loyalty.abonementsFor(request.brandId, client.id, {
-      excludeBookingId: edited?.id ?? null,
-      tx: request.tx ?? (db === this.db ? undefined : db),
-    });
+    const abonements =
+      visit?.abonements && client
+        ? await this.loyalty.abonementsFor(brandId, client.id, {
+            excludeBookingId: edited?.id ?? null,
+            tx: options.tx,
+          })
+        : [];
+    return { timezone, now, edited, client, isNew, usage, abonements };
   }
 
   /**
@@ -151,7 +142,7 @@ export class PricingContextService {
     const limited = (await this.limitedPromotions(locationId, tx)).filter(
       (rule) => used.has(rule.id),
     );
-    const usage = await this.usage(
+    const usage = await this.countUses(
       limited,
       clientId,
       visitStartAt,
@@ -185,18 +176,26 @@ export class PricingContextService {
   /** The total limit of the promotion is used up. */
   async isUsedUp(rule: PromotionLimitRow): Promise<boolean> {
     if (rule.usageLimitTotal === null) return false;
-    const usage = await this.usage([rule], null, new Date(), null, null, this.db);
+    const usage = await this.countUses(
+      [rule],
+      null,
+      new Date(),
+      null,
+      null,
+      this.db,
+    );
     return usage[rule.id].total >= rule.usageLimitTotal;
   }
 
   /** undefined: the client is not known (no id, unknown phone gives a new client below). */
   private async findClient(
-    request: PricingContextRequest,
+    brandId: string,
+    subject: QuoteSubject,
   ): Promise<Client | null | undefined> {
-    if (request.clientId) {
+    if (subject.clientId) {
       const client = await this.clients.findForBooking(
-        request.brandId,
-        request.clientId,
+        brandId,
+        subject.clientId,
       );
       if (!client)
         throw new AppException(
@@ -205,10 +204,13 @@ export class PricingContextService {
         );
       return client;
     }
-    const phone = request.phone?.trim();
+    const phone =
+      subject.kind === QuoteSubjectKind.VISIT
+        ? subject.phone?.trim()
+        : undefined;
     if (!phone) return undefined;
     // A phone the brand does not know yet belongs to a new client.
-    return this.clients.findByPhoneForBooking(request.brandId, phone);
+    return this.clients.findByPhoneForBooking(brandId, phone);
   }
 
   /** The booking being edited must be a live booking of the location, else 404. */
@@ -228,40 +230,6 @@ export class PricingContextService {
     )
       throw new NotFoundException('Booking not found');
     return { id: booking.id, createdAt: booking.createdAt };
-  }
-
-  private async quoteClient(
-    client: Client | null,
-    edited: EditedBooking | null,
-    request: PricingContextRequest,
-    db: Prisma.TransactionClient,
-  ): Promise<QuoteClient> {
-    if (client === null)
-      return {
-        known: true,
-        isNew: true,
-        birthday: null,
-        servicesDiscountBp: null,
-        productsDiscountBp: null,
-      };
-    return {
-      known: true,
-      isNew:
-        client.importedAt === null &&
-        !(await this.hasBookings(client, edited, db)) &&
-        !(request.sale === true && (await this.hasSales(client, request, db))),
-      birthday: client.birthDate
-        ? TimeUtils.dateOnlyStr(client.birthDate).slice(5)
-        : null,
-      servicesDiscountBp:
-        client.servicesDiscountPercent === null
-          ? null
-          : MoneyUtils.toMinor(client.servicesDiscountPercent),
-      productsDiscountBp:
-        client.productsDiscountPercent === null
-          ? null
-          : MoneyUtils.toMinor(client.productsDiscountPercent),
-    };
   }
 
   /** Live bookings of the client in any location of the brand, before the edited one. */
@@ -288,14 +256,14 @@ export class PricingContextService {
   /** Other active orders of the client with a confirmed product line (clients are per brand). */
   private async hasSales(
     client: Client,
-    request: PricingContextRequest,
+    orderId: string | null,
     db: Prisma.TransactionClient,
   ): Promise<boolean> {
     const found = await db.order.findFirst({
       where: {
         clientId: client.id,
         status: OrderStatus.ACTIVE,
-        ...(request.orderId && { id: { not: request.orderId } }),
+        ...(orderId && { id: { not: orderId } }),
         items: {
           some: {
             type: OrderItemType.PRODUCT,
@@ -309,17 +277,14 @@ export class PricingContextService {
   }
 
   /**
-   * Live promotions of the location with a limit. In a transaction their rows are locked
-   * (FOR UPDATE) until it ends, so two writes cannot both take the last use; `lock` false
-   * reads them in the transaction without a lock.
+   * Live promotions of the location with a limit, locked (FOR UPDATE) until the transaction
+   * ends, so two writes cannot both take the last use.
    */
   private limitedPromotions(
     locationId: string,
-    tx?: Prisma.TransactionClient,
-    lock = true,
+    tx: Prisma.TransactionClient,
   ): Promise<PromotionLimitRow[]> {
-    const forUpdate = tx && lock ? Prisma.sql`FOR UPDATE` : Prisma.empty;
-    return (tx ?? this.db).$queryRaw<PromotionLimitRow[]>`
+    return tx.$queryRaw<PromotionLimitRow[]>`
       SELECT "id", "usageLimitTotal", "usageLimitPerClient", "usageLimitPeriod"
       FROM "PriceRule"
       WHERE "locationId" = ${locationId}
@@ -327,7 +292,36 @@ export class PricingContextService {
         AND "archivedAt" IS NULL
         AND ("usageLimitTotal" IS NOT NULL OR "usageLimitPerClient" IS NOT NULL)
       ORDER BY "id"
-      ${forUpdate}`;
+      FOR UPDATE`;
+  }
+
+  /** Uses of a session: from the 30-second cache when the session only shows prices. */
+  private usage(
+    locationId: string,
+    rules: readonly PromotionLimitRow[],
+    clientId: string | null,
+    at: Date,
+    bookingId: string | null,
+    orderId: string | null,
+    db: Prisma.TransactionClient,
+    cached: boolean,
+  ): Promise<Record<string, PromotionUsage>> {
+    const count = () =>
+      this.countUses(rules, clientId, at, bookingId, orderId, db);
+    if (!cached || rules.length === 0) return count();
+    return this.cache.getOrLoad(
+      PROMOTION_USAGE_CACHE,
+      {
+        locationId,
+        ruleIds: rules.map((rule) => rule.id).sort(),
+        clientId,
+        // Without a client only the totals count, and they do not depend on the moment.
+        atMs: clientId === null ? null : at.getTime(),
+        bookingId,
+        orderId,
+      },
+      count,
+    );
   }
 
   /**
@@ -337,7 +331,7 @@ export class PricingContextService {
    * own booking and order (and the order of that booking, the booking of that order) are
    * left out.
    */
-  private async usage(
+  private async countUses(
     rules: readonly PromotionLimitRow[],
     clientId: string | null,
     at: Date,

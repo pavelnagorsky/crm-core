@@ -28,9 +28,8 @@ export class ServiceCatalogSearchResponseDto extends PaginationResponseDto {
     page: number,
     pageSize: number,
     totalItems: number,
-    isExport: boolean = false,
   ) {
-    super(page, pageSize, totalItems, isExport);
+    super(page, pageSize, totalItems);
     this.items = items;
   }
 }

@@ -7,5 +7,4 @@ export class EmailFilterDto extends OmitType(EmailSearchRequestDto, [
   'pageSize',
   'orderBy',
   'orderDirection',
-  'isExport',
 ] as const) {}

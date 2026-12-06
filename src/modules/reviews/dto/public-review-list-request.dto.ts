@@ -1,7 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  IsBoolean,
   IsEnum,
   IsInt,
   IsOptional,
@@ -10,7 +9,6 @@ import {
   Min,
 } from 'class-validator';
 import { PaginationRequestDto } from '../../../shared/dto/pagination-request.dto.js';
-import { ParseBoolean } from '../../../shared/transforms/parse-boolean.transform.js';
 import {
   PUBLIC_REVIEWS_DEFAULT_PAGE_SIZE,
   PUBLIC_REVIEWS_MAX_PAGE_SIZE,
@@ -61,15 +59,4 @@ export class PublicReviewListRequestDto extends PaginationRequestDto<ReviewSearc
   @IsOptional()
   @IsEnum(ReviewSearchOrderBy)
   declare orderBy?: ReviewSearchOrderBy;
-
-  @ApiProperty({
-    type: Boolean,
-    required: false,
-    description:
-      'Not supported on the public list: it is always paginated, so it cannot be dumped at once',
-  })
-  @IsOptional()
-  @IsBoolean()
-  @ParseBoolean()
-  declare isExport?: boolean;
 }

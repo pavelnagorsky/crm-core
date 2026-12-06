@@ -7,6 +7,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { keysetWhere } from '../../../shared/database/keyset-where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BrandService } from '../../brand/services/brand.service.js';
@@ -51,31 +52,66 @@ export class CertificateReadService {
     private readonly ranges: DashboardRangeService,
   ) {}
 
-  /** The certificates of the brand narrowed by the filter, one page or all of them. */
+  /** One page of the certificates of the brand narrowed by the filter. */
   async search(
     brandId: string,
     filter: CertificateFilter,
-    window?: PageWindow,
+    window: PageWindow,
   ): Promise<{ items: CertificateRow[]; totalItems: number; now: Date }> {
     const now = new Date();
-    const timezones =
-      filter.status === CertificateStatusFilter.EXPIRING
-        ? await this.activeTimezones(brandId)
-        : [];
-    const where = certificateWhere(brandId, filter, now, timezones);
-    const paged = window && !window.isExport;
+    const where = await this.searchWhere(brandId, filter, now);
     const [items, totalItems] = await Promise.all([
       this.db.loyaltyAccount.findMany({
         where,
         orderBy: certificateOrderBy(filter),
         include: CERTIFICATE_ROW_INCLUDE,
-        ...(paged
-          ? { skip: (window.page - 1) * window.pageSize, take: window.pageSize }
-          : {}),
+        skip: (window.page - 1) * window.pageSize,
+        take: window.pageSize,
       }),
       this.db.loyaltyAccount.count({ where }),
     ]);
     return { items: items.map(soldAccount), totalItems, now };
+  }
+
+  /**
+   * Up to `take` certificates after `after` in the list order and filter, for the export. `now`
+   * stays the same for every page.
+   */
+  async exportPage(
+    brandId: string,
+    filter: CertificateFilter,
+    now: Date,
+    after: CertificateRow | null,
+    take: number,
+  ): Promise<CertificateRow[]> {
+    const where = await this.searchWhere(brandId, filter, now);
+    const orderBy = certificateOrderBy(filter);
+    const items = await this.db.loyaltyAccount.findMany({
+      where: after
+        ? {
+            AND: [
+              where,
+              keysetWhere<Prisma.LoyaltyAccountWhereInput>(orderBy, after),
+            ],
+          }
+        : where,
+      orderBy,
+      include: CERTIFICATE_ROW_INCLUDE,
+      take,
+    });
+    return items.map(soldAccount);
+  }
+
+  private async searchWhere(
+    brandId: string,
+    filter: CertificateFilter,
+    now: Date,
+  ): Promise<Prisma.LoyaltyAccountWhereInput> {
+    const timezones =
+      filter.status === CertificateStatusFilter.EXPIRING
+        ? await this.activeTimezones(brandId)
+        : [];
+    return certificateWhere(brandId, filter, now, timezones);
   }
 
   /** A certificate of the brand; 404 CERTIFICATE_NOT_FOUND for an unknown one or another brand's. */

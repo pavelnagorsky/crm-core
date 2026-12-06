@@ -1,9 +1,9 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { resolveItemStaffAssignments } from '../../../shared/scheduling/resolve-item-staff-assignments.js';
+import { resolveItemStaffAssignments } from '../rules/resolve-item-staff-assignments.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
-import { normalizeStaffAssignments } from '../../../shared/scheduling/normalize-staff-assignments.js';
+import { normalizeStaffAssignments } from '../rules/normalize-staff-assignments.js';
 import { BookingCalendarReadService } from '../../bookings/services/read/booking-calendar-read.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { CalendarFacade } from '../calendar.facade.js';

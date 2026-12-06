@@ -22,9 +22,9 @@ import { ManualBookingItemDto } from './manual-booking-item.dto.js';
 import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
 import { IsOptionalPrice } from '../../../shared/decorators/is-price.decorator.js';
 import { ManualBookingProductDto } from './manual-booking-product.dto.js';
-import { MANUAL_TRAFFIC_SOURCES } from '../../../shared/traffic/constants/manual-traffic-sources.constants.js';
-import { TRAFFIC_DETAIL_MAX_LENGTH } from '../../../shared/traffic/constants/traffic-limits.constants.js';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { MANUAL_TRAFFIC_SOURCES } from '../../booking-traffic/constants/manual-traffic-sources.constants.js';
+import { TRAFFIC_DETAIL_MAX_LENGTH } from '../../booking-traffic/constants/traffic-limits.constants.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { PaymentInputDto } from '../../payments/dto/payment-input.dto.js';
 
 export class ManualCreateBookingDto extends CreateBookingDto {

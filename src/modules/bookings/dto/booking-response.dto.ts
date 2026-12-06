@@ -5,7 +5,7 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingExecutionMode } from '../enums/booking-execution-mode.enum.js';
 import { BookingChannel } from '../enums/booking-channel.enum.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { formatCertificateCode } from '../../loyalty/rules/certificate-code.rules.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { BookingClientNoticeDto } from './booking-client-notice.dto.js';

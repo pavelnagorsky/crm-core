@@ -5,7 +5,6 @@ import { pricingSnapshot } from '../../pricing/engine/testing/pricing-snapshot.f
 import { createPricingFacadeStub } from '../../pricing/testing/pricing-facade.stub.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { booking } from '../testing/factories/booking.factory.js';
-import { pricingContextStub } from '../../pricing/testing/pricing-context.stub.js';
 import { BookingClientService } from './booking-client.service.js';
 import { BookingRepricingService } from './write/booking-repricing.service.js';
 import { BookingRescheduleService } from './write/booking-reschedule.service.js';
@@ -56,7 +55,6 @@ function setup() {
     createPricingFacadeStub(
       pricingSnapshot({ services: { haircut: 5000 }, bundles: [] }),
     ),
-    pricingContextStub(),
     {
       getBookingSettings: vi
         .fn()

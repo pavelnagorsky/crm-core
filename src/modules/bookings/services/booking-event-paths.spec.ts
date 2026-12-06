@@ -3,7 +3,7 @@ import {
   DiscountChoiceMode,
   Prisma,
 } from '@prisma/client';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import type { SettableBookingStatus } from '../constants/settable-booking-statuses.js';

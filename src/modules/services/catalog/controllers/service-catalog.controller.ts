@@ -54,9 +54,9 @@ export class ServiceCatalogController {
       new ServiceCatalogSearchResponseDto(
         items.map(ServiceCatalogItemDto.fromEntity),
         dto.page,
-        dto.pageSize,
+        // All rows make one page.
+        dto.isExport ? Math.max(totalItems, 1) : dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

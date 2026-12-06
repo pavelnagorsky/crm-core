@@ -538,6 +538,31 @@ booking-событиям, каждый новый `sendAt` публикует о
 M7 = `20261206110000_inventory_balance_non_negative` (CHECK >= 0). Оплата визита тоже принимает `adjustMissingStock`
 (`PUT bookings/:id/payment` -> `orders.confirmBookingProducts(..., stock)`), окно оплаты показывает кнопку.
 
+**Ф5 сделано (2026-12-06).** Цены запроса - одна `PricingSession` из `PricingFacade.open(locationId, mode, subject?, tx?)`:
+`book()`/`snapshot()` (книга компилируется один раз на сессию), `context()`, `quoteServices`, `quoteProducts`, `holdLimits`;
+`forSubject` - другой субъект с той же книгой. `QuoteSubject` = визит (`channel`, `visitStartAt`, `bookingId`, `clientId` или
+`phone`, `promoCode`, выборы, абонементы, `bookedAt`, `now`) или продажа (`orderId`, `clientId`, `promoCode`, `at`).
+`PREVIEW` - снимок из кэша, лимитные акции из снимка, использования из кэша на 30 секунд (`pricing.promotion-usage`,
+сброс вместе со снимком); `STORE` - свежий снимок, с `tx` правила с лимитами блокируются и считаются в ней.
+`ReadConsistency` в API цен, `PricingContextRequest`, `priceBook`, `quoteServices`/`quoteProducts` фасада и
+`localPricingContext` удалены; `PricingContextService` читает только факты субъекта и не экспортируется. Скидка уровня
+клиента подключается в одной точке `PricingSession.quoteClient`. Окно записи: одна сессия на услуги и товары, 78 -> 49
+запросов. Ограждение: `test/pricing-quotes.e2e-spec.ts` (снимок строк, итогов и промокодов в PREVIEW и STORE
+побайтно равен снятому до изменений, и число запросов окна). Предпросмотры правил и карта недели строят книгу из
+изменённого снимка сами.
+
+**Ф9 сделано (2026-12-06).** Подписчик обрабатывает версию события из `@OnDomainEvent(Type)`; событие другой версии
+не доходит до обработчика, уходит в `<queue>.dead-letter` с логом `domain event version mismatch` (в
+`DomainEventTestBus` - в `bus.deadLetters`). Три job-outbox -> `@JobOutbox()` + `JobOutboxKind` в
+`shared/queue/job-outbox`, один минутный крон передачи и один ночной очистки. Экспорт -> `ExportService.table/sheet`
+(`shared/export`) с keyset-страницами (`exportPage`, `keysetWhere`, `enumOrder`) и потоковой записью; `isExport`
+убран из базовых DTO, остался только у пикеров фронта (сотрудники, каталог услуг, участники доступа). Ширина колонок
+подгоняется по заголовку и первой странице. F11: подписчик уведомлений сотрудников берёт `event.brandId`, без
+повторного поиска. Payload-интерфейсы и списки полей аудита - у модулей-владельцев (кроме цен, ждут Ф5),
+`ReviewAuditService` удалён. `shared/traffic` -> `booking-traffic`, `shared/scheduling` -> `calendar`
+(+ `services/constants`), `shared/booking-client-token` -> `bookings`. `CLAUDE.md` обновлён. Разбиение крупных файлов
+не делалось.
+
 ### Тесты-ограждения по фазам
 
 | Фаза | Тесты |

@@ -86,7 +86,6 @@ export class InventoryController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }
@@ -141,7 +140,6 @@ export class InventoryController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }
@@ -206,7 +204,6 @@ export class InventoryController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }
@@ -277,7 +274,6 @@ export class InventoryController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

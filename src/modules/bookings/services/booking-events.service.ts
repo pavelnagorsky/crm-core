@@ -8,7 +8,7 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
-import { BOOKING_AUDIT_FIELDS } from '../../audit/fields/booking.fields.js';
+import { BOOKING_AUDIT_FIELDS } from '../fields/booking.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { AuditFieldChange } from '../../audit/interfaces/audit-field-change.interface.js';
 import { AuditPayload } from '../../audit/interfaces/audit-payload.interface.js';

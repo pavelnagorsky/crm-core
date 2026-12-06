@@ -62,8 +62,8 @@ export class SubscriptionEventService {
           { [dto.orderBy ?? SubscriptionEventOrderBy.CREATED_AT]: direction },
           direction,
         ),
-        skip: dto.isExport ? undefined : (dto.page - 1) * dto.pageSize,
-        take: dto.isExport ? undefined : dto.pageSize,
+        skip: (dto.page - 1) * dto.pageSize,
+        take: dto.pageSize,
       }),
       this.db.subscriptionEvent.count({ where }),
     ]);

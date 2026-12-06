@@ -300,9 +300,8 @@ export class SmsMessageService {
         where,
         include: { booking: { select: { startAt: true } } },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        ...(dto.isExport
-          ? {}
-          : { skip: (dto.page - 1) * dto.pageSize, take: dto.pageSize }),
+        skip: (dto.page - 1) * dto.pageSize,
+        take: dto.pageSize,
       }),
       this.db.smsMessage.count({ where }),
     ]);

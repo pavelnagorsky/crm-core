@@ -1,4 +1,5 @@
 import { LoyaltyEntryKind } from '@prisma/client';
+import { CertificateOrderBy } from '../enums/certificate-order-by.enum.js';
 import { CertificateStatusFilter } from '../enums/certificate-status-filter.enum.js';
 import { certificateRow, d } from '../testing/certificate.factory.js';
 import { thrownAsync } from '../testing/thrown.js';
@@ -6,6 +7,8 @@ import { CertificateReadService } from './certificate-read.service.js';
 
 const FROM = new Date('2026-10-31T21:00:00Z');
 const TO = new Date('2026-11-30T21:00:00Z');
+const NOW = new Date('2026-11-15T09:00:00Z');
+const PAGE = { page: 1, pageSize: 25 };
 
 function setup() {
   const db = {
@@ -121,19 +124,30 @@ describe('summary', () => {
 });
 
 describe('search', () => {
-  it('a page is skip and take, an export is the whole list', async () => {
+  it('a page is skip and take', async () => {
     const { service, db } = setup();
     await service.search('brand', {}, { page: 3, pageSize: 10 });
     expect(db.loyaltyAccount.findMany.mock.calls[0][0]).toMatchObject({ skip: 20, take: 10 });
-    await service.search('brand', {}, { page: 3, pageSize: 10, isExport: true });
-    expect(db.loyaltyAccount.findMany.mock.calls[1][0]).not.toHaveProperty('take');
-    await service.search('brand', {});
-    expect(db.loyaltyAccount.findMany.mock.calls[2][0]).not.toHaveProperty('skip');
+  });
+
+  it('an export page continues after the cursor values in the list order', async () => {
+    const { service, db } = setup();
+    const after = certificateRow();
+    await service.exportPage('brand', { orderBy: CertificateOrderBy.BALANCE }, NOW, after, 500);
+    const args = db.loyaltyAccount.findMany.mock.calls[0][0];
+    expect(args.take).toBe(500);
+    expect(args.skip).toBeUndefined();
+    expect(args.where.AND[1]).toEqual({
+      OR: [
+        { balance: { lt: after.balance } },
+        { AND: [{ balance: after.balance }, { id: { lt: after.id } }] },
+      ],
+    });
   });
 
   it('EXPIRING looks at the zones of the active certificates of the brand', async () => {
     const { service, db } = setup();
-    await service.search('brand', { status: CertificateStatusFilter.EXPIRING });
+    await service.search('brand', { status: CertificateStatusFilter.EXPIRING }, PAGE);
     expect(db.loyaltyAccount.groupBy.mock.calls[0][0].where).toMatchObject({
       brandId: 'brand',
       status: 'ACTIVE',
@@ -145,7 +159,7 @@ describe('search', () => {
 
   it('other statuses do not read the zones', async () => {
     const { service, db } = setup();
-    await service.search('brand', { status: CertificateStatusFilter.ACTIVE });
+    await service.search('brand', { status: CertificateStatusFilter.ACTIVE }, PAGE);
     expect(db.loyaltyAccount.groupBy).not.toHaveBeenCalled();
   });
 

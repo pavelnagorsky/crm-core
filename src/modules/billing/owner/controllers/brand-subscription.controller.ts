@@ -131,7 +131,6 @@ export class BrandSubscriptionController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }
@@ -235,7 +234,6 @@ export class BrandSubscriptionController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

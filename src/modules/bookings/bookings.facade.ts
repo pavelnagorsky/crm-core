@@ -14,6 +14,7 @@ import { OrderWithItems } from '../orders/interfaces/order-with-items.interface.
 import { BookingResolveRequestDto } from './dto/booking-resolve-request.dto.js';
 import { BookingSelectionResolution } from './interfaces/booking-selection-resolution.interface.js';
 import { BookingSearchRequestDto } from './dto/booking-search-request.dto.js';
+import { BookingExportRequestDto } from './export/dto/booking-export-request.dto.js';
 import { BookingSetup } from './interfaces/booking-setup.interface.js';
 import { CancelBookingDto } from './dto/cancel-booking.dto.js';
 import { UpdateBookingStatusDto } from './dto/update-booking-status.dto.js';
@@ -48,10 +49,6 @@ import { PriceAnalyticsQuery } from '../pricing/interfaces/price-analytics-query
 import { BookingStaffingPreviewService } from './services/booking-staffing-preview.service.js';
 import { StaffingPreview } from './interfaces/staffing-preview.interface.js';
 import { StaffingPreviewRequest } from './interfaces/staffing-preview-request.interface.js';
-import { LocalPricingContextRequest } from './interfaces/local-pricing-context-request.interface.js';
-import { PricingContextService } from '../pricing/services/pricing-context.service.js';
-import { QuoteContext } from '../pricing/engine/interfaces/quote-context.interface.js';
-import { TimeUtils } from '../../shared/time/time.utils.js';
 import { AbonementReleasePreviewItem } from './interfaces/abonement-release-preview-item.interface.js';
 import { AbonementReleaseRange } from './interfaces/abonement-release-range.interface.js';
 import { BookingAbonementReleaseService } from './services/write/booking-abonement-release.service.js';
@@ -70,7 +67,6 @@ export class BookingsFacade {
     private readonly priceRuleStats: BookingPriceRuleStatsService,
     private readonly promotionReports: BookingPromotionReportService,
     private readonly staffingPreview: BookingStaffingPreviewService,
-    private readonly pricingContext: PricingContextService,
     private readonly priceAnalytics: BookingPriceAnalyticsService,
     private readonly clientNotifications: ClientNotificationsFacade,
     private readonly abonementRelease: BookingAbonementReleaseService,
@@ -316,6 +312,22 @@ export class BookingsFacade {
     );
   }
 
+  /** See BookingReadService.exportPage. */
+  async exportPage(
+    locationId: string,
+    filter: BookingExportRequestDto,
+    after: BookingWithItems | null,
+    take: number,
+  ): Promise<BookingWithItems[]> {
+    return this.read.exportPage(
+      locationId,
+      filter,
+      await this.dayFilterTimezone(locationId, filter),
+      after,
+      take,
+    );
+  }
+
   findTrafficDetails(bookingId: string): Promise<BookingTrafficDetails> {
     return this.read.findTrafficDetails(bookingId);
   }
@@ -372,32 +384,12 @@ export class BookingsFacade {
     return this.staffingPreview.preview(locationId, request);
   }
 
-  /**
-   * Promotions and the client discount of a visit as the price check sets it up: the
-   * channel, the client, the code and when it is booked, all in the location time.
-   */
-  async localPricingContext(
-    locationId: string,
-    request: LocalPricingContextRequest,
-  ): Promise<QuoteContext> {
-    const location = await this.locations.getBookingSettings(locationId);
-    return this.pricingContext.build({
-      locationId,
-      brandId: location.brandId,
-      timezone: location.timezone,
-      channel: request.channel,
-      visitStartAt: TimeUtils.localToUtc(request.visitStart, location.timezone),
-      clientId: request.clientId,
-      promoCode: request.promoCode,
-      now: request.bookedAt
-        ? TimeUtils.localToUtc(request.bookedAt, location.timezone)
-        : undefined,
-    });
-  }
-
   private async dayFilterTimezone(
     locationId: string,
-    dto: BookingSearchRequestDto,
+    dto: Pick<
+      BookingSearchRequestDto,
+      'startDateFrom' | 'startDateTo' | 'createdDateFrom' | 'createdDateTo'
+    >,
   ): Promise<string | undefined> {
     if (
       !dto.startDateFrom &&

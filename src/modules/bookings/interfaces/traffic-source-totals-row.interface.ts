@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 
 /** Bookings created in a period from one source, or one source and lowercase detail. */
 export interface TrafficSourceTotalsRow {

@@ -1,7 +1,7 @@
 import { Payment } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
-import { PaymentAuditPart } from '../../audit/interfaces/payment-audit-part.interface.js';
-import { PaymentAuditPayload } from '../../audit/interfaces/payment-audit-payload.interface.js';
+import { PaymentAuditPart } from '../interfaces/payment-audit-part.interface.js';
+import { PaymentAuditPayload } from '../interfaces/payment-audit-payload.interface.js';
 import { PaymentChange } from '../interfaces/payment-change.interface.js';
 import { orderedPaymentParts } from './payment-parts-order.rules.js';
 

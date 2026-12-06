@@ -10,24 +10,28 @@ import {
   weekdays,
 } from '../../../pricing/engine/testing/pricing-snapshot.factory.js';
 import { createPricingFacadeStub } from '../../../pricing/testing/pricing-facade.stub.js';
+import { PricingSession } from '../../../pricing/session/pricing-session.js';
 import { BookingRepricingMode } from '../../enums/booking-repricing-mode.enum.js';
 import { BookingRepricing } from '../../interfaces/booking-repricing.interface.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { bookingItemPrices } from '../../testing/factories/booking-item-prices.factory.js';
-import { pricingContextStub } from '../../../pricing/testing/pricing-context.stub.js';
+import {
+  pricingContextStub,
+  pricingSubjects,
+} from '../../../pricing/testing/pricing-context.stub.js';
 import { booking } from '../../testing/factories/booking.factory.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
 
 /** Cut 60, wash 15; a booking of both with Anna on 2026-12-10 at 10:00 UTC. */
 function setup(rules = [promotionRule('ten'), promotionRule('coded', { value: 2000 }, { promoCode: 'AUTUMN' })]) {
+  const context = pricingContextStub();
   const pricing = createPricingFacadeStub(
     pricingSnapshot({ services: { cut: 6000, wash: 1500 }, bundles: [], rules }),
+    context,
   );
-  const context = pricingContextStub();
   const orders = { quoteVisitDrafts: vi.fn(async () => null) };
   const service = new BookingRepricingService(
     pricing,
-    context,
     {
       getBookingSettings: vi.fn(async () => ({
         brandId: 'brand-1',
@@ -76,7 +80,7 @@ describe('BookingRepricingService', () => {
         },
       ],
     });
-    expect(context.build).toHaveBeenCalledWith(
+    expect(pricingSubjects(context)).toContainEqual(
       expect.objectContaining({
         channel: PromotionChannel.ADMIN,
         clientId: 'client-1',
@@ -139,12 +143,15 @@ describe('BookingRepricingService', () => {
     );
     expect(plan?.promoCode).toBe('GOODS');
     // The drafts are priced in the visit the edit writes: its start, client and new code.
-    expect(orders.quoteVisitDrafts).toHaveBeenCalledWith(
-      { id: 'location-1', brandId: 'brand-1', timezone: 'UTC' },
+    const [pricing, bookingId] = orders.quoteVisitDrafts.mock.calls[0] as unknown as [
+      PricingSession,
+      string,
+    ];
+    expect(bookingId).toBe('booking-1');
+    expect(pricing.subject).toEqual(
       expect.objectContaining({
         bookingId: 'booking-1',
-        startAt: new Date(Date.UTC(2026, 11, 10, 10, 0)),
-        bookedAt: new Date('2026-11-01T08:00:00.000Z'),
+        visitStartAt: new Date(Date.UTC(2026, 11, 10, 10, 0)),
         channel: PromotionChannel.ADMIN,
         clientId: 'client-1',
         promoCode: 'GOODS',
@@ -195,14 +202,14 @@ const CODED = promotionRule(
  * AUTUMN code -20% from 10:00 to 12:00.
  */
 function moveSetup(rules = [EVENING, MORNING, CODED]) {
+  const context = pricingContextStub();
   const pricing = createPricingFacadeStub(
     pricingSnapshot({ services: { cut: 6000, wash: 2000 }, bundles: [], rules }),
+    context,
   );
-  const context = pricingContextStub();
   const orders = { quoteVisitDrafts: vi.fn(async () => null) };
   const service = new BookingRepricingService(
     pricing,
-    context,
     {
       getBookingSettings: vi.fn(async () => ({
         brandId: 'brand-1',
@@ -275,7 +282,7 @@ describe('BookingRepricingService on a move (stage 5)', () => {
     expect(plan?.itemIds).toEqual(['item-cut', 'item-wash']);
     expect(plan?.visitStartAt).toEqual(at(18));
     expect(plan?.ruleIds).toEqual([]);
-    expect(context.build).toHaveBeenCalledWith(
+    expect(pricingSubjects(context)).toContainEqual(
       expect.objectContaining({
         channel: PromotionChannel.ADMIN,
         visitStartAt: at(18),
@@ -424,7 +431,7 @@ describe('BookingRepricingService on a move (stage 5)', () => {
       },
       moved(8, 'boris'),
     );
-    expect(context.build).toHaveBeenCalledWith(
+    expect(pricingSubjects(context)).toContainEqual(
       expect.objectContaining({ visitStartAt: at(18) }),
     );
     // Only the picked item gets layers, with the evening surcharge; the pick is stored.
@@ -464,7 +471,7 @@ describe('BookingRepricingService on a move (stage 5)', () => {
     const plan = await service.planClientMove(online, moved(8), '96.00');
     expect(charged(plan)).toEqual(['72.00', '24.00']);
     expect(plan?.promoCode).toBeNull();
-    expect(context.build).toHaveBeenCalledWith(
+    expect(pricingSubjects(context)).toContainEqual(
       expect.objectContaining({
         channel: PromotionChannel.ONLINE,
         clientId: 'client-1',
@@ -478,7 +485,7 @@ describe('BookingRepricingService on a move (stage 5)', () => {
     await expect(
       service.planClientMove(old, moved(1), '10.00'),
     ).rejects.toMatchObject({ errorCode: 'PRICE_CHANGED' });
-    expect(context.build).toHaveBeenLastCalledWith(
+    expect(pricingSubjects(context).at(-1)).toEqual(
       expect.objectContaining({ channel: PromotionChannel.ADMIN }),
     );
   });
@@ -550,7 +557,7 @@ describe('BookingRepricingService on a move (stage 5)', () => {
       expect(await service.planClientMove(old, moved(8), '80.00')).toBeNull();
       // A lower total than the one the client saw is taken.
       expect(await service.planClientMove(old, moved(8), '96.00')).toBeNull();
-      expect(context.build).not.toHaveBeenCalled();
+      expect(pricingSubjects(context)).toEqual([]);
       await expect(
         service.planClientMove(old, moved(8), '70.00'),
       ).rejects.toMatchObject({

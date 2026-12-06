@@ -1,4 +1,4 @@
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 
 /** A client's first booking in the brand and the source it came from. */
 export interface ClientAcquisition {

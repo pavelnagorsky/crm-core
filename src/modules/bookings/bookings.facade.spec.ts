@@ -1,5 +1,5 @@
 import { BookingSelectionService } from './services/booking-selection.service.js';
-import { TrafficSource } from '../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../booking-traffic/enums/traffic-source.enum.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -25,7 +25,7 @@ import { BookingExecutionMode } from './enums/booking-execution-mode.enum.js';
 import { BookingSearchOrderBy } from './enums/booking-search-order-by.enum.js';
 import { BookingStatus } from './enums/booking-status.enum.js';
 import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
-import { BookingClientTokenService } from '../../shared/booking-client-token/booking-client-token.service.js';
+import { BookingClientTokenService } from './services/booking-client-token.service.js';
 import { BookingEventsService } from './services/booking-events.service.js';
 import { DomainEventPublisher } from '../domain-events/services/domain-event-publisher.service.js';
 import { SYSTEM_ACTOR } from '../domain-events/constants/system-actor.js';
@@ -43,7 +43,10 @@ import { BillingFacade } from '../billing/billing.facade.js';
 import { BookingSetupService } from './services/setup/booking-setup.service.js';
 import { PricingFacade } from '../pricing/pricing.facade.js';
 import { pricingSnapshot } from '../pricing/engine/testing/pricing-snapshot.factory.js';
+import { PromotionChannel } from '../pricing/engine/enums/promotion-channel.enum.js';
 import { createPricingFacadeStub } from '../pricing/testing/pricing-facade.stub.js';
+import { PricingMode } from '../pricing/enums/pricing-mode.enum.js';
+import { QuoteSubjectKind } from '../pricing/enums/quote-subject-kind.enum.js';
 import { PaymentStatus } from '../payments/enums/payment-status.enum.js';
 import { PaymentsFacade } from '../payments/payments.facade.js';
 import { BookingHistoryReadService } from './services/read/booking-history-read.service.js';
@@ -52,7 +55,6 @@ import { BookingPriceRuleStatsService } from './services/read/booking-price-rule
 import { BookingStaffingPreviewService } from './services/booking-staffing-preview.service.js';
 import { BookingPromotionReportService } from './services/read/booking-promotion-report.service.js';
 import { BookingPriceAnalyticsService } from './services/read/booking-price-analytics.service.js';
-import { PricingContextService } from '../pricing/services/pricing-context.service.js';
 import { PromotionPublicService } from '../pricing/services/promotion-public.service.js';
 import { BookingRepricingService } from './services/write/booking-repricing.service.js';
 import { bookingRepricingStub } from './testing/factories/booking-repricing.stub.js';
@@ -214,7 +216,6 @@ describe('BookingsFacade.completeElapsed', () => {
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
-        { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
           useValue: {
@@ -394,7 +395,6 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
-        { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
           useValue: {
@@ -504,7 +504,6 @@ describe('BookingsFacade.search', () => {
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
-        { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
           useValue: {
@@ -818,7 +817,6 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
-        { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
           useValue: {
@@ -1153,7 +1151,6 @@ describe('BookingsFacade catalog selection', () => {
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
-        { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
           useValue: {
@@ -1408,7 +1405,7 @@ describe('BookingsFacade.update details and item prices', () => {
     syncBookingClient: vi.fn(),
   };
   const pricingContext = { assertLimitsHeld: vi.fn(async () => undefined) };
-  const repricing = bookingRepricingStub(pricingContext as never);
+  const repricing = bookingRepricingStub();
   const publisher = { publish: vi.fn() };
   let service: BookingsFacade;
 
@@ -1451,7 +1448,6 @@ describe('BookingsFacade.update details and item prices', () => {
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
-        { provide: PricingContextService, useValue: pricingContext },
         {
           provide: PromotionPublicService,
           useValue: {
@@ -1664,6 +1660,17 @@ describe('BookingsFacade.update details and item prices', () => {
       ruleIds: ['autumn'],
       clientId: current.clientId,
       visitStartAt,
+      pricing: createPricingFacadeStub(undefined, pricingContext as never).open(
+        current.locationId,
+        PricingMode.STORE,
+        {
+          kind: QuoteSubjectKind.VISIT,
+          channel: PromotionChannel.ADMIN,
+          visitStartAt,
+          clientId: current.clientId,
+          bookingId: 'booking-1',
+        },
+      ),
       abonementHold: null,
     });
 
@@ -2032,7 +2039,6 @@ describe('BookingsFacade.update manual interval', () => {
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
-        { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
           useValue: {
@@ -2365,7 +2371,6 @@ describe('BookingsFacade.addProduct', () => {
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
-        { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
           useValue: {
@@ -2501,7 +2506,6 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
-        { provide: PricingContextService, useValue: {} },
         {
           provide: PromotionPublicService,
           useValue: {

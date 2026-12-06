@@ -1,7 +1,7 @@
 import { BookingStatus } from '@prisma/client';
 import { LocaleService } from '../../shared/i18n/locale.service.js';
 import { MoneyUtils } from '../../shared/money/money.utils.js';
-import { TrafficSource } from '../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../booking-traffic/enums/traffic-source.enum.js';
 import { BookingsAggregatesService } from '../bookings/aggregates/services/bookings-aggregates.service.js';
 import { AggregateSnapshot } from '../bookings/interfaces/aggregate-snapshot.interface.js';
 import { LoyaltyFacade } from '../loyalty/loyalty.facade.js';

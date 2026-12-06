@@ -45,7 +45,7 @@ import {
   productItemIdsToConfirm,
 } from '../../rules/visit-payment-step.rules.js';
 import { BookingEventsService } from '../booking-events.service.js';
-import { PricingContextService } from '../../../pricing/services/pricing-context.service.js';
+import { PricingFacade } from '../../../pricing/pricing.facade.js';
 import { BookingLifecycleService } from './booking-lifecycle.service.js';
 
 /**
@@ -66,7 +66,7 @@ export class BookingPaymentService {
     private readonly payments: PaymentsFacade,
     private readonly lifecycle: BookingLifecycleService,
     private readonly events: BookingEventsService,
-    private readonly pricingContext: PricingContextService,
+    private readonly pricing: PricingFacade,
   ) {}
 
   /**
@@ -206,7 +206,7 @@ export class BookingPaymentService {
     plan: VisitPaymentPlan,
   ): Promise<void> {
     if (confirmsProducts(plan))
-      await this.pricingContext.lockLimits(tx, locationId);
+      await this.pricing.lockLimits(tx, locationId);
   }
 
   /**

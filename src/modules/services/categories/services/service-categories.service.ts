@@ -15,7 +15,7 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
-import { SERVICE_CATEGORY_AUDIT_FIELDS } from '../../../audit/fields/service-category.fields.js';
+import { SERVICE_CATEGORY_AUDIT_FIELDS } from '../../fields/service-category.fields.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { diffFields } from '../../../audit/utils/diff-fields.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';

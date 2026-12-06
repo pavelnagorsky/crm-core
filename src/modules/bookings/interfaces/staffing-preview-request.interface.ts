@@ -1,5 +1,5 @@
 import { QuoteContext } from '../../pricing/engine/interfaces/quote-context.interface.js';
-import { PriceBook } from '../../pricing/engine/price-book.js';
+import { PricingSession } from '../../pricing/session/pricing-session.js';
 
 /** A visit to staff: the priced services at a local start, and who is wanted. */
 export interface StaffingPreviewRequest {
@@ -12,8 +12,8 @@ export interface StaffingPreviewRequest {
   date: string;
   /** Local start HH:mm. */
   time: string;
-  /** Prices the candidates for the "any staff" ranking. */
-  book: PriceBook;
+  /** Prices the candidates for the "any staff" ranking (its price book). */
+  pricing: PricingSession;
   /** Discounts may depend on the staff member: candidates rank by the discounted price. */
   context?: QuoteContext | null;
 }

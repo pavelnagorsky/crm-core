@@ -19,7 +19,7 @@ import { ClientsService } from '../src/modules/clients/services/clients.service.
 import { ClientAcquisitionSubscriber } from '../src/modules/clients/subscribers/client-acquisition.subscriber.js';
 import { DomainEventPublisher } from '../src/modules/domain-events/services/domain-event-publisher.service.js';
 import { DomainEventTestBus } from '../src/modules/domain-events/testing/domain-event-test-bus.js';
-import { TrafficSource } from '../src/shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../src/modules/booking-traffic/enums/traffic-source.enum.js';
 
 /**
  * The client acquisition projection against a real PostgreSQL (docs/refactoring-plan.md, D9): the

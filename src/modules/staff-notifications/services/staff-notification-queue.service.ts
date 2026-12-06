@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 import { fromPrisma, Job } from 'pg-boss';
 import { runsBackgroundWork } from '../../../config/app-role.config.js';
 import { IAppConfig } from '../../../config/interfaces/app-config.interface.js';
+import { ensureQueue } from '../../../shared/queue/ensure-queue.js';
 import { JobQueueService } from '../../../shared/queue/job-queue.service.js';
 import {
   STAFF_NOTIFICATION_QUEUE,
@@ -40,12 +41,8 @@ export class StaffNotificationQueueService
 
   async onApplicationBootstrap(): Promise<void> {
     await this.jobQueue.onReady(async (boss) => {
-      await boss.createQueue(
-        STAFF_NOTIFICATION_QUEUE,
-        STAFF_NOTIFICATION_QUEUE_OPTIONS,
-      );
-      // createQueue leaves an existing queue as it was; this applies changed options.
-      await boss.updateQueue(
+      await ensureQueue(
+        boss,
         STAFF_NOTIFICATION_QUEUE,
         STAFF_NOTIFICATION_QUEUE_OPTIONS,
       );

@@ -5,6 +5,7 @@ export enum CacheNamespace {
   STAFF_BOOKING_DIRECTORY = 'staff.booking-directory',
   STAFF_SCHEDULE = 'staff.schedule',
   PRICING_SNAPSHOT = 'pricing.snapshot',
+  PROMOTION_USAGE = 'pricing.promotion-usage',
   BRAND_PRODUCT_CATALOG = 'products.brand-catalog',
   LOCATION_PRODUCT_OFFERS = 'products.location-offers',
   PUBLIC_BOOKING_PAGE_LIST = 'booking-pages.public-list',

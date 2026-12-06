@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ExportService } from '../../../../shared/export/export.service.js';
 import { labelOf } from '../../../../shared/i18n/label-of.js';
 import {
   DEFAULT_LANG,
@@ -8,7 +9,6 @@ import { I18nLocale } from '../../../../shared/interfaces/i18n-locale.interface.
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { XlsxColumn } from '../../../../shared/xlsx/interfaces/xlsx-column.interface.js';
 import { XlsxFile } from '../../../../shared/xlsx/interfaces/xlsx-file.interface.js';
-import { XlsxUtils } from '../../../../shared/xlsx/xlsx.utils.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { ReviewWithVisit } from '../../interfaces/review-with-visit.interface.js';
 import { ReviewModerationService } from '../../services/review-moderation.service.js';
@@ -21,6 +21,7 @@ export class ReviewsExportService {
     private readonly reviews: ReviewModerationService,
     private readonly locations: LocationService,
     private readonly locale: LocaleService,
+    private readonly exports: ExportService,
   ) {}
 
   async stream(
@@ -46,31 +47,29 @@ export class ReviewsExportService {
       { header: text.repliedByName, key: 'repliedByName' },
       { header: text.source, key: 'source' },
     ];
-    const [{ timezone }, { items }] = await Promise.all([
-      this.locations.getLocale(locationId),
-      this.reviews.search(locationId, {
-        search: dto.search,
-        staffId: dto.staffId,
-        clientId: dto.clientId,
-        replied: dto.replied,
-        status: dto.status,
-        rating: dto.rating,
-        from: dto.from,
-        to: dto.to,
-        orderBy: dto.orderBy,
-        orderDirection: dto.orderDirection,
-        page: 1,
-        pageSize: 1,
-        isExport: true,
-      }),
-    ]);
-    return XlsxUtils.table(
-      items.map((review) => this.toRow(review, messages, timezone)),
-      columns,
-      'reviews',
-      text.sheet,
+    const filter: ReviewExportRequestDto = {
+      search: dto.search,
+      staffId: dto.staffId,
+      clientId: dto.clientId,
+      replied: dto.replied,
+      status: dto.status,
+      rating: dto.rating,
+      from: dto.from,
+      to: dto.to,
+      orderBy: dto.orderBy,
+      orderDirection: dto.orderDirection,
+    };
+    const { timezone } = await this.locations.getLocale(locationId);
+    return this.exports.table<ReviewWithVisit, ReviewExportRow>({
+      basename: 'reviews',
+      sheet: text.sheet,
       timezone,
-    );
+      columns,
+      page: (after, take) =>
+        this.reviews.exportPage(locationId, filter, after, take),
+      mapRows: (items) =>
+        items.map((review) => this.toRow(review, messages, timezone)),
+    });
   }
 
   private toRow(

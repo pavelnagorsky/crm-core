@@ -1,6 +1,5 @@
 import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -15,7 +14,8 @@ import { PriceAdjustment } from '../engine/interfaces/price-adjustment.interface
 import { PricingProductEntry } from '../engine/interfaces/pricing-product-entry.interface.js';
 import { PricingSnapshot } from '../engine/interfaces/pricing-snapshot.interface.js';
 import { QuoteContext } from '../engine/interfaces/quote-context.interface.js';
-import { PriceBook } from '../engine/price-book.js';
+import { PricingMode } from '../enums/pricing-mode.enum.js';
+import { QuoteSubjectKind } from '../enums/quote-subject-kind.enum.js';
 import { PriceExplainRequestDto } from '../dto/price-explain-request.dto.js';
 import { PriceExplainClientType } from '../enums/price-explain-client-type.enum.js';
 import { PriceExplainKind } from '../enums/price-explain-kind.enum.js';
@@ -24,8 +24,7 @@ import { PriceExplain } from '../interfaces/price-explain.interface.js';
 import { PriceExplainCandidate } from '../interfaces/price-explain-candidate.interface.js';
 import { PriceExplainLine } from '../interfaces/price-explain-line.interface.js';
 import { PricingFacade } from '../pricing.facade.js';
-import { PricingContextService } from './pricing-context.service.js';
-import { PricingSnapshotService } from './pricing-snapshot.service.js';
+import { PricingSession } from '../session/pricing-session.js';
 
 const QUANTITY_MILLI = 1000;
 
@@ -41,10 +40,8 @@ const QUANTITY_MILLI = 1000;
 @Injectable()
 export class PriceExplainService {
   constructor(
-    private readonly snapshots: PricingSnapshotService,
     private readonly pricing: PricingFacade,
     private readonly bookings: BookingsFacade,
-    private readonly pricingContext: PricingContextService,
     private readonly locations: LocationService,
     private readonly inventory: InventoryFacade,
   ) {}
@@ -72,14 +69,9 @@ export class PriceExplainService {
         dto,
         canReadPurchaseCost,
       );
-    const snapshot = await this.snapshots.load(
-      locationId,
-      ReadConsistency.CACHED,
-    );
-    const book = new PriceBook(
-      snapshot,
-      TimeUtils.zonedDateStr(new Date(), snapshot.timezone),
-    );
+    const pricing = await this.session(locationId, dto);
+    const snapshot = await pricing.snapshot();
+    const book = await pricing.book();
     const bundleId = dto.bundleId ?? null;
     const serviceIds =
       bundleId === null
@@ -92,14 +84,14 @@ export class PriceExplainService {
         HttpStatus.NOT_FOUND,
       );
 
-    const context = await this.context(locationId, dto);
+    const context = imagineClient((await pricing.context())!, dto);
     const staffing = await this.bookings.previewStaffing(locationId, {
       serviceIds,
       bundleId,
       staffId: dto.staffId,
       date: dto.date,
       time: dto.time,
-      book,
+      pricing,
       context,
     });
     const visit = {
@@ -169,10 +161,8 @@ export class PriceExplainService {
     dto: PriceExplainRequestDto,
     canReadPurchaseCost: boolean,
   ): Promise<PriceExplain> {
-    const snapshot = await this.snapshots.load(
-      locationId,
-      ReadConsistency.CACHED,
-    );
+    const pricing = await this.session(locationId, dto);
+    const snapshot = await pricing.snapshot();
     const product = snapshot.products.find(
       (item) => item.productId === productId,
     );
@@ -190,11 +180,9 @@ export class PriceExplainService {
         HttpStatus.NOT_FOUND,
       );
     const quantity = productQuantity(product, dto.quantity);
-    const book = new PriceBook(
-      snapshot,
-      TimeUtils.zonedDateStr(new Date(), snapshot.timezone),
-    );
-    const context = await this.productContext(locationId, dto);
+    const book = await pricing.book();
+    // The client discount is the one on products.
+    const context = imagineClient((await pricing.productContext({}))!, dto);
     const explanation = book.explainProduct(
       {
         productLocationId: product.productLocationId,
@@ -243,62 +231,43 @@ export class PriceExplainService {
   }
 
   /**
-   * Facts of a product line: a separate sale is sold at the desk (ADMIN) at the date and
-   * time of the request, without a visit (lead time conditions give NO_VISIT); a product of
-   * a booking takes the visit start, channel and booking moment like a service. The client
-   * discount is the one on products.
+   * Prices of the check, all in the location time. A service or a product of a booking is a
+   * visit at the date and time of the request, booked by the channel at `bookedAt` (now by
+   * default). A separate product sale is sold at the desk (ADMIN) at the date and time of the
+   * request, without a visit (lead time conditions give NO_VISIT).
    */
-  private async productContext(
+  private async session(
     locationId: string,
     dto: PriceExplainRequestDto,
-  ): Promise<QuoteContext> {
-    const { brandId, timezone } =
-      await this.locations.getBookingSettings(locationId);
+  ): Promise<PricingSession> {
+    const { timezone } = await this.locations.getBookingSettings(locationId);
     const moment = TimeUtils.localToUtc(`${dto.date}T${dto.time}:00`, timezone);
     const sale =
+      dto.productId !== undefined &&
       (dto.productContext ?? PriceExplainProductContext.SALE) ===
-      PriceExplainProductContext.SALE;
-    const common = {
+        PriceExplainProductContext.SALE;
+    return this.pricing.open(
       locationId,
-      brandId,
-      timezone,
-      clientId: dto.clientId ?? null,
-      promoCode: dto.promoCode ?? null,
-    };
-    const context = await this.pricingContext.build(
+      PricingMode.PREVIEW,
       sale
         ? {
-            ...common,
-            channel: PromotionChannel.ADMIN,
-            visitStartAt: null,
-            sale: true,
-            now: moment,
+            kind: QuoteSubjectKind.SALE,
+            orderId: null,
+            clientId: dto.clientId ?? null,
+            promoCode: dto.promoCode ?? null,
+            at: moment,
           }
         : {
-            ...common,
+            kind: QuoteSubjectKind.VISIT,
             channel: dto.channel ?? PromotionChannel.ONLINE,
             visitStartAt: moment,
+            clientId: dto.clientId ?? null,
+            promoCode: dto.promoCode ?? null,
             now: dto.bookedAt
               ? TimeUtils.localToUtc(dto.bookedAt, timezone)
               : undefined,
           },
     );
-    return imagineClient(context, dto);
-  }
-
-  /** Booking facts of the check; without clientId, clientType imagines a known client. */
-  private async context(
-    locationId: string,
-    dto: PriceExplainRequestDto,
-  ): Promise<QuoteContext> {
-    const context = await this.bookings.localPricingContext(locationId, {
-      channel: dto.channel ?? PromotionChannel.ONLINE,
-      visitStart: `${dto.date}T${dto.time}:00`,
-      bookedAt: dto.bookedAt ?? null,
-      clientId: dto.clientId ?? null,
-      promoCode: dto.promoCode ?? null,
-    });
-    return imagineClient(context, dto);
   }
 }
 

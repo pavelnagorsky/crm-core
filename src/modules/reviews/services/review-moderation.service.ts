@@ -1,12 +1,14 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma, ReviewStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { keysetWhere } from '../../../shared/database/keyset-where.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { BookingVisitsService } from '../../bookings/visits/services/booking-visits.service.js';
 import {
@@ -19,13 +21,14 @@ import { ReviewSearchRequestDto } from '../dto/review-search-request.dto.js';
 import { ReviewSummaryRequestDto } from '../dto/review-summary-request.dto.js';
 import { UpdateReviewVisibilityDto } from '../dto/update-review-visibility.dto.js';
 import { ReviewAdminSummary } from '../interfaces/review-admin-summary.interface.js';
+import { ReviewExportRequestDto } from '../export/dto/review-export-request.dto.js';
 import { ReviewPage } from '../interfaces/review-page.interface.js';
 import { ReviewSummary } from '../interfaces/review-summary.interface.js';
 import { ReviewWithStaff } from '../interfaces/review-with-staff.interface.js';
 import { ReviewWithVisit } from '../interfaces/review-with-visit.interface.js';
+import { reviewChangeEvent } from '../rules/review-audit.rules.js';
 import { reviewOrderBy } from '../rules/review-order.rules.js';
 import { ReviewAggregatesService } from './review-aggregates.service.js';
-import { ReviewAuditService } from './review-audit.service.js';
 
 /** Staff-side review management: search, hide/publish, reply and delete. */
 @Injectable()
@@ -33,7 +36,7 @@ export class ReviewModerationService {
   constructor(
     private readonly db: DatabaseService,
     private readonly aggregates: ReviewAggregatesService,
-    private readonly audit: ReviewAuditService,
+    private readonly publisher: DomainEventPublisher,
     private readonly visits: BookingVisitsService,
   ) {}
 
@@ -48,14 +51,34 @@ export class ReviewModerationService {
         where,
         orderBy,
         include: { staff: true },
-        ...(!dto.isExport && {
-          skip: (dto.page - 1) * dto.pageSize,
-          take: dto.pageSize,
-        }),
+        skip: (dto.page - 1) * dto.pageSize,
+        take: dto.pageSize,
       }),
       this.db.review.count({ where }),
     ]);
     return { items: await this.withVisits(locationId, items), totalItems };
+  }
+
+  /** Up to `take` reviews after `after` in the list order and filters, for the export. */
+  async exportPage(
+    locationId: string,
+    filter: ReviewExportRequestDto,
+    after: ReviewWithVisit | null,
+    take: number,
+  ): Promise<ReviewWithVisit[]> {
+    const where = this.searchWhere(locationId, filter);
+    const orderBy = reviewOrderBy(filter.orderBy, filter.orderDirection);
+    const items = await this.db.review.findMany({
+      where: after
+        ? {
+            AND: [where, keysetWhere<Prisma.ReviewWhereInput>(orderBy, after)],
+          }
+        : where,
+      orderBy,
+      include: { staff: true },
+      take,
+    });
+    return this.withVisits(locationId, items);
   }
 
   /** Location-wide, narrowed to one staff member and/or one client when given. */
@@ -162,17 +185,19 @@ export class ReviewModerationService {
     try {
       await this.db.$transaction(async (tx) => {
         await tx.review.delete({ where: { id } });
-        await this.audit.publish(
+        await this.publisher.publish(
           tx,
           ReviewDeleted,
-          { reviewId: id },
-          {
-            actor,
-            eventType: AuditEvent.REVIEW_DELETED,
-            actionType: AuditActionType.DELETE,
-            before,
-            after: null,
-          },
+          reviewChangeEvent(
+            { reviewId: id },
+            {
+              actor,
+              eventType: AuditEvent.REVIEW_DELETED,
+              actionType: AuditActionType.DELETE,
+              before,
+              after: null,
+            },
+          ),
         );
       });
     } catch (error) {
@@ -197,13 +222,17 @@ export class ReviewModerationService {
           data,
           include: { staff: true },
         });
-        await this.audit.publish(tx, event, eventData, {
-          actor,
-          eventType,
-          actionType: AuditActionType.MODIFY,
-          before,
-          after: updated,
-        });
+        await this.publisher.publish(
+          tx,
+          event,
+          reviewChangeEvent(eventData, {
+            actor,
+            eventType,
+            actionType: AuditActionType.MODIFY,
+            before,
+            after: updated,
+          }),
+        );
         return updated;
       });
     } catch (error) {
@@ -258,7 +287,7 @@ export class ReviewModerationService {
 
   private searchWhere(
     locationId: string,
-    dto: ReviewSearchRequestDto,
+    dto: ReviewExportRequestDto,
   ): Prisma.ReviewWhereInput {
     const where: Prisma.ReviewWhereInput = { locationId };
     if (dto.status) where.status = dto.status;

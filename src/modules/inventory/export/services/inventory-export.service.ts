@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InventoryMovement, Location } from '@prisma/client';
 import ExcelJS from 'exceljs';
-import { PassThrough } from 'stream';
+import { ExportService } from '../../../../shared/export/export.service.js';
 import { labelOf } from '../../../../shared/i18n/label-of.js';
 import {
   DEFAULT_LANG,
@@ -14,7 +14,6 @@ import { QuantityUtils } from '../../../../shared/quantity/quantity.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { XlsxColumn } from '../../../../shared/xlsx/interfaces/xlsx-column.interface.js';
 import { XlsxFile } from '../../../../shared/xlsx/interfaces/xlsx-file.interface.js';
-import { XlsxUtils } from '../../../../shared/xlsx/xlsx.utils.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { ProductPurpose } from '../../../products/enums/product-purpose.enum.js';
 import { ProductPurposeFlags } from '../../../products/interfaces/product-purpose-flags.interface.js';
@@ -63,6 +62,7 @@ export class InventoryExportService {
     private readonly inventory: InventoryFacade,
     private readonly locations: LocationService,
     private readonly locale: LocaleService,
+    private readonly exports: ExportService,
   ) {}
 
   async stream(
@@ -87,20 +87,17 @@ export class InventoryExportService {
       { header: inventory.updatedAt, key: 'updatedAt' },
       { header: inventory.purpose, key: 'purpose' },
     ];
-    const [location, { items }] = await Promise.all([
-      this.locations.findById(locationId),
-      this.inventory.searchInventory(locationId, {
-        ...dto,
-        isExport: true,
-      }),
-    ]);
-    return XlsxUtils.table(
-      items.map((item) => this.toRow(item, messages, location)),
+    const location = await this.locations.findById(locationId);
+    return this.exports.table<InventoryBalanceView, InventoryBalanceRow>({
+      basename: 'inventory-balances',
+      sheet: inventory.balancesSheet,
+      timezone: location.timezone,
       columns,
-      'inventory-balances',
-      inventory.balancesSheet,
-      location.timezone,
-    );
+      page: (after, take) =>
+        this.inventory.exportInventoryPage(locationId, dto, after, take),
+      mapRows: (items) =>
+        items.map((item) => this.toRow(item, messages, location)),
+    });
   }
 
   async streamMovements(
@@ -128,22 +125,26 @@ export class InventoryExportService {
       { header: common.id, key: 'id' },
       { header: common.createdAt, key: 'createdAt' },
     ];
-    const [location, { items }] = await Promise.all([
-      this.locations.findById(locationId),
-      this.inventory.searchMovements(locationId, productId, {
-        ...dto,
-        isExport: true,
-      }),
-    ]);
-    return XlsxUtils.table(
-      items.map((item) => this.toMovementRow(item, messages, location)),
+    const location = await this.locations.findById(locationId);
+    return this.exports.table<InventoryMovement, InventoryMovementRow>({
+      basename: 'inventory-movements',
+      sheet: inventory.movementsSheet,
+      timezone: location.timezone,
       columns,
-      'inventory-movements',
-      inventory.movementsSheet,
-      location.timezone,
-    );
+      page: (after, take) =>
+        this.inventory.exportMovementsPage(
+          locationId,
+          productId,
+          dto,
+          after,
+          take,
+        ),
+      mapRows: (items) =>
+        items.map((item) => this.toMovementRow(item, messages, location)),
+    });
   }
 
+  /** Rows are numbered across pages; the signatures follow the last one. */
   async streamInventoryStatement(
     locationId: string,
     dto: InventoryStatementExportRequestDto = {},
@@ -151,20 +152,67 @@ export class InventoryExportService {
   ): Promise<XlsxFile> {
     const messages = this.locale.get(lang);
     const inventory = messages.documents.inventory;
-    const common = messages.documents.common;
-    const [location, { items }] = await Promise.all([
-      this.locations.findById(locationId),
-      this.inventory.searchInventory(locationId, {
-        page: 1,
-        pageSize: 1,
-        isExport: true,
-        purpose: dto.purpose,
-      }),
-    ]);
-
+    const location = await this.locations.findById(locationId);
     const day = TimeUtils.zonedDateStr(new Date(), location.timezone);
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet(inventory.inventoryStatementSheet);
+    let number = 0;
+    return this.exports.sheet<InventoryBalanceView>({
+      filename: `inventory-statement-${day}.xlsx`,
+      sheet: inventory.inventoryStatementSheet,
+      styles: true,
+      page: (after, take) =>
+        this.inventory.exportInventoryPage(
+          locationId,
+          { purpose: dto.purpose },
+          after,
+          take,
+        ),
+      write: (sheet, items, first) => {
+        if (first)
+          this.writeInventoryStatementHead(sheet, messages, location, day, dto);
+        for (const item of items) {
+          number += 1;
+          const row = sheet.addRow([
+            number,
+            item.name,
+            item.sku ?? '',
+            productUnitLabelOf(messages.productUnit, item.unit),
+            QuantityUtils.format(item.quantityOnHand),
+            '',
+          ]);
+          this.applyInventoryStatementTableStyle(row);
+          row.commit();
+        }
+      },
+      end: (sheet) => {
+        sheet.addRow([]).commit();
+        for (const responsible of [
+          inventory.responsibleAutomation,
+          inventory.responsibleWarehouse,
+        ]) {
+          const row = sheet.addRow([
+            responsible,
+            '',
+            '',
+            inventory.signature,
+            '',
+            '',
+          ]);
+          this.addSignatureRow(row);
+          row.commit();
+        }
+      },
+    });
+  }
+
+  private writeInventoryStatementHead(
+    sheet: ExcelJS.Worksheet,
+    messages: I18nLocale,
+    location: Pick<Location, 'name'>,
+    day: string,
+    dto: InventoryStatementExportRequestDto,
+  ): void {
+    const inventory = messages.documents.inventory;
+    const common = messages.documents.common;
     sheet.columns = [
       { width: 6 },
       { width: 34 },
@@ -211,42 +259,7 @@ export class InventoryExportService {
       };
     });
     this.applyInventoryStatementTableStyle(header);
-
-    items.forEach((item, index) => {
-      const row = sheet.addRow([
-        index + 1,
-        item.name,
-        item.sku ?? '',
-        productUnitLabelOf(messages.productUnit, item.unit),
-        QuantityUtils.format(item.quantityOnHand),
-        '',
-      ]);
-      this.applyInventoryStatementTableStyle(row);
-    });
-
-    sheet.addRow([]);
-    this.addSignatureRow(
-      sheet.addRow([
-        inventory.responsibleAutomation,
-        '',
-        '',
-        inventory.signature,
-        '',
-        '',
-      ]),
-    );
-    this.addSignatureRow(
-      sheet.addRow([
-        inventory.responsibleWarehouse,
-        '',
-        '',
-        inventory.signature,
-        '',
-        '',
-      ]),
-    );
-
-    return this.workbookFile(workbook, `inventory-statement-${day}.xlsx`);
+    header.commit();
   }
 
   private toRow(
@@ -337,14 +350,5 @@ export class InventoryExportService {
     for (const column of [2, 3, 5, 6]) {
       row.getCell(column).border = { bottom: { style: 'medium' } };
     }
-  }
-
-  private workbookFile(workbook: ExcelJS.Workbook, filename: string): XlsxFile {
-    const stream = new PassThrough();
-    void workbook.xlsx
-      .write(stream)
-      .then(() => stream.end())
-      .catch((error: unknown) => stream.destroy(error as Error));
-    return { stream, filename };
   }
 }

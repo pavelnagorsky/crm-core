@@ -13,9 +13,6 @@ const db = {
 const log = {
   create: vi.fn(),
   requeue: vi.fn(),
-  findOrphans: vi.fn(),
-  assignJob: vi.fn(),
-  deleteQueuedBefore: vi.fn(),
 };
 const queue = { ready: true, send: vi.fn() };
 const delivery = {
@@ -132,23 +129,5 @@ describe('EmailOutboxService.retry', () => {
     await service.retry([failed('m1')], 'admin-1');
     expect(log.requeue).toHaveBeenCalledWith('m1', null, 'admin-1', tx);
     expect(queue.send).not.toHaveBeenCalled();
-  });
-});
-
-describe('EmailOutboxService.dispatchOrphans', () => {
-  it('queues emails logged while the queue was down, once', async () => {
-    log.findOrphans.mockResolvedValue([{ id: 'm1' }, { id: 'm2' }]);
-    log.assignJob.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    await service.dispatchOrphans();
-    expect(queue.send).toHaveBeenCalledExactlyOnceWith(
-      [{ messageId: 'm1', jobId: expect.any(String) }],
-      tx,
-    );
-  });
-
-  it('waits while the queue is down', async () => {
-    queue.ready = false;
-    await service.dispatchOrphans();
-    expect(log.findOrphans).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Booking, Prisma } from '@prisma/client';
-import { ReadConsistency } from '../../../../shared/cache/enums/read-consistency.enum.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -13,7 +12,10 @@ import { ServiceLinePrice } from '../../../pricing/interfaces/service-line-price
 import { PromoCodeResult } from '../../../pricing/engine/interfaces/promo-code-result.interface.js';
 import { mergePromoCodeResults } from '../../../pricing/engine/promo-code-merge.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
+import { PricingMode } from '../../../pricing/enums/pricing-mode.enum.js';
+import { QuoteSubjectKind } from '../../../pricing/enums/quote-subject-kind.enum.js';
 import { PricingFacade } from '../../../pricing/pricing.facade.js';
+import { PricingSession } from '../../../pricing/session/pricing-session.js';
 import { UpdateBookingItemPriceDto } from '../../dto/update-booking-item-price.dto.js';
 import { UpdateBookingDto } from '../../dto/update-booking.dto.js';
 import { BookingRepricingMode } from '../../enums/booking-repricing-mode.enum.js';
@@ -29,7 +31,6 @@ import {
 } from '../../rules/booking-discount-choice.rules.js';
 import { servicesTotal } from '../../rules/booking-services-total.rules.js';
 import { visitTimeAt } from '../../rules/booking-visit-time.rules.js';
-import { PricingContextService } from '../../../pricing/services/pricing-context.service.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import {
   abonementChoiceMap,
@@ -61,7 +62,6 @@ const FINISHED: readonly string[] = [
 export class BookingRepricingService {
   constructor(
     private readonly pricing: PricingFacade,
-    private readonly pricingContext: PricingContextService,
     private readonly locations: LocationService,
     private readonly orders: OrdersFacade,
     private readonly abonements: BookingAbonementService,
@@ -261,14 +261,7 @@ export class BookingRepricingService {
         },
         repricing.abonementHold.items,
       );
-    await this.pricingContext.assertLimitsHeld(
-      tx,
-      booking.locationId,
-      repricing.ruleIds,
-      repricing.clientId,
-      repricing.visitStartAt,
-      booking.id,
-    );
+    await repricing.pricing.holdLimits(tx, repricing.ruleIds);
   }
 
   /** Null when the booking cannot be priced now (see PricingFacade.canPrice). */
@@ -277,19 +270,6 @@ export class BookingRepricingService {
     request: BookingRepricingRequest,
   ): Promise<BookingRepricing | null> {
     const items = this.ordered(request.items);
-    const book = await this.pricing.priceBook(
-      old.locationId,
-      ReadConsistency.FRESH,
-    );
-    if (
-      !this.pricing.canPrice(
-        book,
-        old.bundleId,
-        items.map((item) => item.serviceId),
-      )
-    )
-      return null;
-    const location = await this.locations.getBookingSettings(old.locationId);
     const visitStartAt = new Date(
       Math.min(...items.map((item) => item.startAt.getTime())),
     );
@@ -300,10 +280,8 @@ export class BookingRepricingService {
       if (picked) choice[index] = picked;
     });
     const abonementChoice = request.abonementChoice;
-    const context = await this.pricingContext.build({
-      locationId: old.locationId,
-      brandId: location.brandId,
-      timezone: location.timezone,
+    const pricing = this.pricing.open(old.locationId, PricingMode.STORE, {
+      kind: QuoteSubjectKind.VISIT,
       channel: request.channel,
       visitStartAt,
       clientId: request.clientId,
@@ -316,7 +294,16 @@ export class BookingRepricingService {
       bookingId: old.id,
       bookedAt: request.bookedAt,
     });
-    const quote = this.pricing.quoteWithBook(book, {
+    if (
+      !this.pricing.canPrice(
+        await pricing.book(),
+        old.bundleId,
+        items.map((item) => item.serviceId),
+      )
+    )
+      return null;
+    const location = await this.locations.getBookingSettings(old.locationId);
+    const quote = await pricing.quoteServices({
       bundleId: old.bundleId,
       lines: items.map((item, index) => ({
         serviceId: item.serviceId,
@@ -324,7 +311,6 @@ export class BookingRepricingService {
         customPrice: customPrices[index],
       })),
       visit: visitTimeAt(visitStartAt, location.timezone),
-      context,
     });
     if (request.expectedTotal !== undefined)
       this.assertExpectedTotal(
@@ -347,7 +333,7 @@ export class BookingRepricingService {
       .filter(({ item, index }) => isRepriced(item, index));
     const promoCode = request.keepPromoCode
       ? request.promoCode
-      : await this.appliedPromoCode(old, request, location, {
+      : await this.appliedPromoCode(old, request, pricing, {
           servicesCode: quote.promoCode,
           visitStartAt,
           // Σ listPrice the booking will have: new prices of re-priced items, the rest kept.
@@ -390,6 +376,7 @@ export class BookingRepricingService {
       ),
       clientId: request.clientId,
       visitStartAt,
+      pricing,
       abonementHold:
         abonementChoice === undefined
           ? null
@@ -412,7 +399,7 @@ export class BookingRepricingService {
   private async appliedPromoCode(
     old: BookingWithItems,
     request: BookingRepricingRequest,
-    location: { brandId: string; timezone: string },
+    pricing: PricingSession,
     services: {
       servicesCode: PromoCodeResult | null;
       visitStartAt: Date;
@@ -422,21 +409,18 @@ export class BookingRepricingService {
     if (services.servicesCode?.status === PromoCodeStatus.APPLIED)
       return services.servicesCode.code;
     if (!request.promoCode) return null;
+    // Products of the visit order go by the booking channel, from the same price book.
     const products = await this.orders.quoteVisitDrafts(
-      {
-        id: old.locationId,
-        brandId: location.brandId,
-        timezone: location.timezone,
-      },
-      {
-        bookingId: old.id,
-        startAt: services.visitStartAt,
-        bookedAt: old.createdAt,
+      pricing.forSubject({
+        kind: QuoteSubjectKind.VISIT,
         channel: promotionChannelOf(old.channel),
+        visitStartAt: services.visitStartAt,
         clientId: request.clientId,
         promoCode: request.promoCode,
-        servicesListTotal: services.servicesListTotal,
-      },
+        bookingId: old.id,
+      }),
+      old.id,
+      services.servicesListTotal,
     );
     const merged = mergePromoCodeResults(
       services.servicesCode,

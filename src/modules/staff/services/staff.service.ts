@@ -12,6 +12,8 @@ import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.
 import { BillingFacade } from '../../billing/billing.facade.js';
 import { UsageResource } from '../../billing/enums/usage-resource.enum.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { enumOrder } from '../../../shared/database/enum-order.js';
+import { keysetWhere } from '../../../shared/database/keyset-where.js';
 import { stableOrderBy } from '../../../shared/database/stable-order-by.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -24,7 +26,7 @@ import { AccessService } from '../../access/services/access.service.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
-import { STAFF_AUDIT_FIELDS } from '../../audit/fields/staff.fields.js';
+import { STAFF_AUDIT_FIELDS } from '../fields/staff.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import {
@@ -939,17 +941,12 @@ export class StaffService {
     dto: StaffSearchRequestDto,
   ): Promise<PaginatedResult<StaffWithServiceCount>> {
     const where = this.buildWhere(locationId, dto);
-
-    const direction = dto.orderDirection ?? OrderDirection.DESC;
-    const orderBy: Prisma.StaffOrderByWithRelationInput = {
-      [dto.orderBy ?? StaffSearchOrderBy.CREATED_AT]: direction,
-    };
-
     const findArgs: Prisma.StaffFindManyArgs = {
       where,
-      orderBy: stableOrderBy(orderBy, direction),
+      orderBy: this.searchOrder(dto),
       include: staffViewInclude,
     };
+    // Pickers load every row at once.
     if (!dto.isExport) {
       findArgs.skip = (dto.page - 1) * dto.pageSize;
       findArgs.take = dto.pageSize;
@@ -961,6 +958,55 @@ export class StaffService {
     ]);
 
     return { items, totalItems };
+  }
+
+  /** Up to `take` staff members after `after` in the list order and filters, for the export. */
+  async exportPage(
+    locationId: string,
+    filter: StaffFilterDto,
+    after: StaffWithServiceCount | null,
+    take: number,
+  ): Promise<StaffWithServiceCount[]> {
+    const where = this.buildWhere(locationId, filter);
+    const orderBy = this.searchOrder(filter);
+    const statuses = await enumOrder(this.db, 'StaffStatus');
+    return this.db.staff.findMany({
+      where: after
+        ? {
+            AND: [
+              where,
+              keysetWhere<Prisma.StaffWhereInput>(orderBy, after, {
+                status: statuses,
+              }),
+            ],
+          }
+        : where,
+      orderBy,
+      include: staffViewInclude,
+      take,
+    });
+  }
+
+  /** Nullable fields name where NULL goes (the Postgres default), so the export can walk them. */
+  private searchOrder(
+    filter: Pick<StaffFilterDto, 'orderBy' | 'orderDirection'>,
+  ): Prisma.StaffOrderByWithRelationInput[] {
+    const direction = filter.orderDirection ?? OrderDirection.DESC;
+    const field = filter.orderBy ?? StaffSearchOrderBy.CREATED_AT;
+    const nullable =
+      field === StaffSearchOrderBy.PHONE ||
+      field === StaffSearchOrderBy.ROLE_TITLE;
+    return stableOrderBy<Prisma.StaffOrderByWithRelationInput>(
+      nullable
+        ? {
+            [field]: {
+              sort: direction,
+              nulls: direction === OrderDirection.ASC ? 'last' : 'first',
+            },
+          }
+        : { [field]: direction },
+      direction,
+    );
   }
 
   resolveStaffForService(

@@ -75,7 +75,6 @@ export class CertificatesController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport ?? false,
       ),
     );
   }

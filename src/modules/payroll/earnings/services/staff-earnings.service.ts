@@ -245,10 +245,8 @@ export class StaffEarningsService {
       where,
       orderBy: this.earningOrder(dto),
     };
-    if (!dto.isExport) {
-      findArgs.skip = (dto.page - 1) * dto.pageSize;
-      findArgs.take = dto.pageSize;
-    }
+    findArgs.skip = (dto.page - 1) * dto.pageSize;
+    findArgs.take = dto.pageSize;
 
     const [items, totalItems] = await this.db.$transaction([
       this.db.staffEarning.findMany(findArgs),
@@ -271,10 +269,8 @@ export class StaffEarningsService {
     const orderBy = this.earningOrder(dto);
 
     const findArgs: Prisma.StaffEarningFindManyArgs = { where, orderBy };
-    if (!dto.isExport) {
-      findArgs.skip = (dto.page - 1) * dto.pageSize;
-      findArgs.take = dto.pageSize;
-    }
+    findArgs.skip = (dto.page - 1) * dto.pageSize;
+    findArgs.take = dto.pageSize;
 
     const [items, totalItems] = await this.db.$transaction([
       this.db.staffEarning.findMany(findArgs),

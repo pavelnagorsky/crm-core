@@ -16,6 +16,8 @@ import { AppException } from '../../shared/exceptions/app.exception.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
 import { OrderPricingCalculator } from '../orders/calculators/order-pricing.calculator.js';
 import { PricingFacade } from '../pricing/pricing.facade.js';
+import { PricingMode } from '../pricing/enums/pricing-mode.enum.js';
+import { PricingSession } from '../pricing/session/pricing-session.js';
 import { PricingSnapshotService } from '../pricing/services/pricing-snapshot.service.js';
 import { PriceRuleRecord } from '../pricing/interfaces/price-rule-record.interface.js';
 import { priceRuleRecord } from '../pricing/testing/price-rule-record.factory.js';
@@ -27,13 +29,17 @@ import { PublicCreateBookingDto } from './dto/public-create-booking.dto.js';
 import { ManualCreateBookingDto } from './dto/manual-create-booking.dto.js';
 import { BookingChannel } from './enums/booking-channel.enum.js';
 import { BookingStatus } from './enums/booking-status.enum.js';
-import { TrafficSource } from '../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../booking-traffic/enums/traffic-source.enum.js';
 import { BookingCreated } from './events/booking.events.js';
 import { BookingEventsService } from './services/booking-events.service.js';
 import { BookingReservationService } from './services/booking-reservation.service.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
 import { BookingStaffLoadService } from './services/booking-staff-load.service.js';
-import { pricingContextStub } from '../pricing/testing/pricing-context.stub.js';
+import {
+  pricingContextStub,
+  pricingSubjects,
+} from '../pricing/testing/pricing-context.stub.js';
+import { PricingContextService } from '../pricing/services/pricing-context.service.js';
 import { BookingSelectionService } from './services/booking-selection.service.js';
 import { AbonementChoiceMode } from '../pricing/engine/enums/abonement-choice-mode.enum.js';
 import { phoneGuardStub } from './testing/phone-guard.stub.js';
@@ -528,16 +534,23 @@ describe('BookingCreateFacade pricing', () => {
       belowCost: false,
     });
     // Products are priced in the context of the booking being made, as its order will be.
-    const [locationId, , visit, products, consistency, access] =
-      orders.priceVisitProducts.mock.calls[0];
-    expect(locationId).toBe('business-1');
-    expect(visit).toMatchObject({
-      bookingId: null,
-      startAt: null,
+    const [pricing, visit, products, access] = orders.priceVisitProducts.mock
+      .calls[0] as unknown as [
+      PricingSession,
+      { bookingId: string | null; servicesListTotal: Prisma.Decimal },
+      unknown[],
+      unknown,
+    ];
+    // The session of the window: services and products from one price book.
+    expect(pricing.locationId).toBe('business-1');
+    expect(pricing.mode).toBe(PricingMode.PREVIEW);
+    expect(pricing.subject).toMatchObject({
+      visitStartAt: null,
       channel: PromotionChannel.ONLINE,
       clientId: null,
       promoCode: null,
     });
+    expect(visit.bookingId).toBeNull();
     // The service list price, not its custom price.
     expect(visit.servicesListTotal.toFixed(2)).toBe('50.00');
     expect(products).toEqual([
@@ -547,7 +560,6 @@ describe('BookingCreateFacade pricing', () => {
         customUnitPrice: '15.00',
       }),
     ]);
-    expect(consistency).toBe(ReadConsistency.CACHED);
     expect(access).toEqual({ canReadPurchaseCost: false });
     expect(db.$transaction).not.toHaveBeenCalled();
   });
@@ -1602,13 +1614,17 @@ describe('BookingCreateFacade custom time', () => {
       { ...dto, promoCode: 'GOODS', products },
       actor,
     );
-    const [, , visit, , consistency] = orders.priceVisitProducts.mock.calls[0];
-    expect(visit).toMatchObject({
-      bookingId: null,
+    const [pricing, visit] = orders.priceVisitProducts.mock.calls[0] as unknown as [
+      PricingSession,
+      { bookingId: string | null },
+    ];
+    expect(visit.bookingId).toBeNull();
+    // Fixed prices of the booking: fresh, for the client the booking gets.
+    expect(pricing.mode).toBe(PricingMode.STORE);
+    expect(pricing.subject).toMatchObject({
       channel: PromotionChannel.ADMIN,
       promoCode: 'GOODS',
     });
-    expect(consistency).toBe(ReadConsistency.FRESH);
     const created = tx.booking.create.mock.calls[0][0] as unknown as {
       data: { promoCode: string | null };
     };
@@ -2474,15 +2490,17 @@ describe('BookingCreateFacade online price', () => {
     const { service } = customTimeSetup();
     const internals = service as unknown as {
       abonements: { phoneTokenMatches: ReturnType<typeof vi.fn> };
-      pricingContext: { build: ReturnType<typeof vi.fn> };
+      pricing: { subjects: PricingContextService };
     };
+    const lastSubject = () =>
+      pricingSubjects(internals.pricing.subjects).at(-1);
     await service.createPublicBooking(
       'business-1',
       online,
       publicAttribution,
       directTraffic,
     );
-    expect(internals.pricingContext.build).toHaveBeenLastCalledWith(
+    expect(lastSubject()).toEqual(
       expect.objectContaining({
         abonements: false,
         abonementChoice: undefined,
@@ -2510,7 +2528,7 @@ describe('BookingCreateFacade online price', () => {
       'token',
       online.phone,
     );
-    expect(internals.pricingContext.build).toHaveBeenLastCalledWith(
+    expect(lastSubject()).toEqual(
       expect.objectContaining({
         abonements: true,
         abonementChoice: {
@@ -2806,6 +2824,7 @@ function createBookingService(
           load(),
       } as never,
     ),
+    pricingContextStub(),
   );
   const scheduling = new BookingSchedulingService(
     db,
@@ -2823,7 +2842,6 @@ function createBookingService(
       services,
       orders,
       pricing,
-      pricingContextStub(),
       editedBookings as never,
       scheduling,
       staff as never,
@@ -2844,7 +2862,7 @@ function createBookingService(
     billing as never,
     { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
     orders,
-    pricingContextStub(),
+    pricing,
     loyalty,
     bookingAbonementStub(),
   );

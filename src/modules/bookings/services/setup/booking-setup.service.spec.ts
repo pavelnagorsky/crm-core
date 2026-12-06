@@ -15,7 +15,6 @@ import { PricingRuleEntry } from '../../../pricing/engine/interfaces/pricing-rul
 import { BookingSetupService } from './booking-setup.service.js';
 import { PromotionChannel } from '../../../pricing/engine/enums/promotion-channel.enum.js';
 import { PromotionClientFilter } from '../../../pricing/engine/enums/promotion-client-filter.enum.js';
-import { pricingContextStub } from '../../../pricing/testing/pricing-context.stub.js';
 
 const money = (value: string) => new Prisma.Decimal(value);
 
@@ -117,7 +116,6 @@ function setup(
     (options.scheduling ?? { schedule: vi.fn() }) as never,
     billing as never,
     options.pricing ?? createPricingFacadeStub(),
-    pricingContextStub(),
     {
       listForBookingSetup: vi.fn().mockResolvedValue({ promotions: options.promotions ?? [], hasPromoCodes: false }),
     } as never,

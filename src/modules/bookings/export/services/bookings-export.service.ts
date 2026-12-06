@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { BookingTrafficTouch } from '@prisma/client';
+import { ExportService } from '../../../../shared/export/export.service.js';
 import { labelOf } from '../../../../shared/i18n/label-of.js';
-import { trafficSourceLabel } from '../../../../shared/traffic/rules/traffic-source-label.js';
+import { trafficSourceLabel } from '../../../booking-traffic/rules/traffic-source-label.js';
 import {
   DEFAULT_LANG,
   LocaleService,
@@ -11,7 +12,6 @@ import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { XlsxColumn } from '../../../../shared/xlsx/interfaces/xlsx-column.interface.js';
 import { XlsxFile } from '../../../../shared/xlsx/interfaces/xlsx-file.interface.js';
-import { XlsxUtils } from '../../../../shared/xlsx/xlsx.utils.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { BookingsFacade } from '../../bookings.facade.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
@@ -46,6 +46,7 @@ export class BookingsExportService {
     private readonly bookings: BookingsFacade,
     private readonly locations: LocationService,
     private readonly locale: LocaleService,
+    private readonly exports: ExportService,
   ) {}
 
   async stream(
@@ -77,47 +78,46 @@ export class BookingsExportService {
       { header: text.cancellationReason, key: 'cancellationReason', width: 40 },
       { header: text.createdAt, key: 'createdAt' },
     ];
-    const [{ timezone }, { items }] = await Promise.all([
-      this.locations.getLocale(locationId),
-      this.bookings.search(locationId, {
-        search: dto.search,
-        status: dto.status,
-        staffIds: dto.staffIds,
-        clientId: dto.clientId,
-        catalogItemIds: dto.catalogItemIds,
-        startFrom: dto.startFrom,
-        startTo: dto.startTo,
-        createdFrom: dto.createdFrom,
-        createdTo: dto.createdTo,
-        startDateFrom: dto.startDateFrom,
-        startDateTo: dto.startDateTo,
-        createdDateFrom: dto.createdDateFrom,
-        createdDateTo: dto.createdDateTo,
-        channels: dto.channels,
-        trafficSources: dto.trafficSources,
-        trafficSourceNotSet: dto.trafficSourceNotSet,
-        trafficSourceDetail: dto.trafficSourceDetail,
-        utmCampaign: dto.utmCampaign,
-        newClientsOnly: dto.newClientsOnly,
-        orderBy: dto.orderBy,
-        orderDirection: dto.orderDirection,
-        page: 1,
-        pageSize: 1,
-        isExport: true,
-      }),
-    ]);
-    const touches = await this.bookings.findTrafficTouches(
-      items.map((booking) => booking.id),
-    );
-    return XlsxUtils.table(
-      items.flatMap((booking) =>
-        this.toRows(booking, touches.get(booking.id), messages, timezone),
-      ),
-      columns,
-      'bookings',
-      text.sheet,
+    const filter: BookingExportRequestDto = {
+      search: dto.search,
+      status: dto.status,
+      staffIds: dto.staffIds,
+      clientId: dto.clientId,
+      catalogItemIds: dto.catalogItemIds,
+      startFrom: dto.startFrom,
+      startTo: dto.startTo,
+      createdFrom: dto.createdFrom,
+      createdTo: dto.createdTo,
+      startDateFrom: dto.startDateFrom,
+      startDateTo: dto.startDateTo,
+      createdDateFrom: dto.createdDateFrom,
+      createdDateTo: dto.createdDateTo,
+      channels: dto.channels,
+      trafficSources: dto.trafficSources,
+      trafficSourceNotSet: dto.trafficSourceNotSet,
+      trafficSourceDetail: dto.trafficSourceDetail,
+      utmCampaign: dto.utmCampaign,
+      newClientsOnly: dto.newClientsOnly,
+      orderBy: dto.orderBy,
+      orderDirection: dto.orderDirection,
+    };
+    const { timezone } = await this.locations.getLocale(locationId);
+    return this.exports.table<BookingWithItems, BookingRow>({
+      basename: 'bookings',
+      sheet: text.sheet,
       timezone,
-    );
+      columns,
+      page: (after, take) =>
+        this.bookings.exportPage(locationId, filter, after, take),
+      mapRows: async (items) => {
+        const touches = await this.bookings.findTrafficTouches(
+          items.map((booking) => booking.id),
+        );
+        return items.flatMap((booking) =>
+          this.toRows(booking, touches.get(booking.id), messages, timezone),
+        );
+      },
+    });
   }
 
   private toRows(

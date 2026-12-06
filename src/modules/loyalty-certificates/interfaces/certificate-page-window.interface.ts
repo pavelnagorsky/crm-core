@@ -1,6 +1,5 @@
-/** A page window; no window for an export. */
+/** A page window. */
 export interface PageWindow {
   page: number;
   pageSize: number;
-  isExport?: boolean;
 }

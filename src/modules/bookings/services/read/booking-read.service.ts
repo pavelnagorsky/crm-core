@@ -1,14 +1,18 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { BookingTrafficTouch, Prisma } from '@prisma/client';
+import { enumOrder } from '../../../../shared/database/enum-order.js';
+import { keysetWhere } from '../../../../shared/database/keyset-where.js';
 import { stableOrderBy } from '../../../../shared/database/stable-order-by.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.interface.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
 import { BookingSearchRequestDto } from '../../dto/booking-search-request.dto.js';
+import { BookingExportRequestDto } from '../../export/dto/booking-export-request.dto.js';
 import { BookingSearchOrderBy } from '../../enums/booking-search-order-by.enum.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingItemChoiceRow } from '../../interfaces/booking-item-choice-row.interface.js';
+import { BookingPrices } from '../../interfaces/booking-prices.interface.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { BookingTrafficDetails } from '../../interfaces/booking-traffic-details.interface.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
@@ -121,22 +125,69 @@ export class BookingReadService {
       return this.searchByChargedPrice(where, dto, direction);
     }
 
-    const findArgs: Prisma.BookingFindManyArgs = {
-      where,
-      orderBy: stableOrderBy(this.searchOrderBy(orderBy, direction), direction),
-      include: bookingWithItemsInclude,
-    };
-    if (!dto.isExport) {
-      findArgs.skip = (dto.page - 1) * dto.pageSize;
-      findArgs.take = dto.pageSize;
-    }
-
     const [items, totalItems] = await Promise.all([
-      this.db.booking.findMany(findArgs) as Promise<BookingWithItems[]>,
+      this.db.booking.findMany({
+        where,
+        orderBy: stableOrderBy(
+          this.searchOrderBy(orderBy, direction),
+          direction,
+        ),
+        include: bookingWithItemsInclude,
+        skip: (dto.page - 1) * dto.pageSize,
+        take: dto.pageSize,
+      }),
       this.db.booking.count({ where }),
     ]);
 
     return { items, totalItems };
+  }
+
+  /**
+   * Up to `take` bookings after `after` in the list order and filters, for the export.
+   * `timezone` as in `search`.
+   */
+  async exportPage(
+    locationId: string,
+    filter: BookingExportRequestDto,
+    timezone: string | undefined,
+    after: BookingWithItems | null,
+    take: number,
+  ): Promise<BookingWithItems[]> {
+    const where = this.buildSearchWhere(
+      locationId,
+      filter,
+      undefined,
+      timezone,
+    );
+    const direction = filter.orderDirection ?? OrderDirection.DESC;
+    const order = filter.orderBy ?? BookingSearchOrderBy.START_AT;
+    if (order === BookingSearchOrderBy.PRICE)
+      return this.exportPageByChargedPrice(where, direction, after, take);
+
+    const orderBy = stableOrderBy(
+      this.searchOrderBy(order, direction),
+      direction,
+    );
+    const enums: Record<string, string[]> = after
+      ? {
+          status: await enumOrder(this.db, 'BookingStatus'),
+          channel: await enumOrder(this.db, 'BookingChannel'),
+          trafficSource: await enumOrder(this.db, 'TrafficSource'),
+        }
+      : {};
+    return this.db.booking.findMany({
+      where: after
+        ? {
+            AND: [
+              where,
+              keysetWhere<Prisma.BookingWhereInput>(orderBy, after, enums),
+            ],
+          }
+        : where,
+      orderBy,
+      include: bookingWithItemsInclude,
+      take,
+    });
   }
 
   async getStatusCounts(
@@ -383,20 +434,58 @@ export class BookingReadService {
       this.db.booking.findMany({ where, include: bookingWithItemsInclude }),
       this.db.booking.count({ where }),
     ]);
-    const multiplier = direction === OrderDirection.ASC ? 1 : -1;
-    const ordered = all.sort((a, b) => {
-      const aTotal = this.bookingChargedTotal(a);
-      const bTotal = this.bookingChargedTotal(b);
-      const priceOrder = aTotal.comparedTo(bTotal) * multiplier;
-      return priceOrder || a.id.localeCompare(b.id) * multiplier;
-    });
-    const items = dto.isExport
-      ? ordered
-      : ordered.slice((dto.page - 1) * dto.pageSize, dto.page * dto.pageSize);
+    const items = all
+      .sort(this.chargedPriceOrder(direction))
+      .slice((dto.page - 1) * dto.pageSize, dto.page * dto.pageSize);
     return { items, totalItems };
   }
 
-  private bookingChargedTotal(booking: BookingWithItems): Prisma.Decimal {
+  /**
+   * The total is not a column, so the order is found in memory over ids and prices only; then
+   * the page is read in full.
+   */
+  private async exportPageByChargedPrice(
+    where: Prisma.BookingWhereInput,
+    direction: OrderDirection,
+    after: BookingWithItems | null,
+    take: number,
+  ): Promise<BookingWithItems[]> {
+    const prices = await this.db.booking.findMany({
+      where,
+      select: {
+        id: true,
+        items: { select: { customPrice: true, chargedPrice: true } },
+      },
+    });
+    const order = this.chargedPriceOrder(direction);
+    const ids = prices
+      .filter((booking) => !after || order(booking, after) > 0)
+      .sort(order)
+      .slice(0, take)
+      .map((booking) => booking.id);
+    if (!ids.length) return [];
+    const rows = await this.db.booking.findMany({
+      where: { id: { in: ids } },
+      include: bookingWithItemsInclude,
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
+  }
+
+  /** By the charged total, then by id, both in `direction`. */
+  private chargedPriceOrder(
+    direction: OrderDirection,
+  ): (a: BookingPrices, b: BookingPrices) => number {
+    const multiplier = direction === OrderDirection.ASC ? 1 : -1;
+    return (a, b) => {
+      const priceOrder =
+        this.bookingChargedTotal(a).comparedTo(this.bookingChargedTotal(b)) *
+        multiplier;
+      return priceOrder || a.id.localeCompare(b.id) * multiplier;
+    };
+  }
+
+  private bookingChargedTotal(booking: BookingPrices): Prisma.Decimal {
     return booking.items.reduce(
       (sum, item) => sum.plus(item.customPrice ?? item.chargedPrice),
       new Prisma.Decimal(0),

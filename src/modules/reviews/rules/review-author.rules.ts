@@ -3,7 +3,7 @@ import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { ReviewableBooking } from '../interfaces/reviewable-booking.interface.js';
 import { ReviewWithStaff } from '../interfaces/review-with-staff.interface.js';
 
-/** "Анна К." — first name plus last-name initial; null when the author is unknown. */
+/** "Анна К." - first name plus last-name initial; null when the author is unknown. */
 export function maskAuthorName(
   review: Pick<ReviewWithStaff, 'authorFirstName' | 'authorLastName'>,
 ): string | null {

@@ -56,10 +56,8 @@ export class OrderPersistenceService {
         direction,
       ),
     };
-    if (!dto.isExport) {
-      args.skip = (dto.page - 1) * dto.pageSize;
-      args.take = dto.pageSize;
-    }
+    args.skip = (dto.page - 1) * dto.pageSize;
+    args.take = dto.pageSize;
     const [items, totalItems] = await this.db.$transaction([
       this.db.order.findMany(args),
       this.db.order.count({ where }),

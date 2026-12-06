@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { TrafficSource } from '../../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../../booking-traffic/enums/traffic-source.enum.js';
 import { FirstClientBooking } from '../../interfaces/first-client-booking.interface.js';
 
 /**

@@ -1,4 +1,3 @@
-import { PriceBook } from '../../pricing/engine/price-book.js';
 import { BookingScheduleRequest } from './booking-schedule-request.interface.js';
 
 /**
@@ -10,8 +9,6 @@ export interface BookingTeamRequest extends Omit<
   'startAt'
 > {
   startAt: Date | null;
-  /** The snapshot the caller quotes with, so ranking and quote cannot disagree. */
-  book?: PriceBook;
   /**
    * Price check: one staff member takes every item (free for each of them), ranked by the
    * price of the whole visit.

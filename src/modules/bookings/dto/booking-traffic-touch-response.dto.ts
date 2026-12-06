@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { BookingTrafficTouch } from '@prisma/client';
-import { ClickIdType } from '../../../shared/traffic/enums/click-id-type.enum.js';
+import { ClickIdType } from '../../booking-traffic/enums/click-id-type.enum.js';
 
 /** What the visitor's last touch said, as recorded with an online booking. The click id itself is never shown. */
 export class BookingTrafficTouchResponseDto {

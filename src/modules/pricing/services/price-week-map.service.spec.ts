@@ -5,6 +5,8 @@ import {
   surchargeRule,
   weekdays,
 } from '../engine/testing/pricing-snapshot.factory.js';
+import { PricingFacade } from '../pricing.facade.js';
+import { pricingContextStub } from '../testing/pricing-context.stub.js';
 import { PriceWeekMapService } from './price-week-map.service.js';
 
 const time = (hhmm: string) => new Date(`1970-01-01T${hhmm}:00.000Z`);
@@ -12,7 +14,10 @@ const time = (hhmm: string) => new Date(`1970-01-01T${hhmm}:00.000Z`);
 describe('PriceWeekMapService', () => {
   const snapshots = { load: vi.fn() };
   const staff = { resolveStaffForService: vi.fn(), listShiftsForStaff: vi.fn() };
-  const service = new PriceWeekMapService(snapshots as never, staff as never);
+  const service = new PriceWeekMapService(
+    new PricingFacade(snapshots as never, pricingContextStub()),
+    staff as never,
+  );
   // Monday 30 November 2026.
   const query = { serviceId: 'cut', weekStart: '2026-11-30' };
 

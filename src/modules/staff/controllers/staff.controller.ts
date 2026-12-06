@@ -230,9 +230,9 @@ export class StaffController {
           StaffResponseDto.fromEntity(member, summaries.get(member.id) ?? null),
         ),
         dto.page,
-        dto.pageSize,
+        // All rows make one page.
+        dto.isExport ? Math.max(totalItems, 1) : dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

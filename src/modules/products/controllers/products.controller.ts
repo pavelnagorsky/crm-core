@@ -174,7 +174,6 @@ export class ProductsController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }
@@ -314,7 +313,6 @@ export class ProductsController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

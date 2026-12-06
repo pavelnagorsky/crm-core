@@ -9,8 +9,8 @@ import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { assignStaff } from '../../../shared/scheduling/assign-staff.js';
-import { normalizeStaffAssignments } from '../../../shared/scheduling/normalize-staff-assignments.js';
+import { assignStaff } from '../../calendar/rules/assign-staff.js';
+import { normalizeStaffAssignments } from '../../calendar/rules/normalize-staff-assignments.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { PriceBook } from '../../pricing/engine/price-book.js';
 import { VisitTime } from '../../pricing/engine/interfaces/visit-time.interface.js';
@@ -187,7 +187,7 @@ export class BookingSchedulingService {
           }));
         }),
       ),
-      request.book ?? this.pricing.priceBook(locationId, request.prices),
+      request.pricing.book(),
     ]);
     const staffIds = [
       ...new Set(candidates.flatMap((group) => group.map((staff) => staff.id))),

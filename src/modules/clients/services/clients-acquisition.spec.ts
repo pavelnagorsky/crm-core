@@ -1,6 +1,6 @@
 import { Client } from '@prisma/client';
 import { ACTIVE_BRAND_WHERE } from '../../../shared/database/active-business.where.js';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { ClientSearchRequestDto } from '../dto/client-search-request.dto.js';
 import { CreateClientDto } from '../dto/create-client.dto.js';

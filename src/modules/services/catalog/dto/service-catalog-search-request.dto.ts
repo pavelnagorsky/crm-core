@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsEnum,
   IsInt,
   IsOptional,
@@ -11,6 +12,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { PaginationRequestDto } from '../../../../shared/dto/pagination-request.dto.js';
+import { ParseBoolean } from '../../../../shared/transforms/parse-boolean.transform.js';
 import { ServiceCatalogKind } from '../../enums/service-catalog-kind.enum.js';
 import { ServiceSearchOrderBy } from '../../enums/service-search-order-by.enum.js';
 import { ServiceStatus } from '../../enums/service-status.enum.js';
@@ -66,4 +68,15 @@ export class ServiceCatalogSearchRequestDto extends PaginationRequestDto<Service
   @IsOptional()
   @IsEnum(ServiceCatalogKind)
   kind?: ServiceCatalogKind;
+
+  /** Pickers load all rows at once. */
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    description: 'All rows at once, ignoring the page',
+  })
+  @IsOptional()
+  @IsBoolean()
+  @ParseBoolean()
+  isExport?: boolean;
 }

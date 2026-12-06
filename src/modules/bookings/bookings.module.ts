@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
+import { ExportModule } from '../../shared/export/export.module.js';
 import { I18nModule } from '../../shared/i18n/i18n.module.js';
 import { RateLimitModule } from '../../shared/rate-limit/rate-limit.module.js';
 import { AccessModule } from '../access/access.module.js';
@@ -24,7 +25,7 @@ import { BookingClientController } from './controllers/booking-client.controller
 import { BookingLinkController } from './controllers/booking-link.controller.js';
 import { PublicSlotsController } from './controllers/public-slots.controller.js';
 import { BookingsExportService } from './export/services/bookings-export.service.js';
-import { BookingClientTokenModule } from '../../shared/booking-client-token/booking-client-token.module.js';
+import { BookingClientTokenModule } from './booking-client-token.module.js';
 import { BookingClientService } from './services/booking-client.service.js';
 import { BookingLinkTokenService } from './services/booking-link-token.service.js';
 import { BookingAccessService } from './services/booking-access.service.js';
@@ -69,6 +70,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
 @Module({
   imports: [
     BookingClientTokenModule,
+    ExportModule,
     PassportModule,
     AccessModule,
     BillingCoreModule,

@@ -1,5 +1,6 @@
 import { AnyStaffRule } from '@prisma/client';
 import { PriceBook } from '../../pricing/engine/price-book.js';
+import { PricingSession } from '../../pricing/session/pricing-session.js';
 import {
   pricingSnapshot,
   pricingStaff,
@@ -52,7 +53,7 @@ describe('BookingStaffingPreviewService', () => {
     staffId: null,
     date: '2026-12-04',
     time: '18:00',
-    book,
+    pricing: { book: async () => book } as unknown as PricingSession,
   };
 
   beforeEach(() => {

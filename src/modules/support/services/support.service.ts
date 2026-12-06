@@ -111,9 +111,8 @@ export class SupportService {
         { [dto.orderBy ?? SupportRequestOrderBy.CREATED_AT]: direction },
         direction,
       ),
-      ...(dto.isExport
-        ? {}
-        : { skip: (dto.page - 1) * dto.pageSize, take: dto.pageSize }),
+      skip: (dto.page - 1) * dto.pageSize,
+      take: dto.pageSize,
     } satisfies Prisma.SupportRequestFindManyArgs;
     const [items, totalItems] = await this.db.$transaction([
       this.db.supportRequest.findMany(args),

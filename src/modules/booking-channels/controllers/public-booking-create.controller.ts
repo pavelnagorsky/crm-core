@@ -22,7 +22,7 @@ import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { PublicBookingCreatedResponseDto } from '../../bookings/dto/public-booking-created-response.dto.js';
 import { ClientBookingResponseDto } from '../../bookings/dto/client-booking-response.dto.js';
-import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
+import { BookingClientTokenService } from '../../bookings/services/booking-client-token.service.js';
 import {
   clientIp,
   requestOrigin,

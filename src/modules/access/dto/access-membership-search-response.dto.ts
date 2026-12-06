@@ -11,9 +11,8 @@ export class AccessMembershipSearchResponseDto extends PaginationResponseDto {
     pageSize: number,
     total: number,
     version: number,
-    isExport = false,
   ) {
-    super(page, pageSize, total, isExport);
+    super(page, pageSize, total);
     this.items = items;
     this.version = version;
   }

@@ -1,37 +1,40 @@
 import { vi } from 'vitest';
-import { TimeUtils } from '../../../shared/time/time.utils.js';
-import { QuoteContext } from '../engine/interfaces/quote-context.interface.js';
-import { PricingContextRequest } from '../interfaces/pricing-context-request.interface.js';
+import { QuoteSubjectKind } from '../enums/quote-subject-kind.enum.js';
+import { QuoteSubject } from '../interfaces/quote-subject.interface.js';
+import { SubjectFacts } from '../interfaces/subject-facts.interface.js';
 import { PricingContextService } from '../services/pricing-context.service.js';
 
 /**
- * PricingContextService without a database: an unknown client (or `client`), no promotion
- * uses, the rest from the request. assertLimitsHeld passes.
+ * PricingContextService without a database: an unknown client, no promotion uses, no
+ * abonements, the location in `timezone`. The limit checks and locks pass.
  */
 export function pricingContextStub(
-  overrides: Partial<QuoteContext> = {},
+  timezone = 'UTC',
+  overrides: Partial<SubjectFacts> = {},
 ): PricingContextService {
   return {
-    build: vi.fn((request: PricingContextRequest): Promise<QuoteContext> => {
-      const now = request.now ?? new Date();
-      return Promise.resolve({
-        channel: request.channel,
-        nowMs: now.getTime(),
-        today: TimeUtils.zonedDateStr(now, request.timezone ?? 'UTC'),
-        visitStartMs: request.visitStartAt?.getTime() ?? null,
-        client: {
-          known: false,
+    facts: vi.fn(
+      (_locationId: string, subject: QuoteSubject): Promise<SubjectFacts> =>
+        Promise.resolve({
+          timezone,
+          now:
+            subject.kind === QuoteSubjectKind.SALE
+              ? subject.at
+              : (subject.now ?? new Date()),
+          edited: null,
+          client: undefined,
           isNew: false,
-          birthday: null,
-          servicesDiscountBp: null,
-          productsDiscountBp: null,
-        },
-        promoCode: request.promoCode ?? null,
-        usage: {},
-        ...(request.choice && { choice: request.choice }),
-        ...overrides,
-      });
-    }),
+          usage: {},
+          abonements: [],
+          ...overrides,
+        }),
+    ),
     assertLimitsHeld: vi.fn().mockResolvedValue(undefined),
+    lockLimits: vi.fn().mockResolvedValue(undefined),
   } as unknown as PricingContextService;
+}
+
+/** Subjects whose facts the stub was asked for, in call order. */
+export function pricingSubjects(stub: PricingContextService): QuoteSubject[] {
+  return vi.mocked(stub.facts).mock.calls.map(([, subject]) => subject);
 }

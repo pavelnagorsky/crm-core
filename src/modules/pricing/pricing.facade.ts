@@ -4,11 +4,13 @@ import {
   PriceValueType as PrismaPriceValueType,
   Prisma,
 } from '@prisma/client';
-import { ReadConsistency } from '../../shared/cache/enums/read-consistency.enum.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../shared/money/money.utils.js';
-import { TimeUtils } from '../../shared/time/time.utils.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
+import { PricingMode } from './enums/pricing-mode.enum.js';
+import { QuoteSubject } from './interfaces/quote-subject.interface.js';
+import { PricingSession } from './session/pricing-session.js';
+import { PricingContextService } from './services/pricing-context.service.js';
 import { BundlePricingMode } from './engine/enums/bundle-pricing-mode.enum.js';
 import { DiscountChoiceMode } from './engine/enums/discount-choice-mode.enum.js';
 import { PriceAdjustmentKind } from './engine/enums/price-adjustment-kind.enum.js';
@@ -43,29 +45,48 @@ const QUANTITY_SCALE = 3;
 /** Prices and promotions: the one place that computes what a sale line costs. */
 @Injectable()
 export class PricingFacade {
-  constructor(private readonly snapshots: PricingSnapshotService) {}
+  constructor(
+    private readonly snapshots: PricingSnapshotService,
+    private readonly subjects: PricingContextService,
+  ) {}
 
   /**
-   * Price layers of the service lines of one visit, surcharges by `request.visit`,
-   * discounts by `request.context`. FRESH when the result is stored (booking creation),
-   * CACHED when it is only shown.
+   * Prices of one request (docs/refactoring-plan.md, D5). PREVIEW: prices only shown, from the
+   * cached snapshot. STORE: prices that are written, from a fresh snapshot; with `tx` the facts
+   * are read in it and the limited promotions are locked until it ends. Without a subject there
+   * are no discounts.
    */
-  async quoteServices(
+  open(
     locationId: string,
-    request: ServicePriceRequest,
-    consistency: ReadConsistency,
-  ): Promise<ServicePriceQuote> {
-    return this.quoteWithBook(
-      await this.priceBook(locationId, consistency),
-      request,
+    mode: PricingMode,
+    subject: QuoteSubject | null = null,
+    tx?: Prisma.TransactionClient,
+  ): PricingSession {
+    return new PricingSession(
+      this,
+      this.snapshots,
+      this.subjects,
+      locationId,
+      mode,
+      subject,
+      tx,
     );
   }
 
   /**
-   * Same as quoteServices over a price book the caller already loaded, so one request
-   * ranks staff and quotes the visit from a single snapshot. A discount an administrator
-   * picked (context.choice RULE or CLIENT_DISCOUNT) that does not apply to its line is a
-   * 409 PROMOTION_NOT_APPLICABLE with { lineIndex, ruleId, reason }; a stored one
+   * Locks the limited promotions of the location until `tx` ends. A write that will fix product
+   * prices takes it first, before the booking and the order (lock order: payment key, limited
+   * promotions, booking, slots, order).
+   */
+  lockLimits(tx: Prisma.TransactionClient, locationId: string): Promise<void> {
+    return this.subjects.lockLimits(tx, locationId);
+  }
+
+  /**
+   * Service lines of one visit over a price book (PricingSession.book), so one request ranks
+   * staff and quotes the visit from a single snapshot. A discount an administrator picked
+   * (context.choice RULE or CLIENT_DISCOUNT) that does not apply to its line is a 409
+   * PROMOTION_NOT_APPLICABLE with { lineIndex, ruleId, reason }; a stored one
    * (fallbackToAuto) gives the line the best discount instead.
    */
   quoteWithBook(
@@ -99,25 +120,9 @@ export class PricingFacade {
   }
 
   /**
-   * Product lines of one visit order or sale (docs/pricing-stage7-api.md): retail price of
-   * the date, one best discount per line, custom price. FRESH when the result is stored
-   * (confirmation), CACHED when it is only shown or kept in a draft.
-   */
-  async quoteProducts(
-    locationId: string,
-    request: ProductPriceRequest,
-    consistency: ReadConsistency,
-  ): Promise<ProductPriceQuote> {
-    return this.quoteProductsWithBook(
-      await this.priceBook(locationId, consistency),
-      request,
-    );
-  }
-
-  /**
-   * Same as quoteProducts over a price book the caller already loaded (a booking window
-   * prices services and products from one snapshot). A product the book does not sell is a
-   * 409 ORDER_PRODUCT_NOT_SELLABLE. A discount an administrator picked that does not apply
+   * Product lines of one visit order or sale over a price book (docs/pricing-stage7-api.md):
+   * retail price of the date, one best discount per line, custom price. A product the book
+   * does not sell is a 409 ORDER_PRODUCT_NOT_SELLABLE. A discount an administrator picked that does not apply
    * is a 409 PROMOTION_NOT_APPLICABLE with { lineIndex, ruleId, reason, productId }; a stored
    * one (fallbackToAuto) gives the line the best discount instead.
    */
@@ -170,21 +175,6 @@ export class PricingFacade {
       total: MoneyUtils.fromMinor(quote.total),
       promoCode: quote.promoCode,
     };
-  }
-
-  /**
-   * Prices of the location indexed for many lookups in one request: ranking "any staff"
-   * candidates, slot prices, staff prices in the booking catalog. Money in minor units.
-   */
-  async priceBook(
-    locationId: string,
-    consistency: ReadConsistency,
-  ): Promise<PriceBook> {
-    const snapshot = await this.snapshots.load(locationId, consistency);
-    return new PriceBook(
-      snapshot,
-      TimeUtils.zonedDateStr(new Date(), snapshot.timezone),
-    );
   }
 
   /** Lines must be priced services; bundle lines are exactly the bundle items. */

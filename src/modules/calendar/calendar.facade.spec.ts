@@ -112,6 +112,7 @@ describe('CalendarFacade.update', () => {
         location: { deletedAt: null, brand: { deletedAt: null } },
         id: 'event-1',
         locationId: 'biz',
+        type: { not: 'BOOKING' },
       },
     });
     expect(tx.calendarEventCancelledOccurrence.upsert).toHaveBeenCalledWith({

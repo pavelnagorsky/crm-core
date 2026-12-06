@@ -1,9 +1,8 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
-import { assignStaff } from '../../../../shared/scheduling/assign-staff.js';
-import { normalizeStaffAssignments } from '../../../../shared/scheduling/normalize-staff-assignments.js';
-import { ReadConsistency } from '../../../../shared/cache/enums/read-consistency.enum.js';
+import { assignStaff } from '../../../calendar/rules/assign-staff.js';
+import { normalizeStaffAssignments } from '../../../calendar/rules/normalize-staff-assignments.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -37,7 +36,9 @@ import { PromotionChannel } from '../../../pricing/engine/enums/promotion-channe
 import { QuoteContext } from '../../../pricing/engine/interfaces/quote-context.interface.js';
 import { PriceBook } from '../../../pricing/engine/price-book.js';
 import { ResolvedBookingItem } from '../../interfaces/resolved-booking-item.interface.js';
-import { PricingContextService } from '../../../pricing/services/pricing-context.service.js';
+import { PricingMode } from '../../../pricing/enums/pricing-mode.enum.js';
+import { QuoteSubjectKind } from '../../../pricing/enums/quote-subject-kind.enum.js';
+import { PricingSession } from '../../../pricing/session/pricing-session.js';
 import { PromotionPublicService } from '../../../pricing/services/promotion-public.service.js';
 import { bookingSetupPromotionLabels } from '../../rules/booking-setup-promotions.rules.js';
 import {
@@ -56,7 +57,6 @@ export class BookingSetupService {
     private readonly scheduling: BookingSchedulingService,
     private readonly billing: BillingFacade,
     private readonly pricing: PricingFacade,
-    private readonly pricingContext: PricingContextService,
     private readonly promotions: PromotionPublicService,
   ) {}
 
@@ -69,6 +69,12 @@ export class BookingSetupService {
     { listPrices = false }: { listPrices?: boolean } = {},
   ): Promise<BookingSetup> {
     const settings = this.locationService.getBookingSettings(locationId);
+    // An unknown online client without a code.
+    const pricing = this.pricing.open(locationId, PricingMode.PREVIEW, {
+      kind: QuoteSubjectKind.VISIT,
+      channel: PromotionChannel.ONLINE,
+      visitStartAt: null,
+    });
     const [catalog, staff, products, location, isOnlineBookingAvailable, book] =
       await Promise.all([
         this.serviceCatalog.loadForBooking(locationId),
@@ -78,12 +84,10 @@ export class BookingSetupService {
         settings.then(({ brandId }) =>
           this.billing.isOnlineBookingOpen(brandId),
         ),
-        this.pricing.priceBook(locationId, ReadConsistency.CACHED),
+        pricing.book(),
       ]);
     // "From" prices include the promotions every online client gets without a code.
-    const context = await this.onlineContext(book, location, {
-      catalogFloor: true,
-    });
+    const context = await this.onlineContext(pricing, book, null, true);
     const dates = onlineBookingDates(location);
     const { promotions, hasPromoCodes } =
       book.promotionRules().length > 0
@@ -156,9 +160,10 @@ export class BookingSetupService {
       );
     }
 
+    const prices = this.pricing.open(locationId, PricingMode.PREVIEW);
     const [{ services, bundles }, book, location] = await Promise.all([
       this.serviceCatalog.loadForBooking(locationId),
-      this.pricing.priceBook(locationId, ReadConsistency.CACHED),
+      prices.book(),
       this.locationService.getBookingSettings(locationId),
     ]);
     const serviceById = new Map(
@@ -277,13 +282,20 @@ export class BookingSetupService {
         }
       : { visit: null, dates: onlineBookingDates(location) };
     // Online: the code and the client found by phone; the exact start counts lead time.
-    const context = await this.onlineContext(book, location, {
+    const pricing = prices.forSubject({
+      kind: QuoteSubjectKind.VISIT,
+      channel: PromotionChannel.ONLINE,
       visitStartAt: dto.startAt
         ? TimeUtils.localToUtc(dto.startAt, location.timezone)
         : null,
       promoCode: dto.promoCode ?? null,
       phone: dto.clientPhone ?? null,
     });
+    const context = await this.onlineContext(
+      pricing,
+      book,
+      dto.clientPhone ?? null,
+    );
     const toOption = (
       { id, name }: { id: string; name: string },
       { min, max }: PriceRange,
@@ -370,7 +382,7 @@ export class BookingSetupService {
     });
     const canAssignStaff = assignStaff(candidates, parallel) !== null;
     const preview = dto.startAt
-      ? await this.preview(locationId, dto, context)
+      ? await this.preview(locationId, dto, pricing, context)
       : null;
     const resolvedItems = preview?.items ?? [];
 
@@ -403,26 +415,14 @@ export class BookingSetupService {
    * phone that may carry a client discount).
    */
   private async onlineContext(
+    pricing: PricingSession,
     book: PriceBook,
-    location: { id: string; brandId: string; timezone: string },
-    options: {
-      visitStartAt?: Date | null;
-      promoCode?: string | null;
-      phone?: string | null;
-      catalogFloor?: boolean;
-    },
+    phone: string | null,
+    catalogFloor = false,
   ): Promise<QuoteContext | null> {
-    if (book.promotionRules().length === 0 && !options.phone) return null;
-    const context = await this.pricingContext.build({
-      locationId: location.id,
-      brandId: location.brandId,
-      timezone: location.timezone,
-      channel: PromotionChannel.ONLINE,
-      visitStartAt: options.visitStartAt ?? null,
-      promoCode: options.promoCode ?? null,
-      phone: options.phone ?? null,
-    });
-    return options.catalogFloor ? { ...context, catalogFloor: true } : context;
+    if (book.promotionRules().length === 0 && !phone) return null;
+    const context = (await pricing.context())!;
+    return catalogFloor ? { ...context, catalogFloor: true } : context;
   }
 
   /** Online, a promotion not shown as one is the price itself: no old price, no discount. */
@@ -447,6 +447,7 @@ export class BookingSetupService {
   private async preview(
     locationId: string,
     dto: BookingResolveRequestDto,
+    pricing: PricingSession,
     context: QuoteContext | null,
   ) {
     const [selection, location] = await Promise.all([
@@ -457,7 +458,7 @@ export class BookingSetupService {
     const scheduled = await this.scheduling.schedule({
       locationId,
       bundleId: selection.bundleId,
-      prices: ReadConsistency.CACHED,
+      pricing,
       services: selection.services,
       executionMode: selection.executionMode,
       startAt: TimeUtils.localToUtc(dto.startAt!, location.timezone),

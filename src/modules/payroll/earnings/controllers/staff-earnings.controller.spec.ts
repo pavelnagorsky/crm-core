@@ -18,8 +18,8 @@ describe('Own earnings API', () => {
     earnings.search.mockResolvedValue({ items: [], totalItems: 0 });
   });
 
-  it('forces own earnings despite caller staff ID and unpaginated request', async () => {
-    const dto = { page: 1, pageSize: 10, staffId: 'boris', isExport: true };
+  it('forces own earnings despite caller staff ID', async () => {
+    const dto = { page: 1, pageSize: 10, staffId: 'boris' };
     await controller.search('location-1', dto, tokenPayload('STAFF'));
     expect(earnings.search).toHaveBeenCalledWith('location-1', {
       ...dto,

@@ -199,7 +199,7 @@ describe('AdminSubscriptionsQueryService', () => {
       ]);
     });
 
-    it('returns every match of a computed filter on export', async () => {
+    it('pages the matches of a computed filter', async () => {
       const ctx = setup([
         subscription('a', EXPIRED),
         subscription('b', EXPIRED),
@@ -208,13 +208,12 @@ describe('AdminSubscriptionsQueryService', () => {
       const result = await ctx.service.search(
         request({
           pageSize: 1,
-          isExport: true,
           state: [SubscriptionState.EXPIRED],
         }),
         NOW,
       );
 
-      expect(result.items).toHaveLength(2);
+      expect(result.items).toHaveLength(1);
       expect(result.totalItems).toBe(2);
     });
   });

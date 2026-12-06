@@ -114,11 +114,23 @@ export class DomainEventSubscribers
     }
   }
 
-  dispatch(
+  /**
+   * Routes the event to its handlers. An event of another version than the handlers are written for
+   * goes straight to the dead-letter queue, where it waits for a person (a fixed subscriber and
+   * `yarn events:replay`); the job itself succeeds.
+   */
+  async dispatch(
     subscriber: DomainEventRoutes,
     message: DomainEventMessage,
   ): Promise<void> {
-    return routeDomainEvent(subscriber, message);
+    const result = await routeDomainEvent(subscriber, message);
+    if (result.outcome !== 'version-mismatch') return;
+    const deadLetter = deadLetterQueueOf(subscriber.queue);
+    await this.jobQueue.boss.send(deadLetter, message);
+    this.logger.error(
+      `domain event version mismatch: queue=${subscriber.queue} type=${message.type} eventId=${message.id} got=${message.version} expected=${result.expected}, sent to ${deadLetter}`,
+    );
+    this.metrics.eventLost(subscriber.queue, message.type);
   }
 
   private collect(): DomainEventRoutes[] {

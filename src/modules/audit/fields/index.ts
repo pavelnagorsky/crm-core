@@ -1,22 +1,22 @@
 import type { FieldType } from '../utils/diff-fields.js';
-import { BOOKING_AUDIT_FIELDS } from './booking.fields.js';
-import { CLIENT_AUDIT_FIELDS } from './client.fields.js';
-import { STAFF_AUDIT_FIELDS } from './staff.fields.js';
-import { SERVICE_AUDIT_FIELDS } from './service.fields.js';
-import { SERVICE_BUNDLE_AUDIT_FIELDS } from './service-bundle.fields.js';
-import { SERVICE_CATEGORY_AUDIT_FIELDS } from './service-category.fields.js';
-import { BUSINESS_AUDIT_FIELDS } from './business.fields.js';
+import { BOOKING_AUDIT_FIELDS } from '../../bookings/fields/booking.fields.js';
+import { CLIENT_AUDIT_FIELDS } from '../../clients/fields/client.fields.js';
+import { STAFF_AUDIT_FIELDS } from '../../staff/fields/staff.fields.js';
+import { SERVICE_AUDIT_FIELDS } from '../../services/fields/service.fields.js';
+import { SERVICE_BUNDLE_AUDIT_FIELDS } from '../../services/fields/service-bundle.fields.js';
+import { SERVICE_CATEGORY_AUDIT_FIELDS } from '../../services/fields/service-category.fields.js';
+import { BUSINESS_AUDIT_FIELDS } from '../../brand/fields/business.fields.js';
 import { PRICE_LEVEL_AUDIT_FIELDS } from './price-level.fields.js';
 import { PRICE_RULE_AUDIT_FIELDS } from './price-rule.fields.js';
 import { SERVICE_PRICE_CHANGE_AUDIT_FIELDS } from './service-price-change.fields.js';
-import { PRODUCT_AUDIT_FIELDS } from './product.fields.js';
-import { LOCATION_AUDIT_FIELDS } from './location.fields.js';
-import { CALENDAR_AUDIT_FIELDS } from './calendar.fields.js';
-import { REVIEW_AUDIT_FIELDS } from './review.fields.js';
+import { PRODUCT_AUDIT_FIELDS } from '../../products/fields/product.fields.js';
+import { LOCATION_AUDIT_FIELDS } from '../../location/fields/location.fields.js';
+import { CALENDAR_AUDIT_FIELDS } from '../../calendar/fields/calendar.fields.js';
+import { REVIEW_AUDIT_FIELDS } from '../../reviews/fields/review.fields.js';
 import {
   ABONEMENT_SETTINGS_AUDIT_FIELDS,
   ABONEMENT_TEMPLATE_AUDIT_FIELDS,
-} from './loyalty.fields.js';
+} from '../../loyalty-abonements/fields/loyalty.fields.js';
 
 const allFields = [
   ...BOOKING_AUDIT_FIELDS,

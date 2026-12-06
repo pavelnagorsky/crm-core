@@ -12,8 +12,8 @@ import { ApiPercent } from '../../../shared/decorators/api-decimal.decorator.js'
 import { IsPhone } from '../../../shared/decorators/is-phone.decorator.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { CanonicalAmount } from '../../../shared/transforms/canonical-amount.transform.js';
-import { TRAFFIC_DETAIL_MAX_LENGTH } from '../../../shared/traffic/constants/traffic-limits.constants.js';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { TRAFFIC_DETAIL_MAX_LENGTH } from '../../booking-traffic/constants/traffic-limits.constants.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 
 export class UpdateClientDto {
   @ApiProperty({ type: String, maxLength: 100 })

@@ -34,6 +34,7 @@ import { AccessMembershipResponseDto } from '../../access/dto/access-membership-
 import { AccessMembershipSearchResponseDto } from '../../access/dto/access-membership-search-response.dto.js';
 import { AccessPolicyEntryDto } from '../../access/dto/access-policy-entry.dto.js';
 import { AccessPolicyResponseDto } from '../../access/dto/access-policy-response.dto.js';
+import { AccessMembershipSearchRequestDto } from '../../access/dto/access-membership-search-request.dto.js';
 import { AccessSearchRequestDto } from '../../access/dto/access-search-request.dto.js';
 import { ChangeMembershipDto } from '../../access/dto/change-membership.dto.js';
 import { CreateAccessInvitationDto } from '../../access/dto/create-access-invitation.dto.js';
@@ -149,7 +150,7 @@ export class AccessManagementController {
   @ApiOkResponse({ type: ApiResponse(AccessMembershipSearchResponseDto) })
   async members(
     @TokenPayload() token: TokenPayloadDto,
-    @Query() dto: AccessSearchRequestDto,
+    @Query() dto: AccessMembershipSearchRequestDto,
     @Param('brandId') brand?: string,
     @Param('locationId') location?: string,
   ): Promise<BaseResponseDto<AccessMembershipSearchResponseDto>> {
@@ -160,7 +161,8 @@ export class AccessManagementController {
       scope.brandId,
       scope.locationId,
     );
-    const page = this.page(rows, dto);
+    // Pickers load every row at once.
+    const page = dto.isExport ? rows : this.page(rows, dto);
     const users = await this.users.findAccessParticipants(
       page.map((row) => row.userId),
     );
@@ -174,10 +176,10 @@ export class AccessManagementController {
           ),
         ),
         dto.page,
-        dto.pageSize,
+        // All rows make one page.
+        dto.isExport ? Math.max(rows.length, 1) : dto.pageSize,
         rows.length,
         version,
-        dto.isExport,
       ),
     );
   }
@@ -266,7 +268,6 @@ export class AccessManagementController {
         dto.page,
         dto.pageSize,
         rows.length,
-        dto.isExport,
       ),
     );
   }
@@ -390,8 +391,6 @@ export class AccessManagementController {
     return numeric;
   }
   private page<T>(rows: T[], dto: AccessSearchRequestDto): T[] {
-    return dto.isExport
-      ? rows
-      : rows.slice((dto.page - 1) * dto.pageSize, dto.page * dto.pageSize);
+    return rows.slice((dto.page - 1) * dto.pageSize, dto.page * dto.pageSize);
   }
 }

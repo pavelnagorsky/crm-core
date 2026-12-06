@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ExportModule } from '../../shared/export/export.module.js';
 import { I18nModule } from '../../shared/i18n/i18n.module.js';
 import { BookingsModule } from '../bookings/bookings.module.js';
 import { BrandModule } from '../brand/brand.module.js';
@@ -47,6 +48,7 @@ import { LoyaltyAccountEventsService } from './services/loyalty-account-events.s
     ClientLoyaltyNoticesModule,
     ClientsModule,
     DashboardModule,
+    ExportModule,
     I18nModule,
     LocationModule,
     LoyaltyModule,
@@ -78,10 +80,10 @@ import { LoyaltyAccountEventsService } from './services/loyalty-account-events.s
     AbonementBookingEventsSubscriber,
     {
       provide: LOYALTY_EXPIRY_HANDLERS,
-      useFactory: (certificates: CertificateExpiryHandler, abonements: AbonementExpiryHandler) => [
-        certificates,
-        abonements,
-      ],
+      useFactory: (
+        certificates: CertificateExpiryHandler,
+        abonements: AbonementExpiryHandler,
+      ) => [certificates, abonements],
       inject: [CertificateExpiryHandler, AbonementExpiryHandler],
     },
   ],

@@ -77,7 +77,6 @@ export class SuppliersController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

@@ -11,9 +11,8 @@ export class OrderSearchResponseDto extends PaginationResponseDto {
     page: number,
     pageSize: number,
     totalItems: number,
-    isExport = false,
   ) {
-    super(page, pageSize, totalItems, isExport);
+    super(page, pageSize, totalItems);
     this.items = items;
   }
 }

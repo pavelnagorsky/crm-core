@@ -39,7 +39,8 @@ export class ServiceCatalogReadService {
         >`SELECT COUNT(*) AS "totalItems" FROM "ServiceCatalogView" WHERE ${where}`;
         const keys = await tx.$queryRaw<ServiceCatalogKey[]>`
         SELECT "id", "kind" FROM "ServiceCatalogView" WHERE ${where}
-        ORDER BY ${this.orderBy(dto)}, CASE "kind" WHEN 'SERVICE' THEN 0 ELSE 1 END ${paginationSql(dto)}`;
+        ORDER BY ${this.orderBy(dto)}, CASE "kind" WHEN 'SERVICE' THEN 0 ELSE 1 END
+        ${dto.isExport ? Prisma.empty : paginationSql(dto)}`;
         const items = await this.resolvePage(locationId, keys, tx);
         return { items, totalItems: Number(count.totalItems) };
       },

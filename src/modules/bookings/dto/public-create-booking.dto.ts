@@ -9,7 +9,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { IsPrice } from '../../../shared/decorators/is-price.decorator.js';
-import { TrafficTouchDto } from '../../../shared/traffic/dto/traffic-touch.dto.js';
+import { TrafficTouchDto } from '../../booking-traffic/dto/traffic-touch.dto.js';
 import { PlainObjectOrUndefined } from '../../../shared/transforms/plain-object-or-undefined.transform.js';
 import { AtMostOneBookingChannelConstraint } from '../decorators/at-most-one-booking-channel.constraint.js';
 import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';

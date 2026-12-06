@@ -11,11 +11,15 @@ import {
   OnDomainEvent,
 } from '../src/modules/domain-events/decorators/on-domain-event.decorator.js';
 import { defineDomainEvent } from '../src/modules/domain-events/define-domain-event.js';
+import { domainEventRoutesOf } from '../src/modules/domain-events/domain-event-routes.js';
 import type { DomainEventMessage } from '../src/modules/domain-events/interfaces/domain-event-message.interface.js';
 import { replayDomainEvent } from '../src/modules/domain-events/replay-domain-event.js';
 import { DomainEventMetrics } from '../src/modules/domain-events/services/domain-event-metrics.service.js';
 import { DomainEventPublisher } from '../src/modules/domain-events/services/domain-event-publisher.service.js';
-import { DomainEventRelay } from '../src/modules/domain-events/services/domain-event-relay.service.js';
+import {
+  DomainEventRelay,
+  toMessage,
+} from '../src/modules/domain-events/services/domain-event-relay.service.js';
 import { DomainEventSubscribers } from '../src/modules/domain-events/services/domain-event-subscribers.service.js';
 import { DomainEventTestBus } from '../src/modules/domain-events/testing/domain-event-test-bus.js';
 import { AppRole } from '../src/shared/enums/app-role.enum.js';
@@ -329,5 +333,70 @@ describe.skipIf(!url)('Domain event bus on PostgreSQL', () => {
       .catch((error: unknown) => {
         if (error !== ROLLBACK) throw error;
       });
+  });
+
+  it('an event of another version goes to the dead-letter queue, not to the handler', async () => {
+    const versionQueue = `e2e-bus-${run}-version.events`;
+    const HappenedV2 = defineDomainEvent<{ step: string }>(type, 2);
+    const seen: string[] = [];
+
+    @DomainEventSubscriber(versionQueue)
+    class V1Subscriber {
+      @OnDomainEvent(Happened)
+      handle(message: DomainEventMessage<{ step: string }>): Promise<void> {
+        seen.push(message.data.step);
+        return Promise.resolve();
+      }
+    }
+
+    // The test bus: the v2 event is put aside with its dead-letter queue, the v1 one is handled.
+    await db
+      .$transaction(async (tx) => {
+        await publisher.publish(tx, Happened, { actor, data: { step: 'v1' } });
+        const v2 = await publisher.publish(tx, HappenedV2, {
+          actor,
+          data: { step: 'v2' },
+        });
+        const bus = new DomainEventTestBus(tx, [new V1Subscriber()]);
+        await bus.drain();
+
+        expect(seen).toEqual(['v1']);
+        expect(bus.deadLetters).toEqual([
+          expect.objectContaining({
+            queue: deadLetterQueueOf(versionQueue),
+            expectedVersion: 1,
+            message: expect.objectContaining({ id: v2, version: 2 }),
+          }),
+        ]);
+        throw ROLLBACK;
+      })
+      .catch((error: unknown) => {
+        if (error !== ROLLBACK) throw error;
+      });
+
+    // The worker path: the job lands in the real dead-letter queue.
+    const deadLetter = deadLetterQueueOf(versionQueue);
+    queues.push(deadLetter);
+    await jobQueue.boss.createQueue(deadLetter);
+    const subscribers = new DomainEventSubscribers(
+      { getProviders: () => [] } as never,
+      jobQueue,
+      config,
+      new DomainEventMetrics(new MetricsService(), jobQueue),
+    );
+    const id = await publisher.publish(db, HappenedV2, {
+      actor,
+      data: { step: 'v2-worker' },
+    });
+    const row = await db.domainEvent.findUniqueOrThrow({ where: { id } });
+    await subscribers.dispatch(
+      domainEventRoutesOf(new V1Subscriber())!,
+      toMessage(row),
+    );
+    expect(seen).toEqual(['v1']);
+    expect(await until(() => fetchJob(deadLetter, id), 2_000)).toMatchObject({
+      id,
+      version: 2,
+    });
   });
 });

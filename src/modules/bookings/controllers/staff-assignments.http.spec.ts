@@ -22,7 +22,7 @@ import { BookingsExportService } from '../export/services/bookings-export.servic
 import { BookingAccessService } from '../services/booking-access.service.js';
 import { BookingClientNoticeReadService } from '../services/read/booking-client-notice-read.service.js';
 import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
-import { BookingClientTokenService } from '../../../shared/booking-client-token/booking-client-token.service.js';
+import { BookingClientTokenService } from '../services/booking-client-token.service.js';
 import { BookingsController } from './bookings.controller.js';
 import { PublicSlotsController } from './public-slots.controller.js';
 import { PublicSlotPricingService } from '../services/public-slot-pricing.service.js';

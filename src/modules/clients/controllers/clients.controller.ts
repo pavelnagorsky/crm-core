@@ -198,7 +198,7 @@ export class ClientsController {
   @ApiOkResponse({ type: ApiResponse(ClientSearchResponseDto) })
   @ApiBadRequestResponse({
     description:
-      'Neither phone nor search, phone too short or too long, pageSize above 20, or isExport/orderBy sent',
+      'Neither phone nor search, phone too short or too long, pageSize above 20, or orderBy sent',
   })
   @ClientReadAccess()
   @Get('lookup')
@@ -259,7 +259,6 @@ export class ClientsController {
         dto.page,
         dto.pageSize,
         totalItems,
-        dto.isExport,
       ),
     );
   }

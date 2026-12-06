@@ -49,7 +49,10 @@ export class SmsLocationService {
     ]);
     const longestStaff = staff
       .map((member) => member.name.trim())
-      .reduce((longest, name) => (name.length > longest.length ? name : longest), '');
+      .reduce(
+        (longest, name) => (name.length > longest.length ? name : longest),
+        '',
+      );
     return {
       salon: profile.salon,
       address: profile.address || null,

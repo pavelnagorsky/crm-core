@@ -11,6 +11,7 @@ import { XlsxFile } from './interfaces/xlsx-file.interface.js';
 import { XlsxGrid } from './interfaces/xlsx-grid.interface.js';
 import { XlsxRow } from './interfaces/xlsx-row.interface.js';
 import { XlsxSheet } from './interfaces/xlsx-sheet.interface.js';
+import { XlsxSheetStream } from './interfaces/xlsx-sheet-stream.interface.js';
 import { XlsxWorkbook } from './interfaces/xlsx-workbook.interface.js';
 
 const OCTET_STREAM = 'application/octet-stream';
@@ -77,6 +78,62 @@ export class XlsxUtils {
       );
       for (const row of rows) sheet.addRow(row);
     });
+  }
+
+  /**
+   * One worksheet streamed as its rows are committed, for exports that do not fit in memory.
+   * `filename` is the download name, including `.xlsx`.
+   */
+  static sheetStream(
+    filename: string,
+    name: string,
+    styles = false,
+  ): XlsxSheetStream {
+    const stream = new PassThrough();
+    const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+      stream,
+      useStyles: styles,
+    });
+    const worksheet = workbook.addWorksheet(XlsxUtils.sheetName(name, 'Sheet'));
+    return {
+      file: { stream, filename },
+      worksheet,
+      drained() {
+        if (!stream.writableNeedDrain || stream.destroyed)
+          return Promise.resolve();
+        return new Promise((resolve) => {
+          const done = () => {
+            stream.off('drain', done);
+            stream.off('close', done);
+            resolve();
+          };
+          stream.on('drain', done);
+          stream.on('close', done);
+        });
+      },
+      end() {
+        worksheet.commit();
+        return workbook.commit();
+      },
+      fail(error) {
+        stream.destroy(error);
+      },
+    };
+  }
+
+  /** Table columns with widths fitted to the header and the given rows. */
+  static fittedColumns<T extends Record<string, unknown>>(
+    columns: readonly XlsxColumn<T>[],
+    rows: readonly T[],
+  ): Partial<ExcelJS.Column>[] {
+    return XlsxUtils.configuredColumns(
+      columns.map((column) => ({
+        header: column.header,
+        key: String(column.key),
+        width: column.width,
+      })),
+      rows,
+    );
   }
 
   /** Streaming workbook. `filename` is the download name, including `.xlsx`. */

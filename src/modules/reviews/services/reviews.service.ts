@@ -5,6 +5,7 @@ import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js'
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { ReviewCreated, ReviewUpdated } from '../events/review.events.js';
 import { ReviewListFilter } from '../interfaces/review-list-filter.interface.js';
 import { ReviewPage } from '../interfaces/review-page.interface.js';
@@ -12,6 +13,7 @@ import { ReviewWithStaff } from '../interfaces/review-with-staff.interface.js';
 import { ReviewableBooking } from '../interfaces/reviewable-booking.interface.js';
 import { SubmitReviewInput } from '../interfaces/submit-review-input.interface.js';
 import { SubmitReviewResult } from '../interfaces/submit-review-result.interface.js';
+import { reviewChangeEvent } from '../rules/review-audit.rules.js';
 import { reviewOrderBy } from '../rules/review-order.rules.js';
 import { assertBookingReviewable } from '../rules/review-eligibility.rules.js';
 import {
@@ -19,14 +21,13 @@ import {
   clientAuditActor,
 } from '../rules/review-author.rules.js';
 import { ReviewAggregatesService } from './review-aggregates.service.js';
-import { ReviewAuditService } from './review-audit.service.js';
 
 @Injectable()
 export class ReviewsService {
   constructor(
     private readonly db: DatabaseService,
     private readonly aggregates: ReviewAggregatesService,
-    private readonly audit: ReviewAuditService,
+    private readonly publisher: DomainEventPublisher,
   ) {}
 
   findByBookingId(bookingId: string): Promise<ReviewWithStaff | null> {
@@ -120,21 +121,23 @@ export class ReviewsService {
           },
           include: { staff: true },
         });
-        await this.audit.publish(
+        await this.publisher.publish(
           tx,
           ReviewCreated,
-          {
-            reviewId: created.id,
-            bookingId: created.bookingId,
-            rating: created.rating,
-          },
-          {
-            actor,
-            eventType: AuditEvent.REVIEW_CREATED,
-            actionType: AuditActionType.CREATE,
-            before: null,
-            after: created,
-          },
+          reviewChangeEvent(
+            {
+              reviewId: created.id,
+              bookingId: created.bookingId,
+              rating: created.rating,
+            },
+            {
+              actor,
+              eventType: AuditEvent.REVIEW_CREATED,
+              actionType: AuditActionType.CREATE,
+              before: null,
+              after: created,
+            },
+          ),
         );
         return created;
       });
@@ -165,17 +168,19 @@ export class ReviewsService {
         data: { rating: input.rating, text: input.text },
         include: { staff: true },
       });
-      await this.audit.publish(
+      await this.publisher.publish(
         tx,
         ReviewUpdated,
-        { reviewId: updated.id },
-        {
-          actor,
-          eventType: AuditEvent.REVIEW_UPDATED,
-          actionType: AuditActionType.MODIFY,
-          before,
-          after: updated,
-        },
+        reviewChangeEvent(
+          { reviewId: updated.id },
+          {
+            actor,
+            eventType: AuditEvent.REVIEW_UPDATED,
+            actionType: AuditActionType.MODIFY,
+            before,
+            after: updated,
+          },
+        ),
       );
       return updated;
     });

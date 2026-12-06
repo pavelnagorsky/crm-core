@@ -1,7 +1,7 @@
 import { AnyStaffRule, BookingExecutionMode } from '@prisma/client';
-import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
-import { StaffAssignment } from '../../../shared/scheduling/interfaces/staff-assignment.interface.js';
+import { StaffAssignment } from '../../calendar/interfaces/staff-assignment.interface.js';
 import { QuoteContext } from '../../pricing/engine/interfaces/quote-context.interface.js';
+import { PricingSession } from '../../pricing/session/pricing-session.js';
 import { ManualBookingItemDto } from '../dto/manual-booking-item.dto.js';
 import { BookingServiceSnapshot } from './booking-service-snapshot.interface.js';
 
@@ -10,8 +10,11 @@ export interface BookingScheduleRequest {
   /** Bundle the services come from, in the bundle item order; null for separate services. */
   bundleId: string | null;
   services: BookingServiceSnapshot[];
-  /** FRESH when the items are stored with their prices, CACHED for a preview. */
-  prices: ReadConsistency;
+  /**
+   * Prices of the request (STORE when the items are stored with their prices, PREVIEW for a
+   * preview): one book ranks the staff and quotes the visit, so they cannot disagree.
+   */
+  pricing: PricingSession;
   startAt: Date;
   executionMode: BookingExecutionMode;
   requestedStaffId?: string;
@@ -27,6 +30,9 @@ export interface BookingScheduleRequest {
   preferredStaffIds?: string[];
   /** Location rule that orders the candidates of "any staff" (Location.anyStaffRule). */
   staffRule: AnyStaffRule;
-  /** Promotions and the client discount (docs/pricing-stage4-api.md); none without it. */
-  pricingContext?: QuoteContext | null;
+  /**
+   * Promotions and the client discount (docs/pricing-stage4-api.md) from the session; null -
+   * none.
+   */
+  pricingContext: QuoteContext | null;
 }

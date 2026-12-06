@@ -4,7 +4,8 @@ import { MetricsService } from '../../../shared/metrics/metrics.service.js';
 import { JobQueueService } from '../../../shared/queue/job-queue.service.js';
 
 /**
- * `klendo_domain_events_lost_total{queue,type}`: events whose handler failed on the last attempt.
+ * `klendo_domain_events_lost_total{queue,type}`: events whose handler failed on the last attempt, or
+ * whose version the subscriber does not handle.
  * pg-boss gives the job up, so nobody reacted to the event: the alert wants a person to look.
  *
  * `klendo_domain_events_dead_letter{queue}`: jobs waiting in the dead-letter queue of each
@@ -21,7 +22,7 @@ export class DomainEventMetrics {
   constructor({ registry }: MetricsService, jobQueue: JobQueueService) {
     this.lost = new Counter({
       name: 'klendo_domain_events_lost_total',
-      help: 'Domain events whose handler failed on the last attempt.',
+      help: 'Domain events whose handler failed on the last attempt or whose version is not handled.',
       labelNames: ['queue', 'type'],
       registers: [registry],
     });

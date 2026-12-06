@@ -67,12 +67,10 @@ export class InventoryReportService {
     this.sortLines(report.lines, dto);
     const totalItems = report.lines.length;
     const totals = sumInventoryTurnoverLines(report.lines);
-    const items = dto.isExport
-      ? report.lines
-      : report.lines.slice(
-          (dto.page - 1) * dto.pageSize,
-          dto.page * dto.pageSize,
-        );
+    const items = report.lines.slice(
+      (dto.page - 1) * dto.pageSize,
+      dto.page * dto.pageSize,
+    );
     return { items, totalItems, totals };
   }
 

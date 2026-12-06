@@ -148,8 +148,8 @@ PricingPriceChangeEntry {
   изменения с `effectiveDate <= date`, иначе `current` (значение из БД). Строки с удалённой целью (`null` ссылки)
   в снимок не попадают. Тот же класс используют предпросмотр и импорт («было» на дату).
 - `new PriceBook(snapshot, today)` - `today` обязателен (`YYYY-MM-DD`, сегодня филиала). Часов у ядра нет: `today`
-  считает вызывающий, `TimeUtils.zonedDateStr(new Date(), snapshot.timezone)`. Единая точка - `PricingFacade.priceBook`;
-  остальные места, которые строят `PriceBook` сами (`price-explain.service.ts`, `price-rule-preview.service.ts`,
+  считает вызывающий, `TimeUtils.zonedDateStr(new Date(), snapshot.timezone)`. Единая точка - `PricingSession.book()` (одна книга на сессию);
+  остальные места, которые строят `PriceBook` сами из изменённого снимка (`price-rule-preview.service.ts`,
   `price-week-map.service.ts`, `service-price.calculator.ts`), получают `today` так же. Снимок кэшируется на сутки,
   поэтому `today` в снимок не входит.
 - Дата цены: `request.visit?.date ?? today`. По ней `staffLayer(serviceId, staffId, date)` берёт базовую цену, цену

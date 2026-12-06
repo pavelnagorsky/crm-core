@@ -1,6 +1,16 @@
 import { NotFoundException } from '@nestjs/common';
 import { Prisma, PromotionLimitPeriod } from '@prisma/client';
 import { PromotionChannel } from '../engine/enums/promotion-channel.enum.js';
+import { LineDiscountChoice } from '../engine/interfaces/line-discount-choice.interface.js';
+import { QuoteContext } from '../engine/interfaces/quote-context.interface.js';
+import {
+  pricingSnapshot,
+  promotionRule,
+} from '../engine/testing/pricing-snapshot.factory.js';
+import { PricingMode } from '../enums/pricing-mode.enum.js';
+import { QuoteSubjectKind } from '../enums/quote-subject-kind.enum.js';
+import { QuoteSubject } from '../interfaces/quote-subject.interface.js';
+import { PricingFacade } from '../pricing.facade.js';
 import { PricingContextService } from './pricing-context.service.js';
 
 const NOW = new Date('2026-11-23T09:00:00.000Z');
@@ -94,20 +104,98 @@ function setup(
     findForBooking: vi.fn(async () => client),
     findByPhoneForBooking: vi.fn(async () => client),
   };
+  const cache = {
+    getOrLoad: vi.fn(
+      (_cache: unknown, _key: unknown, load: () => Promise<unknown>) => load(),
+    ),
+  };
   const service = new PricingContextService(
     db as never,
     clients as never,
     { abonementsFor: vi.fn().mockResolvedValue([]) } as never,
+    {
+      getBookingSettings: vi.fn(async () => ({
+        brandId: 'brand-1',
+        timezone: 'Europe/Minsk',
+      })),
+    } as never,
+    cache as never,
   );
-  const request = {
-    locationId: 'location-1',
-    brandId: 'brand-1',
-    timezone: 'Europe/Minsk',
+  limitsOf.set(service, options.limits ?? []);
+  const request: ContextRequest = {
     channel: PromotionChannel.ONLINE,
     visitStartAt: VISIT,
     now: NOW,
   };
-  return { service, db, clients, calls, request };
+  return { service, db, clients, calls, request, cache };
+}
+
+/** A visit (or with `sale`, a sale) as the old context request described it. */
+type ContextRequest = {
+  channel: PromotionChannel;
+  visitStartAt: Date | null;
+  now?: Date;
+  bookedAt?: Date;
+  clientId?: string | null;
+  phone?: string | null;
+  promoCode?: string | null;
+  choice?: Record<number, LineDiscountChoice>;
+  bookingId?: string | null;
+  orderId?: string | null;
+  sale?: boolean;
+  /** STORE in this transaction: the limits are locked and counted in it. */
+  tx?: Prisma.TransactionClient;
+  /** PREVIEW in the transaction (draft lines): no lock. */
+  preview?: boolean;
+};
+
+/** Live limited promotions of the snapshot a session of the service reads. */
+const limitsOf = new WeakMap<PricingContextService, LimitRow[]>();
+
+/** The context a session of the request builds from the facts the service reads. */
+async function build(
+  service: PricingContextService,
+  request: ContextRequest,
+): Promise<QuoteContext> {
+  const subject: QuoteSubject = request.sale
+    ? {
+        kind: QuoteSubjectKind.SALE,
+        orderId: request.orderId ?? null,
+        clientId: request.clientId ?? null,
+        promoCode: request.promoCode ?? null,
+        at: request.now ?? new Date(),
+      }
+    : {
+        kind: QuoteSubjectKind.VISIT,
+        channel: request.channel,
+        visitStartAt: request.visitStartAt,
+        clientId: request.clientId,
+        phone: request.phone,
+        promoCode: request.promoCode,
+        choice: request.choice,
+        bookingId: request.bookingId,
+        bookedAt: request.bookedAt,
+        now: request.now,
+      };
+  const snapshot = pricingSnapshot({
+    services: {},
+    bundles: [],
+    timezone: 'Europe/Minsk',
+    rules: (limitsOf.get(service) ?? []).map((row) =>
+      promotionRule(row.id, {}, {
+        usageLimitTotal: row.usageLimitTotal,
+        usageLimitPerClient: row.usageLimitPerClient,
+        usageLimitPeriod: row.usageLimitPeriod as never,
+      }),
+    ),
+  });
+  const facade = new PricingFacade(
+    { load: vi.fn(async () => snapshot) } as never,
+    service,
+  );
+  const mode =
+    request.tx && !request.preview ? PricingMode.STORE : PricingMode.PREVIEW;
+  return (await facade.open('location-1', mode, subject, request.tx).context())!;
 }
 
 const limited = (id: string, overrides: Partial<LimitRow> = {}): LimitRow => ({
@@ -122,7 +210,7 @@ describe('PricingContextService', () => {
   describe('the clock and the request', () => {
     it('takes the location today, the visit start, the trimmed code and the choice', async () => {
       const { service, request } = setup();
-      const context = await service.build({
+      const context = await build(service, {
         ...request,
         // 23:30 UTC is already the 24th in Minsk.
         now: new Date('2026-11-23T23:30:00.000Z'),
@@ -141,7 +229,7 @@ describe('PricingContextService', () => {
 
     it('a booking moved later keeps the day it was booked for the booking period', async () => {
       const { service, request } = setup();
-      const context = await service.build({
+      const context = await build(service, {
         ...request,
         bookedAt: new Date('2026-11-01T08:00:00.000Z'),
       });
@@ -151,7 +239,7 @@ describe('PricingContextService', () => {
 
     it('a sale has no visit start', async () => {
       const { service, request } = setup();
-      const context = await service.build({
+      const context = await build(service, {
         ...request,
         visitStartAt: null,
         sale: true,
@@ -165,7 +253,7 @@ describe('PricingContextService', () => {
   describe('the client', () => {
     it('no id and no phone: unknown, no discounts', async () => {
       const { service, request, clients } = setup();
-      const { client } = await service.build(request);
+      const { client } = await build(service, request);
       expect(client).toEqual({
         known: false,
         isNew: false,
@@ -178,7 +266,7 @@ describe('PricingContextService', () => {
 
     it('a phone the brand does not know: a new client', async () => {
       const { service, request } = setup({ client: null });
-      const { client } = await service.build({
+      const { client } = await build(service, {
         ...request,
         phone: '+375291112233',
       });
@@ -193,7 +281,7 @@ describe('PricingContextService', () => {
           productsDiscountPercent: new Prisma.Decimal('5.00'),
         },
       });
-      const { client } = await service.build({ ...request, clientId: 'client-1' });
+      const { client } = await build(service, { ...request, clientId: 'client-1' });
       expect(client).toMatchObject({
         birthday: '03-01',
         servicesDiscountBp: 1550,
@@ -215,7 +303,7 @@ describe('PricingContextService', () => {
         earlierBooking,
         earlierSale,
       });
-      const { client } = await service.build({
+      const { client } = await build(service, {
         ...request,
         clientId: 'client-1',
         sale,
@@ -226,7 +314,7 @@ describe('PricingContextService', () => {
 
     it('a sale does not count its own order as an earlier sale', async () => {
       const { service, request, db } = setup({ client: {} });
-      await service.build({
+      await build(service, {
         ...request,
         clientId: 'client-1',
         sale: true,
@@ -250,7 +338,7 @@ describe('PricingContextService', () => {
     it('the edited booking must be a live booking of the location', async () => {
       const { service, request } = setup({ edited: { deletedAt: NOW } });
       await expect(
-        service.build({ ...request, bookingId: 'booking-1' }),
+        build(service, { ...request, bookingId: 'booking-1' }),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
   });
@@ -258,9 +346,10 @@ describe('PricingContextService', () => {
   describe('promotion uses', () => {
     it('counts nothing when no promotion has a limit', async () => {
       const { service, request, calls } = setup();
-      const { usage } = await service.build(request);
+      const { usage } = await build(service, request);
       expect(usage).toEqual({});
-      expect(calls).toHaveLength(1);
+      // The limited promotions come from the snapshot outside a transaction.
+      expect(calls).toHaveLength(0);
     });
 
     it('one query counts visits (items and product lines) and sales, excluding drafts and voided sales', async () => {
@@ -269,9 +358,9 @@ describe('PricingContextService', () => {
         usage: [{ ruleId: 'a', total: 3, perClient: 1 }],
         client: {},
       });
-      const { usage } = await service.build({ ...request, clientId: 'client-1' });
+      const { usage } = await build(service, { ...request, clientId: 'client-1' });
       expect(usage).toEqual({ a: { total: 3, perClient: 1 } });
-      const sql = sqlOf(calls[1]);
+      const sql = sqlOf(calls[0]);
       expect(sql).toContain('"BookingItemPriceAdjustment"');
       expect(sql).toContain('"OrderItemPriceAdjustment"');
       expect(sql).toContain('oi."status" = \'CONFIRMED\'');
@@ -285,14 +374,15 @@ describe('PricingContextService', () => {
       const { service, request, calls } = setup({
         limits: [limited('a', { usageLimitTotal: 5 })],
       });
-      await service.build({
+      await build(service, { ...request, bookingId: 'booking-1' });
+      expect(valuesOf(calls[0])).toContain('B:booking-1');
+      await build(service, {
         ...request,
-        bookingId: 'booking-1',
+        sale: true,
+        visitStartAt: null,
         orderId: 'order-1',
       });
-      const values = valuesOf(calls[1]);
-      expect(values).toContain('B:booking-1');
-      expect(values).toContain('O:order-1');
+      expect(valuesOf(calls[1])).toContain('O:order-1');
     });
 
     it('an unknown client has no uses of its own', async () => {
@@ -300,24 +390,42 @@ describe('PricingContextService', () => {
         limits: [limited('a', { usageLimitPerClient: 1, usageLimitPeriod: 'MONTH' })],
         usage: [{ ruleId: 'a', total: 2, perClient: 2 }],
       });
-      const { usage } = await service.build(request);
+      const { usage } = await build(service, request);
       expect(usage).toEqual({ a: { total: 2, perClient: 0 } });
     });
 
-    it('locks the limited promotions only inside a transaction', async () => {
-      const outside = setup();
-      await outside.service.build(outside.request);
-      expect(sqlOf(outside.calls[0])).not.toContain('FOR UPDATE');
-      const inside = setup();
-      await inside.service.build({ ...inside.request, tx: inside.db as never });
+    it('locks the limited promotions only when storing in a transaction', async () => {
+      const limits = [limited('a', { usageLimitTotal: 5 })];
+      const outside = setup({ limits });
+      await build(outside.service, outside.request);
+      expect(outside.calls.map(sqlOf).join()).not.toContain('FOR UPDATE');
+      const inside = setup({ limits });
+      await build(inside.service, {
+        ...inside.request,
+        tx: inside.db as never,
+      });
       expect(sqlOf(inside.calls[0])).toContain('FOR UPDATE');
+      expect(sqlOf(inside.calls[1])).toContain('WITH uses');
     });
 
     it('reads without a lock in a transaction that prices drafts only', async () => {
-      const { service, request, db, calls } = setup();
-      await service.build({ ...request, tx: db as never, lockLimits: false });
-      expect(sqlOf(calls[0])).toContain('"PriceRule"');
+      const { service, request, db, calls, cache } = setup({
+        limits: [limited('a', { usageLimitTotal: 5 })],
+      });
+      await build(service, { ...request, tx: db as never, preview: true });
+      expect(calls).toHaveLength(1);
+      expect(sqlOf(calls[0])).toContain('WITH uses');
       expect(sqlOf(calls[0])).not.toContain('FOR UPDATE');
+      // Counted in the transaction, not taken from the cache.
+      expect(cache.getOrLoad).not.toHaveBeenCalled();
+    });
+
+    it('a preview takes the uses from the 30-second cache', async () => {
+      const { service, request, cache } = setup({
+        limits: [limited('a', { usageLimitTotal: 5 })],
+      });
+      await build(service, request);
+      expect(cache.getOrLoad).toHaveBeenCalledOnce();
     });
 
     it('lockLimits locks the limited promotions of the location', async () => {

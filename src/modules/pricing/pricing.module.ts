@@ -122,8 +122,6 @@ import { PriceRuleTargetCleanupSubscriber } from './subscribers/price-rule-targe
   ],
   exports: [
     PricingFacade,
-    PricingContextService,
-    PricingSnapshotService,
     PriceRulesService,
     PriceRulePreviewService,
     PromotionExportService,

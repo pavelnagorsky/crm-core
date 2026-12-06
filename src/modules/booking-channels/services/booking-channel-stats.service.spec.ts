@@ -1,6 +1,6 @@
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { BookingChannelEvent } from '../enums/booking-channel-event.enum.js';
 import { BookingChannelStatsService } from './booking-channel-stats.service.js';
 import { BookingPagesService } from './booking-pages.service.js';

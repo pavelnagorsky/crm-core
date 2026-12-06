@@ -29,7 +29,6 @@ describe('ClientLookupRequestDto', () => {
 
   it.each([
     [{ phone: '29233', pageSize: '21' }, 'pageSize'],
-    [{ phone: '29233', isExport: 'true' }, 'isExport'],
     [{ phone: '29233', orderBy: 'createdAt' }, 'orderBy'],
     [{ phone: '802' }, 'phone'],
   ])('rejects %o', async (query, property) => {

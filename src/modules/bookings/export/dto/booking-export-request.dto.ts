@@ -21,8 +21,8 @@ import { ParseBoolean } from '../../../../shared/transforms/parse-boolean.transf
 import {
   TRAFFIC_DETAIL_MAX_LENGTH,
   UTM_CAMPAIGN_MAX_LENGTH,
-} from '../../../../shared/traffic/constants/traffic-limits.constants.js';
-import { TrafficSource } from '../../../../shared/traffic/enums/traffic-source.enum.js';
+} from '../../../booking-traffic/constants/traffic-limits.constants.js';
+import { TrafficSource } from '../../../booking-traffic/enums/traffic-source.enum.js';
 
 import { catalogItemIdsDescription } from '../../utils/catalog-item-filter.js';
 

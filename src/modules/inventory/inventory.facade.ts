@@ -11,6 +11,8 @@ import { InventorySearchRequestDto } from './dto/inventory-search-request.dto.js
 import { UpdateInventoryDocumentDto } from './dto/update-inventory-document.dto.js';
 import { InventoryDocumentTargetStatus } from './enums/inventory-document-target-status.enum.js';
 import { InventoryBalanceView } from './interfaces/inventory-balance-view.interface.js';
+import { InventoryMovementExportFilter } from './interfaces/inventory-movement-export-filter.interface.js';
+import { InventoryStockExportFilter } from './interfaces/inventory-stock-export-filter.interface.js';
 import { InventoryCountsView } from './interfaces/inventory-counts-view.interface.js';
 import { InventoryDocumentStatusCount } from './interfaces/inventory-document-status-count.interface.js';
 import { InventoryDocumentWithItems } from './interfaces/inventory-document-with-items.interface.js';
@@ -117,6 +119,15 @@ export class InventoryFacade {
     return this.read.searchInventory(locationId, dto);
   }
 
+  exportInventoryPage(
+    locationId: string,
+    filter: InventoryStockExportFilter,
+    after: InventoryBalanceView | null,
+    take: number,
+  ): Promise<InventoryBalanceView[]> {
+    return this.read.exportInventoryPage(locationId, filter, after, take);
+  }
+
   getInventoryCounts(
     locationId: string,
     dto: InventoryCountsRequestDto,
@@ -130,6 +141,22 @@ export class InventoryFacade {
     dto: InventoryMovementSearchRequestDto,
   ): Promise<PaginatedResult<InventoryMovement>> {
     return this.read.searchMovements(locationId, productId, dto);
+  }
+
+  exportMovementsPage(
+    locationId: string,
+    productId: string,
+    filter: InventoryMovementExportFilter,
+    after: InventoryMovement | null,
+    take: number,
+  ): Promise<InventoryMovement[]> {
+    return this.read.exportMovementsPage(
+      locationId,
+      productId,
+      filter,
+      after,
+      take,
+    );
   }
 
   /** See InventorySalesService.postSale: 409 INVENTORY_INSUFFICIENT_STOCK { lines } on a shortfall. */

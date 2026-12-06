@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { deadLetterQueueOf } from '../constants/domain-events.constants.js';
 import {
   domainEventRoutesOf,
   routeDomainEvent,
@@ -6,6 +7,7 @@ import {
 import { DomainEventMessage } from '../interfaces/domain-event-message.interface.js';
 import { DomainEventRoutes } from '../interfaces/domain-event-routes.interface.js';
 import { toMessage } from '../services/domain-event-relay.service.js';
+import { DeadLetteredDomainEvent } from './interfaces/dead-lettered-domain-event.interface.js';
 
 /**
  * E2E tests only: the relay and pg-boss replaced by a synchronous loop in the test process.
@@ -18,9 +20,12 @@ import { toMessage } from '../services/domain-event-relay.service.js';
  * calls the `@OnDomainEvent` methods of the given subscribers in order, then repeats until nothing
  * is left. Delayed events (`deliverAt`) are delivered at once. Use it on a database without a
  * running relay, or inside the rolled-back transaction of the test. A failing handler fails `drain`.
+ * An event of another version than a subscriber handles is not handed to it but kept in `deadLetters`.
  */
 export class DomainEventTestBus {
   private readonly routes: DomainEventRoutes[];
+  /** Events refused for their version, with the dead-letter queue the real routing sends them to. */
+  readonly deadLetters: DeadLetteredDomainEvent[] = [];
 
   constructor(
     private readonly db: Pick<Prisma.TransactionClient, 'domainEvent'>,
@@ -51,8 +56,15 @@ export class DomainEventTestBus {
       });
       for (const row of rows) {
         const message = toMessage(row);
-        for (const routes of this.routes)
-          await routeDomainEvent(routes, message);
+        for (const routes of this.routes) {
+          const result = await routeDomainEvent(routes, message);
+          if (result.outcome === 'version-mismatch')
+            this.deadLetters.push({
+              queue: deadLetterQueueOf(routes.queue),
+              message,
+              expectedVersion: result.expected,
+            });
+        }
         delivered.push(message);
       }
     }

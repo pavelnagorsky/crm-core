@@ -8,7 +8,7 @@ import { InventorySaleOptions } from '../inventory/interfaces/inventory-sale-opt
 import { PriceAnalyticsItem } from '../pricing/interfaces/price-analytics-item.interface.js';
 import { PriceAnalyticsQuery } from '../pricing/interfaces/price-analytics-query.interface.js';
 import { ProductPriceQuote } from '../pricing/interfaces/product-price-quote.interface.js';
-import { ReadConsistency } from '../../shared/cache/enums/read-consistency.enum.js';
+import { PricingSession } from '../pricing/session/pricing-session.js';
 import { OrderProductItemDto } from './dto/order-product-item.dto.js';
 import { OrderItemsConfirmed } from './events/order.events.js';
 import { BookingOrderProducts } from './interfaces/booking-order-products.interface.js';
@@ -16,7 +16,6 @@ import { DraftProductsAdded } from './interfaces/draft-products-added.interface.
 import { OrderSoldLines } from './interfaces/order-sold-lines.interface.js';
 import { OrderTransition } from './interfaces/order-transition.interface.js';
 import { OrderWithItems } from './interfaces/order-with-items.interface.js';
-import { ProductPricingVisit } from './interfaces/product-pricing-scope.interface.js';
 import { PurchaseCostAccess } from './interfaces/purchase-cost-access.interface.js';
 import { VisitProductsPricing } from './interfaces/visit-products-pricing.interface.js';
 import { orderProductsNet } from './rules/order-payment-due.rules.js';
@@ -219,36 +218,38 @@ export class OrdersFacade {
   }
 
   /**
-   * New product lines of a visit priced in the booking context (booking window, booking
-   * creation). Nothing is stored.
+   * New product lines of a visit priced in the visit `pricing` prices (booking window,
+   * booking creation). Nothing is stored.
    */
   priceVisitProducts(
-    locationId: string,
-    brand: { brandId: string; timezone: string },
-    visit: ProductPricingVisit,
+    pricing: PricingSession,
+    visit: { bookingId: string | null; servicesListTotal: Prisma.Decimal },
     items: OrderProductItemDto[],
-    consistency: ReadConsistency,
     access: PurchaseCostAccess,
   ): Promise<VisitProductsPricing> {
     return this.pricingPreview.priceVisitProducts(
-      locationId,
-      brand,
+      pricing,
       visit,
       items,
-      consistency,
       access,
     );
   }
 
   /**
-   * Draft products of a booking's visit order priced in the visit context a booking edit is
-   * about to write. Nothing is stored; null without drafts.
+   * Draft products of a booking's visit order priced in the visit a booking edit is about to
+   * write (`pricing` prices it). Nothing is stored; null without drafts.
    */
   quoteVisitDrafts(
-    location: { id: string; brandId: string; timezone: string },
-    visit: ProductPricingVisit & { bookingId: string },
+    pricing: PricingSession,
+    bookingId: string,
+    servicesListTotal: Prisma.Decimal,
   ): Promise<ProductPriceQuote | null> {
-    return this.productPricing.quoteVisitDrafts(location, visit);
+    return this.productPricing.quoteVisitDrafts(
+      pricing,
+      pricing.locationId,
+      bookingId,
+      servicesListTotal,
+    );
   }
 
   /**

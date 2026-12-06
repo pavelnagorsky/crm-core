@@ -4,4 +4,6 @@ import { DomainEventHandler } from './domain-event-handler.type.js';
 export interface DomainEventRoutes {
   queue: string;
   handlers: Map<string, DomainEventHandler[]>;
+  /** The version of each event type the handlers are written for. */
+  versions: Map<string, number>;
 }

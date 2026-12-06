@@ -11,7 +11,7 @@ import {
 import { IsPhoneSearch } from '../../../shared/decorators/is-phone-search.decorator.js';
 import { PaginationRequestDto } from '../../../shared/dto/pagination-request.dto.js';
 import { ToArray } from '../../../shared/transforms/to-array.transform.js';
-import { TrafficSource } from '../../../shared/traffic/enums/traffic-source.enum.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { ClientSearchOrderBy } from '../enums/client-search-order-by.enum.js';
 
 export class ClientSearchRequestDto extends PaginationRequestDto<ClientSearchOrderBy> {

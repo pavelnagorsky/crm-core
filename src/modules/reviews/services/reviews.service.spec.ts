@@ -8,7 +8,6 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { ReviewableBooking } from '../interfaces/reviewable-booking.interface.js';
 import { ReviewAggregatesService } from './review-aggregates.service.js';
-import { ReviewAuditService } from './review-audit.service.js';
 import { ReviewsService } from './reviews.service.js';
 
 const booking: ReviewableBooking = {
@@ -53,7 +52,7 @@ function setup(existing: unknown = null) {
   const service = new ReviewsService(
     db as unknown as DatabaseService,
     aggregates as unknown as ReviewAggregatesService,
-    new ReviewAuditService(events as never),
+    events as never,
   );
   return { db, aggregates, events, service };
 }
@@ -181,7 +180,7 @@ describe('ReviewsService.listPublished', () => {
     const service = new ReviewsService(
       db as unknown as DatabaseService,
       {} as ReviewAggregatesService,
-      {} as ReviewAuditService,
+      {} as never,
     );
     const page = await service.listPublished('loc', {
       page: 3,
@@ -228,7 +227,7 @@ describe('ReviewsService.listPublished', () => {
     const service = new ReviewsService(
       db as unknown as DatabaseService,
       {} as ReviewAggregatesService,
-      {} as ReviewAuditService,
+      {} as never,
     );
     await service.listPublished('loc', { page: 1, pageSize: 10 });
     expect(db.review.count).toHaveBeenCalledWith({

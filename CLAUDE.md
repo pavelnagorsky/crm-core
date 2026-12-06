@@ -66,17 +66,27 @@ only recording cash and card is refused (`PAYMENT_TRACKING_DISABLED`). Settled 2
 
 ## Architecture: layers and domain ownership
 
-Each module owns its domain. Data access for a given entity lives only in the service that owns it:
-- `StaffService` — owns `staff`, `staffShift`, `staffService` tables.
-- `CalendarService` — owns `calendarEvent`, `calendarEventCancelledOccurrence` tables.
-- `ClientsService` — owns `client` table.
-- `BookingCreateService` — owns `business`, `service`, `booking` tables. All other data comes through injected services.
+Each module owns its domain. Data access for a given entity lives only in the module that owns it, and other
+modules reach it through that module's exported facade or service:
+- `StaffService` (staff) - owns `staff`, `staffShift`, `staffService` tables.
+- `CalendarFacade` (calendar) - owns `calendarEvent`, `calendarEventCancelledOccurrence` tables.
+- `ClientsService` (clients) - owns `client` table.
+- `BookingCreateFacade` / `BookingsFacade` (bookings) - own `booking` and `bookingItem` tables. All other data comes
+  through injected facades.
 
-**Never query another domain's tables directly.** If `BookingCreateService` needs shift or calendar event data, it calls `CalendarService` or `StaffService` — never touches those tables itself.
+**Never query another domain's tables directly.** If bookings needs shift or calendar event data, it calls
+`CalendarFacade` or `StaffService`, never touches those tables itself.
 
-**`CalendarComputeService` is a private computation helper for `CalendarModule` only.** No other module imports or injects it. Slot/availability logic is exposed through `CalendarService` as the public API.
+**`CalendarCalculator` is a private computation helper for `CalendarModule` only.** No other module imports or
+injects it. Slot/availability logic is exposed through `CalendarFacade` as the public API.
 
-**Computation services** (e.g. `CalendarComputeService`) handle pure logic — no DB access, no cross-module calls. They are private to their module and never exported.
+**Computation helpers** (e.g. `CalendarCalculator`, `rules/*.ts`) handle pure logic: no DB access, no cross-module
+calls. They are private to their module and never exported.
+
+**Domain code lives in its module, not in `src/shared`.** `src/shared` keeps infrastructure only (database, queue,
+cron, xlsx, export, money, time, i18n, validation). Traffic sources live in `booking-traffic`, staff assignment rules
+in `calendar`, the booking client token in `bookings`. Audit payload interfaces and field lists live in the module
+that publishes the event; `audit` keeps only the generic types and the renderer.
 
 **Service method contracts:**
 - Expose named domain operations with clear intent (e.g. `isSlotFree`, `resolveForBooking`). Do not expose raw query helpers or internal methods.
@@ -107,6 +117,12 @@ run through domain events.
 - **Delivery:** the relay wakes on `NOTIFY` from a trigger on `DomainEvent` (fallback poll every 10 s); delayed
   reactions use `publish(..., { deliverAt })`; every subscriber queue has `<queue>.dead-letter`, replay with
   `yarn events:replay`. Subscribers that care about order take `withSubjectLock(tx, subject)`.
+- **Versions:** `defineDomainEvent<T>(type, version)`; raise `version` on an incompatible change of `T`. A subscriber
+  handles the version of the `DomainEventType` its `@OnDomainEvent` names (one version per type per subscriber). An
+  event of another version is not handed to the handler: it goes to `<queue>.dead-letter` with a log line
+  (`domain event version mismatch: queue type eventId got expected`). Update the subscriber, then replay.
+- **Brand:** the publisher sets `brandId` from `locationId` (cached per location); pass `brandId` yourself when you
+  have it or when the event has no location. Subscribers read `event.brandId`, they never look it up again.
 - **Tests:** unit specs use `RecordingPublisher` (`expectPublished`); e2e specs run the real chain with
   `DomainEventTestBus.drain()`. e2e runs only against a local database (`TEST_DATABASE_URL`, guarded in
   `test/setup/local-database.guard.ts`).
@@ -128,8 +144,8 @@ run through domain events.
     @ApiProperty({ type: () => MyItemDto, isArray: true })
     items: MyItemDto[];
 
-    constructor(items: MyItemDto[], page: number, pageSize: number, totalItems: number, isExport = false) {
-      super(page, pageSize, totalItems, isExport);
+    constructor(items: MyItemDto[], page: number, pageSize: number, totalItems: number) {
+      super(page, pageSize, totalItems);
       this.items = items;
     }
   }
@@ -139,10 +155,25 @@ run through domain events.
   async search(...): Promise<BaseResponseDto<MySearchResponseDto>> {
     const { items, totalItems } = await this.myService.search(businessId, dto);
     return BaseResponseDto.success(
-      new MySearchResponseDto(items.map(MyItemDto.fromEntity), dto.page, dto.pageSize, totalItems, dto.isExport),
+      new MySearchResponseDto(items.map(MyItemDto.fromEntity), dto.page, dto.pageSize, totalItems),
     );
   }
   ```
+- Lists always page. Only frontend pickers that need every row at once (staff list, service catalog list, access memberships) declare `isExport` on their own request DTO; never add it to `PaginationRequestDto`.
+- xlsx exports never reuse the paged search. Build them with `ExportService.table(...)` (`src/shared/export`): it reads pages of `EXPORT_PAGE_SIZE` and streams rows into the file. The module adds an `exportPage(scope, filter, after, take)` method that reuses the search `where` and order, and seeks past the last row with `keysetWhere(orderBy, after, enums)` (`src/shared/database/keyset-where.ts`), not Prisma `cursor`/`skip`. The order ends in a unique field (`stableOrderBy`), a nullable field declares `nulls` in its entry, enum fields pass their labels from `enumOrder(db, 'EnumType')`. Pass explicit generics: `this.exports.table<Item, Row>({...})`. Multi-part sheets (headers, totals) use `ExportService.sheet(...)`.
+- Every export has a spec that sets `exports.pageSize = 2`, feeds more than one page and compares the header and rows read back with `readExportTable` (`src/shared/export/testing`).
+
+## Job outbox
+
+Rows that are sent by a pg-boss job (emails, SMS, staff notifications) are written with their job in the same
+transaction, or without a job while the queue is down.
+- The owning module adds a provider decorated `@JobOutbox()` that implements `JobOutboxKind`
+  (`src/shared/queue/job-outbox`), next to its queue service: `findOrphans`, `handOver(row)`, `purge()`,
+  `orphanAfterMs`, `batchSize`, `needsQueue`.
+- `JobOutboxService` runs the only crons: every minute it hands over rows older than `orphanAfterMs` without a job
+  (kinds with `needsQueue` wait while the queue is down; one failing row does not stop the rest), at 4am it calls
+  every `purge()`. No per-kind crons. `enqueue` and `retry` stay in the owning module.
+- Queues are created with `ensureQueue(boss, name, options)` (create, then apply changed options).
 
 ## NestJS modules
 

@@ -1,0 +1,2806 @@
+{
+  "window.cabinet.regular.code": {
+    "currency": "BYN",
+    "bundleId": null,
+    "bundleTitle": null,
+    "serviceTotal": "134",
+    "productTotal": "18",
+    "listTotalAmount": "182",
+    "subtotalAmount": "182",
+    "discountTotal": "30",
+    "totalAmount": "152",
+    "items": [
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:haircut",
+        "title": "haircut",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "39",
+        "listLineTotal": "39",
+        "customUnitPrice": null,
+        "unitPrice": "39",
+        "lineSubtotal": "39",
+        "discountTotal": "4",
+        "lineTotal": "35",
+        "discount": {
+          "sortOrder": 3,
+          "kind": "PROMOTION",
+          "ruleId": "rule:limited",
+          "title": "limited",
+          "publicTitle": "Минус 10",
+          "valueType": "PERCENT",
+          "value": "10",
+          "amount": "-4"
+        },
+        "eligible": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "title": "limited",
+            "publicTitle": "Минус 10",
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "4",
+            "chargedPrice": "35"
+          },
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "5",
+            "amount": "2",
+            "chargedPrice": "37"
+          }
+        ],
+        "ineligible": [
+          {
+            "ruleId": "rule:code-services",
+            "title": "code-services",
+            "reason": "PROMO_CODE_REQUIRED"
+          }
+        ],
+        "staffId": "staff:Вера",
+        "staffName": "Вера",
+        "staffSource": "ASSIGNED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      },
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:coloring",
+        "title": "coloring",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "110",
+        "listLineTotal": "110",
+        "customUnitPrice": null,
+        "unitPrice": "110",
+        "lineSubtotal": "110",
+        "discountTotal": "11",
+        "lineTotal": "99",
+        "discount": {
+          "sortOrder": 1,
+          "kind": "PROMOTION",
+          "ruleId": "rule:limited",
+          "title": "limited",
+          "publicTitle": "Минус 10",
+          "valueType": "PERCENT",
+          "value": "10",
+          "amount": "-11"
+        },
+        "eligible": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "title": "limited",
+            "publicTitle": "Минус 10",
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "11",
+            "chargedPrice": "99"
+          },
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "5",
+            "amount": "6",
+            "chargedPrice": "104"
+          }
+        ],
+        "ineligible": [
+          {
+            "ruleId": "rule:code-services",
+            "title": "code-services",
+            "reason": "PROMO_CODE_REQUIRED"
+          }
+        ],
+        "staffId": "staff:Борис",
+        "staffName": "Борис",
+        "staffSource": "ASSIGNED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      },
+      {
+        "type": "PRODUCT",
+        "catalogItemId": "product:shampoo",
+        "title": "<mark> shampoo",
+        "sku": null,
+        "unit": "PIECE",
+        "quantity": "2",
+        "listUnitPrice": "12.5",
+        "listLineTotal": "25",
+        "customUnitPrice": null,
+        "unitPrice": "12.5",
+        "lineSubtotal": "25",
+        "discountTotal": "10",
+        "lineTotal": "15",
+        "discount": {
+          "sortOrder": 0,
+          "kind": "PROMOTION",
+          "ruleId": "rule:code-products",
+          "title": "code-products",
+          "publicTitle": "Код на товары",
+          "valueType": "AMOUNT",
+          "value": "5",
+          "amount": "-10"
+        },
+        "eligible": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-products",
+            "title": "code-products",
+            "publicTitle": "Код на товары",
+            "valueType": "AMOUNT",
+            "value": "5",
+            "amount": "10",
+            "chargedPrice": "15"
+          },
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "3",
+            "amount": "1",
+            "chargedPrice": "24"
+          }
+        ],
+        "ineligible": [],
+        "adjustments": [
+          {
+            "sortOrder": 0,
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-products",
+            "title": "code-products",
+            "publicTitle": "Код на товары",
+            "valueType": "AMOUNT",
+            "value": "5",
+            "amount": "-10"
+          }
+        ],
+        "promotion": null,
+        "lastPurchaseUnitCost": null,
+        "belowCost": false
+      },
+      {
+        "type": "PRODUCT",
+        "catalogItemId": "product:wax",
+        "title": "<mark> wax",
+        "sku": null,
+        "unit": "PIECE",
+        "quantity": "1",
+        "listUnitPrice": "8",
+        "listLineTotal": "8",
+        "customUnitPrice": null,
+        "unitPrice": "8",
+        "lineSubtotal": "8",
+        "discountTotal": "5",
+        "lineTotal": "3",
+        "discount": {
+          "sortOrder": 0,
+          "kind": "PROMOTION",
+          "ruleId": "rule:code-products",
+          "title": "code-products",
+          "publicTitle": "Код на товары",
+          "valueType": "AMOUNT",
+          "value": "5",
+          "amount": "-5"
+        },
+        "eligible": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-products",
+            "title": "code-products",
+            "publicTitle": "Код на товары",
+            "valueType": "AMOUNT",
+            "value": "5",
+            "amount": "5",
+            "chargedPrice": "3"
+          },
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "3",
+            "amount": "1",
+            "chargedPrice": "7"
+          }
+        ],
+        "ineligible": [],
+        "adjustments": [
+          {
+            "sortOrder": 0,
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-products",
+            "title": "code-products",
+            "publicTitle": "Код на товары",
+            "valueType": "AMOUNT",
+            "value": "5",
+            "amount": "-5"
+          }
+        ],
+        "promotion": null,
+        "lastPurchaseUnitCost": null,
+        "belowCost": false
+      }
+    ],
+    "promoCode": {
+      "code": "E2EGOODS",
+      "status": "APPLIED",
+      "ruleId": "rule:code-products",
+      "reason": null,
+      "minVisitTotal": null
+    },
+    "cabinet": true
+  },
+  "window.cabinet.services-code": {
+    "currency": "BYN",
+    "bundleId": null,
+    "bundleTitle": null,
+    "serviceTotal": "119",
+    "productTotal": "0",
+    "listTotalAmount": "149",
+    "subtotalAmount": "149",
+    "discountTotal": "30",
+    "totalAmount": "119",
+    "items": [
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:haircut",
+        "title": "haircut",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "39",
+        "listLineTotal": "39",
+        "customUnitPrice": null,
+        "unitPrice": "39",
+        "lineSubtotal": "39",
+        "discountTotal": "8",
+        "lineTotal": "31",
+        "discount": {
+          "sortOrder": 3,
+          "kind": "PROMOTION",
+          "ruleId": "rule:code-services",
+          "title": "code-services",
+          "publicTitle": "Код на услуги",
+          "valueType": "PERCENT",
+          "value": "20",
+          "amount": "-8"
+        },
+        "eligible": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-services",
+            "title": "code-services",
+            "publicTitle": "Код на услуги",
+            "valueType": "PERCENT",
+            "value": "20",
+            "amount": "8",
+            "chargedPrice": "31"
+          },
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "title": "limited",
+            "publicTitle": "Минус 10",
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "4",
+            "chargedPrice": "35"
+          },
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "5",
+            "amount": "2",
+            "chargedPrice": "37"
+          }
+        ],
+        "ineligible": [],
+        "staffId": "staff:Вера",
+        "staffName": "Вера",
+        "staffSource": "ASSIGNED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      },
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:coloring",
+        "title": "coloring",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "110",
+        "listLineTotal": "110",
+        "customUnitPrice": null,
+        "unitPrice": "110",
+        "lineSubtotal": "110",
+        "discountTotal": "22",
+        "lineTotal": "88",
+        "discount": {
+          "sortOrder": 1,
+          "kind": "PROMOTION",
+          "ruleId": "rule:code-services",
+          "title": "code-services",
+          "publicTitle": "Код на услуги",
+          "valueType": "PERCENT",
+          "value": "20",
+          "amount": "-22"
+        },
+        "eligible": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-services",
+            "title": "code-services",
+            "publicTitle": "Код на услуги",
+            "valueType": "PERCENT",
+            "value": "20",
+            "amount": "22",
+            "chargedPrice": "88"
+          },
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "title": "limited",
+            "publicTitle": "Минус 10",
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "11",
+            "chargedPrice": "99"
+          },
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "5",
+            "amount": "6",
+            "chargedPrice": "104"
+          }
+        ],
+        "ineligible": [],
+        "staffId": "staff:Борис",
+        "staffName": "Борис",
+        "staffSource": "ASSIGNED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      }
+    ],
+    "promoCode": {
+      "code": "E2ESERV",
+      "status": "APPLIED",
+      "ruleId": "rule:code-services",
+      "reason": null,
+      "minVisitTotal": null
+    },
+    "cabinet": true
+  },
+  "window.online.newcomer": {
+    "currency": "BYN",
+    "bundleId": null,
+    "bundleTitle": null,
+    "serviceTotal": "91",
+    "productTotal": "24",
+    "listTotalAmount": "119",
+    "subtotalAmount": "119",
+    "discountTotal": "4",
+    "totalAmount": "115",
+    "items": [
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:massage",
+        "title": "massage",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "56",
+        "listLineTotal": "56",
+        "customUnitPrice": null,
+        "unitPrice": "56",
+        "lineSubtotal": "56",
+        "discountTotal": "0",
+        "lineTotal": "56",
+        "discount": null,
+        "eligible": [],
+        "ineligible": [],
+        "staffId": "staff:Анна",
+        "staffName": "Анна",
+        "staffSource": "ASSIGNED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      },
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:haircut",
+        "title": "haircut",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "39",
+        "listLineTotal": "39",
+        "customUnitPrice": null,
+        "unitPrice": "39",
+        "lineSubtotal": "39",
+        "discountTotal": "4",
+        "lineTotal": "35",
+        "discount": {
+          "sortOrder": 3,
+          "kind": "PROMOTION",
+          "ruleId": "rule:limited",
+          "title": "limited",
+          "publicTitle": "Минус 10",
+          "valueType": "PERCENT",
+          "value": "10",
+          "amount": "-4"
+        },
+        "eligible": [],
+        "ineligible": [],
+        "staffId": "staff:Вера",
+        "staffName": "Вера",
+        "staffSource": "ASSIGNED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      },
+      {
+        "type": "PRODUCT",
+        "catalogItemId": "product:wax",
+        "title": "<mark> wax",
+        "sku": null,
+        "unit": "PIECE",
+        "quantity": "3",
+        "listUnitPrice": "8",
+        "listLineTotal": "24",
+        "customUnitPrice": null,
+        "unitPrice": "8",
+        "lineSubtotal": "24",
+        "discountTotal": "0",
+        "lineTotal": "24",
+        "discount": null,
+        "eligible": [],
+        "ineligible": [],
+        "adjustments": [],
+        "promotion": null,
+        "lastPurchaseUnitCost": null,
+        "belowCost": false
+      }
+    ],
+    "promoCode": null,
+    "cabinet": false
+  },
+  "window.online.unknown.no-start": {
+    "currency": "BYN",
+    "bundleId": null,
+    "bundleTitle": null,
+    "serviceTotal": "135",
+    "productTotal": "0",
+    "listTotalAmount": "135",
+    "subtotalAmount": "135",
+    "discountTotal": "0",
+    "totalAmount": "135",
+    "items": [
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:haircut",
+        "title": "haircut",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "35",
+        "listLineTotal": "35",
+        "customUnitPrice": null,
+        "unitPrice": "35",
+        "lineSubtotal": "35",
+        "discountTotal": "0",
+        "lineTotal": "35",
+        "discount": null,
+        "eligible": [],
+        "ineligible": [],
+        "staffId": "staff:Вера",
+        "staffName": "Вера",
+        "staffSource": "ESTIMATED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      },
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:coloring",
+        "title": "coloring",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "100",
+        "listLineTotal": "100",
+        "customUnitPrice": null,
+        "unitPrice": "100",
+        "lineSubtotal": "100",
+        "discountTotal": "0",
+        "lineTotal": "100",
+        "discount": null,
+        "eligible": [],
+        "ineligible": [],
+        "staffId": "staff:Борис",
+        "staffName": "Борис",
+        "staffSource": "ESTIMATED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      }
+    ],
+    "promoCode": {
+      "code": "E2EGOODS",
+      "status": "NOT_APPLICABLE",
+      "ruleId": "rule:code-products",
+      "reason": "OUT_OF_INTERVAL",
+      "minVisitTotal": null
+    },
+    "cabinet": false
+  },
+  "window.cabinet.holder.abonement": {
+    "currency": "BYN",
+    "bundleId": null,
+    "bundleTitle": null,
+    "serviceTotal": "0",
+    "productTotal": "0",
+    "listTotalAmount": "44",
+    "subtotalAmount": "44",
+    "discountTotal": "44",
+    "totalAmount": "0",
+    "items": [
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:haircut",
+        "title": "haircut",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "44",
+        "listLineTotal": "44",
+        "customUnitPrice": null,
+        "unitPrice": "44",
+        "lineSubtotal": "44",
+        "discountTotal": "44",
+        "lineTotal": "0",
+        "discount": null,
+        "eligible": [],
+        "ineligible": [],
+        "staffId": "staff:Борис",
+        "staffName": "Борис",
+        "staffSource": "REQUESTED",
+        "abonement": {
+          "accountId": "abonement",
+          "counterId": "abonement:counter",
+          "name": "<mark> абонемент",
+          "visitPrice": "10.5",
+          "remaining": 6,
+          "total": 10,
+          "validUntil": "2031-01-01"
+        },
+        "abonementOptions": [
+          {
+            "accountId": "abonement",
+            "name": "<mark> абонемент",
+            "remaining": 7,
+            "total": 10,
+            "validUntil": "2031-01-01",
+            "usable": true,
+            "reason": null,
+            "levelNames": [],
+            "frozenUntil": null
+          }
+        ],
+        "abonementChoice": "AUTO"
+      }
+    ],
+    "promoCode": null,
+    "cabinet": true
+  },
+  "window.cabinet.picks": {
+    "currency": "BYN",
+    "bundleId": null,
+    "bundleTitle": null,
+    "serviceTotal": "154",
+    "productTotal": "12",
+    "listTotalAmount": "177.5",
+    "subtotalAmount": "177.5",
+    "discountTotal": "11.5",
+    "totalAmount": "166",
+    "items": [
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:haircut",
+        "title": "haircut",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "55",
+        "listLineTotal": "55",
+        "customUnitPrice": null,
+        "unitPrice": "55",
+        "lineSubtotal": "55",
+        "discountTotal": "0",
+        "lineTotal": "55",
+        "discount": null,
+        "eligible": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "title": "limited",
+            "publicTitle": "Минус 10",
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "6",
+            "chargedPrice": "49"
+          },
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "5",
+            "amount": "3",
+            "chargedPrice": "52"
+          }
+        ],
+        "ineligible": [
+          {
+            "ruleId": "rule:code-services",
+            "title": "code-services",
+            "reason": "PROMO_CODE_REQUIRED"
+          }
+        ],
+        "staffId": "staff:Анна",
+        "staffName": "Анна",
+        "staffSource": "REQUESTED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      },
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:coloring",
+        "title": "coloring",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "110",
+        "listLineTotal": "110",
+        "customUnitPrice": null,
+        "unitPrice": "110",
+        "lineSubtotal": "110",
+        "discountTotal": "11",
+        "lineTotal": "99",
+        "discount": {
+          "sortOrder": 1,
+          "kind": "PROMOTION",
+          "ruleId": "rule:limited",
+          "title": "limited",
+          "publicTitle": "Минус 10",
+          "valueType": "PERCENT",
+          "value": "10",
+          "amount": "-11"
+        },
+        "eligible": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "title": "limited",
+            "publicTitle": "Минус 10",
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "11",
+            "chargedPrice": "99"
+          },
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "5",
+            "amount": "6",
+            "chargedPrice": "104"
+          }
+        ],
+        "ineligible": [
+          {
+            "ruleId": "rule:code-services",
+            "title": "code-services",
+            "reason": "PROMO_CODE_REQUIRED"
+          }
+        ],
+        "staffId": "staff:Борис",
+        "staffName": "Борис",
+        "staffSource": "ASSIGNED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      },
+      {
+        "type": "PRODUCT",
+        "catalogItemId": "product:shampoo",
+        "title": "<mark> shampoo",
+        "sku": null,
+        "unit": "PIECE",
+        "quantity": "1",
+        "listUnitPrice": "12.5",
+        "listLineTotal": "12.5",
+        "customUnitPrice": null,
+        "unitPrice": "12.5",
+        "lineSubtotal": "12.5",
+        "discountTotal": "0.5",
+        "lineTotal": "12",
+        "discount": {
+          "sortOrder": 0,
+          "kind": "CLIENT_DISCOUNT",
+          "ruleId": null,
+          "title": "Скидка клиента",
+          "publicTitle": "Ваша скидка",
+          "valueType": "PERCENT",
+          "value": "3",
+          "amount": "-0.5"
+        },
+        "eligible": [
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "3",
+            "amount": "0.5",
+            "chargedPrice": "12"
+          }
+        ],
+        "ineligible": [
+          {
+            "ruleId": "rule:code-products",
+            "title": "code-products",
+            "reason": "PROMO_CODE_REQUIRED"
+          }
+        ],
+        "adjustments": [
+          {
+            "sortOrder": 0,
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "3",
+            "amount": "-0.5"
+          }
+        ],
+        "promotion": {
+          "mode": "CLIENT_DISCOUNT",
+          "ruleId": null
+        },
+        "lastPurchaseUnitCost": null,
+        "belowCost": false
+      }
+    ],
+    "promoCode": null,
+    "cabinet": true
+  },
+  "window.cabinet.not-applicable": {
+    "error": "PROMOTION_NOT_APPLICABLE",
+    "payload": {
+      "lineIndex": 0,
+      "ruleId": "rule:newcomers",
+      "reason": "NOT_TARGETED"
+    }
+  },
+  "slots.public": [
+    {
+      "date": "<D>",
+      "slots": [
+        {
+          "time": "10:00",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "10:30",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "11:00",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "11:30",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "12:00",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "12:30",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "13:00",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "13:30",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "14:00",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "14:30",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "15:00",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "15:30",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "16:00",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "16:30",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "17:00",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "17:30",
+          "price": "31",
+          "listPrice": "35",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "18:00",
+          "price": "35",
+          "listPrice": "39",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "18:30",
+          "price": "35",
+          "listPrice": "39",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "19:00",
+          "price": "35",
+          "listPrice": "39",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "19:30",
+          "price": "35",
+          "listPrice": "39",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        },
+        {
+          "time": "20:00",
+          "price": "35",
+          "listPrice": "39",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера"
+          ]
+        }
+      ]
+    }
+  ],
+  "setup": {
+    "prices": {
+      "services": {
+        "service:coloring": {
+          "priceFrom": "90",
+          "priceTo": "118",
+          "listPrice": "100",
+          "listPriceFrom": "100",
+          "listPriceTo": "120",
+          "promotion": {
+            "label": "Минус 10",
+            "promotionIds": [
+              "rule:limited"
+            ]
+          }
+        },
+        "service:haircut": {
+          "priceFrom": "31",
+          "priceTo": "49",
+          "listPrice": "40",
+          "listPriceFrom": "35",
+          "listPriceTo": "50",
+          "promotion": {
+            "label": "Минус 10",
+            "promotionIds": [
+              "rule:limited"
+            ]
+          }
+        },
+        "service:massage": {
+          "priceFrom": "54",
+          "priceTo": "69",
+          "listPrice": "60",
+          "listPriceFrom": "60",
+          "listPriceTo": "70",
+          "promotion": {
+            "label": "Минус 10",
+            "promotionIds": [
+              "rule:limited"
+            ]
+          }
+        }
+      },
+      "bundles": {},
+      "staffServicePrices": {
+        "staff:Анна": [
+          {
+            "serviceId": "service:haircut",
+            "priceFrom": "45",
+            "priceTo": "49"
+          },
+          {
+            "serviceId": "service:coloring",
+            "priceFrom": "108",
+            "priceTo": "118"
+          },
+          {
+            "serviceId": "service:massage",
+            "priceFrom": "54",
+            "priceTo": "59"
+          }
+        ],
+        "staff:Борис": [
+          {
+            "serviceId": "service:haircut",
+            "priceFrom": "36",
+            "priceTo": "39"
+          },
+          {
+            "serviceId": "service:coloring",
+            "priceFrom": "90",
+            "priceTo": "99"
+          },
+          {
+            "serviceId": "service:massage",
+            "priceFrom": "58",
+            "priceTo": "64"
+          }
+        ],
+        "staff:Вера": [
+          {
+            "serviceId": "service:haircut",
+            "priceFrom": "31",
+            "priceTo": "35"
+          },
+          {
+            "serviceId": "service:coloring",
+            "priceFrom": "94",
+            "priceTo": "104"
+          },
+          {
+            "serviceId": "service:massage",
+            "priceFrom": "63",
+            "priceTo": "69"
+          }
+        ]
+      }
+    },
+    "promotions": [
+      {
+        "id": "rule:limited",
+        "publicName": "Минус 10",
+        "publicDescription": null,
+        "valueType": "PERCENT",
+        "value": "10",
+        "clientFilter": "ANY",
+        "requiresCode": false,
+        "sizeText": "Скидка 10%",
+        "scopeText": "на все услуги",
+        "minVisitTotal": null,
+        "terms": [
+          "Один раз в месяц на клиента",
+          "Скидки не суммируются, применим самую выгодную"
+        ],
+        "conditions": [
+          "Скидка 10% на все услуги",
+          "Один раз в месяц на клиента",
+          "Скидки не суммируются, применим самую выгодную"
+        ],
+        "appliesToAllServices": true,
+        "targets": []
+      }
+    ]
+  },
+  "setup.resolve": {
+    "availableServiceIds": [
+      "service:coloring",
+      "service:haircut",
+      "service:massage"
+    ],
+    "availableStaff": [
+      {
+        "id": "staff:Анна",
+        "name": "Анна",
+        "price": "167",
+        "priceTo": "167"
+      },
+      {
+        "id": "staff:Борис",
+        "name": "Борис",
+        "price": "138",
+        "priceTo": "138"
+      },
+      {
+        "id": "staff:Вера",
+        "name": "Вера",
+        "price": "139",
+        "priceTo": "139"
+      }
+    ],
+    "staffByService": [
+      {
+        "serviceId": "service:haircut",
+        "availableStaff": [
+          {
+            "id": "staff:Анна",
+            "name": "Анна",
+            "price": "49",
+            "priceTo": "49"
+          },
+          {
+            "id": "staff:Борис",
+            "name": "Борис",
+            "price": "39",
+            "priceTo": "39"
+          },
+          {
+            "id": "staff:Вера",
+            "name": "Вера",
+            "price": "35",
+            "priceTo": "35"
+          }
+        ]
+      },
+      {
+        "serviceId": "service:coloring",
+        "availableStaff": [
+          {
+            "id": "staff:Анна",
+            "name": "Анна",
+            "price": "118",
+            "priceTo": "118"
+          },
+          {
+            "id": "staff:Борис",
+            "name": "Борис",
+            "price": "99",
+            "priceTo": "99"
+          },
+          {
+            "id": "staff:Вера",
+            "name": "Вера",
+            "price": "104",
+            "priceTo": "104"
+          }
+        ]
+      }
+    ],
+    "canAssignStaff": true,
+    "resolvedItems": [
+      {
+        "serviceId": "service:haircut",
+        "staffId": "staff:Вера",
+        "sortOrder": 0,
+        "startAt": "<D>T15:30:00.000Z",
+        "endAt": "<D>T16:30:00.000Z",
+        "serviceTitle": "haircut",
+        "serviceDuration": 60,
+        "basePrice": "40",
+        "staffPrice": "35",
+        "listPrice": "39",
+        "discountTotal": "4",
+        "chargedPrice": "35",
+        "customPrice": null,
+        "priceAdjustments": [
+          {
+            "sortOrder": 0,
+            "kind": "STAFF",
+            "ruleId": null,
+            "title": "Вера",
+            "publicTitle": null,
+            "valueType": null,
+            "value": null,
+            "amount": "-5"
+          },
+          {
+            "sortOrder": 1,
+            "kind": "SURCHARGE",
+            "ruleId": "rule:evening",
+            "title": "evening",
+            "publicTitle": null,
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "3.5"
+          },
+          {
+            "sortOrder": 2,
+            "kind": "ROUNDING",
+            "ruleId": null,
+            "title": "Округление",
+            "publicTitle": null,
+            "valueType": null,
+            "value": null,
+            "amount": "0.5"
+          },
+          {
+            "sortOrder": 3,
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "title": "limited",
+            "publicTitle": "Минус 10",
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "-4"
+          }
+        ],
+        "discountChoice": null,
+        "discountChoiceRuleId": null,
+        "abonementChoice": null,
+        "abonementAccountId": null,
+        "abonementCounterId": null,
+        "abonementVisitPrice": null,
+        "staffName": "Вера"
+      },
+      {
+        "serviceId": "service:coloring",
+        "staffId": "staff:Борис",
+        "sortOrder": 1,
+        "startAt": "<D>T16:30:00.000Z",
+        "endAt": "<D>T17:30:00.000Z",
+        "serviceTitle": "coloring",
+        "serviceDuration": 60,
+        "basePrice": "100",
+        "staffPrice": "100",
+        "listPrice": "110",
+        "discountTotal": "11",
+        "chargedPrice": "99",
+        "customPrice": null,
+        "priceAdjustments": [
+          {
+            "sortOrder": 0,
+            "kind": "SURCHARGE",
+            "ruleId": "rule:evening",
+            "title": "evening",
+            "publicTitle": null,
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "10"
+          },
+          {
+            "sortOrder": 1,
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "title": "limited",
+            "publicTitle": "Минус 10",
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "-11"
+          }
+        ],
+        "discountChoice": null,
+        "discountChoiceRuleId": null,
+        "abonementChoice": null,
+        "abonementAccountId": null,
+        "abonementCounterId": null,
+        "abonementVisitPrice": null,
+        "staffName": "Борис"
+      }
+    ],
+    "staffSelection": "SINGLE",
+    "executionMode": "SEQUENTIAL",
+    "totalDuration": 120,
+    "totalListPrice": "140",
+    "totalPrice": "134",
+    "promoCode": null
+  },
+  "explain.service.any": {
+    "kind": "SERVICE",
+    "staffId": "staff:Борис",
+    "staffName": "Борис",
+    "levelName": "Standard",
+    "total": 8800,
+    "line": {
+      "basePrice": 10000,
+      "staffPrice": 10000,
+      "adjustments": [
+        {
+          "kind": "SURCHARGE",
+          "ruleId": "rule:evening",
+          "title": "evening",
+          "publicTitle": null,
+          "valueType": "PERCENT",
+          "value": 1000,
+          "amount": 1000
+        },
+        {
+          "kind": "PROMOTION",
+          "ruleId": "rule:code-services",
+          "title": "code-services",
+          "publicTitle": "Код на услуги",
+          "valueType": "PERCENT",
+          "value": 2000,
+          "amount": -2200
+        }
+      ],
+      "listPrice": 11000,
+      "discount": {
+        "kind": "PROMOTION",
+        "ruleId": "rule:code-services",
+        "title": "code-services",
+        "publicTitle": "Код на услуги",
+        "valueType": "PERCENT",
+        "value": 2000,
+        "amount": -2200
+      },
+      "chargedPrice": 8800,
+      "total": 8800
+    },
+    "candidates": [
+      {
+        "staffId": "staff:Анна",
+        "name": "Анна",
+        "levelName": "Top",
+        "personal": false,
+        "price": 10500,
+        "available": true
+      },
+      {
+        "staffId": "staff:Борис",
+        "name": "Борис",
+        "levelName": "Standard",
+        "personal": false,
+        "price": 8800,
+        "available": true
+      },
+      {
+        "staffId": "staff:Вера",
+        "name": "Вера",
+        "levelName": "Standard",
+        "personal": true,
+        "price": 9200,
+        "available": true
+      }
+    ],
+    "notApplied": [
+      {
+        "ruleId": "rule:limited",
+        "kind": "PROMOTION",
+        "name": "limited",
+        "reason": "LESS_BENEFICIAL",
+        "intervals": []
+      },
+      {
+        "ruleId": "rule:code-products",
+        "kind": "PROMOTION",
+        "name": "code-products",
+        "reason": "NOT_TARGETED",
+        "intervals": []
+      },
+      {
+        "ruleId": "rule:newcomers",
+        "kind": "PROMOTION",
+        "name": "newcomers",
+        "reason": "NOT_TARGETED",
+        "intervals": []
+      }
+    ],
+    "promoCode": {
+      "code": "E2ESERV",
+      "status": "APPLIED",
+      "ruleId": "rule:code-services",
+      "reason": null,
+      "minVisitTotal": null
+    },
+    "lastPurchaseUnitCost": null,
+    "belowCost": false
+  },
+  "explain.service.imagined-new": {
+    "kind": "SERVICE",
+    "staffId": "staff:Борис",
+    "staffName": "Борис",
+    "levelName": "Standard",
+    "total": 5500,
+    "line": {
+      "basePrice": 6000,
+      "staffPrice": 6500,
+      "adjustments": [
+        {
+          "kind": "STAFF",
+          "ruleId": null,
+          "title": "Борис",
+          "publicTitle": null,
+          "valueType": null,
+          "value": null,
+          "amount": 500
+        },
+        {
+          "kind": "PROMOTION",
+          "ruleId": "rule:newcomers",
+          "title": "newcomers",
+          "publicTitle": null,
+          "valueType": "PERCENT",
+          "value": 1500,
+          "amount": -1000
+        }
+      ],
+      "listPrice": 6500,
+      "discount": {
+        "kind": "PROMOTION",
+        "ruleId": "rule:newcomers",
+        "title": "newcomers",
+        "publicTitle": null,
+        "valueType": "PERCENT",
+        "value": 1500,
+        "amount": -1000
+      },
+      "chargedPrice": 5500,
+      "total": 5500
+    },
+    "candidates": [
+      {
+        "staffId": "staff:Анна",
+        "name": "Анна",
+        "levelName": "Top",
+        "personal": false,
+        "price": 5100,
+        "available": true
+      },
+      {
+        "staffId": "staff:Борис",
+        "name": "Борис",
+        "levelName": "Standard",
+        "personal": true,
+        "price": 5500,
+        "available": true
+      },
+      {
+        "staffId": "staff:Вера",
+        "name": "Вера",
+        "levelName": "Standard",
+        "personal": true,
+        "price": 5900,
+        "available": true
+      }
+    ],
+    "notApplied": [
+      {
+        "ruleId": "rule:evening",
+        "kind": "SURCHARGE",
+        "name": "evening",
+        "reason": "OUT_OF_INTERVAL",
+        "intervals": [
+          {
+            "start": 1080,
+            "end": 1260
+          }
+        ]
+      },
+      {
+        "ruleId": "rule:limited",
+        "kind": "PROMOTION",
+        "name": "limited",
+        "reason": "LESS_BENEFICIAL",
+        "intervals": []
+      },
+      {
+        "ruleId": "rule:code-products",
+        "kind": "PROMOTION",
+        "name": "code-products",
+        "reason": "NOT_TARGETED",
+        "intervals": []
+      },
+      {
+        "ruleId": "rule:code-services",
+        "kind": "PROMOTION",
+        "name": "code-services",
+        "reason": "WRONG_CHANNEL",
+        "intervals": []
+      }
+    ],
+    "promoCode": null,
+    "lastPurchaseUnitCost": null,
+    "belowCost": false
+  },
+  "explain.product.sale": {
+    "kind": "PRODUCT",
+    "staffId": null,
+    "staffName": null,
+    "levelName": null,
+    "total": 1500,
+    "line": {
+      "basePrice": 1250,
+      "staffPrice": 1250,
+      "adjustments": [
+        {
+          "kind": "PROMOTION",
+          "ruleId": "rule:code-products",
+          "title": "code-products",
+          "publicTitle": "Код на товары",
+          "valueType": "AMOUNT",
+          "value": 500,
+          "amount": -1000
+        }
+      ],
+      "listPrice": 2500,
+      "discount": {
+        "kind": "PROMOTION",
+        "ruleId": "rule:code-products",
+        "title": "code-products",
+        "publicTitle": "Код на товары",
+        "valueType": "AMOUNT",
+        "value": 500,
+        "amount": -1000
+      },
+      "chargedPrice": 1500,
+      "total": 1500
+    },
+    "candidates": [],
+    "notApplied": [
+      {
+        "ruleId": "rule:limited",
+        "kind": "PROMOTION",
+        "name": "limited",
+        "reason": "NOT_TARGETED",
+        "intervals": []
+      },
+      {
+        "ruleId": "rule:newcomers",
+        "kind": "PROMOTION",
+        "name": "newcomers",
+        "reason": "NOT_TARGETED",
+        "intervals": []
+      },
+      {
+        "ruleId": "rule:code-services",
+        "kind": "PROMOTION",
+        "name": "code-services",
+        "reason": "NOT_TARGETED",
+        "intervals": []
+      }
+    ],
+    "promoCode": {
+      "code": "E2EGOODS",
+      "status": "APPLIED",
+      "ruleId": "rule:code-products",
+      "reason": null,
+      "minVisitTotal": null
+    },
+    "lastPurchaseUnitCost": null,
+    "belowCost": false
+  },
+  "order.preview.sale": {
+    "currency": "BYN",
+    "context": "SALE",
+    "lines": [
+      {
+        "orderItemId": null,
+        "productId": "product:shampoo",
+        "productLocationId": "productLocation:shampoo",
+        "title": "<mark> shampoo",
+        "sku": null,
+        "unit": "PIECE",
+        "quantity": "2",
+        "sellerStaffId": null,
+        "price": {
+          "productLocationId": "productLocation:shampoo",
+          "productId": "product:shampoo",
+          "baseUnitPrice": "12.5",
+          "listUnitPrice": "12.5",
+          "listLineTotal": "25",
+          "customUnitPrice": null,
+          "unitPrice": "12.5",
+          "lineSubtotal": "25",
+          "discountTotal": "10",
+          "lineTotal": "15",
+          "adjustments": [
+            {
+              "sortOrder": 0,
+              "kind": "PROMOTION",
+              "ruleId": "rule:code-products",
+              "title": "code-products",
+              "publicTitle": "Код на товары",
+              "valueType": "AMOUNT",
+              "value": "5",
+              "amount": "-10"
+            }
+          ],
+          "discount": {
+            "sortOrder": 0,
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-products",
+            "title": "code-products",
+            "publicTitle": "Код на товары",
+            "valueType": "AMOUNT",
+            "value": "5",
+            "amount": "-10"
+          },
+          "eligible": [
+            {
+              "kind": "PROMOTION",
+              "ruleId": "rule:code-products",
+              "title": "code-products",
+              "publicTitle": "Код на товары",
+              "valueType": "AMOUNT",
+              "value": "5",
+              "amount": "10",
+              "chargedPrice": "15"
+            },
+            {
+              "kind": "CLIENT_DISCOUNT",
+              "ruleId": null,
+              "title": "Скидка клиента",
+              "publicTitle": "Ваша скидка",
+              "valueType": "PERCENT",
+              "value": "3",
+              "amount": "1",
+              "chargedPrice": "24"
+            }
+          ],
+          "ineligible": []
+        },
+        "promotion": null,
+        "lastPurchaseUnitCost": null,
+        "belowCost": false
+      }
+    ],
+    "certificates": [],
+    "abonements": [],
+    "listTotalAmount": "25",
+    "subtotalAmount": "25",
+    "discountTotal": "10",
+    "totalAmount": "15",
+    "promoCode": {
+      "code": "E2EGOODS",
+      "status": "APPLIED",
+      "ruleId": "rule:code-products",
+      "reason": null,
+      "minVisitTotal": null
+    }
+  },
+  "store.create.regular": {
+    "promoCode": "E2EGOODS",
+    "items": [
+      {
+        "serviceId": "service:haircut",
+        "staffId": "staff:Вера",
+        "basePrice": "40",
+        "staffPrice": "35",
+        "listPrice": "39",
+        "discountTotal": "4",
+        "chargedPrice": "35",
+        "customPrice": null,
+        "discountChoice": null,
+        "abonementCounterId": null,
+        "adjustments": [
+          {
+            "kind": "STAFF",
+            "ruleId": null,
+            "amount": "-5"
+          },
+          {
+            "kind": "SURCHARGE",
+            "ruleId": "rule:evening",
+            "amount": "3.5"
+          },
+          {
+            "kind": "ROUNDING",
+            "ruleId": null,
+            "amount": "0.5"
+          },
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "amount": "-4"
+          }
+        ]
+      },
+      {
+        "serviceId": "service:coloring",
+        "staffId": "staff:Борис",
+        "basePrice": "100",
+        "staffPrice": "100",
+        "listPrice": "110",
+        "discountTotal": "11",
+        "chargedPrice": "99",
+        "customPrice": null,
+        "discountChoice": null,
+        "abonementCounterId": null,
+        "adjustments": [
+          {
+            "kind": "SURCHARGE",
+            "ruleId": "rule:evening",
+            "amount": "10"
+          },
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "amount": "-11"
+          }
+        ]
+      }
+    ],
+    "products": [
+      {
+        "type": "PRODUCT",
+        "status": "DRAFT",
+        "catalogItemId": "product:shampoo",
+        "quantity": "2",
+        "listUnitPrice": "12.5",
+        "unitPrice": "12.5",
+        "discountTotal": "10",
+        "lineTotal": "15",
+        "adjustments": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-products",
+            "amount": "-10"
+          }
+        ]
+      },
+      {
+        "type": "PRODUCT",
+        "status": "DRAFT",
+        "catalogItemId": "product:wax",
+        "quantity": "1",
+        "listUnitPrice": "8",
+        "unitPrice": "8",
+        "discountTotal": "5",
+        "lineTotal": "3",
+        "adjustments": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-products",
+            "amount": "-5"
+          }
+        ]
+      }
+    ],
+    "total": "18"
+  },
+  "store.create.newcomer": {
+    "promoCode": null,
+    "items": [
+      {
+        "serviceId": "service:massage",
+        "staffId": "staff:Анна",
+        "basePrice": "60",
+        "staffPrice": "60",
+        "listPrice": "60",
+        "discountTotal": "9",
+        "chargedPrice": "51",
+        "customPrice": null,
+        "discountChoice": null,
+        "abonementCounterId": null,
+        "adjustments": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:newcomers",
+            "amount": "-9"
+          }
+        ]
+      }
+    ],
+    "products": [],
+    "total": null
+  },
+  "store.create.holder": {
+    "promoCode": null,
+    "items": [
+      {
+        "serviceId": "service:haircut",
+        "staffId": "staff:Борис",
+        "basePrice": "40",
+        "staffPrice": "40",
+        "listPrice": "40",
+        "discountTotal": "40",
+        "chargedPrice": "0",
+        "customPrice": null,
+        "discountChoice": null,
+        "abonementCounterId": "abonement:counter",
+        "adjustments": [
+          {
+            "kind": "ABONEMENT",
+            "ruleId": null,
+            "amount": "-40"
+          }
+        ]
+      }
+    ],
+    "products": [],
+    "total": null
+  },
+  "window.cabinet.edit": {
+    "currency": "BYN",
+    "bundleId": null,
+    "bundleTitle": null,
+    "serviceTotal": "143",
+    "productTotal": "6",
+    "listTotalAmount": "176",
+    "subtotalAmount": "176",
+    "discountTotal": "27",
+    "totalAmount": "149",
+    "items": [
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:haircut",
+        "title": "haircut",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "44",
+        "listLineTotal": "44",
+        "customUnitPrice": null,
+        "unitPrice": "44",
+        "lineSubtotal": "44",
+        "discountTotal": "5",
+        "lineTotal": "39",
+        "discount": {
+          "sortOrder": 1,
+          "kind": "PROMOTION",
+          "ruleId": "rule:limited",
+          "title": "limited",
+          "publicTitle": "Минус 10",
+          "valueType": "PERCENT",
+          "value": "10",
+          "amount": "-5"
+        },
+        "eligible": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "title": "limited",
+            "publicTitle": "Минус 10",
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "5",
+            "chargedPrice": "39"
+          },
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "5",
+            "amount": "3",
+            "chargedPrice": "41"
+          }
+        ],
+        "ineligible": [
+          {
+            "ruleId": "rule:code-services",
+            "title": "code-services",
+            "reason": "PROMO_CODE_REQUIRED"
+          }
+        ],
+        "staffId": "staff:Борис",
+        "staffName": "Борис",
+        "staffSource": "ASSIGNED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      },
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:coloring",
+        "title": "coloring",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "116",
+        "listLineTotal": "116",
+        "customUnitPrice": null,
+        "unitPrice": "116",
+        "lineSubtotal": "116",
+        "discountTotal": "12",
+        "lineTotal": "104",
+        "discount": {
+          "sortOrder": 3,
+          "kind": "PROMOTION",
+          "ruleId": "rule:limited",
+          "title": "limited",
+          "publicTitle": "Минус 10",
+          "valueType": "PERCENT",
+          "value": "10",
+          "amount": "-12"
+        },
+        "eligible": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "title": "limited",
+            "publicTitle": "Минус 10",
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "12",
+            "chargedPrice": "104"
+          },
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "5",
+            "amount": "6",
+            "chargedPrice": "110"
+          }
+        ],
+        "ineligible": [
+          {
+            "ruleId": "rule:code-services",
+            "title": "code-services",
+            "reason": "PROMO_CODE_REQUIRED"
+          }
+        ],
+        "staffId": "staff:Вера",
+        "staffName": "Вера",
+        "staffSource": "ASSIGNED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      },
+      {
+        "type": "PRODUCT",
+        "catalogItemId": "product:wax",
+        "title": "<mark> wax",
+        "sku": null,
+        "unit": "PIECE",
+        "quantity": "2",
+        "listUnitPrice": "8",
+        "listLineTotal": "16",
+        "customUnitPrice": null,
+        "unitPrice": "8",
+        "lineSubtotal": "16",
+        "discountTotal": "10",
+        "lineTotal": "6",
+        "discount": {
+          "sortOrder": 0,
+          "kind": "PROMOTION",
+          "ruleId": "rule:code-products",
+          "title": "code-products",
+          "publicTitle": "Код на товары",
+          "valueType": "AMOUNT",
+          "value": "5",
+          "amount": "-10"
+        },
+        "eligible": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-products",
+            "title": "code-products",
+            "publicTitle": "Код на товары",
+            "valueType": "AMOUNT",
+            "value": "5",
+            "amount": "10",
+            "chargedPrice": "6"
+          },
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "3",
+            "amount": "1",
+            "chargedPrice": "15"
+          }
+        ],
+        "ineligible": [],
+        "adjustments": [
+          {
+            "sortOrder": 0,
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-products",
+            "title": "code-products",
+            "publicTitle": "Код на товары",
+            "valueType": "AMOUNT",
+            "value": "5",
+            "amount": "-10"
+          }
+        ],
+        "promotion": null,
+        "lastPurchaseUnitCost": null,
+        "belowCost": false
+      }
+    ],
+    "promoCode": {
+      "code": "E2EGOODS",
+      "status": "APPLIED",
+      "ruleId": "rule:code-products",
+      "reason": null,
+      "minVisitTotal": null
+    },
+    "cabinet": true
+  },
+  "window.cabinet.limit-used": {
+    "currency": "BYN",
+    "bundleId": null,
+    "bundleTitle": null,
+    "serviceTotal": "143",
+    "productTotal": "0",
+    "listTotalAmount": "160",
+    "subtotalAmount": "160",
+    "discountTotal": "17",
+    "totalAmount": "143",
+    "items": [
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:haircut",
+        "title": "haircut",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "44",
+        "listLineTotal": "44",
+        "customUnitPrice": null,
+        "unitPrice": "44",
+        "lineSubtotal": "44",
+        "discountTotal": "5",
+        "lineTotal": "39",
+        "discount": {
+          "sortOrder": 1,
+          "kind": "PROMOTION",
+          "ruleId": "rule:limited",
+          "title": "limited",
+          "publicTitle": "Минус 10",
+          "valueType": "PERCENT",
+          "value": "10",
+          "amount": "-5"
+        },
+        "eligible": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "title": "limited",
+            "publicTitle": "Минус 10",
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "5",
+            "chargedPrice": "39"
+          }
+        ],
+        "ineligible": [
+          {
+            "ruleId": "rule:code-services",
+            "title": "code-services",
+            "reason": "PROMO_CODE_REQUIRED"
+          }
+        ],
+        "staffId": "staff:Борис",
+        "staffName": "Борис",
+        "staffSource": "ASSIGNED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      },
+      {
+        "type": "SERVICE",
+        "catalogItemId": "service:coloring",
+        "title": "coloring",
+        "sku": null,
+        "unit": null,
+        "quantity": "1",
+        "listUnitPrice": "116",
+        "listLineTotal": "116",
+        "customUnitPrice": null,
+        "unitPrice": "116",
+        "lineSubtotal": "116",
+        "discountTotal": "12",
+        "lineTotal": "104",
+        "discount": {
+          "sortOrder": 3,
+          "kind": "PROMOTION",
+          "ruleId": "rule:limited",
+          "title": "limited",
+          "publicTitle": "Минус 10",
+          "valueType": "PERCENT",
+          "value": "10",
+          "amount": "-12"
+        },
+        "eligible": [
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:limited",
+            "title": "limited",
+            "publicTitle": "Минус 10",
+            "valueType": "PERCENT",
+            "value": "10",
+            "amount": "12",
+            "chargedPrice": "104"
+          }
+        ],
+        "ineligible": [
+          {
+            "ruleId": "rule:code-services",
+            "title": "code-services",
+            "reason": "PROMO_CODE_REQUIRED"
+          }
+        ],
+        "staffId": "staff:Вера",
+        "staffName": "Вера",
+        "staffSource": "ASSIGNED",
+        "abonement": null,
+        "abonementOptions": [],
+        "abonementChoice": "AUTO"
+      }
+    ],
+    "promoCode": null,
+    "cabinet": true
+  },
+  "slots.reschedule": [
+    {
+      "date": "<D>",
+      "slots": [
+        {
+          "time": "10:00",
+          "price": "121",
+          "listPrice": "135",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "10:30",
+          "price": "121",
+          "listPrice": "135",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "11:00",
+          "price": "121",
+          "listPrice": "135",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "13:00",
+          "price": "121",
+          "listPrice": "135",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "13:30",
+          "price": "121",
+          "listPrice": "135",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "14:00",
+          "price": "121",
+          "listPrice": "135",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "14:30",
+          "price": "121",
+          "listPrice": "135",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "15:00",
+          "price": "121",
+          "listPrice": "135",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "15:30",
+          "price": "121",
+          "listPrice": "135",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "16:00",
+          "price": "121",
+          "listPrice": "135",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "16:30",
+          "price": "121",
+          "listPrice": "135",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "17:00",
+          "price": "121",
+          "listPrice": "135",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "17:30",
+          "price": "121",
+          "listPrice": "135",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "18:00",
+          "price": "134",
+          "listPrice": "149",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "18:30",
+          "price": "134",
+          "listPrice": "149",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        },
+        {
+          "time": "19:00",
+          "price": "134",
+          "listPrice": "149",
+          "promotionId": "rule:limited",
+          "staffIds": [
+            "staff:Вера",
+            "staff:Борис"
+          ]
+        }
+      ]
+    }
+  ],
+  "order.preview.booking": {
+    "currency": "BYN",
+    "context": "BOOKING",
+    "lines": [
+      {
+        "orderItemId": "<id>",
+        "productId": "product:shampoo",
+        "productLocationId": "productLocation:shampoo",
+        "title": "<mark> shampoo",
+        "sku": null,
+        "unit": "PIECE",
+        "quantity": "2",
+        "sellerStaffId": null,
+        "price": {
+          "productLocationId": "productLocation:shampoo",
+          "productId": "product:shampoo",
+          "baseUnitPrice": "12.5",
+          "listUnitPrice": "12.5",
+          "listLineTotal": "25",
+          "customUnitPrice": null,
+          "unitPrice": "12.5",
+          "lineSubtotal": "25",
+          "discountTotal": "10",
+          "lineTotal": "15",
+          "adjustments": [
+            {
+              "sortOrder": 0,
+              "kind": "PROMOTION",
+              "ruleId": "rule:code-products",
+              "title": "code-products",
+              "publicTitle": "Код на товары",
+              "valueType": "AMOUNT",
+              "value": "5",
+              "amount": "-10"
+            }
+          ],
+          "discount": {
+            "sortOrder": 0,
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-products",
+            "title": "code-products",
+            "publicTitle": "Код на товары",
+            "valueType": "AMOUNT",
+            "value": "5",
+            "amount": "-10"
+          },
+          "eligible": [
+            {
+              "kind": "PROMOTION",
+              "ruleId": "rule:code-products",
+              "title": "code-products",
+              "publicTitle": "Код на товары",
+              "valueType": "AMOUNT",
+              "value": "5",
+              "amount": "10",
+              "chargedPrice": "15"
+            },
+            {
+              "kind": "CLIENT_DISCOUNT",
+              "ruleId": null,
+              "title": "Скидка клиента",
+              "publicTitle": "Ваша скидка",
+              "valueType": "PERCENT",
+              "value": "3",
+              "amount": "1",
+              "chargedPrice": "24"
+            }
+          ],
+          "ineligible": []
+        },
+        "promotion": null,
+        "lastPurchaseUnitCost": null,
+        "belowCost": false
+      },
+      {
+        "orderItemId": "<id>",
+        "productId": "product:wax",
+        "productLocationId": "productLocation:wax",
+        "title": "<mark> wax",
+        "sku": null,
+        "unit": "PIECE",
+        "quantity": "1",
+        "sellerStaffId": null,
+        "price": {
+          "productLocationId": "productLocation:wax",
+          "productId": "product:wax",
+          "baseUnitPrice": "8",
+          "listUnitPrice": "8",
+          "listLineTotal": "8",
+          "customUnitPrice": null,
+          "unitPrice": "8",
+          "lineSubtotal": "8",
+          "discountTotal": "5",
+          "lineTotal": "3",
+          "adjustments": [
+            {
+              "sortOrder": 0,
+              "kind": "PROMOTION",
+              "ruleId": "rule:code-products",
+              "title": "code-products",
+              "publicTitle": "Код на товары",
+              "valueType": "AMOUNT",
+              "value": "5",
+              "amount": "-5"
+            }
+          ],
+          "discount": {
+            "sortOrder": 0,
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-products",
+            "title": "code-products",
+            "publicTitle": "Код на товары",
+            "valueType": "AMOUNT",
+            "value": "5",
+            "amount": "-5"
+          },
+          "eligible": [
+            {
+              "kind": "PROMOTION",
+              "ruleId": "rule:code-products",
+              "title": "code-products",
+              "publicTitle": "Код на товары",
+              "valueType": "AMOUNT",
+              "value": "5",
+              "amount": "5",
+              "chargedPrice": "3"
+            },
+            {
+              "kind": "CLIENT_DISCOUNT",
+              "ruleId": null,
+              "title": "Скидка клиента",
+              "publicTitle": "Ваша скидка",
+              "valueType": "PERCENT",
+              "value": "3",
+              "amount": "1",
+              "chargedPrice": "7"
+            }
+          ],
+          "ineligible": []
+        },
+        "promotion": null,
+        "lastPurchaseUnitCost": null,
+        "belowCost": false
+      }
+    ],
+    "certificates": [],
+    "abonements": [],
+    "listTotalAmount": "33",
+    "subtotalAmount": "33",
+    "discountTotal": "15",
+    "totalAmount": "18",
+    "promoCode": {
+      "code": "E2EGOODS",
+      "status": "APPLIED",
+      "ruleId": "rule:code-products",
+      "reason": null,
+      "minVisitTotal": null
+    }
+  },
+  "store.edit": {
+    "promoCode": "E2ESERV",
+    "items": [
+      {
+        "serviceId": "service:haircut",
+        "staffId": "staff:Вера",
+        "basePrice": "40",
+        "staffPrice": "35",
+        "listPrice": "39",
+        "discountTotal": "8",
+        "chargedPrice": "31",
+        "customPrice": null,
+        "discountChoice": null,
+        "abonementCounterId": null,
+        "adjustments": [
+          {
+            "kind": "STAFF",
+            "ruleId": null,
+            "amount": "-5"
+          },
+          {
+            "kind": "SURCHARGE",
+            "ruleId": "rule:evening",
+            "amount": "3.5"
+          },
+          {
+            "kind": "ROUNDING",
+            "ruleId": null,
+            "amount": "0.5"
+          },
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-services",
+            "amount": "-8"
+          }
+        ]
+      },
+      {
+        "serviceId": "service:coloring",
+        "staffId": "staff:Борис",
+        "basePrice": "100",
+        "staffPrice": "100",
+        "listPrice": "110",
+        "discountTotal": "22",
+        "chargedPrice": "88",
+        "customPrice": null,
+        "discountChoice": null,
+        "abonementCounterId": null,
+        "adjustments": [
+          {
+            "kind": "SURCHARGE",
+            "ruleId": "rule:evening",
+            "amount": "10"
+          },
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-services",
+            "amount": "-22"
+          }
+        ]
+      }
+    ],
+    "products": [
+      {
+        "type": "PRODUCT",
+        "status": "DRAFT",
+        "catalogItemId": "product:shampoo",
+        "quantity": "2",
+        "listUnitPrice": "12.5",
+        "unitPrice": "12.5",
+        "discountTotal": "1",
+        "lineTotal": "24",
+        "adjustments": [
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "amount": "-1"
+          }
+        ]
+      },
+      {
+        "type": "PRODUCT",
+        "status": "DRAFT",
+        "catalogItemId": "product:wax",
+        "quantity": "1",
+        "listUnitPrice": "8",
+        "unitPrice": "8",
+        "discountTotal": "1",
+        "lineTotal": "7",
+        "adjustments": [
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "amount": "-1"
+          }
+        ]
+      }
+    ],
+    "total": "31"
+  },
+  "store.confirm-products": {
+    "promoCode": "E2ESERV",
+    "items": [
+      {
+        "serviceId": "service:haircut",
+        "staffId": "staff:Вера",
+        "basePrice": "40",
+        "staffPrice": "35",
+        "listPrice": "39",
+        "discountTotal": "8",
+        "chargedPrice": "31",
+        "customPrice": null,
+        "discountChoice": null,
+        "abonementCounterId": null,
+        "adjustments": [
+          {
+            "kind": "STAFF",
+            "ruleId": null,
+            "amount": "-5"
+          },
+          {
+            "kind": "SURCHARGE",
+            "ruleId": "rule:evening",
+            "amount": "3.5"
+          },
+          {
+            "kind": "ROUNDING",
+            "ruleId": null,
+            "amount": "0.5"
+          },
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-services",
+            "amount": "-8"
+          }
+        ]
+      },
+      {
+        "serviceId": "service:coloring",
+        "staffId": "staff:Борис",
+        "basePrice": "100",
+        "staffPrice": "100",
+        "listPrice": "110",
+        "discountTotal": "22",
+        "chargedPrice": "88",
+        "customPrice": null,
+        "discountChoice": null,
+        "abonementCounterId": null,
+        "adjustments": [
+          {
+            "kind": "SURCHARGE",
+            "ruleId": "rule:evening",
+            "amount": "10"
+          },
+          {
+            "kind": "PROMOTION",
+            "ruleId": "rule:code-services",
+            "amount": "-22"
+          }
+        ]
+      }
+    ],
+    "products": [
+      {
+        "type": "PRODUCT",
+        "status": "CONFIRMED",
+        "catalogItemId": "product:shampoo",
+        "quantity": "2",
+        "listUnitPrice": "12.5",
+        "unitPrice": "12.5",
+        "discountTotal": "1",
+        "lineTotal": "24",
+        "adjustments": [
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "amount": "-1"
+          }
+        ]
+      },
+      {
+        "type": "PRODUCT",
+        "status": "CONFIRMED",
+        "catalogItemId": "product:wax",
+        "quantity": "1",
+        "listUnitPrice": "8",
+        "unitPrice": "8",
+        "discountTotal": "1",
+        "lineTotal": "7",
+        "adjustments": [
+          {
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "amount": "-1"
+          }
+        ]
+      }
+    ],
+    "total": "31"
+  },
+  "store.sale": {
+    "promoCode": "E2EGOODS",
+    "total": "13",
+    "lines": [
+      {
+        "catalogItemId": "product:wax",
+        "listUnitPrice": "8",
+        "discountTotal": "10",
+        "lineTotal": "6"
+      },
+      {
+        "catalogItemId": "product:shampoo",
+        "listUnitPrice": "12.5",
+        "discountTotal": "5.5",
+        "lineTotal": "7"
+      }
+    ]
+  },
+  "order.preview.sale.after": {
+    "currency": "BYN",
+    "context": "SALE",
+    "lines": [
+      {
+        "orderItemId": null,
+        "productId": "product:shampoo",
+        "productLocationId": "productLocation:shampoo",
+        "title": "<mark> shampoo",
+        "sku": null,
+        "unit": "PIECE",
+        "quantity": "1",
+        "sellerStaffId": null,
+        "price": {
+          "productLocationId": "productLocation:shampoo",
+          "productId": "product:shampoo",
+          "baseUnitPrice": "12.5",
+          "listUnitPrice": "12.5",
+          "listLineTotal": "12.5",
+          "customUnitPrice": null,
+          "unitPrice": "12.5",
+          "lineSubtotal": "12.5",
+          "discountTotal": "0.5",
+          "lineTotal": "12",
+          "adjustments": [
+            {
+              "sortOrder": 0,
+              "kind": "CLIENT_DISCOUNT",
+              "ruleId": null,
+              "title": "Скидка клиента",
+              "publicTitle": "Ваша скидка",
+              "valueType": "PERCENT",
+              "value": "3",
+              "amount": "-0.5"
+            }
+          ],
+          "discount": {
+            "sortOrder": 0,
+            "kind": "CLIENT_DISCOUNT",
+            "ruleId": null,
+            "title": "Скидка клиента",
+            "publicTitle": "Ваша скидка",
+            "valueType": "PERCENT",
+            "value": "3",
+            "amount": "-0.5"
+          },
+          "eligible": [
+            {
+              "kind": "CLIENT_DISCOUNT",
+              "ruleId": null,
+              "title": "Скидка клиента",
+              "publicTitle": "Ваша скидка",
+              "valueType": "PERCENT",
+              "value": "3",
+              "amount": "0.5",
+              "chargedPrice": "12"
+            }
+          ],
+          "ineligible": [
+            {
+              "ruleId": "rule:code-products",
+              "title": "code-products",
+              "reason": "PROMO_CODE_REQUIRED"
+            }
+          ]
+        },
+        "promotion": null,
+        "lastPurchaseUnitCost": null,
+        "belowCost": false
+      }
+    ],
+    "certificates": [],
+    "abonements": [],
+    "listTotalAmount": "12.5",
+    "subtotalAmount": "12.5",
+    "discountTotal": "0.5",
+    "totalAmount": "12",
+    "promoCode": null
+  }
+}

@@ -11,26 +11,28 @@ import {
   priceLevel,
   pricingStaff,
   promotionRule,
-  quoteContext,
   surchargeRule,
   weekdays,
 } from '../engine/testing/pricing-snapshot.factory.js';
 import { PriceExplainClientType } from '../enums/price-explain-client-type.enum.js';
 import { PriceExplainProductContext } from '../enums/price-explain-product-context.enum.js';
+import { QuoteSubjectKind } from '../enums/quote-subject-kind.enum.js';
 import { PricingFacade } from '../pricing.facade.js';
+import {
+  pricingContextStub,
+  pricingSubjects,
+} from '../testing/pricing-context.stub.js';
 import { PriceExplainService } from './price-explain.service.js';
 
 describe('PriceExplainService', () => {
   const snapshots = { load: vi.fn() };
-  const bookings = { previewStaffing: vi.fn(), localPricingContext: vi.fn() };
-  const pricingContext = { build: vi.fn() };
+  const bookings = { previewStaffing: vi.fn() };
+  const subjects = pricingContextStub();
   const locations = { getBookingSettings: vi.fn() };
   const inventory = { lastPurchaseUnitCosts: vi.fn() };
   const service = new PriceExplainService(
-    snapshots as never,
-    new PricingFacade(snapshots as never),
+    new PricingFacade(snapshots as never, subjects),
     bookings as never,
-    pricingContext as never,
     locations as never,
     inventory as never,
   );
@@ -69,7 +71,11 @@ describe('PriceExplainService', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     snapshots.load.mockResolvedValue(salon());
-    bookings.localPricingContext.mockResolvedValue(quoteContext());
+    vi.mocked(subjects.facts).mockClear();
+    locations.getBookingSettings.mockResolvedValue({
+      brandId: 'brand',
+      timezone: 'UTC',
+    });
     bookings.previewStaffing.mockResolvedValue({
       qualifiedStaffIds: ['anna', 'boris'],
       freeStaffIds: ['boris'],
@@ -223,30 +229,38 @@ describe('PriceExplainService', () => {
         promoCode: 'AUTUMN',
         bookedAt: '2026-12-01T10:00:00',
       });
-      expect(bookings.localPricingContext).toHaveBeenCalledWith('location', {
-        channel: PromotionChannel.ADMIN,
-        visitStart: '2026-12-04T18:00:00',
-        bookedAt: '2026-12-01T10:00:00',
-        clientId: 'client-1',
-        promoCode: 'AUTUMN',
-      });
+      expect(pricingSubjects(subjects)).toEqual([
+        {
+          kind: QuoteSubjectKind.VISIT,
+          channel: PromotionChannel.ADMIN,
+          visitStartAt: new Date('2026-12-04T18:00:00.000Z'),
+          clientId: 'client-1',
+          promoCode: 'AUTUMN',
+          now: new Date('2026-12-01T10:00:00.000Z'),
+        },
+      ]);
       expect(bookings.previewStaffing).toHaveBeenCalledWith(
         'location',
-        expect.objectContaining({ context: quoteContext() }),
+        expect.objectContaining({
+          context: expect.objectContaining({
+            channel: PromotionChannel.ADMIN,
+            promoCode: 'AUTUMN',
+            nowMs: new Date('2026-12-01T10:00:00.000Z').getTime(),
+          }),
+        }),
       );
     });
 
     it('online by default, with an unknown client', async () => {
       await service.explain('location', { ...base, serviceId: 'cut' });
-      expect(bookings.localPricingContext).toHaveBeenCalledWith(
-        'location',
+      expect(pricingSubjects(subjects)).toEqual([
         expect.objectContaining({
           channel: PromotionChannel.ONLINE,
-          bookedAt: null,
+          now: undefined,
           clientId: null,
           promoCode: null,
         }),
-      );
+      ]);
     });
 
     it('shows the discount, the charged price and the discounted candidates', async () => {
@@ -299,9 +313,6 @@ describe('PriceExplainService', () => {
 
     it('reports what the promo code did', async () => {
       snapshots.load.mockResolvedValue(salon([tenOff, coded]));
-      bookings.localPricingContext.mockResolvedValue(
-        quoteContext({ promoCode: 'AUTUMN' }),
-      );
       const result = await service.explain('location', {
         ...base,
         serviceId: 'cut',
@@ -336,15 +347,9 @@ describe('PriceExplainService', () => {
       { minLeadMinutes: 60 },
     );
     const services = promotionRule('services', { name: 'Services', value: 5000 });
-    const saleContext = quoteContext({ channel: PromotionChannel.ADMIN });
 
     beforeEach(() => {
       snapshots.load.mockResolvedValue(salon([careTen, leadTime, services]));
-      locations.getBookingSettings.mockResolvedValue({
-        brandId: 'brand',
-        timezone: 'UTC',
-      });
-      pricingContext.build.mockResolvedValue(saleContext);
       inventory.lastPurchaseUnitCosts.mockResolvedValue(
         new Map([['pl-shampoo', new Prisma.Decimal('19')]]),
       );
@@ -364,17 +369,15 @@ describe('PriceExplainService', () => {
         },
         true,
       );
-      expect(pricingContext.build).toHaveBeenCalledWith({
-        locationId: 'location',
-        brandId: 'brand',
-        timezone: 'UTC',
-        clientId: 'client-1',
-        promoCode: 'AUTUMN',
-        channel: PromotionChannel.ADMIN,
-        visitStartAt: null,
-        sale: true,
-        now: new Date('2026-12-04T18:00:00.000Z'),
-      });
+      expect(pricingSubjects(subjects)).toEqual([
+        {
+          kind: QuoteSubjectKind.SALE,
+          orderId: null,
+          clientId: 'client-1',
+          promoCode: 'AUTUMN',
+          at: new Date('2026-12-04T18:00:00.000Z'),
+        },
+      ]);
       expect(bookings.previewStaffing).not.toHaveBeenCalled();
       expect(result).toMatchObject({
         kind: 'PRODUCT',
@@ -413,14 +416,14 @@ describe('PriceExplainService', () => {
         channel: PromotionChannel.ONLINE,
         bookedAt: '2026-12-01T10:00:00',
       });
-      expect(pricingContext.build).toHaveBeenCalledWith(
+      expect(pricingSubjects(subjects)).toEqual([
         expect.objectContaining({
+          kind: QuoteSubjectKind.VISIT,
           channel: PromotionChannel.ONLINE,
           visitStartAt: new Date('2026-12-04T18:00:00.000Z'),
           now: new Date('2026-12-01T10:00:00.000Z'),
         }),
-      );
-      expect(pricingContext.build.mock.calls[0][0].sale).toBeUndefined();
+      ]);
     });
 
     it('quantity 1 by default; the cost number only with Read(INVENTORY)', async () => {

@@ -50,7 +50,7 @@ export class AdminSubscriptionsQueryService {
         where,
         orderBy,
         direction,
-        dto.isExport ? {} : paging,
+        paging,
       );
       return { items: await this.assessor.items(items, now), totalItems };
     }
@@ -62,9 +62,7 @@ export class AdminSubscriptionsQueryService {
       {},
     );
     const matched = await this.applyComputedFilters(items, dto, now);
-    const page = dto.isExport
-      ? matched
-      : matched.slice(paging.skip, paging.skip + paging.take);
+    const page = matched.slice(paging.skip, paging.skip + paging.take);
     return {
       items: await this.assessor.items(page, now),
       totalItems: matched.length,
