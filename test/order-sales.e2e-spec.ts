@@ -9,6 +9,9 @@ import {
   OrderItemStatus,
   OrderItemType,
   OrderStatus,
+  PaymentMethod,
+  PaymentTrackingMode,
+  PaymentType,
   PrismaClient,
   ProductUnit,
 } from '@prisma/client';
@@ -21,6 +24,7 @@ import { TokenPayloadDto } from '../src/modules/auth/dto/token-payload.dto.js';
 import { InventoryDocumentTargetStatus } from '../src/modules/inventory/enums/inventory-document-target-status.enum.js';
 import { InventoryFacade } from '../src/modules/inventory/inventory.facade.js';
 import { ValidityUnit } from '../src/modules/loyalty/enums/validity-unit.enum.js';
+import { OrdersAggregatesService } from '../src/modules/orders/aggregates/services/orders-aggregates.service.js';
 import { OrdersController } from '../src/modules/orders/controllers/orders.controller.js';
 import { OrderItemsReturned } from '../src/modules/orders/events/order.events.js';
 import { OrderCreationService } from '../src/modules/orders/services/order-creation.service.js';
@@ -60,6 +64,7 @@ describe.skipIf(!url)('Sales, returns and stock on PostgreSQL', () => {
   let returns: OrderReturnService;
   let pricing: OrderPricingPreviewService;
   let inventory: InventoryFacade;
+  let aggregates: OrdersAggregatesService;
   let fixture: Fixture | null = null;
   const appRole = process.env.APP_ROLE;
 
@@ -123,6 +128,7 @@ describe.skipIf(!url)('Sales, returns and stock on PostgreSQL', () => {
     returns = app.get(OrderReturnService);
     pricing = app.get(OrderPricingPreviewService);
     inventory = app.get(InventoryFacade);
+    aggregates = app.get(OrdersAggregatesService, { strict: false });
   }, 120_000);
 
   afterAll(async () => {
@@ -483,5 +489,112 @@ describe.skipIf(!url)('Sales, returns and stock on PostgreSQL', () => {
         data: { quantityOnHand: '-1' },
       }),
     ).rejects.toThrow();
+  });
+  /** Payment tracking of the fixture location is on: the journal takes marks. */
+  async function tracked(): Promise<boolean> {
+    const location = await db.location.findUniqueOrThrow({
+      where: { id: fixture!.locationId },
+      select: { paymentTrackingMode: true },
+    });
+    return location.paymentTrackingMode === PaymentTrackingMode.MANUAL;
+  }
+
+  /** Product revenue of the fixture product today («Продано»: returns netted). */
+  function revenue() {
+    const now = Date.now();
+    return aggregates.productRevenue({
+      locationIds: [fixture!.locationId],
+      from: new Date(now - 86_400_000),
+      to: new Date(now + 86_400_000),
+      catalogItemId: fixture!.productId,
+    });
+  }
+
+  /** A card mark of the sale, as the payment form would record it. */
+  async function markCard(orderId: string, amount: string): Promise<void> {
+    const now = new Date();
+    await db.paymentOperation.create({
+      data: {
+        locationId: fixture!.locationId,
+        orderId,
+        type: PaymentType.PAYMENT,
+        idempotencyKey: `${MARK}-${randomUUID()}`,
+        requestHash: 'd'.repeat(64),
+        createdByName: actor.name,
+        payments: {
+          create: {
+            locationId: fixture!.locationId,
+            orderId,
+            type: PaymentType.PAYMENT,
+            method: PaymentMethod.CARD,
+            amount,
+            currency: 'BYN',
+            occurredAt: now,
+            createdByName: actor.name,
+          },
+        },
+      },
+    });
+  }
+
+  it('returns goods of an unmarked sale: the whole return goes back, no journal record, analytics net it', async (context) => {
+    if (!fixture || !(await tracked())) return context.skip();
+    await receive('5');
+    const order = await sale('5');
+    const [line] = order.items;
+    const before = await revenue();
+    const preview = await returns.preview(fixture.locationId, order.id, [
+      { orderItemId: line.id, quantity: '5' },
+    ]);
+    expect(preview.refundAmount.toFixed(2)).toBe('50.00');
+    expect(preview.refundSplit?.parts).toEqual([]);
+    expect(preview.refundSplit?.unmarked.toFixed(2)).toBe('50.00');
+    const { refundOperationId } = await returns.create(
+      fixture.locationId,
+      order.id,
+      {
+        idempotencyKey: `${MARK}-${randomUUID()}`,
+        reason: 'Не подошёл',
+        items: [{ orderItemId: line.id, quantity: '5' }],
+      },
+      actor,
+    );
+    expect(refundOperationId).toBeNull();
+    expect(await db.paymentOperation.count({ where: { orderId: order.id } })).toBe(0);
+    expect(before.minus(await revenue()).toFixed(2)).toBe('50.00');
+  });
+
+  it('returns goods of a half-marked sale: 30 card of 60, return 50 (10 due) - 20 to the card, 30 unmarked', async (context) => {
+    if (!fixture || !(await tracked())) return context.skip();
+    await receive('6');
+    const order = await sale('6');
+    const [line] = order.items;
+    expect(order.totalAmount.toFixed(2)).toBe('60.00');
+    await markCard(order.id, '30.00');
+    const before = await revenue();
+    const preview = await returns.preview(fixture.locationId, order.id, [
+      { orderItemId: line.id, quantity: '5' },
+    ]);
+    expect(preview.refundSplit?.parts.map((part) => [part.method, part.amount.toFixed(2)])).toEqual([
+      [PaymentMethod.CARD, '20.00'],
+    ]);
+    expect(preview.refundSplit?.unmarked.toFixed(2)).toBe('30.00');
+    const { refundOperationId } = await returns.create(
+      fixture.locationId,
+      order.id,
+      {
+        idempotencyKey: `${MARK}-${randomUUID()}`,
+        reason: 'Не подошёл',
+        items: [{ orderItemId: line.id, quantity: '5' }],
+      },
+      actor,
+    );
+    const refunds = await db.payment.findMany({
+      where: { operationId: refundOperationId!, type: PaymentType.REFUND },
+    });
+    expect(refunds.map((row) => [row.method, row.amount.toFixed(2)])).toEqual([
+      [PaymentMethod.CARD, '20.00'],
+    ]);
+    expect(before.minus(await revenue()).toFixed(2)).toBe('50.00');
   });
 });

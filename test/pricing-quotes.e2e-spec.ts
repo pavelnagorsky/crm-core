@@ -21,7 +21,7 @@ import {
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
-import { BookingCreateFacade } from '../src/modules/bookings/booking-create.facade.js';
+import { BookingCommands } from '../src/modules/bookings/booking-commands.js';
 import { BookingsFacade } from '../src/modules/bookings/bookings.facade.js';
 import { BookingRepricingMode } from '../src/modules/bookings/enums/booking-repricing-mode.enum.js';
 import { BookingSelectionService } from '../src/modules/bookings/services/booking-selection.service.js';
@@ -248,7 +248,9 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
       showAsPromotion: false,
       clientFilter: PromotionClientFilter.NEW,
       targets: {
-        create: [{ targetType: PriceRuleTargetType.SERVICE, targetId: massage }],
+        create: [
+          { targetType: PriceRuleTargetType.SERVICE, targetId: massage },
+        ],
       },
     });
     await rule('code-services', {
@@ -316,6 +318,7 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
         createdByName: MARK,
         items: {
           create: {
+            locationId: location.id,
             type: OrderItemType.ABONEMENT,
             catalogItemId: template.id,
             title: template.name,
@@ -383,7 +386,11 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
       locationId: location.id,
       date,
       ids,
-      staff: { top: topStaff, standard: standardStaff, personal: personalStaff },
+      staff: {
+        top: topStaff,
+        standard: standardStaff,
+        personal: personalStaff,
+      },
       services: { haircut, coloring, massage },
       products: { shampoo, wax },
       clients: { regular, newcomer, holder },
@@ -467,7 +474,7 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
     const setup = app.get(BookingSetupService);
     const explain = app.get(PriceExplainService);
     const orderPreview = app.get(OrderPricingPreviewService);
-    const create = app.get(BookingCreateFacade);
+    const create = app.get(BookingCommands);
     const bookings = app.get(BookingsFacade);
     const confirmations = app.get(OrderProductTransitionService);
     const sales = app.get(OrderCreationService);
@@ -550,7 +557,9 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
               serviceId: services.coloring,
               promotion: {
                 mode: 'RULE',
-                ruleId: [...world.ids].find(([, l]) => l === 'rule:limited')![0],
+                ruleId: [...world.ids].find(
+                  ([, l]) => l === 'rule:limited',
+                )![0],
               },
             },
           ],
@@ -652,7 +661,7 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
     );
 
     // STORE: a booking with products, an edit, a confirmation of its products, a sale.
-    const created = await create.createManualBooking(
+    const created = await create.createManual(
       locationId,
       {
         serviceIds: [services.haircut, services.coloring],
@@ -668,8 +677,7 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
         ],
       } as never,
       actor,
-      undefined,
-      true,
+      { canOverridePrice: true, canAdjustStock: false },
     );
     world.ids.set(created.id, 'booking:regular');
     await afterWrite();
@@ -731,7 +739,7 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
     };
     await step('store.create.regular', () => stored(created.id));
 
-    const second = await create.createManualBooking(
+    const second = await create.createManual(
       locationId,
       {
         serviceIds: [services.massage],
@@ -746,7 +754,7 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
     await afterWrite();
     await step('store.create.newcomer', () => stored(second.id));
 
-    const third = await create.createManualBooking(
+    const third = await create.createManual(
       locationId,
       {
         serviceIds: [services.haircut],
@@ -885,9 +893,7 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
         total: order.totalAmount,
         // The response lists the stored items in no fixed order.
         lines: [...order.items]
-          .sort(
-            (a, b) => Number(a.listUnitPrice) - Number(b.listUnitPrice),
-          )
+          .sort((a, b) => Number(a.listUnitPrice) - Number(b.listUnitPrice))
           .map((item) => ({
             catalogItemId: item.catalogItemId,
             listUnitPrice: item.listUnitPrice,
@@ -932,9 +938,10 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
       await request();
       const count = spy.mock.calls.length;
       process.stdout.write(`\nbooking window queries: ${count}\n`);
-      // 78 before the pricing session (two contexts, two books), 49 with one session.
+      // 78 before the pricing session (two contexts, two books), 49 with one session, 51 since
+      // visits hold time through booking items (Ф8: one read per staff check, no copies).
       expect(count).toBeGreaterThan(0);
-      expect(count).toBeLessThanOrEqual(49);
+      expect(count).toBeLessThanOrEqual(51);
     } finally {
       spy.mockRestore();
     }

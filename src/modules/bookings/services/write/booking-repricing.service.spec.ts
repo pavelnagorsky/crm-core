@@ -23,10 +23,19 @@ import { booking } from '../../testing/factories/booking.factory.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
 
 /** Cut 60, wash 15; a booking of both with Anna on 2026-12-10 at 10:00 UTC. */
-function setup(rules = [promotionRule('ten'), promotionRule('coded', { value: 2000 }, { promoCode: 'AUTUMN' })]) {
+function setup(
+  rules = [
+    promotionRule('ten'),
+    promotionRule('coded', { value: 2000 }, { promoCode: 'AUTUMN' }),
+  ],
+) {
   const context = pricingContextStub();
   const pricing = createPricingFacadeStub(
-    pricingSnapshot({ services: { cut: 6000, wash: 1500 }, bundles: [], rules }),
+    pricingSnapshot({
+      services: { cut: 6000, wash: 1500 },
+      bundles: [],
+      rules,
+    }),
     context,
   );
   const orders = { quoteVisitDrafts: vi.fn(async () => null) };
@@ -41,7 +50,12 @@ function setup(rules = [promotionRule('ten'), promotionRule('coded', { value: 20
     orders as never,
     bookingAbonementStub(),
   );
-  const item = (id: string, serviceId: string, sortOrder: number, minutes: number) => ({
+  const item = (
+    id: string,
+    serviceId: string,
+    sortOrder: number,
+    minutes: number,
+  ) => ({
     id,
     serviceId,
     staffId: 'anna',
@@ -64,7 +78,9 @@ describe('BookingRepricingService', () => {
   it('changes nothing when the edit picks no discount and keeps the code', async () => {
     const { service, old } = setup();
     expect(
-      await service.plan(old, { items: [{ id: 'item-cut', customPrice: null }] }),
+      await service.plan(old, {
+        items: [{ id: 'item-cut', customPrice: null }],
+      }),
     ).toBeNull();
     expect(await service.plan(old, { promoCode: undefined })).toBeNull();
   });
@@ -143,10 +159,8 @@ describe('BookingRepricingService', () => {
     );
     expect(plan?.promoCode).toBe('GOODS');
     // The drafts are priced in the visit the edit writes: its start, client and new code.
-    const [pricing, bookingId] = orders.quoteVisitDrafts.mock.calls[0] as unknown as [
-      PricingSession,
-      string,
-    ];
+    const [pricing, bookingId] = orders.quoteVisitDrafts.mock
+      .calls[0] as unknown as [PricingSession, string];
     expect(bookingId).toBe('booking-1');
     expect(pricing.subject).toEqual(
       expect.objectContaining({
@@ -204,7 +218,11 @@ const CODED = promotionRule(
 function moveSetup(rules = [EVENING, MORNING, CODED]) {
   const context = pricingContextStub();
   const pricing = createPricingFacadeStub(
-    pricingSnapshot({ services: { cut: 6000, wash: 2000 }, bundles: [], rules }),
+    pricingSnapshot({
+      services: { cut: 6000, wash: 2000 },
+      bundles: [],
+      rules,
+    }),
     context,
   );
   const orders = { quoteVisitDrafts: vi.fn(async () => null) };
@@ -516,6 +534,32 @@ describe('BookingRepricingService on a move (stage 5)', () => {
       'client-1',
       at(10),
       'booking-1',
+    );
+  });
+
+  it('holds the limited promotions before the abonements, in the order a booking create takes them', async () => {
+    const { service: planner, context, old } = moveSetup();
+    const plan = await planner.plan(old, {
+      pricing: BookingRepricingMode.RECALCULATE,
+      expectedTotal: '72.00',
+    });
+    const abonements = bookingAbonementStub();
+    const service = new BookingRepricingService(
+      {} as never,
+      {} as never,
+      {} as never,
+      abonements,
+    );
+    await service.holdLimits({} as Prisma.TransactionClient, old, {
+      ...plan!,
+      abonementHold: { brandId: 'brand-1', items: old.items },
+    });
+    const holdForEdit = vi.mocked(abonements.holdForEdit);
+    expect(holdForEdit).toHaveBeenCalledOnce();
+    const assertLimitsHeld = vi.mocked(context.assertLimitsHeld);
+    expect(assertLimitsHeld).toHaveBeenCalledOnce();
+    expect(assertLimitsHeld.mock.invocationCallOrder[0]).toBeLessThan(
+      holdForEdit.mock.invocationCallOrder[0],
     );
   });
 

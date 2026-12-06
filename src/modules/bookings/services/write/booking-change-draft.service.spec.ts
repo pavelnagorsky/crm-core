@@ -8,7 +8,7 @@ import { BookingRepricingService } from './booking-repricing.service.js';
 import { BookingChangeDraftService } from './booking-change-draft.service.js';
 
 function setup() {
-  const reschedule = { plannedItems: vi.fn() };
+  const reschedule = { planMove: vi.fn() };
   const repricing = {
     plan: vi.fn().mockResolvedValue(null),
     // The real write builder: the draft applies exactly what the edit would store.
@@ -48,9 +48,7 @@ describe('BookingChangeDraftService', () => {
     expect(draft.items[0].customPrice?.toFixed(2)).toBe('35.00');
     expect(draft.status).toBe(BookingStatus.COMPLETED);
     expect(draft.startAt).toEqual(completed.startAt);
-    expect(clientLink.resolve).toHaveBeenCalledWith(completed, dto, {
-      create: false,
-    });
+    expect(clientLink.resolve).toHaveBeenCalledWith(completed, dto);
     expect(repricing.plan).toHaveBeenCalledWith(
       completed,
       { items: [{ id: item.id, customPrice: '35.00' }] },
@@ -78,7 +76,7 @@ describe('BookingChangeDraftService', () => {
         endAt: new Date('2026-12-02T11:00:00Z'),
       },
     ];
-    reschedule.plannedItems.mockResolvedValue(moved);
+    reschedule.planMove.mockResolvedValue({ items: moved });
     repricing.plan.mockResolvedValue({
       itemIds: [item.id],
       itemUpdates: [
@@ -102,7 +100,7 @@ describe('BookingChangeDraftService', () => {
 
     const draft = await service.update(completed, dto);
 
-    expect(reschedule.plannedItems).toHaveBeenCalledWith(completed, dto);
+    expect(reschedule.planMove).toHaveBeenCalledWith(completed, dto);
     expect(draft.items[0].staffId).toBe('olga');
     expect(draft.items[0].chargedPrice.toFixed(2)).toBe('70.00');
     expect(draft.startAt).toEqual(moved[0].startAt);

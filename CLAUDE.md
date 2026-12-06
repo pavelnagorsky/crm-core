@@ -71,8 +71,11 @@ modules reach it through that module's exported facade or service:
 - `StaffService` (staff) - owns `staff`, `staffShift`, `staffService` tables.
 - `CalendarFacade` (calendar) - owns `calendarEvent`, `calendarEventCancelledOccurrence` tables.
 - `ClientsService` (clients) - owns `client` table.
-- `BookingCreateFacade` / `BookingsFacade` (bookings) - own `booking` and `bookingItem` tables. All other data comes
+- `BookingCommands` / `BookingsFacade` (bookings) - own `booking` and `bookingItem` tables. All other data comes
   through injected facades.
+- `BookingOccupancyService` (`BookingOccupancyModule`, bookings) - the time visits take (active booking items),
+  read-only, for calendar availability. Visits have no calendar events: `calendarEvent` holds only blocks and
+  integration events.
 
 **Never query another domain's tables directly.** If bookings needs shift or calendar event data, it calls
 `CalendarFacade` or `StaffService`, never touches those tables itself.
@@ -92,6 +95,31 @@ that publishes the event; `audit` keeps only the generic types and the renderer.
 - Expose named domain operations with clear intent (e.g. `isSlotFree`, `resolveForBooking`). Do not expose raw query helpers or internal methods.
 - Cross-domain data needs are satisfied by calling the owning service, not by importing that service's DB model or querying its tables.
 - Exception: a transactional re-check that must run inside an open `$transaction` may pass already-fetched entities to a pure computation method. Mark the call site with a comment explaining the reason.
+
+## Lock order
+
+Every write transaction takes its locks in this order. It may skip a step, never go back to an earlier one.
+
+1. Request keys (advisory, one per request): booking create, payment operation, order operation. The payment key
+   nested in a sale or a confirmation belongs to that request alone, so it may come later.
+2. Limited promotions of the location (`PricingFacade.lockLimits`, `PriceRule` FOR UPDATE).
+3. Abonement accounts of a booking (`LoyaltyFacade.lockAbonementAccounts`, id order).
+4. The booking row (FOR UPDATE; FOR SHARE in order money operations).
+5. Staff-day slot locks (`BookingSlotLockService`).
+6. The phone of an online request (`phone-request-ip`, then `phone-request`).
+7. The order (FOR UPDATE). A sale order (no visit) comes before the loyalty accounts it sold or pays back;
+   booking writes never lock a sale order.
+8. The inventory document, then inventory balances (`InventoryBalanceLockService`, id order).
+9. A brand counter (`BrandService.nextCertificateNumber` / `nextAbonementNumber`, own `BrandCounter` row).
+10. Certificate accounts a payment, refund or void touches (`LoyaltyFacade.lockAccounts`, id order).
+
+- The active brand and location (`acquireActiveOperationLock`, FOR SHARE) are shared locks: they block only an
+  edit of that brand or location, which takes no other lock. Never write to the `Brand` or `Location` row inside
+  a booking, sale or stock transaction; a hot value of the brand gets its own row (as `BrandCounter`).
+- Write transactions run through `withTransactionRetry` (`src/shared/database/transaction-retry.ts`): a deadlock
+  or serialization failure runs the whole transaction again, up to 3 times, with a log line. It is a safety net,
+  not a reason to take locks out of order. Wrap only callbacks that write nothing outside the database (no HTTP,
+  SMS, email, queue or cache writes) and keep no state outside that a second run would add to.
 
 ## Operations and reactions: domain events
 
@@ -163,17 +191,15 @@ run through domain events.
 - xlsx exports never reuse the paged search. Build them with `ExportService.table(...)` (`src/shared/export`): it reads pages of `EXPORT_PAGE_SIZE` and streams rows into the file. The module adds an `exportPage(scope, filter, after, take)` method that reuses the search `where` and order, and seeks past the last row with `keysetWhere(orderBy, after, enums)` (`src/shared/database/keyset-where.ts`), not Prisma `cursor`/`skip`. The order ends in a unique field (`stableOrderBy`), a nullable field declares `nulls` in its entry, enum fields pass their labels from `enumOrder(db, 'EnumType')`. Pass explicit generics: `this.exports.table<Item, Row>({...})`. Multi-part sheets (headers, totals) use `ExportService.sheet(...)`.
 - Every export has a spec that sets `exports.pageSize = 2`, feeds more than one page and compares the header and rows read back with `readExportTable` (`src/shared/export/testing`).
 
-## Job outbox
+## Job queue
 
-Rows that are sent by a pg-boss job (emails, SMS, staff notifications) are written with their job in the same
-transaction, or without a job while the queue is down.
-- The owning module adds a provider decorated `@JobOutbox()` that implements `JobOutboxKind`
-  (`src/shared/queue/job-outbox`), next to its queue service: `findOrphans`, `handOver(row)`, `purge()`,
-  `orphanAfterMs`, `batchSize`, `needsQueue`.
-- `JobOutboxService` runs the only crons: every minute it hands over rows older than `orphanAfterMs` without a job
-  (kinds with `needsQueue` wait while the queue is down; one failing row does not stop the rest), at 4am it calls
-  every `purge()`. No per-kind crons. `enqueue` and `retry` stay in the owning module.
+pg-boss lives in the application database. Rows that are sent by a pg-boss job (emails, SMS, staff notifications)
+are written with their job in the same transaction: `boss.insert(queue, jobs, { db: fromPrisma(tx) })` in the owning
+module's queue service. There is no outbox for jobs.
+- Every app role puts jobs into the queue, so a queue that cannot start fails the start, as the database does
+  (`JobQueueService.onModuleInit`).
 - Queues are created with `ensureQueue(boss, name, options)` (create, then apply changed options).
+- Retention of a log (emails, SMS, staff notifications) is a cron of the owning module.
 
 ## NestJS modules
 

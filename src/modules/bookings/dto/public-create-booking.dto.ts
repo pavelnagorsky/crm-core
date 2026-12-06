@@ -18,6 +18,15 @@ import { PublicBookingItemDto } from './public-booking-item.dto.js';
 
 /** An online booking from the public booking page or a site widget. */
 export class PublicCreateBookingDto extends CreateBookingDto {
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    description:
+      'One key per booking attempt: the same key on a retry of the same request returns the booking it made; the same key with another body is 409 BOOKING_IDEMPOTENCY_CONFLICT. Generate a new key after a success or when the request changes',
+  })
+  @IsUUID()
+  idempotencyKey: string;
+
   @IsPrice()
   expectedTotal: string;
 

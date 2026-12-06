@@ -7,11 +7,12 @@ import { ReviewsModule } from '../reviews/reviews.module.js';
 import { SmsConnectionModule } from '../sms-connection/sms-connection.module.js';
 import { StaffModule } from '../staff/staff.module.js';
 import { ClientNotificationsController } from './controllers/client-notifications.controller.js';
-import { ClientRemindersCron } from './jobs/client-reminders.cron.js';
 import { SmsStatusCron } from './jobs/sms-status.cron.js';
 import { BookingEmailService } from './services/booking-email.service.js';
 import { BookingNoticePreviewService } from './services/booking-notice-preview.service.js';
 import { BookingNoticeService } from './services/booking-notice.service.js';
+import { BookingReminderBackfill } from './services/booking-reminder-backfill.service.js';
+import { BookingReminderService } from './services/booking-reminder.service.js';
 import { BookingShortLinkService } from './services/booking-short-link.service.js';
 import { BookingSmsService } from './services/booking-sms.service.js';
 import { ClientNotificationSettingsService } from './services/client-notification-settings.service.js';
@@ -22,7 +23,7 @@ import { SmsDeliveryService } from './services/sms-delivery.service.js';
 import { SmsFailureService } from './services/sms-failure.service.js';
 import { SmsLocationService } from './services/sms-location.service.js';
 import { SmsMessageService } from './services/sms-message.service.js';
-import { SmsJobOutbox } from './services/sms-job-outbox.service.js';
+import { SmsLogRetentionCron } from './jobs/sms-log-retention.cron.js';
 import { SmsOutboxService } from './services/sms-outbox.service.js';
 import { SmsQueueService } from './services/sms-queue.service.js';
 import { SmsReadyConnectionService } from './services/sms-ready-connection.service.js';
@@ -31,9 +32,11 @@ import { BookingEventsSubscriber } from './subscribers/booking-events.subscriber
 import { BookingNoticeScheduler } from './subscribers/booking-notice-scheduler.subscriber.js';
 import { BookingNoticeSender } from './subscribers/booking-notice-sender.subscriber.js';
 import { BookingPendingEmailsSubscriber } from './subscribers/booking-pending-emails.subscriber.js';
+import { BookingReminderScheduler } from './subscribers/booking-reminder-scheduler.subscriber.js';
+import { BookingReminderSender } from './subscribers/booking-reminder-sender.subscriber.js';
 
 /**
- * Client SMS and booking emails: settings, texts, night, reminders, queue, log and delivery
+ * Client SMS and booking emails: settings, texts, night, reminders (a row and a delayed event per booking), queue, log and delivery
  * statuses. Booking events reach the client through `BookingEventsSubscriber`; staff changes wait
  * out the undo window in `BookingNoticeScheduler` and go out from `BookingNoticeSender`.
  */
@@ -56,6 +59,10 @@ import { BookingPendingEmailsSubscriber } from './subscribers/booking-pending-em
     BookingNoticeSender,
     BookingNoticeService,
     BookingPendingEmailsSubscriber,
+    BookingReminderBackfill,
+    BookingReminderScheduler,
+    BookingReminderSender,
+    BookingReminderService,
     BookingShortLinkService,
     BookingSmsService,
     ClientNotificationSettingsService,
@@ -67,11 +74,10 @@ import { BookingPendingEmailsSubscriber } from './subscribers/booking-pending-em
     SmsLocationService,
     SmsMessageService,
     SmsOutboxService,
-    SmsJobOutbox,
+    SmsLogRetentionCron,
     SmsQueueService,
     SmsReadyConnectionService,
     SmsTestService,
-    ClientRemindersCron,
     SmsStatusCron,
   ],
   exports: [ClientNotificationsFacade],

@@ -18,7 +18,7 @@ import { SETTABLE_BOOKING_STATUSES } from '../../constants/settable-booking-stat
 
 const actor = { name: 'Owner', role: AuditActorRole.OWNER };
 function setup() {
-  const old = booking({ item: { calendarEventId: 'event' } });
+  const old = booking();
   const cancelled = booking({ status: BookingStatus.CANCELLED });
   const tx = {
     booking: {
@@ -33,12 +33,12 @@ function setup() {
     booking: { findMany: vi.fn().mockResolvedValue([old]) },
     $transaction: vi.fn(async (run: (value: typeof tx) => unknown) => run(tx)),
   };
-  const calendar = { deleteBookingEvents: vi.fn() };
   const locations = {
     getAutomaticProcessingCutoffs: vi
       .fn()
       .mockResolvedValue(new Map([['biz', null]])),
     acquireActiveOperationLock: vi.fn().mockResolvedValue(true),
+    lockActive: vi.fn(),
     getLocale: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
   };
   const orders = {
@@ -48,17 +48,15 @@ function setup() {
   const payments = { paidAmount: vi.fn() };
   const write = {
     lockUnchangedBooking: vi.fn(),
-    lockActiveLocation: vi.fn(),
   };
   const publisher = { publish: vi.fn() };
   const events = new BookingEventsService(
     publisher as never,
     locations as never,
   );
-  const reschedule = { restoreBookingEvents: vi.fn() };
+  const reschedule = { assertRestorable: vi.fn() };
   const service = new BookingLifecycleService(
     db as never,
-    calendar as never,
     locations as never,
     orders as never,
     write as never,
@@ -70,7 +68,6 @@ function setup() {
     old,
     tx,
     db,
-    calendar,
     publisher,
     reschedule,
     service,
@@ -128,13 +125,10 @@ describe('Booking lifecycle transaction boundaries', () => {
       vi.useRealTimers();
     }
   });
-  it('releases cancelled calendar events and publishes the cancellation in the same transaction', async () => {
-    const { service, old, tx, calendar, publisher } = setup();
+  it('frees the time by the status alone and publishes the cancellation in the same transaction', async () => {
+    const { service, old, tx, publisher } = setup();
     await service.cancel(old, actor, CancelledBy.STAFF, {});
-    expect(calendar.deleteBookingEvents).toHaveBeenCalledWith(['event'], tx);
-    expect(tx.booking.update.mock.calls[0][0].data.items).toEqual({
-      updateMany: { where: {}, data: { calendarEventId: null } },
-    });
+    expect(tx.booking.update.mock.calls[0][0].data.items).toBeUndefined();
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
       tx,
       BookingCancelled,
@@ -189,39 +183,19 @@ describe('Booking lifecycle transaction boundaries', () => {
     }
   });
 
-  it('cancels and deletes every event of a parallel team under the same booking transaction', async () => {
-    const { service, old, tx, calendar } = setup();
-    old.executionMode = 'PARALLEL';
-    old.items.push({
-      ...old.items[0],
-      id: 'second-item',
-      staffId: 'boris',
-      calendarEventId: 'event-2',
-    });
-    await service.cancel(old, actor, CancelledBy.STAFF, {});
-    expect(calendar.deleteBookingEvents).toHaveBeenLastCalledWith(
-      ['event', 'event-2'],
-      tx,
-    );
-    await service.delete(old, actor);
-    expect(calendar.deleteBookingEvents).toHaveBeenLastCalledWith(
-      ['event', 'event-2'],
-      tx,
-    );
-  });
-  it('publishes no cancellation if the calendar write fails', async () => {
-    const { service, old, calendar, publisher } = setup();
-    calendar.deleteBookingEvents.mockRejectedValue(new Error('write failed'));
+  it('publishes no cancellation if the order sync fails', async () => {
+    const { service, old, orders, publisher } = setup();
+    orders.syncForBooking.mockRejectedValueOnce(new Error('write failed'));
     await expect(
       service.cancel(old, actor, CancelledBy.STAFF, {}),
     ).rejects.toThrow('write failed');
     expect(publisher.publish).not.toHaveBeenCalled();
   });
-  it('checks availability and restores events before reopening a cancelled booking', async () => {
+  it('checks availability before reopening a cancelled booking', async () => {
     const { service, tx, reschedule, publisher } = setup();
     const old = booking({ status: BookingStatus.CANCELLED });
     await service.updateStatus(old, actor, { status: BookingStatus.CONFIRMED });
-    expect(reschedule.restoreBookingEvents).toHaveBeenCalledWith(old, tx);
+    expect(reschedule.assertRestorable).toHaveBeenCalledWith(old, tx);
     // Only the restore: never also a status change.
     expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
       tx,

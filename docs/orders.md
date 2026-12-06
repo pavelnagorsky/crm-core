@@ -69,7 +69,7 @@
 - Возврат хранится отдельными OrderReturn/OrderReturnItem; исходная продажа не переписывается как новый факт.
 - Склад получает обратные движения, комиссия сторнируется на возвращённую сумму. Итоги заказа учитывают проведённые возвраты.
 - Полный возврат - обычный возврат всего остатка. Одиночные `PATCH /items/:orderItemId/confirm` и `PATCH /items/:orderItemId/reverse` удалены: проведение идёт через `POST /items/confirm`, возврат через `POST /returns`.
-- `refund?: { method }` возвращает деньги в той же транзакции: сумма - то, что оплачено сверх суммы к оплате после возврата (`max(0, paid - due)`), но не больше итога возврата; дата - дата возврата (границы как у даты оплаты, 400 `PAYMENT_DATE_INVALID`); операция связана с `OrderReturn` и отдельно не аннулируется. `refund` обязателен, только когда эта сумма > 0 (400 `ORDER_RETURN_REFUND_REQUIRED`); при 0 присланный `refund` игнорируется. Деньги, которые не получали (недоплаченный заказ), не возвращаются. Способ должен покрывать сумму (409 `PAYMENT_REFUND_EXCEEDS_PAID` с `{ paidAmount, method }`). Для заказа визита сумма к оплате - услуги записи плюс товары; запись блокируется перед заказом. Оплаченный заказ остаётся `PAID`.
+- Деньги возвращаются в той же транзакции: сумма - итог возврата (каждая продажа оплачена); дата - дата возврата (границы как у даты оплаты, 400 `PAYMENT_DATE_INVALID`); операция связана с `OrderReturn` и отдельно не аннулируется. В журнал идёт только то, что отметки оплат принесли сверх суммы к оплате после возврата: `min(итог возврата, max(0, отмечено за вычетом возвратов - к оплате после возврата))` (`returnRefundAmount`). Способ не спрашивается (решение 2026-12-06): эта часть делится по тому, как оплачен заказ - сначала сертификатам (каждому не больше, чем он принёс за вычетом его возвратов), затем на карту до оплаченного картой за вычетом возвратов на карту, затем наличными (`refundSplit`, `src/modules/payments/rules/refund-split.rules.ts`); остаток возвращается без отметки способа и без записи в журнале (`refundMarked`). Примеры: продажа 60, отмечено 30 картой, возврат 50 (к оплате 10) - в журнал 20 на карту, 30 без отметки; предоплата услуг 2000 картой и неотмеченный товар 500, товар вернули - в журнал 0, 500 без отметки. Превью отдаёт `refundParts` и `refundUnmarkedAmount`; без учёта оплат - только сертификаты и `0.00`. Возврат никогда не получает 409 `PAYMENT_REFUND_EXCEEDS_PAID`. Аналитика вычитает весь возврат (строки возврата), денежный блок - только записи журнала. Для заказа визита запись блокируется перед заказом.
 - Товарным API нельзя вернуть SERVICE; финансовые изменения услуги выполняются через бронирование.
 
 Повтор финансовой операции должен сохранять исходный ключ и payload. Конфликт идемпотентности не означает разрешение автоматически повторить её с новым ключом.
@@ -95,7 +95,8 @@
 | Эндпоинт | Что делает | Право |
 | --- | --- | --- |
 | `PUT /orders/:orderId/payment` | Оплата или замена оплаты продажи, тело `PaymentInputDto`, ответ `{ id, operationId }`. Для заказа визита 409 `ORDER_PAYMENT_VIA_BOOKING` | `order:write` |
-| `POST /orders/:orderId/refunds` | Возврат денег `{ method, amount, occurredAt?, reason?, idempotencyKey }`: не больше того, что этот способ принёс за вычетом его возвратов, и не больше оплаченного (409 `PAYMENT_REFUND_EXCEEDS_PAID` с `{ paidAmount, method }`). Работает и для заказов визитов | `order:write` |
+| `POST /orders/:orderId/refunds` | Возврат денег `{ amount, occurredAt?, reason?, idempotencyKey }`: не больше оплаченного за вычетом возвратов (409 `PAYMENT_REFUND_EXCEEDS_PAID` с `{ paidAmount }`). Способ не спрашивается: сертификаты, затем карта, затем наличные (`refundSplit`). Работает и для заказов визитов | `order:write` |
+| `GET /orders/:orderId/refund-split?amount=` | Как вернётся сумма: `RefundSplitDto { parts: PaymentPartDto[], refundableAmount, unmarkedAmount }` по тому же правилу; `unmarkedAmount` этот возврат отклоняет (409), возврат товара отдаёт без отметки | `order:write` |
 | `POST /bookings/:id/payment/undo` | Отмена только что записанной первой оплаты визита `{ operationId }` автором, не позже 10 минут; статус визита не меняется. 409 `PAYMENT_UNDO_NOT_ALLOWED`, `PAYMENT_UNDO_EXPIRED`, 404 `PAYMENT_OPERATION_NOT_FOUND`. Работает при выключенном учёте | `booking:write` или `booking.own:write` (свой визит) |
 | `POST /orders/:orderId/payment-operations/:operationId/void` | Аннулирование ошибочной операции `{ reason? }`, повтор - no-op. 404 `PAYMENT_OPERATION_NOT_FOUND`, 409 `PAYMENT_OPERATION_LINKED_TO_RETURN`, 409 `PAYMENT_VOID_HAS_REFUNDS` (оплата при активных возвратах), 409 `BOOKING_PAYMENT_NOT_ALLOWED` (возврат денег удалённой записи) | `order:write` |
 | `POST /orders` | `payment?` без своего ключа, только с `confirmImmediately: true`; ключ - `order-sale:<ключ продажи>`, оплата входит в hash продажи | `order:write` |
@@ -157,3 +158,20 @@
 Оплаты пишут в историю заказа `PAYMENT_RECORDED`, `PAYMENT_REPLACED`, `PAYMENT_VOIDED`, `PAYMENT_REFUNDED` с `operationId`, `bookingId`, `parts`, `occurredAt`, `amountDue`, `currency`, `reason`, `orderReturnId` и для замены `previousOperationId`, `previousParts`.
 
 Источники: [OrdersFacade](../src/modules/orders/orders.facade.ts), [OrderPaymentsFacade](../src/modules/orders/order-payments.facade.ts), [оплата заказа](../src/modules/orders/services/order-payment.service.ts), [аннулирование и отмена](../src/modules/orders/services/order-payment-correction.service.ts), [журнал оплат](../src/modules/payments/services/payment-ledger.service.ts), [редактирование черновиков](../src/modules/orders/services/order-draft-mutation.service.ts), [проведение и сторнирование](../src/modules/orders/services/order-product-transition.service.ts), [возвраты](../src/modules/orders/services/order-return.service.ts), [hash продажи](../src/modules/orders/rules/sale-request-hash.ts), [жизненный цикл бронирования](../src/modules/bookings/services/write/booking-lifecycle.service.ts).
+
+## Продано: одно правило для аналитики товаров
+
+Решение 2026-12-06: возвраты вычитаются везде. Дашборд (выручка, средний чек, «Услуги и товары», выручка по
+сотрудникам, ряды), аналитика товаров (выручка, валовая прибыль, покупатели), аналитика клиентов и отчёт о скидках
+считают товар по одному правилу (`src/modules/orders/sql/sold-product-line.sql.ts`):
+
+- строка PRODUCT в статусе CONFIRMED заказа ACTIVE, по своей дате (`OrderItem.occurredAt`) и филиалу
+  (`OrderItem.locationId`, копия филиала заказа; индекс `(locationId, status, occurredAt)`);
+- минус проведённые возвраты этой строки: сумма, количество и себестоимость (`lineCostSnapshot` строки возврата).
+  Возврат уменьшает продажу того дня, когда товар продали, в какой бы день его ни вернули;
+- строка, возвращённая полностью, - не продажа: не даёт покупателя, заказ продавцу и чек;
+- товары удалённого визита не считаются (как в отчёте о скидках и статистике акций).
+
+Сертификаты и абонементы: выручка дашборда - продажи минус оплаченное сертификатами минус `refundAmount` строк `VOID`
+(`LoyaltyAnalyticsService.revenue`). Деньги периода (`PaymentsAggregatesService.moneyTotals`) считают возвраты по
+их дню и способу. Проверка - `test/sold-products-analytics.e2e-spec.ts`.

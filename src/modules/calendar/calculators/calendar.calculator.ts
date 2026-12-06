@@ -1,6 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { assignStaff } from '../rules/assign-staff.js';
-import { hasStaffOverlap } from '../rules/has-staff-overlap.js';
 import {
   CalendarEvent,
   CalendarEventRepeatType,
@@ -9,75 +7,18 @@ import {
 } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { CalendarEventItemDto } from '../dto/calendar-event-item.dto.js';
-import { SlotConflictReason } from '../enums/slot-conflict-reason.enum.js';
-import { SlotConflict } from '../interfaces/slot-conflict.interface.js';
 import { ClosedTimeItemDto } from '../dto/closed-time-item.dto.js';
 import { StaffClosedTimeItemDto } from '../dto/staff-closed-time-item.dto.js';
-import { CalendarRescheduleItem } from '../interfaces/calendar-reschedule-item.interface.js';
 import { CalendarShift } from '../interfaces/calendar-shift.interface.js';
-import { CalendarSlotCandidate } from '../interfaces/calendar-slot-candidate.interface.js';
-import { CalendarSlotItem } from '../interfaces/calendar-slot-item.interface.js';
-import { CalendarSlotStart } from '../interfaces/calendar-slot-start.interface.js';
 import {
   CalendarEventWithCancellations,
   EventTimes,
   Interval,
 } from '../interfaces/calendar-types.interface.js';
+import { DayBounds } from './day-bounds.js';
 
 @Injectable()
 export class CalendarCalculator {
-  collectRescheduleSlotsForDate(
-    date: string,
-    items: CalendarRescheduleItem[],
-    shifts: Map<string, Map<string, CalendarShift>>,
-    blocked: Map<string, Map<string, Interval[]>>,
-    earliestStart: Date,
-    slotInterval: number,
-    timezone: string,
-  ): number[] {
-    if (!items.length || hasStaffOverlap(items)) return [];
-    const originalStart = Math.min(
-      ...items.map((item) => item.startAt.getTime()),
-    );
-    const result: number[] = [];
-    for (let minute = 0; minute < 1440; minute += slotInterval) {
-      const localStart = `${date}T${TimeUtils.minutesToHHmm(minute)}:00`;
-      const startAt = TimeUtils.localToUtc(localStart, timezone);
-      if (
-        startAt < earliestStart ||
-        TimeUtils.dateToMinutes(startAt, timezone) !== minute
-      )
-        continue;
-      const delta = startAt.getTime() - originalStart;
-      const fits = items.every((item) => {
-        const start = new Date(item.startAt.getTime() + delta);
-        const end = new Date(item.endAt.getTime() + delta);
-        const itemDate = TimeUtils.zonedDateStr(start, timezone);
-        if (end <= start) return false;
-        const midnight = TimeUtils.localToUtc(
-          `${TimeUtils.addDaysStr(itemDate, 1)}T00:00:00`,
-          timezone,
-        );
-        if (end > midnight) return false;
-        const from = TimeUtils.dateToMinutes(start, timezone);
-        const to =
-          end.getTime() === midnight.getTime()
-            ? 1440
-            : TimeUtils.dateToMinutes(end, timezone);
-        return this.isStaffFreeOnDate(
-          item.staffId,
-          itemDate,
-          from,
-          to,
-          shifts,
-          blocked,
-        );
-      });
-      if (fits) result.push(minute);
-    }
-    return result;
-  }
-
   // ─── Event expansion ──────────────────────────────────────────────────────────
 
   /**
@@ -174,6 +115,7 @@ export class CalendarCalculator {
     dates: string[],
     staffIds: string[],
     timezone: string,
+    bounds = new DayBounds(timezone),
   ): Map<string, Map<string, Interval[]>> {
     const result = new Map<string, Map<string, Interval[]>>();
 
@@ -194,25 +136,13 @@ export class CalendarCalculator {
       const targetStaffIds = event.staffId ? [event.staffId] : staffIds;
       if (event.repeatType === CalendarEventRepeatType.NONE) {
         if (this.buildCancelledSet(event).has(eventDate)) continue;
-        for (const date of dates) {
-          const dayStart = TimeUtils.localToUtc(`${date}T00:00:00`, timezone);
-          const dayEnd = TimeUtils.localToUtc(
-            `${TimeUtils.addDaysStr(date, 1)}T00:00:00`,
-            timezone,
-          );
-          if (event.startDateTime >= dayEnd || event.endDateTime <= dayStart)
-            continue;
-          const interval = {
-            start:
-              event.startDateTime <= dayStart
-                ? 0
-                : TimeUtils.dateToMinutes(event.startDateTime, timezone),
-            end:
-              event.endDateTime >= dayEnd
-                ? 1440
-                : TimeUtils.dateToMinutes(event.endDateTime, timezone),
-          };
-          for (const staffId of targetStaffIds) push(staffId, date, interval);
+        for (const piece of bounds.pieces(
+          event.startDateTime,
+          event.endDateTime,
+          requestedDates,
+        )) {
+          for (const staffId of targetStaffIds)
+            push(staffId, piece.date, piece.interval);
         }
         continue;
       }
@@ -478,11 +408,6 @@ export class CalendarCalculator {
     return closed;
   }
 
-  /** Rounds `from` up to the nearest multiple of `intervalMinutes` (the slot grid). */
-  alignSlotStart(from: number, intervalMinutes: number): number {
-    return Math.ceil(from / intervalMinutes) * intervalMinutes;
-  }
-
   /** Groups shifts by date string (yyyy-MM-dd) → array of shifts. Used for calendar view. */
   groupShiftsByDate(shifts: StaffShift[]): Map<string, StaffShift[]> {
     const map = new Map<string, StaffShift[]>();
@@ -505,268 +430,5 @@ export class CalendarCalculator {
       map.get(shift.staffId)!.set(dateKey, shift);
     }
     return map;
-  }
-
-  /**
-   * Returns sorted unique slot start minutes for a single date across all candidate staff.
-   * For each staff member: subtracts blocked intervals from their shift, then fills the
-   * remaining free intervals with slots spaced `slotInterval` minutes apart.
-   * Slots before `earliestMinute` are skipped (minimum booking notice enforcement).
-   */
-  collectSlotsForDate(
-    date: string,
-    candidateStaff: CalendarSlotCandidate[],
-    shiftsByStaffDate: Map<string, Map<string, CalendarShift>>,
-    blockedByStaffDate: Map<string, Map<string, Interval[]>>,
-    earliestMinute: number,
-    slotDuration: number,
-    slotInterval: number,
-  ): number[] {
-    return this.collectSlotStartsForDate(
-      date,
-      candidateStaff,
-      shiftsByStaffDate,
-      blockedByStaffDate,
-      earliestMinute,
-      slotDuration,
-      slotInterval,
-    ).map((slot) => slot.minute);
-  }
-
-  /**
-   * The same slots as `collectSlotsForDate`, each with the candidate staff who are free for it
-   * (one list: a single-service visit has one item).
-   */
-  collectSlotStartsForDate(
-    date: string,
-    candidateStaff: CalendarSlotCandidate[],
-    shiftsByStaffDate: Map<string, Map<string, CalendarShift>>,
-    blockedByStaffDate: Map<string, Map<string, Interval[]>>,
-    earliestMinute: number,
-    slotDuration: number,
-    slotInterval: number,
-  ): CalendarSlotStart[] {
-    const freeByStart = new Map<number, string[]>();
-
-    for (const staff of candidateStaff) {
-      const shift = shiftsByStaffDate.get(staff.id)?.get(date);
-      if (!shift) continue;
-
-      const shiftStart = TimeUtils.timeToMinutes(shift.startTime);
-      const shiftEnd = TimeUtils.timeToMinutes(shift.endTime);
-      const blocked = blockedByStaffDate.get(staff.id)?.get(date) ?? [];
-
-      for (const free of this.subtractIntervals(
-        { start: shiftStart, end: shiftEnd },
-        blocked,
-      )) {
-        let slotStart = this.alignSlotStart(
-          Math.max(free.start, earliestMinute),
-          slotInterval,
-        );
-        while (slotStart + slotDuration <= free.end) {
-          const staffIds = freeByStart.get(slotStart);
-          if (!staffIds) freeByStart.set(slotStart, [staff.id]);
-          else if (!staffIds.includes(staff.id)) staffIds.push(staff.id);
-          slotStart += slotInterval;
-        }
-      }
-    }
-
-    return [...freeByStart]
-      .sort(([left], [right]) => left - right)
-      .map(([minute, staffIds]) => ({ minute, freeStaffIds: [staffIds] }));
-  }
-
-  collectMultiServiceSlotsForDate(
-    date: string,
-    items: CalendarSlotItem[],
-    executionMode: string,
-    candidatesByService: Map<string, CalendarSlotCandidate[]>,
-    shiftsByStaffDate: Map<string, Map<string, CalendarShift>>,
-    blockedByStaffDate: Map<string, Map<string, Interval[]>>,
-    earliestMinute: number,
-    slotInterval: number,
-  ): number[] {
-    return this.collectMultiServiceSlotStartsForDate(
-      date,
-      items,
-      executionMode,
-      candidatesByService,
-      shiftsByStaffDate,
-      blockedByStaffDate,
-      earliestMinute,
-      slotInterval,
-    ).map((slot) => slot.minute);
-  }
-
-  /**
-   * The same slots as `collectMultiServiceSlotsForDate`, each with the candidate staff who
-   * are free for every item at its time.
-   */
-  collectMultiServiceSlotStartsForDate(
-    date: string,
-    items: CalendarSlotItem[],
-    executionMode: string,
-    candidatesByService: Map<string, CalendarSlotCandidate[]>,
-    shiftsByStaffDate: Map<string, Map<string, CalendarShift>>,
-    blockedByStaffDate: Map<string, Map<string, Interval[]>>,
-    earliestMinute: number,
-    slotInterval: number,
-  ): CalendarSlotStart[] {
-    const staffIds = this.uniqueCandidates(candidatesByService).map(
-      (staff) => staff.id,
-    );
-    const shifts = staffIds
-      .map((staffId) => shiftsByStaffDate.get(staffId)?.get(date))
-      .filter((shift): shift is CalendarShift => !!shift);
-    if (shifts.length === 0) return [];
-
-    const minStart = Math.min(
-      ...shifts.map((shift) => TimeUtils.timeToMinutes(shift.startTime)),
-    );
-    const maxEnd = Math.max(
-      ...shifts.map((shift) => TimeUtils.timeToMinutes(shift.endTime)),
-    );
-    const parallel = executionMode === 'PARALLEL';
-    const envelopeDuration = parallel
-      ? Math.max(...items.map((item) => item.durationMinutes))
-      : items.reduce((sum, item) => sum + item.durationMinutes, 0);
-    const slots: CalendarSlotStart[] = [];
-    let slotStart = this.alignSlotStart(
-      Math.max(minStart, earliestMinute),
-      slotInterval,
-    );
-
-    while (slotStart + envelopeDuration <= maxEnd) {
-      const freeStaffIds = this.freeStaffByItem(
-        date,
-        slotStart,
-        items,
-        parallel,
-        candidatesByService,
-        shiftsByStaffDate,
-        blockedByStaffDate,
-      );
-      const team = assignStaff(
-        freeStaffIds.map((ids, index) => ({
-          itemId: String(index),
-          staffIds: ids,
-        })),
-        parallel,
-      );
-      if (team !== null) slots.push({ minute: slotStart, freeStaffIds });
-      slotStart += slotInterval;
-    }
-
-    return slots;
-  }
-
-  /** Candidate staff of each item who are free for the item's window of a visit starting at `slotStart`. */
-  private freeStaffByItem(
-    date: string,
-    slotStart: number,
-    items: CalendarSlotItem[],
-    parallel: boolean,
-    candidatesByService: Map<string, CalendarSlotCandidate[]>,
-    shiftsByStaffDate: Map<string, Map<string, CalendarShift>>,
-    blockedByStaffDate: Map<string, Map<string, Interval[]>>,
-  ): string[][] {
-    return items.map((item, index) => {
-      const offset = parallel
-        ? 0
-        : items
-            .slice(0, index)
-            .reduce((sum, previous) => sum + previous.durationMinutes, 0);
-      const start = slotStart + offset;
-      const end = start + item.durationMinutes;
-      return (candidatesByService.get(item.serviceId) ?? [])
-        .filter((candidate) =>
-          this.isStaffFreeOnDate(
-            candidate.id,
-            date,
-            start,
-            end,
-            shiftsByStaffDate,
-            blockedByStaffDate,
-          ),
-        )
-        .map((candidate) => candidate.id);
-    });
-  }
-
-  /**
-   * The earliest obstacle to a staff member taking [start, end) on the date, in minutes from
-   * local midnight; null when the time is free. An end past 1440 runs past midnight.
-   */
-  findSlotConflict(
-    staffId: string,
-    date: string,
-    start: number,
-    end: number,
-    shiftsByStaffDate: Map<string, Map<string, CalendarShift>>,
-    bookingsByStaffDate: Map<string, Map<string, Interval[]>>,
-    blocksByStaffDate: Map<string, Map<string, Interval[]>>,
-  ): SlotConflict | null {
-    const conflicts: SlotConflict[] = [];
-    const shift = shiftsByStaffDate.get(staffId)?.get(date);
-    if (!shift) {
-      conflicts.push({ reason: SlotConflictReason.NO_SHIFT, start, end });
-    } else {
-      const shiftStart = TimeUtils.timeToMinutes(shift.startTime);
-      const shiftEnd = TimeUtils.timeToMinutes(shift.endTime);
-      if (start < shiftStart)
-        conflicts.push({
-          reason: SlotConflictReason.OUTSIDE_SCHEDULE,
-          start,
-          end: Math.min(shiftStart, end),
-        });
-      if (end > shiftEnd)
-        conflicts.push({
-          reason: SlotConflictReason.OUTSIDE_SCHEDULE,
-          start: Math.max(shiftEnd, start),
-          end,
-        });
-    }
-    const overlapping = (
-      intervals: Map<string, Map<string, Interval[]>>,
-      reason: SlotConflictReason,
-    ) =>
-      (intervals.get(staffId)?.get(date) ?? [])
-        .filter((interval) => start < interval.end && end > interval.start)
-        .map((interval) => ({ reason, ...interval }));
-    conflicts.push(
-      ...overlapping(bookingsByStaffDate, SlotConflictReason.BOOKING),
-      ...overlapping(blocksByStaffDate, SlotConflictReason.BLOCK),
-    );
-    conflicts.sort((a, b) => a.start - b.start || a.end - b.end);
-    return conflicts[0] ?? null;
-  }
-
-  private isStaffFreeOnDate(
-    staffId: string,
-    date: string,
-    start: number,
-    end: number,
-    shiftsByStaffDate: Map<string, Map<string, CalendarShift>>,
-    blockedByStaffDate: Map<string, Map<string, Interval[]>>,
-  ): boolean {
-    const shift = shiftsByStaffDate.get(staffId)?.get(date);
-    if (!shift) return false;
-    const shiftStart = TimeUtils.timeToMinutes(shift.startTime);
-    const shiftEnd = TimeUtils.timeToMinutes(shift.endTime);
-    if (start < shiftStart || end > shiftEnd) return false;
-    const blocked = blockedByStaffDate.get(staffId)?.get(date) ?? [];
-    return !blocked.some((block) => start < block.end && end > block.start);
-  }
-
-  private uniqueCandidates(
-    candidatesByService: Map<string, CalendarSlotCandidate[]>,
-  ): CalendarSlotCandidate[] {
-    const byId = new Map<string, CalendarSlotCandidate>();
-    for (const candidates of candidatesByService.values()) {
-      for (const candidate of candidates) byId.set(candidate.id, candidate);
-    }
-    return [...byId.values()];
   }
 }

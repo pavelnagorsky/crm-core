@@ -1,6 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
+import { PaymentPartDto } from '../../payments/dto/payment-part.dto.js';
+import { refundPartDtos } from '../../payments/dto/refund-split.dto.js';
 import { QuantityUtils } from '../../../shared/quantity/quantity.utils.js';
 import { OrderReturnPreview } from '../interfaces/order-return-preview.interface.js';
 import { OrderReturnPreviewItemDto } from './order-return-preview-item.dto.js';
@@ -14,9 +16,23 @@ export class OrderReturnPreviewDto {
 
   @ApiPrice({
     description:
-      'Money the return gives back (refund rule of a return); "0.00" - no refund method is needed',
+      'Money the return gives back: the return total, every sale is paid. The part the payment marks cover goes to the journal (refundParts), the rest goes back with no record (refundUnmarkedAmount).',
   })
   refundAmount: string;
+
+  @ApiProperty({
+    type: () => PaymentPartDto,
+    isArray: true,
+    description:
+      'The marked part of refundAmount (what the payment marks brought beyond the amount due after the return), split by how the order was paid: certificates first, then card up to the card paid net of card refunds, then cash. Cover at most what the marks brought in net of their refunds; empty when nothing is marked.',
+  })
+  refundParts: PaymentPartDto[];
+
+  @ApiPrice({
+    description:
+      'The part of refundAmount no payment mark covers: it goes back with no journal record, like the unmarked payment had none. "0.00" when the marks cover it all, and where the location does not track payments (refundParts then hold certificates only).',
+  })
+  refundUnmarkedAmount: string;
 
   static fromPreview(preview: OrderReturnPreview): OrderReturnPreviewDto {
     const dto = new OrderReturnPreviewDto();
@@ -31,6 +47,10 @@ export class OrderReturnPreviewDto {
     );
     dto.totalAmount = MoneyUtils.format(preview.totalAmount);
     dto.refundAmount = MoneyUtils.format(preview.refundAmount);
+    dto.refundParts = preview.refundSplit ? refundPartDtos(preview.refundSplit) : [];
+    dto.refundUnmarkedAmount = MoneyUtils.format(
+      preview.refundSplit?.unmarked ?? MoneyUtils.decimal(0),
+    );
     return dto;
   }
 }

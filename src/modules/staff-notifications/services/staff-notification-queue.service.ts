@@ -6,12 +6,14 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
-import { fromPrisma, Job } from 'pg-boss';
+import { fromPrisma, JobWithMetadata } from 'pg-boss';
 import { runsBackgroundWork } from '../../../config/app-role.config.js';
 import { IAppConfig } from '../../../config/interfaces/app-config.interface.js';
 import { ensureQueue } from '../../../shared/queue/ensure-queue.js';
 import { JobQueueService } from '../../../shared/queue/job-queue.service.js';
 import {
+  STAFF_NOTIFICATION_DEAD_LETTER_OPTIONS,
+  STAFF_NOTIFICATION_DEAD_LETTER_QUEUE,
   STAFF_NOTIFICATION_QUEUE,
   STAFF_NOTIFICATION_QUEUE_OPTIONS,
   STAFF_NOTIFICATION_WORKER_CONCURRENCY,
@@ -21,7 +23,9 @@ import { StaffNotificationDeliveryService } from './staff-notification-delivery.
 
 /**
  * pg-boss transport of staff notifications: a job says which row to deliver and when. A row
- * postponed by a later change gets a new job; the old one finds it not due and does nothing.
+ * postponed by a later change gets a new job; the old one finds it not due and does nothing. A
+ * job given up after its last attempt is logged as `job lost` and goes back to the queue on the
+ * hourly dead-letter replay; delivery is idempotent.
  */
 @Injectable()
 export class StaffNotificationQueueService
@@ -37,25 +41,56 @@ export class StaffNotificationQueueService
     config: ConfigService,
   ) {
     this.worker = runsBackgroundWork(config.get<IAppConfig>('app')!.role);
+    // In the constructor: the replay on start may run before this service boots.
+    if (this.worker)
+      jobQueue.watchDeadLetter(
+        STAFF_NOTIFICATION_QUEUE,
+        STAFF_NOTIFICATION_DEAD_LETTER_QUEUE,
+      );
   }
 
   async onApplicationBootstrap(): Promise<void> {
     await this.jobQueue.onReady(async (boss) => {
       await ensureQueue(
         boss,
-        STAFF_NOTIFICATION_QUEUE,
-        STAFF_NOTIFICATION_QUEUE_OPTIONS,
+        STAFF_NOTIFICATION_DEAD_LETTER_QUEUE,
+        STAFF_NOTIFICATION_DEAD_LETTER_OPTIONS,
       );
+      await ensureQueue(boss, STAFF_NOTIFICATION_QUEUE, {
+        ...STAFF_NOTIFICATION_QUEUE_OPTIONS,
+        deadLetter: STAFF_NOTIFICATION_DEAD_LETTER_QUEUE,
+      });
       if (!this.worker) return;
       await boss.work(
         STAFF_NOTIFICATION_QUEUE,
-        { localConcurrency: STAFF_NOTIFICATION_WORKER_CONCURRENCY },
-        async ([job]: Job<StaffNotificationJobData>[]) =>
-          this.delivery.process(job.data.notificationId),
+        {
+          localConcurrency: STAFF_NOTIFICATION_WORKER_CONCURRENCY,
+          includeMetadata: true,
+        },
+        async ([job]: JobWithMetadata<StaffNotificationJobData>[]) =>
+          this.work(job),
       );
       this.working = true;
       this.logger.log('Staff notification worker started');
     });
+  }
+
+  /** One delivery; the last failed attempt is logged before pg-boss gives the job up. */
+  async work(
+    job: Pick<
+      JobWithMetadata<StaffNotificationJobData>,
+      'id' | 'data' | 'retryCount' | 'retryLimit'
+    >,
+  ): Promise<void> {
+    try {
+      await this.delivery.process(job.data.notificationId);
+    } catch (error) {
+      if (job.retryCount >= job.retryLimit)
+        this.logger.error(
+          `job lost: queue=${STAFF_NOTIFICATION_QUEUE} jobId=${job.id} notificationId=${job.data.notificationId} error=${error instanceof Error ? error.message : String(error)}`,
+        );
+      throw error;
+    }
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -66,15 +101,12 @@ export class StaffNotificationQueueService
     });
   }
 
-  /**
-   * Jobs exist only if `tx` commits. While the queue is down nothing is queued: the overdue
-   * rows are delivered by the cron.
-   */
+  /** Jobs exist only if `tx` commits. */
   async send(
     jobs: { notificationId: string; startAfter: Date }[],
     tx: Prisma.TransactionClient,
   ): Promise<void> {
-    if (!jobs.length || !this.jobQueue.ready) return;
+    if (!jobs.length) return;
     await this.jobQueue.boss.insert(
       STAFF_NOTIFICATION_QUEUE,
       jobs.map((job) => ({

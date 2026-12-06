@@ -1,5 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
+  PayrollPeriod,
+  PayrollPeriodStatus,
   Prisma,
   StaffEarning,
   StaffEarningSource,
@@ -32,6 +34,12 @@ import { CreateManualEarningDto } from '../dto/create-manual-earning.dto.js';
 import { PayrollPeriodEarningsRequestDto } from '../dto/payroll-period-earnings-request.dto.js';
 import { StaffEarningSearchRequestDto } from '../dto/staff-earning-search-request.dto.js';
 import { StaffEarningSearchOrderBy } from '../enums/staff-earning-search-order-by.enum.js';
+import { EarningPlacementPolicy } from '../../periods/services/earning-placement.policy.js';
+import { UncountedStaffEarnings } from '../interfaces/uncounted-staff-earnings.interface.js';
+import {
+  manualEarningRequestHash,
+  periodCorrectionRequestHash,
+} from '../rules/earning-request-hash.rules.js';
 import { StaffEarningWriterService } from './staff-earning-writer.service.js';
 
 @Injectable()
@@ -43,6 +51,7 @@ export class StaffEarningsService {
     private readonly locationService: LocationService,
     private readonly publisher: DomainEventPublisher,
     private readonly writer: StaffEarningWriterService,
+    private readonly placement: EarningPlacementPolicy,
   ) {}
 
   async createManual(
@@ -60,7 +69,25 @@ export class StaffEarningsService {
       dto.earnedOn ?? TimeUtils.zonedDateStr(new Date(), timezone);
     const earnedOn = TimeUtils.dateOnly(earnedOnStr);
     const amount = this.calculator.manualAmount(dto.type, dto.amount);
+    const idempotencyKey = this.writer.idempotencyKey({
+      kind: 'manual',
+      key: dto.idempotencyKey,
+    });
+    const requestHash = manualEarningRequestHash({
+      staffId,
+      type: dto.type,
+      amount,
+      reason: dto.reason,
+      earnedOn: dto.earnedOn ?? null,
+    });
     return this.db.$transaction(async (tx) => {
+      const stored = await this.writer.keyed(
+        tx,
+        locationId,
+        idempotencyKey,
+        requestHash,
+      );
+      if (stored) return stored;
       await this.writer.assertDateUnlocked(locationId, earnedOn, tx);
       const earning = await this.writer.insert(
         {
@@ -74,7 +101,8 @@ export class StaffEarningsService {
           reason: dto.reason,
           actorId: actor.id ?? null,
           actorName: actor.name,
-          idempotencyKey: this.writer.idempotencyKey({ kind: 'manual' }),
+          idempotencyKey,
+          requestHash,
         },
         tx,
       );
@@ -175,27 +203,54 @@ export class StaffEarningsService {
     resultId: string;
     amount: Prisma.Decimal;
     currency: string;
+    timezone: string;
+    /** The first day after the corrected period, or today when that is later. */
     earnedOn: Date;
     reason: string;
+    /** The client idempotency key of the request. */
+    key: string;
     actor: AuditActor;
   }): Promise<StaffEarning> {
+    const idempotencyKey = this.writer.idempotencyKey({
+      kind: 'correction',
+      resultId: params.resultId,
+      key: params.key,
+    });
+    const requestHash = periodCorrectionRequestHash({
+      resultId: params.resultId,
+      amount: params.amount,
+      reason: params.reason,
+    });
     return this.db.$transaction(async (tx) => {
+      const stored = await this.writer.keyed(
+        tx,
+        params.locationId,
+        idempotencyKey,
+        requestHash,
+      );
+      if (stored) return stored;
+      // The day may be in a closed period already: the correction goes to the next open day.
+      const { earnedOn } = await this.placement.place(
+        tx,
+        params.locationId,
+        params.timezone,
+        params.earnedOn,
+        new Date(),
+      );
       const earning = await this.writer.insert(
         {
           locationId: params.locationId,
           staffId: params.staffId,
           type: StaffEarningType.CORRECTION,
           source: StaffEarningSource.PAYROLL,
-          earnedOn: params.earnedOn,
+          earnedOn,
           amount: params.amount,
           currency: params.currency,
           reason: params.reason,
           actorId: params.actor.id ?? null,
           actorName: params.actor.name,
-          idempotencyKey: this.writer.idempotencyKey({
-            kind: 'correction',
-            resultId: params.resultId,
-          }),
+          idempotencyKey,
+          requestHash,
           correctsPayrollResultId: params.resultId,
         },
         tx,
@@ -303,6 +358,77 @@ export class StaffEarningsService {
       },
       orderBy: [{ staffId: 'asc' }, { earnedOn: 'asc' }],
     });
+  }
+
+  /**
+   * What a calculated period does not count: rows of its days and currency written after the
+   * calculation (a visit changed, a manual earning), per staff member with the name. Empty for
+   * other statuses.
+   */
+  async uncountedByStaff(
+    period: PayrollPeriod,
+  ): Promise<UncountedStaffEarnings[]> {
+    if (period.status !== PayrollPeriodStatus.CALCULATED) return [];
+    const groups = await this.db.staffEarning.groupBy({
+      by: ['staffId'],
+      where: this.uncountedWhere(period),
+      _sum: { amount: true },
+      orderBy: { staffId: 'asc' },
+    });
+    const sums = groups.filter((group) => !MoneyUtils.decimal(group._sum.amount).isZero());
+    const names = await this.staffService.namesByIds(sums.map((group) => group.staffId));
+    return sums.map((group) => ({
+      staffId: group.staffId,
+      staffName: names.get(group.staffId) ?? null,
+      amount: MoneyUtils.decimal(group._sum.amount),
+    }));
+  }
+
+  /**
+   * On approval, in its transaction after the status change: rows of the period's days that its
+   * results do not count go to the next open day, as corrections of a closed day go (D2): the day
+   * they were dated stays in `correctsEarnedOn`, the reason stays as it was. So the approved period
+   * equals its payslips. The period row is held FOR UPDATE: a sync placing a row waits for it and
+   * then places the row past the period itself. Returns the moved rows.
+   */
+  async moveUncounted(
+    tx: Prisma.TransactionClient,
+    period: PayrollPeriod,
+    timezone: string,
+  ): Promise<StaffEarning[]> {
+    const rows = await tx.staffEarning.findMany({
+      where: this.uncountedWhere(period),
+      orderBy: [{ earnedOn: 'asc' }, { id: 'asc' }],
+    });
+    const moved: StaffEarning[] = [];
+    for (const row of rows) {
+      const placed = await this.placement.place(
+        tx,
+        period.locationId,
+        timezone,
+        row.earnedOn,
+        row.createdAt,
+      );
+      moved.push(
+        await tx.staffEarning.update({
+          where: { id: row.id },
+          data: {
+            earnedOn: placed.earnedOn,
+            correctsEarnedOn: row.correctsEarnedOn ?? placed.correctsEarnedOn,
+          },
+        }),
+      );
+    }
+    return moved;
+  }
+
+  private uncountedWhere(period: PayrollPeriod): Prisma.StaffEarningWhereInput {
+    return {
+      locationId: period.locationId,
+      currency: period.currency,
+      earnedOn: { gte: period.startDate, lte: period.endDate },
+      payrollResultId: null,
+    };
   }
 
   listByResultIds(resultIds: string[]): Promise<StaffEarning[]> {

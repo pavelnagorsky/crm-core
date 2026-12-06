@@ -38,21 +38,39 @@ export class BookingSchedulingService {
     private readonly staffLoad: BookingStaffLoadService,
   ) {}
 
-  async resolveForBooking(
-    request: BookingScheduleRequest,
-  ): Promise<ResolvedBookingItem[]> {
-    return (await this.schedule(request)).items;
-  }
-
   /** Staff assigned and the visit priced, with the promo code result of the quote. */
   async schedule(request: BookingScheduleRequest): Promise<ScheduledBooking> {
-    const { services, manualItems } = request;
-    const { book, intervals, visit, staffIds } = await this.team(request);
-    if (!staffIds || !intervals || !visit)
+    const scheduled = await this.scheduleTeam(request);
+    if (!scheduled)
       throw new AppException(
         ErrorCode.BOOKING_NO_STAFF_AVAILABLE,
         HttpStatus.CONFLICT,
       );
+    return scheduled;
+  }
+
+  /**
+   * In the booking transaction, under the staff-day locks of every candidate: the "any staff"
+   * items picked again by the same rule among the staff free now, read in `tx`. Named staff
+   * stay. Null when nobody is free for an item.
+   */
+  scheduleUnderLock(
+    request: BookingScheduleRequest,
+    tx: Prisma.TransactionClient,
+  ): Promise<ScheduledBooking | null> {
+    return this.scheduleTeam(request, tx);
+  }
+
+  private async scheduleTeam(
+    request: BookingScheduleRequest,
+    tx?: Prisma.TransactionClient,
+  ): Promise<ScheduledBooking | null> {
+    const { services, manualItems } = request;
+    const { book, intervals, visit, staffIds, anyStaff } = await this.team(
+      request,
+      tx,
+    );
+    if (!staffIds || !intervals || !visit) return null;
     const context = request.pricingContext ?? null;
     const staffNames = new Map(
       await Promise.all(
@@ -105,7 +123,13 @@ export class BookingSchedulingService {
           staffName: staffNames.get(staffId)!,
         };
       });
-      return { items, prices: lines, promoCode, reprice: priceItems };
+      return {
+        items,
+        prices: lines,
+        promoCode,
+        anyStaff,
+        reprice: priceItems,
+      };
     };
     return priceItems(context);
   }
@@ -124,11 +148,15 @@ export class BookingSchedulingService {
    * allowConflicts, busy ranked last), ranked by the location rule with prices from one
    * snapshot, then a complete team. Without a start everyone counts as free, with no day load.
    */
-  private async team(request: BookingTeamRequest): Promise<{
+  private async team(
+    request: BookingTeamRequest,
+    tx?: Prisma.TransactionClient,
+  ): Promise<{
     book: PriceBook;
     intervals: { startAt: Date; endAt: Date }[] | null;
     visit: VisitTime | null;
     staffIds: string[] | null;
+    anyStaff: (string[] | null)[];
   }> {
     const {
       locationId,
@@ -150,6 +178,7 @@ export class BookingSchedulingService {
     const intervals = startAt
       ? this.intervals(services, startAt, executionMode, customEndAt)
       : null;
+    const anyStaff: (string[] | null)[] = services.map(() => null);
     // One snapshot prices the ranking and the quote, so they cannot disagree.
     const [candidates, book] = await Promise.all([
       Promise.all(
@@ -167,17 +196,28 @@ export class BookingSchedulingService {
               HttpStatus.NOT_FOUND,
             );
           }
+          anyStaff[index] = requestedId
+            ? null
+            : qualified.map((staff) => staff.id);
           if (!intervals)
             return qualified.map((staff) => ({ id: staff.id, busy: false }));
           const interval = intervals[index];
-          const free = await this.calendar.filterAvailableStaff(
-            locationId,
-            qualified,
-            TimeUtils.zonedDateStr(interval.startAt, timezone),
-            interval.startAt,
-            interval.endAt,
-            timezone,
-          );
+          const free = tx
+            ? await this.freeUnderLock(
+                locationId,
+                qualified,
+                interval,
+                timezone,
+                tx,
+              )
+            : await this.calendar.filterAvailableStaff(
+                locationId,
+                qualified,
+                TimeUtils.zonedDateStr(interval.startAt, timezone),
+                interval.startAt,
+                interval.endAt,
+                timezone,
+              );
           if (!request.allowConflicts)
             return free.map((staff) => ({ id: staff.id, busy: false }));
           const freeIds = new Set(free.map((staff) => staff.id));
@@ -266,6 +306,7 @@ export class BookingSchedulingService {
         intervals,
         visit,
         staffIds: first ? services.map(() => first) : null,
+        anyStaff,
       };
     }
     const team = assignStaff(
@@ -286,7 +327,29 @@ export class BookingSchedulingService {
       staffIds: team
         ? services.map((_, index) => team.get(String(index))!)
         : null,
+      anyStaff,
     };
+  }
+
+  /** The candidates free at the interval, read in the booking transaction. */
+  private async freeUnderLock(
+    locationId: string,
+    candidates: { id: string }[],
+    interval: { startAt: Date; endAt: Date },
+    timezone: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<{ id: string }[]> {
+    const free: { id: string }[] = [];
+    for (const candidate of candidates) {
+      const taken = await this.calendar.findUnavailableSlot(
+        locationId,
+        [{ staffId: candidate.id, ...interval }],
+        timezone,
+        tx,
+      );
+      if (!taken) free.push(candidate);
+    }
+    return free;
   }
 
   /** Booking items of each staff member on the location day of the start. */

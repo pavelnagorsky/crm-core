@@ -1,21 +1,31 @@
 import { Module } from '@nestjs/common';
+import { BookingOccupancyModule } from '../bookings/booking-occupancy.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { ServiceCatalogModule } from '../services/catalog/service-catalog.module.js';
 import { StaffModule } from '../staff/staff.module.js';
 import { CalendarCalculator } from './calculators/calendar.calculator.js';
+import { SlotEngine } from './calculators/slot-engine.js';
 import { CalendarFacade } from './calendar.facade.js';
+import { AvailabilityLoader } from './services/availability/availability-loader.service.js';
 import { CalendarAvailabilityService } from './services/availability/calendar-availability.service.js';
-import { BookingCalendarEventService } from './services/events/booking-calendar-event.service.js';
+import { SlotSelectionService } from './services/availability/slot-selection.service.js';
 import { CalendarEventService } from './services/events/calendar-event.service.js';
 import { CalendarViewBuilderService } from './services/view/calendar-view-builder.service.js';
 
 @Module({
-  imports: [LocationModule, StaffModule, ServiceCatalogModule],
+  imports: [
+    BookingOccupancyModule,
+    LocationModule,
+    StaffModule,
+    ServiceCatalogModule,
+  ],
   providers: [
     CalendarFacade,
     CalendarCalculator,
+    SlotEngine,
+    AvailabilityLoader,
+    SlotSelectionService,
     CalendarAvailabilityService,
-    BookingCalendarEventService,
     CalendarEventService,
     CalendarViewBuilderService,
   ],

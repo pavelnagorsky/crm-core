@@ -3,6 +3,9 @@ import { LocationModule } from '../../location/location.module.js';
 import { BookingsAggregatesService } from './services/bookings-aggregates.service.js';
 import { ClientAcquisitionReadService } from './services/client-acquisition-read.service.js';
 import { ClientBookingStatsService } from './services/client-booking-stats.service.js';
+import { ClientCohortAggregatesService } from './services/client-cohort-aggregates.service.js';
+import { ClientDiscountStatsService } from './services/client-discount-stats.service.js';
+import { ClientRevenueAggregatesService } from './services/client-revenue-aggregates.service.js';
 
 @Module({
   imports: [LocationModule],
@@ -10,11 +13,17 @@ import { ClientBookingStatsService } from './services/client-booking-stats.servi
     BookingsAggregatesService,
     ClientAcquisitionReadService,
     ClientBookingStatsService,
+    ClientCohortAggregatesService,
+    ClientDiscountStatsService,
+    ClientRevenueAggregatesService,
   ],
   exports: [
     BookingsAggregatesService,
     ClientAcquisitionReadService,
     ClientBookingStatsService,
+    ClientCohortAggregatesService,
+    ClientDiscountStatsService,
+    ClientRevenueAggregatesService,
   ],
 })
 export class BookingsAggregatesModule {}

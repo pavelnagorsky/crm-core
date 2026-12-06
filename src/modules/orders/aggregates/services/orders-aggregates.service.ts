@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import {
   OrderItemStatus,
   OrderItemType,
-  OrderReturnStatus,
   OrderStatus,
   Prisma,
 } from '@prisma/client';
@@ -10,6 +9,7 @@ import { DatabaseService } from '../../../../database/database.service.js';
 import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { BookingsAggregatesService } from '../../../bookings/aggregates/services/bookings-aggregates.service.js';
+import { ClientRevenueAggregatesService } from '../../../bookings/aggregates/services/client-revenue-aggregates.service.js';
 import { PaymentsAggregatesService } from '../../../payments/aggregates/services/payments-aggregates.service.js';
 import { AggregateRange } from '../../../bookings/interfaces/aggregate-range.interface.js';
 import { SeriesGranularity } from '../../../dashboard/enums/series-granularity.enum.js';
@@ -27,13 +27,22 @@ import { ProductSalesSeriesRange } from '../interfaces/product-sales-series-rang
 import { ProductSalesSeriesRow } from '../interfaces/product-sales-series-row.interface.js';
 import { ProductSalesSnapshot } from '../interfaces/product-sales-snapshot.interface.js';
 import { ProductSalesStaffRow } from '../interfaces/product-sales-staff-row.interface.js';
+import { SoldItemRange } from '../interfaces/sold-item-range.interface.js';
 import { notSpecifiedResult } from '../rules/not-specified.rules.js';
+import {
+  soldLineCostSql,
+  soldLineTotalSql,
+  soldOrderSql,
+  soldProductLineSql,
+} from '../../sql/sold-product-line.sql.js';
+
 
 @Injectable()
 export class OrdersAggregatesService {
   constructor(
     private readonly db: DatabaseService,
     private readonly bookingsAggregates: BookingsAggregatesService,
+    private readonly bookingClientRevenue: ClientRevenueAggregatesService,
     private readonly paymentsAggregates: PaymentsAggregatesService,
   ) {}
 
@@ -153,7 +162,7 @@ export class OrdersAggregatesService {
   /** Sold products of order `o`: confirmed product lines minus their posted returns. Column `net`. */
   private productsNetSql(): Prisma.Sql {
     return Prisma.sql`
-      SELECT COALESCE(SUM(${this.lineNetSql('sold')}), 0) AS net
+      SELECT COALESCE(SUM(${soldLineTotalSql('sold')}), 0) AS net
       FROM "OrderItem" sold
       WHERE sold."orderId" = o."id"
         AND sold."type"::text = ${OrderItemType.PRODUCT}
@@ -161,22 +170,15 @@ export class OrdersAggregatesService {
     `;
   }
 
-  /** Line total of the order item `alias` minus its posted returns. */
-  private lineNetSql(alias: 'i' | 'sold'): Prisma.Sql {
-    const line = Prisma.raw(`${alias}."id"`);
-    const total = Prisma.raw(`${alias}."lineTotal"`);
-    return Prisma.sql`${total} - COALESCE((
-      SELECT SUM(returned."lineTotal")
-      FROM "OrderReturnItem" returned
-      JOIN "OrderReturn" product_return ON product_return."id" = returned."returnId"
-      WHERE returned."orderItemId" = ${line}
-        AND product_return."status"::text = ${OrderReturnStatus.POSTED}
-    ), 0)`;
-  }
-
   async productSalesSnapshot(
     range: ProductSalesRange,
   ): Promise<ProductSalesSnapshot> {
+    if (range.locationIds.length === 0)
+      return {
+        revenue: MoneyUtils.decimal(0),
+        standaloneOrderCount: 0,
+        extraLinkedBookingCount: 0,
+      };
     const completedBookingExists =
       this.bookingsAggregates.completedBookingExists(
         this.bookingRange(range),
@@ -190,16 +192,23 @@ export class OrdersAggregatesService {
       }>
     >(
       Prisma.sql`
+        WITH sold_orders AS (
+          SELECT i."orderId", SUM(${soldLineTotalSql('i')}) AS revenue
+          FROM "OrderItem" i
+          JOIN "Order" o ON o."id" = i."orderId"
+          WHERE ${this.soldItemScope(range, 'i')}
+            AND ${soldOrderSql('o')}
+          GROUP BY i."orderId"
+        )
         SELECT
-          COALESCE(SUM(item_totals.revenue), 0)::text AS revenue,
+          COALESCE(SUM(sold_orders.revenue), 0)::text AS revenue,
           COUNT(*) FILTER (WHERE o."bookingId" IS NULL)::bigint AS "standaloneOrderCount",
           COUNT(DISTINCT o."bookingId") FILTER (
             WHERE o."bookingId" IS NOT NULL
               AND NOT (${completedBookingExists})
           )::bigint AS "extraLinkedBookingCount"
-        FROM "Order" o
-        ${this.productItemTotalsJoin(range)}
-        WHERE ${this.productSalesWhere(range)}
+        FROM sold_orders
+        JOIN "Order" o ON o."id" = sold_orders."orderId"
       `,
     );
     const row = rows[0];
@@ -214,12 +223,8 @@ export class OrdersAggregatesService {
     if (range.locationIds.length === 0) return MoneyUtils.decimal(0);
     const rows = await this.db.$queryRaw<Array<{ revenue: string }>>(
       Prisma.sql`
-        SELECT COALESCE(SUM(i."lineTotal"), 0)::text AS revenue
-        FROM "Order" o
-        JOIN "OrderItem" i ON i."orderId" = o."id"
-        WHERE ${this.baseOrderWhere(range.locationIds)}
-          AND i."type"::text = ${OrderItemType.PRODUCT}
-          AND ${this.productItemScope(range, 'i')}
+        SELECT COALESCE(SUM(${soldLineTotalSql('i')}), 0)::text AS revenue
+        ${this.soldItemsFrom(range)}
       `,
     );
     return MoneyUtils.decimal(rows[0]?.revenue);
@@ -228,6 +233,7 @@ export class OrdersAggregatesService {
   async productSalesKpiSnapshot(
     range: ProductSalesRange,
   ): Promise<ProductSalesKpiSnapshot> {
+    if (range.locationIds.length === 0) return emptyProductSalesKpiSnapshot();
     const rows = await this.db.$queryRaw<
       Array<{
         revenue: string;
@@ -238,8 +244,8 @@ export class OrdersAggregatesService {
     >(
       Prisma.sql`
         SELECT
-          COALESCE(SUM(i."lineTotal"), 0)::text AS revenue,
-          COALESCE(SUM(i."lineTotal" - COALESCE(i."lineCostSnapshot", 0)), 0)::text
+          COALESCE(SUM(${soldLineTotalSql('i')}), 0)::text AS revenue,
+          COALESCE(SUM(${soldLineTotalSql('i')} - ${soldLineCostSql('i')}), 0)::text
             AS "grossProfit",
           COUNT(DISTINCT o."clientId") FILTER (
             WHERE o."clientId" IS NOT NULL
@@ -248,11 +254,7 @@ export class OrdersAggregatesService {
             WHERE o."clientId" IS NOT NULL
               AND ${this.priorProductSaleExists(range)}
           )::bigint AS "repeatBuyerCount"
-        FROM "Order" o
-        JOIN "OrderItem" i ON i."orderId" = o."id"
-        WHERE ${this.baseOrderWhere(range.locationIds)}
-          AND i."type"::text = ${OrderItemType.PRODUCT}
-          AND ${this.productItemScope(range, 'i')}
+        ${this.soldItemsFrom(range)}
       `,
     );
     return mapProductSalesKpiSnapshot(rows[0]);
@@ -261,6 +263,7 @@ export class OrdersAggregatesService {
   async productSalesSeries(
     range: ProductSalesSeriesRange,
   ): Promise<ProductSalesSeriesRow[]> {
+    if (range.locationIds.length === 0) return [];
     const bucket = this.bucketExpr(
       range.granularity,
       range.timezone,
@@ -271,12 +274,8 @@ export class OrdersAggregatesService {
     >(
       Prisma.sql`
         SELECT ${bucket} AS bucket,
-               COALESCE(SUM(i."lineTotal"), 0)::text AS revenue
-        FROM "Order" o
-        JOIN "OrderItem" i ON i."orderId" = o."id"
-        WHERE ${this.baseOrderWhere(range.locationIds)}
-          AND i."type"::text = ${OrderItemType.PRODUCT}
-          AND ${this.productItemScope(range, 'i')}
+               COALESCE(SUM(${soldLineTotalSql('i')}), 0)::text AS revenue
+        ${this.soldItemsFrom(range)}
         GROUP BY bucket
         ORDER BY bucket ASC
       `,
@@ -290,6 +289,7 @@ export class OrdersAggregatesService {
   async productSalesKpiSeries(
     range: ProductSalesSeriesRange,
   ): Promise<ProductSalesKpiSeriesRow[]> {
+    if (range.locationIds.length === 0) return [];
     const bucket = this.bucketExpr(
       range.granularity,
       range.timezone,
@@ -306,8 +306,8 @@ export class OrdersAggregatesService {
     >(
       Prisma.sql`
         SELECT ${bucket} AS bucket,
-               COALESCE(SUM(i."lineTotal"), 0)::text AS revenue,
-               COALESCE(SUM(i."lineTotal" - COALESCE(i."lineCostSnapshot", 0)), 0)::text
+               COALESCE(SUM(${soldLineTotalSql('i')}), 0)::text AS revenue,
+               COALESCE(SUM(${soldLineTotalSql('i')} - ${soldLineCostSql('i')}), 0)::text
                  AS "grossProfit",
                COUNT(DISTINCT o."clientId") FILTER (
                  WHERE o."clientId" IS NOT NULL
@@ -316,11 +316,7 @@ export class OrdersAggregatesService {
                  WHERE o."clientId" IS NOT NULL
                    AND ${this.priorProductSaleExists(range)}
                )::bigint AS "repeatBuyerCount"
-        FROM "Order" o
-        JOIN "OrderItem" i ON i."orderId" = o."id"
-        WHERE ${this.baseOrderWhere(range.locationIds)}
-          AND i."type"::text = ${OrderItemType.PRODUCT}
-          AND ${this.productItemScope(range, 'i')}
+        ${this.soldItemsFrom(range)}
         GROUP BY bucket
         ORDER BY bucket ASC
       `,
@@ -337,6 +333,7 @@ export class OrdersAggregatesService {
   async productSalesByStaff(
     range: ProductSalesRange,
   ): Promise<ProductSalesStaffRow[]> {
+    if (range.locationIds.length === 0) return [];
     const rows = await this.db.$queryRaw<
       Array<{
         staffId: string;
@@ -349,13 +346,9 @@ export class OrdersAggregatesService {
         SELECT i."sellerStaffId" AS "staffId",
                MAX(i."sellerName") AS "staffName",
                COUNT(DISTINCT o."id")::bigint AS "orderCount",
-               COALESCE(SUM(i."lineTotal"), 0)::text AS revenue
-        FROM "Order" o
-        JOIN "OrderItem" i ON i."orderId" = o."id"
-        WHERE ${this.baseOrderWhere(range.locationIds)}
-          AND i."type"::text = ${OrderItemType.PRODUCT}
+               COALESCE(SUM(${soldLineTotalSql('i')}), 0)::text AS revenue
+        ${this.soldItemsFrom(range)}
           AND i."sellerStaffId" IS NOT NULL
-          AND ${this.productItemScope(range, 'i')}
         GROUP BY i."sellerStaffId"
       `,
     );
@@ -372,7 +365,7 @@ export class OrdersAggregatesService {
   ): Promise<OrderClientRevenueTotals> {
     if (range.locationIds.length === 0) return emptyOrderClientRevenue();
     const bookingClientIds =
-      this.bookingsAggregates.clientRevenueClientIdsSql(range);
+      this.bookingClientRevenue.clientRevenueClientIdsSql(range);
     const rows = await this.db.$queryRaw<
       Array<{
         revenue: string;
@@ -381,14 +374,13 @@ export class OrdersAggregatesService {
       }>
     >(
       Prisma.sql`
-        SELECT COALESCE(SUM(item_totals.revenue), 0)::text AS revenue,
+        SELECT COALESCE(SUM(${soldLineTotalSql('i')}), 0)::text AS revenue,
                COUNT(DISTINCT o."clientId")::bigint AS "activeClients",
                COUNT(DISTINCT o."clientId") FILTER (
                  WHERE o."clientId" IN (${bookingClientIds})
                )::bigint AS "sharedClients"
-        FROM "Order" o
-        ${this.allProductItemTotalsJoin(range)}
-        WHERE ${this.clientSalesWhere(range)}
+        ${this.soldItemsFrom(range)}
+          AND o."clientId" IS NOT NULL
       `,
     );
     return mapOrderClientRevenue(rows[0]);
@@ -399,7 +391,7 @@ export class OrdersAggregatesService {
   ): Promise<OrderClientRevenueBucket[]> {
     if (range.locationIds.length === 0) return [];
     const bookingClientsByBucket =
-      this.bookingsAggregates.clientRevenueClientsByBucketSql(range);
+      this.bookingClientRevenue.clientRevenueClientsByBucketSql(range);
     const bucket = this.bucketExpr(
       range.granularity,
       range.timezone,
@@ -418,7 +410,7 @@ export class OrdersAggregatesService {
           ${bookingClientsByBucket}
         )
         SELECT ${bucket} AS bucket,
-               COALESCE(SUM(${this.lineNetSql('i')}), 0)::text AS revenue,
+               COALESCE(SUM(${soldLineTotalSql('i')}), 0)::text AS revenue,
                COUNT(DISTINCT o."clientId")::bigint AS "activeClients",
                COUNT(DISTINCT o."clientId") FILTER (
                  WHERE EXISTS (
@@ -428,17 +420,8 @@ export class OrdersAggregatesService {
                      AND bc.bucket = ${bucket}
                  )
                )::bigint AS "sharedClients"
-        FROM "Order" o
-        JOIN "OrderItem" i ON i."orderId" = o."id"
-        WHERE ${this.clientSalesWhere(range)}
-          AND i."type"::text = ${OrderItemType.PRODUCT}
-          AND ${this.productItemScope(
-            {
-              from: range.from,
-              to: range.to,
-            },
-            'i',
-          )}
+        ${this.soldItemsFrom(range)}
+          AND o."clientId" IS NOT NULL
         GROUP BY 1
         ORDER BY 1 ASC
       `,
@@ -462,92 +445,25 @@ export class OrdersAggregatesService {
     };
   }
 
-  private productSalesWhere(range: ProductSalesRange): Prisma.Sql {
+  /**
+   * `FROM` and `WHERE` of the sold product lines `i` of the range with their orders `o`
+   * (`sold-product-line.sql.ts`). Callers may append `AND ...` conditions.
+   */
+  private soldItemsFrom(range: SoldItemRange): Prisma.Sql {
     return Prisma.sql`
-      ${this.baseOrderWhere(range.locationIds)}
-      AND EXISTS (
-        SELECT 1
-        FROM "OrderItem" scoped_item
-        WHERE scoped_item."orderId" = o."id"
-          AND scoped_item."type"::text = ${OrderItemType.PRODUCT}
-          AND ${this.productItemScope(range, 'scoped_item')}
-      )
+      FROM "OrderItem" i
+      JOIN "Order" o ON o."id" = i."orderId"
+      WHERE ${this.soldItemScope(range, 'i')}
+        AND ${soldOrderSql('o')}
     `;
   }
 
-  private baseOrderWhere(locationIds: string[]): Prisma.Sql {
-    return Prisma.sql`
-      ${this.locationScope(locationIds, 'o')}
-      AND ${activeLocationSql(Prisma.sql`o."locationId"`)}
-      AND o."status"::text = ${OrderStatus.ACTIVE}
-    `;
-  }
-
-  private locationScope(locationIds: string[], alias: 'o' | 'po'): Prisma.Sql {
-    return locationIds.length
-      ? Prisma.sql`${Prisma.raw(`${alias}."locationId"`)} IN (${Prisma.join(locationIds)})`
-      : Prisma.sql`FALSE`;
-  }
-
-  private clientSalesWhere(range: ClientSalesRange): Prisma.Sql {
-    return Prisma.sql`
-      o."locationId" IN (${Prisma.join(range.locationIds.map((id) => Prisma.sql`${id}`))})
-      AND ${activeLocationSql(Prisma.sql`o."locationId"`)}
-      AND o."status"::text = ${OrderStatus.ACTIVE}
-      AND o."clientId" IS NOT NULL
-      AND EXISTS (
-        SELECT 1 FROM "OrderItem" product_item
-        WHERE product_item."orderId" = o."id"
-          AND product_item."type"::text = ${OrderItemType.PRODUCT}
-          AND ${this.productItemScope(
-            {
-              from: range.from,
-              to: range.to,
-            },
-            'product_item',
-          )}
-      )
-    `;
-  }
-
-  private productItemTotalsJoin(range: ProductSalesRange): Prisma.Sql {
-    return Prisma.sql`
-      LEFT JOIN LATERAL (
-        SELECT COALESCE(SUM(i."lineTotal"), 0) AS revenue
-        FROM "OrderItem" i
-        WHERE i."orderId" = o."id"
-          AND i."type"::text = ${OrderItemType.PRODUCT}
-          AND ${this.productItemScope(range, 'i')}
-      ) item_totals ON TRUE
-    `;
-  }
-
-  private allProductItemTotalsJoin(range: ClientSalesRange): Prisma.Sql {
-    return Prisma.sql`
-      LEFT JOIN LATERAL (
-        SELECT COALESCE(SUM(${this.lineNetSql('i')}), 0) AS revenue
-        FROM "OrderItem" i
-        WHERE i."orderId" = o."id"
-          AND i."type"::text = ${OrderItemType.PRODUCT}
-          AND ${this.productItemScope(
-            {
-              from: range.from,
-              to: range.to,
-            },
-            'i',
-          )}
-      ) item_totals ON TRUE
-    `;
-  }
-
-  private productItemScope(
-    range: Pick<ProductSalesRange, 'from' | 'to'> &
-      Partial<
-        Pick<ProductSalesRange, 'staffId' | 'catalogItemId' | 'categoryId'>
-      >,
-    alias: 'i' | 'scoped_item' | 'product_item' | 'pi',
-  ): Prisma.Sql {
-    const parts = this.productItemBaseScope(range, alias);
+  /**
+   * Sold product lines of the range by the line's own location (OrderItem.locationId) and
+   * date, with the staff, product and category filters. The order is checked by `soldOrderSql`.
+   */
+  private soldItemScope(range: SoldItemRange, alias: 'i' | 'pi'): Prisma.Sql {
+    const parts = this.soldItemBaseScope(range, alias);
     const occurredAt = Prisma.raw(`${alias}."occurredAt"`);
     parts.push(
       Prisma.sql`${occurredAt} >= ${range.from}::timestamptz AT TIME ZONE 'UTC'`,
@@ -555,46 +471,45 @@ export class OrdersAggregatesService {
     parts.push(
       Prisma.sql`${occurredAt} < ${range.to}::timestamptz AT TIME ZONE 'UTC'`,
     );
-    return parts.length > 0 ? Prisma.join(parts, ' AND ') : Prisma.sql`TRUE`;
+    return Prisma.join(parts, ' AND ');
   }
 
-  private productItemBaseScope(
-    range: Partial<
-      Pick<ProductSalesRange, 'staffId' | 'catalogItemId' | 'categoryId'>
-    >,
-    alias: 'i' | 'scoped_item' | 'product_item' | 'pi',
-  ): Prisma.Sql[] {
-    const parts: Prisma.Sql[] = [];
-    const staff = Prisma.raw(`${alias}."sellerStaffId"`);
-    const catalogItem = Prisma.raw(`${alias}."catalogItemId"`);
-    const category = Prisma.raw(`${alias}."categoryId"`);
-    const status = Prisma.raw(`${alias}."status"`);
-    parts.push(Prisma.sql`${status}::text = ${OrderItemStatus.CONFIRMED}`);
-    if (range.staffId) parts.push(Prisma.sql`${staff} = ${range.staffId}`);
-    if (range.catalogItemId) {
-      parts.push(Prisma.sql`${catalogItem} = ${range.catalogItemId}`);
-    }
-    if (range.categoryId) {
-      parts.push(Prisma.sql`${category} = ${range.categoryId}`);
-    }
+  private soldItemBaseScope(range: SoldItemRange, alias: 'i' | 'pi'): Prisma.Sql[] {
+    const location = Prisma.raw(`${alias}."locationId"`);
+    const parts: Prisma.Sql[] = [
+      range.locationIds.length
+        ? Prisma.sql`${location} IN (${Prisma.join(range.locationIds)})`
+        : Prisma.sql`FALSE`,
+      activeLocationSql(Prisma.sql`${location}`),
+      soldProductLineSql(alias),
+    ];
+    if (range.staffId)
+      parts.push(
+        Prisma.sql`${Prisma.raw(`${alias}."sellerStaffId"`)} = ${range.staffId}`,
+      );
+    if (range.catalogItemId)
+      parts.push(
+        Prisma.sql`${Prisma.raw(`${alias}."catalogItemId"`)} = ${range.catalogItemId}`,
+      );
+    if (range.categoryId)
+      parts.push(
+        Prisma.sql`${Prisma.raw(`${alias}."categoryId"`)} = ${range.categoryId}`,
+      );
     return parts;
   }
 
+  /** The buyer of `o` bought a sold product of the same scope before the line `i`. */
   private priorProductSaleExists(range: ProductSalesRange): Prisma.Sql {
-    const occurredAt = Prisma.raw('pi."occurredAt"');
-    const parts = this.productItemBaseScope(range, 'pi');
-    parts.push(Prisma.sql`${occurredAt} IS NOT NULL`);
-    parts.push(Prisma.sql`${occurredAt} < i."occurredAt"`);
+    const parts = this.soldItemBaseScope(range, 'pi');
+    parts.push(Prisma.sql`pi."occurredAt" IS NOT NULL`);
+    parts.push(Prisma.sql`pi."occurredAt" < i."occurredAt"`);
     return Prisma.sql`EXISTS (
       SELECT 1
-      FROM "Order" po
-      JOIN "OrderItem" pi ON pi."orderId" = po."id"
-      WHERE ${this.locationScope(range.locationIds, 'po')}
-        AND ${activeLocationSql(Prisma.sql`po."locationId"`)}
-        AND po."status"::text = ${OrderStatus.ACTIVE}
+      FROM "OrderItem" pi
+      JOIN "Order" po ON po."id" = pi."orderId"
+      WHERE ${Prisma.join(parts, ' AND ')}
+        AND ${soldOrderSql('po')}
         AND po."clientId" = o."clientId"
-        AND pi."type"::text = ${OrderItemType.PRODUCT}
-        AND ${Prisma.join(parts, ' AND ')}
     )`;
   }
 

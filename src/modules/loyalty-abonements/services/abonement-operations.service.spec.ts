@@ -1,3 +1,4 @@
+import { BookingAbonementReadService } from '../../bookings/services/read/booking-abonement-read.service.js';
 import {
   AbonementCounterMode,
   AuditEvent,
@@ -7,7 +8,6 @@ import {
 } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { thrownAsync } from '../../loyalty-certificates/testing/thrown.js';
-import { AbonementRefundMethod } from '../enums/abonement-refund-method.enum.js';
 import { AbonementReleaseOperation } from '../enums/abonement-release-operation.enum.js';
 import {
   AbonementClientChanged,
@@ -46,6 +46,7 @@ function setup(
     loyaltyEntry: { findMany: vi.fn(async (..._args: unknown[]) => [] as unknown[]) },
     bookingItem: { findMany: vi.fn(async (..._args: unknown[]) => [] as unknown[]) },
   };
+  const itemReads = new BookingAbonementReadService(db as never);
   const loyalty = {
     abonementReserve: vi.fn(async (..._args: unknown[]) => ({
       held: [],
@@ -76,6 +77,7 @@ function setup(
     }),
   };
   const bookings = {
+    itemListPrices: (ids: readonly string[]) => itemReads.itemListPrices(ids),
     // In the operation transaction it lists what bookings release on the event.
     previewAbonementRelease: vi.fn(async (..._args: unknown[]) => {
       if (_args[2]) log.push('release');
@@ -96,7 +98,7 @@ function setup(
       log.push('lockKey');
       return null as unknown;
     }),
-    refund: vi.fn(async (..._args: unknown[]) => {
+    refundMarked: vi.fn(async (..._args: unknown[]) => {
       log.push('paymentRefund');
       return {};
     }),
@@ -133,6 +135,7 @@ function setup(
     bookings as never,
     clients as never,
     locations as never,
+    payments as never,
     reads as never,
     events as never,
   );
@@ -144,10 +147,9 @@ function published(t: { events: { publish: { mock: { calls: unknown[][] } } } },
   return t.events.publish.mock.calls[n][3] as AccountPublication;
 }
 
-const refundDto = (amount: string, method: AbonementRefundMethod | null = null) => ({
+const refundDto = (amount: string) => ({
   reason: 'Переезд',
   amount,
-  method,
   idempotencyKey: 'key-1',
 });
 
@@ -157,7 +159,7 @@ describe('AbonementOperationsService.refund', () => {
     const result = await t.service.refund(
       'brand',
       'a1',
-      refundDto('135.00', AbonementRefundMethod.CASH),
+      refundDto('135.00'),
       actor,
     );
     expect(t.log).toEqual([
@@ -174,10 +176,9 @@ describe('AbonementOperationsService.refund', () => {
       refundAmount: d('135.00'),
     });
     expect(t.bookings.previewAbonementRelease.mock.calls[0]).toEqual(['a1', {}, expect.anything()]);
-    expect(t.payments.refund.mock.calls[0][1]).toMatchObject({
+    expect(t.payments.refundMarked.mock.calls[0][1]).toMatchObject({
       orderId: 'o1',
       locationId: 'l1',
-      method: 'CASH',
       amount: d('135.00'),
     });
     const { type, data, audit } = published(t);
@@ -191,45 +192,42 @@ describe('AbonementOperationsService.refund', () => {
     const t = setup({ tracking: PaymentTrackingMode.DISABLED });
     await t.service.refund('brand', 'a1', refundDto('100.00'), actor);
     expect(t.payments.lockKeyForReplay).not.toHaveBeenCalled();
-    expect(t.payments.refund).not.toHaveBeenCalled();
+    expect(t.payments.refundMarked).not.toHaveBeenCalled();
     expect(t.loyalty.voidAccount.mock.calls[0][2]).toMatchObject({ refundAmount: d('100.00') });
   });
 
-  it('«Без возврата»: no refund amount, the commission stays, no method needed with tracking', async () => {
+  it('«Без возврата»: no refund amount, the commission stays, no journal record with tracking', async () => {
     const t = setup();
     await t.service.refund('brand', 'a1', refundDto('0.00'), actor);
     expect(t.loyalty.voidAccount.mock.calls[0][2]).toMatchObject({ refundAmount: null });
-    expect(t.payments.refund).not.toHaveBeenCalled();
+    expect(t.payments.refundMarked).not.toHaveBeenCalled();
     expect(published(t).data).toEqual({ accountId: 'a1', refundAmount: '0.00' });
   });
 
   it('works on a USED abonement (a zero VOID with the refund)', async () => {
     const t = setup({ row: { status: LoyaltyAccountStatus.USED, balance: d('0') } });
-    await t.service.refund('brand', 'a1', refundDto('20.00', AbonementRefundMethod.CARD), actor);
+    await t.service.refund('brand', 'a1', refundDto('20.00'), actor);
     expect(t.loyalty.voidAccount).toHaveBeenCalledTimes(1);
   });
 
   it('an abonement voided already returns the card without changes', async () => {
     const t = setup({ row: { status: LoyaltyAccountStatus.VOIDED } });
-    await t.service.refund('brand', 'a1', refundDto('10.00', AbonementRefundMethod.CASH), actor);
+    await t.service.refund('brand', 'a1', refundDto('10.00'), actor);
     expect(t.db.$transaction).not.toHaveBeenCalled();
   });
 
   it('a replayed payment key changes nothing', async () => {
     const t = setup();
     t.payments.lockKeyForReplay.mockResolvedValueOnce({ id: 'op' });
-    await t.service.refund('brand', 'a1', refundDto('10.00', AbonementRefundMethod.CASH), actor);
+    await t.service.refund('brand', 'a1', refundDto('10.00'), actor);
     expect(t.loyalty.voidAccount).not.toHaveBeenCalled();
   });
 
-  it('409 above the price, 400 for a method that does not match tracking', async () => {
+  it('409 above the price', async () => {
     const t = setup();
     expect(
-      (await thrownAsync(() => t.service.refund('brand', 'a1', refundDto('450.01', AbonementRefundMethod.CASH), actor))).errorCode,
+      (await thrownAsync(() => t.service.refund('brand', 'a1', refundDto('450.01'), actor))).errorCode,
     ).toBe('ABONEMENT_REFUND_EXCEEDS_PRICE');
-    expect(
-      (await thrownAsync(() => t.service.refund('brand', 'a1', refundDto('10.00'), actor))).errorCode,
-    ).toBe('VALIDATION_ERROR');
   });
 });
 

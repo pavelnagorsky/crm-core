@@ -3,7 +3,8 @@ import { Prisma } from '@prisma/client';
 import { ClientRevenueBucketTotals } from '../../../../shared/interfaces/client-revenue-bucket-totals.interface.js';
 import { ClientRevenueTotals } from '../../../../shared/interfaces/client-revenue-totals.interface.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
-import { BookingsAggregatesService } from '../../../bookings/aggregates/services/bookings-aggregates.service.js';
+import { ClientCohortAggregatesService } from '../../../bookings/aggregates/services/client-cohort-aggregates.service.js';
+import { ClientRevenueAggregatesService } from '../../../bookings/aggregates/services/client-revenue-aggregates.service.js';
 import { ClientRecencyBucket } from '../../../bookings/enums/client-recency-bucket.enum.js';
 import { ClientCohortBucket } from '../../../bookings/interfaces/client-cohort-bucket.interface.js';
 import { ClientCohortSummary } from '../../../bookings/interfaces/client-cohort-summary.interface.js';
@@ -50,7 +51,8 @@ const RECENCY_LABEL: Record<ClientRecencyBucket, string> = {
 @Injectable()
 export class ClientsAnalyticsService {
   constructor(
-    private readonly aggregates: BookingsAggregatesService,
+    private readonly cohorts: ClientCohortAggregatesService,
+    private readonly bookingRevenue: ClientRevenueAggregatesService,
     private readonly ordersAggregates: OrdersAggregatesService,
     private readonly rangeService: DashboardRangeService,
     private readonly metricFactory: DashboardMetricFactory,
@@ -264,16 +266,16 @@ export class ClientsAnalyticsService {
       acquiredBySource,
     ] = await Promise.all([
       needsCohort
-        ? this.aggregates.clientCohort(currentCohortRange)
+        ? this.cohorts.clientCohort(currentCohortRange)
         : undefined,
       needsCohort && compare
-        ? this.aggregates.clientCohort(previousCohortRange)
+        ? this.cohorts.clientCohort(previousCohortRange)
         : undefined,
       needsRecency
-        ? this.aggregates.clientRecency(brandId, range.to, range.timezone)
+        ? this.cohorts.clientRecency(brandId, range.to, range.timezone)
         : [],
       needsRecency && compare
-        ? this.aggregates.clientRecency(
+        ? this.cohorts.clientRecency(
             brandId,
             range.previousTo,
             range.timezone,
@@ -321,18 +323,18 @@ export class ClientsAnalyticsService {
         bookingPreviousSeries,
         orderPreviousSeries,
       ] = await Promise.all([
-        this.aggregates.clientRevenue(currentClientRange),
+        this.bookingRevenue.clientRevenue(currentClientRange),
         this.ordersAggregates.clientRevenue(currentClientRange),
         compare
-          ? this.aggregates.clientRevenue(previousClientRange)
+          ? this.bookingRevenue.clientRevenue(previousClientRange)
           : Promise.resolve(emptyBookingRevenue),
         compare
           ? this.ordersAggregates.clientRevenue(previousClientRange)
           : Promise.resolve(emptyOrderRevenue),
-        this.aggregates.clientRevenueSeries(currentSeriesRange),
+        this.bookingRevenue.clientRevenueSeries(currentSeriesRange),
         this.ordersAggregates.clientRevenueSeries(currentSeriesRange),
         compare
-          ? this.aggregates.clientRevenueSeries(previousSeriesRange)
+          ? this.bookingRevenue.clientRevenueSeries(previousSeriesRange)
           : Promise.resolve([]),
         compare
           ? this.ordersAggregates.clientRevenueSeries(previousSeriesRange)

@@ -18,6 +18,7 @@ import { ClientNotificationsView } from '../interfaces/client-notifications-view
 import { SmsLengthContext } from '../interfaces/sms-length-context.interface.js';
 import { smsTextProblem } from '../rules/sms-length.rules.js';
 import { hasDuplicateReminders } from '../rules/sms-reminder.rules.js';
+import { BookingReminderService } from './booking-reminder.service.js';
 import { ClientNotificationSettingsService } from './client-notification-settings.service.js';
 import { SmsLocationService } from './sms-location.service.js';
 
@@ -34,6 +35,7 @@ export class ClientNotificationsService {
     private readonly settings: ClientNotificationSettingsService,
     private readonly connections: SmsConnectionFacade,
     private readonly locations: SmsLocationService,
+    private readonly reminders: BookingReminderService,
   ) {}
 
   async view(locationId: string): Promise<ClientNotificationsView> {
@@ -110,6 +112,7 @@ export class ClientNotificationsService {
       );
     }
     await this.settings.save(locationId, row, dto.reminders.map(toRule));
+    await this.reminders.resyncLocation(locationId);
     return this.view(locationId);
   }
 }

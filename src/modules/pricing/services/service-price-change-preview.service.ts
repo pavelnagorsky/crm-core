@@ -7,6 +7,7 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
+import { BookingPricingReadService } from '../../bookings/services/read/booking-pricing-read.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { PRICE_CHANGE_MAX_ITEMS } from '../constants/price-change.constants.js';
 import { ServicePriceChangeSpecDto } from '../dto/service-price-change-spec.dto.js';
@@ -39,6 +40,7 @@ export class ServicePriceChangePreviewService {
     private readonly locations: LocationService,
     private readonly scheduled: ScheduledPriceChangeReadService,
     private readonly writer: PriceChangeWriter,
+    private readonly bookings: BookingPricingReadService,
   ) {}
 
   /** The preview of a rule request. */
@@ -159,11 +161,13 @@ export class ServicePriceChangePreviewService {
     const [affectedBookingsCount, conflicts] = await Promise.all([
       spec.effectiveDate === null
         ? Promise.resolve(0)
-        : this.countAffectedBookings(
-            locationId,
-            TimeUtils.zonedDateStart(spec.effectiveDate, timezone),
-            groupServiceIds,
-            groupBundleIds,
+        : this.bookings.countForPriceChange(
+            {
+              locationId,
+              from: TimeUtils.zonedDateStart(spec.effectiveDate, timezone),
+              serviceIds: groupServiceIds,
+              bundleIds: groupBundleIds,
+            },
             db,
           ),
       spec.effectiveDate === null
@@ -217,36 +221,5 @@ export class ServicePriceChangePreviewService {
     );
   }
 
-  /**
-   * Pending and confirmed bookings with a visit from the date on that include one of the
-   * services, or are of one of the bundles. They keep the price they were made at.
-   */
-  private countAffectedBookings(
-    locationId: string,
-    from: Date,
-    serviceIds: readonly string[],
-    bundleIds: readonly string[],
-    db: Prisma.TransactionClient,
-  ): Promise<number> {
-    if (serviceIds.length === 0 && bundleIds.length === 0)
-      return Promise.resolve(0);
-    return db.booking.count({
-      where: {
-        locationId,
-        deletedAt: null,
-        status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] },
-        OR: [
-          {
-            items: {
-              some: { startAt: { gte: from }, serviceId: { in: [...serviceIds] } },
-            },
-          },
-          {
-            bundleId: { in: [...bundleIds] },
-            items: { some: { startAt: { gte: from } } },
-          },
-        ],
-      },
-    });
-  }
+
 }

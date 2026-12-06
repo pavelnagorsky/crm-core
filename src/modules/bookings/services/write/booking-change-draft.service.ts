@@ -44,9 +44,9 @@ export class BookingChangeDraftService {
     assertRepricingAllowed(old, dto.pricing);
     const patches = bookingPricePatches(old, dto);
     const items = editMovesBooking(dto)
-      ? await this.reschedule.plannedItems(old, dto)
+      ? (await this.reschedule.planMove(old, dto)).items
       : old.items;
-    const link = await this.clientLink.resolve(old, dto, { create: false });
+    const link = await this.clientLink.resolve(old, dto);
     const clientId = link ? link.clientId : old.clientId;
     const repricing = await this.repricing.plan(
       old,

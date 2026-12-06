@@ -1,6 +1,5 @@
 import { Prisma } from '@prisma/client';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
-import { PaymentMethod } from '../../payments/enums/payment-method.enum.js';
 
 /** A manual void of a certificate or «Вернуть» of an abonement, maybe with money back. */
 export interface VoidAccountCommand {
@@ -11,10 +10,10 @@ export interface VoidAccountCommand {
   /** Money given back as asked; null or 0 without a refund. */
   amount: Prisma.Decimal | null;
   /**
-   * The payment mark of the refund where the sale location tracks payments: the refund also goes
-   * to the payment journal of the sale order. Null otherwise.
+   * The sale location tracks payments: the refund also goes to the payment journal of the sale
+   * order, the method derived from how the sale was paid.
    */
-  method: PaymentMethod | null;
+  tracked: boolean;
   /** The refund date, or now without a refund. */
   refundAt: Date;
   idempotencyKey: string;

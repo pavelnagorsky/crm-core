@@ -30,7 +30,6 @@ const calendarItemSelect = {
   abonementCounterId: true,
   startAt: true,
   endAt: true,
-  calendarEventId: true,
   booking: {
     select: {
       id: true,
@@ -88,12 +87,7 @@ export class BookingCalendarReadService {
         summary.problem ? [bookingId] : [],
       ),
     );
-    return {
-      bookings: this.toViews(visible, statuses, smsProblems),
-      linkedEventIds: rows.flatMap((row) =>
-        row.calendarEventId ? [row.calendarEventId] : [],
-      ),
-    };
+    return { bookings: this.toViews(visible, statuses, smsProblems) };
   }
 
   async resolveForReschedule(

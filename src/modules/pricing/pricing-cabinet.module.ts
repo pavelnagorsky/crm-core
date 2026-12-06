@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BookingReadModule } from '../bookings/booking-read.module.js';
 import { BookingsModule } from '../bookings/bookings.module.js';
 import { DashboardModule } from '../dashboard/dashboard.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
@@ -24,6 +25,7 @@ import { PromotionReportService } from './services/promotion-report.service.js';
 @Module({
   imports: [
     PricingModule,
+    BookingReadModule,
     BookingsModule,
     DashboardModule,
     InventoryModule,

@@ -12,13 +12,12 @@ import { MoveCalendarEventDto } from './dto/move-calendar-event.dto.js';
 import { SlotCheckRequestDto } from './dto/slot-check-request.dto.js';
 import { SlotCheckResult } from './interfaces/slot-check-result.interface.js';
 import { UpdateCalendarEventDto } from './dto/update-calendar-event.dto.js';
-import { BookingCalendarEventInput } from './interfaces/booking-calendar-event-input.interface.js';
 import { CalendarBookingFeed } from './interfaces/calendar-booking-feed.interface.js';
 import { CalendarRescheduleItem } from './interfaces/calendar-reschedule-item.interface.js';
 import { CalendarSlotOffers } from './interfaces/calendar-slot-offers.interface.js';
-import { CalendarEventWithCancellations } from './interfaces/calendar-types.interface.js';
+import { PublicSlotRange } from './interfaces/public-slot-range.interface.js';
+import { SlotCheckItem } from './interfaces/slot-check-item.interface.js';
 import { CalendarAvailabilityService } from './services/availability/calendar-availability.service.js';
-import { BookingCalendarEventService } from './services/events/booking-calendar-event.service.js';
 import { CalendarEventService } from './services/events/calendar-event.service.js';
 import { CalendarViewBuilderService } from './services/view/calendar-view-builder.service.js';
 
@@ -26,7 +25,6 @@ import { CalendarViewBuilderService } from './services/view/calendar-view-builde
 export class CalendarFacade {
   constructor(
     private readonly events: CalendarEventService,
-    private readonly bookingEvents: BookingCalendarEventService,
     private readonly availability: CalendarAvailabilityService,
     private readonly viewBuilder: CalendarViewBuilderService,
   ) {}
@@ -61,45 +59,6 @@ export class CalendarFacade {
     return this.events.findInLocation(locationId, eventId);
   }
 
-  listBlockingEvents(
-    locationId: string,
-    staffIds: string[],
-    startAt: Date,
-    endAt: Date,
-    excludedEventIds: string[] = [],
-    tx?: Prisma.TransactionClient,
-  ): Promise<CalendarEventWithCancellations[]> {
-    return this.bookingEvents.listBlockingEvents(
-      locationId,
-      staffIds,
-      startAt,
-      endAt,
-      excludedEventIds,
-      tx,
-    );
-  }
-
-  createBookingEvent(
-    input: BookingCalendarEventInput,
-    tx: Prisma.TransactionClient,
-  ): Promise<CalendarEvent> {
-    return this.bookingEvents.createBookingEvent(input, tx);
-  }
-
-  saveBookingEvent(
-    input: BookingCalendarEventInput,
-    tx: Prisma.TransactionClient,
-  ): Promise<CalendarEvent> {
-    return this.bookingEvents.saveBookingEvent(input, tx);
-  }
-
-  deleteBookingEvents(
-    eventIds: string[],
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    return this.bookingEvents.deleteBookingEvents(eventIds, tx);
-  }
-
   moveOccurrence(
     locationId: string,
     eventId: string,
@@ -124,8 +83,17 @@ export class CalendarFacade {
   getPublicSlotOffers(
     locationId: string,
     dto: AvailableSlotsRequestDto,
+    range: PublicSlotRange = {},
   ): Promise<CalendarSlotOffers> {
-    return this.availability.getPublicSlotOffers(locationId, dto);
+    return this.availability.getPublicSlotOffers(locationId, dto, range);
+  }
+
+  /** Dates of the advance-booking window with at least one public slot (no prices). */
+  getPublicAvailableDays(
+    locationId: string,
+    dto: AvailableSlotsRequestDto,
+  ): Promise<string[]> {
+    return this.availability.getPublicAvailableDays(locationId, dto);
   }
 
   getRescheduleSlots(
@@ -140,13 +108,8 @@ export class CalendarFacade {
   getManualAvailableSlots(
     locationId: string,
     dto: ManualAvailableSlotsRequestDto,
-    excludedCalendarEventIds: string[] = [],
   ): Promise<AvailableSlotsDayDto[]> {
-    return this.availability.getManualAvailableSlots(
-      locationId,
-      dto,
-      excludedCalendarEventIds,
-    );
+    return this.availability.getManualAvailableSlots(locationId, dto);
   }
 
   checkManualSlot(
@@ -188,23 +151,22 @@ export class CalendarFacade {
     );
   }
 
-  isSlotFree(
-    staffId: string,
-    dateStr: string,
-    startAt: Date,
-    endAt: Date,
-    shift: { startTime: Date; endTime: Date } | null,
-    blockEvents: CalendarEventWithCancellations[],
+  /**
+   * The re-check under the staff-day slot locks (bookings, inside its write transaction): the
+   * first item whose time is taken by a shift end, another visit or a block, or null. Items
+   * with an `id` (a move or restore) do not block themselves.
+   */
+  findUnavailableSlot<T extends SlotCheckItem>(
+    locationId: string,
+    items: readonly T[],
     timezone: string,
-  ): boolean {
-    return this.availability.isSlotFree(
-      staffId,
-      dateStr,
-      startAt,
-      endAt,
-      shift,
-      blockEvents,
+    tx: Prisma.TransactionClient,
+  ): Promise<T | null> {
+    return this.availability.findUnavailableSlot(
+      locationId,
+      items,
       timezone,
+      tx,
     );
   }
 }

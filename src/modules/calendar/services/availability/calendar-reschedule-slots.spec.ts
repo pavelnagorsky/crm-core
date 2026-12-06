@@ -1,25 +1,24 @@
 import { CalendarEventRepeatType } from '@prisma/client';
-import { CalendarCalculator } from '../../calculators/calendar.calculator.js';
-import { CalendarAvailabilityService } from './calendar-availability.service.js';
+import { availabilityServiceOf } from '../../testing/availability-service.testing.js';
 
 function setup(parallel = false) {
   const first = {
+    id: 'item-1',
     serviceId: 'haircut',
     staffId: 'anna',
     startAt: new Date('2026-10-28T10:00:00Z'),
     endAt: new Date('2026-10-28T10:30:00Z'),
-    calendarEventId: 'old-1',
   };
   const items = [
     first,
     {
+      id: 'item-2',
       serviceId: 'coloring',
       staffId: 'boris',
       startAt: new Date(
         parallel ? '2026-10-28T10:00:00Z' : '2026-10-28T10:30:00Z',
       ),
       endAt: new Date('2026-10-28T11:00:00Z'),
-      calendarEventId: 'old-2',
     },
   ];
   const shifts = ['anna', 'boris'].map((staffId) => ({
@@ -52,14 +51,9 @@ function setup(parallel = false) {
     minimumBookingNoticeMinutes: 60,
   };
   const locations = { getBookingSettings: vi.fn().mockResolvedValue(location) };
-  const service = new CalendarAvailabilityService(
-    db as never,
-    staff as never,
-    locations as never,
-    {} as never,
-    new CalendarCalculator(),
-  );
-  return { service, items, db, staff, location };
+  const occupancy = { listBooked: vi.fn().mockResolvedValue([]) };
+  const service = availabilityServiceOf({ db, staff, locations, occupancy });
+  return { service, items, db, staff, location, occupancy };
 }
 
 describe('Available times for an existing booking', () => {
@@ -70,7 +64,7 @@ describe('Available times for an existing booking', () => {
   afterEach(() => vi.useRealTimers());
 
   it('keeps sequential offsets and checks each assigned staff member at the right time', async () => {
-    const { service, items, db } = setup();
+    const { service, items, occupancy } = setup();
     const days = await service.getRescheduleSlots(
       'location',
       items,
@@ -88,9 +82,11 @@ describe('Available times for an existing booking', () => {
         ],
       },
     ]);
-    expect(db.calendarEvent.findMany.mock.calls[0][0].where.id).toEqual({
-      notIn: ['old-1', 'old-2'],
-    });
+    // The visit's own items do not block its move.
+    expect(occupancy.listBooked.mock.calls[0][0].excludeItemIds).toEqual([
+      'item-1',
+      'item-2',
+    ]);
   });
 
   it('preserves parallel starts and different durations', async () => {

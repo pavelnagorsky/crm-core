@@ -19,11 +19,11 @@ import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { ProductsService } from '../../products/services/products.service.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import { StaffService } from '../../staff/services/staff.service.js';
-import { BookingCreateFacade } from '../booking-create.facade.js';
+import { BookingCommands } from '../booking-commands.js';
+import { BookingSetupController } from './booking-setup.controller.js';
 import { BookingsFacade } from '../bookings.facade.js';
 import { BookingsExportService } from '../export/services/bookings-export.service.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
-import { BookingClientNoticeReadService } from '../services/read/booking-client-notice-read.service.js';
 import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
 import { BookingClientTokenService } from '../services/booking-client-token.service.js';
 import { BookingReadService } from '../services/read/booking-read.service.js';
@@ -37,9 +37,11 @@ import { BookingPaymentReadService } from '../services/read/booking-payment-read
 import { BookingPriceRuleStatsService } from '../services/read/booking-price-rule-stats.service.js';
 import { BookingStaffingPreviewService } from '../services/booking-staffing-preview.service.js';
 import { BookingPaymentService } from '../services/write/booking-payment.service.js';
+import { BookingLifecycleService } from '../services/write/booking-lifecycle.service.js';
 import { BookingMutationService } from '../services/write/booking-mutation.service.js';
 import { BookingsController } from './bookings.controller.js';
 import { BookingAbonementReleaseService } from '../services/write/booking-abonement-release.service.js';
+import { BookingAbonementReadService } from '../services/read/booking-abonement-read.service.js';
 import { BookingChangeDraftService } from '../services/write/booking-change-draft.service.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 
@@ -109,7 +111,11 @@ describe('Public booking setup products (HTTP)', () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [PassportModule.register({})],
-      controllers: [BookingsController, PublicBookingChannelsController],
+      controllers: [
+        BookingsController,
+        BookingSetupController,
+        PublicBookingChannelsController,
+      ],
       providers: [
         BookingsFacade,
         { provide: ClientNotificationsFacade, useValue: {} },
@@ -124,6 +130,7 @@ describe('Public booking setup products (HTTP)', () => {
         { provide: BookingStaffingPreviewService, useValue: {} },
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
+        { provide: BookingAbonementReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         { provide: PricingContextService, useValue: {} },
@@ -152,12 +159,12 @@ describe('Public booking setup products (HTTP)', () => {
         { provide: StaffService, useValue: staff },
         { provide: BookingReadService, useValue: {} },
         { provide: BookingMutationService, useValue: {} },
-        { provide: BookingCreateFacade, useValue: {} },
+        { provide: BookingLifecycleService, useValue: {} },
+        { provide: BookingCommands, useValue: {} },
         { provide: BookingClientTokenService, useValue: {} },
         { provide: BookingsExportService, useValue: {} },
         { provide: BookingAccessService, useValue: {} },
         { provide: BookingReviewRequestReadService, useValue: {} },
-        { provide: BookingClientNoticeReadService, useValue: {} },
         {
           provide: BookingPagesService,
           useValue: { getPublishedBySlug: vi.fn().mockResolvedValue(channel) },

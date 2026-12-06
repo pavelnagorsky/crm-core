@@ -1,9 +1,9 @@
 import { Prisma } from '@prisma/client';
-import { BookingsAggregatesService } from './bookings-aggregates.service.js';
+import { ClientDiscountStatsService } from './client-discount-stats.service.js';
 
-describe('BookingsAggregatesService.clientDiscountStats', () => {
+describe('ClientDiscountStatsService.clientDiscountStats', () => {
   const db = { $queryRaw: vi.fn() };
-  const service = new BookingsAggregatesService(db as never, {} as never);
+  const service = new ClientDiscountStatsService(db as never);
 
   beforeEach(() => vi.clearAllMocks());
 

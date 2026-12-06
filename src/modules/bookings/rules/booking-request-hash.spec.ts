@@ -8,6 +8,7 @@ const attribution = {
   bookingWidgetId: null,
 };
 const request: PublicCreateBookingDto = {
+  idempotencyKey: '00000000-0000-4000-8000-000000000001',
   serviceIds: ['cut', 'color'],
   startAt: '2026-11-10T10:00:00',
   firstName: 'Anna',

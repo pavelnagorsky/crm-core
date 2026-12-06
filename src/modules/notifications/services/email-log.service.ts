@@ -187,10 +187,10 @@ export class EmailLogService {
     ]);
   }
 
-  /** Hands the email to a new job with a fresh set of attempts; without a job the orphan pass queues it. */
+  /** Hands the email to a new job with a fresh set of attempts. */
   async requeue(
     id: string,
-    jobId: string | null,
+    jobId: string,
     actorId: string,
     tx: Db,
   ): Promise<void> {
@@ -211,15 +211,6 @@ export class EmailLogService {
     await tx.emailMessageEvent.create({
       data: { messageId: id, type: EmailEventType.RETRY_REQUESTED, actorId },
     });
-  }
-
-  /** Gives a job to a queued email that has none; false when it got one meanwhile. */
-  async assignJob(id: string, jobId: string, tx: Db): Promise<boolean> {
-    const { count } = await tx.emailMessage.updateMany({
-      where: { id, jobId: null, status: EmailStatus.QUEUED },
-      data: { jobId },
-    });
-    return count === 1;
   }
 
   /** Cancels the ones still waiting or failed; returns how many. */
@@ -285,19 +276,6 @@ export class EmailLogService {
       select: { id: true },
     });
     return rows.map((row) => row.id);
-  }
-
-  /** Queued emails that never got a job (the queue was down when they were written). */
-  findOrphans(queuedBefore: Date, take: number): Promise<EmailMessage[]> {
-    return this.db.emailMessage.findMany({
-      where: {
-        status: EmailStatus.QUEUED,
-        jobId: null,
-        queuedAt: { lt: queuedBefore },
-      },
-      orderBy: { queuedAt: 'asc' },
-      take,
-    });
   }
 
   async deleteQueuedBefore(before: Date): Promise<number> {

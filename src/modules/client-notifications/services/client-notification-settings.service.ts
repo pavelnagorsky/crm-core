@@ -1,8 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  LocationSmsReminder,
-  SmsConnectionStatus,
-} from '@prisma/client';
+import { LocationSmsReminder } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
@@ -59,26 +56,15 @@ export class ClientNotificationSettingsService {
     });
   }
 
-  /**
-   * Enabled reminders of locations that can send now: an ACTIVE connection with a sender.
-   * One query for the reminders cron; the connection is only filtered on, read through the facade later.
-   */
-  enabledReminders(): Promise<
-    (LocationSmsReminder & { location: { timezone: string } })[]
-  > {
+  /** The enabled reminders of an active location, in screen order. */
+  async enabledRules(locationId: string): Promise<LocationSmsReminder[]> {
     return this.db.locationSmsReminder.findMany({
       where: {
+        locationId,
         enabled: true,
-        location: {
-          ...ACTIVE_LOCATION_WHERE,
-          smsConnection: {
-            status: SmsConnectionStatus.ACTIVE,
-            sender: { not: null },
-          },
-        },
+        location: ACTIVE_LOCATION_WHERE,
       },
-      include: { location: { select: { timezone: true } } },
-      orderBy: [{ locationId: 'asc' }, { position: 'asc' }],
+      orderBy: { position: 'asc' },
     });
   }
 }

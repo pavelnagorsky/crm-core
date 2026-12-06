@@ -222,7 +222,7 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
         },
       });
     let lineNo = 0;
-    const line = (
+    const line = async (
       orderId: string,
       title: string,
       lineTotal: number,
@@ -233,9 +233,11 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
       } = {},
     ) => {
       lineNo += 1;
+      const { locationId } = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
       return tx.orderItem.create({
         data: {
           orderId,
+          locationId,
           type: OrderItemType.PRODUCT,
           status: extra.status ?? OrderItemStatus.CONFIRMED,
           title,

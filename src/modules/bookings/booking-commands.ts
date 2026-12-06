@@ -1,0 +1,234 @@
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { DatabaseService } from '../../database/database.service.js';
+import { AdvisoryLock } from '../../shared/database/advisory-lock.js';
+import { withTransactionRetry } from '../../shared/database/transaction-retry.js';
+import { AppException } from '../../shared/exceptions/app.exception.js';
+import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
+import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
+import { BillingFacade } from '../billing/billing.facade.js';
+import { ClassifiedTraffic } from '../booking-traffic/interfaces/classified-traffic.interface.js';
+import { LocationService } from '../location/services/location.service.js';
+import { stockOptions } from '../orders/rules/stock-options.rules.js';
+import { PromoCodeStatus } from '../pricing/engine/enums/promo-code-status.enum.js';
+import { mergePromoCodeResults } from '../pricing/engine/promo-code-merge.js';
+import { ManualCreateBookingDto } from './dto/manual-create-booking.dto.js';
+import { PublicCreateBookingDto } from './dto/public-create-booking.dto.js';
+import { BookingChannel } from './enums/booking-channel.enum.js';
+import { BookingCreateInput } from './interfaces/booking-create-input.interface.js';
+import { BookingCreationRequest } from './interfaces/booking-creation-request.interface.js';
+import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
+import { ManualCreateOptions } from './interfaces/manual-create-options.interface.js';
+import { PreparedBookingCreate } from './interfaces/prepared-booking-create.interface.js';
+import { PublicBookingRequestContext } from './interfaces/public-booking-request-context.interface.js';
+import { ResolvedBookingChannel } from './interfaces/resolved-booking-channel.interface.js';
+import { bookingRequestHash } from './rules/booking-request-hash.js';
+import { manualTraffic } from './rules/booking-create-request.rules.js';
+import { manualBookingRequestHash } from './rules/manual-booking-request-hash.js';
+import { PublicBookingRateLimiter } from './services/public-booking-rate-limiter.js';
+import { BookingCreatePreparation } from './services/write/booking-create-preparation.service.js';
+import { BookingPaymentService } from './services/write/booking-payment.service.js';
+import { BookingStore } from './services/write/booking-store.service.js';
+import { VisitGuards } from './services/write/visit-guards.service.js';
+
+/**
+ * Creation of bookings, online and in the cabinet (docs/refactoring-plan.md, F4). The request
+ * key is looked up first; services, staff, prices and the client are prepared without a
+ * transaction; then a short transaction takes the locks in the CLAUDE.md order, re-checks
+ * what the preparation read and writes the booking.
+ */
+@Injectable()
+export class BookingCommands {
+  private readonly logger = new Logger(BookingCommands.name);
+
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly rateLimiter: PublicBookingRateLimiter,
+    private readonly locations: LocationService,
+    private readonly billing: BillingFacade,
+    private readonly preparation: BookingCreatePreparation,
+    private readonly guards: VisitGuards,
+    private readonly store: BookingStore,
+    private readonly bookingPayment: BookingPaymentService,
+  ) {}
+
+  /** An online booking; the idempotency key is required (one per booking attempt). */
+  async createPublic(
+    locationId: string,
+    dto: PublicCreateBookingDto,
+    attribution: ResolvedBookingChannel,
+    traffic: ClassifiedTraffic,
+    context: PublicBookingRequestContext = { ip: 'unknown' },
+  ): Promise<BookingWithItems> {
+    if (!dto.firstName?.trim() || !dto.phone?.trim())
+      throw new AppException(
+        ErrorCode.BOOKING_CLIENT_CONTACTS_REQUIRED,
+        HttpStatus.BAD_REQUEST,
+      );
+    await this.assertOnlineBookingOpen(locationId);
+    await this.rateLimiter.assertAllowed(dto.phone, context.ip);
+    const request: BookingCreationRequest = {
+      idempotencyKey: dto.idempotencyKey.toLowerCase(),
+      creationRequestHash: bookingRequestHash(locationId, dto, attribution),
+    };
+    // A retry of a booking already made answers without preparing anything again.
+    const replay = await this.store.findReplay(locationId, request);
+    if (replay) return replay;
+    const prepared = await this.preparation.prepare(locationId, {
+      attribution,
+      traffic,
+      actor: null,
+      dto,
+      paymentPlan: null,
+      canOverridePrice: false,
+      ip: context.ip,
+      phoneToken: context.phoneToken,
+    });
+    const { booking, created } = await this.write(prepared, request);
+    if (created)
+      this.logger.log(
+        `booking created (public): id=${booking.id} locationId=${locationId} channel=${booking.channel} items=${booking.items.length} bundleId=${booking.bundleId ?? '-'} startAt=${booking.startAt.toISOString()}`,
+      );
+    return booking;
+  }
+
+  /** A booking from the cabinet; the idempotency key is optional. */
+  async createManual(
+    locationId: string,
+    dto: ManualCreateBookingDto,
+    actor: AuditActor,
+    options: ManualCreateOptions = {
+      canOverridePrice: false,
+      canAdjustStock: false,
+    },
+  ): Promise<BookingWithItems> {
+    if (dto.anonymous === true && dto.clientId)
+      throw new AppException(
+        ErrorCode.BOOKING_CLIENT_CONFLICT,
+        HttpStatus.BAD_REQUEST,
+      );
+    const request: BookingCreationRequest | null = dto.idempotencyKey
+      ? {
+          idempotencyKey: dto.idempotencyKey.toLowerCase(),
+          creationRequestHash: manualBookingRequestHash(locationId, dto),
+        }
+      : null;
+    const replay = request
+      ? await this.store.findReplay(locationId, request)
+      : null;
+    if (replay) return replay;
+    // A new booking has no payment to replace.
+    const planned = await this.bookingPayment.plan(
+      locationId,
+      {
+        payment: dto.payment,
+        confirmAllDraftProducts:
+          dto.confirmProducts === true && (dto.products?.length ?? 0) > 0,
+        expectedProductTotal: dto.expectedProductTotal,
+      },
+      false,
+    );
+    const input: BookingCreateInput = {
+      attribution: {
+        channel: BookingChannel.MANUAL,
+        bookingPageId: null,
+        bookingWidgetId: null,
+      },
+      traffic: manualTraffic(dto),
+      actor,
+      dto,
+      ownStaffId: options.ownStaffId,
+      paymentPlan: planned && {
+        ...planned,
+        stock: stockOptions(
+          dto.adjustMissingStock,
+          options.canAdjustStock,
+          actor,
+        ),
+      },
+      canOverridePrice: options.canOverridePrice,
+      ip: 'unknown',
+    };
+    const prepared = await this.preparation.prepare(locationId, input);
+    const { booking, created } = await this.write(prepared, request);
+    if (created)
+      this.logger.log(
+        `booking created (manual): id=${booking.id} locationId=${locationId} channel=${booking.channel} items=${booking.items.length} bundleId=${booking.bundleId ?? '-'} actor=${actor.name}`,
+      );
+    return booking;
+  }
+
+  /**
+   * The booking transaction. It runs again whole on a deadlock (withTransactionRetry): it reads
+   * and writes only the database and keeps its results in its own scope.
+   */
+  private write(
+    prepared: PreparedBookingCreate,
+    request: BookingCreationRequest | null,
+  ): Promise<{ booking: BookingWithItems; created: boolean }> {
+    const { locationId } = prepared;
+    return withTransactionRetry('booking.create', () =>
+      this.db.$transaction(
+        async (tx) => {
+          // 1. Request keys: the booking key, then the payment key of the same request.
+          if (request) {
+            await AdvisoryLock.xact(
+              tx,
+              'booking-create',
+              locationId,
+              request.idempotencyKey,
+            );
+            const replay = await this.store.findReplay(locationId, request, tx);
+            if (replay) return { booking: replay, created: false };
+          }
+          if (prepared.paymentPlan)
+            await this.bookingPayment.lockForNewBooking(
+              tx,
+              locationId,
+              prepared.paymentPlan,
+            );
+          await this.locations.lockActive(tx, locationId);
+          // 2-5. Promotions, abonements, staff-day slots ("any staff" picked again if taken).
+          const team = await this.guards.holdTeam(tx, prepared);
+          // 6. The phone of an online request, once the visit is known to be possible.
+          const admission = prepared.admitPhone
+            ? await prepared.admitPhone(tx)
+            : null;
+          const client = await this.guards.resolveClient(tx, prepared);
+          const promoCode = mergePromoCodeResults(
+            team.scheduled.promoCode,
+            prepared.productPromoCode,
+          );
+          // 7-10. The booking, its sale, products and payment.
+          const booking = await this.store.insert(tx, {
+            prepared,
+            client,
+            items: team.items,
+            admission,
+            promoCode:
+              promoCode?.status === PromoCodeStatus.APPLIED
+                ? promoCode.code
+                : null,
+            request,
+          });
+          return { booking, created: true };
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+          maxWait: 5_000,
+          timeout: 30_000,
+        },
+      ),
+    );
+  }
+
+  /** Plan section 6.2: a blocked brand keeps its page, but takes no online bookings. */
+  private async assertOnlineBookingOpen(locationId: string): Promise<void> {
+    const { brandId } = await this.locations.getBookingSettings(locationId);
+    if (!(await this.billing.isOnlineBookingOpen(brandId)))
+      throw new AppException(
+        ErrorCode.ONLINE_BOOKING_UNAVAILABLE,
+        HttpStatus.FORBIDDEN,
+      );
+  }
+}

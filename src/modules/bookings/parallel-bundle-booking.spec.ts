@@ -6,30 +6,62 @@ import {
   CalendarEventType,
   Prisma,
 } from '@prisma/client';
-import { CalendarCalculator } from '../calendar/calculators/calendar.calculator.js';
-import { CalendarEventWithCancellations } from '../calendar/interfaces/calendar-types.interface.js';
-import { CalendarAvailabilityService } from '../calendar/services/availability/calendar-availability.service.js';
-import { BookingCalendarEventService } from '../calendar/services/events/booking-calendar-event.service.js';
+import {
+  CalendarEventWithCancellations,
+} from '../calendar/interfaces/calendar-types.interface.js';
+import {
+  availabilityServiceOf,
+} from '../calendar/testing/availability-service.testing.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
-import { BookingCreateFacade } from './booking-create.facade.js';
-import { BookingSelectionService } from './services/booking-selection.service.js';
-import { BookingSchedulingService } from './services/booking-scheduling.service.js';
-import { BookingStaffLoadService } from './services/booking-staff-load.service.js';
-import { BookingReservationService } from './services/booking-reservation.service.js';
-import { BookingSlotLockService } from './services/booking-slot-lock.service.js';
+import { BookingCommands } from './booking-commands.js';
+import {
+  bookingCommandsOf,
+} from './testing/factories/booking-commands.factory.js';
+import {
+  BookingScheduleRequest,
+} from './interfaces/booking-schedule-request.interface.js';
+import {
+  BookingSelectionService,
+} from './services/booking-selection.service.js';
+import {
+  BookingSchedulingService,
+} from './services/booking-scheduling.service.js';
+import {
+  BookingStaffLoadService,
+} from './services/booking-staff-load.service.js';
 import { BookingSetupService } from './services/setup/booking-setup.service.js';
 import { StaffSelectionMode } from './enums/staff-selection-mode.enum.js';
-import { BookingLineStaffSource } from './enums/booking-line-staff-source.enum.js';
-import { BookingCalendarReadService } from './services/read/booking-calendar-read.service.js';
-import { createBillingFacadeStub } from '../billing/testing/billing-facade.stub.js';
+import {
+  BookingLineStaffSource,
+} from './enums/booking-line-staff-source.enum.js';
+import {
+  BookingCalendarReadService,
+} from './services/read/booking-calendar-read.service.js';
+import {
+  createBillingFacadeStub,
+} from '../billing/testing/billing-facade.stub.js';
 import { PricingFacade } from '../pricing/pricing.facade.js';
 import { PricingMode } from '../pricing/enums/pricing-mode.enum.js';
-import { PricingSnapshotService } from '../pricing/services/pricing-snapshot.service.js';
-import { ReadConsistency } from '../../shared/cache/enums/read-consistency.enum.js';
+import {
+  PricingSnapshotService,
+} from '../pricing/services/pricing-snapshot.service.js';
+import {
+  ReadConsistency,
+} from '../../shared/cache/enums/read-consistency.enum.js';
 import { phoneGuardStub } from './testing/phone-guard.stub.js';
 import { pricingContextStub } from '../pricing/testing/pricing-context.stub.js';
 import { loyaltyStub } from './testing/loyalty.stub.js';
-import { clientNotificationsStub } from './testing/client-notifications.stub.js';
+import {
+  clientNotificationsStub,
+} from './testing/client-notifications.stub.js';
+
+/** The staff and prices booking creation assigns. */
+async function teamOf(
+  scheduling: BookingSchedulingService,
+  request: BookingScheduleRequest,
+) {
+  return (await scheduling.schedule(request)).items;
+}
 
 function setup() {
   const services = [
@@ -110,6 +142,9 @@ function setup() {
       > => [],
     ),
   };
+  // Booking items the calendar sees as taken time; a test may add one.
+  const booked: { id: string; staffId: string; startAt: Date; endAt: Date }[] =
+    [];
   const blockingEvents: CalendarEventWithCancellations[] = [
     {
       id: 'block-y',
@@ -145,6 +180,7 @@ function setup() {
     getBookingSettings: vi.fn(async () => location),
     findPriceRoundingStep: vi.fn(async () => '1.00'),
     acquireActiveOperationLock: vi.fn(async () => true),
+    lockActive: vi.fn(),
   };
   // Bundles the price engine sees; a test may add one to price it.
   const bundles = [bundle];
@@ -196,10 +232,7 @@ function setup() {
     ),
     calendarEvent: {
       findMany: vi.fn(async () => blockingEvents),
-      create: vi.fn(async (args) => ({
-        id: `event-${args.data.staffId}`,
-        ...args.data,
-      })),
+      create: vi.fn(),
     },
     booking: {
       create: vi.fn(async (args) => ({
@@ -211,24 +244,19 @@ function setup() {
     $executeRaw: vi.fn(),
     $transaction: vi.fn(async (callback) => callback(db)),
   };
-  const availability = new CalendarAvailabilityService(
-    db as never,
-    staff as never,
-    locations as never,
-    catalog as never,
-    new CalendarCalculator(),
-  );
-  const calendarEvents = new BookingCalendarEventService(db as never);
+  const availability = availabilityServiceOf({
+    db,
+    staff,
+    locations,
+    catalog,
+    occupancy: { listBooked: vi.fn(async () => booked) },
+  });
   const calendar = {
     filterAvailableStaff: vi.fn(
       availability.filterAvailableStaff.bind(availability),
     ),
-    listBlockingEvents: vi.fn(
-      calendarEvents.listBlockingEvents.bind(calendarEvents),
-    ),
-    isSlotFree: vi.fn(availability.isSlotFree.bind(availability)),
-    createBookingEvent: vi.fn(
-      calendarEvents.createBookingEvent.bind(calendarEvents),
+    findUnavailableSlot: vi.fn(
+      availability.findUnavailableSlot.bind(availability),
     ),
   };
   const scheduling = new BookingSchedulingService(
@@ -248,33 +276,23 @@ function setup() {
     staff as never,
     bookingAbonementStub(),
   );
-  const slots = new BookingSlotLockService(staff as never, calendar as never);
-  const reservation = new BookingReservationService(
-    db as never,
-    locations as never,
-    calendar as never,
-    slots,
-    {} as never,
-    {} as never,
-    {} as never,
-    { created: vi.fn() } as never,
-  );
   const clients = { resolveForBooking: vi.fn() };
-  const create = new BookingCreateFacade(
-    clients as never,
-    {} as never,
-    locations as never,
+  const create = bookingCommandsOf({
+    db,
+    clients,
+    locations,
     selection,
     scheduling,
-    reservation,
-    phoneGuardStub(),
-    createBillingFacadeStub(),
-    { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
-    {} as never,
+    calendar,
     pricing,
-    loyaltyStub(),
-    bookingAbonementStub(),
-  );
+    orders: {},
+    events: { created: vi.fn() } as never,
+    phoneGuard: phoneGuardStub(),
+    loyalty: loyaltyStub(),
+    abonements: bookingAbonementStub(),
+    billing: createBillingFacadeStub(),
+    limiter: {},
+  });
   const resolve = new BookingSetupService(
     catalog as never,
     staff as never,
@@ -322,6 +340,7 @@ function setup() {
     clients,
     availability,
     blockingEvents,
+    booked,
     location,
     request,
   };
@@ -336,7 +355,7 @@ describe('Parallel bundle booking', () => {
 
   it('finds the full team in the greedy trap and uses each service interval including its buffer', async () => {
     const { scheduling, request, db, calendar } = setup();
-    const items = await scheduling.resolveForBooking(request);
+    const items = await teamOf(scheduling, request);
     expect(items.map((item) => [item.serviceId, item.staffId])).toEqual([
       ['a', 'y'],
       ['b', 'x'],
@@ -372,7 +391,7 @@ describe('Parallel bundle booking', () => {
       const { scheduling, request } = setup();
       expect(
         (
-          await scheduling.resolveForBooking({ ...request, staffAssignments })
+          await teamOf(scheduling, { ...request, staffAssignments })
         ).map((item) => item.staffId),
       ).toEqual(['y', 'x']);
     },
@@ -408,7 +427,7 @@ describe('Parallel bundle booking', () => {
   ])('rejects invalid constraints %j', async (constraint, code) => {
     const { scheduling, request } = setup();
     await expect(
-      scheduling.resolveForBooking({ ...request, ...constraint }),
+      teamOf(scheduling, { ...request, ...constraint }),
     ).rejects.toMatchObject({ errorCode: code });
   });
 
@@ -441,7 +460,7 @@ describe('Parallel bundle booking', () => {
       preview.staffByService.map((item) => item.availableStaff.length),
     ).toEqual([2, 1]);
     expect(clients.resolveForBooking).not.toHaveBeenCalled();
-    const result = await create.createManualBooking(
+    const result = await create.createManual(
       'location',
       {
         bundleId: 'bundle',
@@ -456,7 +475,8 @@ describe('Parallel bundle booking', () => {
       { name: 'Admin', role: AuditActorRole.OWNER },
     );
     expect(db.booking.create).toHaveBeenCalledTimes(1);
-    expect(calendar.createBookingEvent).toHaveBeenCalledTimes(2);
+    expect(calendar.findUnavailableSlot).toHaveBeenCalledTimes(1);
+    expect(db.calendarEvent.create).not.toHaveBeenCalled();
     expect(result.bundleId).toBe('bundle');
     expect(result.executionMode).toBe(BookingExecutionMode.PARALLEL);
     expect(result.items.map((item) => item.chargedPrice.toString())).toEqual([
@@ -500,18 +520,7 @@ describe('Parallel bundle booking', () => {
     );
     expect(result.items.map((item) => item.staffId)).toEqual(['y', 'x']);
     expect(result.endAt.toISOString()).toBe('2026-11-10T11:30:00.000Z');
-    expect(
-      db.calendarEvent.create.mock.calls.map(([args]) => args.data),
-    ).toEqual(
-      preview.resolvedItems.map((item) => ({
-        locationId: 'location',
-        staffId: item.staffId,
-        type: CalendarEventType.BOOKING,
-        repeatType: CalendarEventRepeatType.NONE,
-        startDateTime: item.startAt,
-        endDateTime: item.endAt,
-      })),
-    );
+    expect(db.calendarEvent.create).not.toHaveBeenCalled();
     const read = new BookingCalendarReadService(
       {
         bookingItem: {
@@ -533,7 +542,6 @@ describe('Parallel bundle booking', () => {
       result.startAt,
       result.endAt,
     );
-    expect(feed.linkedEventIds).toEqual(['event-y', 'event-x']);
     expect(
       feed.bookings.map((card) => ({
         entityId: card.entityId,
@@ -570,7 +578,7 @@ describe('Parallel bundle booking', () => {
         })
       ).canAssignStaff,
     ).toBe(false);
-    await expect(scheduling.resolveForBooking(request)).rejects.toMatchObject({
+    await expect(teamOf(scheduling, request)).rejects.toMatchObject({
       errorCode: 'BOOKING_NO_STAFF_AVAILABLE',
     });
   });
@@ -677,25 +685,23 @@ describe('Parallel bundle booking', () => {
     ).rejects.toMatchObject({ errorCode: 'BOOKING_NO_STAFF_AVAILABLE' });
   });
 
-  it('fails the transactional re-check after a preview without writing events or a booking', async () => {
-    const { resolve, create, calendar, db, blockingEvents } = setup();
+  it('fails the transactional re-check after a preview without writing a booking', async () => {
+    const { resolve, create, db, booked } = setup();
     const preview = await resolve.resolveBookingSelection('location', {
       bundleId: 'bundle',
       startAt: '2026-11-10T10:00:00',
     });
     db.$transaction.mockImplementationOnce(async (callback) => {
-      blockingEvents.push({
-        ...blockingEvents[0],
+      booked.push({
         id: 'concurrent-booking',
         staffId: 'x',
-        type: CalendarEventType.BOOKING,
-        startDateTime: new Date('2026-11-10T10:00:00Z'),
-        endDateTime: new Date('2026-11-10T11:00:00Z'),
+        startAt: new Date('2026-11-10T10:00:00Z'),
+        endAt: new Date('2026-11-10T11:00:00Z'),
       });
       return callback(db);
     });
     await expect(
-      create.createManualBooking(
+      create.createManual(
         'location',
         {
           bundleId: 'bundle',
@@ -713,7 +719,7 @@ describe('Parallel bundle booking', () => {
       errorCode: 'BOOKING_SLOT_UNAVAILABLE',
       status: 409,
     });
-    expect(calendar.createBookingEvent).not.toHaveBeenCalled();
+    expect(db.calendarEvent.create).not.toHaveBeenCalled();
     expect(db.booking.create).not.toHaveBeenCalled();
   });
 
@@ -725,7 +731,7 @@ describe('Parallel bundle booking', () => {
         items: [{ serviceId: 'a', customPrice: '1' }],
       }),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_SELECTION_CONFLICT' });
-    const items = await scheduling.resolveForBooking({
+    const items = await teamOf(scheduling, {
       ...request,
       manualItems: [
         { serviceId: 'a', staffId: 'y' },
@@ -734,7 +740,7 @@ describe('Parallel bundle booking', () => {
     });
     expect(items.map((item) => item.staffId)).toEqual(['y', 'x']);
     await expect(
-      scheduling.resolveForBooking({
+      teamOf(scheduling, {
         ...request,
         manualItems: [{ serviceId: 'a', staffId: 'y' }],
         staffAssignments: [{ serviceId: 'a', staffId: 'x' }],
@@ -745,7 +751,7 @@ describe('Parallel bundle booking', () => {
   it('keeps the manual parallel end and still requires distinct staff', async () => {
     const { scheduling, request } = setup();
     const customEndAt = new Date('2026-11-10T11:00:00Z');
-    const items = await scheduling.resolveForBooking({
+    const items = await teamOf(scheduling, {
       ...request,
       customEndAt,
     });
@@ -755,7 +761,7 @@ describe('Parallel bundle booking', () => {
 
   it('preserves separate legacy item assignments when the same service is booked twice', async () => {
     const { scheduling, request } = setup();
-    const items = await scheduling.resolveForBooking({
+    const items = await teamOf(scheduling, {
       ...request,
       // Manual items are never a bundle: selection rejects a bundle with items.
       bundleId: null,
@@ -776,7 +782,7 @@ describe('Parallel bundle booking', () => {
       { staffId: 'z', _count: { id: 1 } },
     ] as never);
     expect(
-      (await scheduling.resolveForBooking(request)).map((item) => item.staffId),
+      (await teamOf(scheduling, request)).map((item) => item.staffId),
     ).toEqual(['x', 'z']);
   });
 
@@ -882,7 +888,7 @@ describe('Price-dependent staff assignment', () => {
     'under %s takes the free staff member %s and prices the item with them',
     async (staffRule, staffId, price) => {
       const { scheduling, request } = priced(staffRule);
-      const [item] = await scheduling.resolveForBooking(request);
+      const [item] = await teamOf(scheduling, request);
       expect(item.staffId).toBe(staffId);
       expect(item.staffPrice.toFixed(2)).toBe(price);
       expect(item.chargedPrice.toFixed(2)).toBe(price);
@@ -895,7 +901,7 @@ describe('Price-dependent staff assignment', () => {
     db.bookingItem.groupBy.mockResolvedValue([
       { staffId: 'y', _count: { id: 3 } },
     ] as never);
-    const [item] = await scheduling.resolveForBooking(request);
+    const [item] = await teamOf(scheduling, request);
     expect(item.staffId).toBe('x');
   });
 
@@ -905,20 +911,20 @@ describe('Price-dependent staff assignment', () => {
       { staffId: 'x', lastAssignedAt: new Date('2026-11-05T10:00:00Z') },
       { staffId: 'y', lastAssignedAt: new Date('2026-11-08T10:00:00Z') },
     ]);
-    const [item] = await scheduling.resolveForBooking(request);
+    const [item] = await teamOf(scheduling, request);
     expect(item.staffId).toBe('x');
     expect(db.$queryRaw).toHaveBeenCalledTimes(1);
   });
 
   it('does not read booking history for rules that ignore it', async () => {
     const { scheduling, request, db } = priced(AnyStaffRule.CHEAPER_AND_FREER);
-    await scheduling.resolveForBooking(request);
+    await teamOf(scheduling, request);
     expect(db.$queryRaw).not.toHaveBeenCalled();
   });
 
   it('keeps an explicitly chosen staff member whatever the rule prefers', async () => {
     const { scheduling, request } = priced(AnyStaffRule.CHEAPER_AND_FREER);
-    const [item] = await scheduling.resolveForBooking({
+    const [item] = await teamOf(scheduling, {
       ...request,
       requestedStaffId: 'x',
     });
@@ -930,7 +936,7 @@ describe('Price-dependent staff assignment', () => {
     const { scheduling, request, catalog } = priced(
       AnyStaffRule.CHEAPER_AND_FREER,
     );
-    await scheduling.resolveForBooking(request);
+    await teamOf(scheduling, request);
     expect(catalog.loadCatalogSnapshot).toHaveBeenCalledTimes(1);
   });
 
@@ -991,11 +997,11 @@ describe('Any staff: the price preview and creation agree', () => {
     );
   /** The manual booking the dialog saves for the preview it showed. */
   const save = (
-    create: BookingCreateFacade,
+    create: BookingCommands,
     startAt: string,
     shown: Awaited<ReturnType<typeof preview>>,
   ) =>
-    create.createManualBooking(
+    create.createManual(
       'location',
       {
         serviceIds: ['a'],
@@ -1064,7 +1070,7 @@ describe('Any staff: the price preview and creation agree', () => {
   it('keeps the staff member the preview showed while they are free', async () => {
     const { create } = anyStaff();
     // The dialog showed x at 70 (say, y was busy then); y is free again, x is kept.
-    const booking = await create.createManualBooking(
+    const booking = await create.createManual(
       'location',
       {
         serviceIds: ['a'],

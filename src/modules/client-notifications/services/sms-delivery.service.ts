@@ -60,9 +60,8 @@ export class SmsDeliveryService {
    */
   async process(messageId: string, job: SmsJobContext): Promise<void> {
     const message = await this.messages.find(messageId);
-    // A job of an earlier round or a finished message does nothing.
+    // A finished message does nothing.
     if (!message || message.status !== SmsMessageStatus.QUEUED) return;
-    if (job.jobId && message.jobId !== job.jobId) return;
     // An earlier attempt took the message and stopped before its result: it may have gone out.
     if (message.attempts > 0 && message.errorCode !== SMS_ERROR_UNAVAILABLE) {
       await this.messages.finish(message.id, SmsMessageStatus.UNKNOWN, null);
@@ -144,14 +143,9 @@ export class SmsDeliveryService {
   }
 
   /** pg-boss gave up on the job outside the worker (an attempt cut off by a restart). */
-  async abandon(messageId: string, jobId: string | null): Promise<void> {
+  async abandon(messageId: string): Promise<void> {
     const message = await this.messages.find(messageId);
-    if (
-      !message ||
-      message.status !== SmsMessageStatus.QUEUED ||
-      message.jobId !== jobId
-    )
-      return;
+    if (!message || message.status !== SmsMessageStatus.QUEUED) return;
     const interrupted =
       message.attempts > 0 && message.errorCode !== SMS_ERROR_UNAVAILABLE;
     if (interrupted)

@@ -1,3 +1,4 @@
+import { BookingReadModule } from '../bookings/booking-read.module.js';
 import { Module } from '@nestjs/common';
 import { AppCacheModule } from '../../shared/cache/app-cache.module.js';
 import { ClientsModule } from '../clients/clients.module.js';
@@ -60,6 +61,7 @@ import { PriceRuleTargetCleanupSubscriber } from './subscribers/price-rule-targe
 @Module({
   imports: [
     AppCacheModule,
+    BookingReadModule,
     ClientsModule,
     InventoryModule,
     LocationModule,

@@ -57,9 +57,6 @@ export function refundRequestHash(
   return sha256({
     type: 'REFUND',
     orderId,
-    method: details.method,
-    // Only when present, so cash and card refunds keep their earlier hash.
-    ...(details.accountId && { accountId: details.accountId }),
     amount: MoneyUtils.format(details.amount),
     occurredAt: details.occurredAt ?? null,
     reason: details.reason?.trim() || null,

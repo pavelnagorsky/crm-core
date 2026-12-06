@@ -18,9 +18,11 @@ import { ReviewsModule } from '../reviews/reviews.module.js';
 import { PricingModule } from '../pricing/pricing.module.js';
 import { ServiceCatalogModule } from '../services/catalog/service-catalog.module.js';
 import { StaffModule } from '../staff/staff.module.js';
-import { BookingCreateFacade } from './booking-create.facade.js';
+import { BookingCommands } from './booking-commands.js';
 import { BookingsFacade } from './bookings.facade.js';
 import { BookingsController } from './controllers/bookings.controller.js';
+import { BookingPaymentController } from './controllers/booking-payment.controller.js';
+import { BookingSetupController } from './controllers/booking-setup.controller.js';
 import { BookingClientController } from './controllers/booking-client.controller.js';
 import { BookingLinkController } from './controllers/booking-link.controller.js';
 import { PublicSlotsController } from './controllers/public-slots.controller.js';
@@ -34,7 +36,9 @@ import { BookingRequestsUnansweredCron } from './services/booking-requests-unans
 import { BookingEventsService } from './services/booking-events.service.js';
 import { BookingPhoneCronService } from './services/booking-phone-cron.service.js';
 import { BookingPhoneGuardService } from './services/booking-phone-guard.service.js';
-import { BookingReservationService } from './services/booking-reservation.service.js';
+import { BookingCreatePreparation } from './services/write/booking-create-preparation.service.js';
+import { BookingStore } from './services/write/booking-store.service.js';
+import { VisitGuards } from './services/write/visit-guards.service.js';
 import { BookingRepricingService } from './services/write/booking-repricing.service.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
 import { BookingSelectionService } from './services/booking-selection.service.js';
@@ -48,6 +52,7 @@ import { BookingAbonementReleaseSubscriber } from './subscribers/booking-aboneme
 import { BookingChangeDraftService } from './services/write/booking-change-draft.service.js';
 import { BookingAbonementService } from './services/booking-abonement.service.js';
 import { BookingClientLinkService } from './services/write/booking-client-link.service.js';
+import { BookingReadModule } from './booking-read.module.js';
 import { ClientNotificationsModule } from '../client-notifications/client-notifications.module.js';
 import { BookingLifecycleService } from './services/write/booking-lifecycle.service.js';
 import { BookingMutationService } from './services/write/booking-mutation.service.js';
@@ -62,7 +67,6 @@ import { BookingPriceRuleStatsService } from './services/read/booking-price-rule
 import { BookingPriceAnalyticsService } from './services/read/booking-price-analytics.service.js';
 import { BookingPromotionReportService } from './services/read/booking-promotion-report.service.js';
 import { BookingReadService } from './services/read/booking-read.service.js';
-import { BookingClientNoticeReadService } from './services/read/booking-client-notice-read.service.js';
 import { BookingReviewRequestReadService } from './services/read/booking-review-request-read.service.js';
 import { BookingSetupService } from './services/setup/booking-setup.service.js';
 import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strategy.js';
@@ -70,6 +74,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
 @Module({
   imports: [
     BookingClientTokenModule,
+    BookingReadModule,
     ExportModule,
     PassportModule,
     AccessModule,
@@ -93,6 +98,8 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
   ],
   controllers: [
     BookingsController,
+    BookingSetupController,
+    BookingPaymentController,
     BookingClientController,
     BookingLinkController,
     PublicSlotsController,
@@ -101,7 +108,9 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingClientService,
     BookingLinkTokenService,
     BookingAccessService,
-    BookingReservationService,
+    BookingCreatePreparation,
+    BookingStore,
+    VisitGuards,
     BookingPhoneGuardService,
     BookingPhoneCronService,
     BookingRepricingService,
@@ -124,13 +133,12 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingPaymentReadService,
 
     BookingsFacade,
-    BookingCreateFacade,
+    BookingCommands,
     BookingCronService,
     BookingRequestsUnansweredCron,
     BookingMutationService,
     BookingCalendarReadService,
     BookingReadService,
-    BookingClientNoticeReadService,
     BookingReviewRequestReadService,
     BookingPriceRuleStatsService,
     BookingPriceAnalyticsService,
@@ -145,7 +153,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
   exports: [
     BookingClientTokenModule,
     BookingCalendarReadService,
-    BookingCreateFacade,
+    BookingCommands,
     BookingsFacade,
     BookingAccessService,
     ClientBookingHistoryService,

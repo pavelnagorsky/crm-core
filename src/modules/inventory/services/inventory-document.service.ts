@@ -13,6 +13,7 @@ import {
 import { StockShortfallLine } from '../interfaces/stock-shortfall-line.interface.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -602,13 +603,16 @@ export class InventoryDocumentService {
     }
   }
 
+  /** Run again as a whole on a deadlock: `operation` writes only to the database. */
   private inTransaction<T>(
     operation: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
-    return this.db.$transaction(operation, {
-      maxWait: 5_000,
-      timeout: 30_000,
-    });
+    return withTransactionRetry('inventory.document', () =>
+      this.db.$transaction(operation, {
+        maxWait: 5_000,
+        timeout: 30_000,
+      }),
+    );
   }
 
   private text(value: string | null | undefined): string | null {

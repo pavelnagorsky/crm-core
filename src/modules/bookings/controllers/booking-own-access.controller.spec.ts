@@ -11,6 +11,7 @@ import { BookingStatus } from '../enums/booking-status.enum.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
 import { booking } from '../testing/factories/booking.factory.js';
 import { BookingsController } from './bookings.controller.js';
+import { BookingPaymentController } from './booking-payment.controller.js';
 
 describe('Staff booking API', () => {
   const current = booking({ locationId: 'location-1' });
@@ -24,8 +25,7 @@ describe('Staff booking API', () => {
     cancel: vi.fn(),
     search: vi.fn(),
     getStatusCounts: vi.fn(),
-    getPaymentSummary: vi.fn(),
-    recentSms: vi.fn().mockResolvedValue([]),
+    summary: vi.fn(),
     pay: vi.fn(),
   };
   const staff = {
@@ -45,11 +45,23 @@ describe('Staff booking API', () => {
     reviews as never,
     { find: vi.fn().mockResolvedValue(null) } as never,
     {
-      forBooking: vi.fn().mockResolvedValue(null),
-      forBookings: vi.fn().mockResolvedValue(new Map()),
-      afterCreate: vi.fn().mockResolvedValue(null),
-      afterEdit: vi.fn().mockResolvedValue(null),
+      pendingNotice: vi.fn().mockResolvedValue(null),
+      pendingNotices: vi.fn().mockResolvedValue(new Map()),
+      expectedNoticeOnCreate: vi.fn().mockResolvedValue(null),
+      expectedNoticeAfterEdit: vi.fn().mockResolvedValue(null),
+      smsSummary: vi.fn().mockResolvedValue(new Map()),
     } as never,
+    // Read, history, payment reads and lifecycle: one mock of the methods the tests call.
+    bookings as never,
+    bookings as never,
+    bookings as never,
+    bookings as never,
+  );
+  const payments = new BookingPaymentController(
+    bookings as never,
+    access,
+    {} as never,
+    {} as never,
   );
   const review = {
     id: 'review-1',
@@ -84,7 +96,7 @@ describe('Staff booking API', () => {
     bookings.cancel.mockResolvedValue(current);
     bookings.search.mockResolvedValue({ items: [], totalItems: 0 });
     bookings.getStatusCounts.mockResolvedValue([]);
-    bookings.getPaymentSummary.mockResolvedValue({
+    bookings.summary.mockResolvedValue({
       bookingId: current.id,
       orderId: null,
       servicesAmount: new Prisma.Decimal(0),
@@ -96,10 +108,10 @@ describe('Staff booking API', () => {
     bookings.update.mockResolvedValue(current);
   });
 
-  const staffContext = (operation: keyof BookingsController) =>
+  const handlerContext = (handler: unknown, controllerClass: unknown) =>
     ({
-      getHandler: () => BookingsController.prototype[operation],
-      getClass: () => BookingsController,
+      getHandler: () => handler,
+      getClass: () => controllerClass,
       switchToHttp: () => ({
         getRequest: () => ({
           user: tokenPayload('STAFF'),
@@ -107,15 +119,25 @@ describe('Staff booking API', () => {
         }),
       }),
     }) as unknown as ExecutionContext;
+  const staffContext = (operation: keyof BookingsController) =>
+    handlerContext(BookingsController.prototype[operation], BookingsController);
+  const paymentContext = (operation: keyof BookingPaymentController) =>
+    handlerContext(
+      BookingPaymentController.prototype[operation],
+      BookingPaymentController,
+    );
 
-  it.each([
-    'export',
-    'delete',
-    'addProduct',
-    'addItems',
-    'generateClientToken',
-  ] as const)('denies the administrative endpoint %s', (operation) => {
-    expect(() => guard.canActivate(staffContext(operation))).toThrow(
+  it.each(['export', 'delete', 'generateClientToken'] as const)(
+    'denies the administrative endpoint %s',
+    (operation) => {
+      expect(() => guard.canActivate(staffContext(operation))).toThrow(
+        ForbiddenException,
+      );
+    },
+  );
+
+  it('denies adding products to a visit order', () => {
+    expect(() => guard.canActivate(paymentContext('addItems'))).toThrow(
       ForbiddenException,
     );
   });
@@ -282,7 +304,7 @@ describe('Staff booking API', () => {
   });
 
   it('opens paying a visit to own-booking staff', () => {
-    expect(guard.canActivate(staffContext('pay'))).toBe(true);
+    expect(guard.canActivate(paymentContext('pay'))).toBe(true);
   });
 
   const payDto = {
@@ -291,7 +313,7 @@ describe('Staff booking API', () => {
   };
 
   it('lets a master record the payment of their visit without replacing one', async () => {
-    const result = await controller.pay(
+    const result = await payments.pay(
       'location-1',
       current.id,
       payDto,
@@ -313,7 +335,7 @@ describe('Staff booking API', () => {
   });
 
   it('lets an owner replace a payment', async () => {
-    await controller.pay('location-1', current.id, payDto, tokenPayload());
+    await payments.pay('location-1', current.id, payDto, tokenPayload());
     expect(bookings.pay).toHaveBeenCalledWith(
       current,
       payDto,
@@ -326,7 +348,7 @@ describe('Staff booking API', () => {
 
   it('keeps product sales and visits of others away from a master', async () => {
     await expect(
-      controller.pay(
+      payments.pay(
         'location-1',
         current.id,
         { ...payDto, confirmProductItemIds: ['item-1'] },
@@ -337,7 +359,7 @@ describe('Staff booking API', () => {
       booking({ locationId: 'location-1', item: { staffId: 'boris' } }),
     );
     await expect(
-      controller.pay('location-1', current.id, payDto, tokenPayload('STAFF')),
+      payments.pay('location-1', current.id, payDto, tokenPayload('STAFF')),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(bookings.pay).not.toHaveBeenCalled();
   });
@@ -362,6 +384,7 @@ describe('Staff booking API', () => {
       current,
       expect.anything(),
       { payment: payDto },
+      false,
       false,
     );
   });

@@ -6,7 +6,7 @@ import {
   hasDuplicateReminders,
   reminderDue,
   reminderKey,
-  reminderLeadMs,
+  nextReminder,
 } from './sms-reminder.rules.js';
 
 const MINSK = 'Europe/Minsk';
@@ -158,13 +158,29 @@ describe('dueReminders', () => {
   });
 });
 
-describe('reminderLeadMs', () => {
-  it('covers the farthest reminder plus the night shift', () => {
-    const hour = 3_600_000;
-    expect(reminderLeadMs([hours(12)])).toBe(25 * hour);
-    expect(reminderLeadMs([hours(1), daysAt(3, '12:00')])).toBe(
-      (4 * 24 + 13) * hour,
-    );
+describe('nextReminder', () => {
+  const startAt = minsk('2026-12-05T15:00');
+  const created = minsk('2026-12-01T10:00');
+  const now = minsk('2026-12-04T10:00');
+
+  it('the earliest moment not used yet', () => {
+    const rules = [hours(1), hours(3)];
+    const next = nextReminder({ startAt, createdAt: created }, rules, MINSK, new Set(), now);
+    expect(next?.sendAt).toEqual(minsk('2026-12-05T12:00'));
+    const used = new Set([reminderKey(startAt, minsk('2026-12-05T12:00'))]);
+    expect(
+      nextReminder({ startAt, createdAt: created }, rules, MINSK, used, now)?.sendAt,
+    ).toEqual(minsk('2026-12-05T14:00'));
+  });
+
+  it('nothing when all are used or the visit has started', () => {
+    const used = new Set([reminderKey(startAt, minsk('2026-12-05T14:00'))]);
+    expect(
+      nextReminder({ startAt, createdAt: created }, [hours(1)], MINSK, used, now),
+    ).toBeNull();
+    expect(
+      nextReminder({ startAt, createdAt: created }, [hours(1)], MINSK, new Set(), minsk('2026-12-05T15:00')),
+    ).toBeNull();
   });
 });
 

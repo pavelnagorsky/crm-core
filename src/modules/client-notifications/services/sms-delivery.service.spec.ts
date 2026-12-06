@@ -42,7 +42,6 @@ function message(overrides: Partial<SmsMessage> = {}): SmsMessage {
     sendAt: new Date(),
     sentAt: null,
     finishedAt: null,
-    jobId: 'j1',
     attempts: 0,
     createdAt: new Date(),
     ...overrides,
@@ -140,7 +139,7 @@ function setup({
   };
 }
 
-const JOB = { jobId: 'j1', lastAttempt: false };
+const JOB = { lastAttempt: false };
 
 describe('SmsDeliveryService', () => {
   it('sends and stores the service id', async () => {
@@ -155,12 +154,9 @@ describe('SmsDeliveryService', () => {
     expect(connections.serviceWorks).toHaveBeenCalledWith('l1');
   });
 
-  it('ignores a job of another round and a finished message', async () => {
-    const other = setup();
-    await other.service.process('m1', { jobId: 'old', lastAttempt: false });
+  it('ignores a finished message', async () => {
     const done = setup({ row: message({ status: SmsMessageStatus.SENT }) });
     await done.service.process('m1', JOB);
-    expect(other.gateway.send).not.toHaveBeenCalled();
     expect(done.gateway.send).not.toHaveBeenCalled();
   });
 
@@ -371,7 +367,7 @@ describe('SmsDeliveryService', () => {
     expect(first.messages.markRetrying).toHaveBeenCalledWith('m1');
 
     const last = setup({ sendResult: result });
-    await last.service.process('m1', { jobId: 'j1', lastAttempt: true });
+    await last.service.process('m1', { lastAttempt: true });
     expect(last.messages.finish).toHaveBeenCalledWith(
       'm1',
       SmsMessageStatus.FAILED,
@@ -383,14 +379,14 @@ describe('SmsDeliveryService', () => {
 
   it('an abandoned job: UNKNOWN after a started attempt, FAILED before', async () => {
     const started = setup({ row: message({ attempts: 1 }) });
-    await started.service.abandon('m1', 'j1');
+    await started.service.abandon('m1');
     expect(started.messages.finish).toHaveBeenCalledWith(
       'm1',
       SmsMessageStatus.UNKNOWN,
       null,
     );
     const fresh = setup();
-    await fresh.service.abandon('m1', 'j1');
+    await fresh.service.abandon('m1');
     expect(fresh.messages.finish).toHaveBeenCalledWith(
       'm1',
       SmsMessageStatus.FAILED,

@@ -1,5 +1,4 @@
 import { Prisma } from '@prisma/client';
-import { CertificateRefundMethod } from '../enums/certificate-refund-method.enum.js';
 import { thrown } from '../testing/thrown.js';
 import { assertRefundWithinBalance, voidRequestHash } from './certificate-void.rules.js';
 
@@ -25,7 +24,6 @@ describe('voidRequestHash', () => {
     reason: 'Ошибка',
     refund: {
       amount: '10',
-      method: CertificateRefundMethod.CASH,
       occurredAt: null,
     },
   };
@@ -40,18 +38,12 @@ describe('voidRequestHash', () => {
     );
   });
 
-  it('differs by certificate, reason, amount, method and refund or not', () => {
+  it('differs by certificate, reason, amount and refund or not', () => {
     const base = voidRequestHash(intent);
     expect(voidRequestHash({ ...intent, accountId: 'a2' })).not.toBe(base);
     expect(voidRequestHash({ ...intent, reason: 'Другая' })).not.toBe(base);
     expect(
       voidRequestHash({ ...intent, refund: { ...intent.refund, amount: '11' } }),
-    ).not.toBe(base);
-    expect(
-      voidRequestHash({
-        ...intent,
-        refund: { ...intent.refund, method: CertificateRefundMethod.CARD },
-      }),
     ).not.toBe(base);
     expect(voidRequestHash({ ...intent, refund: null })).not.toBe(base);
   });

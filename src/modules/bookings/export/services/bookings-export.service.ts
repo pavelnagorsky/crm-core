@@ -14,6 +14,7 @@ import { XlsxColumn } from '../../../../shared/xlsx/interfaces/xlsx-column.inter
 import { XlsxFile } from '../../../../shared/xlsx/interfaces/xlsx-file.interface.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { BookingsFacade } from '../../bookings.facade.js';
+import { BookingReadService } from '../../services/read/booking-read.service.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { BookingExportRequestDto } from '../dto/booking-export-request.dto.js';
 
@@ -47,6 +48,7 @@ export class BookingsExportService {
     private readonly locations: LocationService,
     private readonly locale: LocaleService,
     private readonly exports: ExportService,
+    private readonly read: BookingReadService,
   ) {}
 
   async stream(
@@ -110,7 +112,7 @@ export class BookingsExportService {
       page: (after, take) =>
         this.bookings.exportPage(locationId, filter, after, take),
       mapRows: async (items) => {
-        const touches = await this.bookings.findTrafficTouches(
+        const touches = await this.read.findTrafficTouches(
           items.map((booking) => booking.id),
         );
         return items.flatMap((booking) =>

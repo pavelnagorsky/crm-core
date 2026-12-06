@@ -22,6 +22,7 @@ import { PaymentChange } from '../interfaces/payment-change.interface.js';
 import { PaymentCommand } from '../interfaces/payment-command.interface.js';
 import { PaymentOperationWithPayments } from '../interfaces/payment-operation-with-payments.interface.js';
 import { PaymentRecordContext } from '../interfaces/payment-record-context.interface.js';
+import { PaymentPart } from '../interfaces/payment-part.interface.js';
 import { RefundCommand } from '../interfaces/refund-command.interface.js';
 import { UndoPaymentCommand } from '../interfaces/undo-payment-command.interface.js';
 import { VoidPaymentCommand } from '../interfaces/void-payment-command.interface.js';
@@ -38,11 +39,10 @@ import {
 } from '../rules/payment-parts.rules.js';
 import {
   activePaymentOperationId,
-  assertRefundAccount,
   assertRefundWithinLimit,
   paymentTotals,
-  refundLimit,
 } from '../rules/payment-state.rules.js';
+import { refundSplit } from '../rules/refund-split.rules.js';
 import { assertPaymentUndoable } from '../rules/payment-undo.rules.js';
 import {
   assertPaymentVoidWithoutRefunds,
@@ -237,43 +237,58 @@ export class PaymentLedgerService {
   }
 
   /**
-   * Gives money back: a new movement, the days of earlier payments stay as they were. With
-   * CERTIFICATE the money goes back to `accountId` (REFUND line), at most what that certificate
-   * brought to the order net of its refunds.
+   * Gives marked payments back (the refund of the payments section): a new movement, the days
+   * of earlier payments stay as they were. The method is derived from how the order was paid
+   * (`refundSplit`): certificates get their part back (REFUND line of each), then card, then
+   * cash. At most what the marks brought in net of their refunds (409 PAYMENT_REFUND_EXCEEDS_PAID).
    */
   async refund(
     tx: Prisma.TransactionClient,
     command: RefundCommand,
   ): Promise<PaymentChange> {
-    assertRefundAccount(command.method, command.accountId);
     const active = await this.activeRecords(tx, command.orderId);
-    assertRefundWithinLimit(
-      command.amount,
-      refundLimit(active, command.method, command.accountId),
-      command.method,
-      command.accountId,
-    );
+    const split = refundSplit(active, command.amount);
+    assertRefundWithinLimit(command.amount, split.refundable);
+    return this.writeRefund(tx, command, split.parts);
+  }
+
+  /**
+   * The journal side of a refund the domain caps (a product return, a certificate void, an
+   * abonement refund). Every sale is paid and marks are optional: the part the marks cover goes
+   * back the way `refund` does, the rest (`RefundSplit.unmarked`) is a refund with no record,
+   * as the unmarked payment had none. Null when no mark covers any of it.
+   */
+  async refundMarked(
+    tx: Prisma.TransactionClient,
+    command: RefundCommand,
+  ): Promise<PaymentChange | null> {
+    const active = await this.activeRecords(tx, command.orderId);
+    const split = refundSplit(active, command.amount);
+    if (split.parts.length === 0) return null;
+    return this.writeRefund(tx, command, split.parts);
+  }
+
+  private async writeRefund(
+    tx: Prisma.TransactionClient,
+    command: RefundCommand,
+    parts: PaymentPart[],
+  ): Promise<PaymentChange> {
     const accounts = await this.loyalty.lockAccounts(
       tx,
-      command.accountId ? [command.accountId] : [],
+      parts.flatMap((part) => (part.accountId ? [part.accountId] : [])),
     );
     const operation = await this.createOperation(tx, {
       ...command,
       type: PaymentType.REFUND,
-      parts: [
-        {
-          method: command.method,
-          amount: command.amount,
-          accountId: command.accountId,
-        },
-      ],
+      parts,
       replacesOperationId: null,
     });
-    const [record] = operation.payments;
-    if (command.accountId)
+    for (const record of operation.payments) {
+      if (record.method !== PaymentMethod.CERTIFICATE || !record.accountId)
+        continue;
       await this.loyalty.refund(tx, CERTIFICATE, {
-        accountId: command.accountId,
-        amount: command.amount,
+        accountId: record.accountId,
+        amount: record.amount,
         paymentId: record.id,
         orderId: command.orderId,
         bookingId: command.bookingId,
@@ -282,6 +297,7 @@ export class PaymentLedgerService {
         reason: command.reason,
         actor: command.actor,
       });
+    }
     return this.change(PaymentChangeKind.REFUNDED, command, operation, {
       previous: null,
       amountDue: null,

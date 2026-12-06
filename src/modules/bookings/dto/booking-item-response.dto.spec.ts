@@ -53,7 +53,6 @@ function item(
     chargedPrice: decimal('51'),
     customPrice: customPrice === null ? null : decimal(customPrice),
     staffName: 'Анна',
-    calendarEventId: null,
     discountChoice: null,
     discountChoiceRuleId: null,
     abonementChoice: null,

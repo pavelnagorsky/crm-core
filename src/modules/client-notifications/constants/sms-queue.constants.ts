@@ -23,9 +23,6 @@ export const SMS_QUEUE_OPTIONS = {
 export const SMS_DEAD_LETTER_OPTIONS = JOB_RETENTION;
 
 export const SMS_WORKER_CONCURRENCY = 3;
-/** A queued SMS without a job (the queue was down) is handed to the queue after this. */
-export const SMS_ORPHAN_AFTER_MS = 60_000;
-export const SMS_ORPHAN_BATCH = 100;
 export const SMS_LOG_RETENTION_MONTHS = 12;
 
 /** Statuses are asked for 48 hours after sending, 50 ids per request. */

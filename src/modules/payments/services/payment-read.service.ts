@@ -5,7 +5,9 @@ import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { PaymentType } from '../enums/payment-type.enum.js';
 import { OrderPaymentTotals } from '../interfaces/order-payment-totals.interface.js';
 import { PaymentOperationWithPayments } from '../interfaces/payment-operation-with-payments.interface.js';
+import { RefundSplitPreview } from '../interfaces/refund-split-preview.interface.js';
 import { paymentTotals } from '../rules/payment-state.rules.js';
+import { refundSplit } from '../rules/refund-split.rules.js';
 
 @Injectable()
 export class PaymentReadService {
@@ -72,5 +74,22 @@ export class PaymentReadService {
       });
     }
     return result;
+  }
+
+  /** How a refund of `amount` would go back now, by the same rule as the refund itself. */
+  async refundSplit(
+    orderId: string,
+    amount: Prisma.Decimal,
+    client: Prisma.TransactionClient = this.db,
+  ): Promise<RefundSplitPreview> {
+    const records = await client.payment.findMany({
+      where: { orderId, voidedAt: null },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const split = refundSplit(records, amount);
+    const certificateCodes = await this.loyalty.certificateCodes(
+      split.parts.flatMap((part) => (part.accountId ? [part.accountId] : [])),
+    );
+    return { ...split, certificateCodes };
   }
 }

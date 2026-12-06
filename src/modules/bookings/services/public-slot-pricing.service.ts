@@ -71,7 +71,10 @@ export class PublicSlotPricingService {
       promoCode: dto.promoCode ?? null,
     });
     const [offers, location, book] = await Promise.all([
-      this.calendar.getPublicSlotOffers(locationId, dto),
+      this.calendar.getPublicSlotOffers(locationId, dto, {
+        from: dto.from,
+        to: dto.to,
+      }),
       this.locations.getBookingSettings(locationId),
       pricing.book(),
     ]);
@@ -127,7 +130,13 @@ export class PublicSlotPricingService {
         : `${serviceId}:${staffId}`;
       let price = priceCache.get(key);
       if (price === undefined) {
-        price = book.candidatePrice(serviceId, staffId, bundleId, visit, atSlot);
+        price = book.candidatePrice(
+          serviceId,
+          staffId,
+          bundleId,
+          visit,
+          atSlot,
+        );
         priceCache.set(key, price);
       }
       return price;
@@ -298,7 +307,8 @@ export class PublicSlotPricingService {
     );
     return {
       price: MoneyUtils.fromMinor(total),
-      listPrice: shownAmount > 0 ? MoneyUtils.fromMinor(total + shownAmount) : null,
+      listPrice:
+        shownAmount > 0 ? MoneyUtils.fromMinor(total + shownAmount) : null,
       promotionId: shown[0]?.ruleId ?? null,
     };
   }

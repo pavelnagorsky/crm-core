@@ -23,3 +23,11 @@ export const CLIENT_BOOKING_NOTICE_QUEUE =
 /** The pg-boss queue that sends a pending notice once its undo window passed. */
 export const CLIENT_BOOKING_NOTICE_DUE_QUEUE =
   'client-notifications.booking-notice-due';
+
+/** The pg-boss queue that keeps the SMS reminder row of a booking in step with booking events. */
+export const CLIENT_BOOKING_REMINDER_QUEUE =
+  'client-notifications.booking-reminder';
+
+/** The pg-boss queue that sends an SMS reminder at its moment. */
+export const CLIENT_BOOKING_REMINDER_DUE_QUEUE =
+  'client-notifications.booking-reminder-due';

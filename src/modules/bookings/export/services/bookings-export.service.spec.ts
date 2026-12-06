@@ -11,6 +11,7 @@ import {
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { BookingsFacade } from '../../bookings.facade.js';
+import { BookingReadService } from '../../services/read/booking-read.service.js';
 import { BookingSearchOrderBy } from '../../enums/booking-search-order-by.enum.js';
 import { BookingStatus as BookingStatusFilter } from '../../enums/booking-status.enum.js';
 import { BookingChannel as BookingChannelFilter } from '../../enums/booking-channel.enum.js';
@@ -83,7 +84,7 @@ function booking(overrides: BookingFixtureOptions = {}): BookingWithItems {
 describe('BookingsExportService', () => {
   const bookings = {
     exportPage: vi.fn<BookingsFacade['exportPage']>(),
-    findTrafficTouches: vi.fn<BookingsFacade['findTrafficTouches']>(),
+    findTrafficTouches: vi.fn<BookingReadService['findTrafficTouches']>(),
   };
   const locations = {
     getLocale: vi.fn<LocationService['getLocale']>(),
@@ -98,6 +99,7 @@ describe('BookingsExportService', () => {
     locations as unknown as LocationService,
     locale as unknown as LocaleService,
     exports,
+    bookings as unknown as BookingReadService,
   );
 
   beforeEach(() => {

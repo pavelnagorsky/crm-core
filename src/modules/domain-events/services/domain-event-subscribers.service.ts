@@ -23,6 +23,7 @@ import {
 } from '../domain-event-routes.js';
 import { DomainEventMessage } from '../interfaces/domain-event-message.interface.js';
 import { DomainEventRoutes } from '../interfaces/domain-event-routes.interface.js';
+import { DomainEventDeadLetters } from './domain-event-dead-letters.service.js';
 import { DomainEventMetrics } from './domain-event-metrics.service.js';
 
 /**
@@ -44,6 +45,7 @@ export class DomainEventSubscribers
     private readonly jobQueue: JobQueueService,
     config: ConfigService,
     private readonly metrics: DomainEventMetrics,
+    private readonly deadLetters: DomainEventDeadLetters,
   ) {
     this.worker = runsBackgroundWork(config.get<IAppConfig>('app')!.role);
   }
@@ -63,6 +65,7 @@ export class DomainEventSubscribers
           await boss.subscribe(type, subscriber.queue);
         if (!this.worker) continue;
         this.metrics.watchDeadLetter(subscriber.queue, deadLetter);
+        this.deadLetters.watch(subscriber.queue);
         await boss.work(
           subscriber.queue,
           {
@@ -78,6 +81,11 @@ export class DomainEventSubscribers
       if (subscribers.length)
         this.logger.log(
           `Domain event subscribers: ${subscribers.map((s) => `${s.queue} [${[...s.handlers.keys()].join(', ')}]`).join('; ')}`,
+        );
+      // A deploy usually brings the fix of what was given up: hand it over again right away.
+      if (this.worker)
+        void this.deadLetters.replayAll().catch((error: unknown) =>
+          this.logger.warn(`Dead-letter replay on start failed: ${errorText(error)}`),
         );
     });
   }
@@ -104,9 +112,9 @@ export class DomainEventSubscribers
     } catch (error) {
       // pg-boss retries while retryCount < retryLimit; at the limit the job fails for good.
       if (job.retryCount >= job.retryLimit) {
-        const { id, type } = job.data;
+        const { id, type, locationId } = job.data;
         this.logger.error(
-          `domain event lost: queue=${subscriber.queue} type=${type} eventId=${id} error=${errorText(error)}`,
+          `domain event lost: queue=${subscriber.queue} type=${type} eventId=${id} locationId=${locationId ?? '-'} error=${errorText(error)}`,
         );
         this.metrics.eventLost(subscriber.queue, type);
       }
@@ -128,7 +136,7 @@ export class DomainEventSubscribers
     const deadLetter = deadLetterQueueOf(subscriber.queue);
     await this.jobQueue.boss.send(deadLetter, message);
     this.logger.error(
-      `domain event version mismatch: queue=${subscriber.queue} type=${message.type} eventId=${message.id} got=${message.version} expected=${result.expected}, sent to ${deadLetter}`,
+      `domain event version mismatch: queue=${subscriber.queue} type=${message.type} eventId=${message.id} locationId=${message.locationId ?? '-'} got=${message.version} expected=${result.expected}, sent to ${deadLetter}`,
     );
     this.metrics.eventLost(subscriber.queue, message.type);
   }

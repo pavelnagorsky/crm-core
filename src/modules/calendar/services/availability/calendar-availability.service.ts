@@ -1,108 +1,86 @@
-import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { BookingVisibility, CalendarEventType } from '@prisma/client';
-import { DatabaseService } from '../../../../database/database.service.js';
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { BookingVisibility, Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
-import { assignStaff } from '../../rules/assign-staff.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
-import { normalizeStaffAssignments } from '../../rules/normalize-staff-assignments.js';
-import { hasStaffOverlap } from '../../rules/has-staff-overlap.js';
 import { LocationService } from '../../../location/services/location.service.js';
-import { ServiceCatalogFacade } from '../../../services/catalog/service-catalog.facade.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
-import { CalendarCalculator } from '../../calculators/calendar.calculator.js';
+import { SlotEngine } from '../../calculators/slot-engine.js';
+import {
+  MANUAL_SLOT_RANGE_MAX_DAYS,
+  PUBLIC_SLOT_PAGE_DAYS,
+} from '../../constants/slot-limits.constants.js';
 import { AvailableSlotsDayDto } from '../../dto/available-slots-day.dto.js';
 import { AvailableSlotsRequestDto } from '../../dto/available-slots-request.dto.js';
 import { ManualAvailableSlotsRequestDto } from '../../dto/manual-available-slots-request.dto.js';
 import { SlotCheckRequestDto } from '../../dto/slot-check-request.dto.js';
 import { SlotConflictReason } from '../../enums/slot-conflict-reason.enum.js';
-import { SlotCheckResult } from '../../interfaces/slot-check-result.interface.js';
+import { AvailabilityWindow } from '../../interfaces/availability-window.interface.js';
 import { CalendarRescheduleItem } from '../../interfaces/calendar-reschedule-item.interface.js';
-import { CalendarSlotCandidate } from '../../interfaces/calendar-slot-candidate.interface.js';
-import { CalendarSlotItem } from '../../interfaces/calendar-slot-item.interface.js';
 import { CalendarSlotOffers } from '../../interfaces/calendar-slot-offers.interface.js';
-import { CalendarSlotOffersDay } from '../../interfaces/calendar-slot-offers-day.interface.js';
 import { CalendarSlotSelection } from '../../interfaces/calendar-slot-selection.interface.js';
-import { CalendarEventWithCancellations } from '../../interfaces/calendar-types.interface.js';
-import { blockingEventsWhere } from '../../rules/blocking-events-where.js';
+import { PublicSlotRange } from '../../interfaces/public-slot-range.interface.js';
+import { SlotCheckItem } from '../../interfaces/slot-check-item.interface.js';
+import { SlotCheckResult } from '../../interfaces/slot-check-result.interface.js';
+import { assignStaff } from '../../rules/assign-staff.js';
+import { hasStaffOverlap } from '../../rules/has-staff-overlap.js';
+import { AvailabilityLoader } from './availability-loader.service.js';
+import { SlotSelectionService } from './slot-selection.service.js';
 
-const MANUAL_AVAILABLE_SLOTS_MAX_DAYS = 62;
-/** Item key of a request without services (free starts only). */
-const START_ONLY_ITEM = 'start';
-
+/**
+ * Slot lists and checks. Each reads its range once through `AvailabilityLoader` and asks
+ * `SlotEngine`; the rules differ only in the range, the earliest start and who may take an item.
+ */
 @Injectable()
 export class CalendarAvailabilityService {
   constructor(
-    private readonly db: DatabaseService,
     private readonly staff: StaffService,
     private readonly locationService: LocationService,
-    private readonly serviceCatalog: ServiceCatalogFacade,
-    private readonly compute: CalendarCalculator,
+    private readonly selections: SlotSelectionService,
+    private readonly loader: AvailabilityLoader,
+    private readonly engine: SlotEngine,
   ) {}
 
   /**
-   * Public slots of a selection with the free candidate staff of every item, inside the
-   * advance-booking window and after the minimum notice. Prices are not known here: the
-   * caller ranks the candidates and prices the visit.
+   * Public slots of a selection on one page of the advance-booking window, with the free
+   * candidate staff of every item, after the minimum notice. Without `from`/`to` the page is
+   * the first `PUBLIC_SLOT_PAGE_DAYS` days from today. Prices are not known here: the caller
+   * ranks the candidates and prices the visit.
    */
   async getPublicSlotOffers(
     locationId: string,
     dto: AvailableSlotsRequestDto,
+    range: PublicSlotRange = {},
   ): Promise<CalendarSlotOffers> {
-    const {
-      business,
-      candidateStaff,
-      slotItems,
-      executionMode,
-      candidatesByService,
-    } = await this.loadSlotCandidates(locationId, dto);
-    if (business.bookingVisibility === BookingVisibility.PRIVATE) {
-      throw new AppException(
-        ErrorCode.BOOKING_NOT_AVAILABLE,
-        HttpStatus.FORBIDDEN,
-      );
-    }
-    const offers = {
-      items: slotItems,
-      executionMode,
-      days: [] as CalendarSlotOffersDay[],
-    };
-    if (candidateStaff.length === 0) return offers;
-
-    const { todayStr, nowMinutes, rangeStart, rangeEnd } =
-      this.resolveBookingWindow(business);
-    const window = await this.loadSlotWindow({
+    const { business, ...selection } = await this.publicSelection(
       locationId,
-      timezone: business.timezone,
-      candidateStaff,
-      rangeStart,
-      rangeEnd,
-    });
-    const slotInterval = business.slotIntervalMinutes;
-    const earliestToday = nowMinutes + business.minimumBookingNoticeMinutes;
+      dto,
+    );
+    const offers: CalendarSlotOffers = {
+      items: selection.slotItems,
+      executionMode: selection.executionMode,
+      days: [],
+    };
+    if (selection.candidateStaff.length === 0) return offers;
+    const clock = this.publicClock(business);
+    const page = this.publicPage(range, clock.today, clock.windowEnd);
+    if (!page) return offers;
+    const window = await this.loadFor(
+      locationId,
+      business.timezone,
+      selection,
+      page,
+    );
     offers.days = window.dates.flatMap((date) => {
-      const earliestMinute = date === todayStr ? earliestToday : 0;
-      const starts =
-        slotItems.length === 1
-          ? this.compute.collectSlotStartsForDate(
-              date,
-              candidateStaff,
-              window.shiftsByStaffDate,
-              window.blockedByStaffDate,
-              earliestMinute,
-              slotItems[0].durationMinutes,
-              slotInterval,
-            )
-          : this.compute.collectMultiServiceSlotStartsForDate(
-              date,
-              slotItems,
-              executionMode,
-              candidatesByService,
-              window.shiftsByStaffDate,
-              window.blockedByStaffDate,
-              earliestMinute,
-              slotInterval,
-            );
+      const starts = this.engine.starts(
+        window,
+        date,
+        this.startRequest(
+          selection,
+          business.slotIntervalMinutes,
+          clock.earliestMinute(date),
+        ),
+      );
       return starts.length
         ? [
             {
@@ -118,40 +96,78 @@ export class CalendarAvailabilityService {
     return offers;
   }
 
+  /**
+   * Dates of the whole advance-booking window with at least one public slot for the
+   * selection. Light: no prices, and a day stops at its first free start.
+   */
+  async getPublicAvailableDays(
+    locationId: string,
+    dto: AvailableSlotsRequestDto,
+  ): Promise<string[]> {
+    const { business, ...selection } = await this.publicSelection(
+      locationId,
+      dto,
+    );
+    if (selection.candidateStaff.length === 0) return [];
+    const clock = this.publicClock(business);
+    if (clock.today > clock.windowEnd) return [];
+    const window = await this.loadFor(
+      locationId,
+      business.timezone,
+      selection,
+      {
+        from: clock.today,
+        to: clock.windowEnd,
+      },
+    );
+    return window.dates.filter(
+      (date) =>
+        this.engine.starts(
+          window,
+          date,
+          this.startRequest(
+            selection,
+            business.slotIntervalMinutes,
+            clock.earliestMinute(date),
+          ),
+          1,
+        ).length > 0,
+    );
+  }
+
+  /** Manual slots: the same free-time rules without visibility, notice or the window. */
   async getManualAvailableSlots(
     locationId: string,
     dto: ManualAvailableSlotsRequestDto,
-    excludedCalendarEventIds: string[] = [],
   ): Promise<AvailableSlotsDayDto[]> {
     const { from, to } = this.manualSlotRange(dto.from, dto.to);
-    const {
-      business,
-      service,
-      candidateStaff,
-      slotItems,
-      executionMode,
-      candidatesByService,
-    } = await this.loadSlotCandidates(locationId, dto, true);
-    if (candidateStaff.length === 0) return [];
-
-    const todayStr = TimeUtils.zonedDateStr(new Date(), business.timezone);
-    const effectiveFrom = from < todayStr ? todayStr : from;
-    if (effectiveFrom > to) return [];
-    return this.collectSlotDays({
+    const { business, ...selection } = await this.selections.resolve(
       locationId,
-      timezone: business.timezone,
-      slotIntervalMinutes: business.slotIntervalMinutes,
-      service,
-      candidateStaff,
-      slotItems,
-      executionMode,
-      candidatesByService,
-      todayStr,
-      earliestMinuteToday: 0,
-      rangeStart: TimeUtils.dateOnly(effectiveFrom),
-      rangeEnd: new Date(`${to}T23:59:59.999Z`),
-      excludedCalendarEventIds,
-    });
+      dto,
+      true,
+    );
+    if (selection.candidateStaff.length === 0) return [];
+    const today = TimeUtils.zonedDateStr(new Date(), business.timezone);
+    const first = from < today ? today : from;
+    if (first > to) return [];
+    const window = await this.loadFor(
+      locationId,
+      business.timezone,
+      selection,
+      {
+        from: first,
+        to,
+      },
+    );
+    return this.slotDays(window.dates, (date) =>
+      this.engine
+        .starts(
+          window,
+          date,
+          this.startRequest(selection, business.slotIntervalMinutes, 0),
+        )
+        .map((start) => start.minute),
+    );
   }
 
   /**
@@ -164,8 +180,7 @@ export class CalendarAvailabilityService {
     dto: SlotCheckRequestDto,
   ): Promise<SlotCheckResult> {
     const { business, slotItems, executionMode, candidatesByService } =
-      await this.loadSlotCandidates(locationId, dto, true);
-    const { timezone } = business;
+      await this.selections.resolve(locationId, dto, true);
     const date = dto.startAt.slice(0, 10);
     const startMinute = TimeUtils.hhmmToMinutes(dto.startAt.slice(11, 16));
     const parallel = executionMode === 'PARALLEL';
@@ -187,51 +202,23 @@ export class CalendarAvailabilityService {
         items.flatMap((item) => item.candidates.map((staff) => staff.id)),
       ),
     ];
-    const startAt = TimeUtils.localToUtc(dto.startAt, timezone);
-    const [shifts, events] = await Promise.all([
-      this.staff.listShiftsForStaff(
-        staffIds,
-        TimeUtils.dateOnly(date),
-        TimeUtils.dateOnly(date),
-      ),
-      staffIds.length
-        ? this.db.calendarEvent.findMany({
-            where: blockingEventsWhere(
-              locationId,
-              staffIds,
-              startAt,
-              new Date(startAt.getTime() + (endMinute - startMinute) * 60_000),
-            ),
-            include: {
-              cancelledOccurrences: { select: { occurrenceDate: true } },
-            },
-          })
-        : [],
-    ]);
-    const shiftsByStaffDate = this.compute.groupShiftsByStaffDate(shifts);
-    const expand = (bookings: boolean) =>
-      this.compute.expandBlockEvents(
-        events.filter(
-          (event) => (event.type === CalendarEventType.BOOKING) === bookings,
-        ),
-        [date],
-        staffIds,
-        timezone,
-      );
-    const bookingsByStaffDate = expand(true);
-    const blocksByStaffDate = expand(false);
+    const window = await this.loader.load({
+      locationId,
+      timezone: business.timezone,
+      staffIds,
+      from: date,
+      to: date,
+    });
     const checked = items.map((item) => ({
       ...item,
       conflicts: item.candidates.map((staff) => ({
         staffId: staff.id,
-        conflict: this.compute.findSlotConflict(
+        conflict: this.engine.conflict(
+          window,
           staff.id,
           date,
           item.start,
           item.end,
-          shiftsByStaffDate,
-          bookingsByStaffDate,
-          blocksByStaffDate,
         ),
       })),
     }));
@@ -292,6 +279,71 @@ export class CalendarAvailabilityService {
     return this.collectRescheduleSlots(locationId, items, from, to, true);
   }
 
+  /** The candidates free for [startAt, endAt) on `dateStr`, the local date of the start. */
+  async filterAvailableStaff(
+    locationId: string,
+    candidates: { id: string }[],
+    dateStr: string,
+    startAt: Date,
+    endAt: Date,
+    timezone: string,
+  ): Promise<{ id: string }[]> {
+    if (
+      !candidates.length ||
+      TimeUtils.zonedDateStr(startAt, timezone) !== dateStr
+    )
+      return [];
+    const window = await this.loader.load({
+      locationId,
+      timezone,
+      staffIds: [...new Set(candidates.map((candidate) => candidate.id))],
+      from: dateStr,
+      to: dateStr,
+      freshShifts: true,
+    });
+    return candidates.filter((candidate) =>
+      this.engine.isFree(window, candidate.id, startAt, endAt, timezone),
+    );
+  }
+
+  /**
+   * The re-check under the staff-day slot locks, inside the write transaction: the first item
+   * whose time is no longer free (shift, visits, blocks), or null. Existing items (`id`) do
+   * not block themselves.
+   */
+  async findUnavailableSlot<T extends SlotCheckItem>(
+    locationId: string,
+    items: readonly T[],
+    timezone: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<T | null> {
+    if (items.length === 0) return null;
+    const dates = items
+      .map((item) => TimeUtils.zonedDateStr(item.startAt, timezone))
+      .sort();
+    const window = await this.loader.load({
+      locationId,
+      timezone,
+      staffIds: [...new Set(items.map((item) => item.staffId))],
+      from: dates[0],
+      to: dates[dates.length - 1],
+      excludeItemIds: items.flatMap((item) => (item.id ? [item.id] : [])),
+      tx,
+    });
+    return (
+      items.find(
+        (item) =>
+          !this.engine.isFree(
+            window,
+            item.staffId,
+            item.startAt,
+            item.endAt,
+            timezone,
+          ),
+      ) ?? null
+    );
+  }
+
   private async collectRescheduleSlots(
     locationId: string,
     items: CalendarRescheduleItem[],
@@ -331,332 +383,126 @@ export class CalendarAvailabilityService {
         Math.min(...items.map((item) => item.startAt.getTime()))) /
         86_400_000,
     );
-    const staffIds = [...new Set(items.map((item) => item.staffId))];
-    const [shifts, events] = await this.fetchSlotData(
+    const window = await this.loader.load({
       locationId,
-      staffIds,
-      TimeUtils.dateOnly(first),
-      TimeUtils.dateOnly(TimeUtils.addDaysStr(last, spanDays)),
-      items.flatMap((item) =>
-        item.calendarEventId ? [item.calendarEventId] : [],
-      ),
-      location.timezone,
-    );
-    const dates = [
-      ...new Set(shifts.map((shift) => TimeUtils.dateOnlyStr(shift.date))),
-    ].sort();
-    const shiftsByStaff = this.compute.groupShiftsByStaffDate(shifts);
-    const blocked = this.compute.expandBlockEvents(
-      events,
-      dates,
-      staffIds,
-      location.timezone,
-    );
-    return dates
-      .filter((date) => date >= first && date <= last)
-      .flatMap((date) => {
-        const slots = this.compute.collectRescheduleSlotsForDate(
+      timezone: location.timezone,
+      staffIds: [...new Set(items.map((item) => item.staffId))],
+      from: first,
+      to: TimeUtils.addDaysStr(last, spanDays),
+      excludeItemIds: items.map((item) => item.id),
+    });
+    return this.slotDays(
+      window.dates.filter((date) => date >= first && date <= last),
+      (date) =>
+        this.engine.rescheduleStarts(
+          window,
           date,
           items,
-          shiftsByStaff,
-          blocked,
           earliestStart,
           location.slotIntervalMinutes,
           location.timezone,
-        );
-        return slots.length
-          ? [
-              {
-                date,
-                slots: slots.map((minute) => ({
-                  time: TimeUtils.minutesToHHmm(minute),
-                })),
-              },
-            ]
-          : [];
-      });
-  }
-
-  async filterAvailableStaff(
-    locationId: string,
-    candidates: { id: string }[],
-    dateStr: string,
-    startAt: Date,
-    endAt: Date,
-    timezone: string,
-  ): Promise<{ id: string }[]> {
-    if (!candidates.length) return [];
-    const staffIds = candidates.map((c) => c.id);
-    const date = new Date(dateStr);
-
-    const [shifts, blockEvents] = await Promise.all([
-      this.staff.listShiftsForStaff(staffIds, date, date),
-      this.db.calendarEvent.findMany({
-        where: blockingEventsWhere(locationId, staffIds, startAt, endAt),
-        include: { cancelledOccurrences: { select: { occurrenceDate: true } } },
-      }),
-    ]);
-
-    const shiftsByStaff = new Map(shifts.map((s) => [s.staffId, s]));
-    return candidates.filter((c) =>
-      this.isSlotFree(
-        c.id,
-        dateStr,
-        startAt,
-        endAt,
-        shiftsByStaff.get(c.id) ?? null,
-        blockEvents,
-        timezone,
-      ),
+        ),
     );
   }
 
-  isSlotFree(
-    staffId: string,
-    dateStr: string,
-    startAt: Date,
-    endAt: Date,
-    shift: { startTime: Date; endTime: Date } | null,
-    blockEvents: CalendarEventWithCancellations[],
-    timezone: string,
-  ): boolean {
-    if (!shift) return false;
-    if (
-      endAt <= startAt ||
-      TimeUtils.zonedDateStr(startAt, timezone) !== dateStr
-    )
-      return false;
-    const nextMidnight = TimeUtils.localToUtc(
-      `${TimeUtils.addDaysStr(dateStr, 1)}T00:00:00`,
-      timezone,
-    );
-    if (endAt > nextMidnight) return false;
-
-    const slotStart = TimeUtils.dateToMinutes(startAt, timezone);
-    const slotEnd =
-      endAt.getTime() === nextMidnight.getTime()
-        ? 1440
-        : TimeUtils.dateToMinutes(endAt, timezone);
-
-    if (
-      slotStart < TimeUtils.timeToMinutes(shift.startTime) ||
-      slotEnd > TimeUtils.timeToMinutes(shift.endTime)
-    ) {
-      return false;
-    }
-
-    const blocked =
-      this.compute
-        .expandBlockEvents(blockEvents, [dateStr], [staffId], timezone)
-        .get(staffId)
-        ?.get(dateStr) ?? [];
-
-    return !blocked.some((b) => slotStart < b.end && slotEnd > b.start);
-  }
-
-  /**
-   * `manual`: a request without services asks for free starts, see `resolveStartSelection`.
-   * The public list always needs a service.
-   */
-  private async loadSlotCandidates(
+  private async publicSelection(
     locationId: string,
     dto: AvailableSlotsRequestDto,
-    manual = false,
   ) {
-    const startOnly =
-      manual && !dto.bundleId && !dto.serviceId && !dto.serviceIds?.length;
-    const [business, selection] = await Promise.all([
-      this.locationService.getBookingSettings(locationId),
-      startOnly ? null : this.resolveSlotSelection(locationId, dto),
-    ]);
+    const resolved = await this.selections.resolve(locationId, dto);
+    if (resolved.business.bookingVisibility === BookingVisibility.PRIVATE) {
+      throw new AppException(
+        ErrorCode.BOOKING_NOT_AVAILABLE,
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    return resolved;
+  }
 
-    if (!business) throw new NotFoundException('Location not found');
+  /** Today, the last day of the advance-booking window and the minimum notice. */
+  private publicClock(business: {
+    timezone: string;
+    advanceBookingWindowDays: number;
+    minimumBookingNoticeMinutes: number;
+  }) {
+    const now = new Date();
+    const today = TimeUtils.zonedDateStr(now, business.timezone);
+    const earliestToday =
+      TimeUtils.dateToMinutes(now, business.timezone) +
+      business.minimumBookingNoticeMinutes;
     return {
-      business,
-      ...(selection ??
-        (await this.resolveStartSelection(
-          locationId,
-          dto,
-          business.slotIntervalMinutes,
-        ))),
+      today,
+      windowEnd: TimeUtils.addDaysStr(
+        today,
+        business.advanceBookingWindowDays - 1,
+      ),
+      earliestMinute: (date: string) => (date === today ? earliestToday : 0),
     };
   }
 
   /**
-   * No service chosen yet: starts where the requested staff member, or anyone who performs
-   * services, is free for one booking step. The visit length is not known, so this is only
-   * a free start, not a fitting visit.
+   * The requested page clamped to [today, windowEnd]; null when nothing is left. A missing
+   * side makes a page of `PUBLIC_SLOT_PAGE_DAYS` with the other one.
    */
-  private async resolveStartSelection(
+  private publicPage(
+    range: PublicSlotRange,
+    today: string,
+    windowEnd: string,
+  ): { from: string; to: string } | null {
+    const span = PUBLIC_SLOT_PAGE_DAYS - 1;
+    const from =
+      range.from ?? (range.to ? TimeUtils.addDaysStr(range.to, -span) : today);
+    const to = range.to ?? TimeUtils.addDaysStr(from, span);
+    const first = from < today ? today : from;
+    const last = to > windowEnd ? windowEnd : to;
+    return first <= last ? { from: first, to: last } : null;
+  }
+
+  private loadFor(
     locationId: string,
-    dto: AvailableSlotsRequestDto,
-    stepMinutes: number,
-  ): Promise<CalendarSlotSelection> {
-    if (dto.staffAssignments?.length) {
-      throw new AppException(
-        ErrorCode.BOOKING_STAFF_ASSIGNMENT_INVALID,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    const directory = await this.staff.listActiveWithServices(locationId);
-    const candidates = directory
-      .filter((member) =>
-        dto.staffId
-          ? member.id === dto.staffId
-          : member.staffServices.length > 0,
-      )
-      .map((member) => ({ id: member.id }));
-    if (dto.staffId && candidates.length === 0) {
-      throw new AppException(
-        ErrorCode.BOOKING_STAFF_NOT_FOUND,
-        HttpStatus.NOT_FOUND,
-      );
-    }
+    timezone: string,
+    selection: CalendarSlotSelection,
+    range: { from: string; to: string },
+  ): Promise<AvailabilityWindow> {
+    return this.loader.load({
+      locationId,
+      timezone,
+      staffIds: selection.candidateStaff.map((staff) => staff.id),
+      ...range,
+    });
+  }
+
+  private startRequest(
+    selection: CalendarSlotSelection,
+    interval: number,
+    earliestMinute: number,
+  ) {
     return {
-      service: { durationMinutes: stepMinutes, bufferMinutes: 0 },
-      candidateStaff: candidates,
-      slotItems: [{ serviceId: START_ONLY_ITEM, durationMinutes: stepMinutes }],
-      executionMode: 'SEQUENTIAL',
-      candidatesByService: new Map([[START_ONLY_ITEM, candidates]]),
+      items: selection.slotItems,
+      parallel: selection.executionMode === 'PARALLEL',
+      candidatesByService: selection.candidatesByService,
+      earliestMinute,
+      interval,
     };
   }
 
-  private async resolveSlotSelection(
-    locationId: string,
-    dto: AvailableSlotsRequestDto,
-  ): Promise<CalendarSlotSelection> {
-    if (dto.bundleId && (dto.serviceIds?.length || dto.serviceId)) {
-      throw new AppException(
-        ErrorCode.BOOKING_SELECTION_CONFLICT,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    if (dto.bundleId) {
-      const bundle = await this.serviceCatalog.resolveBundleForAvailability(
-        locationId,
-        dto.bundleId,
-      );
-      const services = bundle.items.map((item) => item.service);
-      const candidatesByService = await this.candidatesByService(
-        locationId,
-        services.map((service) => service.id),
-        normalizeStaffAssignments(
-          services.map((service) => service.id),
-          bundle.executionMode,
-          dto.staffId,
-          dto.staffAssignments,
-        ),
-      );
-      const candidateStaff = this.uniqueCandidates(candidatesByService);
-      return {
-        service: this.slotServiceDuration(
-          services.map((service) => ({
-            durationMinutes: service.durationMinutes,
-            bufferMinutes: service.bufferMinutes,
-          })),
-          bundle.executionMode,
-        ),
-        candidateStaff,
-        slotItems: services.map((service) => ({
-          serviceId: service.id,
-          durationMinutes: service.durationMinutes + service.bufferMinutes,
-        })),
-        executionMode: bundle.executionMode,
-        candidatesByService,
-      };
-    }
-
-    const serviceIds = dto.serviceIds?.length
-      ? dto.serviceIds
-      : dto.serviceId
-        ? [dto.serviceId]
+  private slotDays(
+    dates: string[],
+    minutesOf: (date: string) => number[],
+  ): AvailableSlotsDayDto[] {
+    return dates.flatMap((date) => {
+      const minutes = minutesOf(date);
+      return minutes.length
+        ? [
+            {
+              date,
+              slots: minutes.map((minute) => ({
+                time: TimeUtils.minutesToHHmm(minute),
+              })),
+            },
+          ]
         : [];
-    if (serviceIds.length === 0)
-      throw new NotFoundException('Service not found');
-    const ordered = await this.serviceCatalog.resolveServicesForAvailability(
-      locationId,
-      serviceIds,
-    );
-    const candidatesByService = await this.candidatesByService(
-      locationId,
-      serviceIds,
-      normalizeStaffAssignments(
-        serviceIds,
-        'SEQUENTIAL',
-        dto.staffId,
-        dto.staffAssignments,
-      ),
-    );
-    const staff = this.uniqueCandidates(candidatesByService);
-    return {
-      service: this.slotServiceDuration(ordered, 'SEQUENTIAL'),
-      candidateStaff: staff,
-      slotItems: ordered.map((service) => ({
-        serviceId: service.id,
-        durationMinutes: service.durationMinutes + service.bufferMinutes,
-      })),
-      executionMode: 'SEQUENTIAL',
-      candidatesByService,
-    };
-  }
-
-  private async candidatesByService(
-    locationId: string,
-    serviceIds: string[],
-    requested: ReadonlyMap<string, string>,
-  ): Promise<Map<string, CalendarSlotCandidate[]>> {
-    const directory = await this.staff.listActiveWithServices(locationId);
-    return new Map(
-      [...new Set(serviceIds)].map((serviceId) => {
-        const staffId = requested.get(serviceId);
-        const candidates = directory
-          .filter(
-            (member) =>
-              (!staffId || member.id === staffId) &&
-              member.staffServices.some(
-                (entry) => entry.serviceId === serviceId,
-              ),
-          )
-          .map((member) => ({ id: member.id }));
-        if (staffId && candidates.length === 0) {
-          throw new AppException(
-            ErrorCode.BOOKING_STAFF_NOT_FOUND,
-            HttpStatus.NOT_FOUND,
-          );
-        }
-        return [serviceId, candidates];
-      }),
-    );
-  }
-
-  private uniqueCandidates(
-    candidatesByService: Map<string, CalendarSlotCandidate[]>,
-  ): CalendarSlotCandidate[] {
-    const byId = new Map<string, CalendarSlotCandidate>();
-    for (const candidates of candidatesByService.values()) {
-      for (const candidate of candidates) byId.set(candidate.id, candidate);
-    }
-    return [...byId.values()];
-  }
-
-  private slotServiceDuration(
-    services: { durationMinutes: number; bufferMinutes: number }[],
-    executionMode: string,
-  ): { durationMinutes: number; bufferMinutes: number } {
-    const minutes =
-      executionMode === 'PARALLEL'
-        ? Math.max(
-            ...services.map(
-              (service) => service.durationMinutes + service.bufferMinutes,
-            ),
-            0,
-          )
-        : services.reduce(
-            (sum, service) =>
-              sum + service.durationMinutes + service.bufferMinutes,
-            0,
-          );
-    return { durationMinutes: minutes, bufferMinutes: 0 };
+    });
   }
 
   private manualSlotRange(
@@ -669,155 +515,12 @@ export class CalendarAvailabilityService {
       (TimeUtils.dateOnly(to).getTime() - TimeUtils.dateOnly(from).getTime()) /
         86_400_000 +
       1;
-    if (span > MANUAL_AVAILABLE_SLOTS_MAX_DAYS) {
+    if (span > MANUAL_SLOT_RANGE_MAX_DAYS) {
       throw new AppException(
         ErrorCode.BOOKING_SLOT_RANGE_TOO_LONG,
         HttpStatus.BAD_REQUEST,
       );
     }
     return { from, to };
-  }
-
-  private async collectSlotDays(input: {
-    locationId: string;
-    timezone: string;
-    slotIntervalMinutes: number;
-    service: { durationMinutes: number; bufferMinutes: number };
-    candidateStaff: { id: string }[];
-    slotItems: CalendarSlotItem[];
-    executionMode: string;
-    candidatesByService: Map<string, CalendarSlotCandidate[]>;
-    todayStr: string;
-    earliestMinuteToday: number;
-    rangeStart: Date;
-    rangeEnd: Date;
-    excludedCalendarEventIds?: string[];
-  }): Promise<AvailableSlotsDayDto[]> {
-    const window = await this.loadSlotWindow(input);
-    const slotDuration =
-      input.service.durationMinutes + input.service.bufferMinutes;
-
-    return window.dates.flatMap((date) => {
-      const earliestMinute =
-        date === input.todayStr ? input.earliestMinuteToday : 0;
-      const slots =
-        input.slotItems.length === 1
-          ? this.compute.collectSlotsForDate(
-              date,
-              input.candidateStaff,
-              window.shiftsByStaffDate,
-              window.blockedByStaffDate,
-              earliestMinute,
-              slotDuration,
-              input.slotIntervalMinutes,
-            )
-          : this.compute.collectMultiServiceSlotsForDate(
-              date,
-              input.slotItems,
-              input.executionMode,
-              input.candidatesByService,
-              window.shiftsByStaffDate,
-              window.blockedByStaffDate,
-              earliestMinute,
-              input.slotIntervalMinutes,
-            );
-      return slots.length
-        ? [
-            {
-              date,
-              slots: slots.map((start) => ({
-                time: TimeUtils.minutesToHHmm(start),
-              })),
-            },
-          ]
-        : [];
-    });
-  }
-
-  /** Shifts and blocks of the candidates over the range, indexed for slot generation. */
-  private async loadSlotWindow(input: {
-    locationId: string;
-    timezone: string;
-    candidateStaff: { id: string }[];
-    rangeStart: Date;
-    rangeEnd: Date;
-    excludedCalendarEventIds?: string[];
-  }) {
-    const staffIds = input.candidateStaff.map((staff) => staff.id);
-    const [shifts, blockEvents] = await this.fetchSlotData(
-      input.locationId,
-      staffIds,
-      input.rangeStart,
-      input.rangeEnd,
-      input.excludedCalendarEventIds ?? [],
-      input.timezone,
-    );
-    const dates = [
-      ...new Set(shifts.map((shift) => TimeUtils.dateOnlyStr(shift.date))),
-    ].sort();
-    return {
-      dates,
-      shiftsByStaffDate: this.compute.groupShiftsByStaffDate(shifts),
-      blockedByStaffDate: this.compute.expandBlockEvents(
-        blockEvents,
-        dates,
-        staffIds,
-        input.timezone,
-      ),
-    };
-  }
-
-  private resolveBookingWindow(business: {
-    timezone: string;
-    advanceBookingWindowDays: number;
-  }) {
-    const nowParts = TimeUtils.toZonedParts(new Date(), business.timezone);
-    const todayStr = TimeUtils.zonedDateStr(new Date(), business.timezone);
-    const endStr = TimeUtils.addDaysStr(
-      todayStr,
-      business.advanceBookingWindowDays - 1,
-    );
-    return {
-      todayStr,
-      nowMinutes: nowParts.hour * 60 + nowParts.minute,
-      rangeStart: new Date(todayStr),
-      rangeEnd: new Date(endStr),
-    };
-  }
-
-  private fetchSlotData(
-    locationId: string,
-    staffIds: string[],
-    rangeStart: Date,
-    rangeEnd: Date,
-    excludedCalendarEventIds: string[],
-    timezone: string,
-  ) {
-    const windowStart = TimeUtils.localToUtc(
-      `${TimeUtils.dateOnlyStr(rangeStart)}T00:00:00`,
-      timezone,
-    );
-    const windowEnd = TimeUtils.localToUtc(
-      `${TimeUtils.addDaysStr(TimeUtils.dateOnlyStr(rangeEnd), 1)}T00:00:00`,
-      timezone,
-    );
-    return Promise.all([
-      this.staff.listShiftsForAvailability(
-        locationId,
-        staffIds,
-        rangeStart,
-        rangeEnd,
-      ),
-      this.db.calendarEvent.findMany({
-        where: blockingEventsWhere(
-          locationId,
-          staffIds,
-          windowStart,
-          windowEnd,
-          excludedCalendarEventIds,
-        ),
-        include: { cancelledOccurrences: { select: { occurrenceDate: true } } },
-      }),
-    ]);
   }
 }

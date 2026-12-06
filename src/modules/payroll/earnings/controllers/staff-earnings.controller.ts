@@ -99,7 +99,11 @@ export class StaffEarningsController {
     );
   }
 
-  @ApiOperation({ summary: 'Add a manual bonus, deduction, or correction' })
+  @ApiOperation({
+    summary: 'Add a manual bonus, deduction, or correction',
+    description:
+      'idempotencyKey: a retry with the same key and values returns the first earning; the key with other values: 409 STAFF_EARNING_IDEMPOTENCY_CONFLICT.',
+  })
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
   @ApiNotFoundResponse({ description: 'Staff member not found' })
   @Permissions(Write(Claim.PAYROLL))

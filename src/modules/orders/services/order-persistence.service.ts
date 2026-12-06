@@ -9,6 +9,7 @@ import {
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { stableOrderBy } from '../../../shared/database/stable-order-by.js';
+import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -82,13 +83,19 @@ export class OrderPersistenceService {
     }));
   }
 
+  /**
+   * A write of the orders module, run again as a whole on a deadlock (withTransactionRetry):
+   * `operation` writes only to the database.
+   */
   inTransaction<T>(
     operation: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
-    return this.db.$transaction(operation, {
-      maxWait: 5_000,
-      timeout: 30_000,
-    });
+    return withTransactionRetry('orders.write', () =>
+      this.db.$transaction(operation, {
+        maxWait: 5_000,
+        timeout: 30_000,
+      }),
+    );
   }
 
   lockOrder(tx: Prisma.TransactionClient, orderId: string): Promise<unknown> {

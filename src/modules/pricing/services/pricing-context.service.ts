@@ -12,6 +12,7 @@ import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { BookingPricingReadService } from '../../bookings/services/read/booking-pricing-read.service.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
@@ -55,6 +56,7 @@ export class PricingContextService {
     private readonly loyalty: LoyaltyFacade,
     private readonly locations: LocationService,
     private readonly cache: AppCacheService,
+    private readonly bookings: BookingPricingReadService,
   ) {}
 
   async facts(
@@ -73,7 +75,8 @@ export class PricingContextService {
     const edited = visit?.bookingId
       ? await this.editedBooking(visit.bookingId, locationId, db)
       : null;
-    const client = await this.findClient(brandId, subject);
+    // In the caller's transaction: a client created by the booking being written is there.
+    const client = await this.findClient(brandId, subject, options.tx);
     const limited =
       options.lock && options.tx
         ? await this.limitedPromotions(locationId, options.tx)
@@ -191,11 +194,13 @@ export class PricingContextService {
   private async findClient(
     brandId: string,
     subject: QuoteSubject,
+    tx?: Prisma.TransactionClient,
   ): Promise<Client | null | undefined> {
     if (subject.clientId) {
       const client = await this.clients.findForBooking(
         brandId,
         subject.clientId,
+        tx,
       );
       if (!client)
         throw new AppException(
@@ -210,7 +215,7 @@ export class PricingContextService {
         : undefined;
     if (!phone) return undefined;
     // A phone the brand does not know yet belongs to a new client.
-    return this.clients.findByPhoneForBooking(brandId, phone);
+    return this.clients.findByPhoneForBooking(brandId, phone, tx);
   }
 
   /** The booking being edited must be a live booking of the location, else 404. */
@@ -219,10 +224,7 @@ export class PricingContextService {
     locationId: string,
     db: Prisma.TransactionClient,
   ): Promise<EditedBooking> {
-    const booking = await db.booking.findUnique({
-      where: { id: bookingId },
-      select: { id: true, locationId: true, createdAt: true, deletedAt: true },
-    });
+    const booking = await this.bookings.findEditRef(bookingId, db);
     if (
       !booking ||
       booking.deletedAt !== null ||
@@ -238,19 +240,7 @@ export class PricingContextService {
     edited: EditedBooking | null,
     db: Prisma.TransactionClient,
   ): Promise<boolean> {
-    const found = await db.booking.findFirst({
-      where: {
-        clientId: client.id,
-        deletedAt: null,
-        status: { not: BookingStatus.CANCELLED },
-        ...(edited && {
-          id: { not: edited.id },
-          createdAt: { lt: edited.createdAt },
-        }),
-      },
-      select: { id: true },
-    });
-    return found !== null;
+    return this.bookings.clientHasBookings(client.id, edited, db);
   }
 
   /** Other active orders of the client with a confirmed product line (clients are per brand). */

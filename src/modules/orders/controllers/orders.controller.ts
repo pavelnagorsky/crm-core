@@ -51,6 +51,8 @@ import { UpdateOrderStatusDto } from '../dto/update-order-status.dto.js';
 import { UpdateOrderDto } from '../dto/update-order.dto.js';
 import { PaymentInputDto } from '../../payments/dto/payment-input.dto.js';
 import { RefundInputDto } from '../../payments/dto/refund-input.dto.js';
+import { RefundSplitDto } from '../../payments/dto/refund-split.dto.js';
+import { RefundSplitRequestDto } from '../../payments/dto/refund-split-request.dto.js';
 import { VoidPaymentOperationDto } from '../../payments/dto/void-payment-operation.dto.js';
 import { OrderPaymentsFacade } from '../order-payments.facade.js';
 import { OrderCreationService } from '../services/order-creation.service.js';
@@ -285,16 +287,16 @@ export class OrdersController {
   @ApiOperation({
     summary: 'Create a product return for an active order',
     description:
-      'Money paid beyond the amount due after the return goes back in the same transaction (at most the return total), dated like the return, by refund.method. A paid order stays PAID; an underpaid one may keep what it got. The visit of a visit order is locked first.',
+      'The return total goes back in the same transaction, dated like the return: every sale is paid, payment marks are optional. The payment journal gets only what the marks brought beyond the amount due after the return, at most the return total (60 with 30 marked by card, 50 returned: 20 to the card, 30 unmarked). The method is not asked: that part goes to the journal the way the order was paid - certificates first, then card up to the card paid net of card refunds, then cash (refundParts in the preview); the rest goes back with no journal record (refundUnmarkedAmount). Never refused by the marks. The visit of a visit order is locked first.',
   })
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
   @ApiBadRequestResponse({
     description:
-      'ORDER_RETURN_REFUND_REQUIRED: money goes back with this return and refund is missing. PAYMENT_DATE_INVALID: the return date is outside the payment date bounds',
+      'PAYMENT_DATE_INVALID: the return date is outside the payment date bounds',
   })
   @ApiConflictResponse({
     description:
-      'Order item cannot be returned. PAYMENT_REFUND_EXCEEDS_PAID: the refund method was paid less; responseValue { paidAmount, method }',
+      'Order item cannot be returned.',
   })
   @Permissions(Write(Claim.ORDER_RETURN))
   @Post(':orderId/returns')
@@ -371,6 +373,27 @@ export class OrdersController {
   }
 
   @ApiOperation({
+    summary: 'How a refund of an order would go back',
+    description:
+      'The split of the amount by how the order was paid, the same as the refund makes: certificates first, then card up to the card paid net of card refunds, then cash. Parts cover at most refundableAmount, what the payment marks brought in net of their refunds; unmarkedAmount is the rest, which this refund refuses (a product return gives it back unmarked).',
+  })
+  @ApiOkResponse({ type: ApiResponse(RefundSplitDto) })
+  @ApiNotFoundResponse({ description: 'Order not found' })
+  @Permissions(Write(Claim.ORDER))
+  @Get(':orderId/refund-split')
+  async refundSplit(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Query() query: RefundSplitRequestDto,
+  ): Promise<BaseResponseDto<RefundSplitDto>> {
+    return BaseResponseDto.success(
+      RefundSplitDto.fromPreview(
+        await this.orderPayments.refundSplit(locationId, orderId, query.amount),
+      ),
+    );
+  }
+
+  @ApiOperation({
     summary: 'Refund money of an order',
     description:
       'A new money movement on its own date (default now); the day of the original payment does not change. Works for sales and visit orders.',
@@ -380,7 +403,7 @@ export class OrdersController {
   @ApiNotFoundResponse({ description: 'Order not found' })
   @ApiConflictResponse({
     description:
-      'PAYMENT_REFUND_EXCEEDS_PAID: the amount is above what this method brought in net of its refunds (and the paid amount); responseValue { paidAmount, method }. PAYMENT_IDEMPOTENCY_CONFLICT: responseValue { operationId }',
+      'PAYMENT_REFUND_EXCEEDS_PAID: the amount is above what the order brought in net of its refunds; responseValue { paidAmount }. PAYMENT_IDEMPOTENCY_CONFLICT: responseValue { operationId }',
   })
   @Permissions(Write(Claim.ORDER))
   @Post(':orderId/refunds')

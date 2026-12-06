@@ -27,6 +27,8 @@ import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.cons
 import { PaymentChange } from '../../payments/interfaces/payment-change.interface.js';
 import { PaymentsFacade } from '../../payments/payments.facade.js';
 import { assertPaymentDate } from '../../payments/rules/payment-occurred-at.rules.js';
+import { untrackedRefundSplit } from '../../payments/rules/refund-split.rules.js';
+import { isMoneyTracked } from '../../payments/rules/payment-tracking.rules.js';
 import { LockedOrder } from '../interfaces/locked-order.interface.js';
 import { OrderReturnResult } from '../interfaces/order-return-result.interface.js';
 import {
@@ -72,7 +74,7 @@ export class OrderReturnService {
           requestHash,
         },
         async () => {
-          // After the key: booking first, then the order (the refund depends on the visit's services).
+          // After the key: booking first, then the order, the lock order of every order write.
           const { order, visit } = await this.locks.lockOrderWithVisit(
             tx,
             locationId,
@@ -150,7 +152,7 @@ export class OrderReturnService {
             tx,
             { order: updated, visit },
             orderReturn,
-            dto,
+            dto.idempotencyKey,
             requestHash,
             actor,
           );
@@ -198,11 +200,24 @@ export class OrderReturnService {
         (sum, line) => sum.plus(line.lineTotal),
         new Prisma.Decimal(0),
       );
-      const refundAmount = returnRefundAmount(
+      // Every sale is paid: the whole return goes back; the marks say how much of it and how.
+      const refundAmount = totalAmount;
+      const marked = returnRefundAmount(
         await this.payments.paidAmount(tx, orderId),
         lockedOrderAmountDue(locked).minus(totalAmount),
         totalAmount,
       );
+      const split = refundAmount.gt(0)
+        ? await this.payments.refundSplit(orderId, marked, tx)
+        : null;
+      const whole = split && {
+        ...split,
+        unmarked: refundAmount.minus(
+          split.parts.reduce((sum, part) => sum.plus(part.amount), new Prisma.Decimal(0)),
+        ),
+      };
+      const tracked = isMoneyTracked(await this.locations.getPaymentTracking(locationId));
+      const refundSplit = whole && !tracked ? untrackedRefundSplit(whole) : whole;
       return {
         items: lines.map((line) => ({
           orderItemId: line.orderItemId,
@@ -213,21 +228,24 @@ export class OrderReturnService {
         })),
         totalAmount,
         refundAmount,
+        refundSplit,
       };
     });
   }
 
   /**
-   * Money goes back together with the goods: what was paid beyond the amount due after the
-   * return, at most the return total, dated like the return. Money that was never received
-   * is not refunded. `refund` is required only when something goes back; otherwise it is
-   * ignored, since the client asks for the method whenever something is paid.
+   * Money goes back together with the goods: the return total, dated like the return (every
+   * sale is paid). The journal gets only what the payment marks brought beyond the amount due
+   * after the return (`returnRefundAmount`), split by how the order was paid (certificates,
+   * then card, then cash); the rest goes back unmarked, with no record. Example: 60 with 30
+   * marked by card, 50 returned (10 due) - 20 to the card, 30 unmarked. Null when nothing is
+   * journaled.
    */
   private async refundWithReturn(
     tx: Prisma.TransactionClient,
     locked: LockedOrder,
     orderReturn: Prisma.OrderReturnGetPayload<{ include: { items: true } }>,
-    dto: CreateOrderReturnDto,
+    idempotencyKey: string,
     requestHash: string,
     actor: AuditActor,
   ): Promise<PaymentChange | null> {
@@ -242,24 +260,17 @@ export class OrderReturnService {
       returnTotal,
     );
     if (amount.lte(0)) return null;
-    if (!dto.refund)
-      throw new AppException(
-        ErrorCode.ORDER_RETURN_REFUND_REQUIRED,
-        HttpStatus.BAD_REQUEST,
-      );
     // The same bounds as any payment date.
     assertPaymentDate(orderReturn.occurredAt, new Date());
-    return this.payments.refund(tx, {
+    return this.payments.refundMarked(tx, {
       locationId: order.locationId,
       orderId: order.id,
       bookingId: order.bookingId,
       currency: order.currency,
-      method: dto.refund.method,
-      accountId: dto.refund.accountId ?? null,
       amount,
       occurredAt: orderReturn.occurredAt,
       reason: orderReturn.reason,
-      idempotencyKey: NESTED_PAYMENT_KEY_PREFIX.RETURN + dto.idempotencyKey,
+      idempotencyKey: NESTED_PAYMENT_KEY_PREFIX.RETURN + idempotencyKey,
       requestHash,
       orderReturnId: orderReturn.id,
       actor,
@@ -374,12 +385,6 @@ export class OrderReturnService {
             .sort((left, right) =>
               left.orderItemId.localeCompare(right.orderItemId),
             ),
-          refund: dto.refund
-            ? {
-                method: dto.refund.method,
-                accountId: dto.refund.accountId ?? null,
-              }
-            : null,
         }),
       )
       .digest('hex');

@@ -25,7 +25,8 @@ import { LOYALTY_CABINET_TRANSACTION } from '../../loyalty-cabinet/constants/loy
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { AbonementLedgerService } from '../../loyalty/services/abonement-ledger.service.js';
-import { PaymentMethod } from '../../payments/enums/payment-method.enum.js';
+import { RefundSplitPreview } from '../../payments/interfaces/refund-split-preview.interface.js';
+import { PaymentsFacade } from '../../payments/payments.facade.js';
 import { resolvePaymentDate } from '../../payments/rules/payment-occurred-at.rules.js';
 import { isMoneyTracked } from '../../payments/rules/payment-tracking.rules.js';
 import { AbonementReleasePreviewRequestDto } from '../dto/abonement-release-preview-request.dto.js';
@@ -34,15 +35,19 @@ import { EndAbonementFreezeDto } from '../dto/end-abonement-freeze.dto.js';
 import { FreezeAbonementDto } from '../dto/freeze-abonement.dto.js';
 import { RefundAbonementDto } from '../dto/refund-abonement.dto.js';
 import { WriteOffAbonementDto } from '../dto/write-off-abonement.dto.js';
-import { AbonementRefundMethod } from '../enums/abonement-refund-method.enum.js';
 import { AbonementReleaseOperation } from '../enums/abonement-release-operation.enum.js';
-import { AbonementFrozen, AbonementVisitWrittenOff } from '../events/abonement.events.js';
+import {
+  AbonementFrozen,
+  AbonementVisitWrittenOff,
+} from '../events/abonement.events.js';
 import { AbonementOperationResult } from '../interfaces/abonement-operation-result.interface.js';
 import { AbonementRefundPreview } from '../interfaces/abonement-refund-preview.interface.js';
 import { AbonementUsedVisit } from '../interfaces/abonement-used-visit.interface.js';
-import { frozenPayload, writtenOffPayload } from '../rules/abonement-audit.rules.js';
 import {
-  assertRefundMethod,
+  frozenPayload,
+  writtenOffPayload,
+} from '../rules/abonement-audit.rules.js';
+import {
   assertRefundWithinPrice,
   refundAmounts,
   refundRequestHash,
@@ -73,6 +78,7 @@ export class AbonementOperationsService {
     private readonly bookings: BookingsFacade,
     private readonly clients: ClientsService,
     private readonly locations: LocationService,
+    private readonly payments: PaymentsFacade,
     private readonly reads: AbonementReadService,
     private readonly events: LoyaltyAccountEventsService,
   ) {}
@@ -87,9 +93,16 @@ export class AbonementOperationsService {
     if (dto.operation !== AbonementReleaseOperation.FREEZE)
       return this.bookings.previewAbonementRelease(accountId, {});
     if (!dto.from || !dto.to)
-      throw new AppException(ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST, [
-        { field: dto.from ? 'to' : 'from', error: 'from and to are required for FREEZE' },
-      ]);
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        HttpStatus.BAD_REQUEST,
+        [
+          {
+            field: dto.from ? 'to' : 'from',
+            error: 'from and to are required for FREEZE',
+          },
+        ],
+      );
     return this.bookings.previewAbonementRelease(accountId, {
       from: dto.from,
       to: dto.to,
@@ -111,7 +124,12 @@ export class AbonementOperationsService {
     const reason = dto.reason?.trim() || null;
     const now = new Date();
     const releasedBookings = await this.db.$transaction(async (tx) => {
-      const before = await this.operations.lockOwned(tx, POLICY, brandId, accountId);
+      const before = await this.operations.lockOwned(
+        tx,
+        POLICY,
+        brandId,
+        accountId,
+      );
       const result = await this.ledger.freeze(tx, {
         accountId,
         startDate: dto.startDate,
@@ -124,7 +142,14 @@ export class AbonementOperationsService {
         from: dto.startDate,
         to: dto.endDate,
       });
-      await this.publishFrozen(tx, before, result.account, result.freeze, reason, actor);
+      await this.publishFrozen(
+        tx,
+        before,
+        result.account,
+        result.freeze,
+        reason,
+        actor,
+      );
       return released;
     }, LOYALTY_CABINET_TRANSACTION);
     return this.result(brandId, accountId, releasedBookings);
@@ -144,7 +169,12 @@ export class AbonementOperationsService {
     await this.reads.findRow(brandId, accountId);
     const now = new Date();
     await this.db.$transaction(async (tx) => {
-      const before = await this.operations.lockOwned(tx, POLICY, brandId, accountId);
+      const before = await this.operations.lockOwned(
+        tx,
+        POLICY,
+        brandId,
+        accountId,
+      );
       const result = await this.ledger.endFreeze(tx, {
         accountId,
         freezeId,
@@ -153,7 +183,14 @@ export class AbonementOperationsService {
         actor,
       });
       if (result.changed)
-        await this.publishFrozen(tx, before, result.account, result.freeze, null, actor);
+        await this.publishFrozen(
+          tx,
+          before,
+          result.account,
+          result.freeze,
+          null,
+          actor,
+        );
     }, LOYALTY_CABINET_TRANSACTION);
     return this.result(brandId, accountId, []);
   }
@@ -192,7 +229,10 @@ export class AbonementOperationsService {
   ): Promise<AbonementOperationResult> {
     const row = await this.reads.findRow(brandId, accountId);
     if (!row.validUntil)
-      throw new AppException(ErrorCode.ABONEMENT_NOT_STARTED, HttpStatus.CONFLICT);
+      throw new AppException(
+        ErrorCode.ABONEMENT_NOT_STARTED,
+        HttpStatus.CONFLICT,
+      );
     await this.operations.extend(POLICY, {
       brandId,
       account: row,
@@ -221,19 +261,32 @@ export class AbonementOperationsService {
         ? row.counters[0]
         : undefined;
     if (!counter)
-      throw new AppException(ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST, [
-        {
-          field: 'counterId',
-          error: dto.counterId
-            ? 'counterId is not a counter of this abonement'
-            : 'counterId is required for a per-service abonement',
-        },
-      ]);
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        HttpStatus.BAD_REQUEST,
+        [
+          {
+            field: 'counterId',
+            error: dto.counterId
+              ? 'counterId is not a counter of this abonement'
+              : 'counterId is required for a per-service abonement',
+          },
+        ],
+      );
     const reason = dto.reason.trim();
     await this.db.$transaction(async (tx) => {
-      const before = await this.operations.lockOwned(tx, POLICY, brandId, accountId);
-      if (await this.ledger.writeOffDone(tx, accountId, dto.idempotencyKey)) return;
-      const { byCounter: reserved } = await this.loyalty.abonementReserve([accountId], { tx });
+      const before = await this.operations.lockOwned(
+        tx,
+        POLICY,
+        brandId,
+        accountId,
+      );
+      if (await this.ledger.writeOffDone(tx, accountId, dto.idempotencyKey))
+        return;
+      const { byCounter: reserved } = await this.loyalty.abonementReserve(
+        [accountId],
+        { tx },
+      );
       const after = await this.ledger.writeOff(tx, {
         accountId,
         counterId: counter.id,
@@ -255,7 +308,13 @@ export class AbonementOperationsService {
         actor,
         accountPublication(
           AbonementVisitWrittenOff,
-          { accountId, counterId: counter.id, visits: -dto.visits, balance, bookingId: null },
+          {
+            accountId,
+            counterId: counter.id,
+            visits: -dto.visits,
+            balance,
+            bookingId: null,
+          },
           {
             eventType: AuditEvent.ABONEMENT_WRITTEN_OFF,
             payload: writtenOffPayload(
@@ -271,6 +330,23 @@ export class AbonementOperationsService {
       );
     }, LOYALTY_CABINET_TRANSACTION);
     return this.result(brandId, accountId, []);
+  }
+
+  /**
+   * How a refund of `amount` at «Вернуть» would go to the payments of the sale: the same split
+   * as the refund makes. Null where the sale location does not track payments.
+   */
+  async refundSplit(
+    brandId: string,
+    accountId: string,
+    amount: string,
+  ): Promise<RefundSplitPreview | null> {
+    const row = await this.reads.findRow(brandId, accountId);
+    const tracking = await this.locations.getPaymentTracking(
+      row.soldLocationId,
+    );
+    if (!isMoneyTracked(tracking)) return null;
+    return this.payments.refundSplit(row.orderId, MoneyUtils.decimal(amount));
   }
 
   /** What «Вернуть» offers: the price, the used visits and the two suggested amounts. */
@@ -318,13 +394,10 @@ export class AbonementOperationsService {
       return this.result(brandId, accountId, []);
     const price = row.abonement?.price ?? ZERO;
     const amount = MoneyUtils.decimal(dto.amount);
-    const method = dto.method ?? null;
     const reason = dto.reason.trim();
     assertRefundWithinPrice(amount, price);
-    assertRefundMethod(
-      method,
-      isMoneyTracked(await this.locations.getPaymentTracking(row.soldLocationId)),
-      amount,
+    const tracked = isMoneyTracked(
+      await this.locations.getPaymentTracking(row.soldLocationId),
     );
     const now = new Date();
     const { timezone } = await this.locations.getLocale(row.soldLocationId);
@@ -333,7 +406,6 @@ export class AbonementOperationsService {
       accountId,
       reason,
       amount,
-      method,
       occurredAt: dto.occurredAt ?? null,
     });
     const releasedBookings = await this.operations.voidWithRefund(
@@ -343,8 +415,7 @@ export class AbonementOperationsService {
         account: row,
         reason,
         amount,
-        method:
-          method && (method === AbonementRefundMethod.CASH ? PaymentMethod.CASH : PaymentMethod.CARD),
+        tracked,
         refundAt,
         idempotencyKey: dto.idempotencyKey,
         requestHash,
@@ -364,7 +435,11 @@ export class AbonementOperationsService {
     accountId: string,
     range: { from?: string; to?: string },
   ): Promise<ReleasedAbonementBooking[]> {
-    const items = await this.bookings.previewAbonementRelease(accountId, range, tx);
+    const items = await this.bookings.previewAbonementRelease(
+      accountId,
+      range,
+      tx,
+    );
     return items.map(({ bookingId, startAt, serviceTitle }) => ({
       bookingId,
       startAt,
@@ -378,7 +453,10 @@ export class AbonementOperationsService {
     accountId: string,
     releasedBookings: ReleasedAbonementBooking[],
   ): Promise<AbonementOperationResult> {
-    return { view: await this.reads.detail(brandId, accountId), releasedBookings };
+    return {
+      view: await this.reads.detail(brandId, accountId),
+      releasedBookings,
+    };
   }
 
   /** `loyalty.abonement-frozen` with the audit entry, for a freeze and for its early end. */
@@ -401,7 +479,9 @@ export class AbonementOperationsService {
           freezeId: freeze.id,
           startDate: TimeUtils.dateOnlyStr(freeze.startDate),
           endDate: TimeUtils.dateOnlyStr(freeze.endDate),
-          validUntil: after.validUntil ? TimeUtils.dateOnlyStr(after.validUntil) : '',
+          validUntil: after.validUntil
+            ? TimeUtils.dateOnlyStr(after.validUntil)
+            : '',
         },
         {
           eventType: AuditEvent.ABONEMENT_FROZEN,
@@ -441,28 +521,34 @@ export class AbonementOperationsService {
     const visitPrice = (counterId: string | null) =>
       counters.find((counter) => counter.id === counterId)?.visitPrice ?? ZERO;
     const used: AbonementUsedVisit[] = [];
-    const visitLines = lines.filter((line) => line.kind !== LoyaltyEntryKind.WRITE_OFF);
+    const visitLines = lines.filter(
+      (line) => line.kind !== LoyaltyEntryKind.WRITE_OFF,
+    );
     const net = netVisitsByItem(visitLines);
-    const itemIds = [...net].filter(([, visits]) => visits > 0).map(([id]) => id);
-    const items = itemIds.length
-      ? await this.db.bookingItem.findMany({
-          where: { id: { in: itemIds } },
-          select: { id: true, listPrice: true },
-        })
-      : [];
-    const listPrice = new Map(items.map((item) => [item.id, item.listPrice]));
+    const itemIds = [...net]
+      .filter(([, visits]) => visits > 0)
+      .map(([id]) => id);
+    const listPrice = await this.bookings.itemListPrices(itemIds);
     for (const itemId of itemIds) {
-      const itemLines = visitLines.filter((line) => line.bookingItemId === itemId);
+      const itemLines = visitLines.filter(
+        (line) => line.bookingItemId === itemId,
+      );
       used.push({
         visits: net.get(itemId) ?? 0,
-        value: itemLines.reduce((sum, line) => sum.minus(line.value ?? 0), ZERO),
+        value: itemLines.reduce(
+          (sum, line) => sum.minus(line.value ?? 0),
+          ZERO,
+        ),
         regularPrice:
           listPrice.get(itemId) ?? visitPrice(itemLines[0]?.counterId ?? null),
       });
     }
     // Lines of an item that was removed from its booking keep their counter, not the item.
     const orphan = visitLines.filter((line) => !line.bookingItemId);
-    const orphanVisits = -orphan.reduce((sum, line) => sum + line.amount.toNumber(), 0);
+    const orphanVisits = -orphan.reduce(
+      (sum, line) => sum + line.amount.toNumber(),
+      0,
+    );
     if (orphanVisits > 0)
       used.push({
         visits: orphanVisits,

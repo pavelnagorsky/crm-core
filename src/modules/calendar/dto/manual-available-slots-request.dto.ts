@@ -57,7 +57,7 @@ export class ManualAvailableSlotsRequestDto extends AvailableSlotsRequestDto {
     format: 'uuid',
     required: false,
     description:
-      'Booking being edited. Uses its saved services, staff and intervals instead of the current catalog; all linked calendar events are excluded.',
+      'Booking being edited. Uses its saved services, staff and intervals instead of the current catalog; its own items do not block the move.',
   })
   @IsOptional()
   @IsUUID()

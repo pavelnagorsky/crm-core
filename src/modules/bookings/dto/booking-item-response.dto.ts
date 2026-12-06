@@ -54,7 +54,8 @@ export class BookingItemResponseDto {
   @ApiProperty({
     type: () => BookingItemAdjustmentResponseDto,
     nullable: true,
-    description: 'The PROMOTION or CLIENT_DISCOUNT layer of adjustments; null without a discount',
+    description:
+      'The PROMOTION or CLIENT_DISCOUNT layer of adjustments; null without a discount',
   })
   discount: BookingItemAdjustmentResponseDto | null;
 
@@ -93,9 +94,6 @@ export class BookingItemResponseDto {
 
   @ApiProperty({ type: Date })
   endAt: Date;
-
-  @ApiProperty({ type: String, nullable: true })
-  calendarEventId: string | null;
 
   static fromEntity(item: BookingItemWithAdjustments): BookingItemResponseDto {
     const dto = new BookingItemResponseDto();
@@ -145,7 +143,6 @@ export class BookingItemResponseDto {
     dto.staffName = item.staffName;
     dto.startAt = item.startAt;
     dto.endAt = item.endAt;
-    dto.calendarEventId = item.calendarEventId;
     return dto;
   }
 }

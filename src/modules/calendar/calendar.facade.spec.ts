@@ -24,8 +24,12 @@ import { CalendarCalculator } from './calculators/calendar.calculator.js';
 import { CalendarFacade } from './calendar.facade.js';
 import { GetCalendarRequestDto } from './dto/get-calendar-request.dto.js';
 import { UpdateCalendarEventDto } from './dto/update-calendar-event.dto.js';
+import { BookingOccupancyService } from '../bookings/services/read/booking-occupancy.service.js';
+import { SlotEngine } from './calculators/slot-engine.js';
+import { CalendarItemType } from './enums/calendar-item-type.enum.js';
+import { AvailabilityLoader } from './services/availability/availability-loader.service.js';
 import { CalendarAvailabilityService } from './services/availability/calendar-availability.service.js';
-import { BookingCalendarEventService } from './services/events/booking-calendar-event.service.js';
+import { SlotSelectionService } from './services/availability/slot-selection.service.js';
 import { CalendarEventService } from './services/events/calendar-event.service.js';
 import { CalendarViewBuilderService } from './services/view/calendar-view-builder.service.js';
 
@@ -87,8 +91,14 @@ describe('CalendarFacade.update', () => {
       providers: [
         CalendarFacade,
         CalendarEventService,
-        BookingCalendarEventService,
         CalendarAvailabilityService,
+        SlotSelectionService,
+        AvailabilityLoader,
+        SlotEngine,
+        {
+          provide: BookingOccupancyService,
+          useValue: { listBooked: vi.fn().mockResolvedValue([]) },
+        },
         CalendarViewBuilderService,
         { provide: DatabaseService, useValue: db },
         { provide: StaffService, useValue: {} },
@@ -112,7 +122,6 @@ describe('CalendarFacade.update', () => {
         location: { deletedAt: null, brand: { deletedAt: null } },
         id: 'event-1',
         locationId: 'biz',
-        type: { not: 'BOOKING' },
       },
     });
     expect(tx.calendarEventCancelledOccurrence.upsert).toHaveBeenCalledWith({
@@ -174,8 +183,14 @@ describe('CalendarFacade.moveOccurrence', () => {
       providers: [
         CalendarFacade,
         CalendarEventService,
-        BookingCalendarEventService,
         CalendarAvailabilityService,
+        SlotSelectionService,
+        AvailabilityLoader,
+        SlotEngine,
+        {
+          provide: BookingOccupancyService,
+          useValue: { listBooked: vi.fn().mockResolvedValue([]) },
+        },
         CalendarViewBuilderService,
         { provide: DatabaseService, useValue: db },
         { provide: StaffService, useValue: {} },
@@ -304,11 +319,6 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
   const services = {
     resolveServicesForAvailability: vi.fn(() => db.service.findMany()),
   };
-  const compute = {
-    groupShiftsByStaffDate: vi.fn().mockReturnValue(new Map()),
-    expandBlockEvents: vi.fn().mockReturnValue(new Map()),
-    collectSlotsForDate: vi.fn().mockReturnValue([]),
-  };
 
   let service: CalendarFacade;
 
@@ -329,25 +339,33 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
       { id: 'service-1', durationMinutes: 30, bufferMinutes: 0 },
     ]);
     db.staffShift.findMany.mockResolvedValue([
-      { staffId: 'staff-1', date: new Date('2026-09-28T00:00:00.000Z') },
+      {
+        staffId: 'staff-1',
+        date: new Date('2026-09-28T00:00:00.000Z'),
+        startTime: new Date('1970-01-01T09:00:00Z'),
+        endTime: new Date('1970-01-01T09:30:00Z'),
+      },
     ]);
     db.calendarEvent.findMany.mockResolvedValue([]);
-    compute.groupShiftsByStaffDate.mockReturnValue(new Map());
-    compute.expandBlockEvents.mockReturnValue(new Map());
-    compute.collectSlotsForDate.mockReturnValue([9 * 60]);
 
     const module = await Test.createTestingModule({
       providers: [
         CalendarFacade,
         CalendarEventService,
-        BookingCalendarEventService,
         CalendarAvailabilityService,
+        SlotSelectionService,
+        AvailabilityLoader,
+        SlotEngine,
+        {
+          provide: BookingOccupancyService,
+          useValue: { listBooked: vi.fn().mockResolvedValue([]) },
+        },
         CalendarViewBuilderService,
         { provide: DatabaseService, useValue: db },
         { provide: StaffService, useValue: staff },
         { provide: LocationService, useValue: location },
         { provide: ServiceCatalogFacade, useValue: services },
-        { provide: CalendarCalculator, useValue: compute },
+        CalendarCalculator,
         { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
       ],
     }).compile();
@@ -371,37 +389,9 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
         staffId: { in: ['staff-1'] },
         date: {
           gte: TimeUtils.dateOnly('2026-09-28'),
-          lte: new Date('2026-09-30T23:59:59.999Z'),
+          lte: TimeUtils.dateOnly('2026-09-30'),
         },
       },
-    });
-    expect(compute.collectSlotsForDate).toHaveBeenCalledWith(
-      '2026-09-28',
-      [{ id: 'staff-1' }],
-      expect.any(Map),
-      expect.any(Map),
-      0,
-      30,
-      30,
-    );
-  });
-
-  it('excludes the edited booking calendar events from manual slot blocking', async () => {
-    await service.getManualAvailableSlots(
-      'biz',
-      {
-        serviceId: 'service-1',
-        from: '2026-09-01',
-        to: '2026-09-30',
-        bookingId: '28ea07df-62d3-4738-93b3-1560a3517213',
-      },
-      ['event-1', 'event-2'],
-    );
-    expect(db.calendarEvent.findMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        id: { notIn: ['event-1', 'event-2'] },
-      }),
-      include: { cancelledOccurrences: { select: { occurrenceDate: true } } },
     });
   });
 
@@ -501,18 +491,21 @@ describe('CalendarFacade.getCalendar', () => {
       timezone: 'Europe/Moscow',
       currency: 'RUB',
     });
-    bookings.listForCalendar.mockResolvedValue({
-      bookings: [],
-      linkedEventIds: [],
-    });
+    bookings.listForCalendar.mockResolvedValue({ bookings: [] });
     staff.namesByIds.mockResolvedValue(new Map());
     staff.listActiveWithServices.mockResolvedValue([]);
     const module = await Test.createTestingModule({
       providers: [
         CalendarFacade,
         CalendarEventService,
-        BookingCalendarEventService,
         CalendarAvailabilityService,
+        SlotSelectionService,
+        AvailabilityLoader,
+        SlotEngine,
+        {
+          provide: BookingOccupancyService,
+          useValue: { listBooked: vi.fn().mockResolvedValue([]) },
+        },
         CalendarViewBuilderService,
         CalendarCalculator,
         { provide: DatabaseService, useValue: db },
@@ -651,14 +644,8 @@ describe('CalendarFacade.getCalendar', () => {
     });
   });
 
-  it('projects a booking once and hides the calendar row that points at it', async () => {
+  it('shows a booking from its items next to the blocks', async () => {
     db.calendarEvent.findMany.mockResolvedValue([
-      oneTime(
-        'shadow',
-        '2026-09-22T07:00:00.000Z',
-        '2026-09-22T08:00:00.000Z',
-        { staffId: 'staff-1' },
-      ),
       oneTime('lunch', '2026-09-22T09:00:00.000Z', '2026-09-22T10:00:00.000Z', {
         title: 'Обед',
       }),
@@ -678,7 +665,6 @@ describe('CalendarFacade.getCalendar', () => {
           endAt: new Date('2026-09-22T08:00:00.000Z'),
         },
       ],
-      linkedEventIds: ['shadow'],
     });
 
     const result = await getCalendar({
@@ -694,7 +680,7 @@ describe('CalendarFacade.getCalendar', () => {
       }),
       {
         id: 'booking-1',
-        type: CalendarEventType.BOOKING,
+        type: CalendarItemType.BOOKING,
         status: BookingStatus.CONFIRMED,
         entityId: 'booking-1',
         staffId: 'staff-1',
@@ -718,14 +704,9 @@ describe('CalendarFacade.getCalendar', () => {
     );
   });
 
-  it('drops a cancelled booking and does not show its block', async () => {
-    db.calendarEvent.findMany.mockResolvedValue([
-      oneTime('shadow', '2026-09-22T07:00:00.000Z', '2026-09-22T08:00:00.000Z'),
-    ]);
-    bookings.listForCalendar.mockResolvedValue({
-      bookings: [],
-      linkedEventIds: ['shadow'],
-    });
+  it('drops a cancelled booking', async () => {
+    db.calendarEvent.findMany.mockResolvedValue([]);
+    bookings.listForCalendar.mockResolvedValue({ bookings: [] });
 
     const result = await getCalendar({
       from: '2026-09-21',

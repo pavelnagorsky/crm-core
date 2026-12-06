@@ -64,28 +64,6 @@ export function certificateNetAmount(
 }
 
 /**
- * The most that can go back by one method: what that method brought in net of its refunds
- * (for CERTIFICATE: that certificate, `accountId`), and never more than the paid amount
- * overall. Not below 0. A card payment is not given back in cash.
- */
-export function refundLimit(
-  records: readonly PaymentJournalRecord[],
-  method: PaymentMethod,
-  accountId: string | null = null,
-): Prisma.Decimal {
-  const totals = paymentTotals(records);
-  const byMethod =
-    method === PaymentMethod.CASH
-      ? totals.cashAmount
-      : method === PaymentMethod.CARD
-        ? totals.cardAmount
-        : accountId
-          ? certificateNetAmount(records, accountId)
-          : MoneyUtils.decimal(0);
-  return Prisma.Decimal.max(0, Prisma.Decimal.min(byMethod, totals.paidAmount));
-}
-
-/**
  * Derived payment state. Nothing about it is stored or changed automatically. `tracked`
  * (payment tracking of the location covers the visit or sale) only tells a missing payment
  * apart: NOT_SPECIFIED when tracked, NOT_TRACKED otherwise. Without tracking, certificate
@@ -138,37 +116,19 @@ export function paymentStatusOf(
 }
 
 /**
- * 409 PAYMENT_REFUND_EXCEEDS_PAID with `{ paidAmount, method }` (plus `accountId` for a
- * certificate) for a refund that is not positive or exceeds what its method can give back
- * (`refundLimit`).
+ * 409 PAYMENT_REFUND_EXCEEDS_PAID with `{ paidAmount }` for a refund that is not positive or
+ * exceeds what the order brought in net of its refunds (`refundSplit`).
  */
 export function assertRefundWithinLimit(
   amount: Prisma.Decimal,
   limit: Prisma.Decimal,
-  method: PaymentMethod,
-  accountId: string | null = null,
 ): void {
   if (amount.lte(0) || amount.gt(limit))
     throw new AppException(
       ErrorCode.PAYMENT_REFUND_EXCEEDS_PAID,
       HttpStatus.CONFLICT,
-      {
-        paidAmount: MoneyUtils.format(limit),
-        method,
-        ...(accountId && { accountId }),
-      },
+      { paidAmount: MoneyUtils.format(limit) },
     );
-}
-
-/** 400 VALIDATION_ERROR `accountId`: a CERTIFICATE refund names its certificate, others none. */
-export function assertRefundAccount(
-  method: PaymentMethod,
-  accountId: string | null | undefined,
-): void {
-  if ((method === PaymentMethod.CERTIFICATE) !== Boolean(accountId))
-    throw new AppException(ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST, {
-      field: 'accountId',
-    });
 }
 
 /** The operation of the active payment among the active records; null when there is none. */

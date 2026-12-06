@@ -14,6 +14,7 @@ import { defineDomainEvent } from '../src/modules/domain-events/define-domain-ev
 import { domainEventRoutesOf } from '../src/modules/domain-events/domain-event-routes.js';
 import type { DomainEventMessage } from '../src/modules/domain-events/interfaces/domain-event-message.interface.js';
 import { replayDomainEvent } from '../src/modules/domain-events/replay-domain-event.js';
+import { DomainEventDeadLetters } from '../src/modules/domain-events/services/domain-event-dead-letters.service.js';
 import { DomainEventMetrics } from '../src/modules/domain-events/services/domain-event-metrics.service.js';
 import { DomainEventPublisher } from '../src/modules/domain-events/services/domain-event-publisher.service.js';
 import {
@@ -234,6 +235,7 @@ describe.skipIf(!url)('Domain event bus on PostgreSQL', () => {
       jobQueue,
       config,
       new DomainEventMetrics(metrics, jobQueue),
+      new DomainEventDeadLetters(db as never, jobQueue),
     );
     await subscribers.onApplicationBootstrap();
     // Two quick attempts instead of six over minutes; the dead-letter queue stays as set up.
@@ -383,6 +385,7 @@ describe.skipIf(!url)('Domain event bus on PostgreSQL', () => {
       jobQueue,
       config,
       new DomainEventMetrics(new MetricsService(), jobQueue),
+      new DomainEventDeadLetters(db as never, jobQueue),
     );
     const id = await publisher.publish(db, HappenedV2, {
       actor,

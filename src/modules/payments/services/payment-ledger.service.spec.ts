@@ -419,14 +419,12 @@ describe('PaymentLedgerService.record with certificates', () => {
   });
 });
 
-describe('PaymentLedgerService.refund to a certificate', () => {
+describe('PaymentLedgerService.refund', () => {
   const refund = (overrides: Partial<RefundCommand> = {}): RefundCommand => ({
     locationId: 'location-1',
     orderId: 'order-1',
     bookingId: null,
     currency: 'BYN',
-    method: PaymentMethod.CERTIFICATE,
-    accountId: 'acc-a',
     amount: d('300'),
     occurredAt: new Date(),
     reason: null,
@@ -441,7 +439,7 @@ describe('PaymentLedgerService.refund to a certificate', () => {
     record(PaymentType.PAYMENT, '1000', 'op-paid', PaymentMethod.CARD),
   ];
 
-  it('writes a CERTIFICATE refund with the account and credits the certificate', async () => {
+  it('gives the certificate part back to the certificate first', async () => {
     const { tx, ledger, loyalty } = setup(paid, [account('acc-a')]);
     await ledger.refund(tx as never, refund());
     expect(createdParts(tx)).toEqual([
@@ -454,22 +452,56 @@ describe('PaymentLedgerService.refund to a certificate', () => {
     });
   });
 
-  it('refuses more than the certificate brought: 409 with the account', async () => {
+  it('splits the rest to card after the certificate', async () => {
+    const { tx, ledger, loyalty } = setup(paid, [account('acc-a')]);
+    await ledger.refund(tx as never, refund({ amount: d('700') }));
+    expect(createdParts(tx)).toEqual([
+      { method: PaymentMethod.CERTIFICATE, amount: '500.00', accountId: 'acc-a' },
+      { method: PaymentMethod.CARD, amount: '200.00', accountId: null },
+    ]);
+    expect(loyalty.refund).toHaveBeenCalledOnce();
+  });
+
+  it('refuses more than was paid: 409 with the paid amount', async () => {
     const { tx, ledger, loyalty } = setup(paid, [account('acc-a')]);
     await expect(
-      ledger.refund(tx as never, refund({ amount: d('500.01') })),
+      ledger.refund(tx as never, refund({ amount: d('1500.01') })),
     ).rejects.toMatchObject({
       errorCode: 'PAYMENT_REFUND_EXCEEDS_PAID',
-      payload: { paidAmount: '500.00', method: 'CERTIFICATE', accountId: 'acc-a' },
+      payload: { paidAmount: '1500.00' },
     });
     expect(loyalty.refund).not.toHaveBeenCalled();
   });
+});
 
-  it('requires the account with CERTIFICATE: 400', async () => {
-    const { tx, ledger } = setup(paid);
-    await expect(
-      ledger.refund(tx as never, refund({ accountId: null })),
-    ).rejects.toMatchObject({ errorCode: 'VALIDATION_ERROR' });
+describe('PaymentLedgerService.refundMarked', () => {
+  const refund = (amount: string): RefundCommand => ({
+    locationId: 'location-1',
+    orderId: 'order-1',
+    bookingId: null,
+    currency: 'BYN',
+    amount: d(amount),
+    occurredAt: new Date(),
+    reason: null,
+    idempotencyKey: 'key-3',
+    requestHash: 'hash-3',
+    orderReturnId: 'return-1',
+    actor,
+  });
+
+  it('records only the marked part: 30 card of 60, refund 50 - 30 to the card, 20 unmarked', async () => {
+    const { tx, ledger } = setup([record(PaymentType.PAYMENT, '30', 'op-paid', PaymentMethod.CARD)]);
+    const change = await ledger.refundMarked(tx as never, refund('50'));
+    expect(change).not.toBeNull();
+    expect(createdParts(tx)).toEqual([
+      { method: PaymentMethod.CARD, amount: '30.00', accountId: null },
+    ]);
+  });
+
+  it('writes nothing when no mark covers any of it, never 409', async () => {
+    const { tx, ledger } = setup([]);
+    await expect(ledger.refundMarked(tx as never, refund('50'))).resolves.toBeNull();
+    expect(tx.paymentOperation.create).not.toHaveBeenCalled();
   });
 });
 

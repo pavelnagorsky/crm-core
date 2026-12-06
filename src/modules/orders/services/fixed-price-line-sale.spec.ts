@@ -147,6 +147,7 @@ describe('FixedPriceLineSale of abonements', () => {
       const { service } = setup();
       const at = new Date('2026-12-04T10:00:00Z');
       const [item] = service.orderItems(
+        'location-1',
         [
           {
             terms: terms(AbonementStartMode.ON_SALE),

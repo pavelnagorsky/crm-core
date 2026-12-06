@@ -253,10 +253,12 @@ export class OrderCreationService {
           create: [
             ...draft.items,
             ...this.fixedSales.certificates.orderItems(
+              locationId,
               certificates,
               draft.occurredAt,
             ),
             ...this.fixedSales.abonements.orderItems(
+              locationId,
               abonements,
               draft.occurredAt,
             ),

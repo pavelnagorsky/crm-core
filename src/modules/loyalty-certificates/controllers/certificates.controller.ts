@@ -43,6 +43,8 @@ import { ExtendCertificateDto } from '../dto/extend-certificate.dto.js';
 import { LoyaltyEntryDto } from '../dto/loyalty-entry.dto.js';
 import { LoyaltyEntrySearchResponseDto } from '../dto/loyalty-entry-search-response.dto.js';
 import { VoidCertificateDto } from '../dto/void-certificate.dto.js';
+import { RefundSplitDto } from '../../payments/dto/refund-split.dto.js';
+import { RefundSplitRequestDto } from '../../payments/dto/refund-split-request.dto.js';
 import { CertificateExportService } from '../services/certificate-export.service.js';
 import { CertificateOperationsService } from '../services/certificate-operations.service.js';
 import { CertificateReadService } from '../services/certificate-read.service.js';
@@ -202,18 +204,38 @@ export class CertificatesController {
   }
 
   @ApiOperation({
+    summary: 'How a refund at the void would go back',
+    description:
+      'The split of the amount by how the sale order was paid, the same as the void makes: certificates, then card up to the card paid net of card refunds, then cash, for the part the payment marks cover; unmarkedAmount is the rest, which goes back with no journal record. parts are empty and the amounts null where the sale location does not track payments.',
+  })
+  @ApiOkResponse({ type: ApiResponse(RefundSplitDto) })
+  @Permissions(Write(Claim.LOYALTY_MANAGE))
+  @Get(':id/refund-split')
+  async refundSplit(
+    @Param('brandId', ParseUUIDPipe) brandId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: RefundSplitRequestDto,
+  ): Promise<BaseResponseDto<RefundSplitDto>> {
+    return BaseResponseDto.success(
+      RefundSplitDto.fromPreview(
+        await this.operations.refundSplit(brandId, id, query.amount),
+      ),
+    );
+  }
+
+  @ApiOperation({
     summary: 'Void a certificate, with an optional refund of money',
     description:
-      'A VOID line for the whole balance; it cannot be undone. A refund works with payment tracking on or off: its amount is written on the VOID line (refundAmount), dated the refund day, and counts in revenue. Where the sale location tracks payments the refund also becomes a REFUND of the sale order at the sale location, in the same transaction, with the void reason and the same date. A void that was done already returns 200 without changes.',
+      'A VOID line for the whole balance; it cannot be undone. A refund works with payment tracking on or off: its amount is written on the VOID line (refundAmount), dated the refund day, and counts in revenue. Where the sale location tracks payments the refund also becomes a REFUND of the sale order at the sale location, in the same transaction, with the void reason and the same date, split by how the sale was paid (GET refund-split), for the part the payment marks cover; the rest goes back unmarked, with no journal record. Capped by the balance only, never by the marks. A void that was done already returns 200 without changes.',
   })
   @ApiOkResponse({ type: ApiResponse(CertificateDto) })
   @ApiBadRequestResponse({
     description:
-      'VALIDATION_ERROR { field: refund.method }: no method where the sale location tracks payments, or a method where it does not. PAYMENT_DATE_INVALID.',
+      'PAYMENT_DATE_INVALID.',
   })
   @ApiConflictResponse({
     description:
-      'CERTIFICATE_REFUND_EXCEEDS_BALANCE { balance }; PAYMENT_REFUND_EXCEEDS_PAID (tracked payments only); PAYMENT_IDEMPOTENCY_CONFLICT (tracked payments only).',
+      'CERTIFICATE_REFUND_EXCEEDS_BALANCE { balance }; PAYMENT_IDEMPOTENCY_CONFLICT (tracked payments only).',
   })
   @Permissions(Write(Claim.LOYALTY_MANAGE))
   @Post(':id/void')

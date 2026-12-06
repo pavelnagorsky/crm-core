@@ -14,7 +14,7 @@ const log = {
   create: vi.fn(),
   requeue: vi.fn(),
 };
-const queue = { ready: true, send: vi.fn() };
+const queue = { send: vi.fn() };
 const delivery = {
   clientNotificationsEnabled: true,
   isMuted: vi.fn(),
@@ -39,7 +39,6 @@ const meta = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  queue.ready = true;
   delivery.clientNotificationsEnabled = true;
   delivery.isMuted.mockReturnValue(false);
   log.create.mockImplementation(async (input) => ({ id: 'm1', ...input }));
@@ -79,16 +78,6 @@ describe('EmailOutboxService.enqueue', () => {
     });
     expect(queue.send).not.toHaveBeenCalled();
   });
-
-  it('logs the email without a job while the queue is down', async () => {
-    queue.ready = false;
-    await service.enqueue(content, meta);
-    expect(log.create.mock.calls[0][0]).toMatchObject({
-      status: EmailStatus.QUEUED,
-      jobId: null,
-    });
-    expect(queue.send).not.toHaveBeenCalled();
-  });
 });
 
 describe('EmailOutboxService.retry', () => {
@@ -122,12 +111,5 @@ describe('EmailOutboxService.retry', () => {
       [{ messageId: 'm1', jobId: expect.any(String) }],
       tx,
     );
-  });
-
-  it('leaves retried emails for the orphan pass while the queue is down', async () => {
-    queue.ready = false;
-    await service.retry([failed('m1')], 'admin-1');
-    expect(log.requeue).toHaveBeenCalledWith('m1', null, 'admin-1', tx);
-    expect(queue.send).not.toHaveBeenCalled();
   });
 });

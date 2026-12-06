@@ -5,12 +5,10 @@ import { PaymentStatus } from '../enums/payment-status.enum.js';
 import { thrownAppException } from '../testing/thrown-app-exception.js';
 import {
   activePaymentOperationId,
-  assertRefundAccount,
   assertRefundWithinLimit,
   paymentStatus,
   paymentStatusOf,
   paymentTotals,
-  refundLimit,
 } from './payment-state.rules.js';
 
 const d = (value: string | number) => new Prisma.Decimal(value);
@@ -195,82 +193,23 @@ describe('paymentStatusOf', () => {
   });
 });
 
-describe('refundLimit', () => {
-  it('limits a refund to what its method brought in', () => {
-    const records = [record(PaymentType.PAYMENT, PaymentMethod.CARD, '1000.00')];
-    expect(refundLimit(records, PaymentMethod.CASH).toFixed(2)).toBe('0.00');
-    expect(refundLimit(records, PaymentMethod.CARD).toFixed(2)).toBe('1000.00');
-  });
-
-  it('subtracts earlier refunds of the method', () => {
-    const records = [
-      record(PaymentType.PAYMENT, PaymentMethod.CASH, '400.00'),
-      record(PaymentType.PAYMENT, PaymentMethod.CARD, '600.00'),
-      record(PaymentType.REFUND, PaymentMethod.CASH, '150.00'),
-    ];
-    expect(refundLimit(records, PaymentMethod.CASH).toFixed(2)).toBe('250.00');
-    expect(refundLimit(records, PaymentMethod.CARD).toFixed(2)).toBe('600.00');
-  });
-
-  it('never exceeds the paid amount and never goes below 0', () => {
-    // Legacy data: a card refund over a cash payment left card negative.
-    const records = [
-      record(PaymentType.PAYMENT, PaymentMethod.CASH, '100.00'),
-      record(PaymentType.REFUND, PaymentMethod.CARD, '40.00'),
-    ];
-    expect(refundLimit(records, PaymentMethod.CASH).toFixed(2)).toBe('60.00');
-    expect(refundLimit(records, PaymentMethod.CARD).toFixed(2)).toBe('0.00');
-  });
-
-  it('limits a certificate refund to that certificate net of its refunds', () => {
-    const records = [
-      { ...record(PaymentType.PAYMENT, PaymentMethod.CERTIFICATE, '300.00'), accountId: 'a' },
-      { ...record(PaymentType.PAYMENT, PaymentMethod.CERTIFICATE, '200.00'), accountId: 'b' },
-      { ...record(PaymentType.REFUND, PaymentMethod.CERTIFICATE, '50.00'), accountId: 'a' },
-      record(PaymentType.PAYMENT, PaymentMethod.CASH, '100.00'),
-    ];
-    expect(refundLimit(records, PaymentMethod.CERTIFICATE, 'a').toFixed(2)).toBe('250.00');
-    expect(refundLimit(records, PaymentMethod.CERTIFICATE, 'b').toFixed(2)).toBe('200.00');
-    expect(refundLimit(records, PaymentMethod.CERTIFICATE, 'c').toFixed(2)).toBe('0.00');
-    expect(refundLimit(records, PaymentMethod.CERTIFICATE).toFixed(2)).toBe('0.00');
-  });
-});
-
-describe('assertRefundAccount', () => {
-  it('requires accountId exactly for a certificate refund', () => {
-    expect(() => assertRefundAccount(PaymentMethod.CERTIFICATE, 'a')).not.toThrow();
-    expect(() => assertRefundAccount(PaymentMethod.CASH, null)).not.toThrow();
-    for (const [method, accountId] of [
-      [PaymentMethod.CERTIFICATE, null],
-      [PaymentMethod.CARD, 'a'],
-    ] as const) {
-      const error = thrownAppException(() => assertRefundAccount(method, accountId));
-      expect(error.errorCode).toBe(ErrorCode.VALIDATION_ERROR.code);
-      expect(error.payload).toEqual({ field: 'accountId' });
-    }
-  });
-});
-
 describe('assertRefundWithinLimit', () => {
   it('allows a refund up to the limit', () => {
     expect(() =>
-      assertRefundWithinLimit(d('100'), d('100'), PaymentMethod.CASH),
+      assertRefundWithinLimit(d('100'), d('100')),
     ).not.toThrow();
   });
 
   it.each([
     ['over the limit', '100.01'],
     ['zero', '0'],
-  ])('refuses a refund %s: 409 with the limit and method', (_, amount) => {
+  ])('refuses a refund %s: 409 with the limit', (_, amount) => {
     const error = thrownAppException(() =>
-      assertRefundWithinLimit(d(amount), d('100'), PaymentMethod.CARD),
+      assertRefundWithinLimit(d(amount), d('100')),
     );
     expect(error.errorCode).toBe(ErrorCode.PAYMENT_REFUND_EXCEEDS_PAID.code);
     expect(error.getStatus()).toBe(HttpStatus.CONFLICT);
-    expect(error.payload).toEqual({
-      paidAmount: '100.00',
-      method: PaymentMethod.CARD,
-    });
+    expect(error.payload).toEqual({ paidAmount: '100.00' });
   });
 });
 

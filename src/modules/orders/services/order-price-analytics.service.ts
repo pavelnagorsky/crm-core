@@ -159,11 +159,11 @@ function candidatesWhere(
   const changed = changedWhere(query);
   if (changed === null) return null;
   return {
+    locationId,
     type: OrderItemType.PRODUCT,
     status: OrderItemStatus.CONFIRMED,
     confirmedAt: { gte: query.from, lt: query.to },
     order: {
-      locationId,
       status: OrderStatus.ACTIVE,
       // Products of a deleted booking are not counted, as in the promotion usage counts.
       OR: [{ bookingId: null }, { booking: { deletedAt: null } }],

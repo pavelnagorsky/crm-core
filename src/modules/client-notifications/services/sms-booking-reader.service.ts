@@ -75,23 +75,70 @@ export class SmsBookingReader {
     };
   }
 
-  /** Bookings to remind (requests and confirmed) with a phone that start within (from, to]. */
-  async remindable(
+  /** The booking as it is now, for a reminder; null when it or its location is deleted. */
+  async findForReminder(id: string): Promise<SmsBooking | null> {
+    const row = await this.db.booking.findFirst({
+      where: { id, deletedAt: null, location: ACTIVE_LOCATION_WHERE },
+      select: SMS_BOOKING_SELECT,
+    });
+    return row ? toSmsBooking(row) : null;
+  }
+
+  /**
+   * Ids (ascending, after the given id) of the bookings of a location whose reminder row may change: the
+   * future ones that get reminders and those that have a row.
+   */
+  async reminderCandidateIds(
     locationId: string,
-    from: Date,
-    to: Date,
-  ): Promise<SmsBooking[]> {
+    now: Date,
+    after: string | undefined,
+    take: number,
+  ): Promise<string[]> {
     const rows = await this.db.booking.findMany({
       where: {
         locationId,
         deletedAt: null,
+        ...(after ? { id: { gt: after } } : {}),
+        OR: [
+          {
+            status: { in: [...SMS_REMINDED_STATUSES] },
+            clientPhone: { not: null },
+            startAt: { gt: now },
+          },
+          { reminder: { isNot: null } },
+        ],
+      },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+      take,
+    });
+    return rows.map((row) => row.id);
+  }
+
+  /** Ids of future bookings that get reminders in locations that have some enabled and no row yet. */
+  async unremindedIds(
+    now: Date,
+    after: string | undefined,
+    take: number,
+  ): Promise<string[]> {
+    const rows = await this.db.booking.findMany({
+      where: {
+        deletedAt: null,
+        ...(after ? { id: { gt: after } } : {}),
         status: { in: [...SMS_REMINDED_STATUSES] },
         clientPhone: { not: null },
-        startAt: { gt: from, lte: to },
+        startAt: { gt: now },
+        reminder: { is: null },
+        location: {
+          ...ACTIVE_LOCATION_WHERE,
+          smsReminders: { some: { enabled: true } },
+        },
       },
-      select: SMS_BOOKING_SELECT,
+      select: { id: true },
+      orderBy: { id: 'asc' },
+      take,
     });
-    return rows.filter((row) => row.clientPhone?.trim()).map(toSmsBooking);
+    return rows.map((row) => row.id);
   }
 }
 

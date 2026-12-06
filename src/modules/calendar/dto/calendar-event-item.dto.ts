@@ -1,11 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
-import {
-  BookingStatus,
-  CalendarEventRepeatType,
-  CalendarEventType,
-} from '@prisma/client';
+import { BookingStatus, CalendarEventRepeatType } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { CalendarItemType } from '../enums/calendar-item-type.enum.js';
 import { PaymentStatus } from '../../payments/enums/payment-status.enum.js';
 import { CalendarBookingView } from '../interfaces/calendar-booking-view.interface.js';
 
@@ -17,8 +14,8 @@ export class CalendarEventItemDto {
   })
   id: string;
 
-  @ApiProperty({ enum: CalendarEventType })
-  type: CalendarEventType;
+  @ApiProperty({ enum: CalendarItemType })
+  type: CalendarItemType;
 
   @ApiProperty({
     enum: BookingStatus,
@@ -136,7 +133,7 @@ export class CalendarEventItemDto {
   ): CalendarEventItemDto {
     const dto = CalendarEventItemDto.placed(
       event,
-      CalendarEventType.BLOCK,
+      CalendarItemType.BLOCK,
       date,
       startTime,
       endTime,
@@ -160,7 +157,7 @@ export class CalendarEventItemDto {
   ): CalendarEventItemDto {
     const dto = CalendarEventItemDto.placed(
       event,
-      CalendarEventType.INTEGRATION,
+      CalendarItemType.INTEGRATION,
       date,
       startTime,
       endTime,
@@ -178,7 +175,7 @@ export class CalendarEventItemDto {
     const end = TimeUtils.toZonedParts(booking.endAt, timezone);
     const dto = new CalendarEventItemDto();
     dto.id = booking.id;
-    dto.type = CalendarEventType.BOOKING;
+    dto.type = CalendarItemType.BOOKING;
     dto.status = booking.status;
     dto.paymentStatus = booking.paymentStatus;
     dto.entityId = booking.entityId;
@@ -205,7 +202,7 @@ export class CalendarEventItemDto {
       staffId: string | null;
       repeatType: CalendarEventRepeatType;
     },
-    type: CalendarEventType,
+    type: CalendarItemType,
     date: string,
     startTime: string,
     endTime: string,

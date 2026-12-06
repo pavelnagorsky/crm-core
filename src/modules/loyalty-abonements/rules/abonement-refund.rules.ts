@@ -4,7 +4,6 @@ import { createHash } from 'crypto';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { AbonementRefundMethod } from '../enums/abonement-refund-method.enum.js';
 import { AbonementUsedVisit } from '../interfaces/abonement-used-visit.interface.js';
 
 const ZERO = new Prisma.Decimal(0);
@@ -54,27 +53,11 @@ export function assertRefundWithinPrice(
     );
 }
 
-/**
- * 400 VALIDATION_ERROR `{ field: 'method' }`: the method is a payment mark, required where the
- * sale location tracks payments and money goes back, absent otherwise.
- */
-export function assertRefundMethod(
-  method: AbonementRefundMethod | null,
-  moneyTracked: boolean,
-  amount: Prisma.Decimal,
-): void {
-  if ((method != null) !== (moneyTracked && amount.gt(0)))
-    throw new AppException(ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST, {
-      field: 'method',
-    });
-}
-
 /** Hash of a «Вернуть» request for the payment idempotency key. */
 export function refundRequestHash(intent: {
   accountId: string;
   reason: string;
   amount: Prisma.Decimal;
-  method: AbonementRefundMethod | null;
   occurredAt: string | null;
 }): string {
   return createHash('sha256')
@@ -84,7 +67,6 @@ export function refundRequestHash(intent: {
         accountId: intent.accountId,
         reason: intent.reason.trim(),
         amount: MoneyUtils.format(intent.amount),
-        method: intent.method,
         occurredAt: intent.occurredAt,
       }),
     )

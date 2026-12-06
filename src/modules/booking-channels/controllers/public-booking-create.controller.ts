@@ -27,7 +27,7 @@ import {
   clientIp,
   requestOrigin,
 } from '../../../shared/http/request-context.js';
-import { BookingCreateFacade } from '../../bookings/booking-create.facade.js';
+import { BookingCommands } from '../../bookings/booking-commands.js';
 import { PublicCreateBookingDto } from '../../bookings/dto/public-create-booking.dto.js';
 import { BookingTrafficService } from '../../booking-traffic/services/booking-traffic.service.js';
 import { BookingChannelAttributionService } from '../services/booking-channel-attribution.service.js';
@@ -37,7 +37,7 @@ import { BookingChannelAttributionService } from '../services/booking-channel-at
 export class PublicBookingCreateController {
   constructor(
     private readonly attribution: BookingChannelAttributionService,
-    private readonly bookingCreateService: BookingCreateFacade,
+    private readonly bookingCommands: BookingCommands,
     private readonly clientTokens: BookingClientTokenService,
     private readonly traffic: BookingTrafficService,
   ) {}
@@ -75,7 +75,7 @@ export class PublicBookingCreateController {
       dto.bookingPageId,
       dto.bookingWidgetId,
     );
-    const booking = await this.bookingCreateService.createPublicBooking(
+    const booking = await this.bookingCommands.createPublic(
       locationId,
       dto,
       attribution,

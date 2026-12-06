@@ -1,3 +1,4 @@
+import { BookingPricingReadService } from '../../bookings/services/read/booking-pricing-read.service.js';
 import { Prisma } from '@prisma/client';
 import { PromotionProductStatsService } from './promotion-product-stats.service.js';
 
@@ -13,7 +14,11 @@ describe('PromotionProductStatsService', () => {
     $queryRaw: vi.fn(),
   };
   const staff = { listInLocation: vi.fn() };
-  const service = new PromotionProductStatsService(db as never, staff as never);
+  const service = new PromotionProductStatsService(
+    db as never,
+    staff as never,
+    new BookingPricingReadService(db as never),
+  );
   const visits = {
     revenue: d('0'),
     discount: d('0'),

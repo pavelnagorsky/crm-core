@@ -347,8 +347,12 @@ export class ClientsService {
   }
 
   /** An existing client of the brand picked for a booking; null when unknown or foreign. */
-  findForBooking(brandId: string, clientId: string): Promise<Client | null> {
-    return this.db.client.findFirst({
+  findForBooking(
+    brandId: string,
+    clientId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Client | null> {
+    return (tx ?? this.db).client.findFirst({
       where: { brand: ACTIVE_BRAND_WHERE, id: clientId, brandId },
     });
   }
@@ -660,8 +664,9 @@ export class ClientsService {
   findByPhoneForBooking(
     brandId: string,
     phone: string,
+    tx?: Prisma.TransactionClient,
   ): Promise<Client | null> {
-    return this.db.client.findFirst({
+    return (tx ?? this.db).client.findFirst({
       where: { brand: ACTIVE_BRAND_WHERE, brandId, phone: phone.trim() },
     });
   }

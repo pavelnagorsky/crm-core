@@ -2,6 +2,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import request from 'supertest';
+import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { PublicSlotPricingService } from '../services/public-slot-pricing.service.js';
 import { PublicSlotsController } from './public-slots.controller.js';
 
@@ -27,7 +28,10 @@ describe('Public slots (HTTP)', () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [PublicSlotsController],
-      providers: [{ provide: PublicSlotPricingService, useValue: slots }],
+      providers: [
+        { provide: PublicSlotPricingService, useValue: slots },
+        { provide: CalendarFacade, useValue: {} },
+      ],
     }).compile();
     app = module.createNestApplication();
     app.useGlobalPipes(

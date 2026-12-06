@@ -1,47 +1,27 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { BookingStaffNoticeReadService } from '../../bookings/services/read/booking-staff-notice-read.service.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
 import { StaffNoticeReview } from '../interfaces/staff-notice-review.interface.js';
 import { StaffNoticeTransfer } from '../interfaces/staff-notice-transfer.interface.js';
 
-const BOOKING_SELECT = {
-  id: true,
-  locationId: true,
-  status: true,
-  deletedAt: true,
-  startAt: true,
-  endAt: true,
-  clientFirstName: true,
-  clientLastName: true,
-  items: {
-    select: {
-      staffId: true,
-      staffName: true,
-      serviceId: true,
-      serviceTitle: true,
-      staff: { select: { userId: true } },
-    },
-    orderBy: { sortOrder: 'asc' },
-  },
-} satisfies Prisma.BookingSelect;
-
 /**
- * Read-only view of bookings, reviews, staff accounts, stock documents and location brands for
+ * Read-only view of reviews, staff accounts, stock documents and location brands for
  * staff notifications.
  * The subscriber needs a few columns of other domains as of the delivery of an event; this reads
  * them and never writes them, so the module depends on none of those modules.
  */
 @Injectable()
 export class StaffNoticeReader {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly bookings: BookingStaffNoticeReadService,
+  ) {}
 
   /** Deleted bookings too: a deleted booking is cancelled for its masters. */
   async booking(id: string): Promise<StaffNoticeBooking | null> {
-    const row = await this.db.booking.findUnique({
-      where: { id },
-      select: BOOKING_SELECT,
-    });
+    const row = await this.bookings.find(id);
     if (!row) return null;
     return {
       id: row.id,
@@ -55,7 +35,7 @@ export class StaffNoticeReader {
       items: row.items.map((item) => ({
         staffId: item.staffId,
         staffName: item.staffName,
-        staffUserId: item.staff.userId,
+        staffUserId: item.staffUserId,
         serviceId: item.serviceId,
         serviceTitle: item.serviceTitle,
       })),

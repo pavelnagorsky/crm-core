@@ -1,21 +1,30 @@
 # Booking writes
 
-`BookingCreateFacade` coordinates public and manual creation. It checks visibility,
-rate limits and client permissions, resolves the selection and schedule, then
-reserves the booking. Public client bans are checked before staff resolution;
-manual clients are resolved after staff and status checks. Audit and client
-notifications follow a successful reservation.
+`BookingCommands` creates public and manual bookings (docs/refactoring-plan.md, F4):
 
-Public creation accepts an optional UUID `idempotencyKey`, scoped to the location.
-`BookingReservationService.reserveOnce` acquires a transaction advisory lock before
-client, catalog or staff preparation, then checks the stored request hash. This
-lets retries return the existing booking without checking availability against
-their own reservation. Hashing covers guest intent and channel attribution before
-resolving mutable catalog prices, client profiles or automatic staff assignments.
-The key and hash are committed with the booking and calendar events; rollback
-releases the key. Replays skip creation audit and notifications. Changed intent or
-a deleted booking returns `BOOKING_IDEMPOTENCY_CONFLICT`. The response includes the
-current client-facing booking and a management link, including on replay.
+1. Public: contacts, open online booking, rate limit. The request key is looked up first; a
+   booking already made with it answers at once (a replay skips audit and notifications).
+2. `BookingCreatePreparation` reads without a transaction: location, visibility, services,
+   staff (`BookingSchedulingService`), prices (`PricingSession` STORE), the certificate code,
+   products, and the client by phone (`findByPhoneForBooking`). Nothing is written.
+3. One short transaction, retried whole on a deadlock, in the CLAUDE.md lock order: the
+   advisory lock of the request key and its re-check, the payment key, the location (shared),
+   all limited promotions of the location and the limits of the team (`VisitGuards`), the
+   abonement accounts, the staff-day slots of the team and of every candidate of an "any
+   staff" item, the re-check of the slots, the phone of an online request, the client (found
+   or created by phone here, B18), then `BookingStore.insert`: booking, items, event, sale of
+   a completed visit, draft products, payment.
+
+"Any staff": when the slot of the picked master was taken meanwhile, the rule picks again
+under the lock among the candidates free now (`BookingSchedulingService.scheduleUnderLock`)
+and the prepared checks run on the new team (expectedTotal, the staff the dialog showed, own
+staff). 409 `BOOKING_SLOT_UNAVAILABLE` only when a named master is taken or nobody is free.
+
+The idempotency key is required online and optional on manual creation, scoped to the
+location. The public hash covers guest intent and channel attribution (not `traffic`); the
+manual hash is the whole body but the key and `adjustMissingStock`. Changed intent or a
+deleted booking returns `BOOKING_IDEMPOTENCY_CONFLICT`. The response includes the current
+client-facing booking and a management link, including on replay.
 
 Booking channels (`channel`, enum `BookingChannel`) are `PUBLIC_PAGE` (online),
 `WIDGET` and `MANUAL`. The marketing source is separate: `trafficSource` and
@@ -84,10 +93,13 @@ channel, status or interval. Only `MANUAL` bookings can have `isCustomTime: true
 | --- | --- |
 | `BookingSelectionService` | Resolve active services or a bundle and quote service/product prices for the preview. Service prices come from `PricingFacade`: a fixed bundle price is split across its services in proportion to their catalog prices by the largest remainder method (shares never negative, sum exact), and each share is the line's base price. |
 | `BookingSchedulingService` | Build sequential or parallel item intervals and choose available staff, preferring the least booked when no staff is requested. |
-| `BookingReservationService` | Lock the location and staff days, recheck availability, create calendar events, booking items and the traffic touch, record the client acquisition, and sync orders/payroll in one transaction. |
-| `BookingMutationService` | Update client details, notes, item prices and the source of a manual booking, add products, and delegate scheduling or lifecycle changes. |
+| `BookingCommands` | Public and manual creation: key lookup, preparation, the booking transaction. |
+| `BookingCreatePreparation` | Everything a new booking needs, read without a transaction. |
+| `VisitGuards` | Re-checks of a new visit under its locks: limits, abonements, slots with the "any staff" re-pick, the client. |
+| `BookingStore` | The idempotency lookup and the write of a new booking with its sale, products and payment. |
+| `BookingMutationService` | Update client details, notes, item prices and the source of a manual booking (a move through `BookingRescheduleService`), add draft products. |
 | `BookingClientLinkService` | Resolve a client change of a booking update and keep the clients' first booking (acquisition) right after it. |
-| `BookingRescheduleService` | Prepare moved intervals and persist calendar events and booking items through one transaction path. |
+| `BookingRescheduleService` | Prepare moved intervals and persist booking items through one transaction path. |
 | `BookingClientService` | Client-token slot discovery, cancellation and rescheduling from the booking resolved by authentication. Preserves staff, services, durations and prices. |
 | `BookingLifecycleService` | Change status, complete elapsed bookings, cancel and soft-delete bookings with their order/payroll effects. |
 | `BookingWriteLockService` | Lock active locations and reject booking edits if status or `updatedAt` changed since reading. |
@@ -115,10 +127,16 @@ the active booking once; `ClientBooking` passes that snapshot to domain operatio
 rechecks staff eligibility, availability and time restrictions before writing.
 Slot discovery is separate from the transactional move and is not rerun on save.
 
-Cancellation deletes booking calendar events and clears their item references in
-the same transaction. Reopening to pending/confirmed recreates events after a
-fresh availability check. A move excludes every old event of the booking and
-checks proposed item intervals against each other before reserving slots.
+A visit holds its staff member's time through its booking items, not through
+calendar events (refactoring plan, Ф8, В5 = b): availability and conflicts read the
+items of visits that are not cancelled or deleted (`BookingOccupancyModule`, read by
+calendar). Cancel and delete only change the booking, so the time is free at once.
+Reopening to pending/confirmed locks the staff days and re-checks the time. A move
+passes the booking item ids, so the visit does not block itself, and checks proposed
+item intervals against each other before reserving slots. Double booking is stopped
+by the staff-day advisory lock (`BookingSlotLockService`) and the re-check under it,
+which reads shifts, blocks and booking items inside the write transaction
+(`CalendarFacade.findUnavailableSlot`).
 
 Booking lifecycle audit is published after its transaction commits. Notification
 delivery still uses in-process events; see [known limitations](./README.md#оставшийся-технический-долг).

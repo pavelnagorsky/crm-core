@@ -2,9 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { thrown } from '../../loyalty-certificates/testing/thrown.js';
-import { AbonementRefundMethod } from '../enums/abonement-refund-method.enum.js';
 import {
-  assertRefundMethod,
   assertRefundWithinPrice,
   refundAmounts,
   refundRequestHash,
@@ -52,21 +50,8 @@ describe('refund checks', () => {
     expect(() => assertRefundWithinPrice(d('450.00'), d('450.00'))).not.toThrow();
   });
 
-  it('the method is required only with payment tracking and money back', () => {
-    expect(() => assertRefundMethod(AbonementRefundMethod.CASH, true, d('10'))).not.toThrow();
-    expect(() => assertRefundMethod(null, false, d('10'))).not.toThrow();
-    expect(() => assertRefundMethod(null, true, d('0'))).not.toThrow();
-    expect(thrown(() => assertRefundMethod(null, true, d('10'))).getStatus()).toBe(400);
-    expect(
-      thrown(() => assertRefundMethod(AbonementRefundMethod.CARD, false, d('10'))).getStatus(),
-    ).toBe(400);
-    expect(
-      thrown(() => assertRefundMethod(AbonementRefundMethod.CARD, true, d('0'))).getStatus(),
-    ).toBe(400);
-  });
-
   it('the request hash follows the request', () => {
-    const base = { accountId: 'a1', reason: 'r', amount: d('10'), method: null, occurredAt: null };
+    const base = { accountId: 'a1', reason: 'r', amount: d('10'), occurredAt: null };
     expect(refundRequestHash(base)).toBe(refundRequestHash({ ...base, reason: ' r ' }));
     expect(refundRequestHash(base)).not.toBe(refundRequestHash({ ...base, amount: d('11') }));
   });

@@ -1,17 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
-import {
-  IsEnum,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  MaxLength,
-} from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { IsPrice } from '../../../shared/decorators/is-price.decorator.js';
 import { TrimString } from '../../../shared/transforms/trim-string.transform.js';
 import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
 import { IsClientPaymentKey } from '../../payments/decorators/is-client-payment-key.decorator.js';
 import { ABONEMENT_REASON_MAX_LENGTH } from '../constants/loyalty-abonements.constants.js';
-import { AbonementRefundMethod } from '../enums/abonement-refund-method.enum.js';
 
 /** «Вернуть»: closes the abonement, with or without money back. */
 export class RefundAbonementDto {
@@ -27,21 +20,9 @@ export class RefundAbonementDto {
     type: String,
     example: '135.00',
     description:
-      '0.00 - without money back. At most the price (409 ABONEMENT_REFUND_EXCEEDS_PRICE { price }); with payment tracking also at most what this method brought the sale order (409 PAYMENT_REFUND_EXCEEDS_PAID).',
+      '0.00 - without money back. At most the price (409 ABONEMENT_REFUND_EXCEEDS_PRICE { price }); with payment tracking also at most what the sale order brought in net of its refunds (409 PAYMENT_REFUND_EXCEEDS_PAID { paidAmount }). The method is not asked: with payment tracking the refund goes to the payments of the sale split by how it was paid (certificates, then card, then cash; GET refund-split shows it).',
   })
   amount: string;
-
-  @ApiProperty({
-    enum: AbonementRefundMethod,
-    enumName: 'AbonementRefundMethod',
-    required: false,
-    nullable: true,
-    description:
-      'A payment mark for the cash register check: required where the sale location tracks payments and amount > 0, absent otherwise (400 VALIDATION_ERROR { field: method }).',
-  })
-  @IsOptional()
-  @IsEnum(AbonementRefundMethod)
-  method?: AbonementRefundMethod | null;
 
   @ApiProperty({
     type: String,

@@ -9,6 +9,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { BookingPricingReadService } from '../../bookings/services/read/booking-pricing-read.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { PRICE_RULE_STATS_DAYS } from '../constants/price-rule.constants.js';
 import { ProductUnit } from '../engine/enums/product-unit.enum.js';
@@ -41,6 +42,7 @@ export class PromotionProductStatsService {
   constructor(
     private readonly db: DatabaseService,
     private readonly staff: StaffService,
+    private readonly bookings: BookingPricingReadService,
   ) {}
 
   /**
@@ -235,28 +237,7 @@ export class PromotionProductStatsService {
     since: Date | null,
     now: Date,
   ): Promise<string[]> {
-    const items = await this.db.bookingItem.findMany({
-      where: {
-        locationId,
-        booking: {
-          status: { in: [BookingStatus.CONFIRMED, BookingStatus.COMPLETED] },
-          deletedAt: null,
-          clientId: { not: null },
-          startAt: { ...(since && { gte: since }), lte: now },
-        },
-        priceAdjustments: {
-          some: { kind: PriceAdjustmentKind.PROMOTION, ruleId },
-        },
-      },
-      select: { booking: { select: { clientId: true } } },
-    });
-    return [
-      ...new Set(
-        items.flatMap((item) =>
-          item.booking.clientId === null ? [] : [item.booking.clientId],
-        ),
-      ),
-    ];
+    return this.bookings.promotionClientIds(locationId, ruleId, since, now);
   }
 
   /**

@@ -222,10 +222,6 @@ export const ErrorCode = {
     code: 'BOOKING_ITEM_NOT_FOUND',
     message: 'Booking item not found',
   },
-  BOOKING_SERVICE_INACTIVE: {
-    code: 'BOOKING_SERVICE_INACTIVE',
-    message: 'Service is not available for booking',
-  },
   BOOKING_STAFF_NOT_FOUND: {
     code: 'BOOKING_STAFF_NOT_FOUND',
     message: 'Staff member not found or does not perform this service',
@@ -268,6 +264,10 @@ export const ErrorCode = {
     message:
       'A visit that has not started yet cannot be completed or marked as a no-show',
   },
+  BOOKING_CLIENT_CONTACTS_REQUIRED: {
+    code: 'BOOKING_CLIENT_CONTACTS_REQUIRED',
+    message: 'Client first name and phone are required',
+  },
   BOOKING_CLIENT_NOT_FOUND: {
     code: 'BOOKING_CLIENT_NOT_FOUND',
     message: 'Client not found in this brand',
@@ -279,10 +279,6 @@ export const ErrorCode = {
   BOOKING_OWN_STAFF_REQUIRED: {
     code: 'BOOKING_OWN_STAFF_REQUIRED',
     message: 'You can only create bookings in which you perform a service',
-  },
-  BOOKING_TIME_INVALID: {
-    code: 'BOOKING_TIME_INVALID',
-    message: 'Booking end time must be after start time',
   },
   BOOKING_NO_STAFF_AVAILABLE: {
     code: 'BOOKING_NO_STAFF_AVAILABLE',
@@ -394,10 +390,6 @@ export const ErrorCode = {
     message:
       'Corrections are only allowed after the payroll period is approved',
   },
-  STAFF_EARNING_NOT_FOUND: {
-    code: 'STAFF_EARNING_NOT_FOUND',
-    message: 'Staff earning not found',
-  },
   STAFF_EARNING_DATE_LOCKED: {
     code: 'STAFF_EARNING_DATE_LOCKED',
     message:
@@ -406,6 +398,10 @@ export const ErrorCode = {
   STAFF_EARNING_AMOUNT_INVALID: {
     code: 'STAFF_EARNING_AMOUNT_INVALID',
     message: 'Earning amount is invalid for this type',
+  },
+  STAFF_EARNING_IDEMPOTENCY_CONFLICT: {
+    code: 'STAFF_EARNING_IDEMPOTENCY_CONFLICT',
+    message: 'This idempotency key was already used for another earning',
   },
 
   // products
@@ -577,10 +573,6 @@ export const ErrorCode = {
     message:
       'One or more sellers are not active staff members in this location',
   },
-  ORDER_CLIENT_BOOKING_MISMATCH: {
-    code: 'ORDER_CLIENT_BOOKING_MISMATCH',
-    message: 'Order client does not match the linked booking client',
-  },
   ORDER_DUPLICATE_PRODUCT: {
     code: 'ORDER_DUPLICATE_PRODUCT',
     message: 'A product can appear only once in this order',
@@ -632,10 +624,6 @@ export const ErrorCode = {
     message:
       'The order has payments; void the payment or refund the money first',
   },
-  ORDER_RETURN_REFUND_REQUIRED: {
-    code: 'ORDER_RETURN_REFUND_REQUIRED',
-    message: 'Money goes back with this return; choose the refund method',
-  },
 
   // payments
   PAYMENT_AMOUNT_MISMATCH: {
@@ -662,7 +650,7 @@ export const ErrorCode = {
   },
   PAYMENT_REFUND_EXCEEDS_PAID: {
     code: 'PAYMENT_REFUND_EXCEEDS_PAID',
-    message: 'The refund is greater than the amount paid by this method',
+    message: 'The refund is greater than the amount paid',
   },
   PAYMENT_OPERATION_NOT_FOUND: {
     code: 'PAYMENT_OPERATION_NOT_FOUND',

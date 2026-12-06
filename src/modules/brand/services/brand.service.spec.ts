@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { BusinessType } from '@prisma/client';
+import { BrandCounterKind, BusinessType } from '@prisma/client';
 import { BrandService } from './brand.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -226,5 +226,52 @@ describe('BrandService first location', () => {
         }),
       }),
     );
+  });
+});
+
+describe('BrandService serial numbers', () => {
+  const service = new BrandService(
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
+
+  function tx(value: number) {
+    return { $queryRaw: vi.fn().mockResolvedValue([{ value }]) };
+  }
+
+  function sql(client: ReturnType<typeof tx>): {
+    text: string;
+    params: unknown[];
+  } {
+    const [strings, ...params] = client.$queryRaw.mock.calls[0] as [
+      string[],
+      ...unknown[],
+    ];
+    return { text: strings.join('?').replace(/\s+/g, ' ').trim(), params };
+  }
+
+  it('takes the next certificate number from its own counter row, never the Brand row', async () => {
+    const client = tx(9);
+    await expect(
+      service.nextCertificateNumber(client as never, 'brand-1'),
+    ).resolves.toBe(9);
+    const { text, params } = sql(client);
+    expect(text).toBe(
+      'INSERT INTO "BrandCounter" ("brandId", "kind", "value") VALUES (?, ?::"BrandCounterKind", 1) ON CONFLICT ("brandId", "kind") DO UPDATE SET "value" = "BrandCounter"."value" + 1 RETURNING "value"',
+    );
+    expect(params).toEqual(['brand-1', BrandCounterKind.CERTIFICATE]);
+    expect(text).not.toContain('"Brand" ');
+  });
+
+  it('numbers abonements apart from certificates', async () => {
+    const client = tx(1);
+    await expect(
+      service.nextAbonementNumber(client as never, 'brand-1'),
+    ).resolves.toBe(1);
+    expect(sql(client).params).toEqual(['brand-1', BrandCounterKind.ABONEMENT]);
   });
 });

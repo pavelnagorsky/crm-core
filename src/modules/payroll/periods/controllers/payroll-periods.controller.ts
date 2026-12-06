@@ -48,6 +48,7 @@ import { PayrollPeriodResponseDto } from '../dto/payroll-period-response.dto.js'
 import { PayrollPeriodSearchRequestDto } from '../dto/payroll-period-search-request.dto.js';
 import { PayrollPeriodSearchResponseDto } from '../dto/payroll-period-search-response.dto.js';
 import { PayrollPeriodStatusCountResponseDto } from '../dto/payroll-period-status-count-response.dto.js';
+import { PayrollUncountedEarningsResponseDto } from '../dto/payroll-uncounted-earnings-response.dto.js';
 import { PayrollPeriodService } from '../services/payroll-period.service.js';
 
 @ApiTags('Payroll')
@@ -173,6 +174,27 @@ export class PayrollPeriodsController {
     return BaseResponseDto.success(PayrollPeriodResponseDto.fromEntity(period));
   }
 
+  @ApiOperation({
+    summary: 'Earnings a calculated period does not count yet',
+    description:
+      'Rows of the period days written after its calculation (a visit changed, a manual earning), per staff member. Empty unless the period is CALCULATED. Recalculating counts them; approving moves them to the next open period as corrections (correctsEarnedOn = the day they were dated).',
+  })
+  @ApiOkResponse({ type: ApiResponse(PayrollUncountedEarningsResponseDto) })
+  @Permissions(Read(Claim.PAYROLL))
+  @Get('periods/:id/uncounted-earnings')
+  async uncounted(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<BaseResponseDto<PayrollUncountedEarningsResponseDto>> {
+    const period = await this.payroll.findById(id);
+    this.assertPeriodInLocation(period, locationId);
+    return BaseResponseDto.success(
+      PayrollUncountedEarningsResponseDto.fromEntities(
+        await this.payroll.uncounted(id),
+      ),
+    );
+  }
+
   @ApiOperation({ summary: 'Payroll report: vedomost + payslips' })
   @ApiOkResponse({ type: ApiResponse(PayrollReportResponseDto) })
   @Permissions(Read(Claim.PAYROLL))
@@ -261,7 +283,11 @@ export class PayrollPeriodsController {
     return BaseResponseDto.success({ id: updated.id });
   }
 
-  @ApiOperation({ summary: 'Approve a calculated payroll period' })
+  @ApiOperation({
+    summary: 'Approve a calculated payroll period',
+    description:
+      'Approves what was calculated. Earnings of the period days written after the calculation (see uncounted-earnings) move to the next open period as corrections, so the approved period equals its payslips. 409 PAYROLL_SYNC_PENDING while commissions of the location are still being written; events the payroll sync gave up do not block (see sync-failures).',
+  })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.PAYROLL))
   @Post('periods/:id/approve')
@@ -319,6 +345,8 @@ export class PayrollPeriodsController {
 
   @ApiOperation({
     summary: 'Add a post-approval correction; it lands in the next open period',
+    description:
+      'idempotencyKey: a retry with the same key and values returns the first correction; the key with other values: 409 STAFF_EARNING_IDEMPOTENCY_CONFLICT.',
   })
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.PAYROLL))

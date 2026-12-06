@@ -173,14 +173,6 @@ export class StaffNotificationService {
     });
   }
 
-  findOverdue(before: Date, take: number): Promise<StaffNotification[]> {
-    return this.db.staffNotification.findMany({
-      where: { deliveredAt: null, deliverAt: { lt: before } },
-      orderBy: { deliverAt: 'asc' },
-      take,
-    });
-  }
-
   async deleteCreatedBefore(before: Date): Promise<number> {
     const { count } = await this.db.staffNotification.deleteMany({
       where: { createdAt: { lt: before } },

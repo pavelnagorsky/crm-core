@@ -38,10 +38,6 @@ export class SmsQueueService
     this.worker = runsBackgroundWork(config.get<IAppConfig>('app')!.role);
   }
 
-  get ready(): boolean {
-    return this.jobQueue.ready;
-  }
-
   async onApplicationBootstrap(): Promise<void> {
     await this.jobQueue.onReady(async (boss) => {
       await ensureQueue(boss, SMS_DEAD_LETTER_QUEUE, SMS_DEAD_LETTER_OPTIONS);
@@ -55,7 +51,6 @@ export class SmsQueueService
         { localConcurrency: SMS_WORKER_CONCURRENCY, includeMetadata: true },
         async ([job]: JobWithMetadata<SmsJobData>[]) =>
           this.delivery.process(job.data.messageId, {
-            jobId: job.id,
             lastAttempt: job.retryCount >= job.retryLimit,
           }),
       );
@@ -63,7 +58,7 @@ export class SmsQueueService
         SMS_DEAD_LETTER_QUEUE,
         { includeMetadata: true },
         async ([job]: JobWithMetadata<SmsJobData>[]) =>
-          this.delivery.abandon(job.data.messageId, job.sourceId),
+          this.delivery.abandon(job.data.messageId),
       );
       this.working = true;
       this.logger.log('SMS workers started');
@@ -80,14 +75,13 @@ export class SmsQueueService
 
   /** Jobs exist only if `tx` commits. */
   async send(
-    jobs: { messageId: string; jobId: string; sendAt: Date }[],
+    jobs: { messageId: string; sendAt: Date }[],
     tx: Prisma.TransactionClient,
   ): Promise<void> {
     if (!jobs.length) return;
     await this.jobQueue.boss.insert(
       SMS_QUEUE,
       jobs.map((job) => ({
-        id: job.jobId,
         data: { messageId: job.messageId } satisfies SmsJobData,
         startAfter: job.sendAt,
       })),

@@ -99,6 +99,7 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
           createdByName: 'e2e',
           items: {
             create: {
+              locationId: sold.id,
               type:
                 type === LoyaltyAccountType.CERTIFICATE
                   ? OrderItemType.CERTIFICATE
@@ -338,6 +339,7 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
         createdByName: 'e2e',
         items: {
           create: {
+            locationId: a.id,
             type: OrderItemType.ABONEMENT,
             status: OrderItemStatus.DRAFT,
             title: 'Draft',

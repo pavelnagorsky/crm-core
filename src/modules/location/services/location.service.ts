@@ -361,6 +361,21 @@ export class LocationService {
     return rows.length > 0;
   }
 
+  /**
+   * The active location (FOR SHARE) for a booking write: only an edit of the location waits
+   * for it. 404 BOOKING_BUSINESS_NOT_FOUND when the location or its brand is closed.
+   */
+  async lockActive(
+    tx: Prisma.TransactionClient,
+    locationId: string,
+  ): Promise<void> {
+    if (!(await this.acquireActiveOperationLock(locationId, tx)))
+      throw new AppException(
+        ErrorCode.BOOKING_BUSINESS_NOT_FOUND,
+        HttpStatus.NOT_FOUND,
+      );
+  }
+
   async getAutomaticProcessingCutoffs(
     locationIds: string[],
   ): Promise<Map<string, Date | null>> {

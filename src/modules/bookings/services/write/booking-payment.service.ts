@@ -8,6 +8,7 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
+import { withTransactionRetry } from '../../../../shared/database/transaction-retry.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { OrderWithItems } from '../../../orders/interfaces/order-with-items.interface.js';
@@ -136,20 +137,22 @@ export class BookingPaymentService {
       ...planned,
       stock: stockOptions(dto.adjustMissingStock, canAdjustStock, actor),
     };
-    const result = await this.db.$transaction(
-      async (tx) => {
-        const replay = await this.lockForBooking(tx, booking, plan);
-        if (replay) return { replay, outcome: null };
-        const outcome = await this.payLocked(
-          tx,
-          booking,
-          plan,
-          actor,
-          participantStaffId,
-        );
-        return { replay: null, outcome };
-      },
-      { maxWait: 5_000, timeout: 30_000 },
+    const result = await withTransactionRetry('booking.pay', () =>
+      this.db.$transaction(
+        async (tx) => {
+          const replay = await this.lockForBooking(tx, booking, plan);
+          if (replay) return { replay, outcome: null };
+          const outcome = await this.payLocked(
+            tx,
+            booking,
+            plan,
+            actor,
+            participantStaffId,
+          );
+          return { replay: null, outcome };
+        },
+        { maxWait: 5_000, timeout: 30_000 },
+      ),
     );
     if (result.replay)
       return { orderId: result.replay.orderId, operationId: result.replay.id };
@@ -205,8 +208,7 @@ export class BookingPaymentService {
     locationId: string,
     plan: VisitPaymentPlan,
   ): Promise<void> {
-    if (confirmsProducts(plan))
-      await this.pricing.lockLimits(tx, locationId);
+    if (confirmsProducts(plan)) await this.pricing.lockLimits(tx, locationId);
   }
 
   /**

@@ -15,8 +15,10 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  Max,
   Min,
 } from 'class-validator';
+import { ADVANCE_BOOKING_WINDOW_MAX_DAYS } from '../constants/booking-window.constants.js';
 
 export class UpdateLocationDto {
   @ApiProperty({ type: String, maxLength: 255, required: false })
@@ -71,10 +73,18 @@ export class UpdateLocationDto {
   @IsBoolean()
   reviewsEnabled?: boolean;
 
-  @ApiProperty({ type: Number, required: false })
+  @ApiProperty({
+    type: Number,
+    required: false,
+    minimum: 1,
+    maximum: ADVANCE_BOOKING_WINDOW_MAX_DAYS,
+    description:
+      'How many days ahead clients can book online, today included (the booking page offers 7, 15, 30, 60, 90, 180 and 365).',
+  })
   @IsOptional()
   @IsInt()
   @Min(1)
+  @Max(ADVANCE_BOOKING_WINDOW_MAX_DAYS)
   advanceBookingWindowDays?: number;
 
   @ApiProperty({ type: Number, required: false })

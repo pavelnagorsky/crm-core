@@ -1,26 +1,12 @@
-import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { LocationService } from '../../location/services/location.service.js';
 import { BookingRowVersion } from '../interfaces/booking-row-version.interface.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 
 @Injectable()
 export class BookingWriteLockService {
-  constructor(private readonly locationService: LocationService) {}
-
-  async lockActiveLocation(
-    locationId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<void> {
-    if (
-      !(await this.locationService.acquireActiveOperationLock(locationId, tx))
-    ) {
-      throw new NotFoundException('Location not found');
-    }
-  }
-
   /** Locks the booking row; 409 when it changed since `booking` was read. */
   async lockUnchangedBooking(
     tx: Prisma.TransactionClient,

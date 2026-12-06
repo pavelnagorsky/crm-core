@@ -224,6 +224,26 @@ export class ManualCreateBookingDto extends CreateBookingDto {
   @Type(() => PaymentInputDto)
   payment?: PaymentInputDto;
 
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    required: false,
+    description:
+      'Optional key of this create attempt: a retry with the same key and body returns the booking it made, another body is 409 BOOKING_IDEMPOTENCY_CONFLICT. adjustMissingStock is not part of the request.',
+  })
+  @IsOptional()
+  @IsUUID()
+  idempotencyKey?: string;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'With inventory:write: stock missing for the products sold with the booking (confirmProducts) is received as an adjustment «Найден при продаже» at the current average cost, in the same transaction. Ignored without the right (409 INVENTORY_INSUFFICIENT_STOCK { lines }).',
+  })
+  @IsOptional()
+  @IsBoolean()
+  adjustMissingStock?: boolean;
+
   /** Staff may skip the client (anonymous) or pick a stored one (clientId). */
   static override requiresClientContacts(dto: ManualCreateBookingDto): boolean {
     return dto.anonymous !== true && !dto.clientId;

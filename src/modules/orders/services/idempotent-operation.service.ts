@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { OrderOperationType, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -7,11 +7,6 @@ import { OrderOperationOutcome } from '../interfaces/order-operation-outcome.int
 import { OrderOperationRef } from '../interfaces/order-operation-ref.interface.js';
 import { OrderOperationReplay } from '../interfaces/order-operation-replay.interface.js';
 import { OrderOperationRequest } from '../interfaces/order-operation-request.interface.js';
-
-const PAYMENT_TYPES: ReadonlySet<OrderOperationType> = new Set([
-  OrderOperationType.PAYMENT,
-  OrderOperationType.REFUND,
-]);
 
 /** The stored ids, read field by field: the column is plain JSON. */
 function refOf(value: Prisma.JsonValue): OrderOperationRef {
@@ -47,13 +42,16 @@ export class IdempotentOperation {
       where: { locationId_idempotencyKey: { locationId, idempotencyKey } },
     });
     if (stored) {
-      const ref = refOf(stored.resultRef);
       if (
         stored.operationType !== request.type ||
         stored.requestHash !== request.requestHash
       )
-        throw this.conflict(request.type, stored.orderId, ref);
-      return replay(tx, stored.orderId, ref);
+        throw new AppException(
+          ErrorCode.ORDER_IDEMPOTENCY_CONFLICT,
+          HttpStatus.CONFLICT,
+          { orderId: stored.orderId },
+        );
+      return replay(tx, stored.orderId, refOf(stored.resultRef));
     }
     const outcome = await operation();
     await tx.orderOperation.create({
@@ -67,24 +65,5 @@ export class IdempotentOperation {
       },
     });
     return outcome.value;
-  }
-
-  /** The conflict of the endpoint that was called, with the response values it documents. */
-  private conflict(
-    type: OrderOperationType,
-    orderId: string,
-    ref: OrderOperationRef,
-  ): AppException {
-    return PAYMENT_TYPES.has(type)
-      ? new AppException(
-          ErrorCode.PAYMENT_IDEMPOTENCY_CONFLICT,
-          HttpStatus.CONFLICT,
-          { operationId: ref.paymentOperationId ?? null },
-        )
-      : new AppException(
-          ErrorCode.ORDER_IDEMPOTENCY_CONFLICT,
-          HttpStatus.CONFLICT,
-          { orderId },
-        );
   }
 }

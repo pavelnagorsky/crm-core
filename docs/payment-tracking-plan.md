@@ -287,7 +287,7 @@ LocationService.getPaymentTracking(locationId: string): Promise<PaymentTracking>
 | Действие | Почему |
 | --- | --- |
 | `POST .../orders/:orderId/refunds` | Деньги, записанные раньше, должны уметь вернуться |
-| `POST .../orders/:orderId/returns` с `refund` | Возврат товара оплаченного заказа возвращает деньги атомарно, как раньше (`ORDER_RETURN_REFUND_REQUIRED` действует) |
+| `POST .../orders/:orderId/returns` | Возврат товара возвращает итог возврата атомарно; способ с 2026-12-06 не спрашивается: часть, покрытая отметками, делится по оплате заказа (`refundSplit`) и идёт в журнал, остаток - без отметки и без записи (`refundMarked`); 409 по отметкам не бывает |
 | `POST .../payment-operations/:operationId/void`, `POST .../bookings/:id/payment/undo` | Исправление ошибки |
 | `DELETE` записи, аннулирование продажи | Без изменений (`BOOKING_HAS_PAYMENTS`, `ORDER_HAS_PAYMENTS` по-прежнему по журналу) |
 

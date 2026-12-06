@@ -17,6 +17,7 @@ import {
 } from '@prisma/client';
 import { ClientBookingStatsService } from '../src/modules/bookings/aggregates/services/client-booking-stats.service.js';
 import { BookingsAggregatesService } from '../src/modules/bookings/aggregates/services/bookings-aggregates.service.js';
+import { ClientRevenueAggregatesService } from '../src/modules/bookings/aggregates/services/client-revenue-aggregates.service.js';
 import { ClientStatsService } from '../src/modules/client-card/stats/services/client-stats.service.js';
 import { ClientsService } from '../src/modules/clients/services/clients.service.js';
 import { ClientOrderStatsService } from '../src/modules/orders/aggregates/services/client-order-stats.service.js';
@@ -233,6 +234,7 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
         await tx.orderItem.create({
           data: {
             orderId: created.id,
+            locationId: data.locationId,
             type: OrderItemType.SERVICE,
             status: OrderItemStatus.CONFIRMED,
             title: service.title,
@@ -251,6 +253,7 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
         const item = await tx.orderItem.create({
           data: {
             orderId: created.id,
+            locationId: data.locationId,
             type: OrderItemType.PRODUCT,
             status: line.status ?? OrderItemStatus.CONFIRMED,
             catalogItemId: line.productId,
@@ -1075,7 +1078,8 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
       });
       const aggregates = new OrdersAggregatesService(
         tx as never,
-        new BookingsAggregatesService(tx as never, {} as never),
+        new BookingsAggregatesService(tx as never),
+        new ClientRevenueAggregatesService(tx as never),
         {} as never,
       );
       const range = {

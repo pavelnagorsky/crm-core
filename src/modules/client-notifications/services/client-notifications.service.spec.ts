@@ -68,6 +68,7 @@ function setup() {
     settings as unknown as ClientNotificationSettingsService,
     connections as unknown as SmsConnectionFacade,
     locations as unknown as SmsLocationService,
+    { resyncLocation: vi.fn().mockResolvedValue(undefined) } as never,
   );
   return { service, settings };
 }

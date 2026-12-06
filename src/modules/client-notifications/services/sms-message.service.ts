@@ -35,17 +35,12 @@ export class SmsMessageService {
     return this.db.$transaction(work);
   }
 
-  create(
-    message: NewSmsMessage,
-    jobId: string | null,
-    tx: Db = this.db,
-  ): Promise<SmsMessage> {
+  create(message: NewSmsMessage, tx: Db = this.db): Promise<SmsMessage> {
     return tx.smsMessage.create({
       data: {
         ...message,
         segments: smsLength(message.text).segments,
         status: SmsMessageStatus.QUEUED,
-        jobId,
       },
     });
   }
@@ -175,26 +170,6 @@ export class SmsMessageService {
       where: { id, status: SmsMessageStatus.QUEUED },
       data: { errorCode: SMS_ERROR_UNAVAILABLE },
     });
-  }
-
-  findOrphans(createdBefore: Date, take: number): Promise<SmsMessage[]> {
-    return this.db.smsMessage.findMany({
-      where: {
-        status: SmsMessageStatus.QUEUED,
-        jobId: null,
-        createdAt: { lt: createdBefore },
-      },
-      orderBy: { createdAt: 'asc' },
-      take,
-    });
-  }
-
-  async assignJob(id: string, jobId: string, tx: Db): Promise<boolean> {
-    const { count } = await tx.smsMessage.updateMany({
-      where: { id, jobId: null, status: SmsMessageStatus.QUEUED },
-      data: { jobId },
-    });
-    return count === 1;
   }
 
   async deleteCreatedBefore(before: Date): Promise<number> {

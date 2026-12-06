@@ -39,6 +39,8 @@ import { AbonementExportRequestDto } from '../dto/abonement-export-request.dto.j
 import { AbonementListItemDto } from '../dto/abonement-list-item.dto.js';
 import { AbonementOperationDto } from '../dto/abonement-operation.dto.js';
 import { AbonementRefundPreviewDto } from '../dto/abonement-refund-preview.dto.js';
+import { RefundSplitDto } from '../../payments/dto/refund-split.dto.js';
+import { RefundSplitRequestDto } from '../../payments/dto/refund-split-request.dto.js';
 import { AbonementReleasePreviewRequestDto } from '../dto/abonement-release-preview-request.dto.js';
 import { AbonementReleasePreviewDto } from '../dto/abonement-release-preview.dto.js';
 import { AbonementSearchResponseDto } from '../dto/abonement-search-response.dto.js';
@@ -328,15 +330,36 @@ export class AbonementsController {
   }
 
   @ApiOperation({
+    summary: 'How a refund at «Вернуть» would go back',
+    description:
+      'The split of the amount by how the sale order was paid, the same as «Вернуть» makes: certificates, then card up to the card paid net of card refunds, then cash, for the part the payment marks cover; unmarkedAmount is the rest, which goes back with no journal record. parts are empty and the amounts null where the sale location does not track payments.',
+  })
+  @ApiOkResponse({ type: ApiResponse(RefundSplitDto) })
+  @ApiNotFoundResponse({ description: 'ABONEMENT_NOT_FOUND' })
+  @Permissions(Write(Claim.LOYALTY_MANAGE))
+  @Get(':id/refund-split')
+  async refundSplit(
+    @Param('brandId', ParseUUIDPipe) brandId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: RefundSplitRequestDto,
+  ): Promise<BaseResponseDto<RefundSplitDto>> {
+    return BaseResponseDto.success(
+      RefundSplitDto.fromPreview(
+        await this.operations.refundSplit(brandId, id, query.amount),
+      ),
+    );
+  }
+
+  @ApiOperation({
     summary: '«Вернуть»: close the abonement with or without money back',
     description:
-      'A VOID line for what is left (USED and EXPIRED too: a zero VOID). The amount above 0 is written on the VOID line with payment tracking on or off; where the sale location tracks payments it is also a REFUND of the sale order. The seller commission goes down by the same share. Future bookings leave the abonement. Cannot be undone; VOIDED already returns 200 without changes.',
+      'A VOID line for what is left (USED and EXPIRED too: a zero VOID). The amount above 0 is written on the VOID line with payment tracking on or off; where the sale location tracks payments it is also a REFUND of the sale order, split by how the sale was paid (GET refund-split), for the part the payment marks cover; the rest goes back unmarked, with no journal record. Capped by the price only, never by the marks. The seller commission goes down by the same share. Future bookings leave the abonement. Cannot be undone; VOIDED already returns 200 without changes.',
   })
   @ApiOkResponse({ type: ApiResponse(AbonementOperationDto) })
-  @ApiBadRequestResponse({ description: 'VALIDATION_ERROR { field: method }; PAYMENT_DATE_INVALID' })
+  @ApiBadRequestResponse({ description: 'PAYMENT_DATE_INVALID' })
   @ApiConflictResponse({
     description:
-      'ABONEMENT_REFUND_EXCEEDS_PRICE { price }; PAYMENT_REFUND_EXCEEDS_PAID and PAYMENT_IDEMPOTENCY_CONFLICT (tracked payments only).',
+      'ABONEMENT_REFUND_EXCEEDS_PRICE { price }; PAYMENT_IDEMPOTENCY_CONFLICT (tracked payments only).',
   })
   @Permissions(Write(Claim.LOYALTY_MANAGE))
   @Post(':id/refund')

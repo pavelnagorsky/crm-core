@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Brand, Prisma } from '@prisma/client';
+import { Brand, BrandCounter, BrandCounterKind, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -154,35 +154,40 @@ export class BrandService {
     return brand;
   }
 
-  /**
-   * Takes the next certificate serial number of the brand inside the caller's transaction.
-   * The row lock of the UPDATE keeps numbers unique and without gaps until the transaction ends.
-   */
-  async nextCertificateNumber(
+  /** Next certificate serial number of the brand, in the caller's transaction (see `nextNumber`). */
+  nextCertificateNumber(
     tx: Prisma.TransactionClient,
     brandId: string,
   ): Promise<number> {
-    const rows = await tx.$queryRaw<{ lastCertificateNumber: number }[]>`
-      UPDATE "Brand" SET "lastCertificateNumber" = "lastCertificateNumber" + 1
-      WHERE "id" = ${brandId}
-      RETURNING "lastCertificateNumber"
-    `;
-    if (!rows.length) throw new NotFoundException('Brand not found');
-    return rows[0].lastCertificateNumber;
+    return this.nextNumber(tx, brandId, BrandCounterKind.CERTIFICATE);
   }
 
   /** Next abonement serial number of the brand: abonements are numbered apart from certificates. */
-  async nextAbonementNumber(
+  nextAbonementNumber(
     tx: Prisma.TransactionClient,
     brandId: string,
   ): Promise<number> {
-    const rows = await tx.$queryRaw<{ lastAbonementNumber: number }[]>`
-      UPDATE "Brand" SET "lastAbonementNumber" = "lastAbonementNumber" + 1
-      WHERE "id" = ${brandId}
-      RETURNING "lastAbonementNumber"
+    return this.nextNumber(tx, brandId, BrandCounterKind.ABONEMENT);
+  }
+
+  /**
+   * Takes the next number of the counter. The row lock of the upsert keeps numbers unique and
+   * without gaps until the transaction ends (a rollback gives the number back). Only the counter
+   * row is locked, never the Brand row that booking and stock writes hold FOR SHARE.
+   */
+  private async nextNumber(
+    tx: Prisma.TransactionClient,
+    brandId: string,
+    kind: BrandCounterKind,
+  ): Promise<number> {
+    const rows = await tx.$queryRaw<Pick<BrandCounter, 'value'>[]>`
+      INSERT INTO "BrandCounter" ("brandId", "kind", "value")
+      VALUES (${brandId}, ${kind}::"BrandCounterKind", 1)
+      ON CONFLICT ("brandId", "kind")
+      DO UPDATE SET "value" = "BrandCounter"."value" + 1
+      RETURNING "value"
     `;
-    if (!rows.length) throw new NotFoundException('Brand not found');
-    return rows[0].lastAbonementNumber;
+    return rows[0].value;
   }
 
   /** Whether a no-show of a booking item paid by an abonement writes the visit off. */

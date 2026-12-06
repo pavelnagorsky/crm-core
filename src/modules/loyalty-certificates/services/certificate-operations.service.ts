@@ -4,19 +4,16 @@ import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { AccountOperationsService } from '../../loyalty-cabinet/services/account-operations.service.js';
-import { PaymentMethod } from '../../payments/enums/payment-method.enum.js';
+import { RefundSplitPreview } from '../../payments/interfaces/refund-split-preview.interface.js';
+import { PaymentsFacade } from '../../payments/payments.facade.js';
 import { resolvePaymentDate } from '../../payments/rules/payment-occurred-at.rules.js';
 import { isMoneyTracked } from '../../payments/rules/payment-tracking.rules.js';
 import { ChangeCertificateClientDto } from '../dto/change-certificate-client.dto.js';
 import { ExtendCertificateDto } from '../dto/extend-certificate.dto.js';
 import { VoidCertificateDto } from '../dto/void-certificate.dto.js';
-import { CertificateRefundMethod } from '../enums/certificate-refund-method.enum.js';
 import { CertificateDetailView } from '../interfaces/certificate-detail-view.interface.js';
 import { CERTIFICATE_OPERATIONS_POLICY } from '../policies/certificate-operations.policy.js';
-import {
-  assertRefundMethodByTracking,
-  voidRequestHash,
-} from '../rules/certificate-void.rules.js';
+import { voidRequestHash } from '../rules/certificate-void.rules.js';
 import { CertificateReadService } from './certificate-read.service.js';
 
 const POLICY = CERTIFICATE_OPERATIONS_POLICY;
@@ -28,6 +25,7 @@ export class CertificateOperationsService {
     private readonly operations: AccountOperationsService,
     private readonly clients: ClientsService,
     private readonly locations: LocationService,
+    private readonly payments: PaymentsFacade,
     private readonly reads: CertificateReadService,
   ) {}
 
@@ -42,7 +40,9 @@ export class CertificateOperationsService {
     actor: AuditActor,
   ): Promise<CertificateDetailView> {
     await this.reads.findRow(brandId, accountId);
-    const client = dto.clientId ? await this.clients.findInBrand(brandId, dto.clientId) : null;
+    const client = dto.clientId
+      ? await this.clients.findInBrand(brandId, dto.clientId)
+      : null;
     await this.operations.changeClient(POLICY, {
       brandId,
       accountId,
@@ -75,6 +75,26 @@ export class CertificateOperationsService {
   }
 
   /**
+   * How a refund of `amount` at the void would go to the payments of the sale: the same split
+   * as the void makes. Null where the sale location does not track payments.
+   */
+  async refundSplit(
+    brandId: string,
+    accountId: string,
+    amount: string,
+  ): Promise<RefundSplitPreview | null> {
+    const account = await this.reads.findRow(brandId, accountId);
+    const tracking = await this.locations.getPaymentTracking(
+      account.soldLocationId,
+    );
+    if (!isMoneyTracked(tracking)) return null;
+    return this.payments.refundSplit(
+      account.orderId,
+      MoneyUtils.decimal(amount),
+    );
+  }
+
+  /**
    * Voids the whole balance, with an optional refund of money (docs/loyalty-stage1-api.md,
    * «Аннулирование»). Where the sale location tracks payments the refund also goes to the payment
    * journal. A retry with the same key returns the first result; a certificate voided already
@@ -89,15 +109,16 @@ export class CertificateOperationsService {
     const account = await this.reads.findRow(brandId, accountId);
     const reason = dto.reason.trim();
     const refund = dto.refund ?? null;
-    const method = refund?.method ?? null;
     const now = new Date();
     let refundAt = now;
+    let tracked = false;
     if (refund) {
-      assertRefundMethodByTracking(
-        method,
-        isMoneyTracked(await this.locations.getPaymentTracking(account.soldLocationId)),
+      tracked = isMoneyTracked(
+        await this.locations.getPaymentTracking(account.soldLocationId),
       );
-      const { timezone } = await this.locations.getLocale(account.soldLocationId);
+      const { timezone } = await this.locations.getLocale(
+        account.soldLocationId,
+      );
       refundAt = resolvePaymentDate(refund.occurredAt, timezone, now) ?? now;
     }
     await this.operations.voidWithRefund(POLICY, {
@@ -105,15 +126,14 @@ export class CertificateOperationsService {
       account,
       reason,
       amount: refund ? MoneyUtils.decimal(refund.amount) : null,
-      method:
-        method && (method === CertificateRefundMethod.CASH ? PaymentMethod.CASH : PaymentMethod.CARD),
+      tracked,
       refundAt,
       idempotencyKey: dto.idempotencyKey,
       requestHash: voidRequestHash({
         accountId,
         reason,
         refund: refund
-          ? { amount: refund.amount, method, occurredAt: refund.occurredAt ?? null }
+          ? { amount: refund.amount, occurredAt: refund.occurredAt ?? null }
           : null,
       }),
       actor,

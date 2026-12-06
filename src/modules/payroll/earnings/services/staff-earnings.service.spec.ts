@@ -3,6 +3,7 @@ import { DatabaseService } from '../../../../database/database.service.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
+import { EarningPlacementPolicy } from '../../periods/services/earning-placement.policy.js';
 import { EarningCalculator } from '../calculators/earning.calculator.js';
 import { PayrollPeriodEarningsRequestDto } from '../dto/payroll-period-earnings-request.dto.js';
 import { StaffEarningWriterService } from './staff-earning-writer.service.js';
@@ -37,6 +38,7 @@ describe('StaffEarningsService', () => {
         EarningCalculator,
         StaffEarningWriterService,
         { provide: DatabaseService, useValue: db },
+        { provide: EarningPlacementPolicy, useValue: {} },
         { provide: StaffService, useValue: {} },
         { provide: LocationService, useValue: location },
         { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },

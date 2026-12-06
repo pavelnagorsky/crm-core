@@ -284,6 +284,15 @@ export class UpdateBookingDto {
   @Type(() => PaymentInputDto)
   payment?: PaymentInputDto;
 
+  @ApiProperty({
+    required: false,
+    description:
+      'With inventory:write: stock missing for the products of confirmProductItemIds is received as an adjustment «Найден при продаже» at the current average cost, in the same transaction. Ignored without the right (409 INVENTORY_INSUFFICIENT_STOCK { lines }).',
+  })
+  @IsOptional()
+  @IsBoolean()
+  adjustMissingStock?: boolean;
+
   @PayrollNoteField()
   payrollNote?: string;
 }

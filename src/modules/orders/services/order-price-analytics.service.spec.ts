@@ -28,9 +28,9 @@ describe('OrderPriceAnalyticsService', () => {
         where: expect.objectContaining({
           type: 'PRODUCT',
           status: 'CONFIRMED',
+          locationId: 'loc',
           confirmedAt: { gte: FROM, lt: TO },
           order: {
-            locationId: 'loc',
             status: 'ACTIVE',
             OR: [{ bookingId: null }, { booking: { deletedAt: null } }],
           },

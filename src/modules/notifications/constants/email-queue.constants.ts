@@ -38,5 +38,3 @@ export const EMAIL_WORKER_CONCURRENCY = 3;
 export const EMAIL_LOG_RETENTION_DAYS = 90;
 /** Most emails one bulk retry or cancel touches. */
 export const EMAIL_BULK_LIMIT = 1000;
-/** A queued email without a job (the queue was down) is handed to the queue after this. */
-export const EMAIL_ORPHAN_AFTER_MS = 60_000;

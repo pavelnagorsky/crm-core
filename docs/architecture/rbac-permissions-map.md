@@ -223,8 +223,9 @@
 
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
-| `GET /locations/:locationId/calendar/public/available-slots` | `getAvailableSlots` | P: `public` | Слот: время, цена визита и мастера, которых назначит правило «Любой мастер». |
-| `GET /locations/:locationId/calendar/available-slots` | `getManualAvailableSlots` | L: `booking:read` или `booking.own:read` | При own-чтении свой календарь и общие блокировки; чужой блок по ID закрыт. Исключение событий при переносе требует участия в редактируемой записи. |
+| `GET /locations/:locationId/calendar/public/available-slots` | `getAvailableSlots` | P: `public` | Слот: время, цена визита и мастера, которых назначит правило «Любой мастер». Страница дат `from`/`to` (без них первые 14 дней окна, не больше 31 дня). |
+| `GET /locations/:locationId/calendar/public/available-days` | `getAvailableDays` | P: `public` | Даты окна записи, где есть свободное время для выбора, без цен. |
+| `GET /locations/:locationId/calendar/available-slots` | `getManualAvailableSlots` | L: `booking:read` или `booking.own:read` | При own-чтении свой календарь и общие блокировки; чужой блок по ID закрыт. Исключение позиций визита при переносе требует участия в редактируемой записи. |
 | `GET /locations/:locationId/calendar/slot-check` | `checkManualSlot` | L: `booking:read` или `booking.own:read` | Показывает только интервал препятствия, без данных чужой записи. |
 | `GET /locations/:locationId/calendar` | `getCalendar` | L: `booking:read` или `booking.own:read` | При own-чтении свой календарь и общие блокировки; чужой блок по ID закрыт. Исключение событий при переносе требует участия в редактируемой записи. |
 | `GET /locations/:locationId/calendar/:eventId` | `getEvent` | L: `booking:read` или `booking.own:read` | При own-чтении свой календарь и общие блокировки; чужой блок по ID закрыт. Исключение событий при переносе требует участия в редактируемой записи. |

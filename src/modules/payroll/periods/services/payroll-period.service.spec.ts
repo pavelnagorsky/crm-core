@@ -22,16 +22,19 @@ describe('PayrollPeriodService write coordination', () => {
     };
     const locks = { lockLocation: vi.fn(), lockUnchangedPeriod: vi.fn() };
     const events = { publish: vi.fn() };
+    const earnings = { moveUncounted: vi.fn().mockResolvedValue([]) };
     const service = new PayrollPeriodService(
       db as never,
-      {} as never,
-      { getLocale: vi.fn().mockResolvedValue({ currency: 'BYN' }) } as never,
+      earnings as never,
+      { getLocale: vi
+          .fn()
+          .mockResolvedValue({ currency: 'BYN', timezone: 'Europe/Minsk' }), } as never,
       events as never,
       {} as never,
       locks as never,
       { assertSynced: vi.fn() } as never,
     );
-    return { service, tx, locks, events, period };
+    return { service, tx, locks, events, period, earnings };
   }
 
   it('checks overlapping dates after acquiring the location lock', async () => {
@@ -65,4 +68,18 @@ describe('PayrollPeriodService write coordination', () => {
       expect(events.publish).not.toHaveBeenCalled();
     },
   );
+
+  it('approve moves what the calculation did not count, in its transaction after the status change', async () => {
+    const { service, tx, earnings, events } = setup();
+    const saved = { id: 'period', status: PayrollPeriodStatus.APPROVED };
+    tx.payrollPeriod.update.mockResolvedValue(saved);
+
+    await service.approve('period', actor);
+
+    expect(earnings.moveUncounted).toHaveBeenCalledWith(tx, saved, 'Europe/Minsk');
+    expect(tx.payrollPeriod.update.mock.invocationCallOrder[0]).toBeLessThan(
+      earnings.moveUncounted.mock.invocationCallOrder[0],
+    );
+    expect(events.publish).toHaveBeenCalledTimes(1);
+  });
 });

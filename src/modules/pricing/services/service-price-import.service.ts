@@ -20,6 +20,7 @@ import { LocationService } from '../../location/services/location.service.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import { ImportedCatalogCreation } from '../../services/service-write/interfaces/imported-catalog-creation.interface.js';
 import { ServiceImportWriteService } from '../../services/service-write/services/service-import-write.service.js';
+import { BookingPricingReadService } from '../../bookings/services/read/booking-pricing-read.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import {
   PRICE_CHANGE_MAX_ITEMS,
@@ -70,6 +71,7 @@ export class ServicePriceImportService {
     private readonly locations: LocationService,
     private readonly scheduled: ScheduledPriceChangeReadService,
     private readonly lock: PriceChangeLock,
+    private readonly bookings: BookingPricingReadService,
     private readonly applier: PriceChangeApplier,
     private readonly writer: PriceChangeWriter,
     private readonly readService: ServicePriceChangeReadService,
@@ -95,11 +97,12 @@ export class ServicePriceImportService {
     const [affectedBookingsCount, conflicts] = await Promise.all([
       effectiveDate === null
         ? Promise.resolve(0)
-        : this.countAffectedBookings(
+        : this.bookings.countForPriceChange({
             locationId,
-            TimeUtils.zonedDateStart(effectiveDate, timezone),
-            change,
-          ),
+            from: TimeUtils.zonedDateStart(effectiveDate, timezone),
+            serviceIds: change.serviceIds,
+            bundleIds: change.bundleIds,
+          }),
       effectiveDate === null
         ? Promise.resolve([])
         : this.writer.findConflicts(this.db, locationId, effectiveDate, {
@@ -345,34 +348,5 @@ export class ServicePriceImportService {
     return { plan, facts, change };
   }
 
-  /** Pending and confirmed bookings from the date on for the changed services and bundles. */
-  private countAffectedBookings(
-    locationId: string,
-    from: Date,
-    change: ServicePriceImportChange,
-  ): Promise<number> {
-    if (change.serviceIds.length === 0 && change.bundleIds.length === 0)
-      return Promise.resolve(0);
-    return this.db.booking.count({
-      where: {
-        locationId,
-        deletedAt: null,
-        status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] },
-        OR: [
-          {
-            items: {
-              some: {
-                startAt: { gte: from },
-                serviceId: { in: change.serviceIds },
-              },
-            },
-          },
-          {
-            bundleId: { in: change.bundleIds },
-            items: { some: { startAt: { gte: from } } },
-          },
-        ],
-      },
-    });
-  }
+
 }

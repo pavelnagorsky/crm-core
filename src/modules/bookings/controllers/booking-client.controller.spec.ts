@@ -9,23 +9,29 @@ import request from 'supertest';
 import { PublicBookingCreateController } from '../../booking-channels/controllers/public-booking-create.controller.js';
 import { BookingChannelAttributionService } from '../../booking-channels/services/booking-channel-attribution.service.js';
 import { BookingTrafficService } from '../../booking-traffic/services/booking-traffic.service.js';
-import { BookingCreateFacade } from '../booking-create.facade.js';
+import { BookingCommands } from '../booking-commands.js';
 import { BookingsFacade } from '../bookings.facade.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingsExportService } from '../export/services/bookings-export.service.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
-import { BookingClientNoticeReadService } from '../services/read/booking-client-notice-read.service.js';
 import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
 import { BookingClientTokenService } from '../services/booking-client-token.service.js';
 import { BookingClientService } from '../services/booking-client.service.js';
 import { JwtBookingClientStrategy } from '../strategies/jwt-booking-client.strategy.js';
 import { booking } from '../testing/factories/booking.factory.js';
 import { BookingsController } from './bookings.controller.js';
+import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
+import { BookingHistoryReadService } from '../services/read/booking-history-read.service.js';
+import { BookingPaymentReadService } from '../services/read/booking-payment-read.service.js';
+import { BookingReadService } from '../services/read/booking-read.service.js';
+import { BookingLifecycleService } from '../services/write/booking-lifecycle.service.js';
 import { BookingClientController } from './booking-client.controller.js';
 import { BookingLinkController } from './booking-link.controller.js';
 import { BookingLinkTokenService } from '../services/booking-link-token.service.js';
+
+const KEY = '7f1d6a1e-3c1b-4d6c-9a52-1f3c0a7b2e10';
 
 describe('Client booking API (HTTP)', () => {
   let app: INestApplication;
@@ -40,6 +46,8 @@ describe('Client booking API (HTTP)', () => {
   const bookings = {
     findById: vi.fn(),
     findByIdInLocation: vi.fn(),
+  };
+  const notifications = {
     shortLink: vi.fn().mockResolvedValue('https://klendo.by/v/Ab3dE7k'),
   };
   const client = {
@@ -50,7 +58,7 @@ describe('Client booking API (HTTP)', () => {
     getReviewContext: vi.fn(),
     submitReview: vi.fn(),
   };
-  const create = { createPublicBooking: vi.fn() };
+  const create = { createPublic: vi.fn() };
   const shortLinks = { resolveToken: vi.fn() };
   const attribution = { resolve: vi.fn() };
   const current = () =>
@@ -60,7 +68,7 @@ describe('Client booking API (HTTP)', () => {
       startAt: new Date('2026-10-28T10:00:00Z'),
       endAt: new Date('2026-10-28T11:00:00Z'),
       internalNotes: 'private',
-      item: { calendarEventId: 'private-event' },
+
     });
 
   beforeAll(async () => {
@@ -78,7 +86,7 @@ describe('Client booking API (HTTP)', () => {
         // Guards are built from their class: SessionGuard needs AccessService.
         { provide: AccessService, useValue: {} },
         { provide: BookingsFacade, useValue: bookings },
-        { provide: BookingCreateFacade, useValue: create },
+        { provide: BookingCommands, useValue: create },
         { provide: BookingClientTokenService, useValue: tokens },
         { provide: BookingClientService, useValue: client },
         { provide: BookingLinkTokenService, useValue: shortLinks },
@@ -87,7 +95,13 @@ describe('Client booking API (HTTP)', () => {
         { provide: ReviewsFacade, useValue: {} },
         { provide: BookingAccessService, useValue: {} },
         { provide: BookingReviewRequestReadService, useValue: {} },
-        { provide: BookingClientNoticeReadService, useValue: {} },
+        { provide: ClientNotificationsFacade, useValue: notifications },
+        ...[
+          BookingReadService,
+          BookingHistoryReadService,
+          BookingPaymentReadService,
+          BookingLifecycleService,
+        ].map((provide) => ({ provide, useValue: {} })),
         {
           provide: BookingChannelAttributionService,
           useValue: attribution,
@@ -124,7 +138,7 @@ describe('Client booking API (HTTP)', () => {
       review: null,
       reviewLinks: null,
     });
-    create.createPublicBooking.mockResolvedValue(current());
+    create.createPublic.mockResolvedValue(current());
     attribution.resolve.mockResolvedValue({
       channel: 'WIDGET',
       bookingPageId: null,
@@ -142,6 +156,7 @@ describe('Client booking API (HTTP)', () => {
         expectedTotal: '50.00',
         firstName: 'Anna',
         phone: '+375291112233',
+        idempotencyKey: KEY,
       })
       .expect(201);
     expect(body.responseValue.id).toBe(id);
@@ -171,7 +186,7 @@ describe('Client booking API (HTTP)', () => {
   });
 
   it('returns PENDING on creation and preserves the optional idempotency key through validation', async () => {
-    create.createPublicBooking.mockResolvedValue({
+    create.createPublic.mockResolvedValue({
       ...current(),
       status: BookingStatus.PENDING,
     });
@@ -189,7 +204,7 @@ describe('Client booking API (HTTP)', () => {
       .expect(201);
     expect(body.responseValue.booking.status).toBe(BookingStatus.PENDING);
     expect(body.responseValue.booking.canCancel).toBe(true);
-    expect(create.createPublicBooking).toHaveBeenCalledWith(
+    expect(create.createPublic).toHaveBeenCalledWith(
       locationId,
       expect.objectContaining({ idempotencyKey: key }),
       expect.anything(),
@@ -207,6 +222,7 @@ describe('Client booking API (HTTP)', () => {
         expectedTotal: '50.00',
         firstName: 'Anna',
         phone: '+375291112233',
+        idempotencyKey: KEY,
         bookingWidgetId: id,
         traffic: {
           utmSource: 'vk_ads',
@@ -219,7 +235,7 @@ describe('Client booking API (HTTP)', () => {
       .expect(201);
 
     expect(attribution.resolve).toHaveBeenCalledWith(locationId, undefined, id);
-    expect(create.createPublicBooking).toHaveBeenCalledWith(
+    expect(create.createPublic).toHaveBeenCalledWith(
       locationId,
       expect.objectContaining({ bookingWidgetId: id }),
       { channel: 'WIDGET', bookingPageId: null, bookingWidgetId: id },
@@ -258,11 +274,12 @@ describe('Client booking API (HTTP)', () => {
         expectedTotal: '50.00',
         firstName: 'Anna',
         phone: '+375291112233',
+        idempotencyKey: KEY,
         traffic,
       })
       .expect(201);
 
-    expect(create.createPublicBooking.mock.calls[0][3]).toEqual({
+    expect(create.createPublic.mock.calls[0][3]).toEqual({
       source: 'DIRECT',
       detail: null,
       touch: null,
@@ -281,7 +298,7 @@ describe('Client booking API (HTTP)', () => {
         idempotencyKey: 'not-a-uuid',
       })
       .expect(400);
-    expect(create.createPublicBooking).not.toHaveBeenCalled();
+    expect(create.createPublic).not.toHaveBeenCalled();
   });
 
   it('returns only client-facing fields and available actions', async () => {
@@ -587,6 +604,6 @@ describe('Client booking API (HTTP)', () => {
     expect(response.responseValue?.shortUrl).toBe(
       'https://klendo.by/v/Ab3dE7k',
     );
-    expect(bookings.shortLink).toHaveBeenCalledWith(id);
+    expect(notifications.shortLink).toHaveBeenCalledWith(id);
   });
 });

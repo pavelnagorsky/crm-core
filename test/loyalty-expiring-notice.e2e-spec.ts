@@ -150,6 +150,7 @@ describe.skipIf(!url)('loyalty expiring notice on PostgreSQL', () => {
         createdByName: 'Anna',
         items: {
           create: {
+            locationId: location.id,
             type: OrderItemType.CERTIFICATE,
             title: 'Подарок',
             quantity: 1,

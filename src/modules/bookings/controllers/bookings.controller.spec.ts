@@ -8,10 +8,11 @@ import { BookingPricingRequestDto } from '../dto/booking-pricing-request.dto.js'
 import { ManualCreateBookingDto } from '../dto/manual-create-booking.dto.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
 import { BookingsController } from './bookings.controller.js';
+import { BookingSetupController } from './booking-setup.controller.js';
 
 describe('Manual booking API permissions', () => {
   const create = {
-    createManualBooking: vi.fn().mockResolvedValue({ id: 'booking' }),
+    createManual: vi.fn().mockResolvedValue({ id: 'booking' }),
   };
   const staff = {
     resolveOwnProfile: vi.fn().mockResolvedValue({ id: 'anna' }),
@@ -26,11 +27,15 @@ describe('Manual booking API permissions', () => {
     {} as never,
     {} as never,
     {
-      forBooking: vi.fn().mockResolvedValue(null),
-      forBookings: vi.fn().mockResolvedValue(new Map()),
-      afterCreate: vi.fn().mockResolvedValue(null),
-      afterEdit: vi.fn().mockResolvedValue(null),
+      pendingNotice: vi.fn().mockResolvedValue(null),
+      pendingNotices: vi.fn().mockResolvedValue(new Map()),
+      expectedNoticeOnCreate: vi.fn().mockResolvedValue(null),
+      expectedNoticeAfterEdit: vi.fn().mockResolvedValue(null),
     } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
   );
   beforeEach(() => vi.clearAllMocks());
 
@@ -41,7 +46,7 @@ describe('Manual booking API permissions', () => {
     await expect(
       controller.createManual('location-1', dto, tokenPayload('STAFF')),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(create.createManualBooking).not.toHaveBeenCalled();
+    expect(create.createManual).not.toHaveBeenCalled();
   });
 
   it('rejects a product discount pick without sale.price.override', async () => {
@@ -57,7 +62,7 @@ describe('Manual booking API permissions', () => {
     await expect(
       controller.createManual('location-1', dto, tokenPayload('STAFF')),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(create.createManualBooking).not.toHaveBeenCalled();
+    expect(create.createManual).not.toHaveBeenCalled();
   });
 
   it('rejects adding products when order editing was disabled', async () => {
@@ -69,7 +74,7 @@ describe('Manual booking API permissions', () => {
     await expect(
       controller.createManual('location-1', dto, token),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(create.createManualBooking).not.toHaveBeenCalled();
+    expect(create.createManual).not.toHaveBeenCalled();
   });
 
   it('allows booking without client or order management for a manager', async () => {
@@ -78,12 +83,11 @@ describe('Manual booking API permissions', () => {
     removeGrant(token.permissions!['G:brand-1'], Write(Claim.CLIENT));
     const dto = {} as ManualCreateBookingDto;
     await controller.createManual('location-1', dto, token);
-    expect(create.createManualBooking).toHaveBeenCalledWith(
+    expect(create.createManual).toHaveBeenCalledWith(
       'location-1',
       dto,
       expect.objectContaining({ id: token.sub }),
-      undefined,
-      true,
+      { ownStaffId: undefined, canOverridePrice: true, canAdjustStock: true },
     );
     expect(staff.resolveOwnProfile).not.toHaveBeenCalled();
   });
@@ -96,12 +100,11 @@ describe('Manual booking API permissions', () => {
       'location-1',
       token.sub,
     );
-    expect(create.createManualBooking).toHaveBeenCalledWith(
+    expect(create.createManual).toHaveBeenCalledWith(
       'location-1',
       dto,
       expect.objectContaining({ id: token.sub }),
-      'anna',
-      false,
+      { ownStaffId: 'anna', canOverridePrice: false, canAdjustStock: false },
     );
   });
 
@@ -116,27 +119,19 @@ describe('Manual booking API permissions', () => {
         tokenPayload('STAFF'),
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(create.createManualBooking).not.toHaveBeenCalled();
+    expect(create.createManual).not.toHaveBeenCalled();
   });
 });
 
 describe('Booking price preview access', () => {
   const create = { price: vi.fn().mockResolvedValue({}) };
-  const controller = new BookingsController(
+  const controller = new BookingSetupController(
     {} as never,
     create as never,
-    {} as never,
-    {} as never,
     { createStaffId: vi.fn().mockResolvedValue(undefined) } as never,
     {} as never,
     {} as never,
     {} as never,
-    {
-      forBooking: vi.fn().mockResolvedValue(null),
-      forBookings: vi.fn().mockResolvedValue(new Map()),
-      afterCreate: vi.fn().mockResolvedValue(null),
-      afterEdit: vi.fn().mockResolvedValue(null),
-    } as never,
   );
   beforeEach(() => vi.clearAllMocks());
 

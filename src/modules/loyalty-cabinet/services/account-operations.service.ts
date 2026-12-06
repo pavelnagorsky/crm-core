@@ -41,9 +41,17 @@ export class AccountOperationsService {
     brandId: string,
     accountId: string,
   ): Promise<LoyaltyAccountWithLocations> {
-    const account = (await this.ledger.lockAccounts(tx, [accountId])).get(accountId);
-    if (!account || account.brandId !== brandId || account.type !== policy.ledger.type)
-      throw new AppException(policy.ledger.notFound, HttpStatus.NOT_FOUND, { accountId });
+    const account = (await this.ledger.lockAccounts(tx, [accountId])).get(
+      accountId,
+    );
+    if (
+      !account ||
+      account.brandId !== brandId ||
+      account.type !== policy.ledger.type
+    )
+      throw new AppException(policy.ledger.notFound, HttpStatus.NOT_FOUND, {
+        accountId,
+      });
     return account;
   }
 
@@ -88,7 +96,10 @@ export class AccountOperationsService {
    * Moves the last valid day later: not before today in the account zone, at most 3 years ahead
    * (checked before the lock). An expired account gets back what burnt and becomes ACTIVE.
    */
-  async extend(policy: AccountOperationsPolicy, command: ExtendAccountCommand): Promise<void> {
+  async extend(
+    policy: AccountOperationsPolicy,
+    command: ExtendAccountCommand,
+  ): Promise<void> {
     const { brandId, account, validUntil, reason, actor } = command;
     const now = new Date();
     assertExtendTarget(validUntil, certificateToday(now, account.timezone));
@@ -113,8 +124,11 @@ export class AccountOperationsService {
   /**
    * Voids what is left, with an optional refund (docs/loyalty-stage1-api.md, «Аннулирование»;
    * docs/loyalty-stage3-api.md, section 7). The refund amount is written on the last VOID line,
-   * dated the refund day, with payment tracking on or off. With a payment mark the refund also
-   * goes to the payment journal as a REFUND of the sale order in the same transaction. A retry
+   * dated the refund day, with payment tracking on or off. Where the sale location tracks
+   * payments the refund also goes to the payment journal as a REFUND of the sale order in the
+   * same transaction, split by how the sale was paid (`refundSplit`), for the part the payment
+   * marks cover; the rest goes back unmarked, with no journal record. Never more than the
+   * balance or the price (`policy.assertRefund`), never refused by the marks. A retry
    * with the same key, or an account voided already, changes nothing; `then` does not run.
    * Lock order: payment key, sale order, the account, then what `then` locks.
    */
@@ -123,11 +137,12 @@ export class AccountOperationsService {
     command: VoidAccountCommand,
     then?: (tx: Tx) => Promise<T>,
   ): Promise<T | null> {
-    const { account, amount, method, actor, reason } = command;
+    const { account, amount, actor, reason } = command;
     const refunded = amount?.gt(0) ? amount : null;
+    const journal = command.tracked && refunded !== null;
     return this.db.$transaction(async (tx) => {
       let currency = account.currency;
-      if (method) {
+      if (journal) {
         const replay = await this.payments.lockKeyForReplay(
           tx,
           account.soldLocationId,
@@ -135,10 +150,20 @@ export class AccountOperationsService {
           command.requestHash,
         );
         if (replay) return null;
-        currency = (await this.orders.lockSaleOrder(tx, account.soldLocationId, account.orderId))
-          .currency;
+        currency = (
+          await this.orders.lockSaleOrder(
+            tx,
+            account.soldLocationId,
+            account.orderId,
+          )
+        ).currency;
       }
-      const before = await this.lockOwned(tx, policy, command.brandId, account.id);
+      const before = await this.lockOwned(
+        tx,
+        policy,
+        command.brandId,
+        account.id,
+      );
       if (amount && before.status !== LoyaltyAccountStatus.VOIDED)
         policy.assertRefund(before, amount);
       const voided = await this.ledger.voidAccount(tx, policy.ledger.type, {
@@ -151,14 +176,12 @@ export class AccountOperationsService {
       });
       if (!voided.changed) return null;
       const result = then ? await then(tx) : null;
-      if (refunded && method)
-        await this.payments.refund(tx, {
+      if (journal && refunded)
+        await this.payments.refundMarked(tx, {
           locationId: account.soldLocationId,
           orderId: account.orderId,
           bookingId: null,
           currency,
-          method,
-          accountId: null,
           amount: refunded,
           occurredAt: command.refundAt,
           reason,
@@ -167,7 +190,12 @@ export class AccountOperationsService {
           orderReturnId: null,
           actor,
         });
-      await this.events.publish(tx, before, actor, policy.voided(before, reason, amount, currency));
+      await this.events.publish(
+        tx,
+        before,
+        actor,
+        policy.voided(before, reason, amount, currency),
+      );
       return result;
     }, LOYALTY_CABINET_TRANSACTION);
   }

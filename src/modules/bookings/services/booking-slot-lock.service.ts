@@ -6,17 +6,13 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { hasStaffOverlap } from '../../calendar/rules/has-staff-overlap.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
-import { StaffService } from '../../staff/services/staff.service.js';
 import { BookingSlot } from '../interfaces/booking-slot.interface.js';
 
 @Injectable()
 export class BookingSlotLockService {
   private readonly logger = new Logger(BookingSlotLockService.name);
 
-  constructor(
-    private readonly staffService: StaffService,
-    private readonly calendar: CalendarFacade,
-  ) {}
+  constructor(private readonly calendar: CalendarFacade) {}
 
   async lockSlots(
     items: BookingSlot[],
@@ -46,48 +42,28 @@ export class BookingSlotLockService {
     timezone: string,
     tx: Prisma.TransactionClient,
   ): Promise<void> {
-    const excludedEventIds = items.flatMap((item) =>
-      item.calendarEventId ? [item.calendarEventId] : [],
-    );
     if (hasStaffOverlap(items)) {
       throw new AppException(
         ErrorCode.BOOKING_SLOT_UNAVAILABLE,
         HttpStatus.CONFLICT,
       );
     }
-    for (const item of items) {
-      const date = TimeUtils.zonedDateStr(item.startAt, timezone);
-      const [shift, events] = await Promise.all([
-        this.staffService.findShiftForDate(item.staffId, new Date(date), tx),
-        this.calendar.listBlockingEvents(
-          locationId,
-          [item.staffId],
-          item.startAt,
-          item.endAt,
-          excludedEventIds,
-          tx,
-        ),
-      ]);
-      // Re-check transaction-fetched data while holding the staff/day locks, so concurrent bookings cannot claim the same slot.
-      if (
-        !this.calendar.isSlotFree(
-          item.staffId,
-          date,
-          item.startAt,
-          item.endAt,
-          shift,
-          events,
-          timezone,
-        )
-      ) {
-        this.logger.warn(
-          `slot unavailable: locationId=${locationId} staffId=${item.staffId} startAt=${item.startAt.toISOString()}`,
-        );
-        throw new AppException(
-          ErrorCode.BOOKING_SLOT_UNAVAILABLE,
-          HttpStatus.CONFLICT,
-        );
-      }
+    // Read inside the transaction while holding the staff-day locks: a concurrent booking of
+    // the same staff and day has committed its items or waits, so it cannot take the same time.
+    const taken = await this.calendar.findUnavailableSlot(
+      locationId,
+      items,
+      timezone,
+      tx,
+    );
+    if (taken) {
+      this.logger.warn(
+        `slot unavailable: locationId=${locationId} staffId=${taken.staffId} startAt=${taken.startAt.toISOString()}`,
+      );
+      throw new AppException(
+        ErrorCode.BOOKING_SLOT_UNAVAILABLE,
+        HttpStatus.CONFLICT,
+      );
     }
   }
 }

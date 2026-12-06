@@ -4,13 +4,25 @@ import { subDays } from 'date-fns';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ExclusiveCron } from '../../../shared/cron/decorators/exclusive-cron.decorator.js';
 import { DOMAIN_EVENT_RETENTION_DAYS } from '../constants/domain-events.constants.js';
+import { DomainEventDeadLetters } from '../services/domain-event-dead-letters.service.js';
 
-/** Forgets events handed over long ago and the marks of their consumers. */
+/**
+ * Forgets events handed over long ago and the marks of their consumers; every hour hands the
+ * events subscribers gave up to them again.
+ */
 @Injectable()
 export class DomainEventsCron {
   private readonly logger = new Logger(DomainEventsCron.name);
 
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly deadLetters: DomainEventDeadLetters,
+  ) {}
+
+  @ExclusiveCron(CronExpression.EVERY_HOUR)
+  replayDeadLetters(): Promise<number> {
+    return this.deadLetters.replayAll();
+  }
 
   @ExclusiveCron(CronExpression.EVERY_DAY_AT_4AM)
   async purgeOld(now = new Date()): Promise<number> {

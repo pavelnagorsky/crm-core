@@ -154,7 +154,11 @@ export class OrderBookingSyncService {
 
     for (const item of booking.items) {
       const confirmedAt = new Date();
-      const data = this.completedBookingServiceItemData(item, confirmedAt);
+      const data = this.completedBookingServiceItemData(
+        booking.locationId,
+        item,
+        confirmedAt,
+      );
       const layers = orderLineAdjustments(
         bookingLayers.get(item.id) ?? [],
         item.customPrice,
@@ -338,6 +342,7 @@ export class OrderBookingSyncService {
   }
 
   private completedBookingServiceItemData(
+    locationId: string,
     item: BookingWithItems['items'][number],
     confirmedAt: Date,
   ): Prisma.OrderItemUncheckedCreateWithoutOrderInput {
@@ -351,6 +356,7 @@ export class OrderBookingSyncService {
     );
     return {
       type: OrderItemType.SERVICE,
+      locationId,
       bookingItemId: item.id,
       status: OrderItemStatus.CONFIRMED,
       catalogItemId: item.serviceId,

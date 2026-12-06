@@ -83,6 +83,7 @@ describe.skipIf(!url)('LoyaltyAccount sale check on PostgreSQL', () => {
           createdByName: 'e2e',
           items: {
             create: {
+              locationId: location.id,
               type:
                 type === LoyaltyAccountType.CERTIFICATE
                   ? OrderItemType.CERTIFICATE

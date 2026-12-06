@@ -20,6 +20,7 @@ import { PaymentChange } from './interfaces/payment-change.interface.js';
 import { PaymentCommand } from './interfaces/payment-command.interface.js';
 import { PaymentOperationWithPayments } from './interfaces/payment-operation-with-payments.interface.js';
 import { RefundCommand } from './interfaces/refund-command.interface.js';
+import { RefundSplitPreview } from './interfaces/refund-split-preview.interface.js';
 import { UndoPaymentCommand } from './interfaces/undo-payment-command.interface.js';
 import { VoidPaymentCommand } from './interfaces/void-payment-command.interface.js';
 import { PaymentLedgerService } from './services/payment-ledger.service.js';
@@ -126,6 +127,21 @@ export class PaymentsFacade {
     return change;
   }
 
+  /**
+   * The journal side of a refund the domain caps (a return, a certificate void, an abonement
+   * refund): only the part marks cover is recorded, the rest goes back unmarked. Null when no
+   * mark covers any of it.
+   */
+  async refundMarked(
+    tx: Prisma.TransactionClient,
+    command: RefundCommand,
+  ): Promise<PaymentChange | null> {
+    const change = await this.ledger.refundMarked(tx, command);
+    if (change)
+      await this.publishChange(tx, change, command.actor, command.bookingId);
+    return change;
+  }
+
   async void(
     tx: Prisma.TransactionClient,
     command: VoidPaymentCommand,
@@ -161,6 +177,15 @@ export class PaymentsFacade {
     orderId: string,
   ): Promise<boolean> {
     return this.ledger.hasOperations(tx, orderId);
+  }
+
+  /** How a refund of `amount` would go back now (`refundSplit`), with the certificate codes. */
+  refundSplit(
+    orderId: string,
+    amount: Prisma.Decimal,
+    client?: Prisma.TransactionClient,
+  ): Promise<RefundSplitPreview> {
+    return this.reads.refundSplit(orderId, amount, client);
   }
 
   totalsByOrders(

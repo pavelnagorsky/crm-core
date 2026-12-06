@@ -5,6 +5,7 @@ import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { PaymentInputDto } from '../payments/dto/payment-input.dto.js';
 import { RefundInputDto } from '../payments/dto/refund-input.dto.js';
 import { VoidPaymentOperationDto } from '../payments/dto/void-payment-operation.dto.js';
+import { RefundSplitPreview } from '../payments/interfaces/refund-split-preview.interface.js';
 import { PaymentsFacade } from '../payments/payments.facade.js';
 import { CertificatePaymentTargetRef } from './interfaces/certificate-payment-target-ref.interface.js';
 import { CertificatePaymentTarget } from './interfaces/certificate-payment-target.interface.js';
@@ -109,6 +110,15 @@ export class OrderPaymentsFacade {
       actor,
     );
     return operationId;
+  }
+
+  /** How a refund of `amount` would go back now; 404 for an order of another location. */
+  refundSplit(
+    locationId: string,
+    orderId: string,
+    amount: string,
+  ): Promise<RefundSplitPreview> {
+    return this.orderPayments.refundSplit(locationId, orderId, amount);
   }
 
   /** Gives money back; works for visit orders too. */

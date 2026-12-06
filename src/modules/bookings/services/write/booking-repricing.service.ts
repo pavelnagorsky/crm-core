@@ -242,8 +242,9 @@ export class BookingRepricingService {
   }
 
   /**
-   * In the write transaction: the limited promotions the new layers use still have room, and
-   * the abonements the items go by still have a visit for each of them (locked first).
+   * In the write transaction, before the booking row: the limited promotions the new layers use
+   * still have room, then the abonements the items go by still have a visit for each of them.
+   * Limits before abonements, as a booking create takes them (CLAUDE.md, «Lock order»).
    */
   async holdLimits(
     tx: Prisma.TransactionClient,
@@ -251,6 +252,7 @@ export class BookingRepricingService {
     repricing: BookingRepricing | null,
   ): Promise<void> {
     if (!repricing) return;
+    await repricing.pricing.holdLimits(tx, repricing.ruleIds);
     if (repricing.abonementHold)
       await this.abonements.holdForEdit(
         tx,
@@ -261,7 +263,6 @@ export class BookingRepricingService {
         },
         repricing.abonementHold.items,
       );
-    await repricing.pricing.holdLimits(tx, repricing.ruleIds);
   }
 
   /** Null when the booking cannot be priced now (see PricingFacade.canPrice). */

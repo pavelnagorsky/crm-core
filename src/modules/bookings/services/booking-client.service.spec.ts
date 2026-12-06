@@ -14,7 +14,6 @@ function setup() {
     startAt: new Date('2026-10-28T10:00:00Z'),
     endAt: new Date('2026-10-28T11:00:00Z'),
     item: {
-      calendarEventId: 'event',
       customPrice: new Prisma.Decimal('42'),
       staffId: 'anna',
     },
@@ -25,15 +24,17 @@ function setup() {
     advanceBookingWindowDays: 60,
     minimumBookingNoticeMinutes: 60,
   };
-  const locations = { findById: vi.fn().mockResolvedValue(location) };
+  const locations = {
+    findById: vi.fn().mockResolvedValue(location),
+    lockActive: vi.fn(),
+  };
   const calendar = {
     getRescheduleSlots: vi
       .fn()
       .mockResolvedValue([{ date: '2026-10-29', slots: [{ time: '14:00' }] }]),
-    saveBookingEvent: vi.fn().mockResolvedValue({ id: 'event' }),
   };
   const slots = { lockSlots: vi.fn(), assertSlotsAvailable: vi.fn() };
-  const write = { lockActiveLocation: vi.fn(), lockUnchangedBooking: vi.fn() };
+  const write = { lockUnchangedBooking: vi.fn() };
   const tx = {
     booking: {
       update: vi.fn().mockResolvedValue({
@@ -65,7 +66,6 @@ function setup() {
   );
   const reschedule = new BookingRescheduleService(
     db as never,
-    calendar as never,
     staff as never,
     locations as never,
     { repriceBookingDrafts: vi.fn() } as never,
@@ -140,7 +140,6 @@ describe('Client booking changes', () => {
           staffName: 'Anna',
           startAt: new Date('2026-10-29T11:00:00Z'),
           endAt: new Date('2026-10-29T12:00:00Z'),
-          calendarEventId: 'event',
         },
       }),
     );
@@ -171,7 +170,7 @@ describe('Client booking changes', () => {
   });
 
   it('rejects a price other than the one of the slot with PRICE_CHANGED, before any write', async () => {
-    const { service, old, tx, calendar, events } = setup();
+    const { service, old, tx } = setup();
     await expect(
       service.rescheduleByClient(old, {
         startAt: '2026-10-29T14:00:00',
@@ -187,12 +186,12 @@ describe('Client booking changes', () => {
         ],
       },
     });
-    expect(calendar.saveBookingEvent).not.toHaveBeenCalled();
+    expect(tx.bookingItem.update).not.toHaveBeenCalled();
     expect(tx.booking.update).not.toHaveBeenCalled();
   });
 
   it('rejects a slot that became occupied after the preview, before changing calendar or booking', async () => {
-    const { service, old, calendar, tx, slots, events } = setup();
+    const { service, old, tx, slots, events } = setup();
     slots.assertSlotsAvailable.mockRejectedValue(new Error('slot occupied'));
     await expect(
       service.rescheduleByClient(old, {
@@ -200,7 +199,7 @@ describe('Client booking changes', () => {
         expectedTotal: '42.00',
       }),
     ).rejects.toThrow('slot occupied');
-    expect(calendar.saveBookingEvent).not.toHaveBeenCalled();
+    expect(tx.bookingItem.update).not.toHaveBeenCalled();
     expect(tx.booking.update).not.toHaveBeenCalled();
     expect(events.edited).not.toHaveBeenCalled();
   });
@@ -236,7 +235,7 @@ describe('Client booking changes', () => {
   });
 
   it('rejects a booking that starts while waiting for the slot locks', async () => {
-    const { service, old, slots, calendar } = setup();
+    const { service, old, slots, tx } = setup();
     slots.lockSlots.mockImplementation(() => {
       vi.setSystemTime(new Date('2026-10-28T10:00:00Z'));
     });
@@ -246,7 +245,7 @@ describe('Client booking changes', () => {
         expectedTotal: '42.00',
       }),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_CLIENT_ACTION_UNAVAILABLE' });
-    expect(calendar.saveBookingEvent).not.toHaveBeenCalled();
+    expect(tx.bookingItem.update).not.toHaveBeenCalled();
   });
 
   it('rejects a destination outside the time grid', async () => {

@@ -167,6 +167,7 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
         createdByName: 'Anna',
         items: {
           create: {
+            locationId: location.id,
             type: OrderItemType.ABONEMENT,
             catalogItemId: template.id,
             title: template.name,

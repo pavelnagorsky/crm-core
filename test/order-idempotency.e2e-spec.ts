@@ -1,7 +1,7 @@
 import { INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PaymentMethod, PaymentType, PrismaClient } from '@prisma/client';
+import { PaymentType, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { OrderPaymentsFacade } from '../src/modules/orders/order-payments.facade.js';
@@ -177,7 +177,6 @@ describe.skipIf(!url)('Order idempotency on PostgreSQL', () => {
           idempotencyKey: returnKey,
           reason: 'Проверка повтора',
           items: [{ orderItemId: sale.itemId, quantity: '1' }],
-          refund: { method: PaymentMethod.CASH },
         },
         actor,
       ),
@@ -217,7 +216,6 @@ describe.skipIf(!url)('Order idempotency on PostgreSQL', () => {
         sale.id,
         {
           idempotencyKey: refundKey,
-          method: PaymentMethod.CARD,
           amount: '1.00',
           reason: 'Проверка повтора',
         },
@@ -231,6 +229,53 @@ describe.skipIf(!url)('Order idempotency on PostgreSQL', () => {
       }),
     ).toBe(1);
 
+    // A payment and a refund keep one record each: the journal operation, no order operation.
+    expect(
+      await db.orderOperation.count({
+        where: { locationId, idempotencyKey: { in: [paymentKey, refundKey] } },
+      }),
+    ).toBe(0);
+
+    // The same payment or refund key with another request.
+    await expect(
+      orderPayments.recordPayment(
+        locationId,
+        sale.id,
+        { idempotencyKey: paymentKey, method: PaymentInputMethod.CASH },
+        actor,
+      ),
+    ).rejects.toMatchObject({
+      errorCode: 'PAYMENT_IDEMPOTENCY_CONFLICT',
+      payload: { operationId: paid[0] },
+    });
+    await expect(
+      orderPayments.refund(
+        locationId,
+        sale.id,
+        { idempotencyKey: refundKey, amount: '2.00', reason: 'Другой' },
+        actor,
+      ),
+    ).rejects.toMatchObject({
+      errorCode: 'PAYMENT_IDEMPOTENCY_CONFLICT',
+      payload: { operationId: refunded[0] },
+    });
+    // A refund with the key of the payment is another request too.
+    await expect(
+      orderPayments.refund(
+        locationId,
+        sale.id,
+        {
+          idempotencyKey: paymentKey,
+          amount: '1.00',
+          reason: 'Проверка повтора',
+        },
+        actor,
+      ),
+    ).rejects.toMatchObject({
+      errorCode: 'PAYMENT_IDEMPOTENCY_CONFLICT',
+      payload: { operationId: paid[0] },
+    });
+
     // The same key with another request.
     await expect(
       returns.create(
@@ -240,7 +285,6 @@ describe.skipIf(!url)('Order idempotency on PostgreSQL', () => {
           idempotencyKey: returnKey,
           reason: 'Другой запрос',
           items: [{ orderItemId: sale.itemId, quantity: '1' }],
-          refund: { method: PaymentMethod.CASH },
         },
         actor,
       ),

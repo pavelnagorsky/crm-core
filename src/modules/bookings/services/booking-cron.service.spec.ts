@@ -5,6 +5,7 @@ import {
   REVIEW_REQUEST_DELAY_MS,
   REVIEW_REQUEST_MAX_AGE_MS,
 } from '../rules/booking-cron.rules.js';
+import { LocationService } from '../../location/services/location.service.js';
 import { BookingCronService } from './booking-cron.service.js';
 
 function setup() {
@@ -15,7 +16,10 @@ function setup() {
       callback(db),
     ),
   };
-  const locations = { acquireActiveOperationLock: vi.fn() };
+  const locations = {
+    acquireActiveOperationLock: vi.fn(),
+    lockActive: LocationService.prototype.lockActive,
+  };
   const reviews = { findReviewedBookingIds: vi.fn() };
   const events = { reviewRequestDue: vi.fn() };
   const service = new BookingCronService(

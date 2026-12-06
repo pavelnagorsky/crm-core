@@ -7,7 +7,7 @@ import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
-import { BookingsFacade } from '../bookings.facade.js';
+import { BookingLifecycleService } from './write/booking-lifecycle.service.js';
 import {
   CRON_BATCH_SIZE,
   reviewRequestWindow,
@@ -22,7 +22,7 @@ export class BookingCronService {
 
   constructor(
     private readonly db: DatabaseService,
-    private readonly bookings: BookingsFacade,
+    private readonly lifecycle: BookingLifecycleService,
     private readonly locationService: LocationService,
     private readonly reviews: ReviewsFacade,
     private readonly events: BookingEventsService,
@@ -120,7 +120,7 @@ export class BookingCronService {
 
   @ExclusiveCron(CronExpression.EVERY_10_MINUTES)
   async completeElapsed(): Promise<void> {
-    const count = await this.bookings.completeElapsed();
+    const count = await this.lifecycle.completeElapsed();
     if (count > 0)
       this.logger.log(`Auto-completed ${count} elapsed booking(s)`);
   }
@@ -136,6 +136,7 @@ export class BookingCronService {
   ): Promise<void> {
     try {
       await this.db.$transaction(async (tx) => {
+        // A location closed since the select is skipped, not an error.
         if (
           !(await this.locationService.acquireActiveOperationLock(
             booking.locationId,

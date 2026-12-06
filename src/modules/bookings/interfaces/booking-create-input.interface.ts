@@ -1,0 +1,21 @@
+import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { ManualCreateBookingDto } from '../dto/manual-create-booking.dto.js';
+import { PublicCreateBookingDto } from '../dto/public-create-booking.dto.js';
+import { BookingTraffic } from './booking-traffic.interface.js';
+import { ResolvedBookingChannel } from './resolved-booking-channel.interface.js';
+import { VisitPaymentPlan } from './visit-payment-plan.interface.js';
+
+/** What a create request brings besides its body. */
+export interface BookingCreateInput {
+  attribution: ResolvedBookingChannel;
+  traffic: BookingTraffic;
+  /** Staff creating the booking in the cabinet; null online (the guest books themselves). */
+  actor: AuditActor | null;
+  dto: PublicCreateBookingDto | ManualCreateBookingDto;
+  /** A master booking for themselves (booking.own:write): one of the services is theirs. */
+  ownStaffId?: string;
+  paymentPlan: VisitPaymentPlan | null;
+  canOverridePrice: boolean;
+  ip: string;
+  phoneToken?: string;
+}

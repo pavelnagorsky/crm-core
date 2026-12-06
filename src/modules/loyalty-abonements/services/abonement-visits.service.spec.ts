@@ -5,6 +5,7 @@ import {
   LoyaltyEntryKind,
   Prisma,
 } from '@prisma/client';
+import { BookingAbonementReadService } from '../../bookings/services/read/booking-abonement-read.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { certificateAccount } from '../../loyalty-certificates/testing/certificate.factory.js';
 import {
@@ -106,6 +107,7 @@ function setup(options: { noShowSetting?: boolean; status?: LoyaltyAccountStatus
   const brands = { abonementNoShowWritesOff: vi.fn(async (..._args: unknown[]) => options.noShowSetting ?? false) };
   const events = { publish: vi.fn() };
   const term = { expireIfDue: vi.fn(async (..._args: unknown[]) => null) };
+  const reads = new BookingAbonementReadService(db as never);
   // One mock stands for the loyalty facade and the abonement ledger.
   const service = new AbonementVisitsService(
     db as never,
@@ -114,6 +116,7 @@ function setup(options: { noShowSetting?: boolean; status?: LoyaltyAccountStatus
     brands as never,
     events as never,
     term as never,
+    { findAbonementItems: (id: string, tx: never) => reads.findWithItems(id, tx) } as never,
   );
   const published = () =>
     events.publish.mock.calls.map((call) => {

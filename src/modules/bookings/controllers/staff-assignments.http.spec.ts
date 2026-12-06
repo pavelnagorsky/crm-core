@@ -14,13 +14,14 @@ import { PermissionGuard } from '../../auth/guards/permission.guard.js';
 import { CalendarController } from '../../calendar/api/controllers/calendar.controller.js';
 import { CalendarViewFacade } from '../../calendar/api/calendar-view.facade.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
-import { BookingCreateFacade } from '../booking-create.facade.js';
+import { BookingCommands } from '../booking-commands.js';
+import { BookingSelectionService } from '../services/booking-selection.service.js';
+import { BookingSetupController } from './booking-setup.controller.js';
 import { BookingsFacade } from '../bookings.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingsExportService } from '../export/services/bookings-export.service.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
-import { BookingClientNoticeReadService } from '../services/read/booking-client-notice-read.service.js';
 import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
 import { BookingClientTokenService } from '../services/booking-client-token.service.js';
 import { BookingsController } from './bookings.controller.js';
@@ -28,6 +29,12 @@ import { PublicSlotsController } from './public-slots.controller.js';
 import { PublicSlotPricingService } from '../services/public-slot-pricing.service.js';
 import { ManualCreateBookingDto } from '../dto/manual-create-booking.dto.js';
 import { UpdateBookingDto } from '../dto/update-booking.dto.js';
+import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
+import { BookingHistoryReadService } from '../services/read/booking-history-read.service.js';
+import { BookingPaymentReadService } from '../services/read/booking-payment-read.service.js';
+import { BookingReadService } from '../services/read/booking-read.service.js';
+import { BookingLifecycleService } from '../services/write/booking-lifecycle.service.js';
+import { BookingSetupService } from '../services/setup/booking-setup.service.js';
 
 describe('Staff assignment HTTP contract', () => {
   let app: INestApplication;
@@ -40,7 +47,7 @@ describe('Staff assignment HTTP contract', () => {
   const calendar = {};
   const slots = { getSlots: vi.fn(async () => []) };
   const calendarView = { getManualAvailableSlots: vi.fn(async () => []) };
-  const bookings = {
+  const setup = {
     resolveBookingSelection: vi.fn(async () => ({
       availableServiceIds: [serviceId],
       availableStaff: [],
@@ -61,6 +68,7 @@ describe('Staff assignment HTTP contract', () => {
       controllers: [
         CalendarController,
         BookingsController,
+        BookingSetupController,
         PublicSlotsController,
       ],
       providers: [
@@ -73,14 +81,20 @@ describe('Staff assignment HTTP contract', () => {
           provide: BookingReviewRequestReadService,
           useValue: {},
         },
-        { provide: BookingClientNoticeReadService, useValue: {} },
         {
           provide: BookingAccessService,
           useValue: { readStaffId: vi.fn(async () => undefined) },
         },
-        { provide: BookingsFacade, useValue: bookings },
+        { provide: BookingsFacade, useValue: {} },
+        { provide: BookingSetupService, useValue: setup },
         ...[
-          BookingCreateFacade,
+          ClientNotificationsFacade,
+          BookingReadService,
+          BookingHistoryReadService,
+          BookingPaymentReadService,
+          BookingLifecycleService,
+          BookingCommands,
+          BookingSelectionService,
           BookingClientTokenService,
           BookingsExportService,
           LocationService,
@@ -162,7 +176,7 @@ describe('Staff assignment HTTP contract', () => {
       resolvedItems: [],
       totalListPrice: '0.00',
     });
-    expect(bookings.resolveBookingSelection).toHaveBeenCalledWith(
+    expect(setup.resolveBookingSelection).toHaveBeenCalledWith(
       location,
       expect.objectContaining({ staffAssignments }),
     );
@@ -242,7 +256,7 @@ describe('Staff assignment HTTP contract', () => {
         .post(resolvePath)
         .send({ serviceIds: [serviceId], staffAssignments })
         .expect(400);
-      expect(bookings.resolveBookingSelection).not.toHaveBeenCalled();
+      expect(setup.resolveBookingSelection).not.toHaveBeenCalled();
     },
   );
 

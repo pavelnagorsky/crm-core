@@ -8,6 +8,7 @@ import {
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { BrandService } from '../../brand/services/brand.service.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
@@ -48,6 +49,7 @@ export class AbonementVisitsService {
     private readonly brands: BrandService,
     private readonly events: LoyaltyAccountEventsService,
     private readonly term: AbonementTermService,
+    private readonly bookings: BookingsFacade,
   ) {}
 
   /**
@@ -109,28 +111,7 @@ export class AbonementVisitsService {
     db: Tx,
     bookingId: string,
   ): Promise<AbonementBookingState | null> {
-    const booking = await db.booking.findUnique({
-      where: { id: bookingId },
-      select: {
-        id: true,
-        locationId: true,
-        status: true,
-        deletedAt: true,
-        location: { select: { brandId: true } },
-        items: {
-          select: {
-            id: true,
-            locationId: true,
-            startAt: true,
-            abonementAccountId: true,
-            abonementCounterId: true,
-            abonementVisitPrice: true,
-            abonementNoShow: { select: { writesOff: true } },
-          },
-          orderBy: [{ sortOrder: 'asc' }, { startAt: 'asc' }, { id: 'asc' }],
-        },
-      },
-    });
+    const booking = await this.bookings.findAbonementItems(bookingId, db);
     if (!booking) return null;
     const lines = await db.loyaltyEntry.findMany({
       where: {
@@ -155,7 +136,7 @@ export class AbonementVisitsService {
       visitPrice: item.abonementVisitPrice,
       locationId: item.locationId,
       startAt: item.startAt,
-      noShowWritesOff: item.abonementNoShow?.writesOff ?? null,
+      noShowWritesOff: item.noShowWritesOff,
     }));
     const tracked = lines.flatMap((line) =>
       line.bookingItemId ? [{ ...line, bookingItemId: line.bookingItemId }] : [],
@@ -168,7 +149,7 @@ export class AbonementVisitsService {
     ].sort();
     return {
       id: booking.id,
-      brandId: booking.location.brandId,
+      brandId: booking.brandId,
       locationId: booking.locationId,
       status: booking.status,
       deleted: booking.deletedAt !== null,

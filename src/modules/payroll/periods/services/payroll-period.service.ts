@@ -24,6 +24,7 @@ import { AuditPayload } from '../../../audit/interfaces/audit-payload.interface.
 import { DomainEventType } from '../../../domain-events/interfaces/domain-event-type.interface.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
+import { UncountedStaffEarnings } from '../../earnings/interfaces/uncounted-staff-earnings.interface.js';
 import { StaffEarningsService } from '../../earnings/services/staff-earnings.service.js';
 import {
   PayrollPeriodApproved,
@@ -256,6 +257,7 @@ export class PayrollPeriodService {
       );
     }
     await this.syncStatus.assertSynced(period.locationId);
+    const { timezone } = await this.locationService.getLocale(period.locationId);
     const updated = await this.db.$transaction(async (tx) => {
       await this.locks.lockUnchangedPeriod(period, tx);
       const saved = await tx.payrollPeriod.update({
@@ -267,6 +269,9 @@ export class PayrollPeriodService {
           approvedByName: actor.name,
         },
       });
+      // Approve what was calculated: rows written since go to the next open period (decided
+      // 2026-12-06), also those a sync wrote between the pending check and this transaction.
+      await this.earnings.moveUncounted(tx, saved, timezone);
       await this.publishPayrollAudit(
         tx,
         PayrollPeriodApproved,
@@ -368,10 +373,17 @@ export class PayrollPeriodService {
       resultId: result.id,
       amount,
       currency: result.currency,
+      timezone,
       earnedOn,
       reason: dto.reason,
+      key: dto.idempotencyKey,
       actor,
     });
+  }
+
+  /** Rows of a calculated period's days written after its calculation, per staff member. */
+  async uncounted(periodId: string): Promise<UncountedStaffEarnings[]> {
+    return this.earnings.uncountedByStaff(await this.findById(periodId));
   }
 
   async findResultById(

@@ -5,7 +5,6 @@ import {
   ForbiddenException,
   Get,
   Header,
-  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -22,7 +21,6 @@ import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
-  ApiHeader,
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -31,7 +29,9 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { CancelledBy } from '@prisma/client';
-import { ApiResponseArray } from '../../../shared/dto/api-response-array.dto.js';
+import {
+  ApiResponseArray,
+} from '../../../shared/dto/api-response-array.dto.js';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { IdResponseDto } from '../../../shared/dto/id-response.dto.js';
@@ -42,215 +42,81 @@ import {
   hasPermission,
 } from '../../access/utils/assert-permission.js';
 import { Read, Write } from '../../access/utils/permission.js';
-import { auditActorFromToken } from '../../audit/utils/audit-actor-from-token.js';
+import {
+  auditActorFromToken,
+} from '../../audit/utils/audit-actor-from-token.js';
 import { Permissions } from '../../auth/decorators/permissions.decorator.js';
 import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
-import { OptionalAuth } from '../../auth/decorators/optional-auth.decorator.js';
-import { OptionalTokenPayload } from '../../auth/decorators/optional-token-payload.decorator.js';
-import { DiscountChoiceMode } from '../../pricing/engine/enums/discount-choice-mode.enum.js';
-import { AbonementChoiceMode } from '../../pricing/engine/enums/abonement-choice-mode.enum.js';
-import { PromotionChoiceDto } from '../../pricing/dto/promotion-choice.dto.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
-import { AddOrderItemsDto } from '../../orders/dto/add-order-items.dto.js';
-import { OrderProductItemDto } from '../../orders/dto/order-product-item.dto.js';
-import { BookingCreateFacade } from '../booking-create.facade.js';
 import { BookingsFacade } from '../bookings.facade.js';
-import { BookingPricingRequestDto } from '../dto/booking-pricing-request.dto.js';
-import { BookingPricingResponseDto } from '../dto/booking-pricing-response.dto.js';
-import { BookingResolveRequestDto } from '../dto/booking-resolve-request.dto.js';
-import { BookingResolveResponseDto } from '../dto/booking-resolve-response.dto.js';
-import { BookingDetailsResponseDto } from '../dto/booking-details-response.dto.js';
+import {
+  BookingDetailsResponseDto,
+} from '../dto/booking-details-response.dto.js';
 import { BookingResponseDto } from '../dto/booking-response.dto.js';
 import { BookingSearchRequestDto } from '../dto/booking-search-request.dto.js';
-import { BookingSearchResponseDto } from '../dto/booking-search-response.dto.js';
-import { BookingSetupResponseDto } from '../dto/booking-setup-response.dto.js';
-import { BookingStatusCountResponseDto } from '../dto/booking-status-count-response.dto.js';
+import {
+  BookingSearchResponseDto,
+} from '../dto/booking-search-response.dto.js';
+import {
+  BookingStatusCountResponseDto,
+} from '../dto/booking-status-count-response.dto.js';
 import { BookingWriteResponseDto } from '../dto/booking-write-response.dto.js';
 import { DeleteBookingQueryDto } from '../dto/delete-booking-query.dto.js';
 import { CancelBookingDto } from '../dto/cancel-booking.dto.js';
-import { ClientBookingSummaryResponseDto } from '../dto/client-booking-summary-response.dto.js';
+import {
+  ClientBookingSummaryResponseDto,
+} from '../dto/client-booking-summary-response.dto.js';
 import { ClientLinkResponseDto } from '../dto/client-link-response.dto.js';
 import { StaffPopularServicesDto } from '../dto/staff-popular-services.dto.js';
 import { ManualCreateBookingDto } from '../dto/manual-create-booking.dto.js';
-import { PayBookingDto } from '../dto/pay-booking.dto.js';
-import { PayBookingResponseDto } from '../dto/pay-booking-response.dto.js';
 import { UpdateBookingStatusDto } from '../dto/update-booking-status.dto.js';
 import { UpdateBookingDto } from '../dto/update-booking.dto.js';
-import { UndoBookingPaymentDto } from '../dto/undo-booking-payment.dto.js';
-import { BookingStatus } from '../enums/booking-status.enum.js';
-import { BookingExportRequestDto } from '../export/dto/booking-export-request.dto.js';
-import { BookingsExportService } from '../export/services/bookings-export.service.js';
+import {
+  BookingExportRequestDto,
+} from '../export/dto/booking-export-request.dto.js';
+import {
+  BookingsExportService,
+} from '../export/services/bookings-export.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
-import { BookingClientTokenService } from '../services/booking-client-token.service.js';
-import { BookingClientNoticeReadService } from '../services/read/booking-client-notice-read.service.js';
-import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
+import {
+  BookingClientTokenService,
+} from '../services/booking-client-token.service.js';
+import {
+  ClientNotificationsFacade,
+} from '../../client-notifications/client-notifications.facade.js';
+import { BookingHistoryReadService } from '../services/read/booking-history-read.service.js';
+import { BookingPaymentReadService } from '../services/read/booking-payment-read.service.js';
+import { BookingReadService } from '../services/read/booking-read.service.js';
+import { BookingLifecycleService } from '../services/write/booking-lifecycle.service.js';
+import { servicesTotal } from '../rules/booking-services-total.rules.js';
+import {
+  BookingReviewRequestReadService,
+} from '../services/read/booking-review-request-read.service.js';
+import {
+  assertDiscountChoicePermission,
+} from '../rules/discount-choice-permission.rules.js';
+import { BookingCommands } from '../booking-commands.js';
 
 @ApiTags('Bookings')
 @Controller()
 export class BookingsController {
   constructor(
     private readonly bookings: BookingsFacade,
-    private readonly bookingCreateService: BookingCreateFacade,
+    private readonly commands: BookingCommands,
     private readonly bookingClientService: BookingClientTokenService,
     private readonly bookingsExportService: BookingsExportService,
     private readonly access: BookingAccessService,
     private readonly locations: LocationService,
     private readonly reviews: ReviewsFacade,
     private readonly reviewRequests: BookingReviewRequestReadService,
-    private readonly clientNotices: BookingClientNoticeReadService,
+    private readonly clientNotifications: ClientNotificationsFacade,
+    private readonly read: BookingReadService,
+    private readonly history: BookingHistoryReadService,
+    private readonly paymentReads: BookingPaymentReadService,
+    private readonly lifecycle: BookingLifecycleService,
   ) {}
-
-  // ─── Public ──────────────────────────────────────────────────────────────────
-
-  @ApiOperation({
-    summary: 'Get services, staff and products for booking screen (public)',
-  })
-  @ApiOkResponse({ type: ApiResponse(BookingSetupResponseDto) })
-  @Get('public/locations/:locationId/booking-setup')
-  @Header('Cache-Control', 'no-store')
-  async getBookingSetup(
-    @Param('locationId', ParseUUIDPipe) locationId: string,
-  ): Promise<BaseResponseDto<BookingSetupResponseDto>> {
-    return BaseResponseDto.success(await this.bookingSetup(locationId, false));
-  }
-
-  @ApiOperation({
-    summary:
-      'Get services, staff and products for the cabinet booking dialog: the public booking setup plus price-list ranges',
-    description:
-      'Same as GET /public/locations/{locationId}/booking-setup; every service and bundle also has listPriceFrom / listPriceTo - the price-list range by staff on the location today, without surcharges and promotions.',
-  })
-  @ApiOkResponse({ type: ApiResponse(BookingSetupResponseDto) })
-  @ApiNotFoundResponse({ description: 'Location not found' })
-  @Permissions([Read(Claim.BOOKING), Read(Claim.BOOKING_OWN)])
-  @Get('locations/:locationId/booking-setup')
-  @Header('Cache-Control', 'no-store')
-  async getCabinetBookingSetup(
-    @Param('locationId', ParseUUIDPipe) locationId: string,
-  ): Promise<BaseResponseDto<BookingSetupResponseDto>> {
-    return BaseResponseDto.success(await this.bookingSetup(locationId, true));
-  }
-
-  @ApiOperation({
-    summary:
-      'Resolve available services/staff for a partial booking selection (public)',
-  })
-  @ApiOkResponse({ type: ApiResponse(BookingResolveResponseDto) })
-  @Post('public/locations/:locationId/booking-resolve')
-  async resolveBooking(
-    @Param('locationId', ParseUUIDPipe) locationId: string,
-    @Body() dto: BookingResolveRequestDto,
-  ): Promise<BaseResponseDto<BookingResolveResponseDto>> {
-    return BaseResponseDto.success(
-      BookingResolveResponseDto.fromResult(
-        await this.bookings.resolveBookingSelection(locationId, dto),
-      ),
-    );
-  }
-
-  @ApiOperation({
-    summary: 'Calculate booking pricing preview (public)',
-    description:
-      'With promotions and the client discount (docs/pricing-stage4-api.md). A token that may book in the location (booking or booking.own write) makes it the booking dialog: channel ADMIN, clientId, items[].promotion, internal titles and eligible/ineligible menus. Otherwise channel ONLINE and the client is found by clientPhone.',
-  })
-  @ApiOkResponse({ type: ApiResponse(BookingPricingResponseDto) })
-  @ApiNotFoundResponse({
-    description:
-      'Location, service, or product not found; BOOKING_CLIENT_NOT_FOUND: clientId is not a client of the brand; bookingId is not a booking of the location',
-  })
-  @ApiConflictResponse({
-    description:
-      'PROMOTION_NOT_APPLICABLE { lineIndex, ruleId, reason }: the discount picked for a line does not apply to it. ABONEMENT_NOT_APPLICABLE { lineIndex, accountId, reason }: the abonement picked for a line (ACCOUNT) does not fit it; reason NO_FREE_VISITS, LEVEL, FROZEN, ENDS_BEFORE or NOT_COVERED (not in the abonement, a fixed-price bundle, no such active abonement of the client)',
-  })
-  @ApiForbiddenResponse({
-    description:
-      'clientId, bookingId, items[].promotion or items[].abonement ACCOUNT without a cabinet token; a promotion mode other than AUTO without sale.price.override:write',
-    type: ForbiddenException,
-  })
-  @ApiHeader({
-    name: 'X-Phone-Token',
-    required: false,
-    description:
-      'Online: phoneToken of the confirmed phone. With the same number as clientPhone the lines go by the guest abonements (docs/loyalty-stage3-api.md, section 9); without it no abonement applies',
-  })
-  @OptionalAuth()
-  @Post('public/locations/:locationId/pricing')
-  async priceBooking(
-    @Param('locationId', ParseUUIDPipe) locationId: string,
-    @Body() dto: BookingPricingRequestDto,
-    @OptionalTokenPayload() tokenPayload: TokenPayloadDto | null,
-    @Headers('x-phone-token') phoneToken: string | undefined,
-  ): Promise<BaseResponseDto<BookingPricingResponseDto>> {
-    const token = tokenPayload ?? undefined;
-    const cabinet =
-      hasPermission(token, Write(Claim.BOOKING), locationId) ||
-      hasPermission(token, Write(Claim.BOOKING_OWN), locationId);
-    const promotions = [
-      ...(dto.items?.map((item) => item.promotion) ?? []),
-      ...(dto.products?.map((product) => product.promotion) ?? []),
-    ];
-    const pickedAccount = dto.items?.some(
-      (item) => item.abonement?.mode === AbonementChoiceMode.ACCOUNT,
-    );
-    if (
-      !cabinet &&
-      (dto.clientId ||
-        dto.bookingId ||
-        promotions.some(Boolean) ||
-        pickedAccount)
-    )
-      throw new ForbiddenException('Access denied');
-    this.assertDiscountChoice(token, locationId, promotions);
-    const pricing = await this.bookingCreateService.price(locationId, dto, {
-      cabinet,
-      canReadPurchaseCost:
-        cabinet && hasPermission(token, Read(Claim.INVENTORY), locationId),
-      // A master booking for themselves is ranked first, as on manual creation.
-      ownStaffId:
-        cabinet && token
-          ? await this.access.createStaffId(token, locationId)
-          : undefined,
-      phoneToken: cabinet ? undefined : phoneToken,
-    });
-    return BaseResponseDto.success(
-      BookingPricingResponseDto.fromResult(pricing),
-    );
-  }
-
-  /** The booking setup with staff review summaries; `listPrices` for the cabinet. */
-  private async bookingSetup(
-    locationId: string,
-    listPrices: boolean,
-  ): Promise<BookingSetupResponseDto> {
-    const [setup, settings] = await Promise.all([
-      this.bookings.getBookingSetup(locationId, { listPrices }),
-      this.locations.getBookingSettings(locationId),
-    ]);
-    const staffSummaries = settings.reviewsEnabled
-      ? await this.reviews.getStaffSummaries(
-          locationId,
-          setup.staff.map((staff) => staff.id),
-        )
-      : undefined;
-    return BookingSetupResponseDto.fromEntity(setup, staffSummaries);
-  }
-
-  /** Picking a discount other than the best one (NONE, RULE, CLIENT_DISCOUNT) overrides the price. */
-  private assertDiscountChoice(
-    token: TokenPayloadDto | undefined,
-    locationId: string,
-    promotions: readonly (PromotionChoiceDto | undefined)[],
-  ): void {
-    if (
-      promotions.some(
-        (promotion) =>
-          promotion !== undefined && promotion.mode !== DiscountChoiceMode.AUTO,
-      )
-    )
-      assertPermission(token, Write(Claim.SALE_PRICE_OVERRIDE), locationId);
-  }
 
   // ─── Owner / Staff ────────────────────────────────────────────────────────────
 
@@ -292,23 +158,34 @@ export class BookingsController {
         Write(Claim.SALE_PRICE_OVERRIDE),
         locationId,
       );
-    this.assertDiscountChoice(tokenPayload, locationId, [
+    assertDiscountChoicePermission(tokenPayload, locationId, [
       ...(dto.items?.map((item) => item.promotion) ?? []),
       ...(dto.products?.map((product) => product.promotion) ?? []),
     ]);
     if (dto.products?.length)
       assertPermission(tokenPayload, Write(Claim.ORDER), locationId);
-    const booking = await this.bookingCreateService.createManualBooking(
+    const booking = await this.commands.createManual(
       locationId,
       dto,
       auditActorFromToken(tokenPayload, locationId),
-      await this.access.createStaffId(tokenPayload, locationId),
-      hasPermission(tokenPayload, Write(Claim.SALE_PRICE_OVERRIDE), locationId),
+      {
+        ownStaffId: await this.access.createStaffId(tokenPayload, locationId),
+        canOverridePrice: hasPermission(
+          tokenPayload,
+          Write(Claim.SALE_PRICE_OVERRIDE),
+          locationId,
+        ),
+        canAdjustStock: hasPermission(
+          tokenPayload,
+          Write(Claim.INVENTORY),
+          locationId,
+        ),
+      },
     );
     return BaseResponseDto.success(
       BookingWriteResponseDto.fromBooking(
         booking,
-        await this.clientNotices.afterCreate(booking),
+        await this.clientNotifications.expectedNoticeOnCreate(booking),
       ),
     );
   }
@@ -343,7 +220,7 @@ export class BookingsController {
   async getPopularServices(
     @Param('locationId', ParseUUIDPipe) locationId: string,
   ): Promise<BaseResponseDto<StaffPopularServicesDto[]>> {
-    const popular = await this.bookings.getPopularServices(locationId);
+    const popular = await this.history.popularServices(locationId);
     return BaseResponseDto.success(
       popular.map(StaffPopularServicesDto.fromEntity),
     );
@@ -368,10 +245,7 @@ export class BookingsController {
   ): Promise<BaseResponseDto<ClientBookingSummaryResponseDto>> {
     const { brandId } = await this.locations.getBookingSettings(locationId);
     this.access.assertClientRead(token, brandId);
-    const summary = await this.bookings.getClientBookingSummary(
-      locationId,
-      clientId,
-    );
+    const summary = await this.history.clientSummary(locationId, clientId);
     return BaseResponseDto.success(
       ClientBookingSummaryResponseDto.fromSummary(summary),
     );
@@ -415,11 +289,11 @@ export class BookingsController {
         this.access.canReadReview(token, locationId)
           ? this.reviews.findForBooking(booking.id)
           : null,
-        this.bookings.findTrafficDetails(booking.id),
-        this.bookings.getPaymentSummary(booking),
-        this.bookings.recentSms(booking.id),
+        this.read.findTrafficDetails(booking.id),
+        this.paymentReads.summary(booking),
+        this.clientNotifications.smsSummary([booking.id]),
         this.reviewRequests.find(booking),
-        this.clientNotices.forBooking(booking.id),
+        this.clientNotifications.pendingNotice(booking.id),
       ]);
     return BaseResponseDto.success(
       BookingDetailsResponseDto.fromBooking(
@@ -427,7 +301,7 @@ export class BookingsController {
         review,
         traffic,
         payment,
-        sms,
+        sms.get(booking.id)?.recent ?? [],
         reviewRequest,
         clientNotice,
       ),
@@ -448,7 +322,9 @@ export class BookingsController {
       dto,
       await this.access.readStaffId(token, locationId),
     );
-    const notices = await this.clientNotices.forBookings(items);
+    const notices = await this.clientNotifications.pendingNotices(
+      items.map((booking) => booking.id),
+    );
     return BaseResponseDto.success(
       new BookingSearchResponseDto(
         items.map((booking) =>
@@ -494,17 +370,26 @@ export class BookingsController {
     const current = await this.bookings.findByIdInLocation(locationId, id);
     await this.access.assertUpdate(tokenPayload, current, dto);
     // Read before the edit: the edit's own event changes it later.
-    const pending = await this.clientNotices.forBooking(current.id);
+    const pending = await this.clientNotifications.pendingNotice(current.id);
     const booking = await this.bookings.update(
       current,
       auditActorFromToken(tokenPayload, locationId),
       dto,
       hasPermission(tokenPayload, Write(Claim.ORDER), locationId),
+      hasPermission(tokenPayload, Write(Claim.INVENTORY), locationId),
     );
     return BaseResponseDto.success(
       BookingWriteResponseDto.fromBooking(
         booking,
-        await this.clientNotices.afterEdit(pending, current, booking),
+        await this.clientNotifications.expectedNoticeAfterEdit(
+          pending,
+          {
+            status: current.status,
+            startAt: current.startAt,
+            servicesTotal: servicesTotal(current.items),
+          },
+          booking,
+        ),
       ),
     );
   }
@@ -526,7 +411,7 @@ export class BookingsController {
   ): Promise<BaseResponseDto<IdResponseDto>> {
     const current = await this.bookings.findByIdInLocation(locationId, id);
     await this.access.assertStatusChange(tokenPayload, current, dto.status);
-    const booking = await this.bookings.updateStatus(
+    const booking = await this.lifecycle.updateStatus(
       current,
       auditActorFromToken(tokenPayload, locationId),
       dto,
@@ -534,138 +419,6 @@ export class BookingsController {
     return BaseResponseDto.success({ id: booking.id });
   }
 
-  @ApiOperation({
-    summary: 'Pay a visit',
-    description:
-      'Records how the client paid the whole amount due of the visit (services by the booking plus sold products), or replaces the active payment. A started PENDING or CONFIRMED visit is completed in the same transaction (order services, earnings); a visit that has not started keeps its status (prepayment). confirmProductItemIds sells draft products first, so the payment covers them. NO_SHOW and CANCELLED: only already sold products are due. Any error rolls everything back. A retry with the same key returns the first result without effects, also for a master.',
-  })
-  @ApiOkResponse({ type: ApiResponse(PayBookingResponseDto) })
-  @ApiBadRequestResponse({
-    description:
-      'PAYMENT_SPLIT_INVALID (a bad split, or expectedAmount with MIXED), PAYMENT_DATE_INVALID',
-  })
-  @ApiNotFoundResponse({
-    description: 'Booking not found; ORDER_ITEM_NOT_FOUND',
-  })
-  @ApiForbiddenResponse({
-    description:
-      'booking.own:write for a visit of another master. Replacing an active payment and confirmProductItemIds need order:write',
-  })
-  @ApiConflictResponse({
-    description:
-      'PAYMENT_TRACKING_DISABLED: the location does not track payments. PAYMENT_ALREADY_RECORDED (expectNoPayment): responseValue { operationId }. PAYMENT_AMOUNT_MISMATCH (parts or expectedAmount): responseValue { amountDue, requiredAmount }. PAYMENT_NOTHING_DUE. PAYMENT_IDEMPOTENCY_CONFLICT: responseValue { operationId }. BOOKING_PAYMENT_NOT_ALLOWED: confirmProductItemIds for NO_SHOW or CANCELLED. ORDER_ITEM_NOT_DRAFT, ORDER_PRODUCT_NOT_SELLABLE, ORDER_SELLER_INVALID. INVENTORY_INSUFFICIENT_STOCK { lines } unless adjustMissingStock with inventory:write. Completion errors as in PATCH status',
-  })
-  @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])
-  @Put('locations/:locationId/bookings/:id/payment')
-  async pay(
-    @Param('locationId', ParseUUIDPipe) locationId: string,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: PayBookingDto,
-    @TokenPayload() tokenPayload: TokenPayloadDto,
-  ): Promise<BaseResponseDto<PayBookingResponseDto>> {
-    const current = await this.bookings.findByIdInLocation(locationId, id);
-    // Paying is like completing: a master pays their own visit.
-    const participantStaffId = await this.access.assertManageParticipant(
-      tokenPayload,
-      current,
-    );
-    if (dto.confirmProductItemIds?.length)
-      assertPermission(tokenPayload, Write(Claim.ORDER), locationId);
-    const { orderId, operationId } = await this.bookings.pay(
-      current,
-      dto,
-      auditActorFromToken(tokenPayload, locationId),
-      hasPermission(tokenPayload, Write(Claim.ORDER), locationId),
-      participantStaffId,
-      hasPermission(tokenPayload, Write(Claim.INVENTORY), locationId),
-    );
-    return BaseResponseDto.success({ id: current.id, orderId, operationId });
-  }
-
-  @ApiOperation({
-    summary: 'Undo a payment just recorded',
-    description:
-      'Voids every record of a first payment of the visit (not a replacement, no active refunds on the order) with the reason «Отменено сразу после записи». Only the author of the payment, not later than 10 minutes after it. The visit keeps its status: a visit completed by the payment stays COMPLETED. Allowed with payment tracking disabled. A retry, or an operation voided already (undone or replaced), changes nothing and answers 200. Order history: PAYMENT_VOIDED.',
-  })
-  @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
-  @ApiNotFoundResponse({
-    description:
-      'Booking not found. PAYMENT_OPERATION_NOT_FOUND: the visit has no order or the operation is not in its order',
-  })
-  @ApiForbiddenResponse({
-    description: 'booking.own:write for a visit of another master',
-  })
-  @ApiConflictResponse({
-    description:
-      'PAYMENT_UNDO_NOT_ALLOWED: another author, not a first payment, or the order has active refunds. PAYMENT_UNDO_EXPIRED: more than 10 minutes passed',
-  })
-  @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])
-  @HttpCode(HttpStatus.OK)
-  @Post('locations/:locationId/bookings/:id/payment/undo')
-  async undoPayment(
-    @Param('locationId', ParseUUIDPipe) locationId: string,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UndoBookingPaymentDto,
-    @TokenPayload() tokenPayload: TokenPayloadDto,
-  ): Promise<BaseResponseDto<IdResponseDto>> {
-    const booking = await this.bookings.findByIdInLocation(locationId, id);
-    // Undo is part of paying: a master undoes a payment of their own visit.
-    const participantStaffId = await this.access.assertManageParticipant(
-      tokenPayload,
-      booking,
-    );
-    await this.bookings.undoPayment(
-      booking,
-      dto.operationId,
-      auditActorFromToken(tokenPayload, locationId),
-      participantStaffId,
-    );
-    return BaseResponseDto.success({ id: booking.id });
-  }
-
-  @ApiOperation({ summary: 'Add a draft product sale to a booking order' })
-  @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
-  @ApiNotFoundResponse({ description: 'Booking or product not found' })
-  @ApiConflictResponse({ description: 'Product cannot be added' })
-  @Permissions(Read(Claim.BOOKING), Write(Claim.ORDER))
-  @Post('locations/:locationId/bookings/:id/products')
-  async addProduct(
-    @Param('locationId', ParseUUIDPipe) locationId: string,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: OrderProductItemDto,
-    @TokenPayload() tokenPayload: TokenPayloadDto,
-  ): Promise<BaseResponseDto<IdResponseDto>> {
-    const order = await this.bookings.addProduct(
-      locationId,
-      id,
-      auditActorFromToken(tokenPayload, locationId),
-      dto,
-      hasPermission(tokenPayload, Write(Claim.SALE_PRICE_OVERRIDE), locationId),
-    );
-    return BaseResponseDto.success({ id: order.id });
-  }
-
-  @ApiOperation({ summary: 'Add draft product items to a booking order' })
-  @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
-  @ApiNotFoundResponse({ description: 'Booking or product not found' })
-  @ApiConflictResponse({ description: 'Product cannot be added' })
-  @Permissions(Read(Claim.BOOKING), Write(Claim.ORDER))
-  @Post('locations/:locationId/bookings/:id/items')
-  async addItems(
-    @Param('locationId', ParseUUIDPipe) locationId: string,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: AddOrderItemsDto,
-    @TokenPayload() tokenPayload: TokenPayloadDto,
-  ): Promise<BaseResponseDto<IdResponseDto>> {
-    const order = await this.bookings.addProducts(
-      locationId,
-      id,
-      auditActorFromToken(tokenPayload, locationId),
-      dto,
-      hasPermission(tokenPayload, Write(Claim.SALE_PRICE_OVERRIDE), locationId),
-    );
-    return BaseResponseDto.success({ id: order.id });
-  }
 
   @ApiOperation({
     summary:
@@ -686,7 +439,7 @@ export class BookingsController {
     return BaseResponseDto.success({
       token,
       manageUrl: this.bookingClientService.managementUrl(token),
-      shortUrl: await this.bookings.shortLink(id),
+      shortUrl: await this.clientNotifications.shortLink(id),
     });
   }
 

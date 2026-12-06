@@ -123,25 +123,6 @@ describe('IdempotentOperation', () => {
     },
   );
 
-  it.each([OrderOperationType.PAYMENT, OrderOperationType.REFUND])(
-    '409 PAYMENT_IDEMPOTENCY_CONFLICT with the stored payment for %s',
-    async (type) => {
-      const { tx, operation, replay, idempotency } = setup({
-        orderId: 'order-1',
-        operationType: OrderOperationType.CONFIRM_PRODUCT_ITEMS,
-        requestHash: request.requestHash,
-        resultRef: { paymentOperationId: 'pay-7' },
-      });
-      await expect(
-        idempotency.run(tx as never, { ...request, type }, operation, replay),
-      ).rejects.toMatchObject({
-        errorCode: 'PAYMENT_IDEMPOTENCY_CONFLICT',
-        status: 409,
-        payload: { operationId: 'pay-7' },
-      });
-    },
-  );
-
   it('lets any error of the operation through untouched and stores nothing', async () => {
     const { tx, operation, replay, idempotency } = setup();
     const conflict = Object.assign(new Error('Unique constraint failed'), {

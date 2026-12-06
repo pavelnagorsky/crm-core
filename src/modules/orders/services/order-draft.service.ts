@@ -250,6 +250,7 @@ export class OrderDraftService {
       );
       return {
         type: OrderItemType.PRODUCT,
+        locationId,
         catalogItemId: product.productId,
         categoryId: product.product.categoryId,
         productLocationId: product.id,

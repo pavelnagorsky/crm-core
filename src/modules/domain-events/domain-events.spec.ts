@@ -228,6 +228,7 @@ describe('DomainEventSubscribers.dispatch', () => {
     {} as never,
     { get: () => ({ role: 'api' }) } as never,
     {} as never,
+    {} as never,
   );
   const message = { type: 'test.happened' } as DomainEventMessage;
 
@@ -286,6 +287,7 @@ describe('DomainEventSubscribers.dispatch version check', () => {
       { boss } as never,
       { get: () => ({ role: 'api' }) } as never,
       new DomainEventMetrics(metrics, {} as never),
+      {} as never,
     );
     const handler = vi.fn().mockResolvedValue(undefined);
     const routes = {
@@ -324,7 +326,7 @@ describe('DomainEventSubscribers.dispatch version check', () => {
     expect(handler).not.toHaveBeenCalled();
     expect(boss.send).toHaveBeenCalledWith('q.dead-letter', message);
     expect(logged).toHaveBeenCalledWith(
-      'domain event version mismatch: queue=q type=test.happened eventId=e-2 got=2 expected=1, sent to q.dead-letter',
+      'domain event version mismatch: queue=q type=test.happened eventId=e-2 locationId=- got=2 expected=1, sent to q.dead-letter',
     );
     expect(
       await metricValue(metrics.registry, LOST, {
@@ -375,6 +377,7 @@ describe('DomainEventSubscribers.work', () => {
       {} as never,
       { get: () => ({ role: 'api' }) } as never,
       new DomainEventMetrics(metrics, {} as never),
+      {} as never,
     );
     const subscriber = {
       queue: 'q',
@@ -417,7 +420,7 @@ describe('DomainEventSubscribers.work', () => {
     ).rejects.toThrow('boom');
     expect(logged).toHaveBeenCalledTimes(1);
     expect(logged).toHaveBeenCalledWith(
-      'domain event lost: queue=q type=test.happened eventId=e-9 error=boom',
+      'domain event lost: queue=q type=test.happened eventId=e-9 locationId=- error=boom',
     );
     expect(
       await metricValue(metrics.registry, LOST, {
@@ -479,7 +482,7 @@ describe('DomainEventsCron', () => {
       domainEvent: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
       domainEventInbox: { deleteMany: vi.fn().mockResolvedValue({ count: 3 }) },
     };
-    const cron = new DomainEventsCron(db as never);
+    const cron = new DomainEventsCron(db as never, {} as never);
     const now = new Date('2026-12-04T04:00:00Z');
     expect(await cron.purgeOld(now)).toBe(2);
     const before = new Date('2026-11-04T04:00:00Z');
@@ -517,13 +520,18 @@ describe('DomainEventSubscribers.onApplicationBootstrap', () => {
       ],
     };
     const metrics = { watchDeadLetter: vi.fn() };
+    const deadLetters = {
+      watch: vi.fn(),
+      replayAll: vi.fn().mockResolvedValue(0),
+    };
     await new DomainEventSubscribers(
       discovery as never,
       jobQueue as never,
       { get: () => ({ role }) } as never,
       metrics as never,
+      deadLetters as never,
     ).onApplicationBootstrap();
-    return { boss, metrics };
+    return { boss, metrics, deadLetters };
   }
 
   beforeEach(() => {
@@ -563,11 +571,18 @@ describe('DomainEventSubscribers.onApplicationBootstrap', () => {
     );
   });
 
+  it('a worker replays what its queues gave up, right after start', async () => {
+    const { deadLetters } = await bootstrap('worker');
+    expect(deadLetters.watch).toHaveBeenCalledWith('things.events');
+    expect(deadLetters.replayAll).toHaveBeenCalledTimes(1);
+  });
+
   it('an api replica only creates the queues', async () => {
-    const { boss, metrics } = await bootstrap('api');
+    const { boss, metrics, deadLetters } = await bootstrap('api');
     expect(boss.createQueue).toHaveBeenCalledTimes(2);
     expect(boss.work).not.toHaveBeenCalled();
     expect(metrics.watchDeadLetter).not.toHaveBeenCalled();
+    expect(deadLetters.replayAll).not.toHaveBeenCalled();
   });
 
   it('routes are read from the decorators of the instance', () => {

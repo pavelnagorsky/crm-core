@@ -9,25 +9,25 @@ import { PgBoss } from 'pg-boss';
 
 const POOL_SIZE = 3;
 const START_ATTEMPTS = 3;
-const RESTART_DELAY_MS = 30_000;
 /** Leaves room within `docker stop --time 30` for the rest of the shutdown. */
 const STOP_TIMEOUT_MS = 10_000;
+/** Dead-letter jobs read in one page. */
+const DEAD_LETTER_PAGE = 100;
 
 type ReadyListener = (boss: PgBoss) => Promise<void>;
 
 /**
- * The pg-boss instance: jobs live in the `pgboss` schema of the application database.
- * A failed start does not stop the application: the queue keeps trying in the background and
- * reports `ready = false` meanwhile.
+ * The pg-boss instance: jobs live in the `pgboss` schema of the application database. Every
+ * role puts jobs into it inside its own transactions, so a queue that cannot start fails the
+ * start, as the database does.
  */
 @Injectable()
 export class JobQueueService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(JobQueueService.name);
   readonly boss: PgBoss;
-  private readonly listeners: ReadyListener[] = [];
   private isReady = false;
-  private stopping = false;
-  private restartTimer: NodeJS.Timeout | null = null;
+  /** Dead-letter queue by the queue its jobs go back to. */
+  private readonly deadLetters = new Map<string, string>();
 
   constructor(config: ConfigService) {
     this.boss = new PgBoss({
@@ -46,56 +46,86 @@ export class JobQueueService implements OnModuleInit, OnApplicationShutdown {
     );
   }
 
+  /** False only before the start and after the shutdown. */
   get ready(): boolean {
     return this.isReady;
   }
 
   async onModuleInit(): Promise<void> {
-    await this.start();
-  }
-
-  /** Runs `listener` once the queue is up: now if it already is. */
-  async onReady(listener: ReadyListener): Promise<void> {
-    this.listeners.push(listener);
-    if (this.isReady) await this.notify(listener);
-  }
-
-  /** After the HTTP server closed: requests still running could queue jobs until then. */
-  async onApplicationShutdown(): Promise<void> {
-    this.stopping = true;
-    if (this.restartTimer) clearTimeout(this.restartTimer);
-    if (!this.isReady) return;
-    this.isReady = false;
-    await this.boss.stop({ graceful: true, timeout: STOP_TIMEOUT_MS });
-  }
-
-  private async start(): Promise<void> {
     try {
       await this.boss.start({ attempts: START_ATTEMPTS });
     } catch (error) {
       this.logger.error(
-        `Job queue unavailable, retrying in ${RESTART_DELAY_MS / 1000}s: ${error instanceof Error ? error.message : String(error)}`,
+        `Job queue unavailable: ${error instanceof Error ? error.message : String(error)}`,
       );
-      if (!this.stopping)
-        this.restartTimer = setTimeout(
-          () => void this.start(),
-          RESTART_DELAY_MS,
-        );
-      return;
+      throw error;
     }
     this.isReady = true;
     this.logger.log('Job queue started');
-    for (const listener of this.listeners) await this.notify(listener);
   }
 
-  private async notify(listener: ReadyListener): Promise<void> {
-    try {
-      await listener(this.boss);
-    } catch (error) {
-      this.logger.error(
-        'Job queue setup failed',
-        error instanceof Error ? error.stack : String(error),
-      );
+  /**
+   * Sets up queues and workers from `onApplicationBootstrap`, after the start in `onModuleInit`.
+   * A failure fails the start.
+   */
+  async onReady(listener: ReadyListener): Promise<void> {
+    await listener(this.boss);
+  }
+
+  /**
+   * A job queue whose given-up jobs go back to it on replay (`replayDeadLetters`). Its worker
+   * must be idempotent: a replayed job may meet work already done.
+   */
+  watchDeadLetter(queue: string, deadLetter: string): void {
+    this.deadLetters.set(deadLetter, queue);
+  }
+
+  /**
+   * Puts every job of the watched dead-letter queues back into its queue with the same data, on
+   * start and every hour with the domain event dead letters. Returns how many went back.
+   */
+  async replayDeadLetters(): Promise<number> {
+    if (!this.isReady) return 0;
+    let replayed = 0;
+    for (const [deadLetter, queue] of this.deadLetters) {
+      // Read first, then move: a page cursor must name a job that still exists.
+      const jobs: { id: string; data: object }[] = [];
+      for (;;) {
+        const page = await this.boss.findJobs<object>(deadLetter, {
+          queued: true,
+          limit: DEAD_LETTER_PAGE,
+          ...(jobs.length ? { after: jobs[jobs.length - 1].id } : {}),
+        });
+        jobs.push(...page);
+        if (page.length < DEAD_LETTER_PAGE) break;
+      }
+      let sent = 0;
+      for (const job of jobs) {
+        try {
+          await this.boss.send(queue, job.data);
+        } catch (error) {
+          // Stays in the dead-letter queue for the next run.
+          this.logger.warn(
+            `job replay failed: queue=${queue} jobId=${job.id} error=${error instanceof Error ? error.message : String(error)}`,
+          );
+          continue;
+        }
+        await this.boss.deleteJob(deadLetter, job.id);
+        sent++;
+      }
+      if (sent)
+        this.logger.log(
+          `dead-lettered jobs replayed: queue=${queue} count=${sent}`,
+        );
+      replayed += sent;
     }
+    return replayed;
+  }
+
+  /** After the HTTP server closed: requests still running could queue jobs until then. */
+  async onApplicationShutdown(): Promise<void> {
+    if (!this.isReady) return;
+    this.isReady = false;
+    await this.boss.stop({ graceful: true, timeout: STOP_TIMEOUT_MS });
   }
 }

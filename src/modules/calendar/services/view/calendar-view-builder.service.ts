@@ -38,7 +38,7 @@ export class CalendarViewBuilderService {
     const queryStart = new Date(rangeStart.getTime() - 86_400_000);
     const queryEnd = new Date(rangeEnd.getTime() + 2 * 86_400_000 - 1);
 
-    const [shifts, directory, events] = await Promise.all([
+    const [shifts, directory, blocks] = await Promise.all([
       this.staff.listShiftsInRange(
         locationId,
         rangeStart,
@@ -77,8 +77,6 @@ export class CalendarViewBuilderService {
       }),
     ]);
 
-    const linkedEventIds = new Set(feed.linkedEventIds);
-    const blocks = events.filter((event) => !linkedEventIds.has(event.id));
     const staffIds = [
       ...new Set(
         blocks.flatMap((event) => (event.staffId ? [event.staffId] : [])),

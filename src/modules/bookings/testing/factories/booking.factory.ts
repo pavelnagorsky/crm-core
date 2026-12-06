@@ -36,7 +36,6 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
     ...bookingItemPrices('50.00'),
     customPrice: null,
     staffName: 'Anna',
-    calendarEventId: null,
     discountChoice: null,
     discountChoiceRuleId: null,
     abonementChoice: null,

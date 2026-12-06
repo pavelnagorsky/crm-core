@@ -75,6 +75,7 @@ export class FixedPriceLineSale<
 
   /** Confirmed lines of a sale at `occurredAt`: every price is the template price. */
   orderItems(
+    locationId: string,
     lines: readonly ResolvedFixedPriceLine<TTerms>[],
     occurredAt: Date,
   ): Prisma.OrderItemUncheckedCreateWithoutOrderInput[] {
@@ -82,6 +83,7 @@ export class FixedPriceLineSale<
       const price = this.policy.price(line.terms);
       return {
         type: this.policy.type,
+        locationId,
         status: OrderItemStatus.CONFIRMED,
         catalogItemId: this.policy.templateId(line.terms),
         title: this.policy.name(line.terms),

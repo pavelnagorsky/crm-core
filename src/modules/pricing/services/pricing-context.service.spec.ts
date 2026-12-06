@@ -1,3 +1,4 @@
+import { BookingPricingReadService } from '../../bookings/services/read/booking-pricing-read.service.js';
 import { NotFoundException } from '@nestjs/common';
 import { Prisma, PromotionLimitPeriod } from '@prisma/client';
 import { PromotionChannel } from '../engine/enums/promotion-channel.enum.js';
@@ -120,6 +121,7 @@ function setup(
       })),
     } as never,
     cache as never,
+    new BookingPricingReadService(db as never),
   );
   limitsOf.set(service, options.limits ?? []);
   const request: ContextRequest = {

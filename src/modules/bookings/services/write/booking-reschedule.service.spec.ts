@@ -1,12 +1,12 @@
 import { BookingExecutionMode } from '@prisma/client';
-import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { booking } from '../../testing/factories/booking.factory.js';
 import { BookingSlotLockService } from '../booking-slot-lock.service.js';
+import { UpdateBookingDto } from '../../dto/update-booking.dto.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
 
 function setup() {
   const first = booking({
-    item: { id: 'first', serviceId: 'a', calendarEventId: 'event-a' },
+    item: { id: 'first', serviceId: 'a' },
   });
   const second = booking({
     item: {
@@ -14,7 +14,6 @@ function setup() {
       serviceId: 'b',
       staffId: 'boris',
       staffName: 'Boris',
-      calendarEventId: 'event-b',
       endAt: new Date('2026-09-24T11:30:00Z'),
     },
   });
@@ -32,11 +31,7 @@ function setup() {
       endTime: new Date(),
     })),
   };
-  const calendar = {
-    saveBookingEvent: vi.fn(async (input) => ({ id: input.eventId })),
-    listBlockingEvents: vi.fn(async () => []),
-    isSlotFree: vi.fn(() => true),
-  };
+  const calendar = { findUnavailableSlot: vi.fn(async () => null) };
   const db = {
     $executeRaw: vi.fn(),
     bookingItem: { update: vi.fn() },
@@ -45,77 +40,63 @@ function setup() {
     },
     $transaction: vi.fn(async (callback) => callback(db)),
   };
-  const location = { findById: vi.fn(async () => ({ timezone: 'UTC' })) };
-  const events = { edited: vi.fn() };
+  const location = {
+    findById: vi.fn(async () => ({ timezone: 'UTC' })),
+    lockActive: vi.fn(),
+  };
   const service = new BookingRescheduleService(
     db as never,
-    calendar as never,
     staff as never,
     location as never,
     {} as never,
-    { lockActiveLocation: vi.fn(), lockUnchangedBooking: vi.fn() } as never,
-    new BookingSlotLockService(staff as never, calendar as never),
+    { lockUnchangedBooking: vi.fn() } as never,
+    new BookingSlotLockService(calendar as never),
     {} as never,
-    events as never,
+    {} as never,
   );
-  return { old, service, calendar, db, staff, events };
+  /** A staff move as the booking update runs it: planned, then applied in the transaction. */
+  const move = async (dto: UpdateBookingDto) => {
+    const planned = await service.planMove(old, dto);
+    return db.$transaction((tx: never) => service.applyMove(tx, old, planned));
+  };
+  return { old, service, move, calendar, db, staff };
 }
 
 describe('Parallel booking rescheduling', () => {
-  const actor = { name: 'Admin', role: AuditActorRole.OWNER };
-
-  it('shifts the entire team with independent durations and excludes all old events', async () => {
-    const { old, service, calendar, db, events } = setup();
-    await service.reschedule(
-      old,
-      { startAt: '2026-11-10T12:00:00' },
-      {},
-      actor,
-    );
+  it('shifts the entire team with independent durations and re-checks it without its own items', async () => {
+    const { old, move, calendar, db } = setup();
+    const interval = await move({ startAt: '2026-11-10T12:00:00' });
     expect(
-      calendar.saveBookingEvent.mock.calls.map(([input]) => [
-        input.staffId,
-        input.startAt.toISOString(),
-        input.endAt.toISOString(),
+      db.bookingItem.update.mock.calls.map(([args]) => [
+        args.data.staffId,
+        args.data.startAt.toISOString(),
+        args.data.endAt.toISOString(),
       ]),
     ).toEqual([
       ['anna', '2026-11-10T12:00:00.000Z', '2026-11-10T13:00:00.000Z'],
       ['boris', '2026-11-10T12:00:00.000Z', '2026-11-10T13:30:00.000Z'],
     ]);
-    expect(calendar.listBlockingEvents).toHaveBeenCalledWith(
+    // The moved items keep their ids: the visit does not block its own move.
+    expect(calendar.findUnavailableSlot).toHaveBeenCalledExactlyOnceWith(
       old.locationId,
-      ['anna'],
-      expect.any(Date),
-      expect.any(Date),
-      ['event-a', 'event-b'],
+      [
+        expect.objectContaining({ id: 'first', staffId: 'anna' }),
+        expect.objectContaining({ id: 'second', staffId: 'boris' }),
+      ],
+      'UTC',
       db,
     );
-    expect(calendar.listBlockingEvents).toHaveBeenCalledWith(
-      old.locationId,
-      ['boris'],
-      expect.any(Date),
-      expect.any(Date),
-      ['event-a', 'event-b'],
-      db,
-    );
-    // The move is published in its own transaction.
-    expect(events.edited).toHaveBeenCalledExactlyOnceWith(
-      db,
-      old,
-      old,
-      actor,
-      null,
-    );
+    expect(interval).toEqual({
+      startAt: new Date('2026-11-10T12:00:00.000Z'),
+      endAt: new Date('2026-11-10T13:30:00.000Z'),
+    });
   });
 
   it('changes only the specified saved item and preserves all prices', async () => {
-    const { old, service, db, staff } = setup();
-    await service.reschedule(
-      old,
-      { staffAssignments: [{ bookingItemId: 'second', staffId: 'carol' }] },
-      {},
-      actor,
-    );
+    const { old, move, db, staff } = setup();
+    await move({
+      staffAssignments: [{ bookingItemId: 'second', staffId: 'carol' }],
+    });
     expect(
       db.bookingItem.update.mock.calls.map(([args]) => [
         args.where.id,
@@ -136,16 +117,14 @@ describe('Parallel booking rescheduling', () => {
   });
 
   it('rejects a normal move when a saved team member can no longer perform their service', async () => {
-    const { old, service, staff, calendar, db } = setup();
+    const { old, move, staff, db } = setup();
     staff.resolveStaffForService.mockImplementation(
       async (_location, _service, id) => (id === 'boris' ? [] : [{ id }]),
     );
     await expect(
-      service.reschedule(old, { startAt: '2026-11-10T12:00:00' }, {}, actor),
+      move({ startAt: '2026-11-10T12:00:00' }),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_STAFF_NOT_FOUND' });
-    expect(calendar.saveBookingEvent).not.toHaveBeenCalled();
     expect(db.bookingItem.update).not.toHaveBeenCalled();
-    expect(db.booking.update).not.toHaveBeenCalled();
     expect(staff.resolveStaffForService).toHaveBeenCalledWith(
       old.locationId,
       'b',
@@ -174,55 +153,39 @@ describe('Parallel booking rescheduling', () => {
       'BOOKING_STAFF_ASSIGNMENT_INVALID',
     ],
   ])('rejects invalid changes before writing %j', async (dto, errorCode) => {
-    const { old, service, db } = setup();
-    await expect(service.reschedule(old, dto, {}, actor)).rejects.toMatchObject(
-      { errorCode },
-    );
+    const { move, db } = setup();
+    await expect(move(dto)).rejects.toMatchObject({ errorCode });
     expect(db.$transaction).not.toHaveBeenCalled();
   });
 
   it('keeps the explicit manual interval without an availability check and still rejects overlapping staff', async () => {
-    const { old, service, calendar } = setup();
+    const { move, calendar, db } = setup();
     const interval = {
       startAt: '2026-11-10T12:00:00',
       endAt: '2026-11-10T13:00:00',
     };
-    await service.reschedule(old, interval, {}, actor);
-    expect(calendar.isSlotFree).not.toHaveBeenCalled();
+    await move(interval);
+    expect(calendar.findUnavailableSlot).not.toHaveBeenCalled();
     expect(
-      calendar.saveBookingEvent.mock.calls.map(([input]) =>
-        input.endAt.toISOString(),
+      db.bookingItem.update.mock.calls.map(([args]) =>
+        args.data.endAt.toISOString(),
       ),
     ).toEqual(['2026-11-10T13:00:00.000Z', '2026-11-10T13:00:00.000Z']);
     await expect(
-      service.reschedule(
-        old,
-        {
-          ...interval,
-          staffAssignments: [{ bookingItemId: 'second', staffId: 'anna' }],
-        },
-        {},
-        actor,
-      ),
+      move({
+        ...interval,
+        staffAssignments: [{ bookingItemId: 'second', staffId: 'anna' }],
+      }),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_STAFF_ASSIGNMENT_OVERLAP' });
   });
 
-  it('prices the items at their new staff and time before the transaction and writes the prices with the move', async () => {
+  it('plans the items at their new staff and time before the transaction, writing nothing', async () => {
     const { old, service, db } = setup();
-    const prices = { promoCode: null };
-    const prepare = vi.fn(async () => prices);
-    const beforeLock = vi.fn(async () => undefined);
-    await service.reschedule(
-      old,
-      {
-        startAt: '2026-11-10T12:00:00',
-        staffAssignments: [{ bookingItemId: 'second', staffId: 'carol' }],
-      },
-      { notes: 'n' },
-      actor,
-      { prepare, beforeLock },
-    );
-    expect(prepare).toHaveBeenCalledWith([
+    const planned = await service.planMove(old, {
+      startAt: '2026-11-10T12:00:00',
+      staffAssignments: [{ bookingItemId: 'second', staffId: 'carol' }],
+    });
+    expect(planned.items).toEqual([
       expect.objectContaining({
         id: 'first',
         staffId: 'anna',
@@ -234,13 +197,7 @@ describe('Parallel booking rescheduling', () => {
         startAt: new Date('2026-11-10T12:00:00.000Z'),
       }),
     ]);
-    expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(
-      db.$transaction.mock.invocationCallOrder[0],
-    );
-    expect(beforeLock).toHaveBeenCalledWith(db);
-    expect(db.booking.update.mock.calls[0][0].data).toMatchObject({
-      notes: 'n',
-      promoCode: null,
-    });
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(db.bookingItem.update).not.toHaveBeenCalled();
   });
 });

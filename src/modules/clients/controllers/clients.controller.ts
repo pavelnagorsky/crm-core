@@ -53,7 +53,7 @@ import { ClientImportFile } from '../import/decorators/client-import-upload.deco
 import { ClientImportResponseDto } from '../import/dto/client-import-response.dto.js';
 import { ClientsImportService } from '../import/services/clients-import.service.js';
 import { ClientsService } from '../services/clients.service.js';
-import { BookingsAggregatesService } from '../../bookings/aggregates/services/bookings-aggregates.service.js';
+import { ClientDiscountStatsService } from '../../bookings/aggregates/services/client-discount-stats.service.js';
 import { Client } from '@prisma/client';
 
 @ApiTags('Clients')
@@ -63,7 +63,7 @@ export class ClientsController {
     private readonly clientsService: ClientsService,
     private readonly clientsImportService: ClientsImportService,
     private readonly clientsExportService: ClientsExportService,
-    private readonly bookingsAggregates: BookingsAggregatesService,
+    private readonly clientDiscountStats: ClientDiscountStatsService,
   ) {}
 
   @ApiOperation({ summary: 'Create a client' })
@@ -265,7 +265,7 @@ export class ClientsController {
 
   /** Client cards with the personal discount use, one grouped query per page. */
   private async toResponses(clients: Client[]): Promise<ClientResponseDto[]> {
-    const stats = await this.bookingsAggregates.clientDiscountStats(
+    const stats = await this.clientDiscountStats.clientDiscountStats(
       clients.map((client) => client.id),
     );
     return clients.map((client) =>

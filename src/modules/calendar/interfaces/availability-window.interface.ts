@@ -1,0 +1,16 @@
+import { CalendarShift } from './calendar-shift.interface.js';
+import { Interval } from './calendar-types.interface.js';
+
+/**
+ * Everything the slot engine needs for a range, read once: shifts, the time visits take and
+ * calendar blocks, per staff member and local date, in minutes from local midnight.
+ */
+export interface AvailabilityWindow {
+  /** Dates (YYYY-MM-DD) of the range with at least one shift of the staff, sorted. */
+  dates: string[];
+  shifts: Map<string, Map<string, CalendarShift>>;
+  /** Time taken by visits (active booking items). */
+  bookings: Map<string, Map<string, Interval[]>>;
+  /** Time taken by calendar blocks; a block without a staff member reaches everyone. */
+  blocks: Map<string, Map<string, Interval[]>>;
+}

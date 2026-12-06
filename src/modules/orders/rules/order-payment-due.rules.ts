@@ -88,9 +88,10 @@ export function lockedOrderAmountDue({ order, visit }: LockedOrder): Prisma.Deci
 }
 
 /**
- * Money that goes back with a product return: what was paid beyond the amount due after the
- * return, at most the return total. Money that was never received is not refunded: an
- * underpaid order may keep everything it got.
+ * The marked part of a product return's refund: what the payment marks brought beyond the
+ * amount due after the return, at most the return total. The whole return goes back (every
+ * sale is paid); the rest of it is unmarked. Example: prepaid 2000 by card for services, an
+ * unmarked product 500 returned - 0 marked, 500 unmarked.
  */
 export function returnRefundAmount(
   paid: Prisma.Decimal,

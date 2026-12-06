@@ -158,8 +158,8 @@ model AbonementFreeze {
     счётчиков). Деньги абонемента - `AbonementDetails.price` и `LoyaltyEntry.value`.
   - `validUntil` становится `Date?`: null только у абонемента, срок которого не начался (CHECK по типу).
   - У абонемента `code`, `publicToken`, `terms`, `forServices`, `forProducts`, `allLocations` - null, `clientId`
-    обязателен (CHECK по типу). `serialNumber` - своя нумерация абонементов бренда: `Brand.lastAbonementNumber Int
-    @default(0)`, уникальность `@@unique([brandId, type, serialNumber])` вместо `[brandId, serialNumber]`. Показывается
+    обязателен (CHECK по типу). `serialNumber` - своя нумерация абонементов бренда: строка
+    `BrandCounter(brandId, kind = ABONEMENT, value)` (с 2026-12-06, раньше `Brand.lastAbonementNumber`), уникальность `@@unique([brandId, type, serialNumber])` вместо `[brandId, serialNumber]`. Показывается
     `Абонемент № 000031`.
 - `LoyaltyEntry` += `counterId String?` (абонемент: какой счётчик), `bookingItemId String?` (VISIT, VISIT_REVERSAL;
   `@@index([bookingItemId])`), `value Decimal(12,2)?` (абонемент: деньги строки, со знаком; у ISSUE - `price`),
@@ -171,7 +171,7 @@ model AbonementFreeze {
 - `OrderItemType` += `ABONEMENT`: `catalogItemId` = id шаблона, `quantity` = 1, все цены = `price` шаблона.
 - `StaffCompensationPlan` += `loyaltySaleCommissionPercent Decimal(5,2)?` («% с сертификатов и абонементов»).
   `StaffEarning` тип += `LOYALTY_SALE_COMMISSION`, источник += `LOYALTY_SALE`.
-- `Brand` += `abonementNoShowWritesOff Boolean @default(false)`, `lastAbonementNumber Int @default(0)`.
+- `Brand` += `abonementNoShowWritesOff Boolean @default(false)`. Счётчик номеров - в `BrandCounter` (см. выше).
 - `SmsMessageKind` += `ABONEMENT_EXPIRING`. Письмо `abonement-expiring`. `LocationClientNotifications` +=
   `smsAbonementExpiring` (false), `emailAbonementExpiring` (true), `textAbonementExpiring String? @db.VarChar(300)`.
 - `StaffNotificationKind` += `ABONEMENTS_EXPIRING` (тема `CERTIFICATES`, подпись темы - «Сертификаты и абонементы»).
@@ -780,7 +780,7 @@ LoyaltyMovementDto { opening: string; sold: string; redeemed: string; expired: s
   startAt, serviceTitle }[]`. Заморозка - записи на её дни, передача и «Вернуть» - все будущие, остальные - `[]`.
 - **Перечисления.** Фильтр статуса - `AbonementStatusFilter` (`ACTIVE USED EXPIRED VOIDED EXPIRING NOT_STARTED
   FROZEN`), сортировка - `AbonementOrderBy` (`issuedAt validUntil balance`; у не начавшихся `validUntil` - в конце),
-  способ возврата - `AbonementRefundMethod` (`CASH CARD`), операция превью - `AbonementReleaseOperation`.
+  операция превью - `AbonementReleaseOperation`.
 - **Журнал.** `LoyaltyEntryDto` (общий с сертификатами) += `visits`, `value`, `counter`, `freeze`, `booking.staffName`
   (мастер позиции визита, иначе первой позиции) и `refundAmount` (у `VOID`, иначе null). `validUntilFrom/To` заполнены
   и у `START`, `FREEZE`.
@@ -798,8 +798,10 @@ LoyaltyMovementDto { opening: string; sold: string; redeemed: string; expired: s
 - **Ручное списание:** повтор с тем же `idempotencyKey` возвращает карточку без второго списания. Ключ хранится в
   строке `WRITE_OFF` (`LoyaltyEntry.idempotencyKey`, уникален в пределах счёта). Без `counterId`
   у PER_SERVICE и чужой `counterId` - 400 `VALIDATION_ERROR { field: counterId }`.
-- **«Вернуть».** Способ обязателен только при учёте оплат филиала продажи и `amount > 0`, иначе его не должно быть
-  (400 `VALIDATION_ERROR { field: method }`). При `amount` 0 строка `VOID` без `refundAmount`, процент продавцу не
+- **«Вернуть».** Способ не спрашивается (2026-12-06): при учёте оплат филиала продажи сумма идёт в оплаты продажи с
+  делением по тому, как её оплатили (сертификаты, карта, наличные), для части, которую покрывают отметки оплат;
+  остаток - без отметки способа и без записи (`refundMarked`). Лимит - только цена, 409 `PAYMENT_REFUND_EXCEEDS_PAID`
+  здесь не бывает; `refundAmount` строки `VOID` - вся сумма. Превью - `GET brands/:brandId/abonements/:id/refund-split?amount=`. При `amount` 0 строка `VOID` без `refundAmount`, процент продавцу не
   снимается, событие `refundAmount: '0.00'`. Порядок блокировок: ключ оплаты, заказ продажи, счёт, записи.
 - **Напоминание клиенту** - как сводка сертификатов: с 12:00 пояса счёта, `validUntil` в пределах 14 дней (не ровно
   14), свободных визитов > 0. Отметка - `LoyaltyAccount.expiringNoticeFor` (последний день, о котором напомнили):

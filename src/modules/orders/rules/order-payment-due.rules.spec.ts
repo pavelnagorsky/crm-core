@@ -88,6 +88,11 @@ describe('returnRefundAmount', () => {
     );
   });
 
+  it('journals only the overpaid marked part of a half-marked sale', () => {
+    // 60 sold, 30 marked by card, 50 returned: 10 due after - 20 marked, 30 unmarked.
+    expect(returnRefundAmount(d('30'), d('10'), d('50')).toFixed(2)).toBe('20.00');
+  });
+
   it('never gives back more than the return', () => {
     // Overpaid before the return (cancelled paid visit): only the returned goods go back.
     expect(returnRefundAmount(d('3000'), d('0'), d('300')).toFixed(2)).toBe(

@@ -1,4 +1,3 @@
-import { PaymentMethod } from '@prisma/client';
 import { PaymentInputMethod } from '../enums/payment-input-method.enum.js';
 import {
   paymentRequestHash,
@@ -109,7 +108,6 @@ describe('paymentRequestHash', () => {
 
 describe('refundRequestHash', () => {
   const details = {
-    method: PaymentMethod.CARD,
     amount: '500.00',
     occurredAt: null,
     reason: 'Отказ',
@@ -128,7 +126,6 @@ describe('refundRequestHash', () => {
 
   it.each([
     ['order', 'order-2', details],
-    ['method', 'order-1', { ...details, method: PaymentMethod.CASH }],
     ['amount', 'order-1', { ...details, amount: '499.99' }],
     ['date', 'order-1', { ...details, occurredAt: '2026-11-20T10:00:00' }],
     ['reason', 'order-1', { ...details, reason: null }],

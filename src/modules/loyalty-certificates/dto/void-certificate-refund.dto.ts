@@ -1,27 +1,14 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEnum, IsOptional } from 'class-validator';
+import { IsOptional } from 'class-validator';
 import { IsPositivePrice } from '../../../shared/decorators/is-price.decorator.js';
 import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
-import { CertificateRefundMethod } from '../enums/certificate-refund-method.enum.js';
 
-/** Money given back to the buyer when a certificate is voided. */
+/** Money given back to the buyer when a certificate is voided. The method is not asked. */
 export class VoidCertificateRefundDto {
   @IsPositivePrice(
-    'Greater than 0 and at most the balance (409 CERTIFICATE_REFUND_EXCEEDS_BALANCE). Where the sale location tracks payments, also at most what this method brought the sale order (409 PAYMENT_REFUND_EXCEEDS_PAID). Written on the VOID line as refundAmount in both cases.',
+    'Greater than 0 and at most the balance (409 CERTIFICATE_REFUND_EXCEEDS_BALANCE). Where the sale location tracks payments, also at most what the sale order brought in net of its refunds (409 PAYMENT_REFUND_EXCEEDS_PAID { paidAmount }); the refund goes to its payments split by how it was paid (certificates, then card, then cash; GET refund-split shows it). Written on the VOID line as refundAmount in both cases.',
   )
   amount: string;
-
-  @ApiProperty({
-    enum: CertificateRefundMethod,
-    enumName: 'CertificateRefundMethod',
-    required: false,
-    nullable: true,
-    description:
-      'A payment mark for the cash register check. Required where the sale location tracks payments, absent where it does not (400 VALIDATION_ERROR { field: refund.method }).',
-  })
-  @IsOptional()
-  @IsEnum(CertificateRefundMethod)
-  method?: CertificateRefundMethod | null;
 
   @ApiProperty({
     type: String,

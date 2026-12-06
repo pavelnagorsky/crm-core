@@ -53,7 +53,6 @@ import { ServicesModule } from './modules/services/services.module.js';
 import { SmsConnectionModule } from './modules/sms-connection/sms-connection.module.js';
 import { StaffModule } from './modules/staff/staff.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
-import { JobOutboxModule } from './shared/queue/job-outbox/job-outbox.module.js';
 import { CronModule } from './shared/cron/cron.module.js';
 import { AppThrottlerGuard } from './shared/guards/app-throttler.guard.js';
 import { MetricsModule } from './shared/metrics/metrics.module.js';
@@ -88,7 +87,6 @@ import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.j
     RedisModule,
     MetricsModule,
     CronModule,
-    JobOutboxModule,
     NotificationsModule,
     AuthModule,
     BrandApiModule,

@@ -16,7 +16,7 @@ describe('BookingWriteLockService', () => {
   ])(
     'rejects a removed or concurrently changed booking: %j',
     async (...rows) => {
-      const service = new BookingWriteLockService({} as never);
+      const service = new BookingWriteLockService();
       const tx = { $queryRaw: vi.fn().mockResolvedValue(rows) };
       await expect(
         service.lockUnchangedBooking(tx as never, booking),
@@ -27,7 +27,7 @@ describe('BookingWriteLockService', () => {
   );
 
   it('locks the matching booking in its location', async () => {
-    const service = new BookingWriteLockService({} as never);
+    const service = new BookingWriteLockService();
     const tx = { $queryRaw: vi.fn().mockResolvedValue([booking]) };
     await service.lockUnchangedBooking(tx as never, booking);
     const [sql, id, locationId] = tx.$queryRaw.mock.calls[0];

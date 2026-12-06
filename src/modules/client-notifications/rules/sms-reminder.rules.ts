@@ -4,10 +4,6 @@ import { SmsReminderRule } from '../interfaces/sms-reminder-rule.interface.js';
 import { reminderSendAt, wallTimeOnDay } from './sms-night.rules.js';
 
 const HOUR_MS = 60 * 60_000;
-/** A DAYS_AT_TIME reminder lands at most one day earlier than its days. */
-const DAY_MS = 24 * HOUR_MS;
-/** The night shift moves a reminder at most 12.5 hours earlier (from 8:59 to 20:30 before). */
-const NIGHT_SHIFT_MS = 13 * HOUR_MS;
 
 /** Bookings that get reminders: a request waiting for confirmation too. */
 export const SMS_REMINDED_STATUSES: readonly BookingStatus[] = [
@@ -43,9 +39,32 @@ export function reminderKey(startAt: Date, sendAt: Date): string {
 }
 
 /**
- * Reminders of a booking to send now, at most one per send moment (the first rule wins).
- * Skipped: not due yet, due before the booking was made, or the visit has started.
+ * Every moment a booking is reminded at, one per moment (the first rule wins), earliest first.
+ * Skipped: due before the booking was made.
  */
+export function reminderSchedule(
+  booking: { startAt: Date; createdAt: Date },
+  rules: SmsReminderRule[],
+  timezone: string,
+): SmsReminderDue[] {
+  const moments = new Map<number, SmsReminderDue>();
+  for (const rule of rules) {
+    const sendAt = reminderSendAt(
+      reminderDue(booking.startAt, rule, timezone),
+      timezone,
+    );
+    if (sendAt < booking.createdAt || moments.has(sendAt.getTime())) continue;
+    moments.set(sendAt.getTime(), {
+      sendAt,
+      reminderKey: reminderKey(booking.startAt, sendAt),
+    });
+  }
+  return [...moments.values()].sort(
+    (a, b) => a.sendAt.getTime() - b.sendAt.getTime(),
+  );
+}
+
+/** Reminders of a booking to send now: their moment has come and the visit has not started. */
 export function dueReminders(
   booking: { startAt: Date; createdAt: Date },
   rules: SmsReminderRule[],
@@ -53,30 +72,28 @@ export function dueReminders(
   now: Date,
 ): SmsReminderDue[] {
   if (booking.startAt <= now) return [];
-  const due = new Map<number, SmsReminderDue>();
-  for (const rule of rules) {
-    const sendAt = reminderSendAt(
-      reminderDue(booking.startAt, rule, timezone),
-      timezone,
-    );
-    if (sendAt > now || sendAt < booking.createdAt) continue;
-    if (due.has(sendAt.getTime())) continue;
-    due.set(sendAt.getTime(), {
-      sendAt,
-      reminderKey: reminderKey(booking.startAt, sendAt),
-    });
-  }
-  return [...due.values()];
+  return reminderSchedule(booking, rules, timezone).filter(
+    (reminder) => reminder.sendAt <= now,
+  );
 }
 
-/** How far ahead of a visit any of the rules can send: bounds the bookings the cron reads. */
-export function reminderLeadMs(rules: SmsReminderRule[]): number {
-  const leads = rules.map((rule) =>
-    rule.kind === SmsReminderKind.HOURS_BEFORE
-      ? (rule.hours ?? 0) * HOUR_MS
-      : ((rule.days ?? 0) + 1) * DAY_MS,
+/**
+ * The next reminder still to send: the earliest of the schedule whose key is not in `skip` (keys of
+ * this booking already sent or given up). A moment already past comes out too: it goes at once.
+ */
+export function nextReminder(
+  booking: { startAt: Date; createdAt: Date },
+  rules: SmsReminderRule[],
+  timezone: string,
+  skip: ReadonlySet<string>,
+  now: Date,
+): SmsReminderDue | null {
+  if (booking.startAt <= now) return null;
+  return (
+    reminderSchedule(booking, rules, timezone).find(
+      (reminder) => !skip.has(reminder.reminderKey),
+    ) ?? null
   );
-  return Math.max(0, ...leads) + NIGHT_SHIFT_MS;
 }
 
 /** Two rules that remind at the same moment. */

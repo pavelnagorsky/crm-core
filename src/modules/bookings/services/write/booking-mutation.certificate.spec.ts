@@ -11,8 +11,7 @@ type CertificateWrite = (
 function setup() {
   const loyalty = loyaltyStub();
   const service = new BookingMutationService(
-    ...(Array(10).fill({}) as [
-      never,
+    ...(Array(9).fill({}) as [
       never,
       never,
       never,
@@ -24,6 +23,7 @@ function setup() {
       never,
     ]),
     loyalty,
+    {} as never,
   );
   const write = (
     service as unknown as { certificateWrite: CertificateWrite }

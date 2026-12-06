@@ -6,7 +6,6 @@ import {
   Prisma,
 } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
-import { CertificateRefundMethod } from '../enums/certificate-refund-method.enum.js';
 import {
   certificateAccount,
   certificateRow,
@@ -94,7 +93,7 @@ function setup(
       log.push('lockKey');
       return null as unknown;
     }),
-    refund: vi.fn(
+    refundMarked: vi.fn(
       async (
         _tx: unknown,
         _command: { amount: Prisma.Decimal; occurredAt: Date },
@@ -129,6 +128,7 @@ function setup(
     operations,
     clients as never,
     locations as never,
+    payments as never,
     reads as never,
   );
   return {
@@ -345,7 +345,7 @@ describe('void', () => {
       }),
     );
     expect(payments.lockKeyForReplay).not.toHaveBeenCalled();
-    expect(payments.refund).not.toHaveBeenCalled();
+    expect(payments.refundMarked).not.toHaveBeenCalled();
     expect(orders.lockSaleOrder).not.toHaveBeenCalled();
     expect(locations.getPaymentTracking).not.toHaveBeenCalled();
     expect(events.publish).toHaveBeenCalledWith(
@@ -368,7 +368,7 @@ describe('void', () => {
       'brand',
       'a1',
       dto({
-        refund: { amount: '20.00', method: CertificateRefundMethod.CARD },
+        refund: { amount: '20.00' },
       }) as never,
       actor,
     );
@@ -379,22 +379,20 @@ describe('void', () => {
       'voidAccount',
       'refund',
     ]);
-    expect(payments.refund).toHaveBeenCalledWith(
+    expect(payments.refundMarked).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         locationId: 'l1',
         orderId: 'o1',
         bookingId: null,
         currency: 'BYN',
-        method: 'CARD',
-        accountId: null,
         amount: expect.any(Prisma.Decimal),
         reason: 'Ошибочная продажа',
         idempotencyKey: 'key-1',
         orderReturnId: null,
       }),
     );
-    expect(payments.refund.mock.calls[0][1].amount.toFixed(2)).toBe('20.00');
+    expect(payments.refundMarked.mock.calls[0][1].amount.toFixed(2)).toBe('20.00');
     const voidInput = loyalty.voidAccount.mock.calls[0][2] as {
       refundAmount: Prisma.Decimal;
     };
@@ -416,7 +414,7 @@ describe('void', () => {
         'brand',
         'a1',
         dto({
-          refund: { amount: '35.01', method: CertificateRefundMethod.CASH },
+          refund: { amount: '35.01' },
         }) as never,
         actor,
       ),
@@ -424,22 +422,22 @@ describe('void', () => {
     expect(error.errorCode).toBe('CERTIFICATE_REFUND_EXCEEDS_BALANCE');
     expect(error.payload).toEqual({ balance: '35.00' });
     expect(loyalty.voidAccount).not.toHaveBeenCalled();
-    expect(payments.refund).not.toHaveBeenCalled();
+    expect(payments.refundMarked).not.toHaveBeenCalled();
   });
 
-  it('what the payments journal refuses (more than the method brought) fails the whole void', async () => {
+  it('a journal failure fails the whole void', async () => {
     const { service, payments, events } = setup();
-    payments.refund.mockRejectedValue(new Error('PAYMENT_REFUND_EXCEEDS_PAID'));
+    payments.refundMarked.mockRejectedValue(new Error('journal down'));
     await expect(
       service.void(
         'brand',
         'a1',
         dto({
-          refund: { amount: '20.00', method: CertificateRefundMethod.CASH },
+          refund: { amount: '20.00' },
         }) as never,
         actor,
       ),
-    ).rejects.toThrow('PAYMENT_REFUND_EXCEEDS_PAID');
+    ).rejects.toThrow('journal down');
     expect(events.publish).not.toHaveBeenCalled();
   });
 
@@ -460,7 +458,7 @@ describe('void', () => {
     expect(log).toEqual(['lockAccounts', 'voidAccount']);
     expect(payments.lockKeyForReplay).not.toHaveBeenCalled();
     expect(orders.lockSaleOrder).not.toHaveBeenCalled();
-    expect(payments.refund).not.toHaveBeenCalled();
+    expect(payments.refundMarked).not.toHaveBeenCalled();
     const input = loyalty.voidAccount.mock.calls[0][2] as {
       refundAmount: Prisma.Decimal;
       occurredAt: Date;
@@ -487,37 +485,6 @@ describe('void', () => {
     expect(loyalty.voidAccount).not.toHaveBeenCalled();
   });
 
-  it('the method follows payment tracking of the sale location: 400 VALIDATION_ERROR otherwise', async () => {
-    const { service, locations, loyalty } = setup();
-    const missing = await thrownAsync(() =>
-      service.void(
-        'brand',
-        'a1',
-        dto({ refund: { amount: '5.00' } }) as never,
-        actor,
-      ),
-    );
-    expect(missing.errorCode).toBe('VALIDATION_ERROR');
-    expect(missing.getStatus()).toBe(400);
-    expect(missing.payload).toEqual({ field: 'refund.method' });
-    locations.getPaymentTracking.mockResolvedValue({
-      mode: PaymentTrackingMode.DISABLED,
-      since: new Date('2026-01-01T00:00:00Z'),
-    });
-    const extra = await thrownAsync(() =>
-      service.void(
-        'brand',
-        'a1',
-        dto({
-          refund: { amount: '5.00', method: CertificateRefundMethod.CASH },
-        }) as never,
-        actor,
-      ),
-    );
-    expect(extra.errorCode).toBe('VALIDATION_ERROR');
-    expect(loyalty.voidAccount).not.toHaveBeenCalled();
-  });
-
   it('a retry with the same key returns the first result: nothing is voided or refunded again', async () => {
     const { service, loyalty, payments, events, reads } = setup();
     payments.lockKeyForReplay.mockResolvedValue({ id: 'op1' });
@@ -525,14 +492,14 @@ describe('void', () => {
       'brand',
       'a1',
       dto({
-        refund: { amount: '20.00', method: CertificateRefundMethod.CASH },
+        refund: { amount: '20.00' },
       }) as never,
       actor,
     );
     expect(view).toEqual({ marker: 'detail' });
     expect(reads.detail).toHaveBeenCalledWith('brand', 'a1');
     expect(loyalty.voidAccount).not.toHaveBeenCalled();
-    expect(payments.refund).not.toHaveBeenCalled();
+    expect(payments.refundMarked).not.toHaveBeenCalled();
     expect(events.publish).not.toHaveBeenCalled();
   });
 
@@ -549,11 +516,11 @@ describe('void', () => {
       'brand',
       'a1',
       dto({
-        refund: { amount: '20.00', method: CertificateRefundMethod.CASH },
+        refund: { amount: '20.00' },
       }) as never,
       actor,
     );
-    expect(payments.refund).not.toHaveBeenCalled();
+    expect(payments.refundMarked).not.toHaveBeenCalled();
     expect(events.publish).not.toHaveBeenCalled();
   });
 
@@ -565,14 +532,13 @@ describe('void', () => {
       dto({
         refund: {
           amount: '10.00',
-          method: CertificateRefundMethod.CASH,
           occurredAt: '2026-11-19T10:00:00',
         },
       }) as never,
       actor,
     );
     expect(locations.getLocale).toHaveBeenCalledWith('l1');
-    expect(payments.refund.mock.calls[0][1].occurredAt).toEqual(
+    expect(payments.refundMarked.mock.calls[0][1].occurredAt).toEqual(
       new Date('2026-11-19T07:00:00Z'),
     );
     expect(
@@ -586,7 +552,6 @@ describe('void', () => {
           idempotencyKey: 'key-2',
           refund: {
             amount: '10.00',
-            method: CertificateRefundMethod.CASH,
             occurredAt: '2026-12-25T10:00:00',
           },
         }) as never,

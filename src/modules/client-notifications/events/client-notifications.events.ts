@@ -18,3 +18,14 @@ export const BookingNoticeDue = defineDomainEvent<{
   /** ISO. */
   sendAt: string;
 }>('client-notifications.booking-notice-due');
+
+/**
+ * A delayed event (`deliverAt` = `sendAt`): the next SMS reminder of a booking is due. Only the
+ * event whose `sendAt` the booking's reminder row still has sends; a change of the visit publishes
+ * another one. Actor SYSTEM, subject BOOKING.
+ */
+export const BookingReminderDue = defineDomainEvent<{
+  bookingId: string;
+  /** ISO. */
+  sendAt: string;
+}>('client-notifications.booking-reminder-due');

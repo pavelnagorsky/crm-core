@@ -169,13 +169,7 @@ export class CalendarEventService {
     eventId: string,
   ): Promise<CalendarEvent> {
     const event = await this.db.calendarEvent.findFirst({
-      // A visit's copy changes only with the visit: deleting it here would free the slot.
-      where: {
-        location: ACTIVE_LOCATION_WHERE,
-        id: eventId,
-        locationId,
-        type: { not: CalendarEventType.BOOKING },
-      },
+      where: { location: ACTIVE_LOCATION_WHERE, id: eventId, locationId },
     });
     if (!event) throw new NotFoundException('Calendar event not found');
     return event;

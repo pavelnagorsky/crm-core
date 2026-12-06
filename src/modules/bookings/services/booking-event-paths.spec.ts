@@ -23,12 +23,12 @@ import {
   BookingUpdated,
 } from '../events/booking.events.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
-import { PreparedBookingReservation } from '../interfaces/prepared-booking-reservation.interface.js';
+import { PreparedBookingCreate } from '../interfaces/prepared-booking-create.interface.js';
 import { bookingItemPrices } from '../testing/factories/booking-item-prices.factory.js';
 import { booking } from '../testing/factories/booking.factory.js';
 import { BookingFixtureOptions } from '../testing/interfaces/booking-fixture-options.interface.js';
 import { BookingEventsService } from './booking-events.service.js';
-import { BookingReservationService } from './booking-reservation.service.js';
+import { BookingStore } from './write/booking-store.service.js';
 import { BookingLifecycleService } from './write/booking-lifecycle.service.js';
 
 /**
@@ -47,6 +47,7 @@ function recorder() {
       .fn()
       .mockResolvedValue(new Map([['biz', null]])),
     acquireActiveOperationLock: vi.fn().mockResolvedValue(true),
+    lockActive: vi.fn(),
   };
   const events = new BookingEventsService(
     publisher as never,
@@ -79,7 +80,6 @@ function lifecycleSetup(stored: BookingWithItems) {
   };
   const service = new BookingLifecycleService(
     db as never,
-    { deleteBookingEvents: vi.fn() } as never,
     locations as never,
     {
       syncForBooking: vi.fn().mockResolvedValue([]),
@@ -87,10 +87,9 @@ function lifecycleSetup(stored: BookingWithItems) {
     } as never,
     {
       lockUnchangedBooking: vi.fn(),
-      lockActiveLocation: vi.fn(),
     } as never,
     events,
-    { restoreBookingEvents: vi.fn() } as never,
+    { assertRestorable: vi.fn() } as never,
     { paidAmount: vi.fn() } as never,
   );
   return { service, tx, published };
@@ -110,28 +109,23 @@ describe('Every bookings path publishes an event', () => {
           syncForBooking: vi.fn(),
           addDraftProductsToBookingOrder: vi.fn(),
         };
-        const service = new BookingReservationService(
-          { $transaction: vi.fn() } as never,
-          locations as never,
-          { createBookingEvent: vi.fn() } as never,
-          { lockSlots: vi.fn(), assertSlotsAvailable: vi.fn() } as never,
-          orders as never,
+        const store = new BookingStore(
           {} as never,
+          orders as never,
           {} as never,
           events,
         );
-        const input = {
+        const client = {
+          id: 'client',
+          firstName: 'A',
+          lastName: 'B',
+          phone: null,
+          email: null,
+          bannedAt: null,
+        };
+        const prepared = {
           locationId: 'biz',
-          timezone: 'UTC',
-          client: {
-            id: 'client',
-            firstName: 'A',
-            lastName: 'B',
-            phone: null,
-            email: null,
-            bannedAt: null,
-          },
-          items: [],
+          currency: 'BYN',
           attribution: {
             channel: BookingChannel.MANUAL,
             bookingPageId: null,
@@ -140,6 +134,7 @@ describe('Every bookings path publishes an event', () => {
           traffic: { source: null, detail: null, touch: null },
           executionMode: created.executionMode,
           bundleId: null,
+          bundleTitle: null,
           startAt: created.startAt,
           endAt: created.endAt,
           status,
@@ -147,14 +142,21 @@ describe('Every bookings path publishes an event', () => {
           notifyClient: true,
           notes: null,
           internalNotes: null,
+          certificateCode: null,
           products: [],
+          canOverridePrice: false,
           actor,
-          eventActor: actor,
-          currency: 'BYN',
-          bundleTitle: null,
-        } satisfies PreparedBookingReservation;
+          paymentPlan: null,
+        } as unknown as PreparedBookingCreate;
 
-        await service.reserve(input, tx as never);
+        await store.insert(tx as never, {
+          prepared,
+          client,
+          items: [],
+          admission: null,
+          promoCode: null,
+          request: null,
+        });
 
         expect(published().map(({ type }) => type)).toEqual([BookingCreated]);
         expect(published()[0].data).toMatchObject({ status });

@@ -1,8 +1,11 @@
-import { CalendarEventRepeatType, CalendarEventType } from '@prisma/client';
-import { CalendarCalculator } from '../../calculators/calendar.calculator.js';
+import { CalendarEventRepeatType } from '@prisma/client';
 import { SlotCheckRequestDto } from '../../dto/slot-check-request.dto.js';
 import { SlotConflictReason } from '../../enums/slot-conflict-reason.enum.js';
-import { CalendarAvailabilityService } from './calendar-availability.service.js';
+import { availabilityServiceOf } from '../../testing/availability-service.testing.js';
+
+/** A visit (a booking item) or a calendar block. */
+const VISIT = 'VISIT';
+const BLOCK = 'BLOCK';
 
 const service = (id: string, durationMinutes: number, bufferMinutes = 0) => ({
   id,
@@ -12,7 +15,7 @@ const service = (id: string, durationMinutes: number, bufferMinutes = 0) => ({
 
 const event = (
   staffId: string | null,
-  type: CalendarEventType,
+  type: typeof VISIT | typeof BLOCK,
   start: string,
   end: string,
 ) => ({
@@ -61,21 +64,31 @@ function setup(options: {
   };
   const db = {
     calendarEvent: {
-      findMany: vi.fn().mockResolvedValue(options.events ?? []),
+      findMany: vi
+        .fn()
+        .mockResolvedValue(
+          (options.events ?? []).filter((entry) => entry.type === BLOCK),
+        ),
     },
+  };
+  const occupancy = {
+    listBooked: vi.fn().mockResolvedValue(
+      (options.events ?? [])
+        .filter((entry) => entry.type === VISIT)
+        .map((entry, index) => ({
+          id: `item-${index}`,
+          staffId: entry.staffId,
+          startAt: entry.startDateTime,
+          endAt: entry.endDateTime,
+        })),
+    ),
   };
   const locations = {
     getBookingSettings: vi
       .fn()
       .mockResolvedValue({ timezone: 'UTC', slotIntervalMinutes: 15 }),
   };
-  return new CalendarAvailabilityService(
-    db as never,
-    staff as never,
-    locations as never,
-    catalog as never,
-    new CalendarCalculator(),
-  );
+  return availabilityServiceOf({ db, staff, locations, catalog, occupancy });
 }
 
 const request = (fields: Partial<SlotCheckRequestDto>) =>
@@ -102,7 +115,7 @@ describe('Manual slot check', () => {
 
   it('names the booking the visit runs into', async () => {
     const result = await setup({
-      events: [event('anna', CalendarEventType.BOOKING, '15:30', '17:00')],
+      events: [event('anna', VISIT, '15:30', '17:00')],
     }).checkManualSlot('location', request({}));
     expect(result).toMatchObject({
       available: false,
@@ -116,8 +129,8 @@ describe('Manual slot check', () => {
   it('reports a location-wide block and picks the earliest obstacle', async () => {
     const result = await setup({
       events: [
-        event('anna', CalendarEventType.BOOKING, '15:30', '17:00'),
-        event(null, CalendarEventType.BLOCK, '14:30', '15:00'),
+        event('anna', VISIT, '15:30', '17:00'),
+        event(null, BLOCK, '14:30', '15:00'),
       ],
     }).checkManualSlot('location', request({}));
     expect(result).toMatchObject({
@@ -166,7 +179,7 @@ describe('Manual slot check', () => {
         { id: 'boris', services: ['coloring'] },
       ],
       shifts: { anna: ['09:00', '18:00'], boris: ['09:00', '18:00'] },
-      events: [event('boris', CalendarEventType.BOOKING, '14:00', '15:00')],
+      events: [event('boris', VISIT, '14:00', '15:00')],
     }).checkManualSlot(
       'location',
       request({
@@ -194,13 +207,13 @@ describe('Manual slot check', () => {
     expect(
       await setup({
         ...options,
-        events: [event('anna', CalendarEventType.BOOKING, '14:00', '15:00')],
+        events: [event('anna', VISIT, '14:00', '15:00')],
       }).checkManualSlot('location', request({ staffId: undefined })),
     ).toMatchObject({ available: true });
     expect(
       await setup({
         ...options,
-        events: [event(null, CalendarEventType.BLOCK, '13:00', '19:00')],
+        events: [event(null, BLOCK, '13:00', '19:00')],
       }).checkManualSlot('location', request({ staffId: undefined })),
     ).toMatchObject({
       available: false,
@@ -216,7 +229,7 @@ describe('Manual slot check', () => {
         { id: 'anna', services: ['haircut'] },
         { id: 'owner', services: [] },
       ],
-      events: [event('anna', CalendarEventType.BOOKING, '14:15', '15:00')],
+      events: [event('anna', VISIT, '14:15', '15:00')],
     };
     const free = await setup(options).checkManualSlot(
       'location',
@@ -272,7 +285,7 @@ describe('Manual free starts without services', () => {
   it('lists starts where the staff member is free for one booking step', async () => {
     const days = await setup({
       shifts: { anna: ['09:00', '10:00'] },
-      events: [event('anna', CalendarEventType.BOOKING, '09:15', '09:45')],
+      events: [event('anna', VISIT, '09:15', '09:45')],
     }).getManualAvailableSlots('location', {
       staffId: 'anna',
       from: '2026-11-20',

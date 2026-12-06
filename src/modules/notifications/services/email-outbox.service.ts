@@ -17,7 +17,7 @@ import { EmailDeliveryService } from './email-delivery.service.js';
 import { EmailLogService } from './email-log.service.js';
 import { EmailQueueService } from './email-queue.service.js';
 
-/** Puts logged emails into the queue: new ones, retried ones and ones the queue missed. */
+/** Puts logged emails into the queue: new ones and retried ones. */
 @Injectable()
 export class EmailOutboxService {
   private readonly logger = new Logger(EmailOutboxService.name);
@@ -30,10 +30,7 @@ export class EmailOutboxService {
     private readonly locations: LocationService,
   ) {}
 
-  /**
-   * Logs the email and queues it. Inside `tx` both happen only if the transaction commits. While
-   * the queue is down the email is logged without a job and handed over once it is back.
-   */
+  /** Logs the email and queues it. Inside `tx` both happen only if the transaction commits. */
   async enqueue(
     content: EmailContent,
     meta: EmailMessageMeta,
@@ -42,7 +39,7 @@ export class EmailOutboxService {
     const reference = await this.withBrand(meta.reference);
     const muted = this.delivery.isMuted(meta.audience);
     const write = async (db: Prisma.TransactionClient) => {
-      const jobId = !muted && this.queue.ready ? randomUUID() : null;
+      const jobId = muted ? null : randomUUID();
       const message = await this.log.create(
         {
           content,
@@ -82,20 +79,14 @@ export class EmailOutboxService {
         ) === null,
     );
     if (retryable.length) {
-      const ready = this.queue.ready;
       await this.db.$transaction(async (tx) => {
         const jobs = retryable.map((message) => ({
           messageId: message.id,
           jobId: randomUUID(),
         }));
         for (const job of jobs)
-          await this.log.requeue(
-            job.messageId,
-            ready ? job.jobId : null,
-            actorId,
-            tx,
-          );
-        if (ready) await this.queue.send(jobs, tx);
+          await this.log.requeue(job.messageId, job.jobId, actorId, tx);
+        await this.queue.send(jobs, tx);
       });
     }
     this.logger.log(

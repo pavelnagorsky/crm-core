@@ -1,7 +1,6 @@
 import { BookingSelectionService } from './services/booking-selection.service.js';
 import { TrafficSource } from '../booking-traffic/enums/traffic-source.enum.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { BookingChannel, CancelledBy, Prisma, UserRole } from '@prisma/client';
 import { DatabaseService } from '../../database/database.service.js';
@@ -34,6 +33,7 @@ import { BookingSlotLockService } from './services/booking-slot-lock.service.js'
 import { BookingWriteLockService } from './services/booking-write-lock.service.js';
 import { BookingCalendarReadService } from './services/read/booking-calendar-read.service.js';
 import { BookingAbonementReleaseService } from './services/write/booking-abonement-release.service.js';
+import { BookingAbonementReadService } from './services/read/booking-abonement-read.service.js';
 import { BookingChangeDraftService } from './services/write/booking-change-draft.service.js';
 import { BookingChange } from './enums/booking-change.enum.js';
 import { BookingUpdated } from './events/booking.events.js';
@@ -62,6 +62,7 @@ import { BookingPaymentService } from './services/write/booking-payment.service.
 import { BookingLifecycleService } from './services/write/booking-lifecycle.service.js';
 import { BookingMutationService } from './services/write/booking-mutation.service.js';
 import { BookingClientLinkService } from './services/write/booking-client-link.service.js';
+import { VisitGuards } from './services/write/visit-guards.service.js';
 import { ClientsService } from '../clients/services/clients.service.js';
 import { BookingRescheduleService } from './services/write/booking-reschedule.service.js';
 import { booking } from './testing/factories/booking.factory.js';
@@ -76,6 +77,7 @@ const products = { listForPublicCatalog: vi.fn().mockResolvedValue([]) };
 const bookingClients = {
   findForBooking: vi.fn(),
   resolveForBooking: vi.fn(),
+  findByPhoneForBooking: vi.fn(),
 };
 
 describe('Booking mutations during business deletion', () => {
@@ -89,10 +91,11 @@ describe('Booking mutations during business deletion', () => {
   const lifecycle = {
     findById: vi.fn().mockResolvedValue({ timezone: 'UTC' }),
     acquireActiveOperationLock: vi.fn(),
+    lockActive: LocationService.prototype.lockActive,
   };
   const read = { findByIdInLocation: vi.fn() };
-  const calendar = { saveBookingEvent: vi.fn() };
-  const mutation = createMutationService(
+  const calendar = { findUnavailableSlot: vi.fn() };
+  const { mutation, lifecycle: visitLifecycle } = createMutationService(
     db as never,
     calendar as never,
     {} as never,
@@ -118,12 +121,12 @@ describe('Booking mutations during business deletion', () => {
         booking({ status: BookingStatus.CANCELLED }),
       );
       await expect(
-        mutation.updateStatus(
+        visitLifecycle.updateStatus(
           await read.findByIdInLocation('biz', 'booking-1'),
           auditActorFromToken(token, 'biz'),
           { status },
         ),
-      ).rejects.toBeInstanceOf(NotFoundException);
+      ).rejects.toMatchObject({ errorCode: 'BOOKING_BUSINESS_NOT_FOUND' });
       expect(tx.booking.update).not.toHaveBeenCalled();
       expect(lifecycle.acquireActiveOperationLock).toHaveBeenCalledWith(
         'biz',
@@ -144,15 +147,15 @@ describe('Booking mutations during business deletion', () => {
           auditActorFromToken(token, 'biz'),
           dto,
         ),
-      ).rejects.toBeInstanceOf(NotFoundException);
+      ).rejects.toMatchObject({ errorCode: 'BOOKING_BUSINESS_NOT_FOUND' });
       expect(tx.booking.update).not.toHaveBeenCalled();
-      expect(calendar.saveBookingEvent).not.toHaveBeenCalled();
+      expect(calendar.findUnavailableSlot).not.toHaveBeenCalled();
       expect(tx.$executeRaw).not.toHaveBeenCalled();
     },
   );
 });
 
-describe('BookingsFacade.completeElapsed', () => {
+describe('BookingLifecycleService.completeElapsed', () => {
   const db = {
     booking: {
       findMany: vi.fn(),
@@ -167,10 +170,11 @@ describe('BookingsFacade.completeElapsed', () => {
   };
   const publisher = { publish: vi.fn() };
 
-  let service: BookingsFacade;
+  let service: BookingLifecycleService;
   const businessLifecycle = {
     getAutomaticProcessingCutoffs: vi.fn(),
     acquireActiveOperationLock: vi.fn(),
+    lockActive: LocationService.prototype.lockActive,
   };
 
   beforeEach(async () => {
@@ -190,6 +194,16 @@ describe('BookingsFacade.completeElapsed', () => {
         { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
+        {
+          provide: VisitGuards,
+          useValue: new VisitGuards(
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            bookingClients as never,
+          ),
+        },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
         BookingLifecycleService,
@@ -214,6 +228,7 @@ describe('BookingsFacade.completeElapsed', () => {
         { provide: BookingStaffingPreviewService, useValue: {} },
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
+        { provide: BookingAbonementReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -241,7 +256,7 @@ describe('BookingsFacade.completeElapsed', () => {
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
         { provide: DatabaseService, useValue: db },
-        { provide: CalendarFacade, useValue: { deleteBookingEvents: vi.fn() } },
+        { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: {} },
         {
           provide: LocationService,
@@ -251,7 +266,7 @@ describe('BookingsFacade.completeElapsed', () => {
         { provide: OrdersFacade, useValue: orders },
       ],
     }).compile();
-    service = module.get(BookingsFacade);
+    service = module.get(BookingLifecycleService);
   });
 
   it('marks elapsed open bookings completed and syncs their order', async () => {
@@ -332,6 +347,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
   };
   const publish = vi.fn();
   let service: BookingsFacade;
+  let lifecycle: BookingLifecycleService;
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -369,6 +385,16 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
+        {
+          provide: VisitGuards,
+          useValue: new VisitGuards(
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            bookingClients as never,
+          ),
+        },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
         BookingLifecycleService,
@@ -393,6 +419,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         { provide: BookingStaffingPreviewService, useValue: {} },
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
+        { provide: BookingAbonementReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -420,7 +447,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
         { provide: DatabaseService, useValue: db },
-        { provide: CalendarFacade, useValue: { deleteBookingEvents: vi.fn() } },
+        { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: {} },
         {
           provide: LocationService,
@@ -433,11 +460,12 @@ describe('BookingsFacade.updateStatus transactionality', () => {
       ],
     }).compile();
     service = module.get(BookingsFacade);
+    lifecycle = module.get(BookingLifecycleService);
   });
 
   it('rolls back the order sync when the event cannot be published', async () => {
     await expect(
-      service.updateStatus(
+      lifecycle.updateStatus(
         await service.findByIdInLocation('biz', 'booking-1'),
         auditActorFromToken(token, 'biz'),
         {
@@ -478,6 +506,16 @@ describe('BookingsFacade.search', () => {
         { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
+        {
+          provide: VisitGuards,
+          useValue: new VisitGuards(
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            bookingClients as never,
+          ),
+        },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
         BookingLifecycleService,
@@ -502,6 +540,7 @@ describe('BookingsFacade.search', () => {
         { provide: BookingStaffingPreviewService, useValue: {} },
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
+        { provide: BookingAbonementReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -529,7 +568,7 @@ describe('BookingsFacade.search', () => {
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
         { provide: DatabaseService, useValue: db },
-        { provide: CalendarFacade, useValue: { deleteBookingEvents: vi.fn() } },
+        { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: {} },
         {
           provide: LocationService,
@@ -815,6 +854,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         { provide: BookingStaffingPreviewService, useValue: {} },
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
+        { provide: BookingAbonementReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -841,7 +881,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
 
   it('gives each visit its phone and SMS problem, from one SMS summary call', async () => {
     const row = (id: string) => {
-      const visit = booking({ id, item: { calendarEventId: null } });
+      const visit = booking({ id });
       return {
         ...visit.items[0],
         id: `${id}-item`,
@@ -892,27 +932,22 @@ describe('BookingCalendarReadService.listForCalendar', () => {
     ]);
   });
 
-  it('returns visible visits and every linked block id, including cancelled', async () => {
+  it('returns the visible visits', async () => {
     const rangeStart = new Date('2026-09-21T00:00:00.000Z');
     const rangeEnd = new Date('2026-09-28T00:00:00.000Z');
     findMany.mockResolvedValue(
       [
         booking({
           id: 'visible',
-          item: {
-            calendarEventId: 'ev-1',
-            customPrice: new Prisma.Decimal('10.00'),
-          },
+          item: { customPrice: new Prisma.Decimal('10.00') },
         }),
         booking({
           id: 'cancelled',
           status: BookingStatus.CANCELLED,
-          item: { calendarEventId: 'ev-2' },
         }),
         booking({
           id: 'noshow',
           status: BookingStatus.NO_SHOW,
-          item: { calendarEventId: null },
         }),
       ].map((row) => ({
         ...row.items[0],
@@ -950,7 +985,6 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         abonementCounterId: true,
         startAt: true,
         endAt: true,
-        calendarEventId: true,
         booking: {
           select: {
             id: true,
@@ -969,7 +1003,6 @@ describe('BookingCalendarReadService.listForCalendar', () => {
     ]);
     expect(feed.bookings[0].price).toBe('10.00');
     expect(feed.bookings[0].entityId).toBe('visible');
-    expect(feed.linkedEventIds).toEqual(['ev-1', 'ev-2']);
   });
 
   it('draws one card per staff stretch and sums its services', async () => {
@@ -993,7 +1026,6 @@ describe('BookingCalendarReadService.listForCalendar', () => {
       customPrice: null,
       startAt: new Date(startAt),
       endAt: new Date(endAt),
-      calendarEventId: null,
       booking: {
         id: 'booking-1',
         status: BookingStatus.CONFIRMED,
@@ -1098,6 +1130,7 @@ describe('BookingsFacade catalog selection', () => {
   };
 
   let service: BookingsFacade;
+  let setup: BookingSetupService;
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -1117,6 +1150,16 @@ describe('BookingsFacade catalog selection', () => {
         { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
+        {
+          provide: VisitGuards,
+          useValue: new VisitGuards(
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            bookingClients as never,
+          ),
+        },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
         BookingLifecycleService,
@@ -1149,6 +1192,7 @@ describe('BookingsFacade catalog selection', () => {
         { provide: BookingStaffingPreviewService, useValue: {} },
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
+        { provide: BookingAbonementReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -1176,7 +1220,7 @@ describe('BookingsFacade catalog selection', () => {
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
         { provide: DatabaseService, useValue: db },
-        { provide: CalendarFacade, useValue: { deleteBookingEvents: vi.fn() } },
+        { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: staff },
         {
           provide: LocationService,
@@ -1191,6 +1235,7 @@ describe('BookingsFacade catalog selection', () => {
       ],
     }).compile();
     service = module.get(BookingsFacade);
+    setup = module.get(BookingSetupService);
   });
 
   it('places services and bundles in one category list ordered by sort order', async () => {
@@ -1309,7 +1354,7 @@ describe('BookingsFacade catalog selection', () => {
     bundleFindMany.mockResolvedValue([{ id: 'pack', items: [] }]);
     staff.listActiveWithServices.mockResolvedValue([]);
 
-    const resolved = await service.resolveBookingSelection(
+    const resolved = await setup.resolveBookingSelection(
       'biz',
       {} as BookingResolveRequestDto,
     );
@@ -1340,7 +1385,7 @@ describe('BookingsFacade catalog selection', () => {
       { id: 'anna', name: 'Anna', staffServices: [{ serviceId: 'cut' }] },
     ]);
 
-    const resolved = await service.resolveBookingSelection('biz', {
+    const resolved = await setup.resolveBookingSelection('biz', {
       staffId: 'anna',
     } as BookingResolveRequestDto);
 
@@ -1373,7 +1418,7 @@ describe('BookingsFacade catalog selection', () => {
       },
     ]);
 
-    const resolved = await service.resolveBookingSelection('biz', {
+    const resolved = await setup.resolveBookingSelection('biz', {
       staffId: 'anna',
       serviceIds: ['cut', 'color'],
     } as BookingResolveRequestDto);
@@ -1422,6 +1467,16 @@ describe('BookingsFacade.update details and item prices', () => {
         { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
+        {
+          provide: VisitGuards,
+          useValue: new VisitGuards(
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            bookingClients as never,
+          ),
+        },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
         BookingLifecycleService,
@@ -1446,6 +1501,7 @@ describe('BookingsFacade.update details and item prices', () => {
         { provide: BookingStaffingPreviewService, useValue: {} },
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
+        { provide: BookingAbonementReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -1470,7 +1526,7 @@ describe('BookingsFacade.update details and item prices', () => {
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
         { provide: DatabaseService, useValue: db },
-        { provide: CalendarFacade, useValue: { deleteBookingEvents: vi.fn() } },
+        { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: {} },
         {
           provide: LocationService,
@@ -1506,7 +1562,6 @@ describe('BookingsFacade.update details and item prices', () => {
           ...bookingItemPrices('50.00'),
           customPrice: null,
           staffName: 'Anna',
-          calendarEventId: null,
           discountChoice: null,
           discountChoiceRuleId: null,
           abonementChoice: null,
@@ -1528,7 +1583,6 @@ describe('BookingsFacade.update details and item prices', () => {
           ...bookingItemPrices('80.00'),
           customPrice: new Prisma.Decimal('70.00'),
           staffName: 'Anna',
-          calendarEventId: null,
           discountChoice: null,
           discountChoiceRuleId: null,
           abonementChoice: null,
@@ -1819,6 +1873,8 @@ describe('BookingsFacade.update details and item prices', () => {
         'Мария',
         'Петрова',
         undefined,
+        // In the update transaction: a failed update leaves no client.
+        expect.anything(),
       );
       expect(update.mock.calls[0][0].data).toMatchObject({
         client: { connect: { id: 'client-2' } },
@@ -1832,7 +1888,7 @@ describe('BookingsFacade.update details and item prices', () => {
           linkClientByPhone: true,
           firstName: 'Мария',
         }),
-      ).rejects.toBeInstanceOf(BadRequestException);
+      ).rejects.toMatchObject({ errorCode: 'BOOKING_CLIENT_CONTACTS_REQUIRED' });
       expect(bookingClients.resolveForBooking).not.toHaveBeenCalled();
       expect(update).not.toHaveBeenCalled();
     });
@@ -1981,11 +2037,7 @@ describe('BookingsFacade.update manual interval', () => {
     $executeRaw: vi.fn(),
     $transaction: vi.fn((callback) => callback(db)),
   };
-  const calendar = {
-    saveBookingEvent: vi.fn(),
-    isSlotFree: vi.fn(),
-    listBlockingEvents: vi.fn(),
-  };
+  const calendar = { findUnavailableSlot: vi.fn() };
   const token = authorizeTestToken({
     sub: 'user-1',
     role: UserRole.ADMIN,
@@ -2001,7 +2053,7 @@ describe('BookingsFacade.update manual interval', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    calendar.saveBookingEvent.mockResolvedValue({ id: 'event-1' });
+    calendar.findUnavailableSlot.mockResolvedValue(null);
     const module = await Test.createTestingModule({
       providers: [
         {
@@ -2013,6 +2065,16 @@ describe('BookingsFacade.update manual interval', () => {
         { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
+        {
+          provide: VisitGuards,
+          useValue: new VisitGuards(
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            bookingClients as never,
+          ),
+        },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
         BookingLifecycleService,
@@ -2037,6 +2099,7 @@ describe('BookingsFacade.update manual interval', () => {
         { provide: BookingStaffingPreviewService, useValue: {} },
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
+        { provide: BookingAbonementReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -2103,7 +2166,6 @@ describe('BookingsFacade.update manual interval', () => {
           ...bookingItemPrices('50.00'),
           customPrice: null,
           staffName: 'Anna',
-          calendarEventId: 'event-1',
           discountChoice: null,
           discountChoiceRuleId: null,
           abonementChoice: null,
@@ -2125,7 +2187,6 @@ describe('BookingsFacade.update manual interval', () => {
           ...bookingItemPrices('80.00'),
           customPrice: null,
           staffName: 'Anna',
-          calendarEventId: 'event-2',
           discountChoice: null,
           discountChoiceRuleId: null,
           abonementChoice: null,
@@ -2168,8 +2229,7 @@ describe('BookingsFacade.update manual interval', () => {
       },
     );
 
-    expect(calendar.isSlotFree).not.toHaveBeenCalled();
-    expect(calendar.listBlockingEvents).not.toHaveBeenCalled();
+    expect(calendar.findUnavailableSlot).not.toHaveBeenCalled();
     expect(bookingItemUpdate).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
@@ -2274,7 +2334,7 @@ describe('BookingsFacade.update manual interval', () => {
       ),
     ).resolves.toBe(current);
 
-    expect(calendar.isSlotFree).not.toHaveBeenCalled();
+    expect(calendar.findUnavailableSlot).not.toHaveBeenCalled();
     expect(bookingUpdate).toHaveBeenCalled();
     expect(bookingUpdate.mock.calls[0][0].data.isCustomTime).toBeUndefined();
   });
@@ -2329,7 +2389,7 @@ describe('BookingsFacade.addProduct', () => {
     }),
     publishDraftProductsAdded: vi.fn(),
   };
-  let service: BookingsFacade;
+  let mutation: BookingMutationService;
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -2345,6 +2405,16 @@ describe('BookingsFacade.addProduct', () => {
         { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
+        {
+          provide: VisitGuards,
+          useValue: new VisitGuards(
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            bookingClients as never,
+          ),
+        },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
         BookingLifecycleService,
@@ -2369,6 +2439,7 @@ describe('BookingsFacade.addProduct', () => {
         { provide: BookingStaffingPreviewService, useValue: {} },
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
+        { provide: BookingAbonementReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -2396,7 +2467,7 @@ describe('BookingsFacade.addProduct', () => {
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
         { provide: DatabaseService, useValue: db },
-        { provide: CalendarFacade, useValue: { deleteBookingEvents: vi.fn() } },
+        { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: {} },
         {
           provide: LocationService,
@@ -2408,17 +2479,17 @@ describe('BookingsFacade.addProduct', () => {
         { provide: OrdersFacade, useValue: orders },
       ],
     }).compile();
-    service = module.get(BookingsFacade);
+    mutation = module.get(BookingMutationService);
   });
 
   it('adds a draft product to the booking order without changing booking status', async () => {
     const dto = { productId: 'product-1', quantity: '1.000' };
 
-    await service.addProduct(
+    await mutation.addProducts(
       'biz',
       'booking-1',
       auditActorFromToken(token, 'biz'),
-      dto,
+      { items: [dto] },
       true,
     );
 
@@ -2480,6 +2551,16 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         { provide: LoyaltyFacade, useValue: loyaltyStub() },
         BookingClientLinkService,
         { provide: ClientsService, useValue: bookingClients },
+        {
+          provide: VisitGuards,
+          useValue: new VisitGuards(
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            bookingClients as never,
+          ),
+        },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
         BookingLifecycleService,
@@ -2504,6 +2585,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         { provide: BookingStaffingPreviewService, useValue: {} },
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
+        { provide: BookingAbonementReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -2531,7 +2613,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
         { provide: DatabaseService, useValue: db },
-        { provide: CalendarFacade, useValue: { deleteBookingEvents: vi.fn() } },
+        { provide: CalendarFacade, useValue: {} },
         { provide: StaffService, useValue: {} },
         {
           provide: LocationService,
@@ -2584,16 +2666,16 @@ beforeEach(() => {
 
 function createMutationService(
   db: ConstructorParameters<typeof BookingMutationService>[0],
-  calendar: ConstructorParameters<typeof BookingRescheduleService>[1],
-  staff: ConstructorParameters<typeof BookingRescheduleService>[2],
-  location: ConstructorParameters<typeof BookingRescheduleService>[3],
+  calendar: ConstructorParameters<typeof BookingSlotLockService>[0],
+  staff: ConstructorParameters<typeof BookingRescheduleService>[1],
+  location: ConstructorParameters<typeof BookingRescheduleService>[2],
   orders: ConstructorParameters<typeof BookingMutationService>[1],
   publisher: ConstructorParameters<typeof BookingEventsService>[0],
   read: ConstructorParameters<typeof BookingMutationService>[2],
-): BookingMutationService {
-  const write = new BookingWriteLockService(location);
+): { mutation: BookingMutationService; lifecycle: BookingLifecycleService } {
+  const write = new BookingWriteLockService();
   const events = new BookingEventsService(publisher, location);
-  const slots = new BookingSlotLockService(staff, calendar);
+  const slots = new BookingSlotLockService(calendar);
   const repricing = bookingRepricingStub();
   const clientLink = new BookingClientLinkService(
     bookingClients as never,
@@ -2601,7 +2683,6 @@ function createMutationService(
   );
   const reschedule = new BookingRescheduleService(
     db,
-    calendar,
     staff,
     location,
     orders,
@@ -2610,26 +2691,33 @@ function createMutationService(
     repricing,
     events,
   );
-  return new BookingMutationService(
+  const lifecycle = new BookingLifecycleService(
+    db,
+    location,
+    orders,
+    write,
+    events,
+    reschedule,
+    { paidAmount: vi.fn() } as never,
+  );
+  const mutation = new BookingMutationService(
     db,
     orders,
     read,
     write,
     events,
-    new BookingLifecycleService(
-      db,
-      calendar,
-      location,
-      orders,
-      write,
-      events,
-      reschedule,
-      { paidAmount: vi.fn() } as never,
-    ),
     reschedule,
     clientLink,
     { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() } as never,
     repricing,
     loyaltyStub(),
+    new VisitGuards(
+      {} as never,
+      slots,
+      {} as never,
+      {} as never,
+      bookingClients as never,
+    ),
   );
+  return { mutation, lifecycle };
 }

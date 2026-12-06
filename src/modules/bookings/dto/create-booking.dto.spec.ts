@@ -120,12 +120,22 @@ describe('PublicCreateBookingDto channel ids', () => {
   });
 });
 
+describe('PublicCreateBookingDto idempotency key', () => {
+  it('requires the key of the booking attempt', async () => {
+    const errors = await validate(
+      publicBooking({ idempotencyKey: undefined as unknown as string }),
+    );
+    expect(errors.map((error) => error.property)).toEqual(['idempotencyKey']);
+  });
+});
+
 describe('PublicCreateBookingDto traffic', () => {
   const plain = {
     serviceId: '22222222-2222-4222-8222-222222222222',
     startAt: '2026-09-20T10:00:00',
     firstName: 'Ann',
     phone: '+375291112233',
+    idempotencyKey: '33333333-3333-4333-8333-333333333333',
     expectedTotal: '50.00',
   };
 

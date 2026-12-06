@@ -134,7 +134,9 @@ model LoyaltyEntry {
   индекс «одна активная запись на способ и заказ» становится `(orderId, method, COALESCE(accountId, ''))`.
 - `Booking.certificateCode String? @db.VarChar(7)` - код из онлайн-записи, как ввёл клиент после нормализации.
 - `Brand`: `legalName String? @db.VarChar(255)`, `taxId String? @db.VarChar(20)` (УНП), `legalAddress String?
-  @db.VarChar(255)`, `lastCertificateNumber Int @default(0)` (счётчик серийных номеров, `UPDATE ... RETURNING`).
+  @db.VarChar(255)`. Счётчик серийных номеров - строка `BrandCounter(brandId, kind = CERTIFICATE, value)`, следующий
+  номер берёт `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` (с 2026-12-06; раньше `Brand.lastCertificateNumber`,
+  что блокировало строку бренда, см. «Lock order» в CLAUDE.md).
 - `SmsMessageKind` += `CERTIFICATE_LINK`, `CERTIFICATE_REDEEMED`, `CERTIFICATE_EXPIRING`; `SmsMessage.accountId
   String?`. Письма: шаблоны `certificate-link`, `certificate-redeemed`, `certificate-expiring`, `EmailMessage` с
   `accountId` в данных письма.
@@ -346,11 +348,11 @@ method?: PaymentInputMethod | null;                        // становитс
 
 ### Возврат денег
 
-`RefundInputDto` (`POST orders/:orderId/refunds`) и `refund` в возврате товара: `method` может быть `CERTIFICATE`, тогда
-обязателен `accountId` (400 иначе). Сумма ≤ сколько этот сертификат принёс заказу за вычетом его возвратов (409
-`PAYMENT_REFUND_EXCEEDS_PAID` с `{ paidAmount, method, accountId }`). На счёт - строка `REFUND` (`+amount`), правило
-для `EXPIRED`/`VOIDED` - как у отмены. Возврат товара, оплаченного сертификатом, кабинет по умолчанию предлагает на
-сертификат: сдачу деньгами с сертификата не дают. В возврате товара - `refund.accountId` (`OrderReturnRefundDto`).
+Способ возврата не спрашивается (решение 2026-12-06, `refundSplit`): `RefundInputDto` (`POST orders/:orderId/refunds`)
+и возврат товара делят сумму по оплате заказа - сначала каждому сертификату, не больше того, что он принёс заказу за
+вычетом его возвратов, затем карта, затем наличные. Всего не больше оплаченного за вычетом возвратов (409
+`PAYMENT_REFUND_EXCEEDS_PAID` с `{ paidAmount }`). На счёт - строка `REFUND` (`+amount`), правило для
+`EXPIRED`/`VOIDED` - как у отмены. Сдачу деньгами с сертификата не дают.
 Возврат на сертификат не аннулируется (`payment-operations/:id/void` - 409 `CERTIFICATE_REFUND_NOT_VOIDABLE`): с
 сертификата деньги могли уже потратить.
 
@@ -494,12 +496,13 @@ CertificateSummaryDto {                // вкладка «Сертификат�
   оплат](./payment-tracking-plan.md), раздел 0). Сумма возврата - факт, способ - отметка для сверки с кассой.
   - Сумма пишется всегда: `LoyaltyEntry.refundAmount` строки `VOID`. `occurredAt` строки `VOID` при возврате - дата
     возврата (`refund.occurredAt` или сейчас, не раньше последней строки счёта).
-  - Учёт оплат филиала продажи включён: `method` обязателен (400 `VALIDATION_ERROR`), дополнительно пишется возврат
-    (`PaymentOperation` `REFUND`) в заказ продажи сертификата, в филиале продажи, с причиной аннулирования и той же
-    датой, той же транзакцией. Ограничение журнала оплат действует: не больше, чем этот способ принёс заказу (409
-    `PAYMENT_REFUND_EXCEEDS_PAID`).
-  - Учёт выключен: `method` не передаётся (400 `VALIDATION_ERROR`, если передан), журнал оплат не трогается, лимит -
-    только остаток. `PAYMENT_TRACKING_DISABLED` здесь больше не бывает.
+  - Учёт оплат филиала продажи включён: дополнительно пишется возврат (`PaymentOperation` `REFUND`) в заказ продажи
+    сертификата, в филиале продажи, с причиной аннулирования и той же датой, той же транзакцией. Способ не
+    спрашивается (2026-12-06): сумма делится по оплате продажи - сертификаты, карта, наличные; превью -
+    `GET brands/:brandId/certificates/:id/refund-split?amount=` (`parts`, `unmarkedAmount`). Лимит - только остаток:
+    в журнал идёт часть, которую покрывают отметки оплат продажи, остаток - без отметки способа и без записи
+    (`refundMarked`). 409 `PAYMENT_REFUND_EXCEEDS_PAID` здесь не бывает; `refundAmount` строки `VOID` - вся сумма.
+  - Учёт выключен: журнал оплат не трогается, лимит - только остаток. `PAYMENT_TRACKING_DISABLED` здесь больше не бывает.
   - Уже `VOIDED` - 200 без изменений.
 - **Отправка.** `SendCertificateDto { phone?: string | null; email?: string | null }` - хотя бы одно (400
   `VALIDATION_ERROR`). Ссылка на сертификат уходит по каждому указанному каналу, от имени филиала из пути (где работает

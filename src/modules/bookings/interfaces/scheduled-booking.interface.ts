@@ -10,6 +10,12 @@ export interface ScheduledBooking {
   prices: ServiceLinePrice[];
   promoCode: PromoCodeResult | null;
   /**
+   * Per item: the qualified staff the "any staff" rule picked from, or null when the request
+   * named the staff member. The booking transaction locks their days and picks again when the
+   * chosen one was taken meanwhile.
+   */
+  anyStaff: (string[] | null)[];
+  /**
    * The same team and times priced again with another context, from the same snapshot: the
    * booking transaction prices with the abonements read under their lock.
    */

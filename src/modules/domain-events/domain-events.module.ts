@@ -2,7 +2,9 @@ import { Global, Module } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
 import { JobQueueModule } from '../../shared/queue/job-queue.module.js';
 import { AuditModule } from '../audit/audit.module.js';
+import { DomainEventsFacade } from './domain-events.facade.js';
 import { DomainEventsCron } from './jobs/domain-events.cron.js';
+import { DomainEventDeadLetters } from './services/domain-event-dead-letters.service.js';
 import { DomainEventInbox } from './services/domain-event-inbox.service.js';
 import { DomainEventMetrics } from './services/domain-event-metrics.service.js';
 import { DomainEventPublisher } from './services/domain-event-publisher.service.js';
@@ -20,11 +22,13 @@ import { DomainEventSubscribers } from './services/domain-event-subscribers.serv
   providers: [
     DomainEventPublisher,
     DomainEventInbox,
+    DomainEventDeadLetters,
+    DomainEventsFacade,
     DomainEventMetrics,
     DomainEventRelay,
     DomainEventSubscribers,
     DomainEventsCron,
   ],
-  exports: [DomainEventPublisher, DomainEventInbox],
+  exports: [DomainEventPublisher, DomainEventInbox, DomainEventsFacade],
 })
 export class DomainEventsModule {}

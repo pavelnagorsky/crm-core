@@ -2,7 +2,8 @@ import { Prisma } from '@prisma/client';
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
 import { ClientsService } from '../../services/clients.service.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
-import { BookingsAggregatesService } from '../../../bookings/aggregates/services/bookings-aggregates.service.js';
+import { ClientCohortAggregatesService } from '../../../bookings/aggregates/services/client-cohort-aggregates.service.js';
+import { ClientRevenueAggregatesService } from '../../../bookings/aggregates/services/client-revenue-aggregates.service.js';
 import { ClientRecencyBucket } from '../../../bookings/enums/client-recency-bucket.enum.js';
 import { ClientCohortBucket } from '../../../bookings/interfaces/client-cohort-bucket.interface.js';
 import { ClientCohortSummary } from '../../../bookings/interfaces/client-cohort-summary.interface.js';
@@ -121,7 +122,8 @@ describe('ClientsAnalyticsService', () => {
     ordersAggregates.clientRevenue.mockResolvedValue(orderRevenue(0, '0'));
     ordersAggregates.clientRevenueSeries.mockResolvedValue([]);
     service = new ClientsAnalyticsService(
-      aggregates as unknown as BookingsAggregatesService,
+      aggregates as unknown as ClientCohortAggregatesService,
+      aggregates as unknown as ClientRevenueAggregatesService,
       ordersAggregates as unknown as OrdersAggregatesService,
       rangeService as unknown as DashboardRangeService,
       new DashboardMetricFactory(),

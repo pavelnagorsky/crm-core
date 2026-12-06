@@ -92,7 +92,6 @@ enum BusinessRole {
 
 enum CalendarEventType {
   BLOCK
-  BOOKING
   INTEGRATION
 }
 
@@ -808,10 +807,6 @@ model Brand {
   /// УНП.
   taxId                    String?                   @db.VarChar(20)
   legalAddress             String?                   @db.VarChar(255)
-  /// Last certificate serial number of the brand: UPDATE ... RETURNING takes the next one.
-  lastCertificateNumber    Int                       @default(0)
-  /// Last abonement serial number of the brand: abonements are numbered apart from certificates.
-  lastAbonementNumber      Int                       @default(0)
   /// A no-show of a booking item paid by an abonement writes the visit off.
   abonementNoShowWritesOff Boolean                   @default(false)
   createdAt                DateTime                  @default(now())
@@ -830,8 +825,27 @@ model Brand {
   abonementTemplates       AbonementTemplate[]
   loyaltyAccounts          LoyaltyAccount[]
   staffNotifications       StaffNotification[]
+  counters                 BrandCounter[]
 
   @@index([deletedAt])
+}
+
+enum BrandCounterKind {
+  CERTIFICATE
+  ABONEMENT
+}
+
+/// Serial numbers of the brand, one row per kind, apart from the Brand row: a sale locks only
+/// its counter row, never the Brand row that every booking and stock write holds FOR SHARE.
+/// INSERT ... ON CONFLICT DO UPDATE ... RETURNING takes the next number without gaps.
+model BrandCounter {
+  brandId String
+  kind    BrandCounterKind
+  /// The last number taken.
+  value   Int
+  brand   Brand            @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@id([brandId, kind])
 }
 
 model Location {
@@ -851,7 +865,7 @@ model Location {
   whatsapp                      String?                      @db.VarChar(255)
   website                       String?                      @db.VarChar(255)
   mapWidgetUrl                  String?                      @map("map_widget_url") @db.VarChar(2048)
-  advanceBookingWindowDays      Int                          @default(60)
+  advanceBookingWindowDays      Int                          @default(90)
   slotIntervalMinutes           Int                          @default(30)
   minimumBookingNoticeMinutes   Int                          @default(0)
   bookingVisibility             BookingVisibility            @default(PUBLIC)
@@ -1219,6 +1233,8 @@ model OrderOperation {
 model OrderItem {
   id                   String              @id @default(uuid())
   orderId              String
+  /// The location of its order, copied for the product sales scans.
+  locationId           String
   type                 OrderItemType
   bookingItemId        String?
   status               OrderItemStatus     @default(DRAFT)
@@ -1268,6 +1284,7 @@ model OrderItem {
   @@index([type, catalogItemId])
   @@index([type, categoryId])
   @@index([status, occurredAt])
+  @@index([locationId, status, occurredAt])
   @@index([discountChoiceRuleId])
 }
 
@@ -2211,7 +2228,6 @@ model CalendarEvent {
   location             Location                           @relation(fields: [locationId], references: [id], onDelete: Cascade)
   staff                Staff?                             @relation(fields: [staffId], references: [id], onDelete: Cascade)
   cancelledOccurrences CalendarEventCancelledOccurrence[]
-  bookingItem          BookingItem?
 
   @@index([locationId])
   @@index([locationId, staffId])
@@ -2305,6 +2321,7 @@ model Booking {
   shortLink      BookingShortLink?
   loyaltyEntries LoyaltyEntry[]
   clientNotice   BookingClientNotice?
+  reminder       BookingReminder?
 
   @@unique([locationId, idempotencyKey])
   @@index([locationId, deletedAt, startAt])
@@ -2349,6 +2366,18 @@ model BookingClientNotice {
   /// Services total (customPrice ?? chargedPrice) at that start, for the "was" price.
   fromTotal   Decimal?                @db.Decimal(10, 2)
   updatedAt   DateTime                @updatedAt
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+}
+
+/// The next SMS reminder of a booking, kept in step with booking events by client-notifications.
+/// A delayed `client-notifications.booking-reminder-due` event carries `sendAt`; only the event of
+/// the current `sendAt` sends (docs/refactoring-plan.md, Ф8). Reminders already sent are keyed on
+/// `SmsMessage.reminderKey`.
+model BookingReminder {
+  bookingId String   @id
+  sendAt    DateTime
+  updatedAt DateTime @updatedAt
 
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 }
@@ -2664,8 +2693,6 @@ model SmsMessage {
   sendAt            DateTime
   sentAt            DateTime?
   finishedAt        DateTime?
-  /// The pg-boss job allowed to send it.
-  jobId             String?
   attempts          Int              @default(0)
   createdAt         DateTime         @default(now())
 
@@ -2701,7 +2728,6 @@ model BookingItem {
   chargedPrice         Decimal              @db.Decimal(10, 2)
   customPrice          Decimal?             @db.Decimal(10, 2)
   staffName            String               @db.VarChar(250)
-  calendarEventId      String?              @unique
   /// Discount an administrator picked (docs/pricing-stage5-api.md), kept when the booking is
   /// priced again; null = AUTO. The rule only with RULE.
   discountChoice       DiscountChoiceMode?
@@ -2717,7 +2743,6 @@ model BookingItem {
   location           Location                     @relation(fields: [locationId], references: [id], onDelete: Cascade)
   service            Service                      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   staff              Staff                        @relation(fields: [staffId], references: [id], onDelete: Restrict)
-  calendarEvent      CalendarEvent?               @relation(fields: [calendarEventId], references: [id], onDelete: SetNull)
   earnings           StaffEarning[]
   orderItems         OrderItem[]
   priceAdjustments   BookingItemPriceAdjustment[]
@@ -2730,6 +2755,8 @@ model BookingItem {
   @@index([bookingId])
   @@index([locationId])
   @@index([staffId, startAt])
+  /// Availability reads the items of the staff that end after a range starts.
+  @@index([staffId, endAt])
   @@index([serviceId])
   @@index([abonementCounterId])
   @@index([abonementAccountId])
@@ -3011,6 +3038,9 @@ model StaffEarning {
   actorId                 String?
   actorName               String?            @db.VarChar(300)
   idempotencyKey          String
+  /// sha256 of the request of a manual earning or a period correction keyed by the client: the
+  /// same key with another request is refused (STAFF_EARNING_IDEMPOTENCY_CONFLICT).
+  requestHash             String?            @db.Char(64)
   compensationPlanId      String?
   bookingId               String?
   bookingItemId           String?
