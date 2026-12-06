@@ -124,25 +124,6 @@ export class BookingReminderService {
     }
   }
 
-  /** Future bookings of locations with reminders that have no row yet (on start). */
-  async backfill(
-    now = new Date(),
-    shouldStop: () => boolean = () => false,
-  ): Promise<number> {
-    let after: string | undefined;
-    let count = 0;
-    for (;;) {
-      const ids = await this.bookings.unremindedIds(now, after, RESYNC_BATCH);
-      for (const id of ids) {
-        if (shouldStop()) return count;
-        await this.syncLocked(id, now);
-        count += 1;
-      }
-      if (ids.length < RESYNC_BATCH) return count;
-      after = ids[ids.length - 1];
-    }
-  }
-
   private syncLocked(bookingId: string, now: Date): Promise<void> {
     return this.db.$transaction(async (tx) => {
       await withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });

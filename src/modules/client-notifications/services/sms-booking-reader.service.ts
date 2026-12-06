@@ -115,31 +115,6 @@ export class SmsBookingReader {
     return rows.map((row) => row.id);
   }
 
-  /** Ids of future bookings that get reminders in locations that have some enabled and no row yet. */
-  async unremindedIds(
-    now: Date,
-    after: string | undefined,
-    take: number,
-  ): Promise<string[]> {
-    const rows = await this.db.booking.findMany({
-      where: {
-        deletedAt: null,
-        ...(after ? { id: { gt: after } } : {}),
-        status: { in: [...SMS_REMINDED_STATUSES] },
-        clientPhone: { not: null },
-        startAt: { gt: now },
-        reminder: { is: null },
-        location: {
-          ...ACTIVE_LOCATION_WHERE,
-          smsReminders: { some: { enabled: true } },
-        },
-      },
-      select: { id: true },
-      orderBy: { id: 'asc' },
-      take,
-    });
-    return rows.map((row) => row.id);
-  }
 }
 
 function toSmsBooking(row: SmsBookingRow): SmsBooking {

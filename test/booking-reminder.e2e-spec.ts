@@ -376,13 +376,4 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
       expect(await row()).toBeNull();
     });
   });
-
-  it('backfill gives a row to a future booking that has none', async () => {
-    await inRolledBackTransaction(async (tx) => {
-      const { row, reminders } = await world(tx);
-      expect(await row()).toBeNull();
-      await reminders.backfill(T0);
-      expect((await row())?.sendAt).toEqual(hourBefore(A));
-    });
-  });
 });

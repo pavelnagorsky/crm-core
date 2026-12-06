@@ -11,7 +11,6 @@ import { SmsStatusCron } from './jobs/sms-status.cron.js';
 import { BookingEmailService } from './services/booking-email.service.js';
 import { BookingNoticePreviewService } from './services/booking-notice-preview.service.js';
 import { BookingNoticeService } from './services/booking-notice.service.js';
-import { BookingReminderBackfill } from './services/booking-reminder-backfill.service.js';
 import { BookingReminderService } from './services/booking-reminder.service.js';
 import { BookingShortLinkService } from './services/booking-short-link.service.js';
 import { BookingSmsService } from './services/booking-sms.service.js';
@@ -59,7 +58,6 @@ import { BookingReminderSender } from './subscribers/booking-reminder-sender.sub
     BookingNoticeSender,
     BookingNoticeService,
     BookingPendingEmailsSubscriber,
-    BookingReminderBackfill,
     BookingReminderScheduler,
     BookingReminderSender,
     BookingReminderService,
