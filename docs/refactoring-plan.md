@@ -761,7 +761,7 @@ M7 = `20261206110000_inventory_balance_non_negative` (CHECK >= 0). Оплата 
 
 - Удалить `BookingReminderBackfill` после первого деплоя на stage (разовое заполнение строк напоминаний).
 - `@ExclusiveCron` (Redis-блокировка, ~400 строк) заменить расписанием pg-boss.
-- `isExport` в поиске сотрудников, услуг и доступов заменить эндпоинтами вариантов для выпадающих списков.
+- `isExport` остаётся (решено 2026-12-06): это обход пагинации для списков, где нужны все строки, а не экспорт; GET и так кешируется.
 - `LoyaltyFacade`: 25 методов-пересылок.
 - Длинные функции: `price-rule-preview.service.ts` `preview`, `booking-setup.service.ts` `resolveBookingSelection`
   (повторяет проверки `BookingSelectionService`), `booking-scheduling.service.ts` `team`.
