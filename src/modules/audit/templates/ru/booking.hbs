@@ -1,13 +1,13 @@
 {{#if (eq eventType "BOOKING_CREATED")}}
 {{#if payload.items}}
-<p>{{#if payload.bundleTitle}}{{payload.bundleTitle}}, {{/if}}{{formatDateTime payload.startTime}} — {{formatDateTime payload.endTime}}, {{payload.totalPrice}}{{#if payload.currency}} {{payload.currency}}{{/if}}{{#if payload.channel}}, {{t "bookingChannel" payload.channel}}{{/if}}{{#if payload.executionMode}}, {{t "executionMode" payload.executionMode}}{{/if}}</p>
+<p>{{#if payload.bundleTitle}}{{payload.bundleTitle}}, {{/if}}{{formatPeriod payload.startTime payload.endTime}}, {{money payload.totalPrice}}{{#if payload.channel}}, {{t "bookingChannel" payload.channel}}{{/if}}{{#if payload.executionMode}}, {{t "executionMode" payload.executionMode}}{{/if}}</p>
 <ul>
   {{#each payload.items}}
-  <li>{{serviceName}} — {{staffName}}, {{price}}{{#if ../payload.currency}} {{../payload.currency}}{{/if}}</li>
+  <li>{{serviceName}}, {{staffName}}, {{money price}}</li>
   {{/each}}
 </ul>
 {{else}}
-<p>{{payload.serviceName}} с {{payload.staffName}}, {{formatDateTime payload.startTime}} — {{formatDateTime payload.endTime}}, {{payload.price}}{{#if payload.currency}} {{payload.currency}}{{/if}}</p>
+<p>{{payload.serviceName}} с {{payload.staffName}}, {{formatPeriod payload.startTime payload.endTime}}, {{money payload.price}}</p>
 {{/if}}
 {{/if}}
 

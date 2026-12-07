@@ -27,7 +27,7 @@ describe('AuditRenderer payroll labels', () => {
       }),
     );
 
-    expect(html).toBe('<p>Корректировка: -10.00 RUB — ошибка</p>');
+    expect(html).toBe('<p>Корректировка: -10,00 ₽. ошибка</p>');
   });
 
   it('translates every earning type', () => {
@@ -49,7 +49,7 @@ describe('AuditRenderer payroll labels', () => {
           payload: { type, amount: '1.00', currency: 'RUB' },
         }),
       );
-      expect(html).toBe(`<p>${label}: 1.00 RUB</p>`);
+      expect(html).toBe(`<p>${label}: 1,00 ₽</p>`);
     }
   });
 
@@ -62,7 +62,7 @@ describe('AuditRenderer payroll labels', () => {
       }),
     );
 
-    expect(html).toBe('<p>Корректировка: 15.00 RUB — доплата</p>');
+    expect(html).toBe('<p>Корректировка: 15,00 ₽. доплата</p>');
   });
 
   it('translates compensation fields and salary mode', () => {
@@ -85,8 +85,8 @@ describe('AuditRenderer payroll labels', () => {
     expect(html).toContain('Действует с 2026-10-01');
     expect(html).toContain('Процент с услуг 10');
     expect(html).toContain('Процент с товаров 5');
-    expect(html).toContain('Оклад 40000 RUB');
-    expect(html).toContain('Почасовая ставка 20 RUB');
+    expect(html).toContain('Оклад 40 000,00 ₽');
+    expect(html).toContain('Почасовая ставка 20,00 ₽');
     expect(html).toContain('Режим оклада Оклад добавляется к начислениям');
     expect(html).not.toContain('ADDITIVE');
   });
@@ -101,26 +101,8 @@ describe('AuditRenderer payroll labels', () => {
     );
 
     expect(html).toBe(
-      '<p>Изменён рабочий график в диапазоне 2026-10-01 — 2026-10-31</p>',
+      '<p>Изменён рабочий график в диапазоне 2026-10-01 - 2026-10-31</p>',
     );
   });
 
-  it('describes a staff block', () => {
-    const html = renderer.render(
-      log({
-        entityType: AuditEntity.STAFF,
-        eventType: AuditEvent.STAFF_BLOCK_CREATED,
-        payload: {
-          startDateTime: '2026-10-01T09:00:00',
-          endDateTime: '2026-10-01T12:00:00',
-          title: 'Обед',
-          reason: null,
-        },
-      }),
-    );
-
-    expect(html).toContain('09:00');
-    expect(html).toContain('12:00');
-    expect(html).toContain('Обед');
-  });
 });

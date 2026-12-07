@@ -13,6 +13,51 @@ describe('AuditRenderer catalog and booking labels', () => {
   const renderer = new AuditRenderer();
   renderer.onModuleInit();
 
+  it('shows booking instants on the location clock', () => {
+    const html = renderer.render(
+      log({
+        entityType: AuditEntity.BOOKING,
+        eventType: AuditEvent.BOOKING_CREATED,
+        payload: {
+          serviceName: 'Стрижка',
+          staffName: 'Анна',
+          startTime: '2026-12-08T21:30:00.000Z',
+          endTime: '2026-12-08T22:30:00.000Z',
+          price: '28.00',
+          currency: 'BYN',
+        },
+      }),
+      'ru',
+      'Europe/Minsk',
+    );
+
+    expect(html).toContain('9 дек. 2026, 00:30-01:30, 28,00 BYN');
+  });
+
+  it('shows a calendar block wall time as stored, on any location clock', () => {
+    const html = renderer.render(
+      log({
+        entityType: AuditEntity.CALENDAR,
+        eventType: AuditEvent.CALENDAR_BLOCK_UPDATED,
+        payload: {
+          title: 'Обед',
+          changes: [
+            {
+              field: 'startDateTime',
+              from: '2026-12-08T13:00:00.000Z',
+              to: '2026-12-08T14:00:00.000Z',
+            },
+          ],
+        },
+      }),
+      'ru',
+      'Europe/Minsk',
+    );
+
+    expect(html).toContain('8 дек. 2026, 13:00');
+    expect(html).toContain('8 дек. 2026, 14:00');
+  });
+
   it('renders a multi-service booking with source, mode and bundle', () => {
     const html = renderer.render(
       log({
@@ -35,11 +80,11 @@ describe('AuditRenderer catalog and booking labels', () => {
     );
 
     expect(html).toContain('Комплекс');
-    expect(html).toContain('130.00 BYN');
+    expect(html).toContain('20 сент. 2026, 07:00-09:00, 130,00 BYN');
     expect(html).toContain('Вручную');
     expect(html).toContain('Одновременно');
-    expect(html).toContain('Стрижка — Анна, 50.00 BYN');
-    expect(html).toContain('Окрашивание — Борис, 80.00 BYN');
+    expect(html).toContain('Стрижка, Анна, 50,00 BYN');
+    expect(html).toContain('Окрашивание, Борис, 80,00 BYN');
   });
 
   it('keeps rendering a legacy single-service booking', () => {
@@ -59,7 +104,7 @@ describe('AuditRenderer catalog and booking labels', () => {
     );
 
     expect(html).toContain('Стрижка с Анна');
-    expect(html).toContain('50.00 BYN');
+    expect(html).toContain('50,00 BYN');
   });
 
   it('renders a staff change and a per-item price on a booking', () => {
@@ -81,7 +126,7 @@ describe('AuditRenderer catalog and booking labels', () => {
     expect(html).toContain('Анна');
     expect(html).toContain('Стрижка: Борис');
     expect(html).toContain('Цена');
-    expect(html).toContain('Окрашивание: 60.00 BYN');
+    expect(html).toContain('Окрашивание: 60,00 BYN');
   });
 
   it('renders service category, image and sort order changes', () => {
@@ -136,7 +181,7 @@ describe('AuditRenderer catalog and booking labels', () => {
     expect(bundle).toContain('Расчёт цены');
     expect(bundle).toContain('Сумма услуг');
     expect(bundle).toContain('Фиксированная цена');
-    expect(bundle).toContain('100.00 BYN');
+    expect(bundle).toContain('100,00 BYN');
     expect(bundle).toContain('Состав');
     expect(category).toContain('Волосы');
     expect(renderer.eventTitle(AuditEvent.SERVICE_BUNDLE_CREATED)).toBe(

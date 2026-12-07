@@ -1,5 +1,5 @@
 {{#if (eq eventType "SERVICE_CREATED")}}
-<p>{{payload.title}}, {{payload.price}}{{#if payload.currency}} {{payload.currency}}{{/if}}, {{payload.durationMinutes}} мин.{{#if payload.categoryName}}, {{payload.categoryName}}{{/if}}{{#if payload.imageName}}, {{payload.imageName}}{{/if}}</p>
+<p>{{payload.title}}, {{money payload.price}}, {{payload.durationMinutes}} мин.{{#if payload.categoryName}}, {{payload.categoryName}}{{/if}}{{#if payload.imageName}}, {{payload.imageName}}{{/if}}</p>
 {{/if}}
 
 {{#if (or (eq eventType "SERVICE_UPDATED") (eq eventType "SERVICE_BUNDLE_UPDATED") (eq eventType "SERVICE_CATEGORY_UPDATED"))}}
@@ -29,7 +29,7 @@
 {{/if}}
 
 {{#if (eq eventType "SERVICE_BUNDLE_CREATED")}}
-<p>{{payload.title}}, {{t "bundlePricingMode" payload.pricingMode}}{{#if payload.fixedPrice}}, {{payload.fixedPrice}}{{#if payload.currency}} {{payload.currency}}{{/if}}{{/if}}, {{t "executionMode" payload.executionMode}}</p>
+<p>{{payload.title}}, {{t "bundlePricingMode" payload.pricingMode}}{{#if payload.fixedPrice}}, {{money payload.fixedPrice}}{{/if}}, {{t "executionMode" payload.executionMode}}</p>
 <p>{{payload.itemTitles}}</p>
 {{/if}}
 

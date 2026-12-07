@@ -37,7 +37,6 @@ import { ServiceUpdatedPayload } from '../../services/interfaces/service-updated
 import { ServicePriceChangeAuditPayload } from './service-price-change-audit-payload.interface.js';
 import { ProductPriceChangeAuditPayload } from './product-price-change-audit-payload.interface.js';
 import { ServicePricesUpdatedPayload } from './service-prices-updated-payload.interface.js';
-import { StaffBlockCreatedPayload } from '../../calendar/interfaces/staff-block-created-payload.interface.js';
 import { StaffCompensationUpdatedPayload } from '../../payroll/compensation/interfaces/staff-compensation-updated-payload.interface.js';
 import { StaffCreatedPayload } from '../../staff/interfaces/staff-created-payload.interface.js';
 import { StaffDeletedPayload } from '../../staff/interfaces/staff-deleted-payload.interface.js';
@@ -63,7 +62,6 @@ export type AuditPayload =
   | StaffUpdatedPayload
   | StaffDeletedPayload
   | StaffShiftsUpdatedPayload
-  | StaffBlockCreatedPayload
   | StaffCompensationUpdatedPayload
   | StaffEarningAuditPayload
   | ServiceCreatedPayload

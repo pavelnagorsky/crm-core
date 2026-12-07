@@ -7,10 +7,13 @@ import Handlebars from 'handlebars';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
 import { productUnitLabelOf } from '../../../shared/i18n/product-unit-label.js';
+import { MoneyUtils } from '../../../shared/money/money.utils.js';
+import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { I18nLocale } from '../../../shared/interfaces/i18n-locale.interface.js';
 import { AuditEntity } from '../enums/audit-entity.enum.js';
 import { AuditEvent } from '../enums/audit-event.enum.js';
 import { AUDIT_FIELD_I18N, AUDIT_FIELD_TYPES } from '../fields/index.js';
+import type { AuditRenderRoot as RenderRoot } from '../interfaces/audit-render-root.interface.js';
 
 type CompiledTemplate = Handlebars.TemplateDelegate;
 
@@ -28,6 +31,11 @@ const MONEY_FIELDS = new Set([
   'fixedSalaryAmount',
   'hourlyRate',
 ]);
+
+/** Empty value in a stored change (the "from" of a new field). */
+const EMPTY_MARK = '—';
+const EMPTY = '-';
+const DATE_TIME = 'd MMM yyyy, HH:mm';
 
 @Injectable()
 export class AuditRenderer implements OnModuleInit {
@@ -90,7 +98,8 @@ export class AuditRenderer implements OnModuleInit {
     return typeof title === 'string' && title ? title : eventType;
   }
 
-  render(log: AuditLog, lang = 'ru'): string {
+  /** `timezone` is the clock of the log's location: instants in the text are its wall time. */
+  render(log: AuditLog, lang = 'ru', timezone: string | null = null): string {
     const resolvedLang = this.locales.has(lang) ? lang : 'ru';
     const template = this.templates.get(`${resolvedLang}:${log.entityType}`);
     const locale = this.locales.get(resolvedLang)!;
@@ -103,6 +112,7 @@ export class AuditRenderer implements OnModuleInit {
       payload: this.normalizePayload(log.payload),
       locale,
       lang: resolvedLang,
+      timezone: timezone ?? 'UTC',
     }).trim();
   }
 
@@ -141,7 +151,7 @@ export class AuditRenderer implements OnModuleInit {
       const opts = rawArgs[rawArgs.length - 1] as Handlebars.HelperOptions;
       const field = String(rawArgs[0] ?? '');
       const value = rawArgs[1] == null ? '' : String(rawArgs[1]);
-      if (!value || value === '—') return '—';
+      if (!value || value === EMPTY_MARK) return EMPTY;
       const locale = opts.data?.root?.locale as
         Record<string, unknown> | undefined;
       const entityType = opts.data?.root?.entityType;
@@ -163,28 +173,37 @@ export class AuditRenderer implements OnModuleInit {
         const translated = (dictionary as Record<string, unknown>)[value];
         if (typeof translated === 'string') return translated;
       }
+      const root = opts.data?.root as RenderRoot;
       const type = AUDIT_FIELD_TYPES[field];
-      const formatted = type
-        ? this.formatDate(
-            value,
-            type === 'datetime' ? 'd MMM yyyy, HH:mm' : 'd MMM yyyy',
-            opts.data?.root?.lang ?? 'ru',
-          )
-        : value;
-      const currency = (
-        opts.data?.root?.payload as { currency?: string } | undefined
-      )?.currency;
-      if (currency && MONEY_FIELDS.has(field))
-        return `${formatted} ${currency}`;
-      return formatted;
+      if (type === 'date')
+        return this.formatStored(value, 'd MMM yyyy', root.lang);
+      if (type === 'walltime')
+        return this.formatStored(value, DATE_TIME, root.lang);
+      if (type === 'datetime')
+        return this.formatInstant(value, DATE_TIME, root.lang, root.timezone);
+      if (MONEY_FIELDS.has(field)) return this.formatMoney(value, root);
+      return value;
     });
 
-    this.hbs.registerHelper('formatDateTime', (...rawArgs: unknown[]) => {
+    // "8 дек. 2026, 11:00-11:55"; the end gets its own date when it falls on another day.
+    this.hbs.registerHelper('formatPeriod', (...rawArgs: unknown[]) => {
       const opts = rawArgs[rawArgs.length - 1] as Handlebars.HelperOptions;
-      const value = rawArgs[0] as string;
-      if (!value || value === '—') return '—';
-      const lang: string = opts.data?.root?.lang ?? 'ru';
-      return this.formatDate(value, 'd MMM yyyy, HH:mm', lang);
+      const [from, to] = rawArgs as [string, string];
+      const { lang, timezone } = opts.data?.root as RenderRoot;
+      const at = (value: string, pattern: string) =>
+        this.formatInstant(value, pattern, lang, timezone);
+      if (!to) return at(from, DATE_TIME);
+      return at(from, 'yyyy-MM-dd') === at(to, 'yyyy-MM-dd')
+        ? `${at(from, DATE_TIME)}-${at(to, 'HH:mm')}`
+        : `${at(from, DATE_TIME)} - ${at(to, DATE_TIME)}`;
+    });
+
+    // "28,00 BYN" in the currency of the log.
+    this.hbs.registerHelper('money', (...rawArgs: unknown[]) => {
+      const opts = rawArgs[rawArgs.length - 1] as Handlebars.HelperOptions;
+      const value = rawArgs[0];
+      if (value == null || value === '') return EMPTY;
+      return this.formatMoney(String(value), opts.data?.root as RenderRoot);
     });
   }
 
@@ -201,11 +220,48 @@ export class AuditRenderer implements OnModuleInit {
     };
   }
 
-  private formatDate(iso: string, pattern: string, lang: string): string {
+  /** An instant on the wall clock of `timezone`, whatever the server zone is. */
+  private formatInstant(
+    iso: string,
+    pattern: string,
+    lang: string,
+    timezone: string,
+  ): string {
     const d = new Date(iso);
     if (!isValid(d)) return iso;
-    return format(d, pattern, {
-      locale: (DATE_FNS_LOCALES[lang] ?? dateFnsRu) as DateFnsLocale,
-    });
+    const p = TimeUtils.toZonedParts(d, timezone);
+    const wall = new Date(p.year, p.month - 1, p.day, p.hour, p.minute);
+    return format(wall, pattern, { locale: this.dateLocale(lang) });
+  }
+
+  /** A calendar day or a wall time stored without a zone: shown as stored, whatever the server zone. */
+  private formatStored(value: string, pattern: string, lang: string): string {
+    const d = new Date(value);
+    if (!isValid(d)) return value;
+    const wall = new Date(
+      d.getUTCFullYear(),
+      d.getUTCMonth(),
+      d.getUTCDate(),
+      d.getUTCHours(),
+      d.getUTCMinutes(),
+    );
+    return format(wall, pattern, { locale: this.dateLocale(lang) });
+  }
+
+  /**
+   * Staff text: always two digits ("28,00 BYN"). A per-item price keeps its label
+   * ("Окрашивание: 60,00 BYN"); a value without a currency stays as is.
+   */
+  private formatMoney(value: string, root: RenderRoot): string {
+    const currency = (root.payload as { currency?: string } | undefined)
+      ?.currency;
+    const match = /^(.*?)(-?\d+(?:\.\d+)?)$/.exec(value);
+    return currency && match
+      ? `${match[1]}${MoneyUtils.formatCurrency(match[2], currency)}`
+      : value;
+  }
+
+  private dateLocale(lang: string): DateFnsLocale {
+    return (DATE_FNS_LOCALES[lang] ?? dateFnsRu) as DateFnsLocale;
   }
 }

@@ -13,6 +13,7 @@ import type { AuditLogEvent } from '../interfaces/audit-log-event.interface.js';
 import { AuditRenderer } from '../rendering/audit.renderer.js';
 import { AccessChangeAuditInput } from '../interfaces/access-change-audit-input.interface.js';
 import { AuditActor } from '../interfaces/audit-actor.interface.js';
+import type { AuditLogWithTimezone } from '../interfaces/audit-log-with-timezone.interface.js';
 import { auditSnapshot } from '../utils/audit-snapshot.js';
 
 @Injectable()
@@ -120,8 +121,10 @@ export class AuditService {
     const where = Prisma.join(conditions, ' AND ');
     const [logs, [count]] = await this.db.$transaction([
       this.db.$queryRaw<
-        AuditLog[]
-      >`SELECT audit.* FROM "AuditLog" audit WHERE ${where}
+        AuditLogWithTimezone[]
+      >`SELECT audit.*, location."timezone" FROM "AuditLog" audit
+        LEFT JOIN "Location" location ON location."id" = audit."locationId"
+        WHERE ${where}
         ORDER BY audit."occurredAt" DESC, audit."id" DESC
         LIMIT ${dto.pageSize} OFFSET ${(dto.page - 1) * dto.pageSize}`,
       this.db.$queryRaw<
@@ -132,7 +135,7 @@ export class AuditService {
     const items = logs.map((log) =>
       AuditLogItemDto.fromEntity(
         log,
-        this.renderer.render(log, dto.lang),
+        this.renderer.render(log, dto.lang, log.timezone),
         this.renderer.eventTitle(log.eventType, dto.lang, log.payload),
       ),
     );

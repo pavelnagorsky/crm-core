@@ -10,13 +10,10 @@
   {{#if (eq eventType 'PAYMENT_VOIDED')}}Аннулирована {{#if (eq payload.operationType 'REFUND')}}запись возврата{{else}}оплата{{/if}}{{/if}}
   {{#if (eq eventType 'PAYMENT_REFUNDED')}}Возвращены деньги{{/if}}
   {{#if payload.parts}}:
-    {{#each payload.parts}}{{#unless @first}} + {{/unless}}{{#if (eq method 'CASH')}}наличные{{else if (eq method 'CARD')}}карта{{else}}сертификат {{certificateCode}}{{/if}} {{amount}}{{/each}}
-    {{payload.currency}}{{/if}}
+    {{#each payload.parts}}{{#unless @first}} + {{/unless}}{{#if (eq method 'CASH')}}наличные{{else if (eq method 'CARD')}}карта{{else}}сертификат {{certificateCode}}{{/if}} {{money amount}}{{/each}}{{/if}}
   {{#if payload.previousParts}}. Было:
-    {{#each payload.previousParts}}{{#unless @first}} + {{/unless}}{{#if (eq method 'CASH')}}наличные{{else if (eq method 'CARD')}}карта{{else}}сертификат {{certificateCode}}{{/if}} {{amount}}{{/each}}
-    {{payload.currency}}{{/if}}
+    {{#each payload.previousParts}}{{#unless @first}} + {{/unless}}{{#if (eq method 'CASH')}}наличные{{else if (eq method 'CARD')}}карта{{else}}сертификат {{certificateCode}}{{/if}} {{money amount}}{{/each}}{{/if}}
   {{#if payload.totalAmount}}:
-    {{payload.totalAmount}}
-    {{payload.currency}}{{/if}}
+    {{money payload.totalAmount}}{{/if}}
   {{#if payload.reason}}. Причина: {{payload.reason}}{{/if}}
 </p>

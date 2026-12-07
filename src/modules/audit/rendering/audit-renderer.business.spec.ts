@@ -89,7 +89,7 @@ describe('AuditRenderer brand and location lifecycle', () => {
     expect(html).toContain('Нет');
     expect(html).toContain('Да');
     expect(html).toContain('Телефон');
-    expect(html).toContain('—');
+    expect(html).toContain('</s> -> -');
   });
 });
 

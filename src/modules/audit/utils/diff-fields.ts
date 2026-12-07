@@ -1,7 +1,11 @@
 import { AuditFieldChange } from '../interfaces/audit-field-change.interface.js';
 import { FieldDescriptor } from '../interfaces/field-descriptor.interface.js';
 
-export type FieldType = 'date' | 'datetime';
+/**
+ * `date`: a calendar day. `datetime`: an instant, shown on the location clock. `walltime`: a
+ * location wall time stored without a zone (calendar blocks), shown as stored.
+ */
+export type FieldType = 'date' | 'datetime' | 'walltime';
 
 const defaultFormat = (v: unknown): string => {
   if (v == null) return '—';

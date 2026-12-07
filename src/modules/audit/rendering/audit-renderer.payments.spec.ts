@@ -53,7 +53,7 @@ describe('AuditRenderer payments', () => {
       }),
     );
     expect(html).toContain('Записана оплата');
-    expect(html).toContain('наличные 1000.00 + карта 2000.00');
+    expect(html).toContain('наличные 1 000,00 BYN + карта 2 000,00 BYN');
     expect(html).toContain('BYN');
   });
 
@@ -68,9 +68,9 @@ describe('AuditRenderer payments', () => {
       }),
     );
     expect(html).toContain('Изменена оплата');
-    expect(html).toContain('карта 3000.00');
+    expect(html).toContain('карта 3 000,00 BYN');
     expect(html).toContain('Было:');
-    expect(html).toContain('наличные 3000.00');
+    expect(html).toContain('наличные 3 000,00 BYN');
   });
 
   it('renders a voided refund with its reason', () => {
