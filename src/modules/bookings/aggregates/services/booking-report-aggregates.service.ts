@@ -6,8 +6,10 @@ import { BookingCancellationTotals } from '../../interfaces/booking-cancellation
 import { BookingChannelRow } from '../../interfaces/booking-channel-row.interface.js';
 import { BookingLeadTimeRow } from '../../interfaces/booking-lead-time-row.interface.js';
 import { BookingReportRange } from '../../interfaces/booking-report-range.interface.js';
+import { OnlineBookingTotals } from '../../interfaces/online-booking-totals.interface.js';
 import { NoShowClientRow } from '../../interfaces/no-show-client-row.interface.js';
-import { whereClause } from '../rules/booking-aggregate-sql.js';
+import { MoneyUtils } from '../../../../shared/money/money.utils.js';
+import { itemTotalsJoin, whereClause } from '../rules/booking-aggregate-sql.js';
 
 /** Days after which a lead time stops mattering: the report has an "over a week" bucket. */
 const LEAD_DAYS_CAP = 8;
@@ -53,6 +55,40 @@ export class BookingReportAggregatesService {
       count: Number(row.count),
       cancelled: Number(row.cancelled),
     }));
+  }
+
+  /** Bookings made in [from, to) through a booking page or widget, and what came of them. */
+  async onlineTotals(range: BookingReportRange): Promise<OnlineBookingTotals> {
+    const rows = await this.db.$queryRaw<
+      Array<{
+        bookings: bigint;
+        came: bigint;
+        newClients: bigint;
+        revenue: string;
+      }>
+    >(
+      Prisma.sql`
+        SELECT COUNT(*)::bigint AS bookings,
+               COUNT(*) FILTER (WHERE b."status"::text = ${BookingStatus.COMPLETED})::bigint AS came,
+               COUNT(c."id")::bigint AS "newClients",
+               COALESCE(
+                 SUM(item_totals.revenue) FILTER (WHERE b."status"::text = ${BookingStatus.COMPLETED}),
+                 0
+               )::text AS revenue
+        FROM "Booking" b
+        LEFT JOIN "Client" c ON c."acquisitionBookingId" = b."id"
+        ${itemTotalsJoin(range)}
+        WHERE ${whereClause(range, undefined, 'createdAt')}
+          AND (b."bookingPageId" IS NOT NULL OR b."bookingWidgetId" IS NOT NULL)
+      `,
+    );
+    const row = rows[0];
+    return {
+      bookings: Number(row?.bookings ?? 0),
+      came: Number(row?.came ?? 0),
+      newClients: Number(row?.newClients ?? 0),
+      revenue: MoneyUtils.decimal(row?.revenue ?? 0),
+    };
   }
 
   /**

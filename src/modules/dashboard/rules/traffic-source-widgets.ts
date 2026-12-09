@@ -227,8 +227,11 @@ function tableValues(
     completedRevenue: Number(
       MoneyUtils.format(booked?.completedRevenue ?? MoneyUtils.decimal(0)),
     ),
+    // Fewer views than bookings: some came by a direct link without a view, the share would pass 100%.
     conversionPct:
-      seen && seen.views > 0 ? pct(channelBookings, seen.views) : null,
+      seen && seen.views >= channelBookings && seen.views > 0
+        ? pct(channelBookings, seen.views)
+        : null,
   };
 }
 
