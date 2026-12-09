@@ -80,4 +80,36 @@ describe('BookingsAggregatesService location scope', () => {
       }),
     );
   });
+  it('staff performance counts completed visits of the asked members with repeat clients before the period', async () => {
+    db.$queryRaw.mockResolvedValue([
+      {
+        staffId: 'staff-1',
+        visits: 3n,
+        clients: 2n,
+        repeatClients: 1n,
+        revenue: '120.50',
+      },
+    ]);
+    const rows = await service.staffPerformance(range, ['staff-1']);
+    const query = db.$queryRaw.mock.calls[0][0] as Prisma.Sql;
+    expect(query.sql).toContain('bi."staffId" IN (?)');
+    expect(query.sql).toContain('pb."startAt" <');
+    expect(query.values).toContain('COMPLETED');
+    expect(query.values).toContain('staff-1');
+    expect(rows).toEqual([
+      {
+        staffId: 'staff-1',
+        visits: 3,
+        clients: 2,
+        repeatClients: 1,
+        revenue: expect.anything(),
+      },
+    ]);
+    expect(rows[0].revenue.toFixed(2)).toBe('120.50');
+  });
+
+  it('staff performance of no members reads nothing', async () => {
+    expect(await service.staffPerformance(range, [])).toEqual([]);
+    expect(db.$queryRaw).not.toHaveBeenCalled();
+  });
 });

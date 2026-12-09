@@ -1,5 +1,5 @@
 {{#if (eq eventType "STAFF_CREATED")}}
-<p>{{payload.name}}</p>
+<p>{{payload.name}}{{#if payload.roleTitle}}, {{payload.roleTitle}}{{/if}}</p>
 {{/if}}
 
 {{#if (eq eventType "STAFF_UPDATED")}}
@@ -24,7 +24,7 @@
 {{/if}}
 
 {{#if (eq eventType "STAFF_COMPENSATION_UPDATED")}}
-<p>{{t "fields" "STAFF" "compensation"}}: {{t "fields" "STAFF" "effectiveFrom"}} {{payload.effectiveFrom}}, {{t "fields" "STAFF" "serviceCommissionPercent"}} {{payload.serviceCommissionPercent}}, {{t "fields" "STAFF" "productCommissionPercent"}} {{payload.productCommissionPercent}}, {{t "fields" "STAFF" "fixedSalaryAmount"}} {{#if payload.fixedSalaryAmount}}{{money payload.fixedSalaryAmount}}{{else}}-{{/if}}, {{t "fields" "STAFF" "hourlyRate"}} {{#if payload.hourlyRate}}{{money payload.hourlyRate}}{{else}}-{{/if}}, {{t "fields" "STAFF" "salaryMode"}} {{t "salaryMode" payload.salaryMode}}</p>
+<p>{{t "fields" "STAFF" "compensation"}}: {{t "fields" "STAFF" "effectiveFrom"}} {{formatDays payload.effectiveFrom}}, {{t "fields" "STAFF" "serviceCommissionPercent"}} {{payload.serviceCommissionPercent}}, {{t "fields" "STAFF" "productCommissionPercent"}} {{payload.productCommissionPercent}}, {{t "fields" "STAFF" "fixedSalaryAmount"}} {{#if payload.fixedSalaryAmount}}{{money payload.fixedSalaryAmount}}{{else}}-{{/if}}, {{t "fields" "STAFF" "hourlyRate"}} {{#if payload.hourlyRate}}{{money payload.hourlyRate}}{{else}}-{{/if}}, {{t "fields" "STAFF" "salaryMode"}} {{t "salaryMode" payload.salaryMode}}</p>
 {{/if}}
 
 {{#if (eq eventType "STAFF_EARNING_ADDED")}}
@@ -36,10 +36,10 @@
 {{/if}}
 
 {{#if (eq eventType "STAFF_SHIFTS_UPDATED")}}
-<p>Изменён рабочий график в диапазоне {{payload.startDate}} - {{payload.endDate}}</p>
+<p>{{#if (eq payload.startDate payload.endDate)}}Смены на {{formatDays payload.startDate}}{{else}}Смены {{formatDays payload.startDate payload.endDate}}{{/if}}</p>
 {{#if (isArray payload.after)}}
-{{#if payload.before}}<p>Было:</p><ul>{{#each payload.before}}<li>{{this.date}}: {{this.startTime}}-{{this.endTime}}</li>{{/each}}</ul>{{/if}}
-{{#if payload.after}}<p>Стало:</p><ul>{{#each payload.after}}<li>{{this.date}}: {{this.startTime}}-{{this.endTime}}</li>{{/each}}</ul>{{else}}<p>Смены отсутствуют</p>{{/if}}
+{{#if payload.before}}<p>Было:</p><ul>{{#each payload.before}}<li>{{formatDays this.date}}: {{this.startTime}}-{{this.endTime}}</li>{{/each}}</ul>{{/if}}
+{{#if payload.after}}<p>Стало:</p><ul>{{#each payload.after}}<li>{{formatDays this.date}}: {{this.startTime}}-{{this.endTime}}</li>{{/each}}</ul>{{else}}<p>Смен нет</p>{{/if}}
 {{/if}}
 {{/if}}
 

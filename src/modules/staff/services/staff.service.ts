@@ -602,7 +602,7 @@ export class StaffService {
           entityId: created.id,
           eventType: AuditEvent.STAFF_CREATED,
           actionType: AuditActionType.CREATE,
-          payload: { name: created.name },
+          payload: { name: created.name, roleTitle: created.roleTitle },
         },
       });
       return created;

@@ -71,6 +71,7 @@
 | BrandService / LocationService | Бренды и филиалы. Изменения членства принадлежат AccessModule. |
 | StaffService | Сотрудники, смены, выполняемые услуги и привязка профиля к доступу. |
 | StaffStatusImpactService | `staff-insights`: что сделают деактивация, удаление и активация сотрудника. Только чтение; историю каждого домена отдаёт его владелец: `StaffBookingHistoryService` (bookings), `PayrollFacade.staffHasHistory`, `StaffSalesHistoryService` (orders), `LoyaltySellerHistoryService`, `ReviewsFacade.staffHasReviews`. |
+| StaffPerformanceService | `staff-insights`: показатели мастера по R9 редизайна - выручка (его услуги в завершённых визитах + товары, где он продавец), визиты, клиенты, повторные клиенты, сравнение с прошлым периодом. Визиты считает `BookingsAggregatesService.staffPerformance`, товары - `OrdersAggregatesService.productSalesByStaff`; без фильтра мастеров отдаёт и выручку «Без мастера», вместе со строками она равна выручке `AnalyticsRevenueService`. Одно определение для карточек сотрудников и аналитики «Мастера». |
 | StaffPayrollSummaryService | Зарплата мастера для карточки: начислено за диапазон, последняя выплата, итоги по периодам (`payroll/periods`). |
 | StaffAnalyticsService | Метрики сотрудников и покрытия услуг; находится в `staff/analytics`, как аналитика остальных доменов. |
 | ClientsService | Клиенты, запреты публичной записи и разрешение клиента для бронирования. |

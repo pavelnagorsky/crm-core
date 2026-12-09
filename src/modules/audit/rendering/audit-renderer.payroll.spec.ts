@@ -82,7 +82,7 @@ describe('AuditRenderer payroll labels', () => {
       }),
     );
 
-    expect(html).toContain('Действует с 2026-10-01');
+    expect(html).toContain('Действует с 1 октября');
     expect(html).toContain('Процент с услуг 10');
     expect(html).toContain('Процент с товаров 5');
     expect(html).toContain('Оклад 40 000,00 ₽');
@@ -100,8 +100,33 @@ describe('AuditRenderer payroll labels', () => {
       }),
     );
 
-    expect(html).toBe(
-      '<p>Изменён рабочий график в диапазоне 2026-10-01 - 2026-10-31</p>',
+    expect(html).toBe('<p>Смены с 1 по 31 октября</p>');
+  });
+
+  it('names the years of a shift range that crosses one', () => {
+    const html = renderer.render(
+      log({
+        entityType: AuditEntity.STAFF,
+        eventType: AuditEvent.STAFF_SHIFTS_UPDATED,
+        payload: { startDate: '2026-12-28', endDate: '2027-01-03' },
+      }),
+    );
+
+    expect(html).toBe('<p>Смены с 28 декабря 2026 по 3 января 2027</p>');
+  });
+
+  it('names a new staff member with the role and a staff block as a break', () => {
+    const html = renderer.render(
+      log({
+        entityType: AuditEntity.STAFF,
+        eventType: AuditEvent.STAFF_CREATED,
+        payload: { name: 'Анна Иванова', roleTitle: 'Колорист' },
+      }),
+    );
+
+    expect(html).toBe('<p>Анна Иванова, Колорист</p>');
+    expect(renderer.eventTitle(AuditEvent.CALENDAR_BLOCK_CREATED)).toBe(
+      'Перерыв добавлен',
     );
   });
 

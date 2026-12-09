@@ -12,6 +12,7 @@ import { SeriesRow } from '../../interfaces/series-row.interface.js';
 import { ServiceCount } from '../../interfaces/service-count.interface.js';
 import { ChannelCount } from '../../interfaces/channel-count.interface.js';
 import { StaffCount } from '../../interfaces/staff-count.interface.js';
+import { StaffVisitPerformance } from '../../interfaces/staff-visit-performance.interface.js';
 import { TrafficSourceTotals } from '../../interfaces/traffic-source-totals.interface.js';
 import { TrafficSourceTotalsRow } from '../../interfaces/traffic-source-totals-row.interface.js';
 import { TrafficSource } from '../../../booking-traffic/enums/traffic-source.enum.js';
@@ -22,6 +23,7 @@ import {
   itemTotalsJoin,
   whereClause,
 } from '../rules/booking-aggregate-sql.js';
+import { priorCompletedVisitWithStaffSql } from '../rules/staff-performance.rules.js';
 
 @Injectable()
 export class BookingsAggregatesService {
@@ -269,6 +271,61 @@ export class BookingsAggregatesService {
       staffId: r.staffId,
       staffName: r.staffName,
       count: Number(r.count),
+      revenue: MoneyUtils.decimal(r.revenue),
+    }));
+  }
+
+  /**
+   * Completed visits by staff member: visits with a service of the member, their clients,
+   * repeat clients (`staff-performance.rules.ts`) and the prices of the member's own services.
+   * `staffIds` narrows the members; without it every member with a visit in the range.
+   */
+  async staffPerformance(
+    range: AggregateRange,
+    staffIds?: string[],
+  ): Promise<StaffVisitPerformance[]> {
+    if (staffIds?.length === 0) return [];
+    const staffFilter = staffIds
+      ? Prisma.sql`AND bi."staffId" IN (${Prisma.join(staffIds)})`
+      : Prisma.empty;
+    const rows = await this.db.$queryRaw<
+      Array<{
+        staffId: string;
+        visits: bigint;
+        clients: bigint;
+        repeatClients: bigint;
+        revenue: string;
+      }>
+    >(
+      Prisma.sql`
+        WITH visit_items AS (
+          SELECT bi."staffId", b."id" AS "bookingId", b."clientId",
+                 COALESCE(bi."customPrice", bi."chargedPrice") AS price
+          FROM "Booking" b
+          JOIN "BookingItem" bi ON bi."bookingId" = b."id"
+          WHERE ${whereClause(range, [BookingStatus.COMPLETED])}
+            ${staffFilter}
+        )
+        SELECT v."staffId" AS "staffId",
+               COUNT(DISTINCT v."bookingId")::bigint AS visits,
+               COUNT(DISTINCT v."clientId")::bigint AS clients,
+               COUNT(DISTINCT v."clientId") FILTER (
+                 WHERE ${priorCompletedVisitWithStaffSql(
+                   range.from,
+                   Prisma.sql`v."staffId"`,
+                   Prisma.sql`v."clientId"`,
+                 )}
+               )::bigint AS "repeatClients",
+               COALESCE(SUM(v.price), 0)::text AS revenue
+        FROM visit_items v
+        GROUP BY v."staffId"
+      `,
+    );
+    return rows.map((r) => ({
+      staffId: r.staffId,
+      visits: Number(r.visits),
+      clients: Number(r.clients),
+      repeatClients: Number(r.repeatClients),
       revenue: MoneyUtils.decimal(r.revenue),
     }));
   }

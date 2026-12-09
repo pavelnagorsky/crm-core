@@ -197,6 +197,9 @@ flowchart TB
   ClientsAnalyticsService --> OrdersAggregatesService
   ProductsAnalyticsService --> OrdersAggregatesService
   ProductsAnalyticsService --> BookingsAggregatesService
+  StaffPerformanceController --> StaffPerformanceService
+  StaffPerformanceService --> BookingsAggregatesService
+  StaffPerformanceService --> OrdersAggregatesService
 
   DashboardFacade --> DashboardRangeService
   ServicesAnalyticsService --> DashboardRangeService

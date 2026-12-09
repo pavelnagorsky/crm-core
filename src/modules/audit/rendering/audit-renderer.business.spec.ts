@@ -151,9 +151,12 @@ describe('AuditRenderer extended history', () => {
         },
       }),
     );
-    expect(html).toContain('09:00');
-    expect(html).toContain('18:00');
-    expect(html).toContain('Смены отсутствуют');
+    expect(html).toContain('<p>Смены на 4 ноября</p>');
+    expect(html).toContain('<li>4 ноября: 09:00-18:00</li>');
+    expect(html).toContain('Смен нет');
+    expect(renderer.eventTitle(AuditEvent.STAFF_SHIFTS_UPDATED)).toBe(
+      'График изменён',
+    );
   });
 
   it('renders access changes and supplier details with field labels', () => {

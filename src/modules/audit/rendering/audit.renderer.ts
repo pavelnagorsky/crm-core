@@ -198,6 +198,24 @@ export class AuditRenderer implements OnModuleInit {
         : `${at(from, DATE_TIME)} - ${at(to, DATE_TIME)}`;
     });
 
+    // Calendar days "YYYY-MM-DD": "10 ноября", "с 1 по 31 декабря", "с 28 ноября по 3 декабря";
+    // the year only when the range crosses one.
+    this.hbs.registerHelper('formatDays', (...rawArgs: unknown[]) => {
+      const opts = rawArgs[rawArgs.length - 1] as Handlebars.HelperOptions;
+      const [from, to] = rawArgs.slice(0, -1).map((value) =>
+        value == null ? '' : String(value),
+      );
+      const { lang } = opts.data?.root as RenderRoot;
+      const day = (value: string, pattern: string) =>
+        this.formatStored(value, pattern, lang);
+      if (!to || to === from) return day(from, 'd MMMM');
+      if (from.slice(0, 7) === to.slice(0, 7))
+        return `с ${day(from, 'd')} по ${day(to, 'd MMMM')}`;
+      const pattern =
+        from.slice(0, 4) === to.slice(0, 4) ? 'd MMMM' : 'd MMMM yyyy';
+      return `с ${day(from, pattern)} по ${day(to, pattern)}`;
+    });
+
     // "28,00 BYN" in the currency of the log.
     this.hbs.registerHelper('money', (...rawArgs: unknown[]) => {
       const opts = rawArgs[rawArgs.length - 1] as Handlebars.HelperOptions;
