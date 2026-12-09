@@ -1,4 +1,5 @@
 import { LoyaltyAccountType, Prisma } from '@prisma/client';
+import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { LoyaltyAccountWithLocations } from '../../loyalty/interfaces/loyalty-account-with-locations.interface.js';
 import { LoyaltyExpiryOutcome } from '../enums/loyalty-expiry-outcome.enum.js';
 import { LoyaltyExpiryStart } from './loyalty-expiry-start.interface.js';
@@ -33,4 +34,14 @@ export interface LoyaltyExpiryHandler {
     accounts: readonly LoyaltyAccountWithLocations[],
     now: Date,
   ): Promise<number>;
+  /**
+   * The staff reminds the client of a locked ACTIVE account by hand: the same event as the
+   * automatic notice, so the client gets the same message. False when there is nothing to tell
+   * (no client, nothing left on the account); the caller marks it.
+   */
+  remind(
+    tx: Prisma.TransactionClient,
+    account: LoyaltyAccountWithLocations,
+    actor: AuditActor,
+  ): Promise<boolean>;
 }

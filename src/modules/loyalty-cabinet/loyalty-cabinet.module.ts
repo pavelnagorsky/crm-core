@@ -28,6 +28,10 @@ import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
 import { LOYALTY_EXPIRY_HANDLERS } from './constants/loyalty-cabinet.constants.js';
+import { LoyaltyExpiringController } from './controllers/loyalty-expiring.controller.js';
+import { LoyaltyExpiryRemindersController } from './controllers/loyalty-expiry-reminders.controller.js';
+import { LoyaltyExpiringReadService } from './services/loyalty-expiring-read.service.js';
+import { LoyaltyExpiryRemindersService } from './services/loyalty-expiry-reminders.service.js';
 import { LoyaltyExpiryJob } from './jobs/loyalty-expiry.job.js';
 import { AccountOperationsService } from './services/account-operations.service.js';
 import { LoyaltyAccountEventsService } from './services/loyalty-account-events.service.js';
@@ -61,11 +65,15 @@ import { LoyaltyAccountEventsService } from './services/loyalty-account-events.s
     ClientCertificatesController,
     AbonementsController,
     ClientAbonementsController,
+    LoyaltyExpiringController,
+    LoyaltyExpiryRemindersController,
   ],
   providers: [
     AccountOperationsService,
     LoyaltyAccountEventsService,
     LoyaltyExpiryJob,
+    LoyaltyExpiringReadService,
+    LoyaltyExpiryRemindersService,
     CertificateReadService,
     CertificateOperationsService,
     CertificateSendService,

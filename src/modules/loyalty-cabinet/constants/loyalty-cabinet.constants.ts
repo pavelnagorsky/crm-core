@@ -12,3 +12,13 @@ export const LOYALTY_EXPIRY_HANDLERS = Symbol('LOYALTY_EXPIRY_HANDLERS');
 
 /** Options of the transaction of one cabinet operation or one expiry step. */
 export const LOYALTY_CABINET_TRANSACTION = { maxWait: 5_000, timeout: 30_000 } as const;
+
+/** One «Напомнить» request takes up to this many accounts. */
+export const LOYALTY_REMINDER_MAX_ACCOUNTS = 200;
+
+/** A client reminded within this many hours is shown as «already reminded» in the bulk dialog. */
+export const LOYALTY_REMINDER_RECENT_HOURS = 24;
+
+/** The list «Сгорят» looks this many days ahead unless asked otherwise, and at most this many. */
+export const LOYALTY_EXPIRING_DEFAULT_DAYS = 30;
+export const LOYALTY_EXPIRING_MAX_DAYS = 90;

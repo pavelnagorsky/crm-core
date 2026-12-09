@@ -830,6 +830,7 @@ model Brand {
   certificateTemplates     CertificateTemplate[]
   abonementTemplates       AbonementTemplate[]
   loyaltyAccounts          LoyaltyAccount[]
+  loyaltyExpiryReminderRequests LoyaltyExpiryReminderRequest[]
   staffNotifications       StaffNotification[]
   counters                 BrandCounter[]
 
@@ -1542,6 +1543,8 @@ model LoyaltyAccount {
   /// The last day the client was told the account ends: the expiring notice goes once per last
   /// day (an extension or a freeze moves the day and tells again).
   expiringNoticeFor DateTime?         @db.Date
+  /// The last manual reminder of the end of the term (docs/ux-redesign-plan, A20); automatic notices are not here.
+  expiryReminderSentAt DateTime?
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
 
@@ -3861,4 +3864,18 @@ model DomainEvent {
   //   "DomainEvent_undispatched_idx" ("occurredAt", "id") WHERE "dispatchedAt" IS NULL - the relay's queue.
   // The same migration adds the statement-level trigger `domain_event_notify` (pg_notify 'domain_event').
   @@index([subjectType, subjectId, occurredAt])
+}
+
+/// One «Напомнить» request with its Idempotency-Key: a retry with the key gets the stored response, nothing is sent twice.
+model LoyaltyExpiryReminderRequest {
+  id             String   @id @default(uuid())
+  brandId        String
+  idempotencyKey String   @db.VarChar(120)
+  /// The response of the first request; null while it is being handled.
+  response       Json?
+  createdAt      DateTime @default(now())
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([brandId, idempotencyKey])
 }

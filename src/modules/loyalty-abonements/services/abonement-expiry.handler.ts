@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { LoyaltyAccountType, Prisma } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { LOYALTY_SYSTEM_ACTOR } from '../../loyalty-cabinet/constants/loyalty-system-actor.js';
@@ -63,20 +64,12 @@ export class AbonementExpiryHandler implements LoyaltyExpiryHandler {
   }
 
   async tellExpiring(tx: Tx, accounts: readonly LoyaltyAccountWithLocations[]): Promise<number> {
-    const ids = accounts.map((account) => account.id);
     const locationId = soldAccount(accounts[0]).soldLocationId;
-    const { byCounter: reserved } = await this.loyalty.abonementReserve(ids, { tx });
-    const counters = await tx.abonementCounter.findMany({
-      where: { accountId: { in: ids } },
-      select: { id: true, accountId: true, balance: true },
-    });
+    const free = await this.freeVisitsOf(tx, accounts);
     const told: AbonementExpiringCandidate[] = [];
     for (const account of accounts) {
       if (!account.validUntil) continue;
-      const visits = freeVisits(
-        counters.filter((counter) => counter.accountId === account.id),
-        reserved,
-      );
+      const visits = free.get(account.id) ?? 0;
       if (visits <= 0) continue;
       const validUntil = TimeUtils.dateOnlyStr(account.validUntil);
       await this.ledger.markExpiringNotice(tx, account.id, account.validUntil);
@@ -96,5 +89,49 @@ export class AbonementExpiryHandler implements LoyaltyExpiryHandler {
         data: abonementsExpiringSummary(told),
       });
     return told.length;
+  }
+
+  async remind(
+    tx: Tx,
+    account: LoyaltyAccountWithLocations,
+    actor: AuditActor,
+  ): Promise<boolean> {
+    if (!account.validUntil || !account.clientId) return false;
+    const visits = (await this.freeVisitsOf(tx, [account])).get(account.id) ?? 0;
+    if (visits <= 0) return false;
+    await this.publisher.publish(tx, AbonementExpiring, {
+      brandId: account.brandId,
+      locationId: soldAccount(account).soldLocationId,
+      actor,
+      subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.id },
+      data: {
+        accountId: account.id,
+        visits,
+        validUntil: TimeUtils.dateOnlyStr(account.validUntil),
+      },
+    });
+    return true;
+  }
+
+  /** Visits left per account that nobody has booked yet. */
+  private async freeVisitsOf(
+    tx: Tx,
+    accounts: readonly LoyaltyAccountWithLocations[],
+  ): Promise<Map<string, number>> {
+    const ids = accounts.map((account) => account.id);
+    const { byCounter: reserved } = await this.loyalty.abonementReserve(ids, { tx });
+    const counters = await tx.abonementCounter.findMany({
+      where: { accountId: { in: ids } },
+      select: { id: true, accountId: true, balance: true },
+    });
+    return new Map(
+      ids.map((id) => [
+        id,
+        freeVisits(
+          counters.filter((counter) => counter.accountId === id),
+          reserved,
+        ),
+      ]),
+    );
   }
 }

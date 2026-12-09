@@ -1199,6 +1199,22 @@ export const ErrorCode = {
     code: 'CERTIFICATE_SCOPE_EMPTY',
     message: 'A certificate must be valid for services, products or both',
   },
+  LOYALTY_REMINDER_NO_PHONE: {
+    code: 'LOYALTY_REMINDER_NO_PHONE',
+    message: 'The client of the account has no phone number',
+  },
+  LOYALTY_REMINDER_NOT_ACTIVE: {
+    code: 'LOYALTY_REMINDER_NOT_ACTIVE',
+    message: 'The account is not active or has nothing left',
+  },
+  LOYALTY_REMINDER_FAILED: {
+    code: 'LOYALTY_REMINDER_FAILED',
+    message: 'The reminder could not be sent',
+  },
+  LOYALTY_REMINDER_IN_PROGRESS: {
+    code: 'LOYALTY_REMINDER_IN_PROGRESS',
+    message: 'A request with this idempotency key is still being handled',
+  },
   LOYALTY_CURRENCY_MIXED: {
     code: 'LOYALTY_CURRENCY_MIXED',
     message: 'Locations of the brand use different currencies',

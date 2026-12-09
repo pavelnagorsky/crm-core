@@ -42,6 +42,7 @@ function account(
     voidedAt: null,
     voidReason: null,
     expiringNoticeFor: null,
+    expiryReminderSentAt: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     locations: [{ locationId: 'l1' }, { locationId: 'l2' }],

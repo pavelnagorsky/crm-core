@@ -45,6 +45,7 @@ export function abonementAccount(
     voidedAt: null,
     voidReason: null,
     expiringNoticeFor: null,
+    expiryReminderSentAt: null,
     createdAt: new Date('2026-12-01T10:00:00Z'),
     updatedAt: new Date('2026-12-01T10:00:00Z'),
     locations: [],

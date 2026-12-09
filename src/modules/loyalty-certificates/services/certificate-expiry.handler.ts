@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { LoyaltyAccountType, Prisma } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
@@ -97,5 +98,25 @@ export class CertificateExpiryHandler implements LoyaltyExpiryHandler {
         data: expiringSummary(told),
       });
     return told.length;
+  }
+
+  async remind(
+    tx: Tx,
+    account: LoyaltyAccountWithLocations,
+    actor: AuditActor,
+  ): Promise<boolean> {
+    if (!account.clientId || account.balance.lte(0)) return false;
+    await this.publisher.publish(tx, CertificateExpiring, {
+      brandId: account.brandId,
+      locationId: soldAccount(account).soldLocationId,
+      actor,
+      subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: account.id },
+      data: {
+        accountId: account.id,
+        balance: account.balance.toFixed(2),
+        validUntil: TimeUtils.dateOnlyStr(certificateValidUntilOf(account)),
+      },
+    });
+    return true;
   }
 }
