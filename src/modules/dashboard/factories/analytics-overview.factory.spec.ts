@@ -5,6 +5,7 @@ import { RevenueSaleType } from '../enums/revenue-sale-type.enum.js';
 import { SeriesGranularity } from '../enums/series-granularity.enum.js';
 import { AnalyticsOverviewData } from '../interfaces/analytics-overview-data.interface.js';
 import { AnalyticsPeriodData } from '../interfaces/analytics-period-data.interface.js';
+import { AnalyticsKpiFactory } from './analytics-kpi.factory.js';
 import { AnalyticsOverviewFactory } from './analytics-overview.factory.js';
 import { DashboardBucketFactory } from './dashboard-bucket.factory.js';
 
@@ -123,7 +124,11 @@ function data(compare: boolean): AnalyticsOverviewData {
 }
 
 describe('AnalyticsOverviewFactory', () => {
-  const factory = new AnalyticsOverviewFactory(new DashboardBucketFactory());
+  const buckets = new DashboardBucketFactory();
+  const factory = new AnalyticsOverviewFactory(
+    buckets,
+    new AnalyticsKpiFactory(buckets),
+  );
 
   it('builds revenue from services, products and loyalty and reconciles the total', () => {
     const { kpis } = factory.build(data(true));

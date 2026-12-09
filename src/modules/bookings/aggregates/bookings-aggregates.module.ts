@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { LocationModule } from '../../location/location.module.js';
 import { BookingsAggregatesService } from './services/bookings-aggregates.service.js';
+import { BookingReportAggregatesService } from './services/booking-report-aggregates.service.js';
 import { ClientAcquisitionReadService } from './services/client-acquisition-read.service.js';
 import { ClientBookingStatsService } from './services/client-booking-stats.service.js';
 import { ClientCohortAggregatesService } from './services/client-cohort-aggregates.service.js';
@@ -11,6 +12,7 @@ import { StaffBookingHistoryService } from './services/staff-booking-history.ser
 @Module({
   imports: [LocationModule],
   providers: [
+    BookingReportAggregatesService,
     BookingsAggregatesService,
     ClientAcquisitionReadService,
     ClientBookingStatsService,
@@ -20,6 +22,7 @@ import { StaffBookingHistoryService } from './services/staff-booking-history.ser
     StaffBookingHistoryService,
   ],
   exports: [
+    BookingReportAggregatesService,
     BookingsAggregatesService,
     ClientAcquisitionReadService,
     ClientBookingStatsService,

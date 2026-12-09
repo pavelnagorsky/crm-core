@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BookingStatus, Prisma } from '@prisma/client';
 import { AnalyticsBookingsSummaryDto } from '../dto/analytics-bookings-summary.dto.js';
-import { AnalyticsKpiPointDto } from '../dto/analytics-kpi-point.dto.js';
 import { AnalyticsKpiDto } from '../dto/analytics-kpi.dto.js';
 import { AnalyticsOccupancyHeatmapDto } from '../dto/analytics-occupancy-heatmap.dto.js';
 import { AnalyticsOverviewKpisDto } from '../dto/analytics-overview-kpis.dto.js';
@@ -10,19 +9,13 @@ import { AnalyticsRevenueKindDto } from '../dto/analytics-revenue-kind.dto.js';
 import { MetricUnit } from '../enums/metric-unit.enum.js';
 import { AnalyticsOverviewData } from '../interfaces/analytics-overview-data.interface.js';
 import { AnalyticsPeriodData } from '../interfaces/analytics-period-data.interface.js';
-import { AnalyticsSeriesPoint } from '../interfaces/analytics-series-point.interface.js';
 import { ResolvedRange } from '../interfaces/resolved-range.interface.js';
-import {
-  deltaPct,
-  ratioByBucket,
-  seriesPoints,
-  sharePct,
-  sumByBucket,
-} from '../rules/analytics-kpi.js';
+import { ratioByBucket, sharePct, sumByBucket } from '../rules/analytics-kpi.js';
 import { occupancyByBucket } from '../rules/occupancy-by-bucket.js';
 import { occupancyHeatmap } from '../rules/occupancy-heatmap.js';
 import { occupancyWindows } from '../rules/occupancy-windows.js';
 import { repeatVisitsPct } from '../rules/repeat-visits.js';
+import { AnalyticsKpiFactory } from './analytics-kpi.factory.js';
 import { DashboardBucketFactory } from './dashboard-bucket.factory.js';
 
 /** The five chart series of one period, one value per bucket. */
@@ -43,45 +36,31 @@ interface PeriodTotals {
   repeatVisitsPct: number;
 }
 
-interface KpiInput {
-  unit: MetricUnit;
-  value: number;
-  previous?: number;
-  points: AnalyticsSeriesPoint[];
-  previousPoints: AnalyticsSeriesPoint[];
-}
-
 const UPCOMING_STATUSES = [BookingStatus.PENDING, BookingStatus.CONFIRMED];
 
 @Injectable()
 export class AnalyticsOverviewFactory {
-  constructor(private readonly buckets: DashboardBucketFactory) {}
+  constructor(
+    private readonly buckets: DashboardBucketFactory,
+    private readonly kpis: AnalyticsKpiFactory,
+  ) {}
 
   build(data: AnalyticsOverviewData): AnalyticsOverviewDto {
     const { range, current, previous } = data;
-    const starts = this.buckets.bucketStarts(range);
-    const previousStarts = this.buckets.bucketStartsForBounds(
-      range.previousFrom,
-      range.previousTo,
-      range.granularity,
-      range.timezone,
-    );
-    const now = this.series(current, starts, range);
-    const before = previous && this.series(previous, previousStarts, range);
+    const timeline = this.kpis.timeline(range);
+    const now = this.series(current, timeline.starts, range);
+    const before =
+      previous && this.series(previous, timeline.previousStarts, range);
     const totals = this.totals(current);
     const previousTotals = previous && this.totals(previous);
-    const kpi = (
-      key: keyof PeriodSeries,
-      unit: MetricUnit,
-    ): AnalyticsKpiDto =>
-      this.kpi({
+    const kpi = (key: keyof PeriodSeries, unit: MetricUnit): AnalyticsKpiDto =>
+      this.kpis.build(timeline, {
         unit,
         value: totals[key],
         previous: previousTotals?.[key],
-        points: seriesPoints(starts, range.to, now[key]),
-        previousPoints: before
-          ? seriesPoints(previousStarts, range.previousTo, before[key])
-          : [],
+        higherIsBetter: true,
+        values: now[key],
+        previousValues: before?.[key],
       });
     const kpis: AnalyticsOverviewKpisDto = {
       revenue: kpi('revenue', MetricUnit.CURRENCY),
@@ -99,25 +78,6 @@ export class AnalyticsOverviewFactory {
       bookings: this.bookings(data),
       revenueByKind: this.revenueByKind(current),
       occupancyHeatmap: this.heatmap(current),
-    };
-  }
-
-  private kpi(input: KpiInput): AnalyticsKpiDto {
-    const digits = input.unit === MetricUnit.COUNT ? 0 : input.unit === MetricUnit.PERCENT ? 1 : 2;
-    const round = (value: number) => +value.toFixed(digits);
-    const toDtos = (points: AnalyticsSeriesPoint[]) =>
-      points.map((point) =>
-        AnalyticsKpiPointDto.fromPoint({ ...point, value: round(point.value) }),
-      );
-    const compared = input.previous !== undefined;
-    return {
-      unit: input.unit,
-      value: round(input.value),
-      previous: compared ? round(input.previous!) : null,
-      deltaPct: compared ? deltaPct(input.value, input.previous!) : null,
-      higherIsBetter: true,
-      points: toDtos(input.points),
-      previousPoints: toDtos(input.previousPoints),
     };
   }
 

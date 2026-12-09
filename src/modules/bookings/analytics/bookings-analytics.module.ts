@@ -5,6 +5,9 @@ import { DashboardModule } from '../../dashboard/dashboard.module.js';
 import { OccupancyModule } from '../../occupancy/occupancy.module.js';
 import { StaffModule } from '../../staff/staff.module.js';
 import { BookingsAggregatesModule } from '../aggregates/bookings-aggregates.module.js';
+import { BookingsReportController } from './controllers/bookings-report.controller.js';
+import { BookingsReportFactory } from './factories/bookings-report.factory.js';
+import { BookingsReportService } from './services/bookings-report.service.js';
 import { BookingsAnalyticsController } from './controllers/bookings-analytics.controller.js';
 import { BookingsAnalyticsService } from './services/bookings-analytics.service.js';
 
@@ -17,7 +20,11 @@ import { BookingsAnalyticsService } from './services/bookings-analytics.service.
     OccupancyModule,
     StaffModule,
   ],
-  controllers: [BookingsAnalyticsController],
-  providers: [BookingsAnalyticsService],
+  controllers: [BookingsAnalyticsController, BookingsReportController],
+  providers: [
+    BookingsAnalyticsService,
+    BookingsReportFactory,
+    BookingsReportService,
+  ],
 })
 export class BookingsAnalyticsModule {}
