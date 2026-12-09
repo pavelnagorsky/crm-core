@@ -15,6 +15,7 @@ import { AbonementReserveQuery } from './services/abonement-reserve.query.js';
 import { CertificateOrderReadsService } from './services/certificate-order-reads.service.js';
 import { CertificateTemplatesService } from './services/certificate-templates.service.js';
 import { LoyaltyAccountsService } from './services/loyalty-accounts.service.js';
+import { LoyaltySalesReportService } from './services/loyalty-sales-report.service.js';
 import { LoyaltyAnalyticsService } from './services/loyalty-analytics.service.js';
 import { AbonementLedgerService } from './services/abonement-ledger.service.js';
 import { CertificateLedgerService } from './services/certificate-ledger.service.js';
@@ -46,6 +47,7 @@ import { LoyaltySellerHistoryService } from './services/loyalty-seller-history.s
     LoyaltyLedgerFacade,
     LoyaltyPublicService,
     LoyaltyAnalyticsService,
+    LoyaltySalesReportService,
     CertificateOrderReadsService,
     LoyaltyFacade,
     LoyaltySellerHistoryService,

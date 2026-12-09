@@ -18,6 +18,7 @@ import { DashboardSeriesFactory } from './factories/dashboard-series.factory.js'
 import { AnalyticsOverviewService } from './services/analytics-overview.service.js';
 import { AnalyticsRevenueService } from './services/analytics-revenue.service.js';
 import { DashboardWidgetFactory } from './factories/dashboard-widget.factory.js';
+import { LoyaltyReportFactory } from './factories/loyalty-report.factory.js';
 import { LocationLoyaltyAnalyticsService } from './services/loyalty-analytics.service.js';
 import { DashboardContextService } from './services/dashboard-context.service.js';
 import { DashboardRangeService } from './services/dashboard-range.service.js';
@@ -43,6 +44,7 @@ import { FinanceSummaryService } from './services/finance-summary.service.js';
     AnalyticsOverviewFactory,
     AnalyticsOverviewService,
     LocationLoyaltyAnalyticsService,
+    LoyaltyReportFactory,
     DashboardContextService,
     DashboardWidgetFactory,
     DashboardFacade,

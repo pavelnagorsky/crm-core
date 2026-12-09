@@ -63,6 +63,10 @@ type Tx = Prisma.TransactionClient;
  * account, reads, templates and rules. Journal writes of payments and the cabinet go through
  * `LoyaltyLedgerFacade` and the type ledgers, exported apart.
  */
+import { LoyaltySalesStats } from './interfaces/loyalty-sales-stats.interface.js';
+import { LoyaltyWeekRow } from './interfaces/loyalty-week-row.interface.js';
+import { LoyaltySalesReportService } from './services/loyalty-sales-report.service.js';
+
 @Injectable()
 export class LoyaltyFacade {
   private readonly frontendDomain: string;
@@ -81,6 +85,7 @@ export class LoyaltyFacade {
     config: ConfigService,
     private readonly abonementCoverage: AbonementCoverageService,
     private readonly abonementReserveQuery: AbonementReserveQuery,
+    private readonly salesReport: LoyaltySalesReportService,
   ) {
     this.frontendDomain = config.get<IFrontendConfig>('frontend')!.domain;
   }
@@ -312,6 +317,19 @@ export class LoyaltyFacade {
     range: CertificateLedgerRange,
   ): Promise<CertificateMovement> {
     return this.analytics.abonementMovement(range);
+  }
+
+  /** Sold counts and sums, the popular nominal and template, the visits left (the loyalty tab of the analytics). */
+  salesStats(range: CertificateLedgerRange): Promise<LoyaltySalesStats> {
+    return this.salesReport.salesStats(range);
+  }
+
+  /** Sold and redeemed money per week of the zone. */
+  weeklyMovement(
+    range: CertificateLedgerRange,
+    timezone: string,
+  ): Promise<LoyaltyWeekRow[]> {
+    return this.salesReport.weekly(range, timezone);
   }
 
   /** Visits taken from abonements at the location in the period, any abonement. */

@@ -107,6 +107,7 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
       { get: () => ({ domain: 'https://klendo.by' }) } as never,
       none,
       none,
+      none,
     );
     const release = new BookingAbonementReleaseService(
       inTx,

@@ -99,6 +99,7 @@ describe.skipIf(!url)('loyalty expiring notice on PostgreSQL', () => {
       { get: () => ({ domain: 'https://klendo.by' }) } as never,
       none,
       none,
+      none,
     );
     const expiry = new LoyaltyExpiryJob(inTx, ledgerFacade, [
       new CertificateExpiryHandler(
