@@ -1,6 +1,7 @@
 import { BookingCreatedItemPayload } from './booking-created-item-payload.interface.js';
 
 export interface BookingCreatedPayload {
+  number: number;
   items?: BookingCreatedItemPayload[];
   serviceName?: string;
   staffName?: string;

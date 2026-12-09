@@ -7,6 +7,7 @@ import {
   PriceValueType,
   Prisma,
 } from '@prisma/client';
+import { Claim } from '../../access/enums/claim.enum.js';
 import { PermissionGuard } from '../../auth/guards/permission.guard.js';
 import { tokenPayload } from '../../auth/testing/factories/token-payload.factory.js';
 import { PriceRuleStatus } from '../enums/price-rule-status.enum.js';
@@ -55,9 +56,14 @@ describe('Pricing controllers', () => {
     setStaffPrices: vi.fn(),
     getStaffServicePrices: vi.fn(),
     setStaffServicePrices: vi.fn(),
+    setStaffServiceSetup: vi.fn(),
   };
   const levelsController = new PriceLevelsController(levels as never);
-  const pricesController = new ServicePricesController(prices as never);
+  const staff = { findWithServiceCountInLocation: vi.fn() };
+  const pricesController = new ServicePricesController(
+    prices as never,
+    staff as never,
+  );
   const token = tokenPayload(BusinessRole.OWNER);
   const level = {
     id: 'level-1',
@@ -553,5 +559,98 @@ describe('Pricing controllers', () => {
         expect(allowed(controller, handler, BusinessRole.STAFF)).toBe(false);
       },
     );
+  });
+});
+
+describe('Staff service setup needs pricing:write for prices', () => {
+  const prices = { setStaffServiceSetup: vi.fn() };
+  const staff = { findWithServiceCountInLocation: vi.fn() };
+  const controller = new ServicePricesController(
+    prices as never,
+    staff as never,
+  );
+  const owner = tokenPayload(BusinessRole.OWNER);
+  /** Edits staff, cannot touch prices. */
+  const withoutPricing = {
+    ...owner,
+    permissions: {
+      ...owner.permissions,
+      'L:location-1': {
+        ...(owner.permissions as Record<string, Record<string, string>>)[
+          'L:location-1'
+        ],
+        [Claim.PRICING]: undefined,
+      },
+    },
+  } as typeof owner;
+  const saved = (dto: object, token: typeof owner) =>
+    controller.setStaffServiceSetup('location-1', 'anna', dto as never, token);
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    prices.setStaffServiceSetup.mockResolvedValue(undefined);
+    staff.findWithServiceCountInLocation.mockResolvedValue({
+      id: 'anna',
+      priceLevelId: 'level-1',
+    });
+  });
+
+  it('is a staff write endpoint', () => {
+    expect(
+      allowed(
+        ServicePricesController,
+        'setStaffServiceSetup',
+        BusinessRole.OWNER,
+      ),
+    ).toBe(true);
+  });
+
+  it('rejects a personal price without pricing:write, even a reset', async () => {
+    await expect(
+      saved(
+        { services: [{ serviceId: 's1', personalPrice: '10.00' }] },
+        withoutPricing,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      saved(
+        { services: [{ serviceId: 's1', personalPrice: null }] },
+        withoutPricing,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prices.setStaffServiceSetup).not.toHaveBeenCalled();
+  });
+
+  it('rejects another price level without pricing:write', async () => {
+    await expect(
+      saved({ priceLevelId: 'level-2', services: [] }, withoutPricing),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prices.setStaffServiceSetup).not.toHaveBeenCalled();
+  });
+
+  it('saves the services, the same level and no prices without pricing:write', async () => {
+    const dto = {
+      priceLevelId: 'level-1',
+      services: [{ serviceId: 's1' }, { serviceId: 's2' }],
+    };
+    const result = await saved(dto, withoutPricing);
+    expect(result.responseValue).toEqual({ id: 'anna' });
+    expect(prices.setStaffServiceSetup).toHaveBeenCalledWith(
+      'location-1',
+      'anna',
+      dto,
+      expect.objectContaining({ id: 'user-1' }),
+    );
+  });
+
+  it('saves prices and a level with pricing:write', async () => {
+    await saved(
+      {
+        priceLevelId: 'level-2',
+        services: [{ serviceId: 's1', personalPrice: '10.00' }],
+      },
+      owner,
+    );
+    expect(prices.setStaffServiceSetup).toHaveBeenCalledTimes(1);
   });
 });

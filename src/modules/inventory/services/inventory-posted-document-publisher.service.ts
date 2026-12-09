@@ -32,13 +32,18 @@ export class InventoryPostedDocumentPublisher {
       locationId: document.locationId,
       actor,
       subject,
-      data: { documentId: document.id, type: document.type },
+      data: {
+        documentId: document.id,
+        number: document.number,
+        type: document.type,
+      },
       audit: {
         entityType: AuditEntity.INVENTORY,
         entityId: document.id,
         eventType: AuditEvent.INVENTORY_DOCUMENT_CREATED,
         actionType: AuditActionType.CREATE,
         payload: {
+          number: document.number,
           type: document.type,
           itemCount: document.items.length,
           snapshot,
@@ -51,6 +56,7 @@ export class InventoryPostedDocumentPublisher {
       subject,
       data: {
         documentId: document.id,
+        number: document.number,
         type: document.type,
         destinationLocationId: null,
       },
@@ -60,6 +66,7 @@ export class InventoryPostedDocumentPublisher {
         eventType: AuditEvent.INVENTORY_DOCUMENT_POSTED,
         actionType: AuditActionType.ACTION,
         payload: {
+          number: document.number,
           type: document.type,
           status: document.status,
           snapshot,

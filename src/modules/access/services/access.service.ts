@@ -429,6 +429,26 @@ export class AccessService {
     return [...new Set(rows.map((row) => row.brandId))];
   }
 
+  /**
+   * The person manages the brand or the location (owner or manager), so removing the staff
+   * role of the location leaves their access in place.
+   */
+  async keepsManagementRole(
+    brandId: string,
+    locationId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const [brand, location] = await Promise.all([
+      this.db.brandMembership.count({
+        where: { brandId, userId, role: { not: BusinessRole.STAFF } },
+      }),
+      this.db.locationMembership.count({
+        where: { locationId, userId, role: { not: BusinessRole.STAFF } },
+      }),
+    ]);
+    return brand + location > 0;
+  }
+
   async memberUserIds(brandId: string) {
     const rows = await this.db.brandMembership.findMany({
       where: { brandId },

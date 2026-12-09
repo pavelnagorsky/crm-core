@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
 import { ClientsService } from '../../services/clients.service.js';
+import { ClientListService } from '../../services/client-list.service.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { ClientCohortAggregatesService } from '../../../bookings/aggregates/services/client-cohort-aggregates.service.js';
 import { ClientRevenueAggregatesService } from '../../../bookings/aggregates/services/client-revenue-aggregates.service.js';
@@ -92,6 +93,7 @@ describe('ClientsAnalyticsService', () => {
   const rangeService = { resolveForBrand: vi.fn() };
   const bucketService = new DashboardBucketFactory();
   const clients = { countAcquiredBySource: vi.fn() };
+  const clientList = { segmentCounts: vi.fn() };
   const locale = new LocaleService();
   locale.onModuleInit();
 
@@ -117,6 +119,7 @@ describe('ClientsAnalyticsService', () => {
       series: [],
     });
     aggregates.clientRecency.mockResolvedValue([]);
+    clientList.segmentCounts.mockResolvedValue({ sleeping: 0 });
     aggregates.clientRevenue.mockResolvedValue(revenueTotals(0, '0'));
     aggregates.clientRevenueSeries.mockResolvedValue([]);
     ordersAggregates.clientRevenue.mockResolvedValue(orderRevenue(0, '0'));
@@ -129,6 +132,7 @@ describe('ClientsAnalyticsService', () => {
       new DashboardMetricFactory(),
       bucketService,
       clients as unknown as ClientsService,
+      clientList as unknown as ClientListService,
       locale,
     );
   });
@@ -215,27 +219,25 @@ describe('ClientsAnalyticsService', () => {
     ).toBe(true);
   });
 
-  it('counts only clients silent for 60 days or more, and still charts the 30-day bucket', async () => {
-    aggregates.clientRecency
-      .mockResolvedValueOnce([
-        recency(ClientRecencyBucket.DAYS_90_PLUS, 2, 4, '100.00'),
-        recency(ClientRecencyBucket.DAYS_30_60, 1, 1, '10.00'),
-        recency(ClientRecencyBucket.DAYS_60_90, 1, 2, '50.00'),
-      ])
-      .mockResolvedValueOnce([
-        recency(ClientRecencyBucket.DAYS_60_90, 5, 5, '25.00'),
-      ]);
+  it('counts the sleeping tab of the client list today and charts the recency buckets', async () => {
+    aggregates.clientRecency.mockResolvedValueOnce([
+      recency(ClientRecencyBucket.DAYS_90_PLUS, 2, 4, '100.00'),
+      recency(ClientRecencyBucket.DAYS_30_60, 1, 1, '10.00'),
+      recency(ClientRecencyBucket.DAYS_60_90, 1, 2, '50.00'),
+    ]);
+    clientList.segmentCounts.mockResolvedValueOnce({ sleeping: 3 });
 
     const [widget] = await widgets([ClientsAnalyticsWidgetKey.DORMANT_CLIENTS]);
 
     expect(widget.kind).toBe(WidgetKind.BREAKDOWN);
     expect(widget.metric).toMatchObject({
       value: 3,
-      previousValue: 5,
-      deltaAbs: -2,
-      growth: MetricGrowth.DOWN,
       higherIsBetter: false,
       unit: MetricUnit.COUNT,
+    });
+    expect(widget.metric?.previousValue).toBeUndefined();
+    expect(clientList.segmentCounts).toHaveBeenCalledWith('biz', {
+      today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     });
     expect(widget.breakdown).toEqual({
       dimension: 'recency',
@@ -265,16 +267,9 @@ describe('ClientsAnalyticsService', () => {
       ],
     });
     expect(widget.meta?.currency).toBe('USD');
-    expect(aggregates.clientRecency).toHaveBeenNthCalledWith(
-      1,
+    expect(aggregates.clientRecency).toHaveBeenCalledExactlyOnceWith(
       'biz',
       range.to,
-      'UTC',
-    );
-    expect(aggregates.clientRecency).toHaveBeenNthCalledWith(
-      2,
-      'biz',
-      range.previousTo,
       'UTC',
     );
     expect(aggregates.clientCohort).not.toHaveBeenCalled();

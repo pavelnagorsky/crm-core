@@ -11,6 +11,7 @@ export interface ClientAnalyticsContext {
   currentSeries: ClientCohortBucket[];
   previousSeries: ClientCohortBucket[];
   currentRecency: ClientRecencyRow[];
-  previousRecency?: ClientRecencyRow[];
+  /** Clients of the SLEEPING segment today (client activity read model). */
+  sleepingClients?: number;
   acquiredBySource?: AcquisitionSourceCount[];
 }

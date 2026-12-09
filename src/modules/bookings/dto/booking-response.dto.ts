@@ -15,6 +15,9 @@ export class BookingResponseDto {
   @ApiProperty({ type: String })
   id: string;
 
+  @ApiProperty({ type: Number, description: 'Number in the brand.' })
+  number: number;
+
   @ApiProperty({ type: String })
   locationId: string;
 
@@ -96,6 +99,12 @@ export class BookingResponseDto {
   @ApiProperty({ type: String, nullable: true })
   clientEmail: string | null;
 
+  @ApiProperty({
+    type: Boolean,
+    description: "Whether this is the client's first booking in the brand.",
+  })
+  isNewClient: boolean;
+
   @ApiProperty({ type: () => BookingItemResponseDto, isArray: true })
   items: BookingItemResponseDto[];
 
@@ -164,6 +173,7 @@ export class BookingResponseDto {
   ): BookingResponseDto {
     const dto = new BookingResponseDto();
     dto.id = booking.id;
+    dto.number = booking.number;
     dto.locationId = booking.locationId;
     dto.clientId = booking.clientId;
     dto.startAt = booking.startAt;
@@ -183,6 +193,7 @@ export class BookingResponseDto {
     dto.clientLastName = booking.clientLastName;
     dto.clientPhone = booking.clientPhone;
     dto.clientEmail = booking.clientEmail;
+    dto.isNewClient = Boolean(booking.acquiredClient);
     dto.items = booking.items.map((item) =>
       BookingItemResponseDto.fromEntity(item),
     );

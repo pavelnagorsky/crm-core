@@ -4,10 +4,12 @@ import {
   InventoryDocumentType,
   InventoryMovementSourceType,
   InventoryMovementType,
+  BrandCounterKind,
   Prisma,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
 import { InventoryDocumentItemCalculator } from '../calculators/inventory-document-item.calculator.js';
 import { InventoryValuationCalculator } from '../calculators/inventory-valuation.calculator.js';
 import { documentInclude } from '../constants/inventory-document.include.js';
@@ -25,6 +27,7 @@ export class InventoryReceiptImportService {
     private readonly items: InventoryDocumentItemCalculator,
     private readonly valuation: InventoryValuationCalculator,
     private readonly documents: InventoryPostedDocumentPublisher,
+    private readonly counters: BrandCounterService,
   ) {}
 
   async post(
@@ -59,6 +62,11 @@ export class InventoryReceiptImportService {
     now: Date,
     tx: Prisma.TransactionClient,
   ): Promise<InventoryDocumentWithItems> {
+    const number = await this.counters.nextForLocation(
+      tx,
+      locationId,
+      BrandCounterKind.INVENTORY_DOCUMENT,
+    );
     const id = randomUUID();
     const items = lines.map((line, position) => {
       const values = this.items.normalize(
@@ -83,6 +91,7 @@ export class InventoryReceiptImportService {
       data: {
         id,
         locationId,
+        number,
         type: InventoryDocumentType.RECEIPT,
         status: InventoryDocumentStatus.POSTED,
         occurredAt: now,
@@ -90,6 +99,8 @@ export class InventoryReceiptImportService {
         note: note.slice(0, 1000),
         createdById: actor.id ?? null,
         createdByName: actor.name,
+        postedById: actor.id ?? null,
+        postedByName: actor.name,
       },
     });
     await tx.inventoryDocumentItem.createMany({

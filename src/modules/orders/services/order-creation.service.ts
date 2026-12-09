@@ -1,11 +1,17 @@
 import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
-import { OrderItemType, OrderOperationType, Prisma } from '@prisma/client';
+import {
+  BrandCounterKind,
+  OrderItemType,
+  OrderOperationType,
+  Prisma,
+} from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
 import { orderInclude } from '../constants/order-include.constant.js';
 import { CreateOrderDto } from '../dto/create-order.dto.js';
 import { KeyedSale } from '../interfaces/keyed-sale.interface.js';
@@ -41,6 +47,7 @@ export class OrderCreationService {
     private readonly productPricing: OrderProductPricingService,
     private readonly fixedSales: OrderFixedPriceSales,
     private readonly idempotency: IdempotentOperation,
+    private readonly counters: BrandCounterService,
   ) {}
   /**
    * `canAdjustStock`: the user may correct stock (inventory:write), so `adjustMissingStock`
@@ -91,6 +98,11 @@ export class OrderCreationService {
       const created = await tx.order.create({
         data: {
           locationId,
+          number: await this.counters.nextForLocation(
+            tx,
+            locationId,
+            BrandCounterKind.ORDER,
+          ),
           bookingId: draft.bookingId,
           clientId: draft.clientId,
           clientName: draft.clientName,
@@ -122,6 +134,7 @@ export class OrderCreationService {
       await this.events.publish(tx, OrderCreated, {
         order,
         brandId: draft.location.brandId,
+        data: { number: order.number },
         actor,
         audit: {
           eventType: AuditEvent.ORDER_CREATED,
@@ -137,6 +150,7 @@ export class OrderCreationService {
   /** ORDER_CREATED: totals and the promo code of the sale. */
   private createdPayload(order: OrderWithItems): Record<string, unknown> {
     return {
+      number: order.number,
       totalAmount: order.totalAmount.toFixed(2),
       currency: order.currency,
       promoCode: order.promoCode,
@@ -234,9 +248,15 @@ export class OrderCreationService {
     const fixedLinesTotal = this.fixedSales.certificates
       .total(certificates)
       .plus(this.fixedSales.abonements.total(abonements));
+    const number = await this.counters.nextForLocation(
+      tx,
+      locationId,
+      BrandCounterKind.ORDER,
+    );
     const order = await tx.order.create({
       data: {
         locationId,
+        number,
         bookingId: null,
         clientId: draft.clientId,
         clientName: draft.clientName,
@@ -292,6 +312,7 @@ export class OrderCreationService {
     await this.events.publish(tx, OrderCreated, {
       order: sold,
       brandId: draft.location.brandId,
+      data: { number: sold.number },
       actor,
       audit: {
         eventType: AuditEvent.ORDER_CREATED,

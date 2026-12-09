@@ -5,6 +5,7 @@ import { bookingItemAbonementSelect } from './booking-item-abonement.select.js';
  * counter an item goes by.
  */
 export const bookingWithItemsInclude = {
+  acquiredClient: { select: { id: true } },
   items: {
     orderBy: { sortOrder: 'asc' as const },
     include: {

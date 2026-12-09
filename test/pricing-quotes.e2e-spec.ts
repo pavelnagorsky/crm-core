@@ -311,6 +311,7 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
     });
     const soldOrder = await db.order.create({
       data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         clientId: holder.id,
         currency: 'BYN',

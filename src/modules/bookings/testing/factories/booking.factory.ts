@@ -48,6 +48,7 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
   items.forEach(assertPriceLayers);
   return {
     id,
+    number: 1,
     locationId,
     startAt,
     endAt,
@@ -63,6 +64,7 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
     clientLastName: 'B',
     clientPhone: '+79000000000',
     clientEmail: null,
+    acquiredClient: null,
     notes: null,
     internalNotes: null,
     promoCode: null,
@@ -71,7 +73,10 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
     requestIp: null,
     cancellationReason: null,
     cancelledBy: null,
+    cancellationInitiator: null,
     cancelledAt: null,
+    createdByUserId: null,
+    createdByStaffId: null,
     reviewRequestSentAt: null,
     notifyClient: true,
     createdAt: new Date(),

@@ -15,4 +15,5 @@ export const STAFF_AUDIT_FIELDS: FieldDescriptor<Staff>[] = [
   { key: 'payoutNote' },
   { key: 'avatarFileId' },
   { key: 'priceLevelId' },
+  { key: 'onlineBooking', i18n: 'booleanValue' },
 ];

@@ -5,7 +5,9 @@ import { I18nModule } from '../../shared/i18n/i18n.module.js';
 import { RateLimitModule } from '../../shared/rate-limit/rate-limit.module.js';
 import { AccessModule } from '../access/access.module.js';
 import { BillingCoreModule } from '../billing/billing-core.module.js';
+import { BrandCountersModule } from '../brand/counters/brand-counters.module.js';
 import { CalendarModule } from '../calendar/calendar.module.js';
+import { OccupancyModule } from '../occupancy/occupancy.module.js';
 import { ClientsModule } from '../clients/clients.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
@@ -34,6 +36,7 @@ import { BookingAccessService } from './services/booking-access.service.js';
 import { BookingCronService } from './services/booking-cron.service.js';
 import { BookingRequestsUnansweredCron } from './services/booking-requests-unanswered.cron.js';
 import { BookingEventsService } from './services/booking-events.service.js';
+import { BookingStatusStepWriter } from './services/write/booking-status-step.writer.js';
 import { BookingPhoneCronService } from './services/booking-phone-cron.service.js';
 import { BookingPhoneGuardService } from './services/booking-phone-guard.service.js';
 import { BookingCreatePreparation } from './services/write/booking-create-preparation.service.js';
@@ -68,6 +71,7 @@ import { BookingPriceAnalyticsService } from './services/read/booking-price-anal
 import { BookingPromotionReportService } from './services/read/booking-promotion-report.service.js';
 import { BookingReadService } from './services/read/booking-read.service.js';
 import { BookingReviewRequestReadService } from './services/read/booking-review-request-read.service.js';
+import { BookingSummaryReadService } from './services/read/booking-summary-read.service.js';
 import { BookingSetupService } from './services/setup/booking-setup.service.js';
 import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strategy.js';
 
@@ -79,9 +83,11 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     PassportModule,
     AccessModule,
     BillingCoreModule,
+    BrandCountersModule,
     LocationModule,
     LoyaltyModule,
     CalendarModule,
+    OccupancyModule,
     ClientsModule,
     StaffModule,
     PricingModule,
@@ -121,6 +127,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     PublicSlotPricingService,
     BookingStaffingPreviewService,
     BookingEventsService,
+    BookingStatusStepWriter,
     BookingWriteLockService,
     BookingLifecycleService,
     BookingRescheduleService,
@@ -140,6 +147,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingCalendarReadService,
     BookingReadService,
     BookingReviewRequestReadService,
+    BookingSummaryReadService,
     BookingPriceRuleStatsService,
     BookingPriceAnalyticsService,
     BookingPromotionReportService,

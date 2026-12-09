@@ -1,4 +1,6 @@
 export enum RevenueSaleType {
   SERVICE = 'SERVICE',
   PRODUCT = 'PRODUCT',
+  CERTIFICATE = 'CERTIFICATE',
+  ABONEMENT = 'ABONEMENT',
 }

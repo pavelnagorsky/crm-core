@@ -32,4 +32,26 @@ export class InventoryCountsRequestDto {
 
   @IsOptionalProductPurpose()
   purpose?: ProductPurpose;
+
+  @ApiProperty({
+    type: [String],
+    format: 'uuid',
+    required: false,
+    description: 'Filter by product categories. Repeat the key.',
+  })
+  @IsOptional()
+  @ToArray()
+  @IsArray()
+  @IsUUID('all', { each: true })
+  categoryIds?: string[];
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    required: false,
+    description: 'Only products received from this supplier (posted receipts).',
+  })
+  @IsOptional()
+  @IsUUID()
+  supplierId?: string;
 }

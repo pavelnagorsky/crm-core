@@ -142,7 +142,82 @@ export class InventoryDocumentItemCalculator {
       packagingFactor: null,
       packageQuantity: null,
       packageUnitCost: null,
+      countedQuantity: null,
     };
+  }
+
+  /**
+   * A line of an adjustment by count. `quantity` is the difference from the stock now (a
+   * preview in a draft: it is taken again under the lock at posting). The cost is the price
+   * entered for a surplus, if any.
+   */
+  normalizeCounted(
+    type: InventoryDocumentType,
+    item: InventoryDocumentItemDto,
+    baseUnit: ProductUnit,
+    quantityOnHand: Prisma.Decimal,
+  ): InventoryDocumentItemValues {
+    if (
+      type !== InventoryDocumentType.ADJUSTMENT ||
+      item.countedQuantity == null ||
+      item.quantity != null ||
+      item.packagingId != null ||
+      item.packageQuantity != null ||
+      item.packageUnitCost != null
+    )
+      this.invalid();
+    const counted = new Prisma.Decimal(item.countedQuantity);
+    if (
+      !fitsDecimal(counted, 14, 3) ||
+      (baseUnit === ProductUnit.PIECE && !counted.isInteger())
+    ) {
+      throw new AppException(
+        ErrorCode.INVENTORY_QUANTITY_INVALID,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const enteredCost =
+      item.unitCost == null ? null : new Prisma.Decimal(item.unitCost);
+    if (
+      enteredCost != null &&
+      (enteredCost.lt(0) || !fitsDecimal(enteredCost, 12, 2))
+    )
+      this.invalid();
+    const quantity = counted.minus(quantityOnHand);
+    const surplusCost = quantity.gt(0) ? enteredCost : null;
+    return {
+      quantity,
+      unitCost: surplusCost == null ? null : UnitCostUtils.quantize(surplusCost),
+      totalCost:
+        surplusCost == null
+          ? null
+          : MoneyUtils.quantize(quantity.mul(surplusCost)),
+      packagingId: null,
+      packagingName: null,
+      packagingFactor: null,
+      packageQuantity: null,
+      packageUnitCost: null,
+      countedQuantity: counted,
+    };
+  }
+
+  /**
+   * The line of an adjustment by count at posting, under the lock of the balance: the
+   * difference from the stock now and, for a surplus, its price. The price is the one of the
+   * line, otherwise the average cost. A line with no difference has no price and no movement.
+   */
+  settleCounted(
+    counted: Prisma.Decimal,
+    quantityOnHand: Prisma.Decimal,
+    lineUnitCost: Prisma.Decimal | null,
+    averageUnitCost: Prisma.Decimal,
+  ): { quantity: Prisma.Decimal; unitCost: Prisma.Decimal | null; totalCost: Prisma.Decimal | null } {
+    const quantity = counted.minus(quantityOnHand);
+    if (!quantity.gt(0)) return { quantity, unitCost: null, totalCost: null };
+    const unitCost = lineUnitCost ?? averageUnitCost;
+    const totalCost = MoneyUtils.quantize(quantity.mul(unitCost));
+    if (!fitsDecimal(totalCost, 14, 2)) this.invalid();
+    return { quantity, unitCost, totalCost };
   }
 
   private invalid(): never {

@@ -19,6 +19,7 @@ import {
 } from '../events/service-price.events.js';
 import { SetServiceLevelPricesDto } from '../dto/set-service-level-prices.dto.js';
 import { SetServiceStaffPricesDto } from '../dto/set-service-staff-prices.dto.js';
+import { SetStaffServiceSetupDto } from '../dto/set-staff-service-setup.dto.js';
 import { SetStaffServicePricesDto } from '../dto/set-staff-service-prices.dto.js';
 import { ServicePricesView } from '../interfaces/service-prices-view.interface.js';
 import { StaffServicePricesView } from '../interfaces/staff-service-prices-view.interface.js';
@@ -188,6 +189,50 @@ export class ServicePricesService {
     });
     await this.cache.invalidate(CacheDependency.pricing(locationId));
     return this.getStaffServicePrices(locationId, staffId);
+  }
+
+  /**
+   * The "services and prices" table of a staff member in one save: services, price level and
+   * personal prices, one transaction, one StaffUpdated event. The caller has checked pricing:write
+   * for the level and the personal prices.
+   */
+  async setStaffServiceSetup(
+    locationId: string,
+    staffId: string,
+    dto: SetStaffServiceSetupDto,
+    actor: AuditActor,
+  ): Promise<void> {
+    const serviceIds = dto.services.map((item) => item.serviceId);
+    await this.catalog.assertServiceIdsInLocation(locationId, serviceIds);
+    const prices = new Map(
+      dto.services
+        .filter((item) => item.personalPrice !== undefined)
+        .map((item) => [item.serviceId, item.personalPrice ?? null]),
+    );
+    await this.staff.setServiceSetup(
+      locationId,
+      staffId,
+      { priceLevelId: dto.priceLevelId, serviceIds },
+      actor,
+      async (tx) => {
+        if (prices.size === 0) return [];
+        const before = await this.staff.setServicePrices(
+          locationId,
+          staffId,
+          prices,
+          tx,
+        );
+        const services = await this.catalog.findServicePriceEntries(
+          locationId,
+          [...prices.keys()],
+        );
+        return priceChanges(
+          new Map(services.map((service) => [service.id, service.title])),
+          before,
+          prices,
+        );
+      },
+    );
   }
 
   private publishServicePrices(

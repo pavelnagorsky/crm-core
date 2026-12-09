@@ -105,6 +105,7 @@ function setup() {
     }));
   const staff = {
     listActiveWithServices: vi.fn(async () => directory),
+    listOnlineWithServices: vi.fn(async () => directory),
     namesByIds: vi.fn(
       async (ids: string[]) =>
         new Map(

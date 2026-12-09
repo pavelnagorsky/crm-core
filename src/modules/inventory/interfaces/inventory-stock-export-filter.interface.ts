@@ -7,6 +7,10 @@ export interface InventoryStockExportFilter {
   search?: string;
   productIds?: string[];
   purpose?: ProductPurpose;
+  categoryIds?: string[];
+  supplierId?: string;
+  /** Stock on hand with no sales and no write-offs for 90 days. */
+  deadStock?: boolean;
   lowStock?: boolean;
   outOfStock?: boolean;
   orderBy?: InventorySearchOrderBy;

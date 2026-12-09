@@ -328,6 +328,7 @@ describe.skipIf(!url)('Booking creation on PostgreSQL', () => {
           const [item] = prepared.scheduled.items;
           await db.booking.create({
             data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
               locationId: world.locationId,
               startAt: item.startAt,
               endAt: item.endAt,

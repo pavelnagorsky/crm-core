@@ -34,6 +34,8 @@ import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { CreateInventoryDocumentDto } from '../dto/create-inventory-document.dto.js';
 import { InventoryBalanceResponseDto } from '../dto/inventory-balance-response.dto.js';
+import { InventoryCountSheetItemDto } from '../dto/inventory-count-sheet-item.dto.js';
+import { InventoryCountSheetRequestDto } from '../dto/inventory-count-sheet-request.dto.js';
 import { InventoryCountsRequestDto } from '../dto/inventory-counts-request.dto.js';
 import { InventoryCountsResponseDto } from '../dto/inventory-counts-response.dto.js';
 import { InventoryDocumentResponseDto } from '../dto/inventory-document-response.dto.js';
@@ -86,6 +88,25 @@ export class InventoryController {
         dto.page,
         dto.pageSize,
         totalItems,
+      ),
+    );
+  }
+
+  @ApiOperation({
+    summary: 'Count sheet: every product of the location with its stock',
+    description:
+      'For "add all products" and "restock" in a document. Not paged, up to 2000 rows; more is 400 INVENTORY_COUNT_SHEET_TOO_LARGE.',
+  })
+  @ApiOkResponse({ type: ApiResponseArray(InventoryCountSheetItemDto) })
+  @Permissions(Read(Claim.INVENTORY))
+  @Get('count-sheet')
+  async getCountSheet(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Query() dto: InventoryCountSheetRequestDto,
+  ): Promise<BaseResponseDto<InventoryCountSheetItemDto[]>> {
+    return BaseResponseDto.success(
+      (await this.inventory.countSheet(locationId, dto)).map(
+        InventoryCountSheetItemDto.fromEntity,
       ),
     );
   }
@@ -232,9 +253,13 @@ export class InventoryController {
   @ApiOperation({
     summary: 'Create an open inventory document',
     description:
-      'Use quantity and unitCost for base units. Receipt lines may instead use packagingId, packageQuantity (whole packages), and packageUnitCost. A product may have multiple lines. Responses always expose quantity and unitCost in base units, plus the saved packaging input.',
+      'Use quantity and unitCost for base units. Receipt lines may instead use packagingId, packageQuantity (whole packages), and packageUnitCost. A product may have multiple lines. Responses always expose quantity and unitCost in base units, plus the saved packaging input. An adjustment line may carry countedQuantity instead of quantity: the difference is taken from the stock when the document is posted. With post: true the document is posted in the same request; on an error nothing is saved.',
   })
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
+  @ApiConflictResponse({
+    description:
+      'Only with post: true. INVENTORY_INSUFFICIENT_STOCK: not enough stock; INVENTORY_ADJUSTMENT_NO_CHANGES: every counted quantity matches the stock',
+  })
   @Permissions(Write(Claim.INVENTORY))
   @Post('documents')
   async createDocument(
@@ -315,9 +340,15 @@ export class InventoryController {
     );
   }
 
-  @ApiOperation({ summary: 'Replace an open inventory document' })
+  @ApiOperation({
+    summary: 'Replace an open inventory document',
+    description: 'With post: true the document is also posted in the same request; on an error nothing is changed.',
+  })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
-  @ApiConflictResponse({ description: 'Inventory document is immutable' })
+  @ApiConflictResponse({
+    description:
+      'Inventory document is immutable. With post: true also INVENTORY_INSUFFICIENT_STOCK and INVENTORY_ADJUSTMENT_NO_CHANGES',
+  })
   @Permissions(Write(Claim.INVENTORY))
   @Put('documents/:documentId')
   async updateDocument(

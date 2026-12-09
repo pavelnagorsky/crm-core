@@ -11,6 +11,7 @@ export const STAFF_BOOKING_SELECT = {
   name: true,
   roleTitle: true,
   description: true,
+  onlineBooking: true,
   avatarFile: { select: PUBLIC_FILE_SELECT },
   staffServices: { select: { serviceId: true } },
 } satisfies Prisma.StaffSelect;

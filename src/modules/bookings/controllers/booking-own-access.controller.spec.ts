@@ -20,6 +20,7 @@ describe('Staff booking API', () => {
     findTrafficDetails: vi
       .fn()
       .mockResolvedValue({ touch: null, isClientAcquisition: false }),
+    statusSteps: vi.fn().mockResolvedValue([]),
     updateStatus: vi.fn(),
     update: vi.fn(),
     cancel: vi.fn(),
@@ -49,6 +50,7 @@ describe('Staff booking API', () => {
       pendingNotices: vi.fn().mockResolvedValue(new Map()),
       expectedNoticeOnCreate: vi.fn().mockResolvedValue(null),
       expectedNoticeAfterEdit: vi.fn().mockResolvedValue(null),
+      expectedNoticeOnCancel: vi.fn().mockResolvedValue(null),
       smsSummary: vi.fn().mockResolvedValue(new Map()),
     } as never,
     // Read, history, payment reads and lifecycle: one mock of the methods the tests call.
@@ -56,6 +58,7 @@ describe('Staff booking API', () => {
     bookings as never,
     bookings as never,
     bookings as never,
+    {} as never,
   );
   const payments = new BookingPaymentController(
     bookings as never,

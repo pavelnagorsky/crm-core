@@ -78,10 +78,12 @@ describe.skipIf(!url)('loyalty expiring notice on PostgreSQL', () => {
             : (target as unknown as Record<PropertyKey, unknown>)[key],
     }) as never;
     const publisher = new DomainEventPublisher({} as never);
+    let serial = 0;
+    const counters = { next: async () => ++serial } as never;
     const none = {} as never;
     const journal = new LoyaltyJournalService();
-    const certificates = new CertificateLedgerService(none, journal);
-    const ledger = new AbonementLedgerService(none, journal);
+    const certificates = new CertificateLedgerService(counters, journal);
+    const ledger = new AbonementLedgerService(counters, journal);
     const ledgerFacade = new LoyaltyLedgerFacade(journal, publisher, certificates, ledger);
     const loyalty = new LoyaltyFacade(
       ledgerFacade,
@@ -143,6 +145,7 @@ describe.skipIf(!url)('loyalty expiring notice on PostgreSQL', () => {
     });
     const order = await tx.order.create({
       data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         clientId: client.id,
         currency: 'BYN',

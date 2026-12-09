@@ -4,6 +4,7 @@ import { FileResponseDto } from '../../../shared/dto/file-response.dto.js';
 import { StaffStatus } from '../enums/staff-status.enum.js';
 import { StaffEmploymentType } from '../enums/staff-employment-type.enum.js';
 import { StaffPayoutMethod } from '../enums/staff-payout-method.enum.js';
+import { StaffListFlags } from '../interfaces/staff-list-flags.interface.js';
 import { ReviewStaffSummary } from '../../reviews/interfaces/review-staff-summary.interface.js';
 import { ReviewStaffSummaryDto } from '../../reviews/dto/review-staff-summary.dto.js';
 
@@ -79,6 +80,30 @@ export class StaffResponseDto {
   priceLevelId: string | null;
 
   @ApiProperty({
+    type: Boolean,
+    description:
+      'Shown in public online booking (page, widget, any master). The cabinet booking and calendar ignore it.',
+  })
+  onlineBooking: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    description:
+      'Only in the staff list: an active member has no shift in the current week of the location.',
+  })
+  noShiftsThisWeek?: boolean;
+
+  @ApiProperty({
+    type: String,
+    required: false,
+    nullable: true,
+    description:
+      'Only in the staff list: the day of the last shift when the schedule ends within 7 days (location time), else null.',
+  })
+  scheduleEndsOn?: string | null;
+
+  @ApiProperty({
     type: () => ReviewStaffSummaryDto,
     nullable: true,
     description: 'Published reviews of this member; null while there are none',
@@ -94,6 +119,7 @@ export class StaffResponseDto {
   static fromEntity(
     staff: StaffWithServiceCount,
     reviewSummary: ReviewStaffSummary | null = null,
+    flags?: StaffListFlags,
   ): StaffResponseDto {
     const dto = new StaffResponseDto();
     dto.id = staff.id;
@@ -118,6 +144,11 @@ export class StaffResponseDto {
     dto.payoutMethod = staff.payoutMethod;
     dto.payoutNote = staff.payoutNote;
     dto.priceLevelId = staff.priceLevelId;
+    dto.onlineBooking = staff.onlineBooking;
+    if (flags) {
+      dto.noShiftsThisWeek = flags.noShiftsThisWeek;
+      dto.scheduleEndsOn = flags.scheduleEndsOn;
+    }
     dto.reviewSummary = reviewSummary
       ? ReviewStaffSummaryDto.fromSummary(reviewSummary)
       : null;

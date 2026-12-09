@@ -71,6 +71,16 @@ export class BookingPagesService {
     });
   }
 
+  async hasPublished(locationId: string): Promise<boolean> {
+    return (await this.db.bookingPage.count({
+      where: {
+        locationId,
+        status: BookingChannelStatus.PUBLISHED,
+        location: ACTIVE_LOCATION_WHERE,
+      },
+    })) > 0;
+  }
+
   async findInLocation(
     locationId: string,
     pageId: string,

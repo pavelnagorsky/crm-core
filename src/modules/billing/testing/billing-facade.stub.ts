@@ -6,6 +6,7 @@ export function createBillingFacadeStub(): BillingFacade {
   return {
     startSubscription: vi.fn().mockResolvedValue(undefined),
     assertUsageIncreaseAllowed: vi.fn().mockResolvedValue(undefined),
+    usageLimit: vi.fn().mockResolvedValue(null),
     isOnlineBookingOpen: vi.fn().mockResolvedValue(true),
     cancelOpenPayments: vi.fn().mockResolvedValue(undefined),
   } as unknown as BillingFacade;

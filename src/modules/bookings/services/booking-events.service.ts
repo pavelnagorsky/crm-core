@@ -19,6 +19,7 @@ import { DomainEventType } from '../../domain-events/interfaces/domain-event-typ
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
+import { CancellationInitiator } from '../enums/cancellation-initiator.enum.js';
 import {
   BookingCancelled,
   BookingCompleted,
@@ -67,8 +68,9 @@ export class BookingEventsService {
       booking,
       actor,
       BookingCreated,
-      { bookingId: booking.id, status: booking.status },
+      { bookingId: booking.id, number: booking.number, status: booking.status },
       this.audit(booking, AuditEvent.BOOKING_CREATED, AuditActionType.CREATE, {
+        number: booking.number,
         items: booking.items.map((item) => ({
           serviceName: item.serviceTitle,
           staffName: item.staffName,
@@ -290,6 +292,7 @@ export class BookingEventsService {
     );
   }
 
+  /** `initiator` - who decided to cancel (P1); the journal falls back to the channel without it. */
   cancelled(
     tx: Tx,
     old: BookingWithItems,
@@ -298,6 +301,7 @@ export class BookingEventsService {
     reason: string | null,
     removedDraftProductItems: Record<string, unknown>[],
     payrollNote: string | null = null,
+    initiator?: CancellationInitiator,
   ): Promise<void> {
     return this.publish(
       tx,
@@ -308,10 +312,12 @@ export class BookingEventsService {
         bookingId: old.id,
         before: toBookingBefore(old),
         reason,
+        ...(initiator ? { initiator } : {}),
         ...noteOf(payrollNote),
       },
       this.audit(old, AuditEvent.BOOKING_CANCELLED, AuditActionType.MODIFY, {
         cancelledBy,
+        ...(initiator ? { initiator } : {}),
         reason: reason ?? undefined,
         removedDraftProductItems,
       }),

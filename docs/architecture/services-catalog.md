@@ -63,6 +63,8 @@ flowchart TD
 
 [Миграция 20261118120000_product_purpose](../../src/database/migrations/20261118120000_product_purpose/migration.sql) добавляет в конец `InventoryStockView` колонки назначения товара `isForSale` и `isForInternalUse`. `CREATE OR REPLACE VIEW` позволяет добавлять колонки только в конец списка.
 
+[Миграция 20261208190200_inventory_stock_view_category](../../src/database/migrations/20261208190200_inventory_stock_view_category/migration.sql) добавляет в конец `InventoryStockView` колонку `categoryId` товара: по ней фильтруется список остатков.
+
 View управляются SQL-миграциями и читаются через Prisma `$queryRaw`; деклараций `view` в `schema.prisma` нет. В начале схемы оставлена ссылка на миграцию и этот документ. Не нужно создавать вместо view Prisma `model`: это превратило бы представление в таблицу.
 
 После настройки `DATABASE_URL` для новой PostgreSQL-базы с поддержкой ICU выполните из корня репозитория:

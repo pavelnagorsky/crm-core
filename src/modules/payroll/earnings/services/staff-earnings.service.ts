@@ -40,6 +40,7 @@ import {
   manualEarningRequestHash,
   periodCorrectionRequestHash,
 } from '../rules/earning-request-hash.rules.js';
+import { StaffEarningsDayTotal } from '../interfaces/staff-earnings-day-total.interface.js';
 import { StaffEarningWriterService } from './staff-earning-writer.service.js';
 
 @Injectable()
@@ -308,6 +309,38 @@ export class StaffEarningsService {
       this.db.staffEarning.count({ where }),
     ]);
     return { items, totalItems };
+  }
+
+  /** The member has any earning, whatever its type or period: the card cannot be deleted. */
+  async hasAny(staffId: string): Promise<boolean> {
+    return (
+      (await this.db.staffEarning.count({ where: { staffId }, take: 1 })) > 0
+    );
+  }
+
+  /** Earnings of one member per day from `from` to `to`, both included. */
+  async dayTotals(
+    locationId: string,
+    staffId: string,
+    from: Date,
+    to: Date,
+  ): Promise<StaffEarningsDayTotal[]> {
+    const rows = await this.db.staffEarning.groupBy({
+      by: ['earnedOn'],
+      where: {
+        location: ACTIVE_LOCATION_WHERE,
+        locationId,
+        staffId,
+        earnedOn: { gte: from, lte: to },
+      },
+      _sum: { amount: true },
+      _count: { _all: true },
+    });
+    return rows.map((row) => ({
+      day: TimeUtils.dateOnlyStr(row.earnedOn),
+      total: row._sum.amount ?? MoneyUtils.decimal(0),
+      count: row._count._all,
+    }));
   }
 
   async searchByPeriod(

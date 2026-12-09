@@ -1,7 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { FinanceSummary } from '../interfaces/finance-summary.interface.js';
 import { FinanceMoneyDto } from './finance-money.dto.js';
-import { FinanceNotSpecifiedDto } from './finance-not-specified.dto.js';
 import { FinanceRefundsDto } from './finance-refunds.dto.js';
 
 export class FinanceSummaryResponseDto {
@@ -27,9 +26,6 @@ export class FinanceSummaryResponseDto {
   @ApiProperty({ type: () => FinanceRefundsDto })
   refunds: FinanceRefundsDto;
 
-  @ApiProperty({ type: () => FinanceNotSpecifiedDto })
-  notSpecified: FinanceNotSpecifiedDto;
-
   static fromSummary(summary: FinanceSummary): FinanceSummaryResponseDto {
     return Object.assign(new FinanceSummaryResponseDto(), {
       from: summary.from,
@@ -38,7 +34,6 @@ export class FinanceSummaryResponseDto {
       timezone: summary.timezone,
       money: FinanceMoneyDto.fromTotals(summary.money),
       refunds: FinanceRefundsDto.fromTotals(summary.money),
-      notSpecified: FinanceNotSpecifiedDto.fromResult(summary.notSpecified),
     });
   }
 }

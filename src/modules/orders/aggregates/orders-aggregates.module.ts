@@ -1,0 +1,25 @@
+import { Module } from '@nestjs/common';
+import { BookingsAggregatesModule } from '../../bookings/aggregates/bookings-aggregates.module.js';
+import { LocationModule } from '../../location/location.module.js';
+import { ClientOrderStatsService } from './services/client-order-stats.service.js';
+import { OrdersAggregatesService } from './services/orders-aggregates.service.js';
+import { StaffSalesHistoryService } from './services/staff-sales-history.service.js';
+
+/**
+ * Read-only sums over orders for analytics, the client card, the client read model and staff
+ * screens. A module of its own, so clients and staff take it without importing OrdersModule.
+ */
+@Module({
+  imports: [BookingsAggregatesModule, LocationModule],
+  providers: [
+    ClientOrderStatsService,
+    OrdersAggregatesService,
+    StaffSalesHistoryService,
+  ],
+  exports: [
+    ClientOrderStatsService,
+    OrdersAggregatesService,
+    StaffSalesHistoryService,
+  ],
+})
+export class OrdersAggregatesModule {}

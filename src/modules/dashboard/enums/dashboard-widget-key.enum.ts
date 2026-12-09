@@ -14,8 +14,8 @@ export enum DashboardWidgetKey {
   REVENUE_COMPLETED = 'REVENUE_COMPLETED',
 
   /**
-   * Pie chart of actual revenue by sale type: SERVICE (including bundles), PRODUCT.
-   * Uses completed bookings and posted product sales, matching REVENUE_COMPLETED.
+   * Pie chart of revenue by kind: net services and products plus certificates and abonements sold.
+   * Certificate and abonement payments reduce service/product rows; item values add up to total revenue.
    * `breakdown.items` contains each type's amount and `sharePct`; total is their sum.
    * Currency is `meta.currency`. No topN limit or previous-period comparison.
    */
@@ -29,8 +29,8 @@ export enum DashboardWidgetKey {
   REVENUE_SERIES = 'REVENUE_SERIES',
 
   /**
-   * Big number: actual revenue per commercial event. A completed booking and any linked
-   * product orders count once; a standalone posted order counts once. Currency is `meta.currency`.
+   * Big number: total revenue per completed visit. Standalone product sales contribute to revenue
+   * but do not increase the visit count. Currency is `meta.currency`.
    */
   AVG_TICKET = 'AVG_TICKET',
 

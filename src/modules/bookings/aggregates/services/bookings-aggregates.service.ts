@@ -8,7 +8,6 @@ import { AggregateRange } from '../../interfaces/aggregate-range.interface.js';
 import { AggregateSeriesRange } from '../../interfaces/aggregate-series-range.interface.js';
 import { AggregateSnapshot } from '../../interfaces/aggregate-snapshot.interface.js';
 import { HeatmapCell } from '../../interfaces/heatmap-cell.interface.js';
-import { OccupancyBookedHours } from '../../interfaces/occupancy-booked-hours.interface.js';
 import { SeriesRow } from '../../interfaces/series-row.interface.js';
 import { ServiceCount } from '../../interfaces/service-count.interface.js';
 import { ChannelCount } from '../../interfaces/channel-count.interface.js';
@@ -430,42 +429,4 @@ export class BookingsAggregatesService {
     return MoneyUtils.decimal(rows[0]?.total);
   }
 
-  /**
-   * Booked minutes for the occupancy numerator, split at `now`. Past held = bookings that already
-   * happened and were not cancelled/no-show; future = confirmed bookings still to come. Cancelled
-   * and no-show visits are excluded from both - an empty chair does not count as occupied.
-   */
-  async occupancyBookedMinutes(
-    range: AggregateRange,
-    now: Date,
-  ): Promise<OccupancyBookedHours> {
-    const heldPast = [
-      BookingStatus.COMPLETED,
-      BookingStatus.CONFIRMED,
-      BookingStatus.PENDING,
-    ];
-    const rows = await this.db.$queryRaw<
-      Array<{ pastHeld: bigint; futureConfirmed: bigint }>
-    >(
-      Prisma.sql`
-        SELECT
-          COALESCE(SUM(bi."serviceDuration") FILTER (
-            WHERE b."startAt" < ${now}::timestamptz AT TIME ZONE 'UTC'
-              AND b."status"::text IN (${Prisma.join(heldPast.map((s) => Prisma.sql`${s}`))})
-          ), 0)::bigint AS "pastHeld",
-          COALESCE(SUM(bi."serviceDuration") FILTER (
-            WHERE b."startAt" >= ${now}::timestamptz AT TIME ZONE 'UTC'
-              AND b."status"::text = ${BookingStatus.CONFIRMED}
-          ), 0)::bigint AS "futureConfirmed"
-        FROM "Booking" b
-        JOIN "BookingItem" bi ON bi."bookingId" = b."id"
-        WHERE ${whereClause(range)}
-          AND ${itemScopeClause(range, 'bi')}
-      `,
-    );
-    return {
-      pastHeldMinutes: Number(rows[0]?.pastHeld ?? 0),
-      futureConfirmedMinutes: Number(rows[0]?.futureConfirmed ?? 0),
-    };
-  }
 }

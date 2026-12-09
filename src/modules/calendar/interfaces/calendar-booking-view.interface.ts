@@ -3,6 +3,7 @@ import type { PaymentStatus } from '../../payments/enums/payment-status.enum.js'
 
 export interface CalendarBookingView {
   id: string;
+  number: number;
   entityId: string;
   status: BookingStatus;
   paymentStatus: PaymentStatus;
@@ -10,6 +11,11 @@ export interface CalendarBookingView {
   staffName: string;
   clientName: string;
   clientPhone: string | null;
+  isNewClient: boolean;
+  /** The client left a comment with the booking. */
+  hasClientComment: boolean;
+  /** Booked online (booking page or widget), not in the cabinet. */
+  isOnline: boolean;
   /** The latest SMS of the booking failed, was not delivered or its fate is unknown. */
   smsProblem: boolean;
   serviceTitles: string[];

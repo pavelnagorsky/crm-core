@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { InventoryMovement, Location } from '@prisma/client';
+import {
+  InventoryDocumentType,
+  InventoryMovementType,
+  Location,
+} from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { ExportService } from '../../../../shared/export/export.service.js';
 import { labelOf } from '../../../../shared/i18n/label-of.js';
@@ -21,6 +25,7 @@ import { InventoryExportRequestDto } from '../dto/inventory-export-request.dto.j
 import { InventoryMovementExportRequestDto } from '../dto/inventory-movement-export-request.dto.js';
 import { InventoryStatementExportRequestDto } from '../dto/inventory-statement-export-request.dto.js';
 import { InventoryBalanceView } from '../../interfaces/inventory-balance-view.interface.js';
+import { InventoryMovementView } from '../../interfaces/inventory-movement-view.interface.js';
 import { InventoryFacade } from '../../inventory.facade.js';
 
 type InventoryBalanceRow = {
@@ -32,6 +37,9 @@ type InventoryBalanceRow = {
   averageUnitCost: string;
   stockValue: string;
   currency: string;
+  soldLast30Days: string;
+  writtenOffLast30Days: string;
+  daysLeft: string;
   reorderLevel: string;
   lowStock: string;
   outOfStock: string;
@@ -50,8 +58,8 @@ type InventoryMovementRow = {
   currency: string;
   quantityBefore: string;
   quantityAfter: string;
-  documentId: string;
-  orderId: string;
+  document: string;
+  caption: string;
   id: string;
   createdAt: string;
 };
@@ -81,6 +89,9 @@ export class InventoryExportService {
       { header: inventory.averageUnitCost, key: 'averageUnitCost' },
       { header: inventory.stockValue, key: 'stockValue' },
       { header: messages.documents.common.currency, key: 'currency' },
+      { header: inventory.soldLast30Days, key: 'soldLast30Days' },
+      { header: inventory.writtenOffLast30Days, key: 'writtenOffLast30Days' },
+      { header: inventory.daysLeft, key: 'daysLeft' },
       { header: inventory.reorderLevel, key: 'reorderLevel' },
       { header: inventory.lowStock, key: 'lowStock' },
       { header: inventory.outOfStock, key: 'outOfStock' },
@@ -120,13 +131,13 @@ export class InventoryExportService {
       { header: common.currency, key: 'currency' },
       { header: inventory.balanceBefore, key: 'quantityBefore' },
       { header: inventory.balanceAfter, key: 'quantityAfter' },
-      { header: inventory.document, key: 'documentId' },
-      { header: inventory.order, key: 'orderId' },
+      { header: inventory.document, key: 'document' },
+      { header: inventory.caption, key: 'caption' },
       { header: common.id, key: 'id' },
       { header: common.createdAt, key: 'createdAt' },
     ];
     const location = await this.locations.findById(locationId);
-    return this.exports.table<InventoryMovement, InventoryMovementRow>({
+    return this.exports.table<InventoryMovementView, InventoryMovementRow>({
       basename: 'inventory-movements',
       sheet: inventory.movementsSheet,
       timezone: location.timezone,
@@ -282,6 +293,9 @@ export class InventoryExportService {
       averageUnitCost: MoneyUtils.format(item.averageUnitCost),
       stockValue: MoneyUtils.format(item.stockValue),
       currency,
+      soldLast30Days: QuantityUtils.format(item.soldLast30Days),
+      writtenOffLast30Days: QuantityUtils.format(item.writtenOffLast30Days),
+      daysLeft: item.daysLeft === null ? '' : String(item.daysLeft),
       reorderLevel: QuantityUtils.format(item.reorderLevel),
       lowStock: item.lowStock ? inventory.yes : inventory.no,
       outOfStock: item.outOfStock ? inventory.yes : inventory.no,
@@ -304,7 +318,7 @@ export class InventoryExportService {
   }
 
   private toMovementRow(
-    item: InventoryMovement,
+    item: InventoryMovementView,
     messages: I18nLocale,
     { currency, timezone }: Pick<Location, 'currency' | 'timezone'>,
   ): InventoryMovementRow {
@@ -319,11 +333,52 @@ export class InventoryExportService {
       currency,
       quantityBefore: QuantityUtils.format(item.quantityBefore),
       quantityAfter: QuantityUtils.format(item.quantityAfter),
-      documentId: item.documentId ?? '',
-      orderId: item.orderId ?? '',
+      document: this.movementTitle(item, messages),
+      caption: this.movementCaption(item, messages, currency),
       id: item.id,
       createdAt: TimeUtils.zonedDateTimeStr(item.createdAt, timezone),
     };
+  }
+
+  /** «Приход №17», «Продажа №412»: what caused the movement. */
+  private movementTitle(
+    item: InventoryMovementView,
+    messages: I18nLocale,
+  ): string {
+    if (item.document)
+      return `${labelOf(messages.inventoryDocumentType, item.document.type)} №${item.document.number}`;
+    if (item.order)
+      return `${labelOf(messages.inventoryMovementType, InventoryMovementType.SALE)} №${item.order.number}`;
+    return '';
+  }
+
+  /** What follows the title: supplier and price, reason, the other location, client. */
+  private movementCaption(
+    item: InventoryMovementView,
+    messages: I18nLocale,
+    currency: string,
+  ): string {
+    const inventory = messages.documents.inventory;
+    const { document, order } = item;
+    const parts: (string | null)[] = [];
+    if (document?.type === InventoryDocumentType.RECEIPT)
+      parts.push(
+        document.supplierName,
+        `${MoneyUtils.format(item.unitCost)} ${currency}`,
+      );
+    else if (document?.type === InventoryDocumentType.TRANSFER)
+      parts.push(
+        item.counterpartLocationName &&
+          `${
+            item.locationId === item.sourceLocationId
+              ? inventory.captionTo
+              : inventory.captionFrom
+          } ${item.counterpartLocationName}`,
+      );
+    else if (document) parts.push(document.reason);
+    else if (order)
+      parts.push(order.clientName, order.bookingId && inventory.captionInVisit);
+    return parts.filter(Boolean).join(' · ');
   }
 
   private applyInventoryStatementTableStyle(row: ExcelJS.Row): void {

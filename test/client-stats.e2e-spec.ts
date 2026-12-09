@@ -3,6 +3,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import {
   BookingChannel,
   BookingStatus,
+  CancellationInitiator,
   CancelledBy,
   OrderItemStatus,
   OrderItemType,
@@ -158,6 +159,7 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
       const endAt = new Date(startAt.getTime() + 3_600_000);
       const created = await tx.booking.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId,
           clientId,
           startAt,
@@ -168,6 +170,13 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
           clientLastName: `Test ${next()}`,
           deletedAt: extra.deletedAt ?? null,
           cancelledBy: extra.cancelledBy ?? null,
+          // Who decided the cancellation follows the channel here, as the migration fills it.
+          cancellationInitiator:
+            extra.cancelledBy === undefined
+              ? null
+              : extra.cancelledBy === CancelledBy.CLIENT
+                ? CancellationInitiator.CLIENT
+                : CancellationInitiator.SALON,
         },
       });
       for (const [index, item] of items.entries()) {
@@ -221,6 +230,7 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
       )!.currency;
       const created = await tx.order.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId: data.locationId,
           clientId: data.clientId,
           bookingId: data.bookingId ?? null,
@@ -351,7 +361,22 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
         },
       });
 
-    const bookingStats = new ClientBookingStatsService(tx as never);
+    const locationStats = {
+      getLocale: async () => ({ timezone: 'UTC', currency: 'BYN' }),
+      currenciesFor: async (ids: readonly string[]) =>
+        new Map(
+          (
+            await tx.location.findMany({
+              where: { id: { in: [...ids] } },
+              select: { id: true, currency: true },
+            })
+          ).map((row) => [row.id, row.currency]),
+        ),
+    };
+    const bookingStats = new ClientBookingStatsService(
+      tx as never,
+      locationStats as never,
+    );
     const stats = new ClientStatsService(
       new ClientsService(tx as never, { emit: () => true } as never),
       {
@@ -362,7 +387,11 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
           }),
       } as never,
       bookingStats,
-      new ClientOrderStatsService(tx as never, bookingStats),
+      new ClientOrderStatsService(
+        tx as never,
+        bookingStats,
+        locationStats as never,
+      ),
       new ClientReviewStatsService(tx as never),
       new StaffAccessService({
         resolveOwnProfile: async () => {
@@ -1080,7 +1109,6 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
         tx as never,
         new BookingsAggregatesService(tx as never),
         new ClientRevenueAggregatesService(tx as never),
-        {} as never,
       );
       const range = {
         locationIds: [w.here.id],

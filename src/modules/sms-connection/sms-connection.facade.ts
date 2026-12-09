@@ -3,6 +3,7 @@ import { SmsProviderKind } from '@prisma/client';
 import { SmsServiceError } from '../../shared/sms/enums/sms-service-error.enum.js';
 import { SmsConnectionDto } from './dto/sms-connection.dto.js';
 import { ActiveSmsConnection } from './interfaces/active-sms-connection.interface.js';
+import { SmsConnectionHealth } from './interfaces/sms-connection-health.interface.js';
 import { SmsConnectionService } from './services/sms-connection.service.js';
 
 /** What client notifications need from a location's SMS connection. */
@@ -40,5 +41,9 @@ export class SmsConnectionFacade {
 
   hasActive(locationId: string): Promise<boolean> {
     return this.connections.hasActive(locationId);
+  }
+
+  health(locationId: string): Promise<SmsConnectionHealth> {
+    return this.connections.health(locationId);
   }
 }

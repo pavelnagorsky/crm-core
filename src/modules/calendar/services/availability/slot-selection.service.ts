@@ -37,7 +37,7 @@ export class SlotSelectionService {
       manual && !dto.bundleId && !dto.serviceId && !dto.serviceIds?.length;
     const [business, selection] = await Promise.all([
       this.locationService.getBookingSettings(locationId),
-      startOnly ? null : this.resolveSlotSelection(locationId, dto),
+      startOnly ? null : this.resolveSlotSelection(locationId, dto, manual),
     ]);
 
     if (!business) throw new NotFoundException('Location not found');
@@ -93,6 +93,7 @@ export class SlotSelectionService {
   private async resolveSlotSelection(
     locationId: string,
     dto: AvailableSlotsRequestDto,
+    manual: boolean,
   ): Promise<CalendarSlotSelection> {
     if (dto.bundleId && (dto.serviceIds?.length || dto.serviceId)) {
       throw new AppException(
@@ -115,6 +116,7 @@ export class SlotSelectionService {
           dto.staffId,
           dto.staffAssignments,
         ),
+        manual,
       );
       return {
         candidateStaff: this.uniqueCandidates(candidatesByService),
@@ -147,6 +149,7 @@ export class SlotSelectionService {
         dto.staffId,
         dto.staffAssignments,
       ),
+      manual,
     );
     return {
       candidateStaff: this.uniqueCandidates(candidatesByService),
@@ -163,8 +166,12 @@ export class SlotSelectionService {
     locationId: string,
     serviceIds: string[],
     requested: ReadonlyMap<string, string>,
+    manual: boolean,
   ): Promise<Map<string, CalendarSlotCandidate[]>> {
-    const directory = await this.staff.listActiveWithServices(locationId);
+    // The public booking offers only masters shown in online booking; the cabinet offers all.
+    const directory = manual
+      ? await this.staff.listActiveWithServices(locationId)
+      : await this.staff.listOnlineWithServices(locationId);
     return new Map(
       [...new Set(serviceIds)].map((serviceId) => {
         const staffId = requested.get(serviceId);

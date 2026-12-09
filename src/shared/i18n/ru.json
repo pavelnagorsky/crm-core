@@ -780,6 +780,12 @@
     "APPROVED": "Утверждён",
     "PAID": "Выплачен"
   },
+  "inventoryDocumentType": {
+    "RECEIPT": "Приход",
+    "WRITE_OFF": "Списание",
+    "ADJUSTMENT": "Корректировка",
+    "TRANSFER": "Перемещение"
+  },
   "inventoryMovementType": {
     "RECEIPT": "Приход",
     "TRANSFER_IN": "Перемещение (приход)",
@@ -853,6 +859,11 @@
       "notes": "Заметки",
       "genderMale": "Мужской",
       "genderFemale": "Женский",
+      "visitsCount": "Визиты",
+      "lastVisitAt": "Последний визит",
+      "lastStaffName": "Последний мастер",
+      "nextBookingAt": "Следующая запись",
+      "spend": "Потрачено",
       "acquisitionSource": "Источник привлечения",
       "servicesDiscountPercent": "Скидка на услуги, %",
       "productsDiscountPercent": "Скидка на товары, %"
@@ -903,6 +914,7 @@
     },
     "bookings": {
       "sheet": "Записи",
+      "serialNumber": "№",
       "startAt": "Начало",
       "endAt": "Конец",
       "status": "Статус",
@@ -951,16 +963,19 @@
       "product": "Товар",
       "sku": "Артикул",
       "unit": "Ед.",
-      "baseUnit": "БЕИ",
+      "baseUnit": "Ед.",
       "balancesSheet": "Остатки",
       "barcode": "Штрихкод",
       "quantityOnHand": "Остаток",
-      "averageUnitCost": "Учетная стоимость / БЕИ",
+      "averageUnitCost": "Учётная стоимость за ед.",
       "stockValue": "Учетная стоимость остатка",
       "reorderLevel": "Минимальный остаток",
       "lowStock": "Ниже минимального остатка",
       "outOfStock": "Нет в наличии",
       "updatedAt": "Обновлён",
+      "soldLast30Days": "Продано за 30 дней",
+      "writtenOffLast30Days": "Списано за 30 дней",
+      "daysLeft": "Хватит на, дней",
       "yes": "Да",
       "no": "Нет",
       "openingQuantity": "Остаток на начало",
@@ -969,7 +984,7 @@
       "periodValue": "Оборот себестоимости",
       "closingValue": "Себестоимость на конец",
       "unitCost": "Себестоимость",
-      "accountingUnitCost": "Учетная стоимость / БЕИ",
+      "accountingUnitCost": "Учётная стоимость за ед.",
       "accountingCost": "Учетная стоимость изменения",
       "quantityBefore": "Было",
       "quantityAfter": "Стало",
@@ -981,7 +996,10 @@
       "responsibleWarehouse": "Ответственный от склада",
       "signature": "Подпись",
       "document": "Документ",
-      "order": "Заказ",
+      "caption": "Подпись",
+      "captionInVisit": "в визите",
+      "captionTo": "в",
+      "captionFrom": "из",
       "purpose": "Назначение",
       "purposeBoth": "Для продажи и расходник",
       "purposes": {
@@ -992,7 +1010,12 @@
   },
   "cancelledBy": {
     "BUSINESS": "бизнес",
-    "CLIENT": "клиент"
+    "CLIENT": "клиент",
+    "STAFF": "салон"
+  },
+  "cancellationInitiator": {
+    "CLIENT": "Отменил клиент",
+    "SALON": "Отменил салон"
   },
   "businessType": {
     "BARBERSHOP": "Барбершоп",
@@ -1217,6 +1240,7 @@
       "employeeNumber": "Табельный номер",
       "payoutMethod": "Способ выплаты",
       "payoutNote": "Реквизиты выплаты",
+      "onlineBooking": "Показывать в онлайн-записи",
       "compensation": "Правила оплаты",
       "effectiveFrom": "Действует с",
       "serviceCommissionPercent": "Процент с услуг",

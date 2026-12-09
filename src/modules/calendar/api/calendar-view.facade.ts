@@ -8,7 +8,9 @@ import { BookingCalendarReadService } from '../../bookings/services/read/booking
 import { LocationService } from '../../location/services/location.service.js';
 import { CalendarFacade } from '../calendar.facade.js';
 import { AvailableSlotsDayDto } from '../dto/available-slots-day.dto.js';
+import { BlockConflictsRequestDto } from '../dto/block-conflicts-request.dto.js';
 import { GetCalendarRequestDto } from '../dto/get-calendar-request.dto.js';
+import { BlockConflicts } from '../interfaces/block-conflicts.interface.js';
 import { GetCalendarResponseDto } from '../dto/get-calendar-response.dto.js';
 import { ManualAvailableSlotsRequestDto } from '../dto/manual-available-slots-request.dto.js';
 
@@ -37,6 +39,15 @@ export class CalendarViewFacade {
       dto.staffIds,
     );
     return this.calendar.getCalendar(locationId, dto, feed);
+  }
+
+  /** Visits that would end up inside a block before it is saved (C1). */
+  async blockConflicts(
+    locationId: string,
+    dto: BlockConflictsRequestDto,
+  ): Promise<BlockConflicts> {
+    const intervals = await this.calendar.expandBlockIntervals(locationId, dto);
+    return this.bookings.visitsOverlapping(locationId, intervals);
   }
 
   async getManualAvailableSlots(

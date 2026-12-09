@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { BookingsAggregatesModule } from '../bookings/aggregates/bookings-aggregates.module.js';
+import { BrandCountersModule } from '../brand/counters/brand-counters.module.js';
 import { BookingVisitsModule } from '../bookings/visits/booking-visits.module.js';
 import { ClientsModule } from '../clients/clients.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
@@ -10,8 +10,7 @@ import { PaymentsModule } from '../payments/payments.module.js';
 import { PricingModule } from '../pricing/pricing.module.js';
 import { ProductsModule } from '../products/products.module.js';
 import { StaffModule } from '../staff/staff.module.js';
-import { ClientOrderStatsService } from './aggregates/services/client-order-stats.service.js';
-import { OrdersAggregatesService } from './aggregates/services/orders-aggregates.service.js';
+import { OrdersAggregatesModule } from './aggregates/orders-aggregates.module.js';
 import { OrderPricingCalculator } from './calculators/order-pricing.calculator.js';
 import { OrdersController } from './controllers/orders.controller.js';
 import { OrderPaymentsFacade } from './order-payments.facade.js';
@@ -40,7 +39,8 @@ import { OrderReturnService } from './services/order-return.service.js';
 
 @Module({
   imports: [
-    BookingsAggregatesModule,
+    OrdersAggregatesModule,
+    BrandCountersModule,
     BookingVisitsModule,
     LocationModule,
     LoyaltyModule,
@@ -77,16 +77,12 @@ import { OrderReturnService } from './services/order-return.service.js';
     OrderPaymentCorrectionService,
     OrderPaymentTrackingService,
     OrderStateRules,
-    OrdersAggregatesService,
     ClientOrderHistoryService,
-    ClientOrderStatsService,
   ],
   exports: [
     OrdersFacade,
     OrderPaymentsFacade,
-    OrdersAggregatesService,
     ClientOrderHistoryService,
-    ClientOrderStatsService,
   ],
 })
 export class OrdersModule {}

@@ -10,10 +10,12 @@ import {
   CLIENT_IMPORT_MAX_ROWS,
 } from '../constants/clients-import.constants.js';
 import { ClientImportFileReason } from '../enums/client-import-file-reason.enum.js';
+import { ClientImportRowReason } from '../enums/client-import-row-reason.enum.js';
 import {
   CLIENT_SHEET_COLUMNS,
   ClientSheetColumn,
 } from '../enums/client-sheet-column.enum.js';
+import { ClientImportFailedRow } from '../interfaces/client-import-failed-row.interface.js';
 import { ClientImportRow } from '../interfaces/client-import-row.interface.js';
 import { ClientImportUpload } from '../interfaces/client-import-upload.interface.js';
 import { ClientSheetReadResult } from '../interfaces/client-sheet-read-result.interface.js';
@@ -75,6 +77,15 @@ const GENDER_TO_CODE: Record<string, string> = {
 
 type SheetCells = Record<ClientSheetColumn, string>;
 
+/** Cells of one sheet row with its number on the sheet. */
+type SheetRow = { row: number; cells: SheetCells };
+
+/** A row read as a client, or the first problem that skips it. */
+type RowOutcome = { row: ClientImportRow } | { reason: ClientImportRowReason };
+
+/** A field read from its cell, or the reason it cannot be. */
+type FieldOutcome<T> = { value: T } | { reason: ClientImportRowReason };
+
 @Injectable()
 export class ClientsSheetService {
   async read(
@@ -87,7 +98,7 @@ export class ClientsSheetService {
     const parsed = await this.parse(file.buffer);
     if (!parsed.ok) return parsed;
 
-    return { ok: true, ...this.validate(parsed.cells) };
+    return { ok: true, ...this.validate(parsed.rows) };
   }
 
   private fileReason(
@@ -103,7 +114,7 @@ export class ClientsSheetService {
   private async parse(
     buffer: Buffer,
   ): Promise<
-    | { ok: true; cells: SheetCells[] }
+    | { ok: true; rows: SheetRow[] }
     | Extract<ClientSheetReadResult, { ok: false }>
   > {
     const grid = await XlsxUtils.read(buffer);
@@ -121,46 +132,47 @@ export class ClientsSheetService {
       };
     }
 
-    const cells: SheetCells[] = [];
+    const rows: SheetRow[] = [];
     for (let rowNumber = 2; rowNumber <= grid.rowCount; rowNumber += 1) {
-      const row = this.readRow(grid.row(rowNumber), columns);
-      if (CLIENT_SHEET_COLUMNS.every((key) => row[key] === '')) continue;
-      cells.push(row);
-      if (cells.length > CLIENT_IMPORT_MAX_ROWS) {
+      const cells = this.readRow(grid.row(rowNumber), columns);
+      if (CLIENT_SHEET_COLUMNS.every((key) => cells[key] === '')) continue;
+      rows.push({ row: rowNumber, cells });
+      if (rows.length > CLIENT_IMPORT_MAX_ROWS) {
         return { ok: false, reason: ClientImportFileReason.TOO_MANY_ROWS };
       }
     }
 
-    if (cells.length === 0)
+    if (rows.length === 0)
       return { ok: false, reason: ClientImportFileReason.EMPTY };
-    return { ok: true, cells };
+    return { ok: true, rows };
   }
 
-  private validate(rawRows: SheetCells[]): {
+  private validate(sheetRows: SheetRow[]): {
     rows: ClientImportRow[];
-    invalidCount: number;
-    duplicateCount: number;
+    failedRows: ClientImportFailedRow[];
+    mergedCount: number;
   } {
     const byPhone = new Map<string, ClientImportRow>();
-    let invalidCount = 0;
-    let duplicateCount = 0;
+    const failedRows: ClientImportFailedRow[] = [];
+    let mergedCount = 0;
 
-    for (const raw of rawRows) {
-      const row = this.toImportRow(raw);
-      if (!row) {
-        invalidCount += 1;
+    for (const sheetRow of sheetRows) {
+      const outcome = this.toImportRow(sheetRow.cells);
+      if ('reason' in outcome) {
+        failedRows.push({ row: sheetRow.row, reason: outcome.reason });
         continue;
       }
+      const { row } = outcome;
       const current = byPhone.get(row.phone);
       if (!current) {
         byPhone.set(row.phone, row);
         continue;
       }
-      duplicateCount += 1;
+      mergedCount += 1;
       byPhone.set(row.phone, this.mergeSameClient(current, row));
     }
 
-    return { rows: [...byPhone.values()], invalidCount, duplicateCount };
+    return { rows: [...byPhone.values()], failedRows, mergedCount };
   }
 
   private mergeSameClient(
@@ -182,46 +194,57 @@ export class ClientsSheetService {
     };
   }
 
-  private toImportRow(raw: SheetCells): ClientImportRow | null {
+  /** The client of a row, or the first problem in column order. */
+  private toImportRow(raw: SheetCells): RowOutcome {
     const firstName = raw[ClientSheetColumn.FIRST_NAME];
     const lastName = raw[ClientSheetColumn.LAST_NAME];
-    const phone = canonicalPhone(raw[ClientSheetColumn.PHONE]);
+    if (!firstName || !lastName)
+      return { reason: ClientImportRowReason.NAME_MISSING };
+    if (firstName.length > NAME_MAX || lastName.length > NAME_MAX)
+      return { reason: ClientImportRowReason.NAME_TOO_LONG };
 
-    if (!firstName || !lastName || !phone) return null;
-    if (firstName.length > NAME_MAX || lastName.length > NAME_MAX) return null;
-    if (!regularExpressions.phone.test(phone)) return null;
+    const typedPhone = raw[ClientSheetColumn.PHONE];
+    if (!typedPhone) return { reason: ClientImportRowReason.PHONE_MISSING };
+    const phone = canonicalPhone(typedPhone);
+    if (!phone || !regularExpressions.phone.test(phone))
+      return { reason: ClientImportRowReason.PHONE_INVALID };
 
     const email = raw[ClientSheetColumn.EMAIL] || null;
-    if (email && (email.length > EMAIL_MAX || !isEmail(email))) return null;
+    if (email && (email.length > EMAIL_MAX || !isEmail(email)))
+      return { reason: ClientImportRowReason.EMAIL_INVALID };
 
     const birthDate = this.parseBirthDate(raw[ClientSheetColumn.BIRTH_DATE]);
-    if (birthDate === undefined) return null;
+    if ('reason' in birthDate) return birthDate;
 
     const gender = this.normalizeGender(raw[ClientSheetColumn.GENDER]);
-    if (gender === undefined) return null;
+    if (gender === undefined)
+      return { reason: ClientImportRowReason.GENDER_INVALID };
 
     const notes = raw[ClientSheetColumn.NOTES] || null;
-    if (notes && notes.length > NOTES_MAX) return null;
+    if (notes && notes.length > NOTES_MAX)
+      return { reason: ClientImportRowReason.NOTES_TOO_LONG };
 
     const servicesDiscountPercent = this.parseDiscountPercent(
       raw[ClientSheetColumn.SERVICES_DISCOUNT_PERCENT],
     );
-    if (servicesDiscountPercent === undefined) return null;
     const productsDiscountPercent = this.parseDiscountPercent(
       raw[ClientSheetColumn.PRODUCTS_DISCOUNT_PERCENT],
     );
-    if (productsDiscountPercent === undefined) return null;
+    if (servicesDiscountPercent === undefined || productsDiscountPercent === undefined)
+      return { reason: ClientImportRowReason.DISCOUNT_INVALID };
 
     return {
-      firstName,
-      lastName,
-      phone,
-      email,
-      birthDate,
-      gender,
-      notes,
-      servicesDiscountPercent,
-      productsDiscountPercent,
+      row: {
+        firstName,
+        lastName,
+        phone,
+        email,
+        birthDate: birthDate.value,
+        gender,
+        notes,
+        servicesDiscountPercent,
+        productsDiscountPercent,
+      },
     };
   }
 
@@ -258,17 +281,18 @@ export class ClientsSheetService {
     return value.trim().toLowerCase().replace(/\s+/g, ' ');
   }
 
-  private parseBirthDate(value: string): string | null | undefined {
-    if (!value) return null;
+  private parseBirthDate(value: string): FieldOutcome<string | null> {
+    if (!value) return { value: null };
     const parsed = value.includes('.')
       ? parse(value, 'dd.MM.yyyy', new Date())
       : parse(value, 'yyyy-MM-dd', new Date());
     if (!isValid(parsed) || parsed.getFullYear() < BIRTH_YEAR_MIN)
-      return undefined;
+      return { reason: ClientImportRowReason.BIRTH_DATE_INVALID };
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    if (parsed > today) return undefined;
-    return format(parsed, 'yyyy-MM-dd');
+    if (parsed > today)
+      return { reason: ClientImportRowReason.BIRTH_DATE_IN_FUTURE };
+    return { value: format(parsed, 'yyyy-MM-dd') };
   }
 
   /** Empty is no discount; "7,5" and "7.5%" are read as 7.50, out-of-range gives undefined. */

@@ -89,24 +89,24 @@ inferred reliably without that evidence.
 it preserves the current value; true/false updates it without changing the
 channel, status or interval. Only `MANUAL` bookings can have `isCustomTime: true`.
 
-| Service | Responsibility |
-| --- | --- |
-| `BookingSelectionService` | Resolve active services or a bundle and quote service/product prices for the preview. Service prices come from `PricingFacade`: a fixed bundle price is split across its services in proportion to their catalog prices by the largest remainder method (shares never negative, sum exact), and each share is the line's base price. |
-| `BookingSchedulingService` | Build sequential or parallel item intervals and choose available staff, preferring the least booked when no staff is requested. |
-| `BookingCommands` | Public and manual creation: key lookup, preparation, the booking transaction. |
-| `BookingCreatePreparation` | Everything a new booking needs, read without a transaction. |
-| `VisitGuards` | Re-checks of a new visit under its locks: limits, abonements, slots with the "any staff" re-pick, the client. |
-| `BookingStore` | The idempotency lookup and the write of a new booking with its sale, products and payment. |
-| `BookingMutationService` | Update client details, notes, item prices and the source of a manual booking (a move through `BookingRescheduleService`), add draft products. |
-| `BookingClientLinkService` | Resolve a client change of a booking update and keep the clients' first booking (acquisition) right after it. |
-| `BookingRescheduleService` | Prepare moved intervals and persist booking items through one transaction path. |
-| `BookingClientService` | Client-token slot discovery, cancellation and rescheduling from the booking resolved by authentication. Preserves staff, services, durations and prices. |
-| `BookingLifecycleService` | Change status, complete elapsed bookings, cancel and soft-delete bookings with their order/payroll effects. |
-| `BookingWriteLockService` | Lock active locations and reject booking edits if status or `updatedAt` changed since reading. |
-| `BookingSlotLockService` | Acquire deduplicated staff/day advisory locks in a stable order and recheck availability using the transaction. |
-| `BookingEventsService` | Build booking audit payloads and send creation/status notifications. |
-| `BookingPaymentService` | Pay a visit: complete a started visit, confirm product lines and record the payment through `PaymentsFacade` in the caller's transaction. Undo a payment just recorded through `OrderPaymentsFacade.undoVisitPayment`. |
-| `BookingPaymentReadService` | Amount due, active journal, payment tracking (`tracked`, by `startAt`) and draft product count of visits for the booking card and the calendar, in batches. |
+| Service                     | Responsibility                                                                                                                                                                                                                                                                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `BookingSelectionService`   | Resolve active services or a bundle and quote service/product prices for the preview. Service prices come from `PricingFacade`: a fixed bundle price is split across its services in proportion to their catalog prices by the largest remainder method (shares never negative, sum exact), and each share is the line's base price. |
+| `BookingSchedulingService`  | Build sequential or parallel item intervals and choose available staff, preferring the least booked when no staff is requested.                                                                                                                                                                                                      |
+| `BookingCommands`           | Public and manual creation: key lookup, preparation, the booking transaction.                                                                                                                                                                                                                                                        |
+| `BookingCreatePreparation`  | Everything a new booking needs, read without a transaction.                                                                                                                                                                                                                                                                          |
+| `VisitGuards`               | Re-checks of a new visit under its locks: limits, abonements, slots with the "any staff" re-pick, the client.                                                                                                                                                                                                                        |
+| `BookingStore`              | The idempotency lookup and the write of a new booking with its sale, products and payment.                                                                                                                                                                                                                                           |
+| `BookingMutationService`    | Update client details, notes, item prices and the source of a manual booking (a move through `BookingRescheduleService`), add draft products.                                                                                                                                                                                        |
+| `BookingClientLinkService`  | Resolve a client change of a booking update and keep the clients' first booking (acquisition) right after it.                                                                                                                                                                                                                        |
+| `BookingRescheduleService`  | Prepare moved intervals and persist booking items through one transaction path.                                                                                                                                                                                                                                                      |
+| `BookingClientService`      | Client-token slot discovery, cancellation and rescheduling from the booking resolved by authentication. Preserves staff, services, durations and prices.                                                                                                                                                                             |
+| `BookingLifecycleService`   | Change status, complete elapsed bookings, cancel and soft-delete bookings with their order/payroll effects.                                                                                                                                                                                                                          |
+| `BookingWriteLockService`   | Lock active locations and reject booking edits if status or `updatedAt` changed since reading.                                                                                                                                                                                                                                       |
+| `BookingSlotLockService`    | Acquire deduplicated staff/day advisory locks in a stable order and recheck availability using the transaction.                                                                                                                                                                                                                      |
+| `BookingEventsService`      | Build booking audit payloads and send creation/status notifications.                                                                                                                                                                                                                                                                 |
+| `BookingPaymentService`     | Pay a visit: complete a started visit, confirm product lines and record the payment through `PaymentsFacade` in the caller's transaction. Undo a payment just recorded through `OrderPaymentsFacade.undoVisitPayment`.                                                                                                               |
+| `BookingPaymentReadService` | Amount due, active journal, payment tracking (`tracked`, by `startAt`) and draft product count of visits for the booking card and the calendar, in batches.                                                                                                                                                                          |
 
 Changing `startAt`, `staffId` or item `staffAssignments` moves the existing item intervals and checks slot
 availability. Every member of the proposed team must still be active, belong to
@@ -156,6 +156,58 @@ staff accounts, with recipients resolved by `AccessService`.
 
 Only confirmed bookings complete automatically. An unconfirmed request is never
 completed, reminded or paid for by the cron; staff close it by hand.
+
+## Status steps, cancellation and creator
+
+Every status change writes a `BookingStatusStep` (status, time, actor name and role,
+`automatic`) in the transaction of the operation, through `BookingStatusStepWriter`; there
+is no subscriber. The writers are `BookingStore.insert` (the first step, the creator; online
+it is the client), `BookingLifecycleService.changeStatus`, completion (also the elapsed-visit
+job, `automatic: true` with no name) and cancellation. A restore writes the new step like any
+change. Deleting a booking cascades its steps. The details response returns them as
+`statusSteps` (oldest first).
+
+Cancellation records `cancellationInitiator` (`CLIENT` or `SALON`): the client link always
+sets `CLIENT`; staff pass `initiator` in `POST .../cancel` (default `SALON`, for a client who
+called). A restore clears it. `BookingCancelled` and the audit entry carry the initiator; the
+client booking stats count cancellations by it. The details response returns `cancellation`
+(`initiator`, `via` from `cancelledBy`, `at`, `actorName` of the last cancelled step) or null.
+`POST .../cancel` answers `{ id, clientNotice }` like the other writes;
+`GET .../bookings/:id/cancel-preview` shows the notice before the action.
+
+Creation records the author: `createdByUserId` (the staff user, null online) and
+`createdByStaffId` (the creator's staff profile in this location, resolved in
+`BookingCreatePreparation` through `StaffService.accessProfilesForUser`; null without one).
+Migrations `20261208160000_booking_created_by` and
+`20261208160100_booking_status_steps_and_cancel_initiator` backfill both from the audit log.
+
+## Booking list summary
+
+`GET /locations/:locationId/bookings/summary` (`BookingSummaryReadService`, in BookingsModule
+because it needs OccupancyModule) takes the list filters (`BookingSearchFilterDto`, shared
+with search and export) and returns:
+
+- `statusCounts` - by all filters but status;
+- `count`, `servicesTotal`, `completedTotal` - by the list filters, status included;
+- `days` - expected revenue per requested local day (`days`, at most 31): PENDING, CONFIRMED
+  and COMPLETED, priced `customPrice ?? chargedPrice` (`booking-expected-revenue.rules.ts`);
+- `nextDay` - when the list is empty, the first later day with a visit (date filters dropped);
+- `loadPercent` - occupancy of the range (`OccupancyReadService`), null without a range, over
+  the calendar limit or without shifts; a master sees own load only.
+
+## Calendar items and grid
+
+Calendar booking items carry `hasClientComment` (non-empty notes) and `isOnline` (channel
+not MANUAL); `paymentStatus` is deprecated. The grid bounds come from the shifts of the
+visible days; on days without shifts they come from the location's shifts within 14 days,
+else 09:00-21:00, and are widened by visits outside them (a visit past midnight runs to
+23:59).
+
+`GET /locations/:locationId/calendar/block-conflicts` checks a block before saving:
+`BlockIntervalService` unrolls a repeat for 90 days (`expandBlockEvents`; with
+`excludeEventId` the edited block's skipped dates stay skipped), and
+`BookingCalendarReadService.visitsOverlapping` returns up to 20 occupying visits per staff
+member plus `total`. Saving the block is not blocked by conflicts.
 
 ## Visit payment
 

@@ -26,6 +26,7 @@ import { BookingsExportService } from '../export/services/bookings-export.servic
 import { BookingAccessService } from '../services/booking-access.service.js';
 import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
 import { BookingClientTokenService } from '../services/booking-client-token.service.js';
+import { BookingSummaryReadService } from '../services/read/booking-summary-read.service.js';
 import { BookingReadService } from '../services/read/booking-read.service.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
@@ -62,7 +63,7 @@ describe('Public booking setup products (HTTP)', () => {
   };
   const reviews = { getStaffSummaries: vi.fn() };
   const settings = vi.fn();
-  const staff = { listActiveWithServices: vi.fn().mockResolvedValue([]) };
+  const staff = { listOnlineWithServices: vi.fn().mockResolvedValue([]) };
   const channel = {
     id: widgetId,
     locationId,
@@ -160,6 +161,7 @@ describe('Public booking setup products (HTTP)', () => {
         { provide: BookingReadService, useValue: {} },
         { provide: BookingMutationService, useValue: {} },
         { provide: BookingLifecycleService, useValue: {} },
+        { provide: BookingSummaryReadService, useValue: {} },
         { provide: BookingCommands, useValue: {} },
         { provide: BookingClientTokenService, useValue: {} },
         { provide: BookingsExportService, useValue: {} },
@@ -223,7 +225,7 @@ describe('Public booking setup products (HTTP)', () => {
       });
       expect(products.listForPublicCatalog).toHaveBeenCalledWith(locationId);
       expect(catalog.loadForBooking).toHaveBeenCalledWith(locationId);
-      expect(staff.listActiveWithServices).toHaveBeenCalledWith(locationId);
+      expect(staff.listOnlineWithServices).toHaveBeenCalledWith(locationId);
     },
   );
 
@@ -250,7 +252,7 @@ describe('Public booking setup products (HTTP)', () => {
       reviewsEnabled: true,
       anyStaffEnabled: true,
     });
-    staff.listActiveWithServices.mockResolvedValueOnce([
+    staff.listOnlineWithServices.mockResolvedValueOnce([
       {
         id: 'staff-1',
         name: 'Мария',

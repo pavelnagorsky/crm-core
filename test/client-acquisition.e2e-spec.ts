@@ -130,6 +130,7 @@ describe.skipIf(!url)('Client acquisition projection on PostgreSQL', () => {
     ) => {
       const created = await tx.booking.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId: location.id,
           clientId,
           startAt: new Date(before.startAt),

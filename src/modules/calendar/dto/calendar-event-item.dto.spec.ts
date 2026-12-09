@@ -12,6 +12,7 @@ function booking(
 ): CalendarBookingView {
   return {
     id: 'booking-1',
+    number: 1042,
     entityId: 'booking-1',
     status: BookingStatus.CONFIRMED,
     paymentStatus: PaymentStatus.NOT_SPECIFIED,
@@ -19,9 +20,12 @@ function booking(
     staffName: 'Анна',
     clientName: 'Мария Иванова',
     clientPhone: '+375291112233',
+    isNewClient: false,
     smsProblem: false,
     serviceTitles: ['Стрижка'],
     hasAbonement: false,
+    hasClientComment: false,
+    isOnline: false,
     price: '1500.50',
     startAt: new Date('2026-09-22T07:00:00.000Z'),
     endAt: new Date('2026-09-22T08:00:00.000Z'),
@@ -44,6 +48,7 @@ describe('CalendarEventItemDto.booking', () => {
     expect(item.clientPhone).toBe('+375291112233');
     expect(item.smsProblem).toBe(false);
     expect(item.status).toBe(BookingStatus.CONFIRMED);
+    expect(item.isNewClient).toBe(false);
   });
 
   it('joins two services and counts three or more', () => {
@@ -161,6 +166,7 @@ describe('CalendarEventItemDto.integration', () => {
       status: null,
       clientName: null,
       clientPhone: null,
+      isNewClient: false,
       smsProblem: false,
       title: 'Созвон',
       subtitle: null,

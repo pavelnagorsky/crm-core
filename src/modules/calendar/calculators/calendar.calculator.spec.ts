@@ -102,6 +102,52 @@ describe('Calendar closed time', () => {
     createdAt: new Date(),
     updatedAt: new Date(),
   });
+  const noBounds = { nearbyShifts: [], visits: [], timezone: 'Europe/Minsk' };
+
+  it('takes the grid from the shifts nearby on a day off', () => {
+    const result = compute.computeViewAndClosedTime(['2026-11-23'], [], [], {
+      ...noBounds,
+      nearbyShifts: [
+        shift('david', '2026-11-16', '10:00', '20:00'),
+        shift('vlad', '2026-11-30', '09:30', '21:00'),
+      ],
+    });
+    expect(result).toMatchObject({ minTime: '09:30', maxTime: '21:00' });
+    // The whole day is closed: nobody works.
+    expect(result.closedTime).toEqual([
+      { date: '2026-11-23', startTime: '09:30', endTime: '21:00' },
+    ]);
+  });
+
+  it('shows 09:00-21:00 without any shifts around', () => {
+    expect(
+      compute.computeViewAndClosedTime(['2026-11-23'], [], [], noBounds),
+    ).toMatchObject({ minTime: '09:00', maxTime: '21:00' });
+  });
+
+  it('widens the grid to visits outside the shifts, in the location zone', () => {
+    const result = compute.computeViewAndClosedTime(
+      ['2026-11-22'],
+      [shift('david', '2026-11-22', '10:00', '19:00')],
+      ['david'],
+      {
+        ...noBounds,
+        visits: [
+          // 08:30-09:15 in Minsk.
+          {
+            startAt: new Date('2026-11-22T05:30:00Z'),
+            endAt: new Date('2026-11-22T06:15:00Z'),
+          },
+          // 22:00 to 00:30 of the next day in Minsk: to the end of the day.
+          {
+            startAt: new Date('2026-11-22T19:00:00Z'),
+            endAt: new Date('2026-11-22T21:30:00Z'),
+          },
+        ],
+      },
+    );
+    expect(result).toMatchObject({ minTime: '08:30', maxTime: '23:59' });
+  });
 
   it('closes a staff column on a day without a shift while the location is open', () => {
     const result = compute.computeViewAndClosedTime(
@@ -111,6 +157,7 @@ describe('Calendar closed time', () => {
         shift('artur', '2026-11-21', '10:00', '21:00'),
       ],
       ['artur', 'david'],
+      noBounds,
     );
     expect(result).toMatchObject({ minTime: '10:00', maxTime: '21:00' });
     expect(result.closedTime).toEqual([]);
@@ -132,6 +179,7 @@ describe('Calendar closed time', () => {
         shift('vlad', '2026-11-22', '10:00', '21:00'),
       ],
       ['david', 'vlad'],
+      noBounds,
     );
     expect(result.staffClosedTime).toEqual([
       {

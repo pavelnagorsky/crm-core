@@ -249,6 +249,8 @@ export class BookingSchedulingService {
       locationId,
       service.id,
       requestedId,
+      undefined,
+      request.onlineOnly,
     );
     if (requestedId && qualified.length === 0) {
       throw new AppException(

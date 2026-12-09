@@ -16,6 +16,12 @@ import {
   Interval,
 } from '../interfaces/calendar-types.interface.js';
 import { DayBounds } from './day-bounds.js';
+import {
+  CALENDAR_DEFAULT_VIEW_END_MINUTES,
+  CALENDAR_DEFAULT_VIEW_START_MINUTES,
+  CALENDAR_VIEW_LAST_MINUTE,
+} from '../constants/calendar-view.constants.js';
+import { CalendarViewBoundsInput } from '../interfaces/calendar-view-bounds-input.interface.js';
 
 @Injectable()
 export class CalendarCalculator {
@@ -260,11 +266,14 @@ export class CalendarCalculator {
    * Computes the calendar view bounds (earliest shift start / latest shift end across all days),
    * the closed-time blocks (gaps within those bounds where no staff is working) and, per staff
    * member in `staffIds`, the gaps where that member is not working (no shift is the whole day).
+   * Without shifts the bounds come from the shifts nearby, else 09:00-21:00; visits outside the
+   * bounds widen them.
    */
   computeViewAndClosedTime(
     dates: string[],
     shifts: StaffShift[],
     staffIds: string[],
+    bounds: CalendarViewBoundsInput,
   ): {
     minTime: string;
     maxTime: string;
@@ -272,7 +281,10 @@ export class CalendarCalculator {
     staffClosedTime: StaffClosedTimeItemDto[];
   } {
     const shiftsByDate = this.groupShiftsByDate(shifts);
-    const { viewMin, viewMax } = this.computeViewBounds(shiftsByDate);
+    const { viewMin, viewMax } = this.computeViewBounds(
+      shifts.length > 0 ? shifts : bounds.nearbyShifts,
+      this.visitIntervals(bounds.visits, bounds.timezone),
+    );
     return {
       minTime: TimeUtils.minutesToHHmm(viewMin),
       maxTime: TimeUtils.minutesToHHmm(viewMax),
@@ -313,26 +325,46 @@ export class CalendarCalculator {
     );
   }
 
-  private computeViewBounds(shiftsByDate: Map<string, StaffShift[]>): {
+  private computeViewBounds(
+    shifts: readonly StaffShift[],
+    visits: readonly Interval[],
+  ): {
     viewMin: number;
     viewMax: number;
   } {
     let minMinutes = Infinity;
     let maxMinutes = -Infinity;
-
-    for (const dayShifts of shiftsByDate.values()) {
-      for (const s of dayShifts) {
-        const start = TimeUtils.timeToMinutes(s.startTime);
-        const end = TimeUtils.timeToMinutes(s.endTime);
-        if (start < minMinutes) minMinutes = start;
-        if (end > maxMinutes) maxMinutes = end;
-      }
+    for (const s of shifts) {
+      minMinutes = Math.min(minMinutes, TimeUtils.timeToMinutes(s.startTime));
+      maxMinutes = Math.max(maxMinutes, TimeUtils.timeToMinutes(s.endTime));
     }
+    if (minMinutes === Infinity) {
+      minMinutes = CALENDAR_DEFAULT_VIEW_START_MINUTES;
+      maxMinutes = CALENDAR_DEFAULT_VIEW_END_MINUTES;
+    }
+    for (const visit of visits) {
+      minMinutes = Math.min(minMinutes, visit.start);
+      maxMinutes = Math.max(maxMinutes, visit.end);
+    }
+    return { viewMin: minMinutes, viewMax: maxMinutes };
+  }
 
-    return {
-      viewMin: minMinutes === Infinity ? 0 : minMinutes,
-      viewMax: maxMinutes === -Infinity ? 23 * 60 + 59 : maxMinutes,
-    };
+  /** Local minutes of the visits; a visit past midnight runs to the end of its first day. */
+  private visitIntervals(
+    visits: readonly { startAt: Date; endAt: Date }[],
+    timezone: string,
+  ): Interval[] {
+    return visits.map((visit) => {
+      const sameDay =
+        TimeUtils.zonedDateStr(visit.startAt, timezone) ===
+        TimeUtils.zonedDateStr(visit.endAt, timezone);
+      return {
+        start: TimeUtils.dateToMinutes(visit.startAt, timezone),
+        end: sameDay
+          ? TimeUtils.dateToMinutes(visit.endAt, timezone)
+          : CALENDAR_VIEW_LAST_MINUTE,
+      };
+    });
   }
 
   private computeClosedTime(

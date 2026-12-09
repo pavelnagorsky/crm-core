@@ -9,8 +9,10 @@ import { CalendarFacade } from './calendar.facade.js';
 import { AvailabilityLoader } from './services/availability/availability-loader.service.js';
 import { CalendarAvailabilityService } from './services/availability/calendar-availability.service.js';
 import { SlotSelectionService } from './services/availability/slot-selection.service.js';
+import { BlockIntervalService } from './services/events/block-interval.service.js';
 import { CalendarEventService } from './services/events/calendar-event.service.js';
 import { CalendarViewBuilderService } from './services/view/calendar-view-builder.service.js';
+import { WorkingTimeService } from './services/availability/working-time.service.js';
 
 @Module({
   imports: [
@@ -27,7 +29,9 @@ import { CalendarViewBuilderService } from './services/view/calendar-view-builde
     SlotSelectionService,
     CalendarAvailabilityService,
     CalendarEventService,
+    BlockIntervalService,
     CalendarViewBuilderService,
+    WorkingTimeService,
   ],
   exports: [CalendarFacade],
 })

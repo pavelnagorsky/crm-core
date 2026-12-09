@@ -1,10 +1,12 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  BrandCounterKind,
   OrderItemStatus,
   OrderItemType,
   OrderStatus,
   Prisma,
 } from '@prisma/client';
+import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -44,6 +46,7 @@ export class OrderBookingSyncService {
     private readonly events: OrderEvents,
     private readonly visits: BookingVisitsService,
     private readonly productPricing: OrderProductPricingService,
+    private readonly counters: BrandCounterService,
   ) {}
 
   /**
@@ -415,9 +418,15 @@ export class OrderBookingSyncService {
     const currency =
       options.currency ??
       (await this.locations.findById(booking.locationId)).currency;
+    const number = await this.counters.nextForLocation(
+      tx,
+      booking.locationId,
+      BrandCounterKind.ORDER,
+    );
     return tx.order.create({
       data: {
         locationId: booking.locationId,
+        number,
         bookingId: booking.id,
         ...client,
         currency,

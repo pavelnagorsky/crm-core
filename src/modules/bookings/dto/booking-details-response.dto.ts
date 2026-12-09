@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { BookingClientNotice } from '@prisma/client';
+import { BookingClientNotice, BookingStatusStep } from '@prisma/client';
 import { BookingSmsDto } from '../../client-notifications/dto/booking-sms.dto.js';
 import { ReviewResponseDto } from '../../reviews/dto/review-response.dto.js';
 import { ReviewWithStaff } from '../../reviews/interfaces/review-with-staff.interface.js';
@@ -7,9 +7,11 @@ import { BookingReviewRequest } from '../interfaces/booking-review-request.inter
 import { BookingTrafficDetails } from '../interfaces/booking-traffic-details.interface.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { VisitPaymentSummary } from '../interfaces/visit-payment-summary.interface.js';
+import { BookingCancellationDto } from './booking-cancellation.dto.js';
 import { BookingPaymentDto } from './booking-payment.dto.js';
 import { BookingResponseDto } from './booking-response.dto.js';
 import { BookingReviewRequestDto } from './booking-review-request.dto.js';
+import { BookingStatusStepDto } from './booking-status-step.dto.js';
 import { BookingTrafficTouchResponseDto } from './booking-traffic-touch-response.dto.js';
 
 /** Booking card in the staff panel: the booking, its payment and the client's review. */
@@ -60,6 +62,21 @@ export class BookingDetailsResponseDto extends BookingResponseDto {
   })
   reviewRequest: BookingReviewRequestDto | null;
 
+  @ApiProperty({
+    type: () => BookingStatusStepDto,
+    isArray: true,
+    description:
+      'The status path of the visit, oldest first: created, confirmed, completed, cancelled and so on',
+  })
+  statusSteps: BookingStatusStepDto[];
+
+  @ApiProperty({
+    type: () => BookingCancellationDto,
+    nullable: true,
+    description: 'The cancellation of a cancelled visit; null otherwise',
+  })
+  cancellation: BookingCancellationDto | null;
+
   static fromBooking(
     booking: BookingWithItems,
     review: ReviewWithStaff | null,
@@ -68,6 +85,7 @@ export class BookingDetailsResponseDto extends BookingResponseDto {
     sms: BookingSmsDto[],
     reviewRequest: BookingReviewRequest | null,
     clientNotice: Pick<BookingClientNotice, 'type' | 'sendAt'> | null,
+    statusSteps: readonly BookingStatusStep[],
   ): BookingDetailsResponseDto {
     return Object.assign(new BookingDetailsResponseDto(), {
       ...BookingResponseDto.fromEntity(booking, clientNotice),
@@ -81,6 +99,10 @@ export class BookingDetailsResponseDto extends BookingResponseDto {
       reviewRequest: reviewRequest
         ? BookingReviewRequestDto.fromState(reviewRequest)
         : null,
+      statusSteps: statusSteps.map((step) =>
+        BookingStatusStepDto.fromEntity(step),
+      ),
+      cancellation: BookingCancellationDto.fromBooking(booking, statusSteps),
     });
   }
 }

@@ -52,6 +52,11 @@ export class PayrollFacade {
     return this.placement.place(tx, locationId, timezone, originalOn, changedAt);
   }
 
+  /** The member has any earning or payroll result: the card cannot be deleted. */
+  async staffHasHistory(staffId: string): Promise<boolean> {
+    return this.periods.staffHasHistory(staffId);
+  }
+
   /** Closed (approved or paid) periods of the location that touch [from, to]; read-only. */
   closedRangesFor(
     locationId: string,

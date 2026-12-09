@@ -13,6 +13,7 @@ import { SessionGuard } from '../../auth/guards/session.guard.js';
 import { PermissionGuard } from '../../auth/guards/permission.guard.js';
 import { CalendarController } from '../../calendar/api/controllers/calendar.controller.js';
 import { CalendarViewFacade } from '../../calendar/api/calendar-view.facade.js';
+import { OccupancyReadService } from '../../occupancy/services/occupancy-read.service.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { BookingCommands } from '../booking-commands.js';
 import { BookingSelectionService } from '../services/booking-selection.service.js';
@@ -32,6 +33,7 @@ import { UpdateBookingDto } from '../dto/update-booking.dto.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { BookingHistoryReadService } from '../services/read/booking-history-read.service.js';
 import { BookingPaymentReadService } from '../services/read/booking-payment-read.service.js';
+import { BookingSummaryReadService } from '../services/read/booking-summary-read.service.js';
 import { BookingReadService } from '../services/read/booking-read.service.js';
 import { BookingLifecycleService } from '../services/write/booking-lifecycle.service.js';
 import { BookingSetupService } from '../services/setup/booking-setup.service.js';
@@ -77,6 +79,7 @@ describe('Staff assignment HTTP contract', () => {
         { provide: CalendarFacade, useValue: calendar },
         { provide: PublicSlotPricingService, useValue: slots },
         { provide: CalendarViewFacade, useValue: calendarView },
+        { provide: OccupancyReadService, useValue: { calendarLoad: vi.fn() } },
         {
           provide: BookingReviewRequestReadService,
           useValue: {},
@@ -93,6 +96,7 @@ describe('Staff assignment HTTP contract', () => {
           BookingHistoryReadService,
           BookingPaymentReadService,
           BookingLifecycleService,
+          BookingSummaryReadService,
           BookingCommands,
           BookingSelectionService,
           BookingClientTokenService,

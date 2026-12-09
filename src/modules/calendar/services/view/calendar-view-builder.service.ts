@@ -6,6 +6,7 @@ import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { CalendarCalculator } from '../../calculators/calendar.calculator.js';
+import { CALENDAR_VIEW_NEARBY_SHIFT_DAYS } from '../../constants/calendar-view.constants.js';
 import { CalendarEventItemDto } from '../../dto/calendar-event-item.dto.js';
 import { GetCalendarRequestDto } from '../../dto/get-calendar-request.dto.js';
 import { GetCalendarResponseDto } from '../../dto/get-calendar-response.dto.js';
@@ -90,8 +91,24 @@ export class CalendarViewBuilderService {
     const columnStaffIds = directory
       .filter((member) => !requested || requested.has(member.id))
       .map((member) => member.id);
+    const nearbyShifts =
+      shifts.length > 0
+        ? []
+        : await this.staff.listShiftsInRange(
+            locationId,
+            TimeUtils.dateOnly(
+              TimeUtils.addDaysStr(dto.from, -CALENDAR_VIEW_NEARBY_SHIFT_DAYS),
+            ),
+            TimeUtils.dateOnly(
+              TimeUtils.addDaysStr(dto.to, CALENDAR_VIEW_NEARBY_SHIFT_DAYS),
+            ),
+          );
     const { minTime, maxTime, closedTime, staffClosedTime } =
-      this.compute.computeViewAndClosedTime(dates, shifts, columnStaffIds);
+      this.compute.computeViewAndClosedTime(dates, shifts, columnStaffIds, {
+        nearbyShifts,
+        visits: feed.bookings,
+        timezone,
+      });
     return {
       range: { from: dto.from, to: dto.to },
       timezone,

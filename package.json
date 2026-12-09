@@ -28,7 +28,8 @@
     "typecheck": "tsc --noEmit",
     "template:reviews-import": "tsx scripts/build-reviews-import-template.ts",
     "events:replay": "tsx scripts/replay-domain-event.ts",
-    "payroll:convergence": "tsx scripts/payroll-convergence.ts"
+    "payroll:convergence": "tsx scripts/payroll-convergence.ts",
+    "client-activity:backfill": "tsx scripts/client-activity-backfill.ts"
   },
   "dependencies": {
     "@google-cloud/storage": "^8.2.0",

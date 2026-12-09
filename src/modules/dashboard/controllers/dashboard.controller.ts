@@ -34,10 +34,9 @@ export class DashboardController {
   ) {}
 
   @ApiOperation({
-    summary:
-      'Money of a period by payment method and visits and sales without a payment mark',
+    summary: 'Money of a period by payment method',
     description:
-      'Days are inclusive, in the location timezone. money: payments minus refunds whose money changed hands in the period (occurredAt), per method; refunds: the refunds already subtracted. notSpecified: closed visits (by start) and active sales (by date) of the period with something due and no active payment record; the first 20 by time, count and amount of all. The whole location, no staff filter.',
+      'Days are inclusive in the location timezone. money contains payments minus refunds whose money changed hands in the period (occurredAt), per method. refunds contains the refunds already subtracted. The whole location is included, with no staff filter.',
   })
   @ApiOkResponse({ type: ApiResponse(FinanceSummaryResponseDto) })
   @ApiBadRequestResponse({

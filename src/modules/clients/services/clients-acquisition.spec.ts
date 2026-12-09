@@ -2,7 +2,6 @@ import { Client } from '@prisma/client';
 import { ACTIVE_BRAND_WHERE } from '../../../shared/database/active-business.where.js';
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
-import { ClientSearchRequestDto } from '../dto/client-search-request.dto.js';
 import { CreateClientDto } from '../dto/create-client.dto.js';
 import { UpdateClientDto } from '../dto/update-client.dto.js';
 import { ClientsService } from './clients.service.js';
@@ -20,6 +19,7 @@ function stored(overrides: Partial<Client> = {}): Client {
     phone: '+375291112233',
     email: null,
     birthDate: null,
+    birthMonthDay: null,
     gender: null,
     notes: null,
     servicesDiscountPercent: null,
@@ -401,20 +401,6 @@ describe('ClientsService import and search', () => {
     expect(
       db.client.createManyAndReturn.mock.calls[0][0].data[0],
     ).toMatchObject({ importedAt: expect.any(Date) });
-  });
-
-  it('filters clients by acquisition source', async () => {
-    const { db, service } = setup();
-
-    await service.search('brand-1', {
-      page: 1,
-      pageSize: 10,
-      acquisitionSources: [TrafficSource.INSTAGRAM, TrafficSource.VK],
-    } as ClientSearchRequestDto);
-
-    expect(db.client.findMany.mock.calls[0][0].where).toMatchObject({
-      acquisitionSource: { in: [TrafficSource.INSTAGRAM, TrafficSource.VK] },
-    });
   });
 });
 

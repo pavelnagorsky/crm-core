@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Brand, BrandCounter, BrandCounterKind, Prisma } from '@prisma/client';
+import { Brand, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -152,42 +152,6 @@ export class BrandService {
     });
     await this.cache.invalidate(CacheDependency.brandProfile(brandId));
     return brand;
-  }
-
-  /** Next certificate serial number of the brand, in the caller's transaction (see `nextNumber`). */
-  nextCertificateNumber(
-    tx: Prisma.TransactionClient,
-    brandId: string,
-  ): Promise<number> {
-    return this.nextNumber(tx, brandId, BrandCounterKind.CERTIFICATE);
-  }
-
-  /** Next abonement serial number of the brand: abonements are numbered apart from certificates. */
-  nextAbonementNumber(
-    tx: Prisma.TransactionClient,
-    brandId: string,
-  ): Promise<number> {
-    return this.nextNumber(tx, brandId, BrandCounterKind.ABONEMENT);
-  }
-
-  /**
-   * Takes the next number of the counter. The row lock of the upsert keeps numbers unique and
-   * without gaps until the transaction ends (a rollback gives the number back). Only the counter
-   * row is locked, never the Brand row that booking and stock writes hold FOR SHARE.
-   */
-  private async nextNumber(
-    tx: Prisma.TransactionClient,
-    brandId: string,
-    kind: BrandCounterKind,
-  ): Promise<number> {
-    const rows = await tx.$queryRaw<Pick<BrandCounter, 'value'>[]>`
-      INSERT INTO "BrandCounter" ("brandId", "kind", "value")
-      VALUES (${brandId}, ${kind}::"BrandCounterKind", 1)
-      ON CONFLICT ("brandId", "kind")
-      DO UPDATE SET "value" = "BrandCounter"."value" + 1
-      RETURNING "value"
-    `;
-    return rows[0].value;
   }
 
   /** Whether a no-show of a booking item paid by an abonement writes the visit off. */

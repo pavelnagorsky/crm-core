@@ -43,6 +43,7 @@ import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ClosedPayrollRangesRequestDto } from '../dto/closed-payroll-ranges-request.dto.js';
 import { CreatePayrollCorrectionDto } from '../dto/create-payroll-correction.dto.js';
 import { CreatePayrollPeriodDto } from '../dto/create-payroll-period.dto.js';
+import { ExportPayslipsRequestDto } from '../dto/export-payslips-request.dto.js';
 import { LockedPayrollRangeDto } from '../dto/locked-payroll-range.dto.js';
 import { PayrollPeriodResponseDto } from '../dto/payroll-period-response.dto.js';
 import { PayrollPeriodSearchRequestDto } from '../dto/payroll-period-search-request.dto.js';
@@ -247,19 +248,27 @@ export class PayrollPeriodsController {
     return new StreamableFile(stream, { type: XlsxUtils.mimeType });
   }
 
-  @ApiOperation({ summary: 'Export payslips as XLSX' })
+  @ApiOperation({
+    summary: 'Export payslips as XLSX',
+    description: 'staffId: the payslip of one member only.',
+  })
   @ApiProduces(XlsxUtils.mimeType)
   @Permissions(Read(Claim.PAYROLL_EXPORT))
   @Get('periods/:id/export/payslips')
   async exportPayslips(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ExportPayslipsRequestDto,
     @Res({ passthrough: true })
     res: { setHeader: (name: string, value: string) => void },
   ): Promise<StreamableFile> {
     const period = await this.payroll.findById(id);
     this.assertPeriodInLocation(period, locationId);
-    const { stream, filename } = await this.reports.exportPayslips(id);
+    const { stream, filename } = await this.reports.exportPayslips(
+      id,
+      undefined,
+      query.staffId,
+    );
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return new StreamableFile(stream, { type: XlsxUtils.mimeType });
   }

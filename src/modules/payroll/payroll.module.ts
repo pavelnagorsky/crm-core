@@ -17,6 +17,7 @@ import { PayrollCalculationService } from './periods/services/payroll-calculatio
 import { PayrollPeriodLockService } from './periods/services/payroll-period-lock.service.js';
 import { EarningPlacementPolicy } from './periods/services/earning-placement.policy.js';
 import { PayrollPeriodService } from './periods/services/payroll-period.service.js';
+import { StaffPayrollSummaryService } from './periods/services/staff-payroll-summary.service.js';
 import { PayrollSyncStatusService } from './periods/services/payroll-sync-status.service.js';
 import { PayrollFacade } from './payroll.facade.js';
 import { PayrollReportService } from './report/services/payroll-report.service.js';
@@ -41,6 +42,7 @@ import { PayrollReportService } from './report/services/payroll-report.service.j
     StaffCompensationService,
     StaffEarningsService,
     PayrollPeriodService,
+    StaffPayrollSummaryService,
     PayrollReportService,
     PayrollFacade,
   ],

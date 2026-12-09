@@ -21,6 +21,7 @@ import { CertificateSaleTerms } from './interfaces/certificate-sale-terms.interf
 import { IssueAbonementInput } from './interfaces/issue-abonement-input.interface.js';
 import { IssueCertificateInput } from './interfaces/issue-certificate-input.interface.js';
 import { LoyaltyAccountWithLocations } from './interfaces/loyalty-account-with-locations.interface.js';
+import { LoyaltyExpiringCounts } from './interfaces/loyalty-expiring-counts.interface.js';
 import { PublicCertificateCheck } from './interfaces/public-certificate-check.interface.js';
 import { SoldAbonement } from './interfaces/sold-abonement.interface.js';
 import { SoldCertificate } from './interfaces/sold-certificate.interface.js';
@@ -326,6 +327,13 @@ export class LoyaltyFacade {
    */
   loyaltyRevenue(range: CertificateLedgerRange): Promise<Prisma.Decimal> {
     return this.analytics.revenue(range);
+  }
+
+  expiringCounts(
+    brandId: string,
+    now = new Date(),
+  ): Promise<LoyaltyExpiringCounts> {
+    return this.analytics.expiringCounts(brandId, now);
   }
 
   /** The same adjustment per bucket of the revenue series. */

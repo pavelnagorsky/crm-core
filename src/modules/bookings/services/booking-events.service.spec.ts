@@ -77,6 +77,7 @@ describe('Booking events', () => {
       bookingId: old.id,
       before: {
         status: old.status,
+        clientId: old.clientId,
         startAt: old.startAt.toISOString(),
         endAt: old.endAt.toISOString(),
         staffIds: ['anna'],

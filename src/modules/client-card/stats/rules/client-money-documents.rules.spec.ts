@@ -2,9 +2,9 @@ import { Prisma } from '@prisma/client';
 import { ClientVisitRow } from '../../../bookings/interfaces/client-visit-row.interface.js';
 import { ClientOrderRow } from '../../../orders/aggregates/interfaces/client-order-row.interface.js';
 import {
-  buildMoneyDocuments,
-  documentDue,
-} from './client-money-documents.rules.js';
+  buildClientSpendDocuments as buildMoneyDocuments,
+  clientDocumentDue as documentDue,
+} from '../../../orders/aggregates/rules/client-spend.rules.js';
 
 const dec = (value: string) => new Prisma.Decimal(value);
 const currencies = new Map([

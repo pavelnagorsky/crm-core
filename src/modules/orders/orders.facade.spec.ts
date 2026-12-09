@@ -54,6 +54,7 @@ function order(
   const now = new Date('2026-10-01T10:00:00.000Z');
   return {
     id: 'order-1',
+    number: 1,
     locationId: 'location-1',
     bookingId: null,
     idempotencyKey: null,
@@ -245,6 +246,7 @@ function setup() {
     audits,
     new BookingVisitsService(db as never),
     productPricing as never,
+    { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
   );
   const stateAssertions = new OrderStateRules();
   const payments = {
@@ -300,6 +302,7 @@ function setup() {
     productPricing as never,
     new OrderFixedPriceSales({} as never, {} as never),
     idempotency,
+    { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
   );
   const mutations = new OrderDraftMutationService(
     locations as never,
@@ -915,7 +918,7 @@ describe('OrdersFacade', () => {
     expect(events.publish).toHaveBeenCalledWith(
       tx,
       OrderItemsConfirmed,
-      expect.objectContaining({ data: { orderId: 'order-1' } }),
+      expect.objectContaining({ data: { orderId: 'order-1', clientId: null } }),
     );
     expect(tx.orderItem.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['item-1', 'item-2'] } },
@@ -1756,7 +1759,7 @@ describe('OrdersFacade', () => {
     expect(events.publish).toHaveBeenCalledWith(
       tx,
       OrderItemsConfirmed,
-      expect.objectContaining({ data: { orderId: 'order-1' } }),
+      expect.objectContaining({ data: { orderId: 'order-1', clientId: null } }),
     );
     expect(tx.orderItem.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2965,7 +2968,7 @@ describe('OrdersFacade', () => {
       tx,
       OrderItemsReturned,
       expect.objectContaining({
-        data: { orderId: 'order-1', payrollNote: null },
+        data: { orderId: 'order-1', clientId: null, payrollNote: null },
       }),
     );
     expect(result.totalAmount.toFixed(2)).toBe('20.00');

@@ -14,11 +14,12 @@ export class InventoryDocumentItemDto {
     format: 'decimal',
     required: false,
     description:
-      'Quantity in base units. Required when packagingId is omitted.',
+      'Quantity in base units. Required when neither packagingId nor countedQuantity is set.',
   })
   @ValidateIf(
     (item: InventoryDocumentItemDto) =>
-      item.packagingId == null || item.quantity != null,
+      (item.packagingId == null && item.countedQuantity == null) ||
+      item.quantity != null,
   )
   @IsSignedQuantity()
   quantity?: string;
@@ -41,6 +42,10 @@ export class InventoryDocumentItemDto {
 
   @IsOptionalQuantity()
   packageQuantity?: string;
+
+  /** Adjustment only, instead of quantity: the counted quantity; the difference comes from the stock at posting. */
+  @IsOptionalQuantity()
+  countedQuantity?: string;
 
   @IsOptionalPrice()
   packageUnitCost?: string;

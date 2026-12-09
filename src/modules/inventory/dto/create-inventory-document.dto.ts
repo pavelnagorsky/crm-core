@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsOptional,
@@ -90,6 +91,16 @@ export class CreateInventoryDocumentDto {
   @IsString()
   @MaxLength(1000)
   note?: string | null;
+
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    description:
+      'Post the document in the same request. On an error (for example not enough stock) nothing is saved or changed.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  post?: boolean;
 
   @ApiProperty({ type: () => InventoryDocumentItemDto, isArray: true })
   @IsArray()

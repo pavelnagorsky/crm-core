@@ -369,6 +369,7 @@ export class BookingSelectionService {
           ? TimeUtils.localToUtc(dto.endAt, location.timezone)
           : null,
       allowConflicts: isCustomTime,
+      onlineOnly: !access.cabinet,
       preferredStaffId: access.ownStaffId,
       staffRule: location.anyStaffRule,
       pricingContext: context,

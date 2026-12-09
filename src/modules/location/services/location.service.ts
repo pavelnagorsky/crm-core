@@ -141,6 +141,39 @@ export class LocationService {
     });
   }
 
+  /**
+   * Brands where a location was deleted or restored, or which were restored themselves, since
+   * `since`: their client read model counts other visits now.
+   */
+  async brandIdsWithLocationsChangedSince(since: Date): Promise<string[]> {
+    const rows = await this.db.location.findMany({
+      where: {
+        brand: { deletedAt: null },
+        OR: [
+          { deletedAt: { gte: since } },
+          { restoredAt: { gte: since } },
+          { brand: { restoredAt: { gte: since } } },
+        ],
+      },
+      select: { brandId: true },
+      distinct: ['brandId'],
+    });
+    return rows.map((row) => row.brandId);
+  }
+
+  /** Currency of the active locations used to reconcile a client's money documents. */
+  async currenciesFor(
+    locationIds: readonly string[],
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<Map<string, string>> {
+    if (locationIds.length === 0) return new Map();
+    const rows = await tx.location.findMany({
+      where: { id: { in: [...new Set(locationIds)] }, ...ACTIVE_LOCATION_WHERE },
+      select: { id: true, currency: true },
+    });
+    return new Map(rows.map((row) => [row.id, row.currency]));
+  }
+
   async findById(
     locationId: string,
     tx?: Prisma.TransactionClient,

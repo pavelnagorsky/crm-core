@@ -3,6 +3,8 @@ import { InventoryDocument, InventoryMovement, Prisma } from '@prisma/client';
 import { PaginatedResult } from '../../shared/interfaces/paginated-result.interface.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { CreateInventoryDocumentDto } from './dto/create-inventory-document.dto.js';
+import { InventoryCountSheetRequestDto } from './dto/inventory-count-sheet-request.dto.js';
+import { InventoryCountSheetItem } from './interfaces/inventory-count-sheet-item.interface.js';
 import { InventoryCountsRequestDto } from './dto/inventory-counts-request.dto.js';
 import { InventoryDocumentSearchRequestDto } from './dto/inventory-document-search-request.dto.js';
 import { InventoryDocumentStatusCountsRequestDto } from './dto/inventory-document-status-counts-request.dto.js';
@@ -11,6 +13,7 @@ import { InventorySearchRequestDto } from './dto/inventory-search-request.dto.js
 import { UpdateInventoryDocumentDto } from './dto/update-inventory-document.dto.js';
 import { InventoryDocumentTargetStatus } from './enums/inventory-document-target-status.enum.js';
 import { InventoryBalanceView } from './interfaces/inventory-balance-view.interface.js';
+import { InventoryMovementView } from './interfaces/inventory-movement-view.interface.js';
 import { InventoryMovementExportFilter } from './interfaces/inventory-movement-export-filter.interface.js';
 import { InventoryStockExportFilter } from './interfaces/inventory-stock-export-filter.interface.js';
 import { InventoryCountsView } from './interfaces/inventory-counts-view.interface.js';
@@ -27,6 +30,7 @@ import { InventorySalesService } from './services/inventory-sales.service.js';
 import { InventorySaleReversalService } from './services/inventory-sale-reversal.service.js';
 import { InventorySaleOptions } from './interfaces/inventory-sale-options.interface.js';
 import { InventoryReverseLine } from './interfaces/inventory-reverse-line.interface.js';
+import { InventoryLowStockSummary } from './interfaces/inventory-low-stock-summary.interface.js';
 
 @Injectable()
 export class InventoryFacade {
@@ -38,6 +42,10 @@ export class InventoryFacade {
     private readonly purchaseCosts: InventoryPurchaseCostService,
     private readonly receipts: InventoryReceiptImportService,
   ) {}
+
+  lowStock(locationId: string): Promise<InventoryLowStockSummary> {
+    return this.read.lowStock(locationId);
+  }
 
   /** Posted receipts of products just connected to the location, with their events. */
   postReceipts(
@@ -128,6 +136,13 @@ export class InventoryFacade {
     return this.read.exportInventoryPage(locationId, filter, after, take);
   }
 
+  countSheet(
+    locationId: string,
+    dto: InventoryCountSheetRequestDto,
+  ): Promise<InventoryCountSheetItem[]> {
+    return this.read.countSheet(locationId, dto);
+  }
+
   getInventoryCounts(
     locationId: string,
     dto: InventoryCountsRequestDto,
@@ -139,7 +154,7 @@ export class InventoryFacade {
     locationId: string,
     productId: string,
     dto: InventoryMovementSearchRequestDto,
-  ): Promise<PaginatedResult<InventoryMovement>> {
+  ): Promise<PaginatedResult<InventoryMovementView>> {
     return this.read.searchMovements(locationId, productId, dto);
   }
 
@@ -149,7 +164,7 @@ export class InventoryFacade {
     filter: InventoryMovementExportFilter,
     after: InventoryMovement | null,
     take: number,
-  ): Promise<InventoryMovement[]> {
+  ): Promise<InventoryMovementView[]> {
     return this.read.exportMovementsPage(
       locationId,
       productId,

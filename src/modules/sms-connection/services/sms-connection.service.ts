@@ -30,6 +30,7 @@ import {
 import { SMS_DEFAULT_REMINDERS } from '../constants/sms-default-reminders.constants.js';
 import { SMS_TAKEN_STATUSES } from '../constants/sms-taken-statuses.constants.js';
 import { ActiveSmsConnection } from '../interfaces/active-sms-connection.interface.js';
+import { SmsConnectionHealth } from '../interfaces/sms-connection-health.interface.js';
 import { SmsConnectionInput } from '../interfaces/sms-connection-input.interface.js';
 import { SmsConnectionWithBalance } from '../interfaces/sms-connection-with-balance.interface.js';
 import {
@@ -147,6 +148,22 @@ export class SmsConnectionService {
       provider: readable.connection.provider,
       sender: readable.connection.sender,
       status: readable.connection.status,
+    };
+  }
+
+  async health(locationId: string): Promise<SmsConnectionHealth> {
+    const connection = await this.db.smsConnection.findUnique({
+      where: { locationId },
+      select: {
+        status: true,
+        failureNotifiedAt: true,
+        lowBalanceNotifiedAt: true,
+      },
+    });
+    return {
+      status: connection?.status ?? null,
+      lowBalance: connection?.lowBalanceNotifiedAt !== null && connection !== null,
+      serviceFailed: connection?.failureNotifiedAt !== null && connection !== null,
     };
   }
 

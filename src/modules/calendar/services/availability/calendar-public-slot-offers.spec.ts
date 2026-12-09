@@ -16,13 +16,16 @@ function setup(
     startTime: new Date('1970-01-01T09:00:00Z'),
     endTime: new Date('1970-01-01T12:00:00Z'),
   }));
+  const directory = vi.fn().mockResolvedValue(
+    ['anna', 'boris'].map((id) => ({
+      id,
+      onlineBooking: true,
+      staffServices: [{ serviceId: 'cut' }],
+    })),
+  );
   const staff = {
-    listActiveWithServices: vi.fn().mockResolvedValue(
-      ['anna', 'boris'].map((id) => ({
-        id,
-        staffServices: [{ serviceId: 'cut' }],
-      })),
-    ),
+    listActiveWithServices: directory,
+    listOnlineWithServices: directory,
     listShiftsForAvailability: vi.fn().mockResolvedValue(shifts),
   };
   const db = {

@@ -1,6 +1,5 @@
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
-
-const DAY_MS = 86_400_000;
+import { averageIntervalDays as averageVisitIntervalDays } from '../../../clients/rules/client-segment.rules.js';
 
 /** Whole percent of no-shows among the visits that were due; null when none were. */
 export function noShowPercent(
@@ -12,8 +11,8 @@ export function noShowPercent(
 }
 
 /**
- * Days between the first and the last visit divided by the gaps between visits, whole days.
- * Null before two visits, and when the first and the last fall on one calendar day of the zone.
+ * The average interval of the client activity read model on calendar days of the zone, so the
+ * card and the client list show one number.
  */
 export function averageIntervalDays(
   firstAt: Date | null,
@@ -21,11 +20,9 @@ export function averageIntervalDays(
   completed: number,
   timezone: string,
 ): number | null {
-  if (!firstAt || !lastAt || completed < 2) return null;
-  const days = Math.round(
-    (TimeUtils.dateOnly(TimeUtils.zonedDateStr(lastAt, timezone)).getTime() -
-      TimeUtils.dateOnly(TimeUtils.zonedDateStr(firstAt, timezone)).getTime()) /
-      DAY_MS,
+  return averageVisitIntervalDays(
+    firstAt && TimeUtils.zonedDateStr(firstAt, timezone),
+    lastAt && TimeUtils.zonedDateStr(lastAt, timezone),
+    completed,
   );
-  return days <= 0 ? null : Math.round(days / (completed - 1));
 }

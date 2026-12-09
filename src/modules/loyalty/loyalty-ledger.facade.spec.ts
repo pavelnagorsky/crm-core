@@ -1,6 +1,6 @@
 import { LoyaltyAccount, LoyaltyEntry, Prisma } from '@prisma/client';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
-import { BrandService } from '../brand/services/brand.service.js';
+import { BrandCounterService } from '../brand/counters/brand-counter.service.js';
 import { RecordingPublisher } from '../domain-events/testing/recording-publisher.js';
 import { CertificateRedeemed } from './events/loyalty.events.js';
 import { ValidityUnit } from './enums/validity-unit.enum.js';
@@ -153,17 +153,17 @@ function fakeDb() {
 function setup() {
   const db = fakeDb();
   let serial = 0;
-  const brands = {
-    nextCertificateNumber: vi.fn(async () => ++serial),
-  } as unknown as BrandService;
+  const counters = {
+    next: vi.fn(async () => ++serial),
+  } as unknown as BrandCounterService;
   const events = new RecordingPublisher();
   const journalService = new LoyaltyJournalService();
-  const certificates = new CertificateLedgerService(brands, journalService);
+  const certificates = new CertificateLedgerService(counters, journalService);
   const facade = new LoyaltyLedgerFacade(
     journalService,
     events.publisher,
     certificates,
-    new AbonementLedgerService(brands, journalService),
+    new AbonementLedgerService(counters, journalService),
   );
   type Tx = Prisma.TransactionClient;
   // The certificate journal: the certificate ledger and the ledger facade for type CERTIFICATE.

@@ -32,6 +32,8 @@ import { CalendarAvailabilityService } from './services/availability/calendar-av
 import { SlotSelectionService } from './services/availability/slot-selection.service.js';
 import { CalendarEventService } from './services/events/calendar-event.service.js';
 import { CalendarViewBuilderService } from './services/view/calendar-view-builder.service.js';
+import { WorkingTimeService } from './services/availability/working-time.service.js';
+import { BlockIntervalService } from './services/events/block-interval.service.js';
 
 function seriesEvent(): CalendarEvent {
   return {
@@ -100,6 +102,8 @@ describe('CalendarFacade.update', () => {
           useValue: { listBooked: vi.fn().mockResolvedValue([]) },
         },
         CalendarViewBuilderService,
+        { provide: WorkingTimeService, useValue: { list: vi.fn() } },
+        { provide: BlockIntervalService, useValue: {} },
         { provide: DatabaseService, useValue: db },
         { provide: StaffService, useValue: {} },
         { provide: LocationService, useValue: {} },
@@ -192,6 +196,8 @@ describe('CalendarFacade.moveOccurrence', () => {
           useValue: { listBooked: vi.fn().mockResolvedValue([]) },
         },
         CalendarViewBuilderService,
+        { provide: WorkingTimeService, useValue: { list: vi.fn() } },
+        { provide: BlockIntervalService, useValue: {} },
         { provide: DatabaseService, useValue: db },
         { provide: StaffService, useValue: {} },
         { provide: LocationService, useValue: {} },
@@ -361,6 +367,8 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
           useValue: { listBooked: vi.fn().mockResolvedValue([]) },
         },
         CalendarViewBuilderService,
+        { provide: WorkingTimeService, useValue: { list: vi.fn() } },
+        { provide: BlockIntervalService, useValue: {} },
         { provide: DatabaseService, useValue: db },
         { provide: StaffService, useValue: staff },
         { provide: LocationService, useValue: location },
@@ -507,6 +515,8 @@ describe('CalendarFacade.getCalendar', () => {
           useValue: { listBooked: vi.fn().mockResolvedValue([]) },
         },
         CalendarViewBuilderService,
+        { provide: WorkingTimeService, useValue: { list: vi.fn() } },
+        { provide: BlockIntervalService, useValue: {} },
         CalendarCalculator,
         { provide: DatabaseService, useValue: db },
         { provide: StaffService, useValue: staff },

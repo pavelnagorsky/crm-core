@@ -17,12 +17,13 @@ export enum ClientsAnalyticsWidgetKey {
   REPEAT_VISIT_SHARE = 'REPEAT_VISIT_SHARE',
 
   /**
-   * Big number: people whose last completed visit was 60 days ago or more,
-   * counted at the end of the selected period. Growth here is a bad sign
-   * (`higherIsBetter` is false).
-   * `breakdown.items` are three bars, always in this order: 30–60, 60–90, 90+ days.
-   * Bar height is how many people. `secondaryValue` is what their visit cost on average.
-   * The 30–60 bar is not part of the big number, so the three bars sum to more than `metric.value`.
+   * Big number: sleeping clients today, the SLEEPING tab of the client list: no future booking,
+   * more than two of their own intervals since the last visit (60 days with one visit), less
+   * than 180 days. The tile and the tab show one number. Counted on the client read model now,
+   * whatever the period; no previous value. Growth here is a bad sign (`higherIsBetter` false).
+   * `breakdown.items` are three bars, always in this order: 30-60, 60-90, 90+ days since the
+   * last visit at the end of the period. Bar height is how many people. `secondaryValue` is
+   * what their visit cost on average. The bars do not add up to `metric.value`.
    */
   DORMANT_CLIENTS = 'DORMANT_CLIENTS',
 

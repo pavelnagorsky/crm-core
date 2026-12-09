@@ -10,6 +10,7 @@ import { ReviewLocationOverview } from '../interfaces/review-location-overview.i
 import { ReviewRatingGroup } from '../interfaces/review-rating-group.interface.js';
 import { ReviewStaffSummary } from '../interfaces/review-staff-summary.interface.js';
 import { ReviewSummary } from '../interfaces/review-summary.interface.js';
+import { UnansweredReviewOverview } from '../interfaces/unanswered-review-overview.interface.js';
 import { buildReviewSummary } from '../rules/review-summary.rules.js';
 
 /** Published-only rating aggregates; hidden reviews never count. */
@@ -19,6 +20,11 @@ export class ReviewAggregatesService {
     private readonly db: DatabaseService,
     private readonly cache: AppCacheService,
   ) {}
+
+  /** The member has any review, published or hidden: the card cannot be deleted. */
+  async staffHasReviews(staffId: string): Promise<boolean> {
+    return (await this.db.reviewStaff.count({ where: { staffId }, take: 1 })) > 0;
+  }
 
   getLocationOverview(locationId: string): Promise<ReviewLocationOverview> {
     return this.cache.getOrLoad(
@@ -37,6 +43,23 @@ export class ReviewAggregatesService {
         return { summary, latest };
       },
     );
+  }
+
+  async unanswered(locationId: string): Promise<UnansweredReviewOverview> {
+    const [count, latest] = await Promise.all([
+      this.db.review.count({
+        where: { locationId, status: ReviewStatus.PUBLISHED, replyText: null },
+      }),
+      this.db.review.findFirst({
+        where: { locationId, status: ReviewStatus.PUBLISHED, replyText: null },
+        orderBy: [{ reviewedAt: 'desc' }, { id: 'desc' }],
+        select: { rating: true, text: true },
+      }),
+    ]);
+    return {
+      count,
+      latest: latest ? { rating: latest.rating, excerpt: latest.text.slice(0, 160) } : null,
+    };
   }
 
   async getLocationSummary(locationId: string): Promise<ReviewSummary> {

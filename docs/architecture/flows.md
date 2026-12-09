@@ -154,6 +154,29 @@ flowchart LR
   PayrollCalculator --> EarningCalculator
 ```
 
+## Активность Клиента
+
+```mermaid
+flowchart LR
+  BookingEvents[booking.* state events] --> ClientActivitySubscriber
+  OrderEvents[order.created/updated/deleted/voided/items-*] --> ClientActivitySubscriber
+  ClientActivityReconcileCron --> ClientActivityService
+  ClientActivitySubscriber --> ClientActivityService
+  ClientActivityService --> ClientBookingStatsService
+  ClientActivityService --> ClientOrderStatsService
+  ClientsController --> ClientListService
+  ClientsExportService --> ClientListService
+  ClientsAnalyticsService --> ClientListService
+```
+
+Подписчик берёт subject lock визита или заказа, затем locks клиентов по возрастанию id и
+пересчитывает каждого целиком: клиента до изменения (`clientId` в данных события, в том числе
+у удалённого черновика) и клиента сейчас. Повтор события ничего не меняет. Сегменты не
+хранятся: `clientSegmentSql` считает их на день `today` из дат `sleepingFrom`, `goneFrom`,
+`firstVisitDay` и следующей записи. Ночная сверка (03:00) пересчитывает клиентов, чья
+следующая запись уже началась, и всех клиентов брендов, где за сутки удалили или
+восстановили филиал. Первое заполнение: `yarn client-activity:backfill`.
+
 ## Паттерн Аналитики
 
 ```mermaid

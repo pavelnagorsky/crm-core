@@ -3,11 +3,14 @@ import {
   OrderItemStatus,
   OrderItemType,
   OrderStatus,
+  LoyaltyAccountStatus,
   Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { activeLocationSql } from '../../../shared/database/active-business.sql.js';
+import { ACTIVE_BRAND_WHERE } from '../../../shared/database/active-business.where.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
+import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { SeriesGranularity } from '../../dashboard/enums/series-granularity.enum.js';
 import { CertificateRevenuePart } from '../enums/certificate-revenue-part.enum.js';
 import { LoyaltyAccountType } from '../enums/loyalty-account-type.enum.js';
@@ -19,6 +22,7 @@ import { CertificateRedeemedHere } from '../interfaces/certificate-redeemed-here
 import { CertificateRevenuePartRow } from '../interfaces/certificate-revenue-part-row.interface.js';
 import { CertificateRevenueSeriesRange } from '../interfaces/certificate-revenue-series-range.interface.js';
 import { CertificateRevenueSeriesRow } from '../interfaces/certificate-revenue-series-row.interface.js';
+import { LoyaltyExpiringCounts } from '../interfaces/loyalty-expiring-counts.interface.js';
 import { AbonementRedeemedHere } from '../interfaces/abonement-redeemed-here.interface.js';
 import {
   ABONEMENT_REDEEMED_KINDS,
@@ -26,6 +30,7 @@ import {
   certificateMovement,
 } from '../rules/certificate-movement.rules.js';
 import { certificateRevenue } from '../rules/certificate-revenue.rules.js';
+import { certificateToday } from '../rules/certificate-validity.rules.js';
 
 /** Naive UTC `timestamp` columns are compared with UTC bounds as timestamps. */
 function utc(moment: Date): Prisma.Sql {
@@ -40,6 +45,30 @@ function utc(moment: Date): Prisma.Sql {
 @Injectable()
 export class LoyaltyAnalyticsService {
   constructor(private readonly db: DatabaseService) {}
+
+  async expiringCounts(brandId: string, now = new Date()): Promise<LoyaltyExpiringCounts> {
+    const accounts = await this.db.loyaltyAccount.findMany({
+      where: {
+        brandId,
+        brand: ACTIVE_BRAND_WHERE,
+        status: LoyaltyAccountStatus.ACTIVE,
+        validUntil: { not: null },
+      },
+      select: { type: true, validUntil: true, timezone: true },
+    });
+    let certificates = 0;
+    let abonements = 0;
+    for (const account of accounts) {
+      if (!account.validUntil || !account.timezone) continue;
+      const limit = TimeUtils.dateOnly(
+        TimeUtils.addDaysStr(certificateToday(now, account.timezone), 14),
+      );
+      if (account.validUntil > limit) continue;
+      if (account.type === LoyaltyAccountType.CERTIFICATE) certificates++;
+      if (account.type === LoyaltyAccountType.ABONEMENT) abonements++;
+    }
+    return { certificates, abonements };
+  }
 
   /**
    * The certificates sold at the location: balance at the borders and what moved in between.

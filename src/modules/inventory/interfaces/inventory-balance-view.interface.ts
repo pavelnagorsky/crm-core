@@ -16,4 +16,8 @@ export interface InventoryBalanceView {
   updatedAt: Date | null;
   isForSale: boolean;
   isForInternalUse: boolean;
+  soldLast30Days: Prisma.Decimal;
+  writtenOffLast30Days: Prisma.Decimal;
+  /** Whole days the stock lasts at the outflow of the last 30 days; null with no outflow. */
+  daysLeft: number | null;
 }

@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { ClientMoneyDocument } from '../interfaces/client-money-document.interface.js';
+import { ClientMoneyDocument } from '../../../orders/aggregates/interfaces/client-money-document.interface.js';
 import { lastMonths, monthlyStats, zonedMonth } from './client-months.rules.js';
 
 const dec = (value: string) => new Prisma.Decimal(value);

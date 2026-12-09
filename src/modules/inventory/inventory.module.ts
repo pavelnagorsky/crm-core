@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ExportModule } from '../../shared/export/export.module.js';
 import { I18nModule } from '../../shared/i18n/i18n.module.js';
+import { BrandCountersModule } from '../brand/counters/brand-counters.module.js';
 import { LocationModule } from '../location/location.module.js';
+import { OrderCaptionsModule } from '../orders/captions/order-captions.module.js';
 import { ProductsModule } from '../products/products.module.js';
 import { SuppliersModule } from '../suppliers/suppliers.module.js';
 import { InventoryDocumentItemCalculator } from './calculators/inventory-document-item.calculator.js';
@@ -31,6 +33,8 @@ import { InventoryStockReadService } from './services/inventory-stock-read.servi
     ProductsModule,
     SuppliersModule,
     I18nModule,
+    BrandCountersModule,
+    OrderCaptionsModule,
   ],
   controllers: [InventoryController],
   providers: [

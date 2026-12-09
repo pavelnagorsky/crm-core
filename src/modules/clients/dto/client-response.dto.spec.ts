@@ -13,6 +13,7 @@ const client = (
   phone: '375291234567',
   email: null,
   birthDate: null,
+  birthMonthDay: null,
   gender: null,
   notes: null,
   bannedAt: null,

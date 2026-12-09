@@ -1,3 +1,5 @@
+import { CLIENT_IMPORT_MAX_FAILED_ROWS } from '../constants/clients-import.constants.js';
+import { ClientImportRowReason } from '../enums/client-import-row-reason.enum.js';
 import { HttpStatus } from '@nestjs/common';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -87,8 +89,11 @@ describe('ClientsImportService', () => {
     sheet.read.mockResolvedValue({
       ok: true,
       rows: [fresh, existing],
-      invalidCount: 2,
-      duplicateCount: 1,
+      failedRows: [
+        { row: 2, reason: ClientImportRowReason.NAME_MISSING },
+        { row: 5, reason: ClientImportRowReason.PHONE_INVALID },
+      ],
+      mergedCount: 1,
     });
     clients.findExistingPhones.mockResolvedValue(new Set([existing.phone]));
     clients.insertImported.mockResolvedValue(1);
@@ -106,8 +111,14 @@ describe('ClientsImportService', () => {
     );
     expect(result).toEqual({
       successCount: 1,
-      duplicateCount: 2,
+      existingCount: 1,
+      mergedCount: 1,
       errorCount: 2,
+      failedRows: [
+        { row: 2, reason: ClientImportRowReason.NAME_MISSING },
+        { row: 5, reason: ClientImportRowReason.PHONE_INVALID },
+      ],
+      failedRowsTruncated: false,
     });
   });
 
@@ -115,17 +126,25 @@ describe('ClientsImportService', () => {
     sheet.read.mockResolvedValue({
       ok: true,
       rows: [],
-      invalidCount: 5,
-      duplicateCount: 0,
+      failedRows: Array.from(
+        { length: CLIENT_IMPORT_MAX_FAILED_ROWS + 1 },
+        (_, index) => ({
+          row: index + 2,
+          reason: ClientImportRowReason.PHONE_MISSING,
+        }),
+      ),
+      mergedCount: 0,
     });
 
-    await expect(
-      service.import('business-1', undefined, actor),
-    ).resolves.toEqual({
+    const result = await service.import('business-1', undefined, actor);
+    expect(result).toMatchObject({
       successCount: 0,
-      duplicateCount: 0,
-      errorCount: 5,
+      existingCount: 0,
+      mergedCount: 0,
+      errorCount: CLIENT_IMPORT_MAX_FAILED_ROWS + 1,
+      failedRowsTruncated: true,
     });
+    expect(result.failedRows).toHaveLength(CLIENT_IMPORT_MAX_FAILED_ROWS);
     expect(clients.findExistingPhones).not.toHaveBeenCalled();
     expect(clients.insertImported).not.toHaveBeenCalled();
   });

@@ -14,6 +14,7 @@ import {
   BookingExportRequestDto,
 } from './export/dto/booking-export-request.dto.js';
 import { BookingSetup } from './interfaces/booking-setup.interface.js';
+import { PendingBookingRequests } from './interfaces/pending-booking-requests.interface.js';
 import { CancelBookingDto } from './dto/cancel-booking.dto.js';
 import { UpdateBookingDto } from './dto/update-booking.dto.js';
 import { BookingStatus } from './enums/booking-status.enum.js';
@@ -168,6 +169,14 @@ export class BookingsFacade {
     options?: { listPrices?: boolean },
   ): Promise<BookingSetup> {
     return this.setup.getBookingSetup(locationId, options);
+  }
+
+  pendingRequests(
+    locationId: string,
+    dayStart: Date,
+    now: Date,
+  ): Promise<PendingBookingRequests> {
+    return this.read.pendingRequests(locationId, dayStart, now);
   }
 
   /**

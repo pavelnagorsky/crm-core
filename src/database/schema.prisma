@@ -142,6 +142,12 @@ enum CancelledBy {
   STAFF
 }
 
+/// Who decided to cancel a visit, whatever the channel.
+enum CancellationInitiator {
+  CLIENT
+  SALON
+}
+
 enum BookingChannel {
   PUBLIC_PAGE
   WIDGET
@@ -833,6 +839,9 @@ model Brand {
 enum BrandCounterKind {
   CERTIFICATE
   ABONEMENT
+  BOOKING
+  ORDER
+  INVENTORY_DOCUMENT
 }
 
 /// Serial numbers of the brand, one row per kind, apart from the Brand row: a sale locks only
@@ -1055,6 +1064,7 @@ model InventoryBalance {
 model InventoryDocument {
   id                    String                  @id @default(uuid())
   locationId            String
+  number                Int
   destinationLocationId String?
   supplierId            String?
   type                  InventoryDocumentType
@@ -1066,6 +1076,10 @@ model InventoryDocument {
   note                  String?                 @db.VarChar(1000)
   createdById           String?
   createdByName         String                  @db.VarChar(300)
+  postedById            String?
+  postedByName          String?                 @db.VarChar(300)
+  voidedById            String?
+  voidedByName          String?                 @db.VarChar(300)
   postedAt              DateTime?
   voidedAt              DateTime?
   createdAt             DateTime                @default(now())
@@ -1081,6 +1095,7 @@ model InventoryDocument {
   @@index([locationId, status])
   @@index([supplierId, occurredAt])
   @@index([destinationLocationId, occurredAt])
+  @@unique([locationId, number])
 }
 
 model InventoryDocumentItem {
@@ -1099,6 +1114,7 @@ model InventoryDocumentItem {
   packagingFactor   Decimal?    @db.Decimal(14, 3)
   packageQuantity   Decimal?    @db.Decimal(14, 3)
   packageUnitCost   Decimal?    @db.Decimal(12, 2)
+  countedQuantity   Decimal?    @db.Decimal(14, 3)
   position          Int         @default(0)
   createdAt         DateTime    @default(now())
 
@@ -1167,6 +1183,7 @@ model InventoryMovement {
 model Order {
   id                  String      @id @default(uuid())
   locationId          String
+  number              Int
   bookingId           String?     @unique
   clientId            String?
   clientName          String?     @db.VarChar(201)
@@ -1207,6 +1224,7 @@ model Order {
   @@index([locationId, occurredAt])
   @@index([locationId, status])
   @@index([clientId, occurredAt])
+  @@unique([locationId, number])
 }
 
 /// One keyed write through the order endpoints (IdempotentOperation): a retry with the key gets the
@@ -1827,6 +1845,7 @@ model Client {
   phone     String    @db.VarChar(30)
   email     String?   @db.VarChar(254)
   birthDate DateTime? @db.Date
+  birthMonthDay Int?  @db.SmallInt
   gender    String?   @db.VarChar(20)
   notes     String?   @db.VarChar(1000)
   bannedAt  DateTime?
@@ -1859,11 +1878,57 @@ model Client {
   reviews            Review[]
   loyaltyAccounts    LoyaltyAccount[]
   loyaltyEntries     LoyaltyEntry[]
+  activity           ClientActivity?
+  spend               ClientSpend[]
 
   @@unique([brandId, phone])
   @@index([brandId])
   @@index([brandId, acquiredAt])
+  @@index([brandId, birthMonthDay])
   @@index([userId])
+}
+
+/// Read model of the visits of a client (clients module, ClientActivitySubscriber). Days are
+/// calendar days of the location of the last visit.
+model ClientActivity {
+  clientId               String    @id
+  brandId                String
+  visitsCount            Int       @default(0)
+  firstVisitAt           DateTime?
+  lastVisitAt            DateTime?
+  firstVisitDay          DateTime? @db.Date
+  lastVisitDay           DateTime? @db.Date
+  lastVisitLocationId    String?
+  lastStaffId            String?
+  lastStaffName          String?   @db.VarChar(250)
+  favouriteStaffId       String?
+  avgIntervalDays        Int?
+  sleepingFrom           DateTime? @db.Date
+  goneFrom               DateTime? @db.Date
+  nextBookingAt          DateTime?
+  nextBookingId          String?
+  nextBookingLocationId  String?
+  syncedAt               DateTime  @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([brandId, lastVisitAt])
+  @@index([brandId, nextBookingAt])
+  @@index([brandId, visitsCount])
+  @@index([brandId, sleepingFrom])
+  @@index([brandId, firstVisitAt])
+  @@index([nextBookingAt])
+}
+
+model ClientSpend {
+  clientId String
+  currency String  @db.VarChar(3)
+  total    Decimal @db.Decimal(12, 2)
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@id([clientId, currency])
+  @@index([currency, total])
 }
 
 model ServiceCategory {
@@ -2113,6 +2178,8 @@ model Staff {
   payoutNote     String?              @db.VarChar(250)
   /// Price level; null is the default level (base prices).
   priceLevelId   String?
+  /// Shown in public online booking (page, widget, "any master"). The cabinet ignores it.
+  onlineBooking  Boolean              @default(true)
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
 
@@ -2250,6 +2317,7 @@ model CalendarEventCancelledOccurrence {
 
 model Booking {
   id String @id @default(uuid())
+  number Int
 
   idempotencyKey      String? @db.VarChar(36)
   creationRequestHash String? @db.Char(64)
@@ -2288,9 +2356,16 @@ model Booking {
   /// Gift certificate code from online booking, normalized (7 characters, no hyphen).
   certificateCode String? @db.VarChar(7)
 
-  cancellationReason String?      @db.VarChar(1000)
-  cancelledBy        CancelledBy?
-  cancelledAt        DateTime?
+  cancellationReason    String?                @db.VarChar(1000)
+  cancelledBy           CancelledBy?
+  /// Who decided the cancellation (P1). cancelledBy is the channel the client rules read.
+  cancellationInitiator CancellationInitiator?
+  cancelledAt           DateTime?
+
+  /// Who created the visit in the cabinet: the user and their staff profile in the location (A6).
+  /// Null online and for visits created before it was recorded.
+  createdByUserId  String?
+  createdByStaffId String?
 
   reviewRequestSentAt DateTime?
 
@@ -2322,8 +2397,10 @@ model Booking {
   loyaltyEntries LoyaltyEntry[]
   clientNotice   BookingClientNotice?
   reminder       BookingReminder?
+  statusSteps    BookingStatusStep[]
 
   @@unique([locationId, idempotencyKey])
+  @@unique([locationId, number])
   @@index([locationId, deletedAt, startAt])
   @@index([locationId, deletedAt, createdAt])
   @@index([clientId, deletedAt, startAt])
@@ -2333,6 +2410,22 @@ model Booking {
   // Raw SQL (migration 20261205130000_indexes_and_crons): partial indexes for the crons:
   // Booking_confirmed_endAt_idx (endAt) WHERE status = 'CONFIRMED' AND deletedAt IS NULL,
   // Booking_review_request_endAt_idx (endAt) WHERE status = 'COMPLETED' AND reviewRequestSentAt IS NULL AND deletedAt IS NULL.
+}
+
+/// One step of the status path of a visit (P1): created, confirmed, completed, cancelled and so on.
+/// Written with the operation in its transaction; owned by bookings.
+model BookingStatusStep {
+  id        String         @id @default(uuid())
+  bookingId String
+  status    BookingStatus
+  at        DateTime       @default(now())
+  actorName String?        @db.VarChar(200)
+  actorRole AuditActorRole
+  automatic Boolean        @default(false)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, at])
 }
 
 /// The touch that led to an online booking, written once with it. The click id is erased after 90 days.
@@ -2754,6 +2847,7 @@ model BookingItem {
 
   @@index([bookingId])
   @@index([locationId])
+  @@index([locationId, startAt])
   @@index([staffId, startAt])
   /// Availability reads the items of the staff that end after a range starts.
   @@index([staffId, endAt])

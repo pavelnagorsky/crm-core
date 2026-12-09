@@ -29,8 +29,9 @@ export class CalendarEventItemDto {
     enum: PaymentStatus,
     enumName: 'PaymentStatus',
     nullable: true,
+    deprecated: true,
     description:
-      'Payment status of the visit, the same on every card of a booking. Null for blocks and integration events. NOT_SPECIFIED is worth a mark only on past or completed visits. NOT_TRACKED: the visit is out of payment tracking (tracking disabled or the visit started before Location.paymentTrackingSince), show nothing.',
+      'Deprecated: cards no longer show payment and the field goes away. Payment status of the visit, the same on every card of a booking. Null for blocks and integration events. NOT_SPECIFIED is worth a mark only on past or completed visits. NOT_TRACKED: the visit is out of payment tracking (tracking disabled or the visit started before Location.paymentTrackingSince), show nothing.',
   })
   paymentStatus: PaymentStatus | null;
 
@@ -40,6 +41,14 @@ export class CalendarEventItemDto {
     description: 'Id for GET by id. Null when that endpoint does not exist.',
   })
   entityId: string | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'Brand booking number. Null for blocks and integration events.',
+  })
+  number: number | null;
 
   @ApiProperty({ type: String, nullable: true })
   staffId: string | null;
@@ -62,6 +71,27 @@ export class CalendarEventItemDto {
       'Booking client phone. Every booking in the calendar is one the caller may read (booking:read, or booking.own:read for own bookings). Null for blocks, integration events and bookings without a phone.',
   })
   clientPhone: string | null;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      "Whether this booking is the client's first booking in the brand. False for blocks and integration events.",
+  })
+  isNewClient: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'The client left a comment with the booking. False for blocks and integration events.',
+  })
+  hasClientComment: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'Booked online (booking page or widget), not in the cabinet. False for blocks and integration events.',
+  })
+  isOnline: boolean;
 
   @ApiProperty({
     type: Boolean,
@@ -179,10 +209,14 @@ export class CalendarEventItemDto {
     dto.status = booking.status;
     dto.paymentStatus = booking.paymentStatus;
     dto.entityId = booking.entityId;
+    dto.number = booking.number;
     dto.staffId = booking.staffId;
     dto.staffName = booking.staffName;
     dto.clientName = booking.clientName;
     dto.clientPhone = booking.clientPhone;
+    dto.isNewClient = booking.isNewClient;
+    dto.hasClientComment = booking.hasClientComment;
+    dto.isOnline = booking.isOnline;
     dto.smsProblem = booking.smsProblem;
     dto.title = null;
     dto.subtitle = serviceSubtitle(booking.serviceTitles);
@@ -214,10 +248,14 @@ export class CalendarEventItemDto {
     dto.status = null;
     dto.paymentStatus = null;
     dto.entityId = event.id;
+    dto.number = null;
     dto.staffId = event.staffId;
     dto.staffName = event.staffId ? staffName : null;
     dto.clientName = null;
     dto.clientPhone = null;
+    dto.isNewClient = false;
+    dto.hasClientComment = false;
+    dto.isOnline = false;
     dto.smsProblem = false;
     dto.title = null;
     dto.subtitle = null;

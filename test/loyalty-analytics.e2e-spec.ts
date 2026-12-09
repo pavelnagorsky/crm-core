@@ -91,6 +91,7 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
       serial += 1;
       const order = await tx.order.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId: sold.id,
           clientId: client.id,
           currency: 'BYN',
@@ -333,6 +334,7 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
     // An abonement item that is still a draft is no sale.
     await tx.order.create({
       data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: a.id,
         currency: 'BYN',
         occurredAt: at('02-12T10:00'),

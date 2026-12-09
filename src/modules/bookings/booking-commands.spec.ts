@@ -930,6 +930,9 @@ describe('BookingCommands online booking write', () => {
           trafficSource: TrafficSource.INSTAGRAM,
           trafficSourceDetail: null,
           trafficTouch: { create: touch },
+          // An online visit has no creator in the cabinet (A6).
+          createdByUserId: null,
+          createdByStaffId: null,
         }),
       }),
     );
@@ -1300,6 +1303,42 @@ describe('BookingCommands custom time', () => {
       expect(orders.syncForBooking).not.toHaveBeenCalled();
     },
   );
+
+  it('records who created a manual visit: the user and their staff profile here (A6)', async () => {
+    const { service, tx, staff } = customTimeSetup();
+    Object.assign(staff, {
+      accessProfilesForUser: vi.fn().mockResolvedValue([
+        { id: 'staff-other', locationId: 'business-2' },
+        { id: 'staff-olga', locationId: 'business-1' },
+      ]),
+    });
+
+    await service.createManual(
+      'business-1',
+      { ...dto, startAt: '2099-09-20T10:00:00' },
+      { id: 'user-1', name: 'Olga', role: AuditActorRole.OWNER },
+    );
+
+    expect(tx.booking.create.mock.calls[0][0].data).toMatchObject({
+      createdByUserId: 'user-1',
+      createdByStaffId: 'staff-olga',
+    });
+  });
+
+  it('a manual visit by a user without a staff profile has no creator profile', async () => {
+    const { service, tx } = customTimeSetup();
+
+    await service.createManual(
+      'business-1',
+      { ...dto, startAt: '2099-09-20T10:00:00' },
+      { id: 'user-1', name: 'Olga', role: AuditActorRole.OWNER },
+    );
+
+    expect(tx.booking.create.mock.calls[0][0].data).toMatchObject({
+      createdByUserId: 'user-1',
+      createdByStaffId: null,
+    });
+  });
 
   it('stores the source staff picked, without a touch', async () => {
     const { service, tx } = customTimeSetup();
@@ -2812,6 +2851,15 @@ function createBookingService(
     abonements: bookingAbonementStub(),
     billing,
     limiter,
+    // The creator's staff profiles, from the staff mock when it has them (A6).
+    staff: {
+      accessProfilesForUser: (userId: string) =>
+        (
+          staff as {
+            accessProfilesForUser?: (id: string) => Promise<unknown[]>;
+          }
+        ).accessProfilesForUser?.(userId) ?? Promise.resolve([]),
+    },
   });
   // The price preview of the booking dialog, from the same graph.
   return Object.assign(commands, {

@@ -135,11 +135,22 @@ export class PayrollReportService {
     );
   }
 
+  /** `staffId`: the payslip of one member only. */
   async exportPayslips(
     periodId: string,
     lang = DEFAULT_LANG,
+    staffId?: string,
   ): Promise<XlsxFile> {
-    const report = await this.build(periodId);
+    const full = await this.build(periodId);
+    const report = staffId
+      ? {
+          ...full,
+          vedomost: full.vedomost.filter((line) => line.staffId === staffId),
+          payslips: full.payslips.filter(
+            (slip) => slip.result.staffId === staffId,
+          ),
+        }
+      : full;
     const messages = this.locale.get(lang);
     const text = messages.documents;
     const byResult = await this.earningsByResult(

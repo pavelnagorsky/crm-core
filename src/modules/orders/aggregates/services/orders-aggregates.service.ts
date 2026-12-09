@@ -1,22 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import {
-  OrderItemStatus,
-  OrderItemType,
-  OrderStatus,
-  Prisma,
-} from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { BookingsAggregatesService } from '../../../bookings/aggregates/services/bookings-aggregates.service.js';
 import { ClientRevenueAggregatesService } from '../../../bookings/aggregates/services/client-revenue-aggregates.service.js';
-import { PaymentsAggregatesService } from '../../../payments/aggregates/services/payments-aggregates.service.js';
 import { AggregateRange } from '../../../bookings/interfaces/aggregate-range.interface.js';
 import { SeriesGranularity } from '../../../dashboard/enums/series-granularity.enum.js';
 import { ClientSalesRange } from '../interfaces/client-sales-range.interface.js';
-import { FinanceRange } from '../interfaces/finance-range.interface.js';
-import { NotSpecifiedResult } from '../interfaces/not-specified-result.interface.js';
-import { NotSpecifiedSqlRow } from '../interfaces/not-specified-sql-row.interface.js';
 import { ClientSalesSeriesRange } from '../interfaces/client-sales-series-range.interface.js';
 import { OrderClientRevenueBucket } from '../interfaces/order-client-revenue-bucket.interface.js';
 import { OrderClientRevenueTotals } from '../interfaces/order-client-revenue-totals.interface.js';
@@ -28,7 +19,6 @@ import { ProductSalesSeriesRow } from '../interfaces/product-sales-series-row.in
 import { ProductSalesSnapshot } from '../interfaces/product-sales-snapshot.interface.js';
 import { ProductSalesStaffRow } from '../interfaces/product-sales-staff-row.interface.js';
 import { SoldItemRange } from '../interfaces/sold-item-range.interface.js';
-import { notSpecifiedResult } from '../rules/not-specified.rules.js';
 import {
   soldLineCostSql,
   soldLineTotalSql,
@@ -43,132 +33,7 @@ export class OrdersAggregatesService {
     private readonly db: DatabaseService,
     private readonly bookingsAggregates: BookingsAggregatesService,
     private readonly bookingClientRevenue: ClientRevenueAggregatesService,
-    private readonly paymentsAggregates: PaymentsAggregatesService,
   ) {}
-
-  /**
-   * Visits and sales of the range with something due and no active payment record:
-   * closed visits by their start (services as by the booking plus sold products) and active
-   * sales by their date, with the count of draft product lines of their order. `items` are the
-   * first `limit` by time; `count` and `amount` cover all.
-   */
-  async notSpecified(
-    range: FinanceRange,
-    limit: number,
-    client: Prisma.TransactionClient = this.db,
-  ): Promise<NotSpecifiedResult> {
-    const noRecords = this.paymentsAggregates.noActiveRecordsSql(
-      Prisma.sql`o."id"`,
-    );
-    const rows = await client.$queryRaw<NotSpecifiedSqlRow[]>(Prisma.sql`
-      WITH due_rows AS (
-        ${this.visitDueRowsSql(range, noRecords)}
-        UNION ALL
-        ${this.saleDueRowsSql(range, noRecords)}
-      )
-      SELECT kind,
-             "orderId",
-             "bookingId",
-             "bookingStatus",
-             at_utc AT TIME ZONE 'UTC' AS at,
-             NULLIF("clientName", '') AS "clientName",
-             "staffNames",
-             "amountDue"::text AS "amountDue",
-             "draftProductsCount",
-             COUNT(*) OVER () AS "totalCount",
-             (SUM("amountDue") OVER ())::text AS "totalAmount"
-      FROM due_rows
-      WHERE "amountDue" > 0
-      ORDER BY at_utc ASC, COALESCE("bookingId", "orderId") ASC
-      LIMIT ${limit}
-    `);
-    return notSpecifiedResult(rows, limit);
-  }
-
-  /**
-   * "Not specified" rows of closed visits by their start: services as by the booking plus
-   * sold products. A visit without an order has nothing recorded.
-   */
-  private visitDueRowsSql(
-    range: FinanceRange,
-    noRecords: Prisma.Sql,
-  ): Prisma.Sql {
-    return Prisma.sql`
-      SELECT 'VISIT' AS kind,
-             o."id" AS "orderId",
-             v."bookingId" AS "bookingId",
-             v."status" AS "bookingStatus",
-             v."startAt" AS at_utc,
-             v."clientName" AS "clientName",
-             v."staffNames" AS "staffNames",
-             v."servicesDue" + COALESCE(products.net, 0) AS "amountDue",
-             COALESCE(drafts.n, 0) AS "draftProductsCount"
-      FROM (${this.bookingsAggregates.closedVisitsSql(range)}) v
-      LEFT JOIN "Order" o
-        ON o."bookingId" = v."bookingId" AND o."locationId" = ${range.locationId}
-      LEFT JOIN LATERAL (${this.productsNetSql()}) products ON TRUE
-      LEFT JOIN LATERAL (${this.draftProductsSql()}) drafts ON TRUE
-      WHERE o."id" IS NULL OR ${noRecords}
-    `;
-  }
-
-  /** "Not specified" rows of active sales by their date: sold products, sellers as staff. */
-  private saleDueRowsSql(
-    range: FinanceRange,
-    noRecords: Prisma.Sql,
-  ): Prisma.Sql {
-    return Prisma.sql`
-      SELECT 'SALE' AS kind,
-             o."id" AS "orderId",
-             NULL AS "bookingId",
-             NULL AS "bookingStatus",
-             o."occurredAt" AS at_utc,
-             o."clientName" AS "clientName",
-             ARRAY(
-               SELECT DISTINCT seller."sellerName"
-               FROM "OrderItem" seller
-               WHERE seller."orderId" = o."id"
-                 AND seller."type"::text = ${OrderItemType.PRODUCT}
-                 AND seller."status"::text = ${OrderItemStatus.CONFIRMED}
-                 AND seller."sellerName" IS NOT NULL
-               ORDER BY seller."sellerName"
-             ) AS "staffNames",
-             COALESCE(products.net, 0) AS "amountDue",
-             COALESCE(drafts.n, 0) AS "draftProductsCount"
-      FROM "Order" o
-      LEFT JOIN LATERAL (${this.productsNetSql()}) products ON TRUE
-      LEFT JOIN LATERAL (${this.draftProductsSql()}) drafts ON TRUE
-      WHERE o."locationId" = ${range.locationId}
-        AND ${activeLocationSql(Prisma.sql`o."locationId"`)}
-        AND o."bookingId" IS NULL
-        AND o."status"::text = ${OrderStatus.ACTIVE}
-        AND o."occurredAt" >= ${range.from}::timestamptz AT TIME ZONE 'UTC'
-        AND o."occurredAt" < ${range.to}::timestamptz AT TIME ZONE 'UTC'
-        AND ${noRecords}
-    `;
-  }
-
-  /** Draft product lines of order `o` (none without an order). Column `n`. */
-  private draftProductsSql(): Prisma.Sql {
-    return Prisma.sql`
-      SELECT COUNT(*)::int AS n
-      FROM "OrderItem" d
-      WHERE d."orderId" = o."id"
-        AND d."type"::text = ${OrderItemType.PRODUCT}
-        AND d."status"::text = ${OrderItemStatus.DRAFT}
-    `;
-  }
-
-  /** Sold products of order `o`: confirmed product lines minus their posted returns. Column `net`. */
-  private productsNetSql(): Prisma.Sql {
-    return Prisma.sql`
-      SELECT COALESCE(SUM(${soldLineTotalSql('sold')}), 0) AS net
-      FROM "OrderItem" sold
-      WHERE sold."orderId" = o."id"
-        AND sold."type"::text = ${OrderItemType.PRODUCT}
-        AND sold."status"::text = ${OrderItemStatus.CONFIRMED}
-    `;
-  }
 
   async productSalesSnapshot(
     range: ProductSalesRange,

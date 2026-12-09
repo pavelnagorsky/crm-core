@@ -1,9 +1,9 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { AbonementFreeze, Prisma } from '@prisma/client';
+import { AbonementFreeze, BrandCounterKind, Prisma } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { BrandService } from '../../brand/services/brand.service.js';
+import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
 import { LOYALTY_ACCOUNT_INCLUDE } from '../constants/loyalty-account.include.js';
 import { AbonementCounterMode } from '../enums/abonement-counter-mode.enum.js';
 import { AbonementStartMode } from '../enums/abonement-start-mode.enum.js';
@@ -64,7 +64,7 @@ const day = (date: Date): string => TimeUtils.dateOnlyStr(date);
 @Injectable()
 export class AbonementLedgerService implements AccountLedgerPart {
   constructor(
-    private readonly brands: BrandService,
+    private readonly counters: BrandCounterService,
     private readonly journal: LoyaltyJournalService,
   ) {}
 
@@ -78,7 +78,11 @@ export class AbonementLedgerService implements AccountLedgerPart {
     const { terms } = input;
     const visits = terms.counters.reduce((sum, counter) => sum + counter.visits, 0);
     const plan = planAbonementIssue(terms.price, visits);
-    const serialNumber = await this.brands.nextAbonementNumber(tx, input.brandId);
+    const serialNumber = await this.counters.next(
+      tx,
+      input.brandId,
+      BrandCounterKind.ABONEMENT,
+    );
     const saleDay = certificateToday(input.issuedAt, input.timezone);
     const onSale = terms.startMode === AbonementStartMode.ON_SALE;
     const validUntil = onSale

@@ -277,4 +277,105 @@ describe('ServicePricesService', () => {
       );
     });
   });
+
+  describe('staff service setup', () => {
+    const setStaffSetup = vi.fn();
+    beforeEach(() => {
+      (staff as Record<string, unknown>).setServiceSetup = setStaffSetup;
+      (catalog as Record<string, unknown>).assertServiceIdsInLocation = vi
+        .fn()
+        .mockResolvedValue(undefined);
+    });
+
+    it('checks the services, passes the set and the level to staff', async () => {
+      setStaffSetup.mockResolvedValue(undefined);
+      await service.setStaffServiceSetup(
+        'location',
+        'anna',
+        {
+          priceLevelId: 'top',
+          services: [
+            { serviceId: 'cut' },
+            { serviceId: 'color', personalPrice: '5.00' },
+          ],
+        },
+        actor,
+      );
+      expect(
+        (catalog as unknown as Record<string, ReturnType<typeof vi.fn>>)
+          .assertServiceIdsInLocation,
+      ).toHaveBeenCalledWith('location', ['cut', 'color']);
+      expect(setStaffSetup).toHaveBeenCalledWith(
+        'location',
+        'anna',
+        { priceLevelId: 'top', serviceIds: ['cut', 'color'] },
+        actor,
+        expect.any(Function),
+      );
+    });
+
+    it('writes only the prices that were sent, in the staff transaction, and audits the changes', async () => {
+      staff.setServicePrices.mockResolvedValue(new Map([['color', d('4')]]));
+      catalog.findServicePriceEntries.mockResolvedValue([
+        { id: 'color', title: 'Color' },
+      ]);
+      setStaffSetup.mockImplementation(async (_l, _s, _setup, _actor, step) => {
+        await expect(step(tx)).resolves.toEqual([
+          { field: 'Color', from: '4.00', to: '5.00' },
+        ]);
+      });
+      await service.setStaffServiceSetup(
+        'location',
+        'anna',
+        {
+          services: [
+            { serviceId: 'cut' },
+            { serviceId: 'color', personalPrice: '5.00' },
+          ],
+        },
+        actor,
+      );
+      expect(staff.setServicePrices).toHaveBeenCalledWith(
+        'location',
+        'anna',
+        new Map([['color', '5.00']]),
+        tx,
+      );
+    });
+
+    it('does not touch prices when none was sent', async () => {
+      setStaffSetup.mockImplementation(async (_l, _s, _setup, _actor, step) => {
+        await expect(step(tx)).resolves.toEqual([]);
+      });
+      await service.setStaffServiceSetup(
+        'location',
+        'anna',
+        { services: [{ serviceId: 'cut' }] },
+        actor,
+      );
+      expect(staff.setServicePrices).not.toHaveBeenCalled();
+    });
+
+    it('resets a personal price with null', async () => {
+      staff.setServicePrices.mockResolvedValue(new Map([['cut', d('4')]]));
+      catalog.findServicePriceEntries.mockResolvedValue([
+        { id: 'cut', title: 'Cut' },
+      ]);
+      setStaffSetup.mockImplementation(async (_l, _s, _setup, _actor, step) =>
+        step(tx),
+      );
+      await service.setStaffServiceSetup(
+        'location',
+        'anna',
+        { services: [{ serviceId: 'cut', personalPrice: null }] },
+        actor,
+      );
+      expect(staff.setServicePrices).toHaveBeenCalledWith(
+        'location',
+        'anna',
+        new Map([['cut', null]]),
+        tx,
+      );
+    });
+  });
 });

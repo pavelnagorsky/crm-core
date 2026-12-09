@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
   IsArray,
+  IsBoolean,
   IsEmail,
   IsEnum,
   IsOptional,
@@ -84,6 +85,16 @@ export class UpdateStaffDto {
   @IsOptional()
   @IsEnum(StaffStatus)
   status?: StaffStatus;
+
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    description:
+      'Show in public online booking. Default true. The cabinet booking and calendar ignore it.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  onlineBooking?: boolean;
 
   @ApiProperty({
     enum: StaffEmploymentType,

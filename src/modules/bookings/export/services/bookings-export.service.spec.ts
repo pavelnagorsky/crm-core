@@ -210,6 +210,7 @@ describe('BookingsExportService', () => {
     const created = '20.09.2026 11:00';
     expect(await readExportTable(file)).toEqual([
       [
+        '№',
         'Начало',
         'Конец',
         'Статус',
@@ -232,6 +233,7 @@ describe('BookingsExportService', () => {
         'Создана',
       ],
       [
+        '1',
         '12.11.2026 00:30',
         '12.11.2026 01:30',
         'Подтверждено',
@@ -252,6 +254,7 @@ describe('BookingsExportService', () => {
         created,
       ],
       [
+        '1',
         '24.09.2026 13:00',
         '24.09.2026 14:00',
         'Отменено',
@@ -272,6 +275,7 @@ describe('BookingsExportService', () => {
         created,
       ],
       [
+        '1',
         '01.10.2026 10:00',
         '01.10.2026 12:00',
         'Подтверждено',
@@ -292,6 +296,7 @@ describe('BookingsExportService', () => {
         created,
       ],
       [
+        '1',
         '01.10.2026 10:00',
         '01.10.2026 12:00',
         'Подтверждено',

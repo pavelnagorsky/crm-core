@@ -3,11 +3,13 @@ import {
   InventoryDocumentStatus,
   InventoryDocumentType,
   InventoryMovementType,
+  BrandCounterKind,
   Prisma,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
 import { documentInclude } from '../constants/inventory-document.include.js';
 import { InventoryShortfallReceiptLine } from '../interfaces/inventory-shortfall-receipt-line.interface.js';
 import { InventoryDocumentMovementService } from './inventory-document-movement.service.js';
@@ -28,6 +30,7 @@ export class InventoryShortfallReceiptService {
     private readonly movements: InventoryDocumentMovementService,
     private readonly purchaseCosts: InventoryPurchaseCostService,
     private readonly documents: InventoryPostedDocumentPublisher,
+    private readonly counters: BrandCounterService,
   ) {}
 
   async receive(
@@ -53,10 +56,16 @@ export class InventoryShortfallReceiptService {
       return { line, unitCost };
     });
     const now = new Date();
+    const number = await this.counters.nextForLocation(
+      tx,
+      locationId,
+      BrandCounterKind.INVENTORY_DOCUMENT,
+    );
     const document = await tx.inventoryDocument.create({
       data: {
         id: randomUUID(),
         locationId,
+        number,
         type: InventoryDocumentType.ADJUSTMENT,
         status: InventoryDocumentStatus.POSTED,
         occurredAt,
@@ -64,6 +73,8 @@ export class InventoryShortfallReceiptService {
         reason: FOUND_ON_SALE_REASON,
         createdById: actor.id ?? null,
         createdByName: actor.name,
+        postedById: actor.id ?? null,
+        postedByName: actor.name,
         items: {
           create: priced.map(({ line, unitCost }, position) => ({
             productLocationId: line.balance.productLocationId,

@@ -192,6 +192,8 @@
 | `GET /locations/:locationId/clients/:clientId/booking-summary` | `getClientBookingSummary` | L: `location:read`, плюс G: `client:read` или `booking:write` / `booking.own:write` в филиале бренда | Как карточка клиента (`BookingAccessService.assertClientRead`). История по всем активным филиалам и мастерам бренда; клиент должен принадлежать бренду филиала. |
 | `GET /locations/:locationId/bookings/status-counts` | `getStatusCounts` | L: `booking:read` или `booking.own:read` | При own-чтении обязательно участие в записи; списки и счётчики ограничены до пагинации. |
 | `GET /locations/:locationId/bookings/export` | `export` | L: `booking.export:read` | — |
+| `GET /locations/:locationId/bookings/summary` | `getSummary` | L: `booking:read` или `booking.own:read` | Те же фильтры, что у списка. При own-чтении только свои записи и своя загрузка. |
+| `GET /locations/:locationId/bookings/:id/cancel-preview` | `cancelPreview` | L: `booking:write` или `booking.own:write` | Какое письмо получит клиент при отмене. При own-праве достаточно участия в одной услуге. |
 | `GET /locations/:locationId/bookings/:id` | `findById` | L: `booking:read` или `booking.own:read` | При own-чтении обязательно участие в записи; списки и счётчики ограничены до пагинации. Поле `review` заполняется только при `review:read`. Поле `payment` (сумма к оплате и журнал) видно всем, кто читает запись. |
 | `GET /locations/:locationId/bookings` | `search` | L: `booking:read` или `booking.own:read` | При own-чтении обязательно участие в записи; списки и счётчики ограничены до пагинации. |
 | `PUT /locations/:locationId/bookings/:id` | `update` | L: `booking:write` или `booking.own:write` | При own-праве достаточно участия в одной услуге; действие над всей записью. Изменение цены требует sale.price.override:write; завершённую запись STAFF не редактирует. `payment` - как в `PUT .../payment`; `confirmProductItemIds` и замена активной оплаты требуют order:write. |
@@ -229,6 +231,7 @@
 | `GET /locations/:locationId/calendar/slot-check` | `checkManualSlot` | L: `booking:read` или `booking.own:read` | Показывает только интервал препятствия, без данных чужой записи. |
 | `GET /locations/:locationId/calendar` | `getCalendar` | L: `booking:read` или `booking.own:read` | При own-чтении свой календарь и общие блокировки; чужой блок по ID закрыт. Исключение событий при переносе требует участия в редактируемой записи. |
 | `GET /locations/:locationId/calendar/:eventId` | `getEvent` | L: `booking:read` или `booking.own:read` | При own-чтении свой календарь и общие блокировки; чужой блок по ID закрыт. Исключение событий при переносе требует участия в редактируемой записи. |
+| `GET /locations/:locationId/calendar/block-conflicts` | `getBlockConflicts` | L: `calendar.blocks:write` | Записи, которые пересекает блокировка до сохранения: до 20 строк и общее число. |
 | `POST /locations/:locationId/calendar` | `create` | L: `calendar.blocks:write` | — |
 | `PUT /locations/:locationId/calendar/:eventId/occurrence` | `moveOccurrence` | L: `calendar.blocks:write` | — |
 | `PUT /locations/:locationId/calendar/:eventId` | `update` | L: `calendar.blocks:write` | — |
@@ -255,7 +258,8 @@
 | `GET /brands/:brandId/clients/export` | `export` | G: `client.export:read` | — |
 | `GET /brands/:brandId/clients/:id` | `findById` | G: `client:read`, или `booking:write` / `booking.own:write` в филиале бренда | Проверка в `ClientReadGuard`. |
 | `GET /brands/:brandId/clients/lookup` | `lookup` | G: `client:read`, или `booking:write` / `booking.own:write` в филиале бренда | Проверка в `ClientReadGuard`. Требует phone или search, pageSize до 20, без isExport и orderBy. |
-| `GET /brands/:brandId/clients` | `search` | G: `client:read` | — |
+| `GET /brands/:brandId/clients/segment-counts` | `segmentCounts` | G: `client:read` | Счётчики вкладок списка под теми же фильтрами; `today` обязателен. |
+| `GET /brands/:brandId/clients` | `search` | G: `client:read` | Колонки активности, сегменты, сортировки и фильтры: [clients-list-api](../clients-list-api.md). |
 
 ## dashboard
 
@@ -264,7 +268,16 @@
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
 | `POST /locations/:locationId/dashboard/widgets` | `getWidgets` | L: `analytics.location:read` | Дополнительных проверок payroll:read/inventory:read по показателям нет. |
-| `GET /locations/:locationId/dashboard/finance-summary` | `getFinanceSummary` | L: `analytics.location:read` | Деньги филиала по способам и список "оплата не указана"; фильтра по сотрудникам нет. |
+| `GET /locations/:locationId/dashboard/finance-summary` | `getFinanceSummary` | L: `analytics.location:read` | Деньги филиала по способам; фильтра по сотрудникам нет. |
+
+## overview
+
+[Исходник](../../src/modules/overview/controllers/overview.controller.ts)
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /locations/:locationId/overview/attention` | `attention` | L: `booking:read` | Ответ содержит только пункты, доступные по дополнительным правам филиала или бренда. |
+| `GET /locations/:locationId/overview/setup` | `setup` | L: `booking:read` | `smsConnected` равен `null` без `location.settings:write`. |
 
 ## files
 
@@ -303,6 +316,7 @@
 | --- | --- | --- | --- |
 | `GET /locations/:locationId/inventory` | `search` | L: `inventory:read` | — |
 | `GET /locations/:locationId/inventory/counts` | `getCounts` | L: `inventory:read` | — |
+| `GET /locations/:locationId/inventory/count-sheet` | `getCountSheet` | L: `inventory:read` | Без страниц, до 2000 строк. |
 | `GET /locations/:locationId/inventory/export` | `exportBalances` | L: `inventory.export:read` | — |
 | `GET /locations/:locationId/inventory/vedomost` | `searchVedomost` | L: `inventory:read` | — |
 | `GET /locations/:locationId/inventory/export/inventory-statement` | `exportInventoryStatement` | L: `inventory.export:read` | — |
@@ -383,6 +397,8 @@
 | --- | --- | --- | --- |
 | `GET /locations/:locationId/payroll/earnings` | `search` | L: `payroll:read` или `payroll.own:read` | Own: принудительно свои начисления в списке; адресный запрос другого сотрудника запрещён. |
 | `GET /locations/:locationId/staff/:id/earnings` | `listForStaff` | L: `payroll:read` или `payroll.own:read` | Own: принудительно свои начисления в списке; адресный запрос другого сотрудника запрещён. |
+| `GET /locations/:locationId/staff/:id/payroll-summary` | `summary` | L: `payroll:read` или `payroll.own:read` | Own: только свой id, чужой запрещён. Начислено за диапазон и последняя выплата. |
+| `GET /locations/:locationId/staff/:id/payroll-results` | `results` | L: `payroll:read` или `payroll.own:read` | Own: только свой id, чужой запрещён. Итоги мастера по периодам. |
 | `POST /locations/:locationId/staff/:id/earnings` | `createManual` | L: `payroll:write` | — |
 | `POST /locations/:locationId/payroll/product-sales` | `recordProductSale` | L: `payroll:write` | Создание комиссии без склада: payroll:write, а не право обычной продажи. |
 
@@ -400,7 +416,7 @@
 | `GET /locations/:locationId/payroll/periods/:id/report` | `report` | L: `payroll:read` | — |
 | `GET /locations/:locationId/payroll/periods/:id/earnings` | `listPeriodEarnings` | L: `payroll:read` | — |
 | `GET /locations/:locationId/payroll/periods/:id/export/vedomost` | `exportVedomost` | L: `payroll.export:read` | — |
-| `GET /locations/:locationId/payroll/periods/:id/export/payslips` | `exportPayslips` | L: `payroll.export:read` | — |
+| `GET /locations/:locationId/payroll/periods/:id/export/payslips` | `exportPayslips` | L: `payroll.export:read` | Необязательный `staffId`: расчётный лист одного мастера. |
 | `POST /locations/:locationId/payroll/periods/:id/calculate` | `calculate` | L: `payroll:write` | — |
 | `POST /locations/:locationId/payroll/periods/:id/approve` | `approve` | L: `payroll:write` | — |
 | `POST /locations/:locationId/payroll/periods/:id/pay` | `pay` | L: `payroll:write` | — |
@@ -490,6 +506,7 @@
 | `PUT /locations/:locationId/services/:serviceId/staff-prices` | `setStaffPrices` | L: `pricing:write` | — |
 | `GET /locations/:locationId/staff/:staffId/service-prices` | `getStaffServicePrices` | L: `pricing:read` | — |
 | `PUT /locations/:locationId/staff/:staffId/service-prices` | `setStaffServicePrices` | L: `pricing:write` | — |
+| `PUT /locations/:locationId/staff/:staffId/service-setup` | `setStaffServiceSetup` | L: `staff:write` | Поле `personalPrice` в любой услуге и смена `priceLevelId` на другой уровень требуют ещё `pricing:write`. Услуги без цен и тот же уровень - только `staff:write`. |
 
 ## staff-analytics
 
@@ -498,6 +515,14 @@
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
 | `GET /locations/:locationId/staff/widgets` | `getWidgets` | L: `analytics.location:read` | Дополнительных проверок payroll:read/inventory:read по показателям нет. |
+
+## staff-insights
+
+[Исходник](../../src/modules/staff-insights/controllers/staff-status-impact.controller.ts)
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /locations/:locationId/staff-insights/:id/status-impact` | `statusImpact` | L: `staff:write` | Только чтение: что сделают деактивация, удаление и активация. Не меняет данные. |
 
 ## staff
 

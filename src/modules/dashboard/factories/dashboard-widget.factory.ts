@@ -27,7 +27,6 @@ import { MetricInput } from '../interfaces/metric-input.interface.js';
 import {
   chartMoney,
   collapseSeries,
-  commercialEventCount,
   mergeRevenueSeries,
   pct,
   ratio,
@@ -36,6 +35,11 @@ import {
   sumDecimals,
   sumRevenue,
 } from '../rules/dashboard-metrics.js';
+import {
+  avgCheck,
+  revenue,
+  revenueByKind,
+} from '../rules/revenue-definition.js';
 import { DashboardBucketFactory } from './dashboard-bucket.factory.js';
 import { DashboardMetricFactory } from './dashboard-metric.factory.js';
 import { DashboardSeriesFactory } from './dashboard-series.factory.js';
@@ -175,24 +179,31 @@ export class DashboardWidgetFactory {
     key: DashboardWidgetKey,
     ctx: DashboardReadContext,
   ): WidgetDto {
-    const rows = [
-      {
-        id: RevenueSaleType.SERVICE,
-        label: 'Services',
-        revenue: sumRevenue(ctx.bookingSnapshot, [BookingStatus.COMPLETED]),
-      },
-      {
-        id: RevenueSaleType.PRODUCT,
-        label: 'Products',
-        revenue: ctx.productSnapshot.revenue,
-      },
-    ];
-    const total = chartMoney(sumDecimals(rows.map((row) => row.revenue)));
+    const rows = revenueByKind(
+      sumRevenue(ctx.bookingSnapshot, [BookingStatus.COMPLETED]),
+      ctx.productSnapshot.revenue,
+      ctx.certificateSales,
+      ctx.abonementSales,
+      ctx.loyaltyRevenue,
+    );
+    const total = chartMoney(
+      revenue(
+        sumRevenue(ctx.bookingSnapshot, [BookingStatus.COMPLETED]),
+        ctx.productSnapshot.revenue,
+        ctx.loyaltyRevenue,
+      ),
+    );
+    const labels: Record<RevenueSaleType, string> = {
+      [RevenueSaleType.SERVICE]: 'Услуги',
+      [RevenueSaleType.PRODUCT]: 'Товары',
+      [RevenueSaleType.CERTIFICATE]: 'Сертификаты',
+      [RevenueSaleType.ABONEMENT]: 'Абонементы',
+    };
     const items: WidgetBreakdownItemDto[] = rows.map((row) => {
       const value = chartMoney(row.revenue);
       return {
-        id: row.id,
-        label: row.label,
+        id: row.kind,
+        label: labels[row.kind],
         value,
         sharePct: pct(value, total),
       };
@@ -215,32 +226,22 @@ export class DashboardWidgetFactory {
   ): WidgetDto {
     const snap = ctx.bookingSnapshot;
     const prevSnap = ctx.previousBookingSnapshot;
-    const orderSnap = ctx.productSnapshot;
-    const prevOrderSnap = ctx.previousProductSnapshot;
-    const currCount = commercialEventCount(
-      sumCount(snap, [BookingStatus.COMPLETED]),
-      orderSnap,
+    const currentRevenue = revenue(
+      sumRevenue(snap, [BookingStatus.COMPLETED]),
+      ctx.productSnapshot.revenue,
+      ctx.loyaltyRevenue,
     );
-    const currRev = sumRevenue(snap, [BookingStatus.COMPLETED]).plus(
-      orderSnap.revenue,
-    );
-    const value =
-      currCount > 0
-        ? chartMoney(MoneyUtils.quantize(currRev.div(currCount)))
-        : 0;
+    const visits = sumCount(snap, [BookingStatus.COMPLETED]);
+    const value = chartMoney(avgCheck(currentRevenue, visits));
     let previousValue: number | undefined;
-    if (prevSnap && prevOrderSnap) {
-      const prevCount = commercialEventCount(
-        sumCount(prevSnap, [BookingStatus.COMPLETED]),
-        prevOrderSnap,
+    if (prevSnap && ctx.previousProductSnapshot) {
+      const previousRevenue = revenue(
+        sumRevenue(prevSnap, [BookingStatus.COMPLETED]),
+        ctx.previousProductSnapshot.revenue,
+        ctx.previousLoyaltyRevenue ?? MoneyUtils.decimal(0),
       );
-      const prevRev = sumRevenue(prevSnap, [BookingStatus.COMPLETED]).plus(
-        prevOrderSnap.revenue,
-      );
-      previousValue =
-        prevCount > 0
-          ? chartMoney(MoneyUtils.quantize(prevRev.div(prevCount)))
-          : 0;
+      const previousVisits = sumCount(prevSnap, [BookingStatus.COMPLETED]);
+      previousValue = chartMoney(avgCheck(previousRevenue, previousVisits));
     }
     return this.metricWidget(
       key,

@@ -76,6 +76,7 @@ describe.skipIf(!url)('LoyaltyAccount sale check on PostgreSQL', () => {
       serial += 1;
       const order = await tx.order.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId: location.id,
           clientId: client.id,
           currency: 'BYN',

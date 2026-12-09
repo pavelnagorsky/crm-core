@@ -81,6 +81,7 @@ describe.skipIf(!url)('sold products in the dashboard and analytics on PostgreSQ
     const order = (data: { bookingId?: string; occurredAt: Date }) =>
       tx.order.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId: location.id,
           clientId: client.id,
           bookingId: data.bookingId ?? null,
@@ -188,6 +189,7 @@ describe.skipIf(!url)('sold products in the dashboard and analytics on PostgreSQ
       serial += 1;
       const sale = await tx.order.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId: location.id,
           clientId: client.id,
           currency: 'BYN',
@@ -314,6 +316,7 @@ describe.skipIf(!url)('sold products in the dashboard and analytics on PostgreSQ
     // Products of a deleted visit are not counted.
     const deleted = await tx.booking.create({
       data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         clientId: client.id,
         startAt: at('03-14T10:00'),
@@ -367,11 +370,10 @@ describe.skipIf(!url)('sold products in the dashboard and analytics on PostgreSQ
       staff,
       client,
       orders: new OrdersAggregatesService(
-          tx as never,
-          bookings,
-          new ClientRevenueAggregatesService(tx as never),
-          payments,
-        ),
+        tx as never,
+        bookings,
+        new ClientRevenueAggregatesService(tx as never),
+      ),
       loyalty: new LoyaltyAnalyticsService(tx as never),
       payments,
       priceAnalytics: new OrderPriceAnalyticsService(tx as never),

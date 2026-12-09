@@ -18,7 +18,6 @@ describe('OrdersAggregatesService', () => {
     db as unknown as DatabaseService,
     bookings as unknown as BookingsAggregatesService,
     bookings as unknown as ClientRevenueAggregatesService,
-    {} as never,
   );
 
   beforeEach(() => vi.clearAllMocks());

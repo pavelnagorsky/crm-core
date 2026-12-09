@@ -1,0 +1,1 @@
+ALTER TABLE "Staff" ADD COLUMN "onlineBooking" BOOLEAN NOT NULL DEFAULT true;

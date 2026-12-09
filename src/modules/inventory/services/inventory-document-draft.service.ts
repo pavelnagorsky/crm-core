@@ -4,6 +4,7 @@ import {
   InventoryDocumentType,
   Prisma,
 } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { LocationService } from '../../location/services/location.service.js';
@@ -18,6 +19,7 @@ import { InventoryPackaging } from '../interfaces/inventory-packaging.interface.
 @Injectable()
 export class InventoryDocumentDraftService {
   constructor(
+    private readonly db: DatabaseService,
     private readonly products: ProductsService,
     private readonly packagings: ProductPackagingService,
     private readonly suppliers: SuppliersService,
@@ -101,8 +103,27 @@ export class InventoryDocumentDraftService {
       supplierId = supplier.id;
       supplierName = supplier.name;
     }
+    const onHand = await this.quantitiesOnHand(
+      dto,
+      products,
+      tx ?? this.db,
+    );
     const items = dto.items.map((item, position) => {
       const row = byProduct.get(item.productId)!;
+      const values =
+        item.countedQuantity == null
+          ? this.itemCompute.normalize(
+              dto.type,
+              item,
+              row.product.unit,
+              item.packagingId ? byPackaging.get(item.packagingId) : undefined,
+            )
+          : this.itemCompute.normalizeCounted(
+              dto.type,
+              item,
+              row.product.unit,
+              onHand.get(row.id) ?? new Prisma.Decimal(0),
+            );
       return {
         productLocationId: row.id,
         productId: row.productId,
@@ -110,15 +131,46 @@ export class InventoryDocumentDraftService {
         productSku: row.product.sku,
         productUnit: row.product.unit,
         position,
-        ...this.itemCompute.normalize(
-          dto.type,
-          item,
-          row.product.unit,
-          item.packagingId ? byPackaging.get(item.packagingId) : undefined,
-        ),
+        ...values,
       };
     });
     return { items, supplierId, supplierName };
+  }
+
+  /**
+   * Stock now of the products counted in an adjustment, for the preview of the difference.
+   * A counted product has one line only: the lines of one product would count it twice.
+   */
+  private async quantitiesOnHand(
+    dto: CreateInventoryDocumentDto,
+    products: readonly { id: string; productId: string }[],
+    db: Pick<Prisma.TransactionClient, 'inventoryBalance'>,
+  ): Promise<Map<string, Prisma.Decimal>> {
+    const counted = dto.items.filter((item) => item.countedQuantity != null);
+    if (counted.length === 0) return new Map();
+    const countedProducts = new Set(counted.map((item) => item.productId));
+    const lines = new Map<string, number>();
+    for (const item of dto.items)
+      lines.set(item.productId, (lines.get(item.productId) ?? 0) + 1);
+    if ([...countedProducts].some((productId) => lines.get(productId)! > 1))
+      this.invalidDocument();
+    const ids = products
+      .filter((row) => countedProducts.has(row.productId))
+      .map((row) => row.id);
+    const balances = await db.inventoryBalance.findMany({
+      where: { productLocationId: { in: ids } },
+      select: { productLocationId: true, quantityOnHand: true },
+    });
+    return new Map(
+      balances.map((row) => [row.productLocationId, row.quantityOnHand]),
+    );
+  }
+
+  private invalidDocument(): never {
+    throw new AppException(
+      ErrorCode.INVENTORY_DOCUMENT_INVALID,
+      HttpStatus.BAD_REQUEST,
+    );
   }
 
   private packagingSnapshots(

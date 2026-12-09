@@ -4,6 +4,9 @@ import { booking } from '../../testing/factories/booking.factory.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingLifecycleService } from './booking-lifecycle.service.js';
+import { BookingStatusStepWriter } from './booking-status-step.writer.js';
+import { CancellationInitiator } from '../../enums/cancellation-initiator.enum.js';
+import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import {
   BookingCancelled,
@@ -28,6 +31,7 @@ function setup() {
         booking({ id: where.id, status: BookingStatus.COMPLETED }),
       ),
     },
+    bookingStatusStep: { create: vi.fn() },
   };
   const db = {
     booking: { findMany: vi.fn().mockResolvedValue([old]) },
@@ -63,6 +67,7 @@ function setup() {
     events,
     reschedule as never,
     payments as never,
+    new BookingStatusStepWriter(),
   );
   return {
     old,
@@ -77,6 +82,82 @@ function setup() {
   };
 }
 describe('Booking lifecycle transaction boundaries', () => {
+  it('records who decided a staff cancellation and leaves a step of the path', async () => {
+    const { service, old, tx, publisher } = setup();
+    await service.cancel(old, actor, CancelledBy.STAFF, {
+      initiator: CancellationInitiator.CLIENT,
+    });
+    expect(tx.booking.update.mock.calls[0][0].data).toMatchObject({
+      cancelledBy: CancelledBy.STAFF,
+      cancellationInitiator: CancellationInitiator.CLIENT,
+    });
+    expect(tx.bookingStatusStep.create).toHaveBeenCalledExactlyOnceWith({
+      data: {
+        bookingId: old.id,
+        status: BookingStatus.CANCELLED,
+        actorName: 'Owner',
+        actorRole: AuditActorRole.OWNER,
+        automatic: false,
+      },
+    });
+    expect(publisher.publish.mock.calls[0][2]).toMatchObject({
+      data: { initiator: CancellationInitiator.CLIENT },
+      audit: { payload: { initiator: CancellationInitiator.CLIENT } },
+    });
+  });
+
+  it('a staff cancellation is the salon by default, a client link one is always the client', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-23T10:00:00Z'));
+    try {
+      const staff = setup();
+      await staff.service.cancel(staff.old, actor, CancelledBy.STAFF, {});
+      expect(staff.tx.booking.update.mock.calls[0][0].data).toMatchObject({
+        cancellationInitiator: CancellationInitiator.SALON,
+      });
+      const client = setup();
+      await client.service.cancelByClient(client.old, {});
+      expect(client.tx.booking.update.mock.calls[0][0].data).toMatchObject({
+        cancelledBy: CancelledBy.CLIENT,
+        cancellationInitiator: CancellationInitiator.CLIENT,
+      });
+      expect(
+        client.tx.bookingStatusStep.create.mock.calls[0][0].data,
+      ).toMatchObject({
+        status: BookingStatus.CANCELLED,
+        actorRole: AuditActorRole.CLIENT,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a restored visit forgets who cancelled it', async () => {
+    const { service, tx } = setup();
+    const old = booking({ status: BookingStatus.CANCELLED });
+    await service.updateStatus(old, actor, { status: BookingStatus.CONFIRMED });
+    expect(tx.booking.update.mock.calls[0][0].data).toMatchObject({
+      status: BookingStatus.CONFIRMED,
+      cancelledBy: null,
+      cancellationInitiator: null,
+    });
+    expect(tx.bookingStatusStep.create.mock.calls[0][0].data).toMatchObject({
+      status: BookingStatus.CONFIRMED,
+      automatic: false,
+    });
+  });
+
+  it('a visit completed by the system leaves an automatic step without an author', async () => {
+    const { service, tx } = setup();
+    await service.completeInTransaction(booking(), SYSTEM_ACTOR, tx as never);
+    expect(tx.bookingStatusStep.create.mock.calls[0][0].data).toMatchObject({
+      status: BookingStatus.COMPLETED,
+      actorName: null,
+      actorRole: AuditActorRole.SYSTEM,
+      automatic: true,
+    });
+  });
+
   it('lets a client cancel an upcoming visit and syncs its order as cancelled', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-23T10:00:00Z'));

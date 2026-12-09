@@ -30,6 +30,8 @@ export interface DashboardReadContext {
    */
   loyaltyRevenue: Prisma.Decimal;
   previousLoyaltyRevenue?: Prisma.Decimal;
+  certificateSales: Prisma.Decimal;
+  abonementSales: Prisma.Decimal;
   loyaltySeries: CertificateRevenueSeriesRow[];
   previousLoyaltySeries: CertificateRevenueSeriesRow[];
   channelRows: ChannelCount[];

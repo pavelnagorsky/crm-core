@@ -36,6 +36,7 @@ function document(status: InventoryDocumentStatus): InventoryDocumentWithItems {
   return {
     id: 'document-1',
     locationId: 'location-1',
+    number: 1,
     destinationLocationId: null,
     supplierId: null,
     type: InventoryDocumentType.WRITE_OFF,
@@ -47,6 +48,10 @@ function document(status: InventoryDocumentStatus): InventoryDocumentWithItems {
     note: null,
     createdById: 'owner-1',
     createdByName: 'Owner',
+    postedById: null,
+    postedByName: null,
+    voidedById: null,
+    voidedByName: null,
     postedAt: status === InventoryDocumentStatus.POSTED ? now : null,
     voidedAt: null,
     createdAt: now,
@@ -69,6 +74,7 @@ function document(status: InventoryDocumentStatus): InventoryDocumentWithItems {
         packagingFactor: null,
         packageQuantity: null,
         packageUnitCost: null,
+        countedQuantity: null,
         createdAt: now,
       },
     ],
@@ -140,6 +146,7 @@ function setup(status: InventoryDocumentStatus) {
   const saleReversals = new InventorySaleReversalService(compute, balanceLocks);
   const packagings = { resolveForReceipt: vi.fn().mockResolvedValue([]) };
   const drafts = new InventoryDocumentDraftService(
+    db as never,
     products as never,
     packagings as never,
     suppliers as never,
@@ -1029,6 +1036,18 @@ describe('InventoryFacade', () => {
     });
   });
 
+  it('searches documents by their number', async () => {
+    const { service, db } = setup(InventoryDocumentStatus.OPEN);
+    await service.searchDocuments('location-1', {
+      page: 1,
+      pageSize: 10,
+      search: '№ 1042',
+    } as never);
+    expect(db.inventoryDocument.findMany.mock.calls[0][0].where.OR).toContainEqual({
+      number: 1042,
+    });
+  });
+
   it('filters product movements by an inclusive calendar date range', async () => {
     const { service, db, products } = setup(InventoryDocumentStatus.OPEN);
     products.resolveForInventory.mockResolvedValue([
@@ -1088,8 +1107,16 @@ function createInventoryService(
       balanceLocks,
       new InventoryDocumentMovementService(compute),
       lowStock,
+      { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
+      new InventoryDocumentItemCalculator(),
     ),
-    new InventoryReadService(db, products, new InventoryStockReadService(db)),
+    new InventoryReadService(
+      db,
+      products,
+      new InventoryStockReadService(db),
+      { findNames: vi.fn().mockResolvedValue(new Map()) } as never,
+      { findCaptions: vi.fn().mockResolvedValue(new Map()) } as never,
+    ),
     new InventorySalesService(
       compute,
       balanceLocks,
@@ -1098,6 +1125,7 @@ function createInventoryService(
         new InventoryDocumentMovementService(compute),
         new InventoryPurchaseCostService(db),
         new InventoryPostedDocumentPublisher(events),
+        { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
       ),
     ),
     saleReversals,
@@ -1106,6 +1134,7 @@ function createInventoryService(
       new InventoryDocumentItemCalculator(),
       compute,
       new InventoryPostedDocumentPublisher(events),
+      { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
     ),
   );
 }

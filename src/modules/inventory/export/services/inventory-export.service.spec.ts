@@ -1,5 +1,6 @@
 import {
-  InventoryMovement,
+  InventoryDocumentStatus,
+  InventoryDocumentType,
   InventoryMovementSourceType,
   InventoryMovementType,
   Prisma,
@@ -18,6 +19,7 @@ import { ProductPurpose } from '../../../products/enums/product-purpose.enum.js'
 import { InventoryMovementOrderBy } from '../../enums/inventory-movement-order-by.enum.js';
 import { InventorySearchOrderBy } from '../../enums/inventory-search-order-by.enum.js';
 import { InventoryBalanceView } from '../../interfaces/inventory-balance-view.interface.js';
+import { InventoryMovementView } from '../../interfaces/inventory-movement-view.interface.js';
 import { InventoryFacade } from '../../inventory.facade.js';
 import { InventoryExportService } from './inventory-export.service.js';
 
@@ -40,14 +42,30 @@ function balance(
     updatedAt: new Date('2026-10-01T10:00:00.000Z'),
     isForSale: true,
     isForInternalUse: false,
+    soldLast30Days: new Prisma.Decimal(6),
+    writtenOffLast30Days: new Prisma.Decimal(0),
+    daysLeft: 25,
     ...overrides,
   };
 }
 
+const receipt = {
+  id: 'document-1',
+  number: 17,
+  type: InventoryDocumentType.RECEIPT,
+  status: InventoryDocumentStatus.POSTED,
+  reference: null,
+  supplierName: 'ООО «Лоринг»',
+  reason: null,
+};
+
 function movement(
-  overrides: Partial<InventoryMovement> = {},
-): InventoryMovement {
+  overrides: Partial<InventoryMovementView> = {},
+): InventoryMovementView {
   return {
+    document: receipt,
+    order: null,
+    counterpartLocationName: null,
     id: 'movement-1',
     locationId: 'location-1',
     productLocationId: 'product-location-1',
@@ -113,6 +131,8 @@ const balances = [
     outOfStock: true,
     updatedAt: null,
     isForInternalUse: true,
+    soldLast30Days: new Prisma.Decimal(0),
+    daysLeft: 0,
   }),
   balance({
     productLocationId: 'product-location-3',
@@ -124,6 +144,8 @@ const balances = [
     stockValue: new Prisma.Decimal('7.5'),
     isForSale: false,
     isForInternalUse: true,
+    soldLast30Days: new Prisma.Decimal(0),
+    daysLeft: null,
   }),
 ];
 
@@ -181,10 +203,10 @@ describe('InventoryExportService', () => {
       /^inventory-balances-\d{4}-\d{2}-\d{2}\.xlsx$/,
     );
     expect(await readExportTable(file)).toEqual([
-      ['Товар', 'Артикул', 'Штрихкод', 'Ед.', 'Остаток', 'Учетная стоимость / БЕИ', 'Учетная стоимость остатка', 'Валюта', 'Минимальный остаток', 'Ниже минимального остатка', 'Нет в наличии', 'Обновлён', 'Назначение'],
-      ['Шампунь', 'SKU-1', '4600000000001', 'штук (шт)', '5.000', '3.00', '15.00', 'BYN', '2.000', 'Нет', 'Нет', '01.10.2026 13:00', 'Для продажи'],
-      ['Маска', '', '', 'штук (шт)', '0.000', '4.00', '0.00', 'BYN', '1.000', 'Да', 'Да', '', 'Для продажи и расходник'],
-      ['Перчатки', 'GL-1', '4600000000001', 'литра (л)', '2.500', '3.00', '7.50', 'BYN', '2.000', 'Нет', 'Нет', '01.10.2026 13:00', 'Расходник'],
+      ['Товар', 'Артикул', 'Штрихкод', 'Ед.', 'Остаток', 'Учётная стоимость за ед.', 'Учетная стоимость остатка', 'Валюта', 'Продано за 30 дней', 'Списано за 30 дней', 'Хватит на, дней', 'Минимальный остаток', 'Ниже минимального остатка', 'Нет в наличии', 'Обновлён', 'Назначение'],
+      ['Шампунь', 'SKU-1', '4600000000001', 'штук (шт)', '5.000', '3.00', '15.00', 'BYN', '6.000', '0.000', '25', '2.000', 'Нет', 'Нет', '01.10.2026 13:00', 'Для продажи'],
+      ['Маска', '', '', 'штук (шт)', '0.000', '4.00', '0.00', 'BYN', '0.000', '0.000', '0', '1.000', 'Да', 'Да', '', 'Для продажи и расходник'],
+      ['Перчатки', 'GL-1', '4600000000001', 'литра (л)', '2.500', '3.00', '7.50', 'BYN', '0.000', '0.000', '', '2.000', 'Нет', 'Нет', '01.10.2026 13:00', 'Расходник'],
     ]);
     expect(inventory.exportInventoryPage.mock.calls).toEqual([
       ['location-1', dto, null, 2],
@@ -204,6 +226,14 @@ describe('InventoryExportService', () => {
         id: 'movement-2',
         documentId: null,
         documentItemId: null,
+        document: null,
+        order: {
+          orderId: 'order-1',
+          number: 412,
+          bookingId: 'booking-1',
+          clientName: 'Борисова Жанна',
+          voided: false,
+        },
         orderId: 'order-1',
         type: InventoryMovementType.SALE,
         productSku: null,
@@ -216,6 +246,12 @@ describe('InventoryExportService', () => {
       }),
       movement({
         id: 'movement-3',
+        document: {
+          ...receipt,
+          number: 31,
+          type: InventoryDocumentType.WRITE_OFF,
+          reason: 'Брак',
+        },
         type: InventoryMovementType.WRITE_OFF,
         quantityDelta: new Prisma.Decimal(-1),
         quantityBefore: new Prisma.Decimal(3),
@@ -226,7 +262,8 @@ describe('InventoryExportService', () => {
       }),
     ]);
     inventory.exportMovementsPage.mockImplementation(
-      async (_, __, ___, after, take) => pages(after, take),
+      async (_, __, ___, after, take) =>
+        pages(after as InventoryMovementView | null, take),
     );
     const dto = {
       type: InventoryMovementType.RECEIPT,
@@ -244,10 +281,10 @@ describe('InventoryExportService', () => {
       /^inventory-movements-\d{4}-\d{2}-\d{2}\.xlsx$/,
     );
     expect(await readExportTable(file)).toEqual([
-      ['Дата', 'Тип', 'Товар', 'Артикул', 'Кол-во', 'Учетная стоимость / БЕИ', 'Учетная стоимость изменения', 'Валюта', 'Остаток до', 'Остаток после', 'Документ', 'Заказ', 'ID', 'Создан'],
-      ['12.11.2026 00:30', 'Приход', 'Shampoo', 'SKU-1', '5.000', '3.00', '15.00', 'BYN', '0.000', '5.000', 'document-1', '', 'movement-1', '02.10.2026 12:31'],
-      ['12.11.2026 11:00', 'Продажа', 'Shampoo', '', '-2.000', '3.00', '-6.00', 'BYN', '5.000', '3.000', '', 'order-1', 'movement-2', '12.11.2026 11:00'],
-      ['13.11.2026 11:00', 'Списание', 'Shampoo', 'SKU-1', '-1.000', '3.00', '-3.00', 'BYN', '3.000', '2.000', 'document-1', '', 'movement-3', '13.11.2026 11:00'],
+      ['Дата', 'Тип', 'Товар', 'Артикул', 'Кол-во', 'Учётная стоимость за ед.', 'Учетная стоимость изменения', 'Валюта', 'Остаток до', 'Остаток после', 'Документ', 'Подпись', 'ID', 'Создан'],
+      ['12.11.2026 00:30', 'Приход', 'Shampoo', 'SKU-1', '5.000', '3.00', '15.00', 'BYN', '0.000', '5.000', 'Приход №17', 'ООО «Лоринг» · 3.00 BYN', 'movement-1', '02.10.2026 12:31'],
+      ['12.11.2026 11:00', 'Продажа', 'Shampoo', '', '-2.000', '3.00', '-6.00', 'BYN', '5.000', '3.000', 'Продажа №412', 'Борисова Жанна · в визите', 'movement-2', '12.11.2026 11:00'],
+      ['13.11.2026 11:00', 'Списание', 'Shampoo', 'SKU-1', '-1.000', '3.00', '-3.00', 'BYN', '3.000', '2.000', 'Списание №31', 'Брак', 'movement-3', '13.11.2026 11:00'],
     ]);
     expect(inventory.exportMovementsPage.mock.calls).toEqual([
       ['location-1', 'product-1', dto, null, 2],
@@ -297,7 +334,7 @@ describe('InventoryExportService', () => {
       ['Дата', '2026-11-12', '', '', '', ''],
       ['Назначение', 'Для продажи', '', '', '', ''],
       ['', '', '', '', '', ''],
-      ['№', 'Товар', 'Артикул', 'БЕИ', 'Учетный остаток', 'Факт'],
+      ['№', 'Товар', 'Артикул', 'Ед.', 'Учетный остаток', 'Факт'],
       ['1', 'Шампунь', 'SKU-1', 'штука (шт)', '5.000', ''],
       ['2', 'Маска', '', 'штука (шт)', '0.000', ''],
       ['3', 'Перчатки', 'GL-1', 'литр (л)', '2.500', ''],

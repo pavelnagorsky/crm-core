@@ -15,6 +15,9 @@ export class OrderResponseDto {
   @ApiProperty({ type: String, format: 'uuid' })
   locationId: string;
 
+  @ApiProperty({ type: Number, description: 'Number in the brand.' })
+  number: number;
+
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   bookingId: string | null;
 
@@ -94,6 +97,7 @@ export class OrderResponseDto {
     const dto = new OrderResponseDto();
     dto.id = entity.id;
     dto.locationId = entity.locationId;
+    dto.number = entity.number;
     dto.bookingId = entity.bookingId;
     dto.clientId = entity.clientId;
     dto.clientName = entity.clientName;

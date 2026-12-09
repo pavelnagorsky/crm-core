@@ -17,6 +17,7 @@ import { PaymentsFacade } from '../../../payments/payments.facade.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { elapsedBookingSelect } from '../../constants/elapsed-booking.select.js';
 import { CancelBookingDto } from '../../dto/cancel-booking.dto.js';
+import { CancellationInitiator } from '../../enums/cancellation-initiator.enum.js';
 import { UpdateBookingStatusDto } from '../../dto/update-booking-status.dto.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
@@ -34,6 +35,7 @@ import {
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
+import { BookingStatusStepWriter } from './booking-status-step.writer.js';
 
 @Injectable()
 export class BookingLifecycleService {
@@ -46,6 +48,7 @@ export class BookingLifecycleService {
     private readonly events: BookingEventsService,
     private readonly reschedule: BookingRescheduleService,
     private readonly payments: PaymentsFacade,
+    private readonly statusSteps: BookingStatusStepWriter,
   ) {}
 
   updateStatus(
@@ -111,6 +114,7 @@ export class BookingLifecycleService {
               ? {
                   cancelledAt: null,
                   cancelledBy: null,
+                  cancellationInitiator: null,
                   cancellationReason: null,
                 }
               : {}),
@@ -118,6 +122,7 @@ export class BookingLifecycleService {
           include: bookingWithItemsInclude,
         });
         await this.orders.syncForBooking(tx, result, actor);
+        await this.statusSteps.write(tx, bookingId, dto.status, actor);
         await this.events.statusChanged(
           tx,
           old,
@@ -153,6 +158,12 @@ export class BookingLifecycleService {
       include: bookingWithItemsInclude,
     });
     await this.orders.syncForBooking(tx, result, actor);
+    await this.statusSteps.write(
+      tx,
+      booking.id,
+      BookingStatus.COMPLETED,
+      actor,
+    );
     await this.events.completed(
       tx,
       booking,
@@ -240,6 +251,12 @@ export class BookingLifecycleService {
           include: bookingWithItemsInclude,
         });
         await this.orders.syncForBooking(tx, updated, actor);
+        await this.statusSteps.write(
+          tx,
+          booking.id,
+          BookingStatus.COMPLETED,
+          actor,
+        );
         await this.events.completed(
           tx,
           booking,
@@ -267,6 +284,7 @@ export class BookingLifecycleService {
     return this.executeCancellation(
       booking,
       cancelledBy,
+      dto.initiator ?? CancellationInitiator.SALON,
       dto.reason,
       actor,
       this.optionalReason(dto.payrollNote),
@@ -290,6 +308,7 @@ export class BookingLifecycleService {
     return this.executeCancellation(
       booking,
       CancelledBy.CLIENT,
+      CancellationInitiator.CLIENT,
       dto.reason,
       actor,
     );
@@ -345,6 +364,7 @@ export class BookingLifecycleService {
   private async executeCancellation(
     booking: BookingWithItems,
     cancelledBy: CancelledBy,
+    initiator: CancellationInitiator,
     reason: string | undefined,
     actor: AuditActor,
     payrollNote: string | null = null,
@@ -366,6 +386,7 @@ export class BookingLifecycleService {
           data: {
             status: BookingStatus.CANCELLED,
             cancelledBy,
+            cancellationInitiator: initiator,
             cancelledAt: new Date(),
             cancellationReason: storedReason,
           },
@@ -376,6 +397,12 @@ export class BookingLifecycleService {
           result,
           actor,
         );
+        await this.statusSteps.write(
+          tx,
+          booking.id,
+          BookingStatus.CANCELLED,
+          actor,
+        );
         await this.events.cancelled(
           tx,
           booking,
@@ -384,12 +411,13 @@ export class BookingLifecycleService {
           storedReason,
           removedDraftProductItems,
           payrollNote,
+          initiator,
         );
         return result;
       }),
     );
     this.logger.log(
-      `booking cancelled: id=${booking.id} locationId=${booking.locationId} cancelledBy=${cancelledBy}`,
+      `booking cancelled: id=${booking.id} locationId=${booking.locationId} cancelledBy=${cancelledBy} initiator=${initiator}`,
     );
     return updated;
   }

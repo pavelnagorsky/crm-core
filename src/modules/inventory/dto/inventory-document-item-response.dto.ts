@@ -26,8 +26,21 @@ export class InventoryDocumentItemResponseDto {
   @ApiProperty({ enum: ProductUnit, enumName: 'ProductUnit' })
   productUnit: ProductUnit;
 
-  @ApiProperty({ type: String, format: 'decimal' })
+  @ApiProperty({
+    type: String,
+    format: 'decimal',
+    description:
+      'Signed difference for an adjustment (counted minus the stock at posting).',
+  })
   quantity: string;
+
+  @ApiProperty({
+    type: String,
+    format: 'decimal',
+    nullable: true,
+    description: 'Adjustment only: the quantity the user counted.',
+  })
+  countedQuantity: string | null;
 
   @ApiUnitCost(true)
   unitCost: string | null;
@@ -60,6 +73,10 @@ export class InventoryDocumentItemResponseDto {
     dto.productSku = entity.productSku;
     dto.productUnit = entity.productUnit;
     dto.quantity = QuantityUtils.format(entity.quantity);
+    dto.countedQuantity =
+      entity.countedQuantity == null
+        ? null
+        : QuantityUtils.format(entity.countedQuantity);
     dto.unitCost =
       entity.unitCost == null ? null : UnitCostUtils.format(entity.unitCost);
     dto.totalCost =

@@ -10,13 +10,15 @@ import { BookingWithItems } from '../../../bookings/interfaces/booking-with-item
 import { ClientsService } from '../../../clients/services/clients.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { ClientOrderStatsService } from '../../../orders/aggregates/services/client-order-stats.service.js';
+import {
+  buildClientSpendDocuments,
+  clientSpendStats,
+} from '../../../orders/aggregates/rules/client-spend.rules.js';
 import { ClientReviewStatsService } from '../../../reviews/services/client-review-stats.service.js';
 import { StaffAccessService } from '../../../staff/services/staff-access.service.js';
 import { ClientMoneyView } from '../interfaces/client-money-view.interface.js';
 import { ClientNextBookingStats } from '../interfaces/client-next-booking-stats.interface.js';
 import { ClientStats } from '../interfaces/client-stats.interface.js';
-import { buildMoneyDocuments } from '../rules/client-money-documents.rules.js';
-import { moneyByCurrency } from '../rules/client-money.rules.js';
 import { monthlyStats } from '../rules/client-months.rules.js';
 import { reviewAverage } from '../rules/client-review-stats.rules.js';
 import { topItems } from '../rules/client-top.rules.js';
@@ -119,14 +121,14 @@ export class ClientStatsService {
     const currencyByLocation = new Map(
       [...locations].map(([id, location]) => [id, location.currency]),
     );
-    const documents = buildMoneyDocuments(
+    const documents = buildClientSpendDocuments(
       visits,
       visitOrders,
       sales,
       currencyByLocation,
     );
     return {
-      money: moneyByCurrency(documents),
+      money: clientSpendStats(documents),
       monthly: monthlyStats(documents, now, timezone),
       top: {
         services: topItems(

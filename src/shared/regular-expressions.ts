@@ -18,6 +18,8 @@ const regularExpressions = {
   phoneSearchDigits: /^\d{1,20}$/,
   // A search term typed as a phone: digits with spaces, brackets, dashes, dots or +
   phoneLike: /^[\d\s()+.-]+$/,
+  // Characters LIKE treats as special: %, _ and the escape backslash
+  likeSpecialChars: /[\\%_]/g,
   contactScheme: /^(?:https?:[\s\S]*|(?![a-z][a-z\d+.-]*:)[\s\S]*)$/i,
   iframeStart: /^<iframe\b/i,
   time: /^([01]\d|2[0-3]):[0-5]\d$/,

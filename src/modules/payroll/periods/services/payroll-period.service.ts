@@ -39,6 +39,8 @@ import { PayrollPeriodSearchRequestDto } from '../dto/payroll-period-search-requ
 import { PayrollPeriodSearchOrderBy } from '../enums/payroll-period-search-order-by.enum.js';
 import { LockedPayrollRange } from '../interfaces/locked-payroll-range.interface.js';
 import { PayrollPeriodWithResults } from '../interfaces/payroll-period-with-results.interface.js';
+import { StaffLastPaidPayroll } from '../interfaces/staff-last-paid-payroll.interface.js';
+import { StaffPayrollResultRow } from '../interfaces/staff-payroll-result-row.interface.js';
 import { lockedPeriodWhere } from '../utils/locked-period.js';
 import { PayrollCalculationService } from './payroll-calculation.service.js';
 import { PayrollPeriodLockService } from './payroll-period-lock.service.js';
@@ -174,6 +176,85 @@ export class PayrollPeriodService {
       select: { startDate: true, endDate: true },
       orderBy: { startDate: 'asc' },
     });
+  }
+
+  /** Periods of any status that touch [from, to]: days they cover are in a period. */
+  listCoveringRanges(
+    locationId: string,
+    from: Date,
+    to: Date,
+  ): Promise<LockedPayrollRange[]> {
+    return this.db.payrollPeriod.findMany({
+      where: {
+        location: ACTIVE_LOCATION_WHERE,
+        locationId,
+        startDate: { lte: to },
+        endDate: { gte: from },
+      },
+      select: { startDate: true, endDate: true },
+      orderBy: { startDate: 'asc' },
+    });
+  }
+
+  /** The latest paid period with a result of the member, with that result's total. */
+  async lastPaidFor(
+    locationId: string,
+    staffId: string,
+  ): Promise<StaffLastPaidPayroll | null> {
+    const result = await this.db.payrollResult.findFirst({
+      where: {
+        location: ACTIVE_LOCATION_WHERE,
+        locationId,
+        staffId,
+        period: { status: PayrollPeriodStatus.PAID, paidAt: { not: null } },
+      },
+      orderBy: [{ period: { paidAt: 'desc' } }, { id: 'asc' }],
+      include: { period: true },
+    });
+    if (!result?.period.paidAt) return null;
+    return {
+      periodId: result.periodId,
+      name: result.period.name,
+      startDate: result.period.startDate,
+      endDate: result.period.endDate,
+      paidAt: result.period.paidAt,
+      total: result.totalAmount,
+    };
+  }
+
+  /** Results of one member by period, the newest period first unless `direction` says otherwise. */
+  async searchResultsForStaff(
+    locationId: string,
+    staffId: string,
+    page: number,
+    pageSize: number,
+    direction: OrderDirection,
+  ): Promise<PaginatedResult<StaffPayrollResultRow>> {
+    const where: Prisma.PayrollResultWhereInput = {
+      location: ACTIVE_LOCATION_WHERE,
+      locationId,
+      staffId,
+    };
+    const [items, totalItems] = await this.db.$transaction([
+      this.db.payrollResult.findMany({
+        where,
+        orderBy: stableOrderBy({ period: { startDate: direction } }, direction),
+        include: { period: true },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.db.payrollResult.count({ where }),
+    ]);
+    return { items, totalItems };
+  }
+
+  /** The member has an earning or a result in any period: the card cannot be deleted. */
+  async staffHasHistory(staffId: string): Promise<boolean> {
+    const [earned, resulted] = await Promise.all([
+      this.earnings.hasAny(staffId),
+      this.db.payrollResult.count({ where: { staffId }, take: 1 }),
+    ]);
+    return earned || resulted > 0;
   }
 
   async findById(periodId: string): Promise<PayrollPeriodWithResults> {

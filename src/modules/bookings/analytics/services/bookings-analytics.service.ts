@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { BookingStatus, Prisma, StaffShift } from '@prisma/client';
+import { BookingStatus, Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { WidgetMetaDto } from '../../../dashboard/dto/widget-meta.dto.js';
@@ -11,7 +11,6 @@ import { DashboardMetricFactory } from '../../../dashboard/factories/dashboard-m
 import { DashboardSeriesFactory } from '../../../dashboard/factories/dashboard-series.factory.js';
 import { ResolvedRange } from '../../../dashboard/interfaces/resolved-range.interface.js';
 import { DashboardRangeService } from '../../../dashboard/services/dashboard-range.service.js';
-import { StaffService } from '../../../staff/services/staff.service.js';
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
 import { BookingTrafficService } from '../../../booking-traffic/services/booking-traffic.service.js';
 import {
@@ -23,20 +22,15 @@ import {
 import { BookingsAggregatesService } from '../../aggregates/services/bookings-aggregates.service.js';
 import { AggregateRange } from '../../interfaces/aggregate-range.interface.js';
 import { AggregateSnapshot } from '../../interfaces/aggregate-snapshot.interface.js';
-import { SeriesRow } from '../../interfaces/series-row.interface.js';
 import { BookingsAnalyticsRequestDto } from '../dto/bookings-analytics-request.dto.js';
 import { BookingsAnalyticsWidgetKey } from '../enums/bookings-analytics-widget-key.enum.js';
 import { BookingsAnalyticsContext } from '../interfaces/bookings-analytics-context.interface.js';
 import { OccupancyData } from '../interfaces/occupancy-data.interface.js';
 import { OccupancyHeadline } from '../interfaces/occupancy-headline.interface.js';
+import { OccupancyReadService } from '../../../occupancy/services/occupancy-read.service.js';
+import { OccupancyCalculationResult } from '../../../occupancy/interfaces/occupancy-calculation-result.interface.js';
+import { SeriesGranularity } from '../../../dashboard/enums/series-granularity.enum.js';
 
-// Statuses that occupy a chair (reserved or served): everything except cancelled/no-show. Drives
-// the occupancy sparkline's booked minutes per bucket.
-const HELD_STATUSES: BookingStatus[] = [
-  BookingStatus.COMPLETED,
-  BookingStatus.CONFIRMED,
-  BookingStatus.PENDING,
-];
 // "Visits held" denominator: due visits (start time passed) with an active outcome.
 const DUE_DENOMINATOR: BookingStatus[] = [
   BookingStatus.COMPLETED,
@@ -50,7 +44,7 @@ const HELD_NUMERATOR: BookingStatus[] = [
 ];
 
 const EMPTY_OCCUPANCY: OccupancyData = {
-  booked: { pastHeldMinutes: 0, futureConfirmedMinutes: 0 },
+  bookedMinutes: 0,
   capacityMinutes: 0,
   bookedByBucket: [],
 };
@@ -60,7 +54,7 @@ export class BookingsAnalyticsService {
   constructor(
     private readonly rangeService: DashboardRangeService,
     private readonly aggregates: BookingsAggregatesService,
-    private readonly staffService: StaffService,
+    private readonly occupancy: OccupancyReadService,
     private readonly metricFactory: DashboardMetricFactory,
     private readonly seriesFactory: DashboardSeriesFactory,
     private readonly buckets: DashboardBucketFactory,
@@ -109,9 +103,7 @@ export class BookingsAnalyticsService {
     ctx: BookingsAnalyticsContext,
   ): WidgetDto {
     const occupancy = ctx.occupancy ?? EMPTY_OCCUPANCY;
-    const bookedMinutes =
-      occupancy.booked.pastHeldMinutes +
-      occupancy.booked.futureConfirmedMinutes;
+    const bookedMinutes = occupancy.bookedMinutes;
     const bookedHours = minutesToHours(bookedMinutes);
     const capacityHours = minutesToHours(occupancy.capacityMinutes);
 
@@ -291,10 +283,10 @@ export class BookingsAnalyticsService {
         ? this.aggregates.snapshot(fullRange)
         : undefined,
       needsOccupancy
-        ? this.loadOccupancy(locationId, dto, range, now)
+        ? this.loadOccupancy(locationId, dto, range)
         : undefined,
       compare && needsOccupancy
-        ? this.loadPreviousOccupancy(locationId, dto, range, now)
+        ? this.loadPreviousOccupancy(locationId, dto, range)
         : undefined,
       needsTrafficTotals
         ? this.aggregates.trafficSourceTotals(fullRange)
@@ -324,33 +316,18 @@ export class BookingsAnalyticsService {
     };
   }
 
-  /**
-   * Booked minutes, per-bucket booked minutes, and shift capacity for the occupancy card.
-   * Occupancy is a staff/room concept, so it honours a `staffId` filter. Shift capacity cannot be
-   * scoped per service.
-   */
+  /** Occupancy uses the same blocked-work-time calculation as the operational screens. */
   private async loadOccupancy(
     locationId: string,
     dto: BookingsAnalyticsRequestDto,
     range: ResolvedRange,
-    now: Date,
   ): Promise<OccupancyData> {
-    const occupancyRange = this.occupancyRange(locationId, dto, range);
-    const [booked, bookedByBucket, capacityMinutes] = await Promise.all([
-      this.aggregates.occupancyBookedMinutes(occupancyRange, now),
-      this.aggregates.series(
-        {
-          ...occupancyRange,
-          granularity: range.granularity,
-          timezone: range.timezone,
-          statuses: HELD_STATUSES,
-        },
-        false,
-      ),
-      this.shiftCapacityMinutes(locationId, dto.staffId, range),
-    ]);
-
-    return { booked, bookedByBucket, capacityMinutes };
+    const { result } = await this.loadOccupancyRange(locationId, dto, range);
+    return {
+      bookedMinutes: result.summary.bookedMinutes,
+      capacityMinutes: result.summary.capacityMinutes,
+      bookedByBucket: this.occupancyBuckets(range, result),
+    };
   }
 
   /**
@@ -361,74 +338,76 @@ export class BookingsAnalyticsService {
     locationId: string,
     dto: BookingsAnalyticsRequestDto,
     range: ResolvedRange,
-    now: Date,
   ): Promise<OccupancyHeadline> {
     const window: ResolvedRange = {
       ...range,
       from: range.previousFrom,
       to: range.previousTo,
     };
-    const occupancyRange = this.occupancyRange(locationId, dto, window);
-    const [booked, capacityMinutes] = await Promise.all([
-      this.aggregates.occupancyBookedMinutes(occupancyRange, now),
-      this.shiftCapacityMinutes(locationId, dto.staffId, window),
-    ]);
-    return { booked, capacityMinutes };
+    const { result } = await this.loadOccupancyRange(locationId, dto, window);
+    return {
+      bookedMinutes: result.summary.bookedMinutes,
+      capacityMinutes: result.summary.capacityMinutes,
+    };
   }
 
-  private occupancyRange(
+  private loadOccupancyRange(
     locationId: string,
     dto: BookingsAnalyticsRequestDto,
     range: ResolvedRange,
-  ): AggregateRange {
-    const occupancyRange: AggregateRange = {
-      locationIds: [locationId],
-      from: range.from,
-      to: range.to,
-    };
-    if (dto.staffId) occupancyRange.staffId = dto.staffId;
-    return occupancyRange;
-  }
-
-  /**
-   * Total shift minutes over the period's calendar days. Shift capacity is owned by StaffService, so
-   * we ask it for the shifts rather than touching the staffShift table. Calendar blocks (time off,
-   * breaks) are intentionally not subtracted (see the widget key doc).
-   */
-  private async shiftCapacityMinutes(
-    locationId: string,
-    staffId: string | undefined,
-    range: ResolvedRange,
-  ): Promise<number> {
-    // range.from/to are business-timezone day boundaries as UTC instants; shift dates are stored at
-    // UTC midnight keyed to the business-local calendar day. Resolve the local day strings so the
-    // window matches shift storage regardless of the business timezone.
-    const fromStr = TimeUtils.zonedDateStr(range.from, range.timezone);
-    // range.to is exclusive (start of the day after the last day), so step back one local day.
-    const toStr = TimeUtils.addDaysStr(
+  ) {
+    const from = TimeUtils.zonedDateStr(range.from, range.timezone);
+    const to = TimeUtils.addDaysStr(
       TimeUtils.zonedDateStr(range.to, range.timezone),
       -1,
     );
-    const shifts = await this.staffService.listShiftsInRange(
+    return this.occupancy.calculateRange(
       locationId,
-      new Date(fromStr),
-      new Date(toStr),
+      from,
+      to,
+      dto.staffId ? [dto.staffId] : undefined,
     );
-    const scoped = staffId
-      ? shifts.filter((s) => s.staffId === staffId)
-      : shifts;
-    return scoped.reduce((sum, shift) => sum + shiftMinutes(shift), 0);
+  }
+
+  private occupancyBuckets(
+    range: ResolvedRange,
+    result: OccupancyCalculationResult,
+  ): { bucket: Date; bookedMinutes: number }[] {
+    return this.buckets.bucketStarts(range).map((bucket) => {
+      const date = TimeUtils.zonedDateStr(bucket, range.timezone);
+      const parts = TimeUtils.toZonedParts(bucket, range.timezone);
+      const value = this.occupancyBucket(range.granularity, result, date, parts.hour);
+      return { bucket, bookedMinutes: value?.bookedMinutes ?? 0 };
+    });
+  }
+
+  private occupancyBucket(
+    granularity: SeriesGranularity,
+    result: OccupancyCalculationResult,
+    date: string,
+    hour: number,
+  ) {
+    switch (granularity) {
+      case SeriesGranularity.HOUR:
+        return result.byHour[`${date}-${hour}`];
+      case SeriesGranularity.DAY:
+        return result.byDay[date];
+      case SeriesGranularity.WEEK:
+        return result.byWeek[weekStart(date)];
+      case SeriesGranularity.MONTH:
+        return result.byMonth[date.slice(0, 7)];
+    }
   }
 
   private bookedHoursSpark(
     range: ResolvedRange,
-    bookedByBucket: SeriesRow[],
+    bookedByBucket: { bucket: Date; bookedMinutes: number }[],
   ): number[] {
     // serviceDuration per bucket, converted to hours. Uses the same bucket set the factory uses so
     // the array lines up positionally with the card's period.
     const byBucket = new Map<number, number>();
-    for (const r of bookedByBucket)
-      byBucket.set(r.bucket.getTime(), r.duration);
+    for (const row of bookedByBucket)
+      byBucket.set(row.bucket.getTime(), row.bookedMinutes);
     return this.buckets
       .bucketStarts(range)
       .map((b) => minutesToHours(byBucket.get(b.getTime()) ?? 0));
@@ -469,10 +448,8 @@ function countFor(snap: AggregateSnapshot, statuses: BookingStatus[]): number {
 }
 
 function occupancyPercent(data: OccupancyHeadline): number {
-  const bookedMinutes =
-    data.booked.pastHeldMinutes + data.booked.futureConfirmedMinutes;
   return data.capacityMinutes > 0
-    ? (bookedMinutes / data.capacityMinutes) * 100
+    ? (data.bookedMinutes / data.capacityMinutes) * 100
     : 0;
 }
 
@@ -482,10 +459,11 @@ function visitsHeldPercent(snap: AggregateSnapshot | undefined): number {
   return due > 0 ? (held / due) * 100 : 0;
 }
 
-function shiftMinutes(shift: StaffShift): number {
-  return (
-    TimeUtils.timeToMinutes(shift.endTime) -
-    TimeUtils.timeToMinutes(shift.startTime)
+function weekStart(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return TimeUtils.addDaysStr(
+    date,
+    1 - TimeUtils.isoWeekday(year, month, day),
   );
 }
 

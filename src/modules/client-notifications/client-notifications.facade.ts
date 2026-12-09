@@ -86,6 +86,15 @@ export class ClientNotificationsFacade {
     return this.noticePreview.edited(pending, before, after);
   }
 
+  /** The notice a staff cancellation leaves waiting for the client. */
+  expectedNoticeOnCancel(
+    pending: BookingNoticeState | null,
+    booking: BookingNoticeBooking,
+    at: Date,
+  ): Promise<BookingNoticeState | null> {
+    return this.noticePreview.cancelled(pending, booking, at);
+  }
+
   /** Booking id of a short link code (`/v/<code>`); null when unknown or the booking is deleted. */
   resolveShortLink(code: string): Promise<string | null> {
     return this.shortLinks.resolve(code);

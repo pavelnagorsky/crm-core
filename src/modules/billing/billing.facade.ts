@@ -12,6 +12,8 @@ import { SubscriptionAccessService } from './subscriptions/services/subscription
 import { PaymentRequestService } from './payments/services/payment-request.service.js';
 import { SubscriptionStartService } from './subscriptions/services/subscription-start.service.js';
 import { SubscriptionService } from './subscriptions/services/subscription.service.js';
+import { SubscriptionNoticeCalculator } from './compute/subscription-notice.calculator.js';
+import { SubscriptionEndingNotice } from './interfaces/subscription-ending-notice.interface.js';
 
 /**
  * What other domains need from billing (plan section 10.1). Brands, staff,
@@ -26,6 +28,19 @@ export class BillingFacade {
     private readonly requests: PaymentRequestService,
     private readonly access: SubscriptionAccessService,
   ) {}
+
+  async endingNotice(
+    brandId: string,
+    now = new Date(),
+  ): Promise<SubscriptionEndingNotice | null> {
+    const [subscription, settings] = await Promise.all([
+      this.subscriptions.findByBrand(brandId),
+      this.settings.get(),
+    ]);
+    if (!subscription) return null;
+    const due = SubscriptionNoticeCalculator.due(subscription, settings, now);
+    return due ? { endsAt: due.anchorAt } : null;
+  }
 
   /** BrandService.create, inside its transaction. */
   startSubscription(
@@ -91,6 +106,33 @@ export class BillingFacade {
       HttpStatus.CONFLICT,
       payload,
     );
+  }
+
+  /**
+   * The limit of a resource on the brand plan, or null when there is none (enforcement off,
+   * no subscription, unlimited plan). Read-only, takes no lock: for hints, not for the check.
+   */
+  async usageLimit(
+    brandId: string,
+    resource: UsageResource,
+    now = new Date(),
+  ): Promise<number | null> {
+    const settings = await this.settings.get();
+    if (!settings.enforcementEnabled) return null;
+    const subscription = await this.subscriptions.findByBrand(brandId);
+    if (!subscription) return null;
+    const limits = this.access.limits(
+      { subscription, pendingPayment: null },
+      settings,
+      {
+        state: SubscriptionStateCalculator.state(
+          subscription,
+          settings.graceDays,
+          now,
+        ),
+      },
+    );
+    return resource === UsageResource.STAFF ? limits.staff : limits.locations;
   }
 
   /** Booking setup and public booking creation (plan section 6.2). */

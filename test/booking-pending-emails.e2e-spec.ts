@@ -97,6 +97,7 @@ describe.skipIf(!url)('Pending client emails on a booking change', () => {
     });
     const booking = await tx.booking.create({
       data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         startAt: new Date(before.startAt),
         endAt: new Date(before.endAt),

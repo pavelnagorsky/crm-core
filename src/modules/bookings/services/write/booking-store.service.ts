@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { BrandCounterKind, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
+import { BrandCounterService } from '../../../brand/counters/brand-counter.service.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
@@ -12,6 +13,7 @@ import { BookingWithItems } from '../../interfaces/booking-with-items.interface.
 import { NewBookingWrite } from '../../interfaces/new-booking-write.interface.js';
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingPaymentService } from './booking-payment.service.js';
+import { BookingStatusStepWriter } from './booking-status-step.writer.js';
 
 /**
  * Writes of a new booking: the idempotency lookup and the booking with its items, its event,
@@ -22,9 +24,11 @@ import { BookingPaymentService } from './booking-payment.service.js';
 export class BookingStore {
   constructor(
     private readonly db: DatabaseService,
+    private readonly counters: BrandCounterService,
     private readonly orders: OrdersFacade,
     private readonly bookingPayment: BookingPaymentService,
     private readonly events: BookingEventsService,
+    private readonly statusSteps: BookingStatusStepWriter,
   ) {}
 
   /**
@@ -66,8 +70,14 @@ export class BookingStore {
     const status = admission?.unverified
       ? BookingStatus.PENDING
       : prepared.status;
+    const number = await this.counters.nextForLocation(
+      tx,
+      locationId,
+      BrandCounterKind.BOOKING,
+    );
     const booking = await tx.booking.create({
       data: {
+        number,
         locationId,
         clientId: client.id,
         startAt: prepared.startAt,
@@ -94,6 +104,9 @@ export class BookingStore {
         certificateCode: prepared.certificateCode,
         phoneUnverified: admission?.unverified ?? false,
         requestIp: admission?.requestIp ?? null,
+        // Who created the visit in the cabinet (A6); an online visit has no creator.
+        createdByUserId: actor?.id ?? null,
+        createdByStaffId: actor ? prepared.creatorStaffId : null,
         idempotencyKey: request?.idempotencyKey ?? null,
         creationRequestHash: request?.creationRequestHash ?? null,
         items: {
@@ -125,17 +138,19 @@ export class BookingStore {
       },
       include: bookingWithItemsInclude,
     });
+    // Online, the client booked themselves.
+    const creator = actor ?? {
+      name: [client.firstName, client.lastName]
+        .filter((part) => part.trim())
+        .join(' '),
+      role: AuditActorRole.CLIENT,
+    };
+    await this.statusSteps.write(tx, booking.id, booking.status, creator);
     // Where the client came from follows `booking.created` (clients.acquisition subscriber).
     await this.events.created(
       tx,
       booking,
-      // Online, the client booked themselves.
-      actor ?? {
-        name: [client.firstName, client.lastName]
-          .filter((part) => part.trim())
-          .join(' '),
-        role: AuditActorRole.CLIENT,
-      },
+      creator,
       prepared.currency,
       prepared.bundleTitle,
     );

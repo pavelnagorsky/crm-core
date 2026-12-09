@@ -19,6 +19,8 @@ import { BookingStore } from '../../services/write/booking-store.service.js';
 import { VisitGuards } from '../../services/write/visit-guards.service.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
 import { DatabaseService } from '../../../../database/database.service.js';
+import { StaffService } from '../../../staff/services/staff.service.js';
+import { BookingStatusStepWriter } from '../../services/write/booking-status-step.writer.js';
 
 /** The graph of BookingCommands over the given collaborators, for unit specs. */
 export function bookingCommandsOf(deps: {
@@ -37,6 +39,10 @@ export function bookingCommandsOf(deps: {
   billing?: unknown;
   limiter?: unknown;
   bookingPayment?: unknown;
+  /** The caller's staff profiles (the creator of a manual visit); none by default. */
+  staff?: unknown;
+  /** Status path writer; a stub by default. */
+  statusSteps?: unknown;
 }): BookingCommands {
   // No booking was made with the request key yet, unless the spec says otherwise.
   type BookingTable = { booking?: { findUnique?: ReturnType<typeof vi.fn> } };
@@ -76,6 +82,9 @@ export function bookingCommandsOf(deps: {
     deps.pricing,
     deps.loyalty as LoyaltyFacade,
     deps.abonements as BookingAbonementService,
+    (deps.staff ?? {
+      accessProfilesForUser: vi.fn().mockResolvedValue([]),
+    }) as StaffService,
   );
   const guards = new VisitGuards(
     deps.pricing,
@@ -86,9 +95,13 @@ export function bookingCommandsOf(deps: {
   );
   const store = new BookingStore(
     deps.db as DatabaseService,
+    { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
     deps.orders as OrdersFacade,
     bookingPayment,
     deps.events,
+    (deps.statusSteps ?? {
+      write: vi.fn().mockResolvedValue(undefined),
+    }) as BookingStatusStepWriter,
   );
   return new BookingCommands(
     deps.db as DatabaseService,

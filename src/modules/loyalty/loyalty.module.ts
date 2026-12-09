@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BrandModule } from '../brand/brand.module.js';
+import { BrandCountersModule } from '../brand/counters/brand-counters.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { AbonementSettingsController } from './controllers/abonement-settings.controller.js';
 import { AbonementTemplatesController } from './controllers/abonement-templates.controller.js';
@@ -20,10 +21,11 @@ import { CertificateLedgerService } from './services/certificate-ledger.service.
 import { LoyaltyJournalService } from './services/loyalty-journal.service.js';
 import { LoyaltyLedgerFacade } from './loyalty-ledger.facade.js';
 import { LoyaltyPublicService } from './services/loyalty-public.service.js';
+import { LoyaltySellerHistoryService } from './services/loyalty-seller-history.service.js';
 
 /** Loyalty: gift certificates and abonements, their templates and the balance journal (docs/loyalty-stage1-api.md, docs/loyalty-stage3-api.md). */
 @Module({
-  imports: [BrandModule, LocationModule],
+  imports: [BrandModule, BrandCountersModule, LocationModule],
   controllers: [
     CertificateTemplatesController,
     LocationCertificateTemplatesController,
@@ -46,12 +48,14 @@ import { LoyaltyPublicService } from './services/loyalty-public.service.js';
     LoyaltyAnalyticsService,
     CertificateOrderReadsService,
     LoyaltyFacade,
+    LoyaltySellerHistoryService,
   ],
   exports: [
     LoyaltyFacade,
     LoyaltyLedgerFacade,
     AbonementLedgerService,
     AbonementPublicReadsService,
+    LoyaltySellerHistoryService,
   ],
 })
 export class LoyaltyModule {}

@@ -239,6 +239,7 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
     const endAt = new Date(startAt.getTime() + 3_600_000);
     const booking = await tx.booking.create({
       data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         startAt,
         endAt,

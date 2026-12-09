@@ -16,6 +16,7 @@ export interface I18nLocale {
   earningChangeReason: Record<string, string>;
   salaryMode: Record<string, string>;
   payrollPeriodStatus: Record<string, string>;
+  inventoryDocumentType: Record<string, string>;
   inventoryMovementType: Record<string, string>;
   reviewStatus: Record<string, string>;
   productUnit: Record<string, ProductUnitLabel>;

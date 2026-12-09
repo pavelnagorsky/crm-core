@@ -20,6 +20,8 @@ import { BookingsAnalyticsWidgetKey } from '../enums/bookings-analytics-widget-k
 import { BookingsAnalyticsService } from './bookings-analytics.service.js';
 import { TrafficSource } from '../../../booking-traffic/enums/traffic-source.enum.js';
 import { TrafficSourceTotalsRow } from '../../interfaces/traffic-source-totals-row.interface.js';
+import { OccupancyReadService } from '../../../occupancy/services/occupancy-read.service.js';
+import { SeriesRow } from '../../interfaces/series-row.interface.js';
 
 function snapshot(
   counts: Partial<
@@ -86,6 +88,7 @@ describe('BookingsAnalyticsService', () => {
   locale.onModuleInit();
   const rangeService = { resolve: vi.fn() };
   const staffService = { listShiftsInRange: vi.fn() };
+  const occupancy = { calculateRange: vi.fn() };
   const bucketService = new DashboardBucketFactory();
 
   let range: ResolvedRange;
@@ -114,10 +117,105 @@ describe('BookingsAnalyticsService', () => {
       futureConfirmedMinutes: 0,
     });
     staffService.listShiftsInRange.mockResolvedValue([]);
+    occupancy.calculateRange.mockImplementation(
+      async (_locationId: string, from: string, to: string, staffIds?: string[]) => {
+        const fromDate = new Date(`${from}T00:00:00.000Z`);
+        const toDate = new Date(`${to}T00:00:00.000Z`);
+        const toExclusive = new Date(toDate.getTime() + 86_400_000);
+        const aggregateRange: AggregateRange = {
+          locationIds: ['biz'],
+          from: fromDate,
+          to: toExclusive,
+          ...(staffIds?.[0] ? { staffId: staffIds[0] } : {}),
+        };
+        const booked = await aggregates.occupancyBookedMinutes(
+          aggregateRange,
+          new Date(),
+        );
+        const allShifts: StaffShift[] = staffIds
+          ? await staffService.listShiftsInRange(
+              'biz',
+              fromDate,
+              toDate,
+              staffIds,
+            )
+          : await staffService.listShiftsInRange('biz', fromDate, toDate);
+        const shifts: StaffShift[] = staffIds
+          ? allShifts.filter((item) => staffIds.includes(item.staffId))
+          : allShifts;
+        const isCurrent = from === range.from.toISOString().slice(0, 10);
+        const series: SeriesRow[] = isCurrent
+          ? await aggregates.series({
+              ...aggregateRange,
+              granularity: range.granularity,
+              timezone: range.timezone,
+              statuses: [
+                BookingStatus.PENDING,
+                BookingStatus.CONFIRMED,
+                BookingStatus.COMPLETED,
+              ],
+            }, false)
+          : [];
+        const capacityMinutes = shifts.reduce(
+          (total, item) =>
+            total +
+            (item.endTime.getUTCHours() * 60 + item.endTime.getUTCMinutes()) -
+            (item.startTime.getUTCHours() * 60 + item.startTime.getUTCMinutes()),
+          0,
+        );
+        const byDay = Object.fromEntries(
+          Array.from({ length: Math.max(1, Math.round((toExclusive.getTime() - fromDate.getTime()) / 86_400_000)) }, (_, index) => {
+            const date = new Date(fromDate.getTime() + index * 86_400_000)
+              .toISOString()
+              .slice(0, 10);
+            const duration = series
+              .filter((row) => row.bucket.toISOString().slice(0, 10) === date)
+              .reduce((total, row) => total + row.duration, 0);
+            return [date, {
+              capacityMinutes: shifts
+                .filter((item) => item.date.toISOString().slice(0, 10) === date)
+                .reduce((total, item) => total +
+                  (item.endTime.getUTCHours() * 60 + item.endTime.getUTCMinutes()) -
+                  (item.startTime.getUTCHours() * 60 + item.startTime.getUTCMinutes()), 0),
+              bookedMinutes: duration,
+              pct: 0,
+              closed: false,
+              bookingCount: 0,
+              servicesTotal: 0,
+            }];
+          }),
+        );
+        return {
+          result: {
+            summary: {
+              capacityMinutes,
+              bookedMinutes:
+                booked.pastHeldMinutes + booked.futureConfirmedMinutes,
+              pct: capacityMinutes
+                ? ((booked.pastHeldMinutes + booked.futureConfirmedMinutes) /
+                    capacityMinutes) *
+                  100
+                : 0,
+              closed: capacityMinutes === 0,
+            },
+            byDay,
+            byWeek: {},
+            byMonth: {},
+            byHour: {},
+            byHourOfWeek: {},
+            byStaff: {},
+            byStaffWeek: {},
+            staffDays: {},
+          },
+          timezone: range.timezone,
+          slotIntervalMinutes: 30,
+        };
+      },
+    );
     service = new BookingsAnalyticsService(
       rangeService as unknown as DashboardRangeService,
       aggregates as unknown as BookingsAggregatesService,
-      staffService as unknown as StaffService,
+      occupancy as unknown as OccupancyReadService,
       new DashboardMetricFactory(),
       new DashboardSeriesFactory(bucketService),
       bucketService,

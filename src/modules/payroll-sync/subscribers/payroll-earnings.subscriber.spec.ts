@@ -125,7 +125,7 @@ describe('Every path publishes an event payroll listens to', () => {
 
   it('sale, return and void reach the order sync with the note', async () => {
     const { sync, orderAudits, deliver } = setup();
-    const order = { id: 'order-1', locationId: 'location-1' };
+    const order = { id: 'order-1', locationId: 'location-1', clientId: null };
     const record = (type: typeof OrderVoided, data = {}) =>
       orderAudits.publish({} as never, type, {
         order,

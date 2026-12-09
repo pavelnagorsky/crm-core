@@ -99,6 +99,7 @@ describe.skipIf(!url)('BookingHistoryReadService on PostgreSQL', () => {
       const endAt = new Date(startAt.getTime() + 3_600_000);
       return tx.booking.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId,
           clientId: client.id,
           startAt,

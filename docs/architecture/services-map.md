@@ -15,10 +15,13 @@
 | BookingRescheduleService | Перенос интервалов и восстановление календарных событий при повторном открытии брони. |
 | BookingClientController / BookingClientService | Просмотр, слоты, отмена и перенос по клиентской ссылке. Стратегия загружает запись один раз; при изменениях проверяется версия записи в транзакции. |
 | BookingLifecycleService | Статусы, завершение, отмена и удаление с финансовыми последствиями. |
+| BookingStatusStepWriter | Шаг истории статусов в транзакции операции: создание, смена статуса, завершение, отмена. |
+| BookingSummaryReadService | Сводка списка записей: счётчики статусов, суммы, выручка по дням, следующий день и загрузка. |
 | BookingSlotLockService / BookingWriteLockService | Блокировки сотрудников/дней и защита от устаревших изменений. |
 | BookingHistoryReadService | История клиента по бренду и популярные услуги сотрудников для окна ручной записи; названия комплексов через ServiceCatalogFacade. |
 | [CalendarFacade](../../src/modules/calendar/calendar.facade.ts) | Публичный API календарных событий и доступности. |
 | CalendarAvailabilityService | Загрузка смен/событий и проверка доступности через вычислитель, включая причину недоступности времени (slot-check). |
+| BlockIntervalService | Интервалы блокировки для проверки пересечений: повтор разворачивается на 90 дней. |
 | CalendarCalculator | Чистая обработка повторений, блокировок и свободных интервалов. Приватен для CalendarModule. |
 | CalendarViewFacade | Сборка HTTP-представления календаря с данными бронирований через публичные API. |
 
@@ -39,9 +42,10 @@
 | OrderPricingCalculator / OrderStateRules | Чистые расчёты и проверки состояния; приватны для OrdersModule. Общая арифметика строк находится в shared/money/line-pricing.ts. |
 | OrderAuditService | Публикация событий аудита заказов. События в памяти процесса не являются durable outbox. |
 | [InventoryFacade](../../src/modules/inventory/inventory.facade.ts) | Публичные операции склада. |
-| InventoryReadService | Поиск документов/движений и делегирование чтения остатков. |
-| InventoryStockReadService | Страницы и счётчики остатков через InventoryStockView в БД. |
-| InventoryDocumentService / InventoryDocumentMovementService | Черновики, проведение/аннулирование документов и формирование движений. |
+| InventoryReadService | Поиск документов (по номеру, накладной, поставщику, причине, товару, штрихкоду) и движений с причиной строки (документ, заказ, второй филиал); делегирование чтения остатков. |
+| InventoryStockReadService | Страницы, счётчики и бланк остатков через InventoryStockView в БД; расход за 30 дней, прогноз «хватит на», мёртвый остаток (SQL расхода: `utils/inventory-usage.sql.ts`, его же берёт KPI). |
+| OrderCaptionsService | Короткие подписи заказов для чужих списков (номер, клиент, визит), только чтение. |
+| InventoryDocumentService / InventoryDocumentMovementService | Черновики, проведение/аннулирование документов и формирование движений. Тело проведения одно (`postInTransaction`): его вызывают «Провести» и сохранение с `post: true`; автор проведения и отмены пишется в документ. |
 | InventorySalesService / InventorySaleReversalService | Движения продаж и возвратов. |
 | InventoryBalanceLockService | Блокировка остатков перед изменением. |
 | InventoryValuationCalculator / InventoryDocumentItemCalculator | Чистые расчёты остатков, себестоимости и строк документов. |
@@ -66,8 +70,12 @@
 | UserService | Пользователи и момент отзыва сессий (`sessionsRevokedAt`). |
 | BrandService / LocationService | Бренды и филиалы. Изменения членства принадлежат AccessModule. |
 | StaffService | Сотрудники, смены, выполняемые услуги и привязка профиля к доступу. |
+| StaffStatusImpactService | `staff-insights`: что сделают деактивация, удаление и активация сотрудника. Только чтение; историю каждого домена отдаёт его владелец: `StaffBookingHistoryService` (bookings), `PayrollFacade.staffHasHistory`, `StaffSalesHistoryService` (orders), `LoyaltySellerHistoryService`, `ReviewsFacade.staffHasReviews`. |
+| StaffPayrollSummaryService | Зарплата мастера для карточки: начислено за диапазон, последняя выплата, итоги по периодам (`payroll/periods`). |
 | StaffAnalyticsService | Метрики сотрудников и покрытия услуг; находится в `staff/analytics`, как аналитика остальных доменов. |
-| ClientsService | Клиенты, запреты публичной записи, поиск и разрешение клиента для бронирования. |
+| ClientsService | Клиенты, запреты публичной записи и разрешение клиента для бронирования. |
+| ClientListService | Список клиентов одним SQL: поиск, фильтры, вкладки-сегменты, сортировки, keyset-страницы экспорта, счётчики вкладок. Тот же поиск служит lookup в окне записи. |
+| ClientActivityService / ClientActivitySubscriber / ClientActivityReconcileCron | Read model `ClientActivity` + `ClientSpend`: пересчёт клиента по событиям визитов и заказов, ночная сверка прошедших «следующих записей» и брендов с удалёнными или восстановленными филиалами. |
 | ServiceCatalogReadService / ServiceCatalogItemFactory | Выбор страницы из ServiceCatalogView и построение карточек из данных владельцев. |
 | [ServiceCatalogFacade](../../src/modules/services/catalog/service-catalog.facade.ts) | Единый публичный API чтения каталога для других доменов. |
 | ServiceReadService / ServiceBundleReadService | Приватное чтение услуг и бандлов в ServiceCatalogModule. |
@@ -76,6 +84,7 @@
 | ServicesAnalyticsService | Виджеты услуг через агрегаты бронирований; дочерний сценарий ServicesModule. |
 | ProductsService | Товары, категории и настройки товаров по филиалам. |
 | DashboardFacade / DashboardContextService | Координация виджетов и загрузка необходимых агрегатов. |
+| OverviewAttentionService | Сводит доступные пункты внимания и состояние настройки филиала через публичные API доменов. |
 | DashboardWidgetFactory / DashboardMetricFactory / DashboardSeriesFactory / DashboardBucketFactory | Построение представлений и календарных интервалов без обращений к БД. |
 | BookingsAggregatesService / OrdersAggregatesService | Read models аналитики принадлежащих им доменов. |
 | AuditService / AuditRenderer | Хранение/чтение аудита и локализованное представление событий. |

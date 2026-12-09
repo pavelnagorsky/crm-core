@@ -56,6 +56,20 @@ describe('Participant-scoped booking queries', () => {
     expect(where.OR.length).toBeGreaterThan(0);
   });
 
+  it.each(['1042', '№1042', '№ 1042'])(
+    'searches a booking by serial number %s',
+    async (search) => {
+      await service.search('location-1', {
+        page: 1,
+        pageSize: 10,
+        search,
+      } as BookingSearchRequestDto);
+      expect(db.booking.findMany.mock.calls[0][0].where.OR).toContainEqual({
+        number: 1042,
+      });
+    },
+  );
+
   it('applies the same mandatory participation to status counts', async () => {
     await service.getStatusCounts('location-1', 'anna');
     expect(db.booking.groupBy).toHaveBeenCalledWith(

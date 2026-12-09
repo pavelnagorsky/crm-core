@@ -25,6 +25,7 @@ import { BookingsController } from './bookings.controller.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { BookingHistoryReadService } from '../services/read/booking-history-read.service.js';
 import { BookingPaymentReadService } from '../services/read/booking-payment-read.service.js';
+import { BookingSummaryReadService } from '../services/read/booking-summary-read.service.js';
 import { BookingReadService } from '../services/read/booking-read.service.js';
 import { BookingLifecycleService } from '../services/write/booking-lifecycle.service.js';
 import { BookingClientController } from './booking-client.controller.js';
@@ -101,6 +102,7 @@ describe('Client booking API (HTTP)', () => {
           BookingHistoryReadService,
           BookingPaymentReadService,
           BookingLifecycleService,
+          BookingSummaryReadService,
         ].map((provide) => ({ provide, useValue: {} })),
         {
           provide: BookingChannelAttributionService,

@@ -529,6 +529,14 @@ export const ErrorCode = {
     code: 'INVENTORY_REASON_REQUIRED',
     message: 'A reason is required for this inventory operation',
   },
+  INVENTORY_ADJUSTMENT_NO_CHANGES: {
+    code: 'INVENTORY_ADJUSTMENT_NO_CHANGES',
+    message: 'Every counted quantity matches the stock: nothing to adjust',
+  },
+  INVENTORY_COUNT_SHEET_TOO_LARGE: {
+    code: 'INVENTORY_COUNT_SHEET_TOO_LARGE',
+    message: 'Too many products for one count sheet: narrow the filter',
+  },
   INVENTORY_FUTURE_DATE: {
     code: 'INVENTORY_FUTURE_DATE',
     message: 'Inventory operation date cannot be in the future',

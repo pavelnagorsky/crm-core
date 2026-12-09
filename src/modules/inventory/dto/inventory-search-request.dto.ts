@@ -38,6 +38,39 @@ export class InventorySearchRequestDto extends PaginationRequestDto<InventorySea
   @IsOptionalProductPurpose()
   purpose?: ProductPurpose;
 
+  @ApiProperty({
+    type: [String],
+    format: 'uuid',
+    required: false,
+    description: 'Filter by product categories. Repeat the key.',
+  })
+  @IsOptional()
+  @ToArray()
+  @IsArray()
+  @IsUUID('all', { each: true })
+  categoryIds?: string[];
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    required: false,
+    description: 'Only products received from this supplier (posted receipts).',
+  })
+  @IsOptional()
+  @IsUUID()
+  supplierId?: string;
+
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    description:
+      'true: stock on hand with no sales and no write-offs for 90 days. false: the rest.',
+  })
+  @IsOptional()
+  @ParseBoolean()
+  @IsBoolean()
+  deadStock?: boolean;
+
   @ApiProperty({ type: Boolean, required: false })
   @IsOptional()
   @ParseBoolean()

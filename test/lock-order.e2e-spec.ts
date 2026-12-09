@@ -218,6 +218,7 @@ describe.skipIf(!url)('Lock order on PostgreSQL', () => {
     const soldAt = new Date(`${today}T08:00:00.000Z`);
     const soldOrder = await db.order.create({
       data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         clientId: holder.id,
         currency: 'BYN',

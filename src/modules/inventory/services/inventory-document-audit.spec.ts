@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { InventoryDocumentWithItems } from '../interfaces/inventory-document-with-items.interface.js';
 import { InventoryDocumentTargetStatus } from '../enums/inventory-document-target-status.enum.js';
+import { InventoryDocumentItemCalculator } from '../calculators/inventory-document-item.calculator.js';
 import { InventoryDocumentService } from './inventory-document.service.js';
 
 describe('Inventory document audit', () => {
@@ -9,6 +10,7 @@ describe('Inventory document audit', () => {
   const document: InventoryDocumentWithItems = {
     id: 'document',
     locationId: 'source',
+    number: 1,
     destinationLocationId: 'destination',
     supplierId: null,
     supplierName: null,
@@ -20,6 +22,10 @@ describe('Inventory document audit', () => {
     note: null,
     createdById: actor.id,
     createdByName: actor.name,
+    postedById: null,
+    postedByName: null,
+    voidedById: null,
+    voidedByName: null,
     postedAt: null,
     voidedAt: null,
     createdAt: new Date(),
@@ -41,6 +47,7 @@ describe('Inventory document audit', () => {
         packagingFactor: null,
         packageQuantity: null,
         packageUnitCost: null,
+        countedQuantity: null,
         position: 0,
         createdAt: new Date(),
       },
@@ -75,6 +82,8 @@ describe('Inventory document audit', () => {
     locks as never,
     movements as never,
     { stockBefore: () => new Map(), announceDrops: vi.fn() } as never,
+    { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
+    new InventoryDocumentItemCalculator(),
   );
   beforeEach(() => {
     vi.resetAllMocks();

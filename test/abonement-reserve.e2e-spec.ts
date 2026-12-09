@@ -113,6 +113,7 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
         );
       const order = await tx.order.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId: location.id,
           clientId: client.id,
           currency: 'BYN',
@@ -196,6 +197,7 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
       const endAt = new Date(startAt.getTime() + 3_600_000);
       const created = await tx.booking.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId: location.id,
           clientId: client.id,
           startAt,

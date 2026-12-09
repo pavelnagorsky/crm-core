@@ -25,6 +25,7 @@ import {
 import { ApiResponseArray } from '../../../../shared/dto/api-response-array.dto.js';
 import { ApiResponse } from '../../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../../shared/dto/base-response.dto.js';
+import { hasPermission } from '../../../access/utils/assert-permission.js';
 import { Claim } from '../../../access/enums/claim.enum.js';
 import { Read, Write } from '../../../access/utils/permission.js';
 import { auditActorFromToken } from '../../../audit/utils/audit-actor-from-token.js';
@@ -34,6 +35,8 @@ import { TokenPayloadDto } from '../../../auth/dto/token-payload.dto.js';
 import { BookingAccessService } from '../../../bookings/services/booking-access.service.js';
 import { CalendarFacade } from '../../calendar.facade.js';
 import { AvailableSlotsDayDto } from '../../dto/available-slots-day.dto.js';
+import { BlockConflictsRequestDto } from '../../dto/block-conflicts-request.dto.js';
+import { BlockConflictsResponseDto } from '../../dto/block-conflicts-response.dto.js';
 import { CalendarEventResponseDto } from '../../dto/calendar-event-response.dto.js';
 import { CreateCalendarEventDto } from '../../dto/create-calendar-event.dto.js';
 import { DeleteCalendarEventDto } from '../../dto/delete-calendar-event.dto.js';
@@ -44,7 +47,9 @@ import { MoveCalendarEventDto } from '../../dto/move-calendar-event.dto.js';
 import { SlotCheckRequestDto } from '../../dto/slot-check-request.dto.js';
 import { SlotCheckResponseDto } from '../../dto/slot-check-response.dto.js';
 import { UpdateCalendarEventDto } from '../../dto/update-calendar-event.dto.js';
+import { CalendarLoadResponseDto } from '../../dto/calendar-load-response.dto.js';
 import { CalendarViewFacade } from '../calendar-view.facade.js';
+import { OccupancyReadService } from '../../../occupancy/services/occupancy-read.service.js';
 
 @ApiTags('Calendar')
 @Controller('locations/:locationId/calendar')
@@ -53,6 +58,7 @@ export class CalendarController {
     private readonly calendar: CalendarFacade,
     private readonly calendarView: CalendarViewFacade,
     private readonly access: BookingAccessService,
+    private readonly occupancy: OccupancyReadService,
   ) {}
 
   // ─── Manual booking ──────────────────────────────────────────────────────────
@@ -122,6 +128,52 @@ export class CalendarController {
       staffId ? { ...dto, staffIds: [staffId] } : dto,
     );
     return BaseResponseDto.success(result);
+  }
+
+  @ApiOperation({
+    summary:
+      'Get daily capacity and booking load after recurring blocks are removed. No-show visits do not count as busy time.',
+  })
+  @ApiOkResponse({ type: ApiResponse(CalendarLoadResponseDto) })
+  @ApiBadRequestResponse({ description: 'Date range is longer than 62 days' })
+  @Permissions([Read(Claim.BOOKING), Read(Claim.BOOKING_OWN)])
+  @Get('load')
+  @Header('Cache-Control', 'no-store')
+  async getLoad(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Query() dto: GetCalendarRequestDto,
+    @TokenPayload() token: TokenPayloadDto,
+  ): Promise<BaseResponseDto<CalendarLoadResponseDto>> {
+    const ownStaffId = await this.access.readStaffId(token, locationId);
+    const result = await this.occupancy.calendarLoad(
+      locationId,
+      dto.from,
+      dto.to,
+      ownStaffId ? [ownStaffId] : dto.staffIds,
+      new Date(),
+      hasPermission(token, Read(Claim.ANALYTICS_LOCATION), locationId, true),
+    );
+    return BaseResponseDto.success(CalendarLoadResponseDto.fromResult(result));
+  }
+
+  @ApiOperation({
+    summary: 'Visits inside a block before it is saved',
+    description:
+      'The block as the editor would save it. A repeat is checked 90 days from its start. Visits stay where they are: the editor warns about them. Up to 20 visits by start time; total counts them all.',
+  })
+  @ApiOkResponse({ type: ApiResponse(BlockConflictsResponseDto) })
+  @Permissions(Write(Claim.CALENDAR_BLOCKS))
+  @Get('block-conflicts')
+  @Header('Cache-Control', 'no-store')
+  async getBlockConflicts(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Query() dto: BlockConflictsRequestDto,
+  ): Promise<BaseResponseDto<BlockConflictsResponseDto>> {
+    return BaseResponseDto.success(
+      BlockConflictsResponseDto.fromConflicts(
+        await this.calendarView.blockConflicts(locationId, dto),
+      ),
+    );
   }
 
   @ApiOperation({

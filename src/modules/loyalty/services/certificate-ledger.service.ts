@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { BrandCounterKind, Prisma } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
-import { BrandService } from '../../brand/services/brand.service.js';
+import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
 import { CERTIFICATE_UNIQUE_ATTEMPTS } from '../constants/loyalty.constants.js';
 import { LOYALTY_ACCOUNT_INCLUDE } from '../constants/loyalty-account.include.js';
 import { LoyaltyAccountStatus } from '../enums/loyalty-account-status.enum.js';
@@ -35,7 +35,7 @@ type Tx = Prisma.TransactionClient;
 @Injectable()
 export class CertificateLedgerService implements AccountLedgerPart {
   constructor(
-    private readonly brands: BrandService,
+    private readonly counters: BrandCounterService,
     private readonly journal: LoyaltyJournalService,
   ) {}
 
@@ -43,7 +43,11 @@ export class CertificateLedgerService implements AccountLedgerPart {
   async issue(tx: Tx, input: IssueCertificateInput): Promise<LoyaltyAccountWithLocations> {
     const { terms } = input;
     const plan = planIssue(terms.amount);
-    const serialNumber = await this.brands.nextCertificateNumber(tx, input.brandId);
+    const serialNumber = await this.counters.next(
+      tx,
+      input.brandId,
+      BrandCounterKind.CERTIFICATE,
+    );
     const code = await this.unique(tx, generateCertificateCode, (value) => ({ code: value }));
     const publicToken = await this.unique(tx, generatePublicToken, (value) => ({
       publicToken: value,

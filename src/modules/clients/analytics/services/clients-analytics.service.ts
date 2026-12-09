@@ -9,10 +9,7 @@ import { ClientRecencyBucket } from '../../../bookings/enums/client-recency-buck
 import { ClientCohortBucket } from '../../../bookings/interfaces/client-cohort-bucket.interface.js';
 import { ClientCohortSummary } from '../../../bookings/interfaces/client-cohort-summary.interface.js';
 import { ClientRecencyRow } from '../../../bookings/interfaces/client-recency-row.interface.js';
-import {
-  CLIENT_RECENCY_BOUNDS,
-  isDormantRecencyBucket,
-} from '../../../bookings/rules/client-recency.rules.js';
+import { CLIENT_RECENCY_BOUNDS } from '../../../bookings/rules/client-recency.rules.js';
 import { WidgetBreakdownDto } from '../../../dashboard/dto/widget-breakdown.dto.js';
 import { WidgetMetaDto } from '../../../dashboard/dto/widget-meta.dto.js';
 import { WidgetSeriesPointDto } from '../../../dashboard/dto/widget-series-point.dto.js';
@@ -30,6 +27,8 @@ import { ClientsAnalyticsRequestDto } from '../dto/clients-analytics-request.dto
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
 import { sourceBreakdown } from '../../../dashboard/rules/traffic-source-widgets.js';
 import { ClientsService } from '../../services/clients.service.js';
+import { ClientListService } from '../../services/client-list.service.js';
+import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ClientsAnalyticsWidgetKey } from '../enums/clients-analytics-widget-key.enum.js';
 import { ClientAnalyticsContext } from '../interfaces/client-analytics-context.interface.js';
 
@@ -58,6 +57,7 @@ export class ClientsAnalyticsService {
     private readonly metricFactory: DashboardMetricFactory,
     private readonly buckets: DashboardBucketFactory,
     private readonly clients: ClientsService,
+    private readonly clientList: ClientListService,
     private readonly locale: LocaleService,
   ) {}
 
@@ -160,11 +160,10 @@ export class ClientsAnalyticsService {
     return {
       key,
       kind: WidgetKind.BREAKDOWN,
+      // The SLEEPING tab of the client list today: the read model has no history, so no
+      // previous value.
       metric: this.metricFactory.build({
-        value: dormantCount(ctx.currentRecency),
-        previousValue: ctx.previousRecency
-          ? dormantCount(ctx.previousRecency)
-          : undefined,
+        value: ctx.sleepingClients ?? 0,
         unit: MetricUnit.COUNT,
         higherIsBetter: false,
       }),
@@ -262,7 +261,7 @@ export class ClientsAnalyticsService {
       currentReport,
       previousReport,
       currentRecency,
-      previousRecency,
+      sleepingClients,
       acquiredBySource,
     ] = await Promise.all([
       needsCohort
@@ -274,12 +273,12 @@ export class ClientsAnalyticsService {
       needsRecency
         ? this.cohorts.clientRecency(brandId, range.to, range.timezone)
         : [],
-      needsRecency && compare
-        ? this.cohorts.clientRecency(
-            brandId,
-            range.previousTo,
-            range.timezone,
-          )
+      needsRecency
+        ? this.clientList
+            .segmentCounts(brandId, {
+              today: TimeUtils.zonedDateStr(new Date(), range.timezone),
+            })
+            .then((counts) => counts.sleeping)
         : undefined,
       needsAcquired
         ? this.clients.countAcquiredBySource(brandId, range.from, range.to)
@@ -371,7 +370,7 @@ export class ClientsAnalyticsService {
       currentSeries,
       previousSeries,
       currentRecency,
-      previousRecency,
+      sleepingClients,
       acquiredBySource,
     };
   }
@@ -467,13 +466,6 @@ function visitShare(summary: ClientCohortSummary): number {
 
 function ratio(part: number, total: number): number {
   return total > 0 ? (part / total) * 100 : 0;
-}
-
-function dormantCount(rows: ClientRecencyRow[]): number {
-  return rows.reduce(
-    (sum, row) => sum + (isDormantRecencyBucket(row.bucket) ? row.clients : 0),
-    0,
-  );
 }
 
 function moneyPer(total: Prisma.Decimal, count: number): number {

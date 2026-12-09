@@ -13,6 +13,12 @@ import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { ClientBookingStatsService } from '../../../bookings/aggregates/services/client-booking-stats.service.js';
 import { ClientOrderRow } from '../interfaces/client-order-row.interface.js';
 import { ClientProductTopRow } from '../interfaces/client-product-top-row.interface.js';
+import { ClientSpendTotal } from '../interfaces/client-spend-total.interface.js';
+import { LocationService } from '../../../location/services/location.service.js';
+import {
+  buildClientSpendDocuments,
+  clientSpendTotals,
+} from '../rules/client-spend.rules.js';
 
 /**
  * Orders of one client across all active locations, for the client card: the product part of
@@ -25,16 +31,62 @@ export class ClientOrderStatsService {
   constructor(
     private readonly db: DatabaseService,
     private readonly bookings: ClientBookingStatsService,
+    private readonly locations: LocationService,
   ) {}
 
   /** Orders of the completed visits of the client, with or without products. */
-  visitOrders(clientId: string): Promise<ClientOrderRow[]> {
-    return this.orderRows(this.visitOrderWhere(clientId));
+  visitOrders(
+    clientId: string,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<ClientOrderRow[]> {
+    return this.orderRows(this.visitOrderWhere(clientId), tx);
   }
 
   /** Sales of the client, oldest first. */
-  sales(clientId: string): Promise<ClientOrderRow[]> {
-    return this.orderRows(this.saleWhere(clientId));
+  sales(
+    clientId: string,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<ClientOrderRow[]> {
+    return this.orderRows(this.saleWhere(clientId), tx);
+  }
+
+  /** Current client of an order; null when the order was deleted. */
+  async clientOf(
+    orderId: string,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<string | null> {
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      select: { clientId: true },
+    });
+    return order?.clientId ?? null;
+  }
+
+  /** Full spend totals per currency for the client activity projection. */
+  async spendByCurrency(
+    clientId: string,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<ClientSpendTotal[]> {
+    const [visits, visitOrders, sales] = await Promise.all([
+      this.bookings.completedVisits(clientId, tx),
+      this.visitOrders(clientId, tx),
+      this.sales(clientId, tx),
+    ]);
+    const locationIds = [
+      ...new Set([
+        ...visits.map((visit) => visit.locationId),
+        ...visitOrders.map((order) => order.locationId),
+        ...sales.map((order) => order.locationId),
+      ]),
+    ];
+    const currencyByLocation = await this.locations.currenciesFor(locationIds, tx);
+    const documents = buildClientSpendDocuments(
+      visits,
+      visitOrders,
+      sales,
+      currencyByLocation,
+    );
+    return clientSpendTotals(documents);
   }
 
   /** Locations with a sale of the client. */
@@ -111,8 +163,11 @@ export class ClientOrderStatsService {
    * One row per order of `where` (alias `o`). The sold lines and their returns are summed in
    * separate subqueries: one join of both would repeat each line per return.
    */
-  private async orderRows(where: Prisma.Sql): Promise<ClientOrderRow[]> {
-    const rows = await this.db.$queryRaw<
+  private async orderRows(
+    where: Prisma.Sql,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<ClientOrderRow[]> {
+    const rows = await tx.$queryRaw<
       Array<{
         orderId: string;
         bookingId: string | null;

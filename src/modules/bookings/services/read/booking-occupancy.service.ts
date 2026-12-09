@@ -3,7 +3,11 @@ import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { BookedIntervalQuery } from '../../interfaces/booked-interval-query.interface.js';
 import { BookedInterval } from '../../interfaces/booked-interval.interface.js';
-import { OCCUPYING_BOOKING_STATUSES } from '../../rules/booking-occupancy.rules.js';
+import { BookingLoadInterval } from '../../interfaces/booking-load-interval.interface.js';
+import {
+  LOAD_BOOKING_STATUSES,
+  OCCUPYING_BOOKING_STATUSES,
+} from '../../rules/booking-occupancy.rules.js';
 
 /**
  * Time the visits take, for the calendar's availability: active booking items of the staff
@@ -37,5 +41,44 @@ export class BookingOccupancyService {
       },
       select: { id: true, staffId: true, startAt: true, endAt: true },
     });
+  }
+
+  /** Service items that count toward business capacity and service revenue. */
+  async listLoad(
+    locationId: string,
+    staffIds: readonly string[] | undefined,
+    startAt: Date,
+    endAt: Date,
+  ): Promise<BookingLoadInterval[]> {
+    if (staffIds?.length === 0) return [];
+    const rows = await this.db.bookingItem.findMany({
+      where: {
+        locationId,
+        ...(staffIds ? { staffId: { in: [...staffIds] } } : {}),
+        endAt: { gt: startAt },
+        startAt: { lt: endAt },
+        booking: {
+          deletedAt: null,
+          status: { in: [...LOAD_BOOKING_STATUSES] },
+        },
+      },
+      select: {
+        id: true,
+        bookingId: true,
+        staffId: true,
+        startAt: true,
+        endAt: true,
+        customPrice: true,
+        chargedPrice: true,
+      },
+    });
+    return rows.map((item) => ({
+      id: item.id,
+      bookingId: item.bookingId,
+      staffId: item.staffId,
+      startAt: item.startAt,
+      endAt: item.endAt,
+      serviceAmount: item.customPrice ?? item.chargedPrice,
+    }));
   }
 }

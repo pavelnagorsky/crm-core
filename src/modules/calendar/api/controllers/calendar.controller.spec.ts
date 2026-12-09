@@ -9,6 +9,7 @@ import { CalendarController } from './calendar.controller.js';
 describe('Staff calendar visibility', () => {
   const events = { findInLocation: vi.fn() };
   const view = { getCalendar: vi.fn(), getManualAvailableSlots: vi.fn() };
+  const occupancy = { calendarLoad: vi.fn() };
   const staff = {
     resolveOwnProfile: vi.fn().mockResolvedValue({ id: 'anna' }),
   };
@@ -19,6 +20,7 @@ describe('Staff calendar visibility', () => {
     events as never,
     view as never,
     access,
+    occupancy as never,
   );
   const range = { from: '2026-10-01', to: '2026-10-02' };
 

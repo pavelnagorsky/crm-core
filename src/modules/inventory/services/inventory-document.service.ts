@@ -7,6 +7,7 @@ import {
   InventoryMovement,
   InventoryMovementSourceType,
   InventoryMovementType,
+  BrandCounterKind,
   Prisma,
   ProductUnit,
 } from '@prisma/client';
@@ -20,6 +21,7 @@ import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { BrandCounterService } from '../../brand/counters/brand-counter.service.js';
 import { AuditPayload } from '../../audit/interfaces/audit-payload.interface.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
@@ -33,6 +35,7 @@ import {
 } from '../events/inventory.events.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ProductsService } from '../../products/services/products.service.js';
+import { InventoryDocumentItemCalculator } from '../calculators/inventory-document-item.calculator.js';
 import { InventoryValuationCalculator } from '../calculators/inventory-valuation.calculator.js';
 import { documentInclude } from '../constants/inventory-document.include.js';
 import { CreateInventoryDocumentDto } from '../dto/create-inventory-document.dto.js';
@@ -59,6 +62,8 @@ export class InventoryDocumentService {
     private readonly balanceLocks: InventoryBalanceLockService,
     private readonly movements: InventoryDocumentMovementService,
     private readonly lowStock: InventoryLowStockService,
+    private readonly counters: BrandCounterService,
+    private readonly itemCompute: InventoryDocumentItemCalculator,
   ) {}
   async createDocument(
     locationId: string,
@@ -68,9 +73,22 @@ export class InventoryDocumentService {
     const location = await this.locations.findById(locationId);
     const draft = await this.drafts.prepare(locationId, location.brandId, dto);
     return this.inTransaction(async (tx) => {
+      // Posting at once: the balances come before the brand counter (lock order 8, then 9).
+      if (dto.post)
+        await this.lockBalances(tx, {
+          type: dto.type,
+          destinationLocationId: dto.destinationLocationId ?? null,
+          items: draft.items,
+        });
+      const number = await this.counters.nextForLocation(
+        tx,
+        locationId,
+        BrandCounterKind.INVENTORY_DOCUMENT,
+      );
       const document = await tx.inventoryDocument.create({
         data: {
           locationId,
+          number,
           destinationLocationId: dto.destinationLocationId ?? null,
           supplierId: draft.supplierId,
           type: dto.type,
@@ -88,7 +106,11 @@ export class InventoryDocumentService {
       await this.publish(
         tx,
         InventoryDocumentCreated,
-        { documentId: document.id, type: document.type },
+        {
+          documentId: document.id,
+          number: document.number,
+          type: document.type,
+        },
         location.brandId,
         locationId,
         document.id,
@@ -96,12 +118,15 @@ export class InventoryDocumentService {
         AuditActionType.CREATE,
         actor,
         {
+          number: document.number,
           type: document.type,
           itemCount: dto.items.length,
           snapshot: inventoryDocumentAudit(document),
         },
       );
-      return document;
+      return dto.post
+        ? this.postDraft(tx, document, location.brandId, actor)
+        : document;
     });
   }
 
@@ -160,7 +185,9 @@ export class InventoryDocumentService {
         actor,
         { type: document.type, itemCount: dto.items.length, changes },
       );
-      return document;
+      return dto.post
+        ? this.postDraft(tx, document, location.brandId, actor)
+        : document;
     });
   }
 
@@ -196,7 +223,12 @@ export class InventoryDocumentService {
     await this.publish(
       tx,
       posted ? InventoryDocumentPosted : InventoryDocumentVoided,
-      { documentId: document.id, type: document.type, destinationLocationId },
+        {
+          documentId: document.id,
+          number: document.number,
+          type: document.type,
+          destinationLocationId,
+        },
       brandId,
       locationId,
       document.id,
@@ -204,6 +236,7 @@ export class InventoryDocumentService {
       AuditActionType.ACTION,
       actor,
       {
+        number: document.number,
         type: document.type,
         status: document.status,
         snapshot,
@@ -223,6 +256,7 @@ export class InventoryDocumentService {
       AuditActionType.ACTION,
       actor,
       {
+        number: document.number,
         type: document.type,
         status: document.status,
         sourceLocationId: locationId,
@@ -252,74 +286,147 @@ export class InventoryDocumentService {
         return { document, changed: false };
       }
       this.assertOpen(document.status);
+      return {
+        document: await this.postInTransaction(tx, document, brandId, actor),
+        changed: true,
+      };
+    });
+  }
 
-      const destinationRows =
-        document.type === InventoryDocumentType.TRANSFER
-          ? await this.resolveTransferDestination(document, tx)
-          : [];
-      const destinationByProduct = new Map(
-        destinationRows.map((row) => [row.productId, row]),
-      );
-      const balanceIds = [
-        ...document.items.map((item) => item.productLocationId),
-        ...destinationRows.map((row) => row.id),
-      ];
-      const balances = await this.balanceLocks.lock(tx, balanceIds);
-      const stockBefore = this.lowStock.stockBefore(balances);
+  /** An open document just saved in this transaction (its row is locked by it), posted at once. */
+  private async postDraft(
+    tx: Prisma.TransactionClient,
+    saved: InventoryDocumentWithItems,
+    brandId: string,
+    actor: AuditActor,
+  ): Promise<InventoryDocumentWithItems> {
+    await this.lockDocument(tx, saved.id);
+    await this.assertDocumentBusinessesActive(saved, tx);
+    return this.postInTransaction(tx, saved, brandId, actor);
+  }
 
-      for (const item of document.items) {
-        const source = balances.get(item.productLocationId)!;
-        if (document.type === InventoryDocumentType.TRANSFER) {
-          const destination = destinationByProduct.get(item.productId)!;
-          const unitCost = source.averageUnitCost;
-          const outgoing = await this.movements.applyDocumentMovement(
-            tx,
-            source,
-            item,
-            document,
-            item.quantity.neg(),
-            unitCost,
-            InventoryMovementType.TRANSFER_OUT,
-          );
-          await this.movements.applyDocumentMovement(
-            tx,
-            balances.get(destination.id)!,
-            item,
-            document,
-            item.quantity,
-            unitCost,
-            InventoryMovementType.TRANSFER_IN,
-            outgoing.totalCost.neg(),
-          );
-          continue;
-        }
-        const delta = this.compute.documentDelta(document.type, item.quantity);
-        const unitCost = this.movementUnitCost(
-          document.type,
-          item.unitCost,
+  /**
+   * The one body of posting: the document row is locked and open, the locations are checked.
+   * Locks the balances, applies the movements and marks the document posted, with its events.
+   * An adjustment by count takes its difference here, from the stock under the lock.
+   */
+  private async postInTransaction(
+    tx: Prisma.TransactionClient,
+    document: InventoryDocumentWithItems,
+    brandId: string,
+    actor: AuditActor,
+  ): Promise<InventoryDocumentWithItems> {
+    const { balances, destinationByProduct } = await this.lockBalances(
+      tx,
+      document,
+    );
+    const stockBefore = this.lowStock.stockBefore(balances);
+    let moved = 0;
+    let counted = 0;
+
+    for (const saved of document.items) {
+      const source = balances.get(saved.productLocationId)!;
+      if (document.type === InventoryDocumentType.TRANSFER) {
+        const destination = destinationByProduct.get(saved.productId)!;
+        const unitCost = source.averageUnitCost;
+        const outgoing = await this.movements.applyDocumentMovement(
+          tx,
           source,
-          delta,
+          saved,
+          document,
+          saved.quantity.neg(),
+          unitCost,
+          InventoryMovementType.TRANSFER_OUT,
         );
         await this.movements.applyDocumentMovement(
           tx,
-          source,
-          item,
+          balances.get(destination.id)!,
+          saved,
           document,
-          delta,
+          saved.quantity,
           unitCost,
-          this.movementType(document.type),
-          delta.gt(0) ? (item.totalCost ?? undefined) : undefined,
+          InventoryMovementType.TRANSFER_IN,
+          outgoing.totalCost.neg(),
         );
+        continue;
       }
-      await this.lowStock.announceDrops(tx, stockBefore, balances);
-      const posted = await tx.inventoryDocument.update({
-        where: { id: documentId },
-        data: { status: InventoryDocumentStatus.POSTED, postedAt: new Date() },
-        include: documentInclude,
-      });
-      await this.publishTransition(tx, brandId, posted, true, actor);
-      return { document: posted, changed: true };
+      let item = saved;
+      if (saved.countedQuantity != null) {
+        counted += 1;
+        item = await tx.inventoryDocumentItem.update({
+          where: { id: saved.id },
+          data: this.itemCompute.settleCounted(
+            saved.countedQuantity,
+            source.quantityOnHand,
+            saved.unitCost,
+            source.averageUnitCost,
+          ),
+        });
+        if (item.quantity.isZero()) continue;
+      }
+      moved += 1;
+      const delta = this.compute.documentDelta(document.type, item.quantity);
+      const unitCost = this.movementUnitCost(
+        document.type,
+        item.unitCost,
+        source,
+        delta,
+      );
+      await this.movements.applyDocumentMovement(
+        tx,
+        source,
+        item,
+        document,
+        delta,
+        unitCost,
+        this.movementType(document.type),
+        delta.gt(0) ? (item.totalCost ?? undefined) : undefined,
+      );
+    }
+    if (counted > 0 && moved === 0 && counted === document.items.length) {
+      throw new AppException(
+        ErrorCode.INVENTORY_ADJUSTMENT_NO_CHANGES,
+        HttpStatus.CONFLICT,
+      );
+    }
+    await this.lowStock.announceDrops(tx, stockBefore, balances);
+    const posted = await tx.inventoryDocument.update({
+      where: { id: document.id },
+      data: {
+        status: InventoryDocumentStatus.POSTED,
+        postedAt: new Date(),
+        postedById: actor.id ?? null,
+        postedByName: actor.name,
+      },
+      include: documentInclude,
     });
+    await this.publishTransition(tx, brandId, posted, true, actor);
+    return posted;
+  }
+
+  /** Locks the balances of the lines and, for a transfer, of the destination (lock order 8). */
+  private async lockBalances(
+    tx: Prisma.TransactionClient,
+    document: {
+      type: InventoryDocumentType;
+      destinationLocationId: string | null;
+      items: readonly { productLocationId: string; productId: string }[];
+    },
+  ) {
+    const destinationRows =
+      document.type === InventoryDocumentType.TRANSFER
+        ? await this.resolveTransferDestination(document, tx)
+        : [];
+    const balances = await this.balanceLocks.lock(tx, [
+      ...document.items.map((item) => item.productLocationId),
+      ...destinationRows.map((row) => row.id),
+    ]);
+    return {
+      balances,
+      destinationByProduct: new Map(
+        destinationRows.map((row) => [row.productId, row]),
+      ),
+    };
   }
 
   private async voidDocument(
@@ -346,6 +453,8 @@ export class InventoryDocumentService {
           data: {
             status: InventoryDocumentStatus.VOIDED,
             voidedAt: new Date(),
+            voidedById: actor.id ?? null,
+            voidedByName: actor.name,
           },
           include: documentInclude,
         });
@@ -435,7 +544,12 @@ export class InventoryDocumentService {
       await this.lowStock.announceDrops(tx, stockBefore, balances);
       const voided = await tx.inventoryDocument.update({
         where: { id: documentId },
-        data: { status: InventoryDocumentStatus.VOIDED, voidedAt: new Date() },
+        data: {
+          status: InventoryDocumentStatus.VOIDED,
+          voidedAt: new Date(),
+          voidedById: actor.id ?? null,
+          voidedByName: actor.name,
+        },
         include: documentInclude,
       });
       await this.publishTransition(tx, brandId, voided, false, actor);
@@ -549,7 +663,10 @@ export class InventoryDocumentService {
   }
 
   private async resolveTransferDestination(
-    document: InventoryDocumentWithItems,
+    document: {
+      destinationLocationId: string | null;
+      items: readonly { productId: string }[];
+    },
     tx: Prisma.TransactionClient,
   ) {
     if (!document.destinationLocationId) {

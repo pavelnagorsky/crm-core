@@ -5,7 +5,8 @@ import { OrderEventData } from './order-event-data.interface.js';
 
 /** An order fact for OrderEvents.publish. */
 export interface OrderEventInput {
-  order: { id: string; locationId: string };
+  /** `clientId` goes into the event data unless `data.clientId` names the client before the change. */
+  order: { id: string; locationId: string; clientId: string | null };
   actor: AuditActor;
   /** Pass it when at hand; otherwise the publisher takes the brand of the location. */
   brandId?: string | null;

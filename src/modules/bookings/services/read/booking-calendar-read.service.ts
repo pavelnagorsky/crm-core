@@ -7,6 +7,12 @@ import { CalendarBookingFeed } from '../../../calendar/interfaces/calendar-booki
 import { ClientNotificationsFacade } from '../../../client-notifications/client-notifications.facade.js';
 import { CalendarBookingView } from '../../../calendar/interfaces/calendar-booking-view.interface.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
+import { BookingChannel } from '../../enums/booking-channel.enum.js';
+import { OCCUPYING_BOOKING_STATUSES } from '../../rules/booking-occupancy.rules.js';
+import { BLOCK_CONFLICTS_MAX_ITEMS } from '../../../calendar/constants/block-conflicts.constants.js';
+import { BlockConflictView } from '../../../calendar/interfaces/block-conflict-view.interface.js';
+import { BlockConflicts } from '../../../calendar/interfaces/block-conflicts.interface.js';
+import { BlockInterval } from '../../../calendar/interfaces/block-interval.interface.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { PaymentStatus } from '../../../payments/enums/payment-status.enum.js';
 import { paymentStatusOf } from '../../../payments/rules/payment-state.rules.js';
@@ -33,10 +39,14 @@ const calendarItemSelect = {
   booking: {
     select: {
       id: true,
+      number: true,
       status: true,
+      channel: true,
+      notes: true,
       clientFirstName: true,
       clientLastName: true,
       clientPhone: true,
+      acquiredClient: { select: { id: true } },
     },
   },
 } satisfies Prisma.BookingItemSelect;
@@ -90,6 +100,79 @@ export class BookingCalendarReadService {
     return { bookings: this.toViews(visible, statuses, smsProblems) };
   }
 
+  /**
+   * Visits that hold time inside the given stretches of a block (C1): one row per visit and staff
+   * member, by start time, the first `BLOCK_CONFLICTS_MAX_ITEMS`. A stretch without a staff member
+   * is the whole location.
+   */
+  async visitsOverlapping(
+    locationId: string,
+    intervals: readonly BlockInterval[],
+  ): Promise<BlockConflicts> {
+    if (intervals.length === 0) return { items: [], total: 0 };
+    const rows = await this.db.bookingItem.findMany({
+      where: {
+        location: ACTIVE_LOCATION_WHERE,
+        locationId,
+        booking: {
+          deletedAt: null,
+          status: { in: [...OCCUPYING_BOOKING_STATUSES] },
+        },
+        OR: intervals.map((interval) => ({
+          startAt: { lt: interval.endAt },
+          endAt: { gt: interval.startAt },
+          ...(interval.staffId ? { staffId: interval.staffId } : {}),
+        })),
+      },
+      orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+      select: {
+        staffId: true,
+        staffName: true,
+        startAt: true,
+        endAt: true,
+        booking: {
+          select: {
+            id: true,
+            number: true,
+            clientFirstName: true,
+            clientLastName: true,
+          },
+        },
+      },
+    });
+    const byVisitStaff = new Map<string, BlockConflictView>();
+    for (const row of rows) {
+      const key = `${row.booking.id}:${row.staffId}`;
+      const current = byVisitStaff.get(key);
+      if (current) {
+        if (row.startAt < current.startAt) current.startAt = row.startAt;
+        if (row.endAt > current.endAt) current.endAt = row.endAt;
+        continue;
+      }
+      byVisitStaff.set(key, {
+        bookingId: row.booking.id,
+        number: row.booking.number,
+        startAt: row.startAt,
+        endAt: row.endAt,
+        clientName: [row.booking.clientFirstName, row.booking.clientLastName]
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .join(' '),
+        staffId: row.staffId,
+        staffName: row.staffName,
+      });
+    }
+    const conflicts = [...byVisitStaff.values()].sort(
+      (left, right) =>
+        left.startAt.getTime() - right.startAt.getTime() ||
+        left.bookingId.localeCompare(right.bookingId),
+    );
+    return {
+      items: conflicts.slice(0, BLOCK_CONFLICTS_MAX_ITEMS),
+      total: conflicts.length,
+    };
+  }
+
   async resolveForReschedule(
     locationId: string,
     bookingId: string,
@@ -105,7 +188,10 @@ export class BookingCalendarReadService {
           ? { items: { some: { staffId: participantStaffId } } }
           : {}),
       },
-      include: { items: { orderBy: { sortOrder: 'asc' } } },
+      include: {
+        acquiredClient: { select: { id: true } },
+        items: { orderBy: { sortOrder: 'asc' } },
+      },
     });
     if (!booking) throw new NotFoundException('Booking not found');
     return booking;
@@ -240,6 +326,7 @@ export class BookingCalendarReadService {
     return {
       id,
       entityId: ordered[0].booking.id,
+      number: ordered[0].booking.number,
       status: ordered[0].booking.status,
       paymentStatus,
       clientName: [
@@ -250,6 +337,9 @@ export class BookingCalendarReadService {
         .filter(Boolean)
         .join(' '),
       clientPhone: ordered[0].booking.clientPhone,
+      isNewClient: Boolean(ordered[0].booking.acquiredClient),
+      hasClientComment: Boolean(ordered[0].booking.notes?.trim()),
+      isOnline: ordered[0].booking.channel !== BookingChannel.MANUAL,
       smsProblem,
       staffId: ordered[0].staffId,
       staffName:

@@ -24,6 +24,8 @@ export interface BookingScheduleRequest {
   customEndAt: Date | null;
   /** Assign qualified staff even when busy or off shift; free staff are still preferred. */
   allowConflicts?: boolean;
+  /** Public booking: only staff shown in online booking can be assigned or requested. */
+  onlineOnly?: boolean;
   /** Staff member ranked first for every service they can take, after free over busy. */
   preferredStaffId?: string;
   /** Per item (services order): the staff member the guest saw with the slot, ranked first for that item. */

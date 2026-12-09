@@ -68,6 +68,7 @@ export class DashboardContextService {
       unfiltered && wants(selected, CERTIFICATE_SERIES_KEYS);
     const needsPreviousLoyaltySeries =
       compare && unfiltered && selected.has(DashboardWidgetKey.REVENUE_SERIES);
+    const needsLoyaltyBreakdown = unfiltered && needsRevenueBySaleType;
     const current = windowRange(locationId, dto, range.from, range.to);
     const previous = windowRange(
       locationId,
@@ -92,6 +93,8 @@ export class DashboardContextService {
       trafficTotals,
       loyaltyRevenue,
       previousLoyaltyRevenue,
+      certificateMovement,
+      abonementMovement,
       loyaltySeries,
       previousLoyaltySeries,
     ] = await allLimited([
@@ -167,6 +170,12 @@ export class DashboardContextService {
       () => needsLoyaltySnapshot && compare
         ? this.loyalty.loyaltyRevenue({ locationId, ...bounds(previous) })
         : Promise.resolve(undefined),
+      () => needsLoyaltyBreakdown
+        ? this.loyalty.certificateMovement({ locationId, ...bounds(current) })
+        : Promise.resolve(undefined),
+      () => needsLoyaltyBreakdown
+        ? this.loyalty.abonementMovement({ locationId, ...bounds(current) })
+        : Promise.resolve(undefined),
       () => needsLoyaltySeries
         ? this.loyalty.loyaltyRevenueSeries({
             locationId,
@@ -204,6 +213,8 @@ export class DashboardContextService {
       trafficTotals,
       loyaltyRevenue,
       previousLoyaltyRevenue,
+      certificateSales: certificateMovement?.sold ?? MoneyUtils.decimal(0),
+      abonementSales: abonementMovement?.sold ?? MoneyUtils.decimal(0),
       loyaltySeries,
       previousLoyaltySeries,
     };

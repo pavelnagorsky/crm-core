@@ -44,6 +44,28 @@ export class InventoryBalanceResponseDto {
   @ApiProperty({ type: Boolean })
   outOfStock: boolean;
 
+  @ApiProperty({
+    type: String,
+    format: 'decimal',
+    description: 'Sold in the last 30 days (sales minus returns).',
+  })
+  soldLast30Days: string;
+
+  @ApiProperty({
+    type: String,
+    format: 'decimal',
+    description: 'Written off in the last 30 days (write-offs that were not reversed).',
+  })
+  writtenOffLast30Days: string;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'Whole days the stock lasts at the outflow of the last 30 days. null: no outflow. 0: nothing on hand.',
+  })
+  daysLeft: number | null;
+
   @ApiProperty({ type: Date, nullable: true })
   updatedAt: Date | null;
 
@@ -59,6 +81,8 @@ export class InventoryBalanceResponseDto {
       averageUnitCost: UnitCostUtils.format(entity.averageUnitCost),
       stockValue: MoneyUtils.format(entity.stockValue),
       reorderLevel: QuantityUtils.format(entity.reorderLevel),
+      soldLast30Days: QuantityUtils.format(entity.soldLast30Days),
+      writtenOffLast30Days: QuantityUtils.format(entity.writtenOffLast30Days),
     });
   }
 }

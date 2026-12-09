@@ -1,0 +1,130 @@
+import { Injectable } from '@nestjs/common';
+import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { BookingOccupancyService } from '../../bookings/services/read/booking-occupancy.service.js';
+import { CalendarFacade } from '../../calendar/calendar.facade.js';
+import { OccupancyCalculator } from '../calculators/occupancy.calculator.js';
+import { CalendarLoadDay } from '../interfaces/calendar-load-day.interface.js';
+import { CalendarLoadResult } from '../interfaces/calendar-load-result.interface.js';
+import { CalendarLoadStaffDay } from '../interfaces/calendar-load-staff-day.interface.js';
+import { CalendarLoadWindow } from '../interfaces/calendar-load-window.interface.js';
+import { OccupancyRangeResult } from '../interfaces/occupancy-range-result.interface.js';
+import { LocationService } from '../../location/services/location.service.js';
+
+@Injectable()
+export class OccupancyReadService {
+  constructor(
+    private readonly calendar: CalendarFacade,
+    private readonly bookings: BookingOccupancyService,
+    private readonly locations: LocationService,
+    private readonly calculator: OccupancyCalculator,
+  ) {}
+
+  async calculateRange(
+    locationId: string,
+    from: string,
+    to: string,
+    staffIds?: readonly string[],
+  ): Promise<OccupancyRangeResult> {
+    const [locale, settings] = await Promise.all([
+      this.locations.getLocale(locationId),
+      this.locations.getBookingSettings(locationId),
+    ]);
+    const startAt = TimeUtils.localToUtc(`${from}T00:00:00`, locale.timezone);
+    const endAt = TimeUtils.localToUtc(
+      `${TimeUtils.addDaysStr(to, 1)}T00:00:00`,
+      locale.timezone,
+    );
+    const [working, booked] = await Promise.all([
+      this.calendar.workingIntervals(locationId, from, to, staffIds),
+      this.bookings.listLoad(locationId, staffIds, startAt, endAt),
+    ]);
+    return {
+      result: this.calculator.calculate(
+        working,
+        booked,
+        from,
+        to,
+        locale.timezone,
+      ),
+      timezone: locale.timezone,
+      slotIntervalMinutes: settings.slotIntervalMinutes,
+    };
+  }
+
+  async calendarLoad(
+    locationId: string,
+    from: string,
+    to: string,
+    staffIds: readonly string[] | undefined,
+    now: Date,
+    includeServicesTotal: boolean,
+  ): Promise<CalendarLoadResult> {
+    const { result, timezone, slotIntervalMinutes } =
+      await this.calculateRange(locationId, from, to, staffIds);
+    const today = TimeUtils.zonedDateStr(now, timezone);
+    const currentMinute = TimeUtils.dateToMinutes(now, timezone);
+    const dates = TimeUtils.enumerateDates(from, to);
+    const days: CalendarLoadDay[] = dates.map((date) => {
+      const metrics = result.byDay[date];
+      const staff = Object.entries(result.staffDays).map(
+        ([staffId, byDate]): CalendarLoadStaffDay => {
+          const value = byDate[date];
+          const working = value?.workingIntervals ?? [];
+          const freeCandidates = date < today ? [] : value?.freeIntervals ?? [];
+          const free = freeCandidates
+            .map((interval) => ({
+              start: Math.max(
+                interval.start,
+                date === today ? currentMinute : 0,
+              ),
+              end: interval.end,
+            }))
+            .filter(
+              (interval) =>
+                interval.end - interval.start >= slotIntervalMinutes,
+            );
+          return {
+            staffId,
+            shiftStart: working.length
+              ? TimeUtils.minutesToHHmm(working[0].start)
+              : null,
+            shiftEnd: working.length
+              ? TimeUtils.minutesToHHmm(working.at(-1)!.end)
+              : null,
+            workMinutes: value?.capacityMinutes ?? 0,
+            busyMinutes: value?.bookedMinutes ?? 0,
+            loadPercent: value?.pct ?? 0,
+            freeWindows: free.map((interval) => this.toWindow(interval)),
+          };
+        },
+      );
+      const freeWindows = staff.flatMap((member) => member.freeWindows);
+      return {
+        date,
+        workMinutes: metrics.capacityMinutes,
+        busyMinutes: metrics.bookedMinutes,
+        loadPercent: metrics.pct,
+        bookingCount: metrics.bookingCount,
+        servicesTotal: includeServicesTotal ? metrics.servicesTotal : null,
+        freeMinutesFromNow: freeWindows.reduce(
+          (total, window) => total + window.minutes,
+          0,
+        ),
+        longestWindow: freeWindows.reduce(
+          (longest, window) => Math.max(longest, window.minutes),
+          0,
+        ),
+        staff,
+      };
+    });
+    return { from, to, timezone, days };
+  }
+
+  private toWindow(interval: { start: number; end: number }): CalendarLoadWindow {
+    return {
+      start: TimeUtils.minutesToHHmm(interval.start),
+      end: TimeUtils.minutesToHHmm(interval.end),
+      minutes: interval.end - interval.start,
+    };
+  }
+}

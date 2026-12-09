@@ -1,0 +1,7 @@
+import { BlockConflictView } from './block-conflict-view.interface.js';
+
+export interface BlockConflicts {
+  /** The first visits by start time, up to `BLOCK_CONFLICTS_MAX_ITEMS`. */
+  items: BlockConflictView[];
+  total: number;
+}

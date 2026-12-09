@@ -51,7 +51,9 @@ import { ProductsModule } from './modules/products/products.module.js';
 import { ReviewImportModule } from './modules/reviews/import/review-import.module.js';
 import { ServicesModule } from './modules/services/services.module.js';
 import { SmsConnectionModule } from './modules/sms-connection/sms-connection.module.js';
+import { StaffInsightsModule } from './modules/staff-insights/staff-insights.module.js';
 import { StaffModule } from './modules/staff/staff.module.js';
+import { OverviewModule } from './modules/overview/overview.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
 import { CronModule } from './shared/cron/cron.module.js';
 import { AppThrottlerGuard } from './shared/guards/app-throttler.guard.js';
@@ -92,6 +94,8 @@ import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.j
     BrandApiModule,
     LocationModule,
     StaffModule,
+    StaffInsightsModule,
+    OverviewModule,
     ServicesModule,
     CalendarApiModule,
     ClientsModule,

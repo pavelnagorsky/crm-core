@@ -126,6 +126,7 @@ export class OrderDraftMutationService {
         locked.promoCode === order.promoCode
           ? undefined
           : { before: locked.promoCode, after: order.promoCode },
+        locked.clientId,
       );
       return { order };
     });
@@ -200,11 +201,14 @@ export class OrderDraftMutationService {
     actor: AuditActor,
     itemChanges: Record<string, unknown>,
     promoCode?: { before: string | null; after: string | null },
+    /** The client before an edit of a sale, which may move it to another client. */
+    clientBefore: string | null = order.clientId,
   ): Promise<void> {
     await this.events.publish(tx, OrderUpdated, {
       order,
       brandId,
       actor,
+      data: { clientId: clientBefore },
       audit: {
         eventType: AuditEvent.ORDER_UPDATED,
         actionType: AuditActionType.MODIFY,

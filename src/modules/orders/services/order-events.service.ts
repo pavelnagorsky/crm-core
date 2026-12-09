@@ -23,7 +23,7 @@ export class OrderEvents {
       locationId: order.locationId,
       actor: input.actor,
       subject: { type: AuditEntity.ORDER, id: order.id },
-      data: { orderId: order.id, ...input.data },
+      data: { orderId: order.id, clientId: order.clientId, ...input.data },
       audit: audit
         ? {
             entityType: AuditEntity.ORDER,

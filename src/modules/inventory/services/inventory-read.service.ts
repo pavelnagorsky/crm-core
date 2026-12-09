@@ -19,10 +19,15 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { parseSerialNumberQuery } from '../../../shared/utils/serial-number-query.js';
+import { LocationService } from '../../location/services/location.service.js';
+import { OrderCaptionsService } from '../../orders/captions/services/order-captions.service.js';
 import { ProductPurpose } from '../../products/enums/product-purpose.enum.js';
 import { ProductsService } from '../../products/services/products.service.js';
 import { productPurposeWhere } from '../../products/utils/product-purpose.filter.js';
 import { documentInclude } from '../constants/inventory-document.include.js';
+import { InventoryCountSheetRequestDto } from '../dto/inventory-count-sheet-request.dto.js';
+import { InventoryCountSheetItem } from '../interfaces/inventory-count-sheet-item.interface.js';
 import { InventoryCountsRequestDto } from '../dto/inventory-counts-request.dto.js';
 import { InventoryDocumentSearchRequestDto } from '../dto/inventory-document-search-request.dto.js';
 import { InventoryDocumentStatusCountsRequestDto } from '../dto/inventory-document-status-counts-request.dto.js';
@@ -34,9 +39,31 @@ import { InventoryBalanceView } from '../interfaces/inventory-balance-view.inter
 import { InventoryCountsView } from '../interfaces/inventory-counts-view.interface.js';
 import { InventoryDocumentStatusCount } from '../interfaces/inventory-document-status-count.interface.js';
 import { InventoryDocumentWithItems } from '../interfaces/inventory-document-with-items.interface.js';
+import { InventoryMovementView } from '../interfaces/inventory-movement-view.interface.js';
 import { InventoryMovementExportFilter } from '../interfaces/inventory-movement-export-filter.interface.js';
 import { InventoryStockExportFilter } from '../interfaces/inventory-stock-export-filter.interface.js';
+import { InventoryLowStockSummary } from '../interfaces/inventory-low-stock-summary.interface.js';
 import { InventoryStockReadService } from './inventory-stock-read.service.js';
+
+const movementDocumentInclude = {
+  document: {
+    select: {
+      id: true,
+      number: true,
+      type: true,
+      status: true,
+      reference: true,
+      supplierName: true,
+      reason: true,
+      locationId: true,
+      destinationLocationId: true,
+    },
+  },
+} satisfies Prisma.InventoryMovementInclude;
+
+type MovementWithDocument = Prisma.InventoryMovementGetPayload<{
+  include: typeof movementDocumentInclude;
+}>;
 
 @Injectable()
 export class InventoryReadService {
@@ -44,7 +71,13 @@ export class InventoryReadService {
     private readonly db: DatabaseService,
     private readonly products: ProductsService,
     private readonly stock: InventoryStockReadService,
+    private readonly locations: LocationService,
+    private readonly orderCaptions: OrderCaptionsService,
   ) {}
+
+  lowStock(locationId: string): Promise<InventoryLowStockSummary> {
+    return this.stock.lowStock(locationId);
+  }
   async findDocument(
     locationId: string,
     documentId: string,
@@ -115,6 +148,13 @@ export class InventoryReadService {
   ): Promise<InventoryBalanceView[]> {
     return this.stock.exportPage(locationId, filter, after, take);
   }
+  countSheet(
+    locationId: string,
+    dto: InventoryCountSheetRequestDto,
+  ): Promise<InventoryCountSheetItem[]> {
+    return this.stock.countSheet(locationId, dto);
+  }
+
   getInventoryCounts(
     locationId: string,
     dto: InventoryCountsRequestDto,
@@ -126,18 +166,19 @@ export class InventoryReadService {
     locationId: string,
     productId: string,
     dto: InventoryMovementSearchRequestDto,
-  ): Promise<PaginatedResult<InventoryMovement>> {
+  ): Promise<PaginatedResult<InventoryMovementView>> {
     const where = await this.movementWhere(locationId, productId, dto);
     const [items, totalItems] = await this.db.$transaction([
       this.db.inventoryMovement.findMany({
         where,
+        include: movementDocumentInclude,
         orderBy: this.movementOrder(dto),
         skip: (dto.page - 1) * dto.pageSize,
         take: dto.pageSize,
       }),
       this.db.inventoryMovement.count({ where }),
     ]);
-    return { items, totalItems };
+    return { items: await this.withCauses(items), totalItems };
   }
 
   /** Up to `take` movements after `after` in the list order and filters, for the export. */
@@ -147,10 +188,10 @@ export class InventoryReadService {
     filter: InventoryMovementExportFilter,
     after: InventoryMovement | null,
     take: number,
-  ): Promise<InventoryMovement[]> {
+  ): Promise<InventoryMovementView[]> {
     const where = await this.movementWhere(locationId, productId, filter);
     const orderBy = this.movementOrder(filter);
-    return this.db.inventoryMovement.findMany({
+    const items = await this.db.inventoryMovement.findMany({
       where: after
         ? {
             AND: [
@@ -159,9 +200,56 @@ export class InventoryReadService {
             ],
           }
         : where,
+      include: movementDocumentInclude,
       orderBy,
       take,
     });
+    return this.withCauses(items);
+  }
+
+  /**
+   * What each row says about its cause: the document (own table, already read), the order of
+   * a sale (one query for the page) and, for a transfer, the name of the other location.
+   */
+  private async withCauses(
+    rows: readonly MovementWithDocument[],
+  ): Promise<InventoryMovementView[]> {
+    const orders = await this.orderCaptions.findCaptions(
+      rows.flatMap((row) => (row.orderId ? [row.orderId] : [])),
+    );
+    const counterpartIds = rows.map((row) => this.counterpartLocationId(row));
+    const names = await this.locations.findNames(
+      counterpartIds.flatMap((id) => (id ? [id] : [])),
+    );
+    return rows.map((row, index) => {
+      const { document, ...movement } = row;
+      const counterpartId = counterpartIds[index];
+      return {
+        ...movement,
+        document: document && {
+          id: document.id,
+          number: document.number,
+          type: document.type,
+          status: document.status,
+          reference: document.reference,
+          supplierName: document.supplierName,
+          reason: document.reason,
+        },
+        order: (row.orderId && orders.get(row.orderId)) || null,
+        counterpartLocationName: counterpartId
+          ? (names.get(counterpartId) ?? null)
+          : null,
+      };
+    });
+  }
+
+  /** A transfer: the location on the other side of the document from the row's location. */
+  private counterpartLocationId(row: MovementWithDocument): string | null {
+    const { document } = row;
+    if (document?.type !== InventoryDocumentType.TRANSFER) return null;
+    return row.locationId === document.locationId
+      ? document.destinationLocationId
+      : document.locationId;
   }
 
   private async movementWhere(
@@ -201,6 +289,7 @@ export class InventoryReadService {
   private documentWhere(
     locationId: string,
     filter: {
+      search?: string;
       type?: InventoryDocumentType;
       status?: InventoryDocumentStatus;
       from?: string;
@@ -209,6 +298,9 @@ export class InventoryReadService {
       purpose?: ProductPurpose;
     },
   ): Prisma.InventoryDocumentWhereInput {
+    const serialNumber = filter.search
+      ? parseSerialNumberQuery(filter.search)
+      : null;
     const where: Prisma.InventoryDocumentWhereInput = {
       location: ACTIVE_LOCATION_WHERE,
       locationId,
@@ -218,6 +310,30 @@ export class InventoryReadService {
     };
     const occurredAt = this.occurredAtDateWhere(filter);
     if (occurredAt) where.occurredAt = occurredAt;
+    const search = filter.search?.trim();
+    if (search) {
+      where.OR = [
+        ...(serialNumber === null ? [] : [{ number: serialNumber }]),
+        { reference: { contains: search, mode: 'insensitive' } },
+        { supplierName: { contains: search, mode: 'insensitive' } },
+        { reason: { contains: search, mode: 'insensitive' } },
+        {
+          items: {
+            some: {
+              OR: [
+                { productName: { contains: search, mode: 'insensitive' } },
+                { productSku: { contains: search, mode: 'insensitive' } },
+                {
+                  productLocation: {
+                    product: { barcode: { contains: search } },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      ];
+    }
     if (filter.purpose) {
       // A document matches when at least one of its lines has a product with that purpose.
       where.items = {

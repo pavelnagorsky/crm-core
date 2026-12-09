@@ -80,4 +80,33 @@ describe('BookingNoticePreviewService', () => {
       ),
     ).resolves.toBeNull();
   });
+  it('a staff cancellation leaves the cancellation notice after the undo window', async () => {
+    const at = new Date('2026-12-04T10:05:00Z');
+    await expect(setup().cancelled(null, written(), at)).resolves.toEqual({
+      type: BookingClientNoticeType.CANCELLED,
+      sendAt: new Date('2026-12-04T10:07:00Z'),
+      fromStartAt: null,
+      fromTotal: null,
+    });
+  });
+
+  it('does not tell the client about an unknown creation or a visit that already started', async () => {
+    const at = new Date('2026-12-04T10:05:00Z');
+    const pendingCreation = {
+      type: BookingClientNoticeType.CREATED,
+      sendAt: SEND_AT,
+      fromStartAt: null,
+      fromTotal: null,
+    };
+    await expect(
+      setup().cancelled(pendingCreation, written(), at),
+    ).resolves.toBeNull();
+    await expect(
+      setup().cancelled(
+        null,
+        written({ startAt: new Date(at.getTime() - 1) }),
+        at,
+      ),
+    ).resolves.toBeNull();
+  });
 });

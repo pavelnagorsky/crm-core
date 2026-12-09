@@ -45,13 +45,4 @@ export class PaymentsAggregatesService {
     const card = sum(PaymentType.PAYMENT, PaymentMethod.CARD).minus(refundCard);
     return { cash, card, total: cash.plus(card), refundCash, refundCard };
   }
-
-  /** True when the order has no active journal record. Embedded in order scans. */
-  noActiveRecordsSql(orderId: Prisma.Sql): Prisma.Sql {
-    return Prisma.sql`NOT EXISTS (
-      SELECT 1 FROM "Payment" active_payment
-      WHERE active_payment."orderId" = ${orderId}
-        AND active_payment."voidedAt" IS NULL
-    )`;
-  }
 }

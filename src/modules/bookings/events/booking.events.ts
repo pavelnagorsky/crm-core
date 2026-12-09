@@ -2,6 +2,7 @@ import { BookingStatus } from '@prisma/client';
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { BookingChange } from '../enums/booking-change.enum.js';
+import { CancellationInitiator } from '../enums/cancellation-initiator.enum.js';
 import { AbonementReleaseRequest } from '../interfaces/abonement-release-request.interface.js';
 import { BookingBefore } from '../interfaces/booking-before.interface.js';
 import { UnansweredRequest } from '../interfaces/unanswered-request.interface.js';
@@ -14,6 +15,7 @@ import { UnansweredRequest } from '../interfaces/unanswered-request.interface.js
 /** A new booking, online or by staff; `status` PENDING is a request. */
 export const BookingCreated = defineDomainEvent<{
   bookingId: string;
+  number?: number;
   status: BookingStatus;
 }>('booking.created');
 
@@ -55,6 +57,8 @@ export const BookingCancelled = defineDomainEvent<{
   bookingId: string;
   before: BookingBefore;
   reason: string | null;
+  /** Who decided to cancel; absent in events published before it was recorded. */
+  initiator?: CancellationInitiator;
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;
 }>('booking.cancelled');

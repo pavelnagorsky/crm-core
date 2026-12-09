@@ -26,6 +26,7 @@ import { BookingStatus } from './enums/booking-status.enum.js';
 import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
 import { BookingClientTokenService } from './services/booking-client-token.service.js';
 import { BookingEventsService } from './services/booking-events.service.js';
+import { BookingStatusStepWriter } from './services/write/booking-status-step.writer.js';
 import { DomainEventPublisher } from '../domain-events/services/domain-event-publisher.service.js';
 import { SYSTEM_ACTOR } from '../domain-events/constants/system-actor.js';
 import { BookingCancelled, BookingCompleted } from './events/booking.events.js';
@@ -210,6 +211,7 @@ describe('BookingLifecycleService.completeElapsed', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
+        { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: publisher },
         BookingSlotLockService,
         {
@@ -401,6 +403,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
+        { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: { publish } },
         BookingSlotLockService,
         {
@@ -522,6 +525,7 @@ describe('BookingsFacade.search', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
+        { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
         BookingSlotLockService,
         {
@@ -988,10 +992,14 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         booking: {
           select: {
             id: true,
+            number: true,
             status: true,
+            channel: true,
+            notes: true,
             clientFirstName: true,
             clientLastName: true,
             clientPhone: true,
+            acquiredClient: { select: { id: true } },
           },
         },
       },
@@ -1028,10 +1036,14 @@ describe('BookingCalendarReadService.listForCalendar', () => {
       endAt: new Date(endAt),
       booking: {
         id: 'booking-1',
+        number: 1042,
         status: BookingStatus.CONFIRMED,
+        channel: 'WIDGET',
+        notes: ' Без запаха ',
         clientFirstName: ' Мария ',
         clientLastName: ' Иванова ',
         clientPhone: null,
+        acquiredClient: { id: 'client-1' },
       },
     });
     findMany.mockResolvedValue([
@@ -1083,8 +1095,12 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         paymentStatus: PaymentStatus.NOT_REQUIRED,
         staffId: 'anna',
         staffName: 'anna',
+        number: 1042,
         clientName: 'Мария Иванова',
         clientPhone: null,
+        isNewClient: true,
+        hasClientComment: true,
+        isOnline: true,
         smsProblem: false,
         serviceTitles: ['Стрижка', 'Окрашивание', 'Укладка'],
         hasAbonement: false,
@@ -1099,8 +1115,12 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         paymentStatus: PaymentStatus.NOT_REQUIRED,
         staffId: 'ira',
         staffName: 'ira',
+        number: 1042,
         clientName: 'Мария Иванова',
         clientPhone: null,
+        isNewClient: true,
+        hasClientComment: true,
+        isOnline: true,
         smsProblem: false,
         serviceTitles: ['Брови'],
         hasAbonement: false,
@@ -1118,6 +1138,7 @@ describe('BookingsFacade catalog selection', () => {
   const bundleFindMany = vi.fn();
   const staff = {
     listActiveWithServices: vi.fn(),
+    listOnlineWithServices: vi.fn(),
     servicesPerformableBy: vi.fn(),
     findById: vi.fn(),
     resolveStaffingForServices: vi.fn(),
@@ -1166,6 +1187,7 @@ describe('BookingsFacade catalog selection', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
+        { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
         BookingSlotLockService,
         {
@@ -1314,7 +1336,7 @@ describe('BookingsFacade catalog selection', () => {
         ],
       },
     ]);
-    staff.listActiveWithServices.mockResolvedValue([]);
+    staff.listOnlineWithServices.mockResolvedValue([]);
 
     const setup = BookingSetupResponseDto.fromEntity(
       await service.getBookingSetup('biz'),
@@ -1352,7 +1374,7 @@ describe('BookingsFacade catalog selection', () => {
       },
     ]);
     bundleFindMany.mockResolvedValue([{ id: 'pack', items: [] }]);
-    staff.listActiveWithServices.mockResolvedValue([]);
+    staff.listOnlineWithServices.mockResolvedValue([]);
 
     const resolved = await setup.resolveBookingSelection(
       'biz',
@@ -1381,7 +1403,7 @@ describe('BookingsFacade catalog selection', () => {
       { id: 'pack', items: [{ serviceId: 'cut' }] },
       { id: 'wedding', items: [{ serviceId: 'cut' }, { serviceId: 'color' }] },
     ]);
-    staff.listActiveWithServices.mockResolvedValue([
+    staff.listOnlineWithServices.mockResolvedValue([
       { id: 'anna', name: 'Anna', staffServices: [{ serviceId: 'cut' }] },
     ]);
 
@@ -1410,7 +1432,7 @@ describe('BookingsFacade catalog selection', () => {
       },
     ]);
     bundleFindMany.mockResolvedValue([]);
-    staff.listActiveWithServices.mockResolvedValue([
+    staff.listOnlineWithServices.mockResolvedValue([
       {
         id: 'anna',
         name: 'Anna',
@@ -1483,6 +1505,7 @@ describe('BookingsFacade.update details and item prices', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
+        { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: publisher },
         BookingSlotLockService,
         {
@@ -2081,6 +2104,7 @@ describe('BookingsFacade.update manual interval', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
+        { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
         BookingSlotLockService,
         {
@@ -2421,6 +2445,7 @@ describe('BookingsFacade.addProduct', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
+        { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
         BookingSlotLockService,
         {
@@ -2567,6 +2592,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
+        { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: publisher },
         BookingSlotLockService,
         {
@@ -2699,6 +2725,7 @@ function createMutationService(
     events,
     reschedule,
     { paidAmount: vi.fn() } as never,
+    { write: vi.fn() } as never,
   );
   const mutation = new BookingMutationService(
     db,

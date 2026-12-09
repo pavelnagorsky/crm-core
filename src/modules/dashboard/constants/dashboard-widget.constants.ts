@@ -73,6 +73,8 @@ export const PRODUCT_SERIES_KEYS = new Set<DashboardWidgetKey>([
 export const CERTIFICATE_SNAPSHOT_KEYS = new Set<DashboardWidgetKey>([
   DashboardWidgetKey.REVENUE_TOTAL,
   DashboardWidgetKey.REVENUE_COMPLETED,
+  DashboardWidgetKey.REVENUE_BY_SALE_TYPE,
+  DashboardWidgetKey.AVG_TICKET,
 ]);
 
 export const CERTIFICATE_SERIES_KEYS = new Set<DashboardWidgetKey>([

@@ -10,3 +10,10 @@ export const OCCUPYING_BOOKING_STATUSES: readonly BookingStatus[] = [
   BookingStatus.COMPLETED,
   BookingStatus.NO_SHOW,
 ];
+
+/** Visits that count as used capacity in analytics. No-show visits do not count. */
+export const LOAD_BOOKING_STATUSES: readonly BookingStatus[] = [
+  BookingStatus.PENDING,
+  BookingStatus.CONFIRMED,
+  BookingStatus.COMPLETED,
+];

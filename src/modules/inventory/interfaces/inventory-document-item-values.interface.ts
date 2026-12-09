@@ -9,4 +9,5 @@ export interface InventoryDocumentItemValues {
   packagingFactor: Prisma.Decimal | null;
   packageQuantity: Prisma.Decimal | null;
   packageUnitCost: Prisma.Decimal | null;
+  countedQuantity: Prisma.Decimal | null;
 }

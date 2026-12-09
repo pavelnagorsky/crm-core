@@ -2,7 +2,7 @@
 
 Эта папка - визуальная карта текущей структуры NestJS-приложения.
 
-Структура и карта компонентов обновлены по коду 2026-10-17. Это живая документация: если у сервиса меняется зона ответственности, обновляй соответствующую строку и диаграмму в том же PR.
+Структура и карта компонентов обновлены по коду 2026-12-08. Это живая документация: если у сервиса меняется зона ответственности, обновляй соответствующую строку и диаграмму в том же PR.
 
 ## Документы
 
@@ -27,6 +27,7 @@ flowchart LR
   AppModule --> BrandModule
   AppModule --> LocationModule
   AppModule --> StaffModule
+  AppModule --> StaffInsightsModule
   AppModule --> ServicesModule
   ServicesModule --> ServiceCatalogModule
   ServicesModule --> ServiceWriteModule
@@ -43,8 +44,21 @@ flowchart LR
   AppModule --> InventoryModule
   AppModule --> PayrollModule
   AppModule --> DashboardModule
+  AppModule --> OverviewModule
   AppModule --> AuditModule
   AppModule --> FilesModule
+
+  OverviewModule --> BookingsModule
+  OverviewModule --> SmsConnectionModule
+  OverviewModule --> ReviewsModule
+  OverviewModule --> InventoryModule
+  OverviewModule --> StaffModule
+  OverviewModule --> LoyaltyModule
+  OverviewModule --> BillingCoreModule
+  OverviewModule --> LocationModule
+  OverviewModule --> ClientsModule
+  OverviewModule --> BookingChannelsModule
+  OverviewModule --> ServiceCatalogModule
 
   LocationModule --> BrandModule
   StaffModule --> ServiceCatalogModule
@@ -83,8 +97,21 @@ flowchart LR
   OrdersModule --> ClientsModule
   OrdersModule --> LocationModule
 
+  ClientsModule --> BookingsAggregatesModule
+  ClientsModule --> OrdersAggregatesModule
+  ClientsModule --> LocationModule
+  OrdersAggregatesModule --> BookingsAggregatesModule
+  OrdersAggregatesModule --> LocationModule
+
   InventoryModule --> ProductsModule
   InventoryModule --> LocationModule
+  InventoryModule --> OrderCaptionsModule
+  StaffInsightsModule --> StaffModule
+  StaffInsightsModule --> PayrollModule
+  StaffInsightsModule --> BookingsAggregatesModule
+  StaffInsightsModule --> OrdersAggregatesModule
+  StaffInsightsModule --> LoyaltyModule
+  StaffInsightsModule --> ReviewsModule
   PayrollModule --> StaffModule
   PayrollModule --> LocationModule
   PayrollModule --> ServiceCatalogModule

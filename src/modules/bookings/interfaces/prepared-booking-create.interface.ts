@@ -49,6 +49,8 @@ export interface PreparedBookingCreate {
   productPromoCode: PromoCodeResult | null;
   canOverridePrice: boolean;
   actor: AuditActor | null;
+  /** The creator's staff profile in the location (A6); null online or without one. */
+  creatorStaffId: string | null;
   /** Products to confirm and the payment, after the booking in the same transaction. */
   paymentPlan: VisitPaymentPlan | null;
   /** The limited promotions the items and products use still have room (under their lock). */

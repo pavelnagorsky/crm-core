@@ -106,6 +106,11 @@ export interface DocumentMessages {
     notes: string;
     genderMale: string;
     genderFemale: string;
+    visitsCount: string;
+    lastVisitAt: string;
+    lastStaffName: string;
+    nextBookingAt: string;
+    spend: string;
     acquisitionSource: string;
     servicesDiscountPercent: string;
     productsDiscountPercent: string;
@@ -170,6 +175,9 @@ export interface DocumentMessages {
     lowStock: string;
     outOfStock: string;
     updatedAt: string;
+    soldLast30Days: string;
+    writtenOffLast30Days: string;
+    daysLeft: string;
     yes: string;
     no: string;
     openingQuantity: string;
@@ -190,7 +198,10 @@ export interface DocumentMessages {
     responsibleWarehouse: string;
     signature: string;
     document: string;
-    order: string;
+    caption: string;
+    captionInVisit: string;
+    captionTo: string;
+    captionFrom: string;
     purpose: string;
     purposeBoth: string;
     purposes: Record<string, string>;

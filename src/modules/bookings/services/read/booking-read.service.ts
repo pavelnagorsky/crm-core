@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { BookingTrafficTouch, Prisma } from '@prisma/client';
+import { BookingStatusStep, BookingTrafficTouch, Prisma } from '@prisma/client';
 import { enumOrder } from '../../../../shared/database/enum-order.js';
 import { keysetWhere } from '../../../../shared/database/keyset-where.js';
 import { stableOrderBy } from '../../../../shared/database/stable-order-by.js';
@@ -16,15 +16,40 @@ import { BookingPrices } from '../../interfaces/booking-prices.interface.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { BookingTrafficDetails } from '../../interfaces/booking-traffic-details.interface.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
-import { catalogItemMatch } from '../../utils/catalog-item-filter.js';
-import regularExpressions from '../../../../shared/regular-expressions.js';
-import { TimeUtils } from '../../../../shared/time/time.utils.js';
+import { PendingBookingRequests } from '../../interfaces/pending-booking-requests.interface.js';
+import { bookingSearchWhere } from '../../rules/booking-search-where.rules.js';
 
 const TOUCH_CHUNK = 1000;
 
 @Injectable()
 export class BookingReadService {
   constructor(private readonly db: DatabaseService) {}
+
+  async pendingRequests(
+    locationId: string,
+    dayStart: Date,
+    now: Date,
+  ): Promise<PendingBookingRequests> {
+    const where = {
+      locationId,
+      deletedAt: null,
+      status: BookingStatus.PENDING,
+      endAt: { gte: dayStart },
+    };
+    const [count, overdueCount] = await Promise.all([
+      this.db.booking.count({ where }),
+      this.db.booking.count({ where: { ...where, endAt: { gte: dayStart, lt: now } } }),
+    ]);
+    return { count, overdueCount };
+  }
+
+  /** The status path of a visit, oldest first (P1). */
+  statusSteps(bookingId: string): Promise<BookingStatusStep[]> {
+    return this.db.bookingStatusStep.findMany({
+      where: { bookingId },
+      orderBy: [{ at: 'asc' }, { id: 'asc' }],
+    });
+  }
 
   async findById(bookingId: string): Promise<BookingWithItems> {
     const booking = await this.db.booking.findFirst({
@@ -112,7 +137,7 @@ export class BookingReadService {
     participantStaffId?: string,
     timezone?: string,
   ): Promise<PaginatedResult<BookingWithItems>> {
-    const where = this.buildSearchWhere(
+    const where = bookingSearchWhere(
       locationId,
       dto,
       participantStaffId,
@@ -153,7 +178,7 @@ export class BookingReadService {
     after: BookingWithItems | null,
     take: number,
   ): Promise<BookingWithItems[]> {
-    const where = this.buildSearchWhere(
+    const where = bookingSearchWhere(
       locationId,
       filter,
       undefined,
@@ -196,164 +221,13 @@ export class BookingReadService {
   ): Promise<{ status: BookingStatus; count: number }[]> {
     const rows = await this.db.booking.groupBy({
       by: ['status'],
-      where: this.buildSearchWhere(locationId, {}, participantStaffId),
+      where: bookingSearchWhere(locationId, {}, participantStaffId),
       _count: { _all: true },
     });
     return rows.map((r) => ({
       status: r.status as BookingStatus,
       count: r._count._all,
     }));
-  }
-
-  private catalogStaffFilter(
-    staffIds: string[] | undefined,
-    catalogItemIds: string[] | undefined,
-  ): Prisma.BookingWhereInput | undefined {
-    const staff = staffIds?.length ? staffIds : undefined;
-    const catalogItems = catalogItemIds?.length ? catalogItemIds : undefined;
-    if (staff && catalogItems) return catalogItemMatch(catalogItems, staff);
-    if (staff) return { items: { some: { staffId: { in: staff } } } };
-    if (catalogItems) return catalogItemMatch(catalogItems);
-    return undefined;
-  }
-
-  private buildSearchWhere(
-    locationId: string,
-    dto: Partial<BookingSearchRequestDto>,
-    participantStaffId?: string,
-    timezone?: string,
-  ): Prisma.BookingWhereInput {
-    const where: Prisma.BookingWhereInput = {
-      location: ACTIVE_LOCATION_WHERE,
-      locationId,
-      deletedAt: null,
-    };
-    const and: Prisma.BookingWhereInput[] = [];
-
-    if (dto.status) where.status = dto.status;
-    if (dto.clientId) where.clientId = dto.clientId;
-    const catalogFilter = this.catalogStaffFilter(
-      dto.staffIds,
-      dto.catalogItemIds,
-    );
-    if (catalogFilter) and.push(catalogFilter);
-    if (participantStaffId)
-      where.items = { some: { staffId: participantStaffId } };
-    if (dto.startFrom || dto.startTo) {
-      where.startAt = {};
-      if (dto.startFrom) {
-        (where.startAt as Prisma.DateTimeFilter).gte = new Date(dto.startFrom);
-      }
-      if (dto.startTo) {
-        (where.startAt as Prisma.DateTimeFilter).lte = new Date(dto.startTo);
-      }
-    }
-    if (dto.createdFrom || dto.createdTo) {
-      where.createdAt = {};
-      if (dto.createdFrom) {
-        (where.createdAt as Prisma.DateTimeFilter).gte = new Date(
-          dto.createdFrom,
-        );
-      }
-      if (dto.createdTo) {
-        (where.createdAt as Prisma.DateTimeFilter).lte = new Date(
-          dto.createdTo,
-        );
-      }
-    }
-    if (dto.startDateFrom || dto.startDateTo) {
-      and.push({
-        startAt: TimeUtils.zonedDaysRange(
-          dto.startDateFrom,
-          dto.startDateTo,
-          this.requireTimezone(timezone),
-        ),
-      });
-    }
-    if (dto.createdDateFrom || dto.createdDateTo) {
-      and.push({
-        createdAt: TimeUtils.zonedDaysRange(
-          dto.createdDateFrom,
-          dto.createdDateTo,
-          this.requireTimezone(timezone),
-        ),
-      });
-    }
-    and.push(...this.trafficFilters(dto));
-    if (and.length) where.AND = and;
-    const search = dto.search?.trim();
-    if (search) {
-      const terms = search.split(regularExpressions.whitespace).filter(Boolean);
-      where.OR = [
-        { clientFirstName: { contains: search, mode: 'insensitive' } },
-        { clientLastName: { contains: search, mode: 'insensitive' } },
-        { clientPhone: { contains: search } },
-        { clientEmail: { contains: search, mode: 'insensitive' } },
-        {
-          items: {
-            some: { serviceTitle: { contains: search, mode: 'insensitive' } },
-          },
-        },
-        {
-          items: {
-            some: { staffName: { contains: search, mode: 'insensitive' } },
-          },
-        },
-        { notes: { contains: search, mode: 'insensitive' } },
-        { internalNotes: { contains: search, mode: 'insensitive' } },
-        { cancellationReason: { contains: search, mode: 'insensitive' } },
-      ];
-      if (terms.length > 1) {
-        where.OR.push(
-          {
-            AND: terms.map((term) => ({
-              OR: [
-                { clientFirstName: { contains: term, mode: 'insensitive' } },
-                { clientLastName: { contains: term, mode: 'insensitive' } },
-              ],
-            })),
-          },
-          {
-            items: {
-              some: {
-                AND: terms.map((term) => ({
-                  staffName: { contains: term, mode: 'insensitive' as const },
-                })),
-              },
-            },
-          },
-        );
-      }
-    }
-
-    return where;
-  }
-
-  /** Channel, source and acquisition filters of the bookings list. */
-  private trafficFilters(
-    dto: Partial<BookingSearchRequestDto>,
-  ): Prisma.BookingWhereInput[] {
-    const filters: Prisma.BookingWhereInput[] = [];
-    if (dto.channels?.length) filters.push({ channel: { in: dto.channels } });
-    const sources: Prisma.BookingWhereInput[] = [];
-    if (dto.trafficSources?.length)
-      sources.push({ trafficSource: { in: dto.trafficSources } });
-    if (dto.trafficSourceNotSet) sources.push({ trafficSource: null });
-    if (sources.length) filters.push({ OR: sources });
-    const detail = dto.trafficSourceDetail?.trim();
-    if (detail)
-      filters.push({
-        trafficSourceDetail: { equals: detail, mode: 'insensitive' },
-      });
-    const campaign = dto.utmCampaign?.trim();
-    if (campaign)
-      filters.push({
-        trafficTouch: {
-          is: { utmCampaign: { equals: campaign, mode: 'insensitive' } },
-        },
-      });
-    if (dto.newClientsOnly) filters.push({ acquiredClient: { isNot: null } });
-    return filters;
   }
 
   /** The stored touch of an online booking and whether the booking acquired its client. */
@@ -382,12 +256,6 @@ export class BookingReadService {
       for (const row of rows) touches.set(row.bookingId, row);
     }
     return touches;
-  }
-
-  private requireTimezone(timezone: string | undefined): string {
-    if (!timezone)
-      throw new Error('Location timezone is required for calendar-day filters');
-    return timezone;
   }
 
   private searchOrderBy(

@@ -20,6 +20,7 @@ import { ServicePriceEntry } from './interfaces/service-price-entry.interface.js
 import { ServiceWithImage } from './interfaces/service-with-image.interface.js';
 import { ServiceWithStaffCount } from './interfaces/service-with-staff-count.interface.js';
 import { ServicePriceCatalog } from './interfaces/service-price-catalog.interface.js';
+import { ServiceCatalogLocationCounts } from './interfaces/service-catalog-location-counts.interface.js';
 import { ServicePriceCatalogReadService } from './services/service-price-catalog-read.service.js';
 import { ServiceBundleReadService } from './services/service-bundle-read.service.js';
 import { ServiceCatalogReadService } from './services/service-catalog-read.service.js';
@@ -230,5 +231,13 @@ export class ServiceCatalogFacade {
 
   countBookableServices(locationId: string): Promise<number> {
     return this.services.countBookable(locationId);
+  }
+
+  async catalogCounts(locationId: string): Promise<ServiceCatalogLocationCounts> {
+    const [servicesCount, categories] = await Promise.all([
+      this.services.countBookable(locationId),
+      this.categories.listForBooking(locationId),
+    ]);
+    return { servicesCount, categoriesCount: categories.length };
   }
 }

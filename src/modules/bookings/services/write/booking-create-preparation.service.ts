@@ -5,6 +5,8 @@ import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { ClientsService } from '../../../clients/services/clients.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
+import { StaffService } from '../../../staff/services/staff.service.js';
+import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { LoyaltyFacade } from '../../../loyalty/loyalty.facade.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { PromotionChannel } from '../../../pricing/engine/enums/promotion-channel.enum.js';
@@ -60,7 +62,23 @@ export class BookingCreatePreparation {
     private readonly pricing: PricingFacade,
     private readonly loyalty: LoyaltyFacade,
     private readonly abonements: BookingAbonementService,
+    private readonly staff: StaffService,
   ) {}
+
+  /**
+   * The active staff profile in the location of the user creating a visit in the cabinet,
+   * whatever their permissions (A6). Null online and for a user without one.
+   */
+  private async creatorStaffId(
+    locationId: string,
+    actor: AuditActor | null,
+  ): Promise<string | null> {
+    if (!actor?.id) return null;
+    const profiles = await this.staff.accessProfilesForUser(actor.id);
+    return (
+      profiles.find((profile) => profile.locationId === locationId)?.id ?? null
+    );
+  }
 
   async prepare(
     locationId: string,
@@ -135,6 +153,7 @@ export class BookingCreatePreparation {
       productPromoCode,
       canOverridePrice: input.canOverridePrice,
       actor: input.actor,
+      creatorStaffId: await this.creatorStaffId(locationId, input.actor),
       paymentPlan,
       ...this.transactionHooks(locationId, location.brandId, input, {
         client,
@@ -244,6 +263,7 @@ export class BookingCreatePreparation {
           : null,
       // Custom time is the journal's "book anyway": the staff member's schedule is not checked.
       allowConflicts: isCustomTime,
+      onlineOnly: input.actor === null,
       // A master booking for themselves takes the services they can do; colleagues the rest.
       preferredStaffId: input.ownStaffId,
       // The staff member the guest saw with the slot, or the booking dialog showed.

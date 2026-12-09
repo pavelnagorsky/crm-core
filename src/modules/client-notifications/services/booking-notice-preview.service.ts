@@ -6,6 +6,7 @@ import { BookingNoticeState } from '../interfaces/booking-notice-state.interface
 import {
   createdNotice,
   noticeSendAt,
+  staffCancelledNotice,
   staffMovedNotice,
 } from '../rules/booking-notice.rules.js';
 import { ClientNotificationSettingsService } from './client-notification-settings.service.js';
@@ -55,6 +56,30 @@ export class BookingNoticePreviewService {
       settings.emailStaffRescheduled,
       after.updatedAt,
       await this.sendAt(after),
+    );
+  }
+
+  /** The notice a staff cancellation leaves waiting for the client. */
+  async cancelled(
+    pending: BookingNoticeState | null,
+    booking: BookingNoticeBooking,
+    at: Date,
+  ): Promise<BookingNoticeState | null> {
+    const [settings, { timezone }] = await Promise.all([
+      this.settings.get(booking.locationId),
+      this.locations.profile(booking.locationId),
+    ]);
+    return staffCancelledNotice(
+      pending,
+      {
+        status: booking.status,
+        startAt: booking.startAt,
+        clientEmail: booking.clientEmail,
+        clientPhone: booking.clientPhone,
+      },
+      settings.emailStaffCancelled,
+      at,
+      noticeSendAt(at, timezone),
     );
   }
 

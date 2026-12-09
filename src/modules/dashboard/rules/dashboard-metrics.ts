@@ -69,17 +69,6 @@ export function sumDecimals(values: Prisma.Decimal[]): Prisma.Decimal {
   return sum;
 }
 
-export function commercialEventCount(
-  completedBookings: number,
-  productSales: ProductSalesSnapshot,
-): number {
-  return (
-    completedBookings +
-    productSales.standaloneOrderCount +
-    productSales.extraLinkedBookingCount
-  );
-}
-
 export function collapseSeries(
   rows: SeriesRow[],
   statuses?: BookingStatus[],

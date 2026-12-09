@@ -98,6 +98,10 @@ import {
   assertDiscountChoicePermission,
 } from '../rules/discount-choice-permission.rules.js';
 import { BookingCommands } from '../booking-commands.js';
+import { BookingSummaryRequestDto } from '../dto/booking-summary-request.dto.js';
+import { BookingSummaryResponseDto } from '../dto/booking-summary-response.dto.js';
+import { BookingSummaryReadService } from '../services/read/booking-summary-read.service.js';
+import { BookingCancelPreviewResponseDto } from '../dto/booking-cancel-preview-response.dto.js';
 
 @ApiTags('Bookings')
 @Controller()
@@ -116,6 +120,7 @@ export class BookingsController {
     private readonly history: BookingHistoryReadService,
     private readonly paymentReads: BookingPaymentReadService,
     private readonly lifecycle: BookingLifecycleService,
+    private readonly bookingSummary: BookingSummaryReadService,
   ) {}
 
   // ─── Owner / Staff ────────────────────────────────────────────────────────────
@@ -208,6 +213,54 @@ export class BookingsController {
   }
 
   @ApiOperation({
+    summary: 'Get booking counts and service totals for the current filters',
+    description:
+      'Status counts ignore the selected status. Expected service revenue excludes cancelled visits and no-shows. Load is provided only for date ranges of at most 62 days.',
+  })
+  @ApiOkResponse({ type: ApiResponse(BookingSummaryResponseDto) })
+  @Permissions([Read(Claim.BOOKING), Read(Claim.BOOKING_OWN)])
+  @Get('locations/:locationId/bookings/summary')
+  async getSummary(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Query() dto: BookingSummaryRequestDto,
+    @TokenPayload() token: TokenPayloadDto,
+  ): Promise<BaseResponseDto<BookingSummaryResponseDto>> {
+    const summary = await this.bookingSummary.summary(
+      locationId,
+      dto,
+      await this.access.readStaffId(token, locationId),
+    );
+    return BaseResponseDto.success(
+      BookingSummaryResponseDto.fromSummary(summary),
+    );
+  }
+
+  @ApiOperation({
+    summary: 'Preview the client notice for cancelling a booking',
+  })
+  @ApiOkResponse({ type: ApiResponse(BookingCancelPreviewResponseDto) })
+  @ApiNotFoundResponse({ description: 'Booking not found' })
+  @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])
+  @Get('locations/:locationId/bookings/:id/cancel-preview')
+  async cancelPreview(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @TokenPayload() token: TokenPayloadDto,
+  ): Promise<BaseResponseDto<BookingCancelPreviewResponseDto>> {
+    const booking = await this.bookings.findByIdInLocation(locationId, id);
+    await this.access.assertCancel(token, booking);
+    const pending = await this.clientNotifications.pendingNotice(id);
+    const notice = await this.clientNotifications.expectedNoticeOnCancel(
+      pending,
+      booking,
+      new Date(),
+    );
+    return BaseResponseDto.success(
+      BookingCancelPreviewResponseDto.fromNotice(notice),
+    );
+  }
+
+  @ApiOperation({
     summary:
       'Services and bundles each staff member of the location completed most in the last 90 days, for quick picks in the booking dialog',
     description:
@@ -284,8 +337,15 @@ export class BookingsController {
   ): Promise<BaseResponseDto<BookingDetailsResponseDto>> {
     const booking = await this.bookings.findByIdInLocation(locationId, id);
     await this.access.assertRead(token, booking);
-    const [review, traffic, payment, sms, reviewRequest, clientNotice] =
-      await Promise.all([
+    const [
+      review,
+      traffic,
+      payment,
+      sms,
+      reviewRequest,
+      clientNotice,
+      statusSteps,
+    ] = await Promise.all([
         this.access.canReadReview(token, locationId)
           ? this.reviews.findForBooking(booking.id)
           : null,
@@ -294,6 +354,7 @@ export class BookingsController {
         this.clientNotifications.smsSummary([booking.id]),
         this.reviewRequests.find(booking),
         this.clientNotifications.pendingNotice(booking.id),
+        this.read.statusSteps(booking.id),
       ]);
     return BaseResponseDto.success(
       BookingDetailsResponseDto.fromBooking(
@@ -304,6 +365,7 @@ export class BookingsController {
         sms.get(booking.id)?.recent ?? [],
         reviewRequest,
         clientNotice,
+        statusSteps,
       ),
     );
   }
@@ -443,8 +505,12 @@ export class BookingsController {
     });
   }
 
-  @ApiOperation({ summary: 'Cancel a booking' })
-  @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
+  @ApiOperation({
+    summary: 'Cancel a booking',
+    description:
+      'initiator (default SALON) records who decided to cancel. clientNotice is the cancellation email waiting for the client, or null.',
+  })
+  @ApiOkResponse({ type: ApiResponse(BookingWriteResponseDto) })
   @ApiNotFoundResponse({ description: 'Booking not found' })
   @ApiConflictResponse({ description: 'Booking is already cancelled' })
   @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])
@@ -454,16 +520,27 @@ export class BookingsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CancelBookingDto,
     @TokenPayload() tokenPayload: TokenPayloadDto,
-  ): Promise<BaseResponseDto<IdResponseDto>> {
+  ): Promise<BaseResponseDto<BookingWriteResponseDto>> {
     const current = await this.bookings.findByIdInLocation(locationId, id);
     await this.access.assertCancel(tokenPayload, current);
+    // Read before the cancellation: its own event changes it later.
+    const pending = await this.clientNotifications.pendingNotice(current.id);
     const booking = await this.bookings.cancel(
       current,
       auditActorFromToken(tokenPayload, locationId),
       CancelledBy.STAFF,
       dto,
     );
-    return BaseResponseDto.success({ id: booking.id });
+    return BaseResponseDto.success(
+      BookingWriteResponseDto.fromBooking(
+        booking,
+        await this.clientNotifications.expectedNoticeOnCancel(
+          pending,
+          current,
+          booking.cancelledAt ?? new Date(),
+        ),
+      ),
+    );
   }
 
   @ApiOperation({ summary: 'Delete a booking' })

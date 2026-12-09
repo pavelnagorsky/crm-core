@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { InventoryMovementType, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { ProductPurpose } from '../../../products/enums/product-purpose.enum.js';
 import { productPurposeSql } from '../../../products/utils/product-purpose.filter.js';
+import { inventoryUsedSql } from '../../utils/inventory-usage.sql.js';
 import { InventoryKpiQueryDto } from '../dto/inventory-kpi-query.dto.js';
 import { InventoryKpiSummaryRow } from '../interfaces/inventory-kpi-summary-row.interface.js';
 import { InventoryKpiView } from '../interfaces/inventory-kpi-view.interface.js';
@@ -84,10 +85,7 @@ export class InventoryAnalyticsService {
         INNER JOIN inventory i ON i."productLocationId" = im."productLocationId"
         WHERE im."locationId" = ${locationId}
           AND im."occurredAt" >= ${deadStockSince}
-          AND (
-            (${purpose !== ProductPurpose.INTERNAL} AND i."isForSale" AND im."type" = CAST(${InventoryMovementType.SALE} AS "InventoryMovementType"))
-            OR (${purpose !== ProductPurpose.SALE} AND i."isForInternalUse" AND im."type" = CAST(${InventoryMovementType.WRITE_OFF} AS "InventoryMovementType"))
-          )
+          AND ${inventoryUsedSql(purpose, Prisma.sql`i`)}
       ),
       recent_movements AS (
         SELECT DISTINCT im."productLocationId"

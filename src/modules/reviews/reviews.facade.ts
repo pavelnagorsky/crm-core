@@ -6,6 +6,7 @@ import { ReviewImportCompletion } from './interfaces/review-import-completion.in
 import { ReviewLocationOverview } from './interfaces/review-location-overview.interface.js';
 import { ReviewStaffSummary } from './interfaces/review-staff-summary.interface.js';
 import { ReviewWithStaff } from './interfaces/review-with-staff.interface.js';
+import { UnansweredReviewOverview } from './interfaces/unanswered-review-overview.interface.js';
 import { ReviewableBooking } from './interfaces/reviewable-booking.interface.js';
 import { SubmitReviewInput } from './interfaces/submit-review-input.interface.js';
 import { SubmitReviewResult } from './interfaces/submit-review-result.interface.js';
@@ -55,6 +56,10 @@ export class ReviewsFacade {
     return this.aggregates.getLocationOverview(locationId);
   }
 
+  unanswered(locationId: string): Promise<UnansweredReviewOverview> {
+    return this.aggregates.unanswered(locationId);
+  }
+
   /** Inserts one batch of imported reviews; returns how many were new. */
   insertImportedBatch(
     locationId: string,
@@ -70,6 +75,10 @@ export class ReviewsFacade {
     actor: AuditActor,
   ): Promise<void> {
     return this.importStore.complete(locationId, completion, actor);
+  }
+
+  staffHasReviews(staffId: string): Promise<boolean> {
+    return this.aggregates.staffHasReviews(staffId);
   }
 
   getStaffSummaries(

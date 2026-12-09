@@ -171,6 +171,7 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
     ) =>
       tx.booking.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId,
           clientId,
           startAt,
@@ -212,6 +213,7 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
     ) =>
       tx.order.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId,
           currency,
           occurredAt,

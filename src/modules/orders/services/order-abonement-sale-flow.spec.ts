@@ -21,6 +21,7 @@ describe('abonement sale validation', () => {
     none,
     fixedSales,
     none,
+    none,
   );
   const actor = { id: 'u', name: 'U', role: AuditActorRole.STAFF };
 

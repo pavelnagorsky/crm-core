@@ -19,6 +19,7 @@ import { BookingWithItems } from '../../interfaces/booking-with-items.interface.
 import { BookingExportRequestDto } from '../dto/booking-export-request.dto.js';
 
 type BookingRow = {
+  number: number;
   startAt: string;
   endAt: string;
   status: string;
@@ -59,6 +60,7 @@ export class BookingsExportService {
     const messages = this.locale.get(lang);
     const text = messages.documents.bookings;
     const columns: XlsxColumn<BookingRow>[] = [
+      { header: '№', key: 'number' },
       { header: text.startAt, key: 'startAt' },
       { header: text.endAt, key: 'endAt' },
       { header: text.status, key: 'status' },
@@ -139,6 +141,7 @@ export class BookingsExportService {
       utmCampaign: touch?.utmCampaign ?? '',
     };
     return booking.items.map((item) => ({
+      number: booking.number,
       startAt: TimeUtils.zonedDateTimeStr(booking.startAt, timezone),
       endAt: TimeUtils.zonedDateTimeStr(booking.endAt, timezone),
       status: labelOf(messages.bookingStatus, booking.status),

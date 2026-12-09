@@ -46,6 +46,10 @@ import { ClientLookupRequestDto } from '../dto/client-lookup-request.dto.js';
 import { ClientResponseDto } from '../dto/client-response.dto.js';
 import { ClientSearchRequestDto } from '../dto/client-search-request.dto.js';
 import { ClientSearchResponseDto } from '../dto/client-search-response.dto.js';
+import { ClientListItemDto } from '../dto/client-list-item.dto.js';
+import { ClientListResponseDto } from '../dto/client-list-response.dto.js';
+import { ClientSegmentCountsRequestDto } from '../dto/client-segment-counts-request.dto.js';
+import { ClientSegmentCountsResponseDto } from '../dto/client-segment-counts-response.dto.js';
 import { CreateClientDto } from '../dto/create-client.dto.js';
 import { SetClientBanDto } from '../dto/set-client-ban.dto.js';
 import { UpdateClientDto } from '../dto/update-client.dto.js';
@@ -53,7 +57,10 @@ import { ClientImportFile } from '../import/decorators/client-import-upload.deco
 import { ClientImportResponseDto } from '../import/dto/client-import-response.dto.js';
 import { ClientsImportService } from '../import/services/clients-import.service.js';
 import { ClientsService } from '../services/clients.service.js';
+import { ClientListService } from '../services/client-list.service.js';
+import { ClientListEntry } from '../interfaces/client-list-entry.interface.js';
 import { ClientDiscountStatsService } from '../../bookings/aggregates/services/client-discount-stats.service.js';
+import { segmentDay } from '../rules/client-segment.rules.js';
 import { Client } from '@prisma/client';
 
 @ApiTags('Clients')
@@ -61,6 +68,7 @@ import { Client } from '@prisma/client';
 export class ClientsController {
   constructor(
     private readonly clientsService: ClientsService,
+    private readonly clientList: ClientListService,
     private readonly clientsImportService: ClientsImportService,
     private readonly clientsExportService: ClientsExportService,
     private readonly clientDiscountStats: ClientDiscountStatsService,
@@ -120,11 +128,7 @@ export class ClientsController {
       auditActorFromToken(tokenPayload, brandId),
     );
     return BaseResponseDto.success(
-      new ClientImportResponseDto(
-        result.successCount,
-        result.duplicateCount,
-        result.errorCount,
-      ),
+      new ClientImportResponseDto(result),
     );
   }
 
@@ -206,16 +210,37 @@ export class ClientsController {
     @Param('brandId', ParseUUIDPipe) brandId: string,
     @Query() dto: ClientLookupRequestDto,
   ): Promise<BaseResponseDto<ClientSearchResponseDto>> {
-    const { items, totalItems } = await this.clientsService.search(
+    const { items, totalItems } = await this.clientList.page(
       brandId,
-      dto,
+      { search: dto.search, phone: dto.phone },
+      dto.page,
+      dto.pageSize,
     );
     return BaseResponseDto.success(
       new ClientSearchResponseDto(
-        await this.toResponses(items),
+        await this.toResponses(items.map((entry) => entry.client)),
         dto.page,
         dto.pageSize,
         totalItems,
+      ),
+    );
+  }
+
+  @ApiOperation({
+    summary: 'Clients of each list tab under the list filters',
+    description:
+      'One count per tab of GET /brands/{brandId}/clients with the same filters, segment aside. Tabs and counts use one definition, so a tab count equals totalItems of the list with that segment.',
+  })
+  @ApiOkResponse({ type: ApiResponse(ClientSegmentCountsResponseDto) })
+  @Permissions(Read(Claim.CLIENT))
+  @Get('segment-counts')
+  async segmentCounts(
+    @Param('brandId', ParseUUIDPipe) brandId: string,
+    @Query() dto: ClientSegmentCountsRequestDto,
+  ): Promise<BaseResponseDto<ClientSegmentCountsResponseDto>> {
+    return BaseResponseDto.success(
+      ClientSegmentCountsResponseDto.fromCounts(
+        await this.clientList.segmentCounts(brandId, dto),
       ),
     );
   }
@@ -237,8 +262,12 @@ export class ClientsController {
     return BaseResponseDto.success(response);
   }
 
-  @ApiOperation({ summary: 'Search clients' })
-  @ApiOkResponse({ type: ApiResponse(ClientSearchResponseDto) })
+  @ApiOperation({
+    summary: 'Client list',
+    description:
+      'Clients of the brand with their visits, money and birthday (activity). The read model behind activity is updated by events right after a change, so a just changed visit may show a moment later.',
+  })
+  @ApiOkResponse({ type: ApiResponse(ClientListResponseDto) })
   @ApiBadRequestResponse({
     description:
       'phone has fewer than 3 digits besides a trunk prefix, or more than 20 digits',
@@ -248,18 +277,32 @@ export class ClientsController {
   async search(
     @Param('brandId', ParseUUIDPipe) brandId: string,
     @Query() dto: ClientSearchRequestDto,
-  ): Promise<BaseResponseDto<ClientSearchResponseDto>> {
-    const { items, totalItems } = await this.clientsService.search(
+  ): Promise<BaseResponseDto<ClientListResponseDto>> {
+    const { items, totalItems } = await this.clientList.page(
       brandId,
       dto,
+      dto.page,
+      dto.pageSize,
     );
     return BaseResponseDto.success(
-      new ClientSearchResponseDto(
-        await this.toResponses(items),
+      new ClientListResponseDto(
+        await this.toListItems(items, segmentDay(dto.today)),
         dto.page,
         dto.pageSize,
         totalItems,
       ),
+    );
+  }
+
+  private async toListItems(
+    entries: ClientListEntry[],
+    today: string,
+  ): Promise<ClientListItemDto[]> {
+    const stats = await this.clientDiscountStats.clientDiscountStats(
+      entries.map((entry) => entry.client.id),
+    );
+    return entries.map((entry) =>
+      ClientListItemDto.fromEntry(entry, today, stats.get(entry.client.id)),
     );
   }
 

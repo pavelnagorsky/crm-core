@@ -91,6 +91,7 @@ describe.skipIf(!url)('refund split on PostgreSQL', () => {
     const sale = (total: number) =>
       tx.order.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId: location.id,
           clientId: client.id,
           currency: 'BYN',
@@ -242,6 +243,7 @@ describe.skipIf(!url)('refund split on PostgreSQL', () => {
       // The certificate: 100.00 sold earlier, 40.00 of it spent on this sale.
       const certificateSale = await tx.order.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId: w.location.id,
           currency: 'BYN',
           occurredAt: w.now,

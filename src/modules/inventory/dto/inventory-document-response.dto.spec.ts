@@ -30,6 +30,7 @@ function item(
     packagingFactor: null,
     packageQuantity: null,
     packageUnitCost: null,
+    countedQuantity: null,
     position: 0,
     createdAt: new Date('2026-10-01T10:00:00.000Z'),
   };
@@ -42,6 +43,7 @@ function document(
   return {
     id: 'document-1',
     locationId: 'location-1',
+    number: 17,
     destinationLocationId: null,
     supplierId: null,
     type: InventoryDocumentType.RECEIPT,
@@ -53,6 +55,10 @@ function document(
     note: null,
     createdById: 'staff-1',
     createdByName: 'Анна',
+    postedById: null,
+    postedByName: null,
+    voidedById: null,
+    voidedByName: null,
     postedAt: null,
     voidedAt: null,
     createdAt: new Date('2026-10-01T10:00:00.000Z'),
@@ -177,4 +183,30 @@ describe('InventoryDocumentResponseDto totalCost', () => {
       expect(dto.totalCost).toBe('12.50');
     },
   );
+});
+
+describe('InventoryDocumentResponseDto actors and counts', () => {
+  it('shows who posted and who voided the document', () => {
+    const dto = InventoryDocumentResponseDto.fromEntity({
+      ...document([item('1.000', null)], InventoryDocumentStatus.VOIDED),
+      postedByName: 'Анна',
+      voidedByName: 'Борис',
+    });
+
+    expect(dto.postedByName).toBe('Анна');
+    expect(dto.voidedByName).toBe('Борис');
+  });
+
+  it('shows the counted quantity of an adjustment line', () => {
+    expect(
+      InventoryDocumentItemResponseDto.fromEntity({
+        ...item('3.000', null),
+        countedQuantity: new Prisma.Decimal(8),
+      }).countedQuantity,
+    ).toBe('8.000');
+    expect(
+      InventoryDocumentItemResponseDto.fromEntity(item('3.000', null))
+        .countedQuantity,
+    ).toBeNull();
+  });
 });

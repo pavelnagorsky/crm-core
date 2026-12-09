@@ -1,6 +1,6 @@
 import { LoyaltyEntry, Prisma } from '@prisma/client';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
-import { BrandService } from '../brand/services/brand.service.js';
+import { BrandCounterService } from '../brand/counters/brand-counter.service.js';
 import { AbonementCounterMode } from './enums/abonement-counter-mode.enum.js';
 import { AbonementStartMode } from './enums/abonement-start-mode.enum.js';
 import { LoyaltyAccountStatus } from './enums/loyalty-account-status.enum.js';
@@ -199,16 +199,16 @@ function terms(
 
 function setup() {
   const db = fakeDb();
-  const brands = {
-    nextAbonementNumber: vi.fn(async () => 31),
-  } as unknown as BrandService;
+  const counters = {
+    next: vi.fn(async () => 31),
+  } as unknown as BrandCounterService;
   const journalService = new LoyaltyJournalService();
-  const abonements = new AbonementLedgerService(brands, journalService);
+  const abonements = new AbonementLedgerService(counters, journalService);
   const events = new RecordingPublisher();
   const facade = new LoyaltyLedgerFacade(
     journalService,
     events.publisher,
-    new CertificateLedgerService(brands, journalService),
+    new CertificateLedgerService(counters, journalService),
     abonements,
   );
   type Tx = Prisma.TransactionClient;

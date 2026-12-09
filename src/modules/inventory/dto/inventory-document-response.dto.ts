@@ -15,6 +15,9 @@ export class InventoryDocumentResponseDto {
   @ApiProperty({ type: String, format: 'uuid' })
   locationId: string;
 
+  @ApiProperty({ type: Number, description: 'Number in the brand.' })
+  number: number;
+
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   destinationLocationId: string | null;
 
@@ -54,6 +57,12 @@ export class InventoryDocumentResponseDto {
   @ApiProperty({ type: String })
   createdByName: string;
 
+  @ApiProperty({ type: String, nullable: true })
+  postedByName: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  voidedByName: string | null;
+
   @ApiProperty({ type: Date, nullable: true })
   postedAt: Date | null;
 
@@ -78,6 +87,7 @@ export class InventoryDocumentResponseDto {
     const dto = new InventoryDocumentResponseDto();
     dto.id = entity.id;
     dto.locationId = entity.locationId;
+    dto.number = entity.number;
     dto.destinationLocationId = entity.destinationLocationId;
     dto.type = entity.type;
     dto.status = entity.status;
@@ -92,6 +102,8 @@ export class InventoryDocumentResponseDto {
     dto.reason = entity.reason;
     dto.note = entity.note;
     dto.createdByName = entity.createdByName;
+    dto.postedByName = entity.postedByName;
+    dto.voidedByName = entity.voidedByName;
     dto.postedAt = entity.postedAt;
     dto.voidedAt = entity.voidedAt;
     dto.createdAt = entity.createdAt;

@@ -84,7 +84,10 @@ export class BookingSetupService {
     const [catalog, staff, products, location, isOnlineBookingAvailable, book] =
       await Promise.all([
         this.serviceCatalog.loadForBooking(locationId),
-        this.staffService.listActiveWithServices(locationId),
+        // The cabinet (`listPrices`) books any master; the public booking only the ones shown online.
+        listPrices
+          ? this.staffService.listActiveWithServices(locationId)
+          : this.staffService.listOnlineWithServices(locationId),
         this.productsService.listForPublicCatalog(locationId),
         settings,
         settings.then(({ brandId }) =>
@@ -177,8 +180,9 @@ export class BookingSetupService {
       dto.staffId,
       dto.staffAssignments,
     );
+    // Public only: the cabinet does not resolve selections here.
     const directory =
-      await this.staffService.listActiveWithServices(locationId);
+      await this.staffService.listOnlineWithServices(locationId);
     const availableServiceIds = this.availableServiceIds(
       dto.staffId,
       services,

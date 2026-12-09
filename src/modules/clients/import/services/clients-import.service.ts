@@ -4,6 +4,7 @@ import { ErrorCodeEntry } from '../../../../shared/interfaces/error-code-entry.i
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { ClientsService } from '../../services/clients.service.js';
+import { CLIENT_IMPORT_MAX_FAILED_ROWS } from '../constants/clients-import.constants.js';
 import { ClientImportFileReason } from '../enums/client-import-file-reason.enum.js';
 import { ClientImportResult } from '../interfaces/client-import-result.interface.js';
 import { ClientImportUpload } from '../interfaces/client-import-upload.interface.js';
@@ -72,8 +73,12 @@ export class ClientsImportService {
 
     return {
       successCount: inserted,
-      duplicateCount: read.duplicateCount + (read.rows.length - inserted),
-      errorCount: read.invalidCount,
+      existingCount: read.rows.length - inserted,
+      mergedCount: read.mergedCount,
+      errorCount: read.failedRows.length,
+      failedRows: read.failedRows.slice(0, CLIENT_IMPORT_MAX_FAILED_ROWS),
+      failedRowsTruncated:
+        read.failedRows.length > CLIENT_IMPORT_MAX_FAILED_ROWS,
     };
   }
 

@@ -1,5 +1,4 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { InventoryMovement } from '@prisma/client';
 import {
   ApiPrice,
   ApiSignedAmount,
@@ -10,6 +9,9 @@ import { UnitCostUtils } from '../../../shared/money/unit-cost.utils.js';
 import { QuantityUtils } from '../../../shared/quantity/quantity.utils.js';
 import { InventoryMovementSourceType } from '../enums/inventory-movement-source-type.enum.js';
 import { InventoryMovementType } from '../enums/inventory-movement-type.enum.js';
+import { InventoryMovementView } from '../interfaces/inventory-movement-view.interface.js';
+import { InventoryMovementDocumentDto } from './inventory-movement-document.dto.js';
+import { InventoryMovementOrderDto } from './inventory-movement-order.dto.js';
 
 export class InventoryMovementResponseDto {
   @ApiProperty({ type: String, format: 'uuid' })
@@ -70,13 +72,31 @@ export class InventoryMovementResponseDto {
   @ApiSignedAmount()
   totalCost: string;
 
+  @ApiProperty({ type: () => InventoryMovementDocumentDto, nullable: true })
+  document: InventoryMovementDocumentDto | null;
+
+  @ApiProperty({
+    type: () => InventoryMovementOrderDto,
+    nullable: true,
+    description: 'The sale or visit order that caused the movement.',
+  })
+  order: InventoryMovementOrderDto | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Transfer: the other location (the destination of a write-off from here, the source of a receipt).',
+  })
+  counterpartLocationName: string | null;
+
   @ApiProperty({ type: Date })
   occurredAt: Date;
 
   @ApiProperty({ type: Date })
   createdAt: Date;
 
-  static fromEntity(entity: InventoryMovement): InventoryMovementResponseDto {
+  static fromEntity(entity: InventoryMovementView): InventoryMovementResponseDto {
     const dto = new InventoryMovementResponseDto();
     dto.id = entity.id;
     dto.type = entity.type;
@@ -99,6 +119,13 @@ export class InventoryMovementResponseDto {
     dto.stockValueAfter = MoneyUtils.format(entity.stockValueAfter);
     dto.unitCost = UnitCostUtils.format(entity.unitCost);
     dto.totalCost = MoneyUtils.format(entity.totalCost);
+    dto.document = entity.document
+      ? InventoryMovementDocumentDto.fromEntity(entity.document)
+      : null;
+    dto.order = entity.order
+      ? InventoryMovementOrderDto.fromEntity(entity.order)
+      : null;
+    dto.counterpartLocationName = entity.counterpartLocationName;
     dto.occurredAt = entity.occurredAt;
     dto.createdAt = entity.createdAt;
     return dto;

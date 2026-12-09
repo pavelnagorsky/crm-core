@@ -224,10 +224,15 @@ export class StaffController {
       locationId,
       items.map((member) => member.id),
     );
+    const flags = await this.staffService.listScheduleFlags(locationId, items);
     return BaseResponseDto.success(
       new StaffSearchResponseDto(
         items.map((member) =>
-          StaffResponseDto.fromEntity(member, summaries.get(member.id) ?? null),
+          StaffResponseDto.fromEntity(
+            member,
+            summaries.get(member.id) ?? null,
+            flags.get(member.id),
+          ),
         ),
         dto.page,
         // All rows make one page.

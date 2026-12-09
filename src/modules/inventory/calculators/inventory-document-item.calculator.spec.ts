@@ -124,4 +124,113 @@ describe('InventoryDocumentItemCalculator', () => {
     expect(result.totalCost?.toFixed(2)).toBe('-5.06');
     expect(result.packagingId).toBeNull();
   });
+
+  describe('adjustment by count', () => {
+    const counted = (countedQuantity: string, unitCost?: string) => ({
+      productId: 'shampoo',
+      countedQuantity,
+      unitCost,
+    });
+    const D = (value: number | string) => new Prisma.Decimal(value);
+
+    it('previews the difference from the stock now', () => {
+      const plus = service.normalizeCounted(
+        InventoryDocumentType.ADJUSTMENT,
+        counted('8', '3.50'),
+        ProductUnit.PIECE,
+        D(5),
+      );
+      expect(plus.quantity.toString()).toBe('3');
+      expect(plus.countedQuantity?.toString()).toBe('8');
+      expect(plus.totalCost?.toFixed(2)).toBe('10.50');
+
+      const minus = service.normalizeCounted(
+        InventoryDocumentType.ADJUSTMENT,
+        counted('2', '3.50'),
+        ProductUnit.PIECE,
+        D(5),
+      );
+      expect(minus.quantity.toString()).toBe('-3');
+      expect(minus.unitCost).toBeNull();
+      expect(minus.totalCost).toBeNull();
+
+      const same = service.normalizeCounted(
+        InventoryDocumentType.ADJUSTMENT,
+        counted('5'),
+        ProductUnit.PIECE,
+        D(5),
+      );
+      expect(same.quantity.isZero()).toBe(true);
+    });
+
+    it('needs no price for a surplus: the average cost is taken at posting', () => {
+      const plus = service.normalizeCounted(
+        InventoryDocumentType.ADJUSTMENT,
+        counted('8'),
+        ProductUnit.PIECE,
+        D(5),
+      );
+      expect(plus.unitCost).toBeNull();
+    });
+
+    it('rejects a count outside an adjustment, with a quantity or fractional pieces', () => {
+      const invalid = (call: () => unknown) =>
+        expect(call).toThrow(AppException);
+      invalid(() =>
+        service.normalizeCounted(
+          InventoryDocumentType.RECEIPT,
+          counted('8'),
+          ProductUnit.PIECE,
+          D(5),
+        ),
+      );
+      invalid(() =>
+        service.normalizeCounted(
+          InventoryDocumentType.ADJUSTMENT,
+          { ...counted('8'), quantity: '1' },
+          ProductUnit.PIECE,
+          D(5),
+        ),
+      );
+      invalid(() =>
+        service.normalizeCounted(
+          InventoryDocumentType.ADJUSTMENT,
+          counted('1.5'),
+          ProductUnit.PIECE,
+          D(5),
+        ),
+      );
+    });
+
+    it('accepts fractional quantities of a measured product', () => {
+      const result = service.normalizeCounted(
+        InventoryDocumentType.ADJUSTMENT,
+        counted('1.250'),
+        ProductUnit.LITER,
+        D('2.000'),
+      );
+      expect(result.quantity.toString()).toBe('-0.75');
+    });
+
+    it('settles a surplus at the price of the line, else at the average cost', () => {
+      const own = service.settleCounted(D(8), D(5), D('3.5'), D(2));
+      expect(own.quantity.toString()).toBe('3');
+      expect(own.unitCost?.toString()).toBe('3.5');
+      expect(own.totalCost?.toFixed(2)).toBe('10.50');
+
+      const average = service.settleCounted(D(8), D(5), null, D(2));
+      expect(average.unitCost?.toString()).toBe('2');
+      expect(average.totalCost?.toFixed(2)).toBe('6.00');
+    });
+
+    it('settles a shortage and a match without a price', () => {
+      const shortage = service.settleCounted(D(2), D(5), D(9), D(2));
+      expect(shortage).toMatchObject({ unitCost: null, totalCost: null });
+      expect(shortage.quantity.toString()).toBe('-3');
+
+      const match = service.settleCounted(D(5), D(5), D(9), D(2));
+      expect(match.quantity.isZero()).toBe(true);
+      expect(match.unitCost).toBeNull();
+    });
+  });
 });

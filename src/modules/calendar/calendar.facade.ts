@@ -19,7 +19,12 @@ import { PublicSlotRange } from './interfaces/public-slot-range.interface.js';
 import { SlotCheckItem } from './interfaces/slot-check-item.interface.js';
 import { CalendarAvailabilityService } from './services/availability/calendar-availability.service.js';
 import { CalendarEventService } from './services/events/calendar-event.service.js';
+import { BlockIntervalService } from './services/events/block-interval.service.js';
+import { BlockConflictsRequestDto } from './dto/block-conflicts-request.dto.js';
+import { BlockInterval } from './interfaces/block-interval.interface.js';
 import { CalendarViewBuilderService } from './services/view/calendar-view-builder.service.js';
+import { WorkingTimeService } from './services/availability/working-time.service.js';
+import { WorkingIntervals } from './interfaces/working-intervals.interface.js';
 
 @Injectable()
 export class CalendarFacade {
@@ -27,7 +32,17 @@ export class CalendarFacade {
     private readonly events: CalendarEventService,
     private readonly availability: CalendarAvailabilityService,
     private readonly viewBuilder: CalendarViewBuilderService,
+    private readonly workingTime: WorkingTimeService,
+    private readonly blockIntervals: BlockIntervalService,
   ) {}
+
+  /** The time a block would take, unrolled (a repeat for 90 days), before it is saved. */
+  expandBlockIntervals(
+    locationId: string,
+    dto: BlockConflictsRequestDto,
+  ): Promise<BlockInterval[]> {
+    return this.blockIntervals.expand(locationId, dto);
+  }
 
   create(
     locationId: string,
@@ -74,6 +89,16 @@ export class CalendarFacade {
     feed: CalendarBookingFeed,
   ): Promise<GetCalendarResponseDto> {
     return this.viewBuilder.getCalendar(locationId, dto, feed);
+  }
+
+  /** Shift intervals after recurring and one-time blocks have been removed. */
+  workingIntervals(
+    locationId: string,
+    from: string,
+    to: string,
+    staffIds?: readonly string[],
+  ): Promise<WorkingIntervals> {
+    return this.workingTime.list(locationId, from, to, staffIds);
   }
 
   /**

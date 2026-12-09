@@ -6,6 +6,7 @@ import { ClientBookingStatsService } from './services/client-booking-stats.servi
 import { ClientCohortAggregatesService } from './services/client-cohort-aggregates.service.js';
 import { ClientDiscountStatsService } from './services/client-discount-stats.service.js';
 import { ClientRevenueAggregatesService } from './services/client-revenue-aggregates.service.js';
+import { StaffBookingHistoryService } from './services/staff-booking-history.service.js';
 
 @Module({
   imports: [LocationModule],
@@ -16,6 +17,7 @@ import { ClientRevenueAggregatesService } from './services/client-revenue-aggreg
     ClientCohortAggregatesService,
     ClientDiscountStatsService,
     ClientRevenueAggregatesService,
+    StaffBookingHistoryService,
   ],
   exports: [
     BookingsAggregatesService,
@@ -24,6 +26,7 @@ import { ClientRevenueAggregatesService } from './services/client-revenue-aggreg
     ClientCohortAggregatesService,
     ClientDiscountStatsService,
     ClientRevenueAggregatesService,
+    StaffBookingHistoryService,
   ],
 })
 export class BookingsAggregatesModule {}

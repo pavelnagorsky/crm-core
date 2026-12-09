@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { CancelledBy, Prisma } from '@prisma/client';
+import { CancellationInitiator, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
@@ -11,6 +11,9 @@ import { ClientTopRow } from '../../interfaces/client-top-row.interface.js';
 import { ClientVisitCounts } from '../../interfaces/client-visit-counts.interface.js';
 import { ClientVisitRow } from '../../interfaces/client-visit-row.interface.js';
 import { ACTIVE_BOOKING_STATUSES } from '../../rules/booking-cron.rules.js';
+import { ClientActivitySnapshot } from '../../interfaces/client-activity-snapshot.interface.js';
+import { LocationService } from '../../../location/services/location.service.js';
+import { TimeUtils } from '../../../../shared/time/time.utils.js';
 
 /**
  * Bookings of one client across all active locations, for the client card. Visits are
@@ -19,7 +22,115 @@ import { ACTIVE_BOOKING_STATUSES } from '../../rules/booking-cron.rules.js';
  */
 @Injectable()
 export class ClientBookingStatsService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly locations: LocationService,
+  ) {}
+
+  /** Current activity facts of one client, read in the caller's transaction. */
+  async activitySnapshot(
+    clientId: string,
+    now: Date,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<ClientActivitySnapshot> {
+    const completed: Prisma.BookingWhereInput = {
+      clientId,
+      status: BookingStatus.COMPLETED,
+      deletedAt: null,
+      location: ACTIVE_LOCATION_WHERE,
+    };
+    const [totals, last, favouriteStaffId, nextBooking] = await Promise.all([
+      tx.booking.aggregate({
+        where: completed,
+        _count: { _all: true },
+        _min: { startAt: true },
+        _max: { startAt: true },
+      }),
+      tx.booking.findFirst({
+        where: completed,
+        orderBy: [{ startAt: 'desc' }, { id: 'desc' }],
+        select: {
+          startAt: true,
+          locationId: true,
+          items: {
+            orderBy: { sortOrder: 'asc' },
+            take: 1,
+            select: { staffId: true, staffName: true },
+          },
+        },
+      }),
+      this.favouriteStaff(clientId, tx),
+      tx.booking.findFirst({
+        where: {
+          clientId,
+          deletedAt: null,
+          location: ACTIVE_LOCATION_WHERE,
+          status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] },
+          startAt: { gt: now },
+        },
+        orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+        select: { id: true, locationId: true, startAt: true },
+      }),
+    ]);
+    const timezone = last
+      ? (await this.locations.getLocale(last.locationId, tx)).timezone
+      : null;
+    const day = (at: Date | null) =>
+      at && timezone ? TimeUtils.zonedDateStr(at, timezone) : null;
+
+    return {
+      visitsCount: totals._count._all,
+      firstVisitAt: totals._min.startAt,
+      lastVisitAt: totals._max.startAt,
+      firstVisitDay: day(totals._min.startAt),
+      lastVisitDay: day(totals._max.startAt),
+      lastVisitLocationId: last?.locationId ?? null,
+      lastStaffId: last?.items[0]?.staffId ?? null,
+      lastStaffName: last?.items[0]?.staffName ?? null,
+      favouriteStaffId,
+      nextBookingAt: nextBooking?.startAt ?? null,
+      nextBookingId: nextBooking?.id ?? null,
+      nextBookingLocationId: nextBooking?.locationId ?? null,
+    };
+  }
+
+  /**
+   * Clients with a completed visit to any of the masters, for the client list filter.
+   * Column: `clientId`.
+   */
+  clientIdsServedBySql(staffIds: readonly string[]): Prisma.Sql {
+    if (staffIds.length === 0)
+      return Prisma.sql`SELECT NULL::text AS "clientId" WHERE FALSE`;
+    return Prisma.sql`
+      SELECT b."clientId" AS "clientId"
+      FROM "Booking" b
+      JOIN "BookingItem" bi ON bi."bookingId" = b."id"
+      WHERE bi."staffId" IN (${Prisma.join(staffIds.map((id) => Prisma.sql`${id}`))})
+        AND b."clientId" IS NOT NULL
+        AND b."status"::text = ${BookingStatus.COMPLETED}
+        AND b."deletedAt" IS NULL
+        AND ${activeLocationSql(Prisma.sql`b."locationId"`)}
+    `;
+  }
+
+  private async favouriteStaff(
+    clientId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<string | null> {
+    const rows = await tx.$queryRaw<Array<{ staffId: string }>>(Prisma.sql`
+      SELECT bi."staffId" AS "staffId"
+      FROM "Booking" b
+      JOIN "BookingItem" bi ON bi."bookingId" = b."id"
+      WHERE b."clientId" = ${clientId}
+        AND b."status"::text = ${BookingStatus.COMPLETED}
+        AND b."deletedAt" IS NULL
+        AND ${activeLocationSql(Prisma.sql`b."locationId"`)}
+      GROUP BY bi."staffId"
+      ORDER BY COUNT(DISTINCT b."id") DESC, MAX(b."startAt") DESC, bi."staffId" ASC
+      LIMIT 1
+    `);
+    return rows[0]?.staffId ?? null;
+  }
 
   /** Live bookings by outcome, plus the span of the completed visits. */
   async visitCounts(clientId: string): Promise<ClientVisitCounts> {
@@ -30,7 +141,7 @@ export class ClientBookingStatsService {
     };
     const [groups, span] = await Promise.all([
       this.db.booking.groupBy({
-        by: ['status', 'cancelledBy'],
+        by: ['status', 'cancellationInitiator'],
         where: {
           ...live,
           status: {
@@ -51,21 +162,29 @@ export class ClientBookingStatsService {
     ]);
     const countOf = (
       status: BookingStatus,
-      cancelledBy?: CancelledBy,
+      initiator?: CancellationInitiator,
     ): number =>
       groups
         .filter(
           (group) =>
             group.status === status &&
-            (cancelledBy === undefined || group.cancelledBy === cancelledBy),
+            (initiator === undefined ||
+              group.cancellationInitiator === initiator),
         )
         .reduce((sum, group) => sum + group._count._all, 0);
     return {
       completed: countOf(BookingStatus.COMPLETED),
       noShows: countOf(BookingStatus.NO_SHOW),
       cancelled: countOf(BookingStatus.CANCELLED),
-      cancelledByClient: countOf(BookingStatus.CANCELLED, CancelledBy.CLIENT),
-      cancelledByStaff: countOf(BookingStatus.CANCELLED, CancelledBy.STAFF),
+      // Who decided to cancel (R7), not the channel.
+      cancelledByClient: countOf(
+        BookingStatus.CANCELLED,
+        CancellationInitiator.CLIENT,
+      ),
+      cancelledByStaff: countOf(
+        BookingStatus.CANCELLED,
+        CancellationInitiator.SALON,
+      ),
       firstAt: span._min.startAt,
       lastAt: span._max.startAt,
     };
@@ -97,8 +216,11 @@ export class ClientBookingStatsService {
   }
 
   /** Completed visits of the client, oldest first, with the services part of their money. */
-  async completedVisits(clientId: string): Promise<ClientVisitRow[]> {
-    const rows = await this.db.$queryRaw<
+  async completedVisits(
+    clientId: string,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<ClientVisitRow[]> {
+    const rows = await tx.$queryRaw<
       Array<{
         bookingId: string;
         locationId: string;

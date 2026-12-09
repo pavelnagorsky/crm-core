@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, Staff, StaffShift, StaffStatus } from '@prisma/client';
+import { Prisma, ServiceStatus, Staff, StaffShift, StaffStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -37,6 +37,8 @@ import {
   StaffUpdated,
 } from '../events/staff.events.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
+import { AuditFieldChange } from '../../audit/interfaces/audit-field-change.interface.js';
+import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import {
@@ -54,7 +56,15 @@ import { StaffStatusCountResponseDto } from '../dto/staff-status-count-response.
 import { UpdateStaffDto } from '../dto/update-staff.dto.js';
 import { StaffSearchOrderBy } from '../enums/staff-search-order-by.enum.js';
 import { normalizeStaffName } from '../rules/staff-name.rules.js';
+import {
+  hasNoShiftsThisWeek,
+  scheduleEndsOn,
+  shiftsRemovedFromDay,
+  weekStartDay,
+} from '../rules/staff-schedule-ending.rules.js';
 import { BookingStaff } from '../interfaces/booking-staff.interface.js';
+import { StaffListFlags } from '../interfaces/staff-list-flags.interface.js';
+import { StaffServiceSetup } from '../interfaces/staff-service-setup.interface.js';
 import { StaffPricingProfile } from '../interfaces/staff-pricing-profile.interface.js';
 import { StaffNameMatch } from '../interfaces/staff-name-match.interface.js';
 import { StaffAssignmentRow } from '../interfaces/staff-assignment-row.interface.js';
@@ -209,6 +219,58 @@ export class StaffService {
         location: { ...ACTIVE_LOCATION_WHERE, brandId },
       },
     });
+  }
+
+  countActive(locationId: string): Promise<number> {
+    return this.db.staff.count({
+      where: {
+        locationId,
+        location: ACTIVE_LOCATION_WHERE,
+        status: StaffStatus.ACTIVE,
+      },
+    });
+  }
+
+  async hasShiftsFrom(locationId: string, today: string): Promise<boolean> {
+    return (await this.db.staffShift.count({
+      where: {
+        staff: {
+          locationId,
+          location: ACTIVE_LOCATION_WHERE,
+          status: StaffStatus.ACTIVE,
+        },
+        date: { gte: TimeUtils.dateOnly(today) },
+      },
+    })) > 0;
+  }
+
+  async endingSchedules(
+    locationId: string,
+    today: string,
+    days: number,
+  ): Promise<number> {
+    const end = TimeUtils.addDaysStr(today, days);
+    const staff = await this.db.staff.findMany({
+      where: {
+        locationId,
+        location: ACTIVE_LOCATION_WHERE,
+        status: StaffStatus.ACTIVE,
+        staffServices: { some: { service: { status: ServiceStatus.ACTIVE } } },
+      },
+      select: {
+        shifts: {
+          orderBy: { date: 'desc' },
+          take: 1,
+          select: { date: true },
+        },
+      },
+    });
+    return staff.filter((member) => {
+      const lastShift = member.shifts[0]?.date;
+      if (!lastShift) return false;
+      const date = TimeUtils.dateOnlyStr(lastShift);
+      return date >= today && date <= end;
+    }).length;
   }
 
   /** Seats of several brands at once (admin lists); brands without staff are absent. */
@@ -429,6 +491,14 @@ export class StaffService {
     });
   }
 
+  /** The public booking: active staff shown in online booking. */
+  async listOnlineWithServices(locationId: string): Promise<BookingStaff[]> {
+    // `!== false`: a directory cached before the flag existed has no value, meaning shown.
+    return (await this.listActiveWithServices(locationId)).filter(
+      (member) => member.onlineBooking !== false,
+    );
+  }
+
   async listActiveWithServices(locationId: string): Promise<BookingStaff[]> {
     const { brandId } =
       await this.locationService.getBookingSettings(locationId);
@@ -506,6 +576,7 @@ export class StaffService {
           name: dto.name,
           roleTitle: dto.roleTitle ?? null,
           description: this.normalizeDescription(dto.description) ?? null,
+          onlineBooking: dto.onlineBooking ?? true,
           phone: dto.phone ?? null,
           email: dto.email ?? null,
           avatarFileId: dto.avatarFileId ?? null,
@@ -572,6 +643,7 @@ export class StaffService {
             name: dto.name,
             roleTitle: dto.roleTitle,
             description: this.normalizeDescription(dto.description),
+            onlineBooking: dto.onlineBooking,
             phone: dto.phone,
             email: dto.email,
             avatarFileId: dto.avatarFileId,
@@ -619,6 +691,122 @@ export class StaffService {
     if (servicesChanged || old.priceLevelId !== staff.priceLevelId)
       await this.cache.invalidate(CacheDependency.pricing(locationId));
     return staff;
+  }
+
+  /**
+   * Saves the services and the price level of a member in one transaction, with one audit
+   * event. `withinTransaction` runs after the services are saved, in the same transaction
+   * (personal prices need the service rows) and returns its own audit lines.
+   */
+  async setServiceSetup(
+    locationId: string,
+    staffId: string,
+    setup: StaffServiceSetup,
+    actor: AuditActor,
+    withinTransaction?: (tx: Prisma.TransactionClient) => Promise<AuditFieldChange[]>,
+  ): Promise<void> {
+    const old = await this.findWithServiceCountInLocation(locationId, staffId);
+    const wanted = [...new Set(setup.serviceIds)];
+    const { priceChanged, servicesChanged } = await withTransactionRetry(
+      'staff.service-setup',
+      () =>
+        this.db.$transaction(async (tx) => {
+          const priceLevelId = await this.resolvePriceLevelId(
+            locationId,
+            setup.priceLevelId,
+            tx,
+          );
+          await this.syncServices(tx, staffId, wanted);
+          const saved =
+            priceLevelId === undefined
+              ? old
+              : await tx.staff.update({
+                  where: { id: staffId },
+                  data: { priceLevelId },
+                  include: { avatarFile: true },
+                });
+          const changes = diffFields(old, saved, STAFF_AUDIT_FIELDS);
+          const before = JSON.stringify(
+            old.staffServices.map((item) => item.serviceId).sort(),
+          );
+          const after = JSON.stringify([...wanted].sort());
+          if (before !== after)
+            changes.push({ field: 'services', from: before, to: after });
+          const prices = (await withinTransaction?.(tx)) ?? [];
+          if (changes.length > 0 || prices.length > 0)
+            await this.publisher.publish(tx, StaffUpdated, {
+              locationId,
+              actor,
+              subject: { type: AuditEntity.STAFF, id: staffId },
+              data: { staffId },
+              audit: {
+                entityType: AuditEntity.STAFF,
+                entityId: staffId,
+                eventType: AuditEvent.STAFF_UPDATED,
+                actionType: AuditActionType.MODIFY,
+                payload: prices.length > 0 ? { changes, prices } : { changes },
+              },
+            });
+          return {
+            servicesChanged: before !== after,
+            priceChanged:
+              prices.length > 0 || old.priceLevelId !== saved.priceLevelId,
+          };
+        }),
+    );
+    await this.cache.invalidate(CacheDependency.staffDirectory(locationId));
+    if (servicesChanged || priceChanged)
+      await this.cache.invalidate(CacheDependency.pricing(locationId));
+  }
+
+  /**
+   * The list warnings of active members by the location week: no shift this week, schedule
+   * ends within 7 days. One query for the page. Inactive members get none.
+   */
+  async listScheduleFlags(
+    locationId: string,
+    members: ReadonlyArray<{ id: string; status: StaffStatus }>,
+    now = new Date(),
+  ): Promise<Map<string, StaffListFlags>> {
+    const active = members.filter(
+      (member) => member.status === StaffStatus.ACTIVE,
+    );
+    const flags = new Map<string, StaffListFlags>(
+      members.map((member) => [
+        member.id,
+        { noShiftsThisWeek: false, scheduleEndsOn: null },
+      ]),
+    );
+    if (active.length === 0) return flags;
+    const { timezone } =
+      await this.locationService.getBookingSettings(locationId);
+    const today = TimeUtils.zonedDateStr(now, timezone);
+    const weekStart = weekStartDay(today);
+    const shifts = await this.db.staffShift.findMany({
+      where: {
+        staffId: { in: active.map((member) => member.id) },
+        date: {
+          gte: TimeUtils.dateOnly(weekStart),
+          // The week plus the 7 days of the schedule warning: the last shift is looked for here.
+          lte: TimeUtils.dateOnly(TimeUtils.addDaysStr(weekStart, 14)),
+        },
+      },
+      select: { staffId: true, date: true },
+    });
+    const daysByStaff = new Map<string, string[]>();
+    for (const shift of shifts)
+      daysByStaff.set(shift.staffId, [
+        ...(daysByStaff.get(shift.staffId) ?? []),
+        TimeUtils.dateOnlyStr(shift.date),
+      ]);
+    for (const member of active) {
+      const days = daysByStaff.get(member.id) ?? [];
+      flags.set(member.id, {
+        noShiftsThisWeek: hasNoShiftsThisWeek(days, today),
+        scheduleEndsOn: scheduleEndsOn(days, today),
+      });
+    }
+    return flags;
   }
 
   /**
@@ -1014,12 +1202,14 @@ export class StaffService {
     serviceId: string,
     staffId?: string,
     tx?: Prisma.TransactionClient,
+    onlineOnly = false,
   ): Promise<{ id: string }[]> {
     return (tx ?? this.db).staff.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         locationId,
         ...(staffId ? { id: staffId } : {}),
+        ...(onlineOnly ? { onlineBooking: true } : {}),
         status: StaffStatus.ACTIVE,
         staffServices: { some: { serviceId } },
       },
@@ -1126,7 +1316,14 @@ export class StaffService {
       });
       if (dto.status === StaffStatus.INACTIVE) {
         await tx.staffShift.deleteMany({
-          where: { staffId, date: { gte: now } },
+          where: {
+            staffId,
+            date: {
+              gte: TimeUtils.dateOnly(
+                shiftsRemovedFromDay(now, location.timezone),
+              ),
+            },
+          },
         });
       }
       await this.publisher.publish(tx, StaffStatusChanged, {

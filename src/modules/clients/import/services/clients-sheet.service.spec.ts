@@ -4,6 +4,7 @@ import {
   CLIENT_IMPORT_MAX_BYTES,
   CLIENT_IMPORT_MAX_ROWS,
 } from '../constants/clients-import.constants.js';
+import { ClientImportRowReason } from '../enums/client-import-row-reason.enum.js';
 import { ClientImportFileReason } from '../enums/client-import-file-reason.enum.js';
 import { ClientSheetColumn } from '../enums/client-sheet-column.enum.js';
 import { ClientImportUpload } from '../interfaces/client-import-upload.interface.js';
@@ -141,8 +142,11 @@ describe('ClientsSheetService', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.invalidCount).toBe(2);
-    expect(result.duplicateCount).toBe(2);
+    expect(result.failedRows).toEqual([
+      { row: 2, reason: ClientImportRowReason.NAME_MISSING },
+      { row: 4, reason: ClientImportRowReason.EMAIL_INVALID },
+    ]);
+    expect(result.mergedCount).toBe(2);
     expect(result.rows).toEqual([
       {
         firstName: 'Анна',
@@ -191,7 +195,9 @@ describe('ClientsSheetService', () => {
     const result = await service.read(upload(buffer));
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.invalidCount).toBe(1);
+    expect(result.failedRows).toEqual([
+      { row: 3, reason: ClientImportRowReason.DISCOUNT_INVALID },
+    ]);
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       servicesDiscountPercent: '10.00',
@@ -210,5 +216,38 @@ describe('ClientsSheetService', () => {
       servicesDiscountPercent: '7.00',
       productsDiscountPercent: '3.00',
     });
+  });
+
+  it('names the first problem of every skipped row', async () => {
+    const buffer = await workbook(
+      [
+        ['Анна', '', '+375291112233'],
+        ['А'.repeat(101), 'Иванова', '+375291112233'],
+        ['Анна', 'Иванова', ''],
+        ['Анна', 'Иванова', '12'],
+        ['Анна', 'Иванова', '+375291112233', '', '31.02.1990'],
+        ['Анна', 'Иванова', '+375291112233', '', '01.01.2999'],
+        ['Анна', 'Иванова', '+375291112233', '', '', 'п'.repeat(21)],
+        ['Анна', 'Иванова', '+375291112233', '', '', '', 'з'.repeat(1001)],
+      ],
+      ['Имя', 'Фамилия', 'Телефон', 'Email', 'Дата рождения', 'Пол', 'Заметки'],
+    );
+    const result = await service.read(upload(buffer));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.rows).toEqual([]);
+    expect(result.failedRows.map((failed) => failed.reason)).toEqual([
+      ClientImportRowReason.NAME_MISSING,
+      ClientImportRowReason.NAME_TOO_LONG,
+      ClientImportRowReason.PHONE_MISSING,
+      ClientImportRowReason.PHONE_INVALID,
+      ClientImportRowReason.BIRTH_DATE_INVALID,
+      ClientImportRowReason.BIRTH_DATE_IN_FUTURE,
+      ClientImportRowReason.GENDER_INVALID,
+      ClientImportRowReason.NOTES_TOO_LONG,
+    ]);
+    expect(result.failedRows.map((failed) => failed.row)).toEqual([
+      2, 3, 4, 5, 6, 7, 8, 9,
+    ]);
   });
 });

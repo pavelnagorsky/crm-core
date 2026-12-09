@@ -1,9 +1,9 @@
 import { Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
-import { ClientMoneyDocument } from '../interfaces/client-money-document.interface.js';
+import { ClientMoneyDocument } from '../../../orders/aggregates/interfaces/client-money-document.interface.js';
 import { ClientMonthStats } from '../interfaces/client-month-stats.interface.js';
-import { documentDue } from './client-money-documents.rules.js';
+import { clientDocumentDue } from '../../../orders/aggregates/rules/client-spend.rules.js';
 
 export const CLIENT_MONTHS = 12;
 
@@ -56,7 +56,7 @@ export function monthlyStats(
     bucket.money.set(
       document.currency,
       (bucket.money.get(document.currency) ?? MoneyUtils.decimal(0)).plus(
-        documentDue(document),
+        clientDocumentDue(document),
       ),
     );
   }

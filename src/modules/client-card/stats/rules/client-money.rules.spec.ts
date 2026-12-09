@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
-import { ClientMoneyDocument } from '../interfaces/client-money-document.interface.js';
-import { moneyByCurrency } from './client-money.rules.js';
+import { ClientMoneyDocument } from '../../../orders/aggregates/interfaces/client-money-document.interface.js';
+import { clientSpendStats as moneyByCurrency } from '../../../orders/aggregates/rules/client-spend.rules.js';
 
 const dec = (value: string) => new Prisma.Decimal(value);
 

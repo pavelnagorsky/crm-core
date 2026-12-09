@@ -21,6 +21,7 @@ function stored(
     phone: '+375291112233',
     email: null,
     birthDate: null,
+    birthMonthDay: null,
     gender: null,
     notes: null,
     bannedAt: null,

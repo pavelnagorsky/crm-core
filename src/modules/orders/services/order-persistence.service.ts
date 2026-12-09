@@ -14,6 +14,7 @@ import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
+import { parseSerialNumberQuery } from '../../../shared/utils/serial-number-query.js';
 import { OrderPricingCalculator } from '../calculators/order-pricing.calculator.js';
 import { orderInclude } from '../constants/order-include.constant.js';
 import { OrderSearchRequestDto } from '../dto/order-search-request.dto.js';
@@ -354,6 +355,7 @@ export class OrderPersistenceService {
     }
     const search = filter.search?.trim();
     if (search) {
+      const serialNumber = parseSerialNumberQuery(search);
       const terms = search.split(regularExpressions.whitespace).filter(Boolean);
       where.OR = [
         { clientName: { contains: search, mode: 'insensitive' } },
@@ -362,6 +364,7 @@ export class OrderPersistenceService {
           items: { some: { title: { contains: search, mode: 'insensitive' } } },
         },
         { items: { some: { sku: { contains: search, mode: 'insensitive' } } } },
+        ...(serialNumber === null ? [] : [{ number: serialNumber }]),
       ];
       if (terms.length > 1) {
         where.OR.push({

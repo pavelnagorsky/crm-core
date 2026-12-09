@@ -3,16 +3,7 @@ import { Client, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_BRAND_WHERE } from '../../../shared/database/active-business.where.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
-import { keysetWhere } from '../../../shared/database/keyset-where.js';
-import { stableOrderBy } from '../../../shared/database/stable-order-by.js';
-import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
-import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
-import {
-  isPhoneSearchable,
-  phoneSearchPatterns,
-} from '../../../shared/phone/phone-search-patterns.js';
-import regularExpressions from '../../../shared/regular-expressions.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
@@ -21,12 +12,9 @@ import { CLIENT_AUDIT_FIELDS } from '../fields/client.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
-import { ClientSearchRequestDto } from '../dto/client-search-request.dto.js';
-import { ClientExportRequestDto } from '../export/dto/client-export-request.dto.js';
 import { CreateClientDto } from '../dto/create-client.dto.js';
 import { SetClientBanDto } from '../dto/set-client-ban.dto.js';
 import { UpdateClientDto } from '../dto/update-client.dto.js';
-import { ClientSearchOrderBy } from '../enums/client-search-order-by.enum.js';
 import {
   ClientBanChanged,
   ClientCreated,
@@ -38,6 +26,7 @@ import { AcquisitionSourceCount } from '../interfaces/acquisition-source-count.i
 import { ClientAcquisition } from '../interfaces/client-acquisition.interface.js';
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { editTrafficSource } from '../../booking-traffic/rules/traffic-source-edit.rules.js';
+import { birthMonthDay } from '../rules/birth-month-day.rules.js';
 
 const PHONE_LOOKUP_CHUNK = 500;
 const IMPORT_INSERT_CHUNK = 200;
@@ -48,6 +37,16 @@ export class ClientsService {
     private readonly db: DatabaseService,
     private readonly publisher: DomainEventPublisher,
   ) {}
+
+  async hasImported(brandId: string): Promise<boolean> {
+    return (await this.db.client.count({
+      where: {
+        brandId,
+        brand: ACTIVE_BRAND_WHERE,
+        importedAt: { not: null },
+      },
+    })) > 0;
+  }
 
   async create(
     brandId: string,
@@ -227,123 +226,6 @@ export class ClientsService {
         throw e;
       return this.db.client.findUniqueOrThrow({ where });
     }
-  }
-
-  async search(
-    brandId: string,
-    dto: ClientSearchRequestDto,
-  ): Promise<PaginatedResult<Client>> {
-    const where = this.searchWhere(brandId, dto);
-    const orderBy = this.searchOrder(dto);
-    const skip = (dto.page - 1) * dto.pageSize;
-    const take = dto.pageSize;
-
-    if (!dto.phone) {
-      const [items, totalItems] = await this.db.$transaction([
-        this.db.client.findMany({ where, orderBy, skip, take }),
-        this.db.client.count({ where }),
-      ]);
-      return { items, totalItems };
-    }
-
-    // Numbers that start with the typed digits rank first; each group keeps the requested order.
-    const patterns = phoneSearchPatterns(dto.phone);
-    const startsWithTyped: Prisma.ClientWhereInput = {
-      OR: patterns.rankPrefixes.map((prefix) => ({
-        phone: { startsWith: prefix },
-      })),
-    };
-    const first: Prisma.ClientWhereInput = { AND: [where, startsWithTyped] };
-    const rest: Prisma.ClientWhereInput = {
-      AND: [
-        where,
-        { OR: this.phoneConditions(dto.phone) },
-        { NOT: startsWithTyped },
-      ],
-    };
-    const [firstCount, restCount] = await this.db.$transaction([
-      this.db.client.count({ where: first }),
-      this.db.client.count({ where: rest }),
-    ]);
-    // The page window [skip, skip + take) runs over the first group, then the rest.
-    const firstLeft = Math.max(0, firstCount - skip);
-    const firstTake = Math.min(take, firstLeft);
-    const restTake = take - firstTake;
-    const [firstItems, restItems] = await Promise.all([
-      firstLeft === 0
-        ? []
-        : this.db.client.findMany({
-            where: first,
-            orderBy,
-            skip,
-            take: firstTake,
-          }),
-      restTake === 0
-        ? []
-        : this.db.client.findMany({
-            where: rest,
-            orderBy,
-            skip: Math.max(0, skip - firstCount),
-            take: restTake,
-          }),
-    ]);
-    return {
-      items: [...firstItems, ...restItems],
-      totalItems: firstCount + restCount,
-    };
-  }
-
-  /** Up to `take` clients after `after` in the list order and search, for the export. */
-  exportPage(
-    brandId: string,
-    filter: ClientExportRequestDto,
-    after: Client | null,
-    take: number,
-  ): Promise<Client[]> {
-    const where = this.searchWhere(brandId, filter);
-    const orderBy = this.searchOrder(filter);
-    return this.db.client.findMany({
-      where: after
-        ? {
-            AND: [
-              where,
-              keysetWhere<Prisma.ClientWhereInput>(orderBy, after),
-            ],
-          }
-        : where,
-      orderBy,
-      take,
-    });
-  }
-
-  private searchWhere(
-    brandId: string,
-    filter: Pick<
-      ClientSearchRequestDto,
-      'search' | 'banned' | 'acquisitionSources'
-    >,
-  ): Prisma.ClientWhereInput {
-    const where: Prisma.ClientWhereInput = {
-      brand: ACTIVE_BRAND_WHERE,
-      brandId,
-    };
-    const search = filter.search?.trim();
-    if (search) where.OR = this.searchConditions(search);
-    if (filter.banned === true) where.bannedAt = { not: null };
-    else if (filter.banned === false) where.bannedAt = null;
-    if (filter.acquisitionSources?.length)
-      where.acquisitionSource = { in: filter.acquisitionSources };
-    return where;
-  }
-
-  private searchOrder(
-    filter: Pick<ClientSearchRequestDto, 'orderBy' | 'orderDirection'>,
-  ): Prisma.ClientOrderByWithRelationInput[] {
-    const direction = filter.orderDirection ?? OrderDirection.DESC;
-    return stableOrderBy<Prisma.ClientOrderByWithRelationInput>(
-      { [filter.orderBy ?? ClientSearchOrderBy.CREATED_AT]: direction },
-      direction,
-    );
   }
 
   /** An existing client of the brand picked for a booking; null when unknown or foreign. */
@@ -529,6 +411,9 @@ export class ClientsService {
             birthDate: row.birthDate
               ? new Date(`${row.birthDate}T00:00:00.000Z`)
               : null,
+            birthMonthDay: row.birthDate
+              ? birthMonthDay(new Date(`${row.birthDate}T00:00:00.000Z`))
+              : null,
             gender: row.gender,
             notes: row.notes,
             servicesDiscountPercent: row.servicesDiscountPercent,
@@ -575,44 +460,6 @@ export class ClientsService {
     });
   }
 
-  private searchConditions(search: string): Prisma.ClientWhereInput[] {
-    const conditions: Prisma.ClientWhereInput[] = [
-      { firstName: { contains: search, mode: 'insensitive' } },
-      { lastName: { contains: search, mode: 'insensitive' } },
-      { phone: { contains: search } },
-      { email: { contains: search, mode: 'insensitive' } },
-      { notes: { contains: search, mode: 'insensitive' } },
-      { gender: { contains: search, mode: 'insensitive' } },
-      { banReason: { contains: search, mode: 'insensitive' } },
-    ];
-    const terms = search.split(regularExpressions.whitespace).filter(Boolean);
-    if (terms.length > 1) {
-      conditions.push({
-        AND: terms.map((term) => ({
-          OR: [
-            { firstName: { contains: term, mode: 'insensitive' } },
-            { lastName: { contains: term, mode: 'insensitive' } },
-          ],
-        })),
-      });
-    }
-    // A number typed with spaces or brackets still finds the stored "+375…" form.
-    const digits = search.replace(regularExpressions.nonDigit, '');
-    if (regularExpressions.phoneLike.test(search) && isPhoneSearchable(digits))
-      conditions.push(...this.phoneConditions(digits));
-    return conditions;
-  }
-
-  private phoneConditions(digits: string): Prisma.ClientWhereInput[] {
-    const patterns = phoneSearchPatterns(digits);
-    return [
-      { phone: { contains: patterns.contains } },
-      ...patterns.trunkPrefixes.map((prefix) => ({
-        phone: { startsWith: prefix },
-      })),
-    ];
-  }
-
   /**
    * Source fields of a create (old is null) or an update: an omitted source is kept, a changed
    * source without a detail drops the old detail, and a detail needs a source. A source staff
@@ -646,12 +493,14 @@ export class ClientsService {
   }
 
   private buildClientFields(dto: CreateClientDto | UpdateClientDto) {
+    const birthDate = dto.birthDate ? new Date(dto.birthDate) : null;
     return {
       firstName: dto.firstName,
       lastName: dto.lastName,
       phone: dto.phone,
       email: dto.email ?? null,
-      birthDate: dto.birthDate ? new Date(dto.birthDate) : null,
+      birthDate,
+      birthMonthDay: birthMonthDay(birthDate),
       gender: dto.gender ?? null,
       notes: dto.notes ?? null,
     };

@@ -1,8 +1,4 @@
-import {
-  CancelledBy,
-  DiscountChoiceMode,
-  Prisma,
-} from '@prisma/client';
+import { CancelledBy, DiscountChoiceMode, Prisma } from '@prisma/client';
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
@@ -30,6 +26,7 @@ import { BookingFixtureOptions } from '../testing/interfaces/booking-fixture-opt
 import { BookingEventsService } from './booking-events.service.js';
 import { BookingStore } from './write/booking-store.service.js';
 import { BookingLifecycleService } from './write/booking-lifecycle.service.js';
+import { BookingStatusStepWriter } from './write/booking-status-step.writer.js';
 
 /**
  * Every path that changes a visit publishes exactly one event that subscribers syncing to the
@@ -73,6 +70,7 @@ function lifecycleSetup(stored: BookingWithItems) {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       findUniqueOrThrow: vi.fn().mockResolvedValue(stored),
     },
+    bookingStatusStep: { create: vi.fn() },
   };
   const db = {
     booking: { findMany: vi.fn().mockResolvedValue([stored]) },
@@ -91,8 +89,13 @@ function lifecycleSetup(stored: BookingWithItems) {
     events,
     { assertRestorable: vi.fn() } as never,
     { paidAmount: vi.fn() } as never,
+    new BookingStatusStepWriter(),
   );
-  return { service, tx, published };
+  const steps = () =>
+    tx.bookingStatusStep.create.mock.calls.map(
+      (call) => (call[0] as { data: { status: string } }).data.status,
+    );
+  return { service, tx, published, steps };
 }
 
 describe('Every bookings path publishes an event', () => {
@@ -104,6 +107,7 @@ describe('Every bookings path publishes an event', () => {
         const created = booking({ status });
         const tx = {
           booking: { create: vi.fn().mockResolvedValue(created) },
+          bookingStatusStep: { create: vi.fn() },
         };
         const orders = {
           syncForBooking: vi.fn(),
@@ -111,9 +115,11 @@ describe('Every bookings path publishes an event', () => {
         };
         const store = new BookingStore(
           {} as never,
+          { nextForLocation: vi.fn().mockResolvedValue(1) } as never,
           orders as never,
           {} as never,
           events,
+          new BookingStatusStepWriter(),
         );
         const client = {
           id: 'client',
@@ -146,6 +152,7 @@ describe('Every bookings path publishes an event', () => {
           products: [],
           canOverridePrice: false,
           actor,
+          creatorStaffId: 'staff-olga',
           paymentPlan: null,
         } as unknown as PreparedBookingCreate;
 
@@ -160,6 +167,20 @@ describe('Every bookings path publishes an event', () => {
 
         expect(published().map(({ type }) => type)).toEqual([BookingCreated]);
         expect(published()[0].data).toMatchObject({ status });
+        // The first step of the path is the creation, by its creator (A6, P1).
+        expect(tx.bookingStatusStep.create).toHaveBeenCalledExactlyOnceWith({
+          data: {
+            bookingId: created.id,
+            status,
+            actorName: actor.name,
+            actorRole: actor.role,
+            automatic: false,
+          },
+        });
+        expect(tx.booking.create.mock.calls[0][0].data).toMatchObject({
+          createdByUserId: actor.id,
+          createdByStaffId: 'staff-olga',
+        });
         expect(stateTypes).toContain(BookingCreated.type);
         expect(orders.syncForBooking).toHaveBeenCalledTimes(
           status === BookingStatus.COMPLETED ? 1 : 0,
@@ -174,15 +195,63 @@ describe('Every bookings path publishes an event', () => {
       endAt: new Date('2026-09-25T11:00:00Z'),
     };
     it.each<
-      [string, BookingFixtureOptions, BookingChange, DomainEventType<unknown>, boolean]
+      [
+        string,
+        BookingFixtureOptions,
+        BookingChange,
+        DomainEventType<unknown>,
+        boolean,
+      ]
     >([
-      ['moved', { ...moved, item: moved }, BookingChange.TIME, BookingRescheduled, true],
-      ['custom time', { isCustomTime: true }, BookingChange.TIME, BookingUpdated, true],
-      ['master', { item: { staffId: 'boris', staffName: 'Boris' } }, BookingChange.STAFF, BookingUpdated, true],
-      ['services', { item: { serviceId: 'coloring' } }, BookingChange.SERVICES, BookingUpdated, false],
-      ['price recalculated', { item: bookingItemPrices('50.00', '10.00') }, BookingChange.PRICE, BookingUpdated, false],
-      ['custom price', { item: { customPrice: new Prisma.Decimal('40.00') } }, BookingChange.PRICE, BookingUpdated, true],
-      ['discount choice', { item: { discountChoice: DiscountChoiceMode.NONE } }, BookingChange.DISCOUNT, BookingUpdated, false],
+      [
+        'moved',
+        { ...moved, item: moved },
+        BookingChange.TIME,
+        BookingRescheduled,
+        true,
+      ],
+      [
+        'custom time',
+        { isCustomTime: true },
+        BookingChange.TIME,
+        BookingUpdated,
+        true,
+      ],
+      [
+        'master',
+        { item: { staffId: 'boris', staffName: 'Boris' } },
+        BookingChange.STAFF,
+        BookingUpdated,
+        true,
+      ],
+      [
+        'services',
+        { item: { serviceId: 'coloring' } },
+        BookingChange.SERVICES,
+        BookingUpdated,
+        false,
+      ],
+      [
+        'price recalculated',
+        { item: bookingItemPrices('50.00', '10.00') },
+        BookingChange.PRICE,
+        BookingUpdated,
+        false,
+      ],
+      [
+        'custom price',
+        { item: { customPrice: new Prisma.Decimal('40.00') } },
+        BookingChange.PRICE,
+        BookingUpdated,
+        true,
+      ],
+      [
+        'discount choice',
+        { item: { discountChoice: DiscountChoiceMode.NONE } },
+        BookingChange.DISCOUNT,
+        BookingUpdated,
+        false,
+      ],
       [
         'abonement',
         {
@@ -196,12 +265,48 @@ describe('Every bookings path publishes an event', () => {
         BookingUpdated,
         false,
       ],
-      ['promo code', { promoCode: 'SPRING' }, BookingChange.PROMO_CODE, BookingUpdated, false],
-      ['certificate code', { certificateCode: 'ABC1234' }, BookingChange.CERTIFICATE, BookingUpdated, false],
-      ['client relinked, same snapshot', { clientId: 'client-2' }, BookingChange.CLIENT, BookingUpdated, false],
-      ['contact', { clientFirstName: 'Мария' }, BookingChange.CONTACT, BookingUpdated, true],
-      ['notes', { internalNotes: 'VIP' }, BookingChange.NOTES, BookingUpdated, true],
-      ['source', { trafficSource: TrafficSource.VK }, BookingChange.SOURCE, BookingUpdated, true],
+      [
+        'promo code',
+        { promoCode: 'SPRING' },
+        BookingChange.PROMO_CODE,
+        BookingUpdated,
+        false,
+      ],
+      [
+        'certificate code',
+        { certificateCode: 'ABC1234' },
+        BookingChange.CERTIFICATE,
+        BookingUpdated,
+        false,
+      ],
+      [
+        'client relinked, same snapshot',
+        { clientId: 'client-2' },
+        BookingChange.CLIENT,
+        BookingUpdated,
+        false,
+      ],
+      [
+        'contact',
+        { clientFirstName: 'Мария' },
+        BookingChange.CONTACT,
+        BookingUpdated,
+        true,
+      ],
+      [
+        'notes',
+        { internalNotes: 'VIP' },
+        BookingChange.NOTES,
+        BookingUpdated,
+        true,
+      ],
+      [
+        'source',
+        { trafficSource: TrafficSource.VK },
+        BookingChange.SOURCE,
+        BookingUpdated,
+        true,
+      ],
     ])(
       '%s publishes with its change; the journal only for fields it shows',
       async (_case, patch, change, type, audited) => {
@@ -239,32 +344,50 @@ describe('Every bookings path publishes an event', () => {
       [BookingStatus.CANCELLED, BookingStatus.COMPLETED, BookingRestored],
     ])('status %s -> %s publishes one state event', async (from, to, type) => {
       const old = booking({ status: from, startAt: started });
-      const { service, published } = lifecycleSetup(
+      const { service, published, steps } = lifecycleSetup(
         booking({ status: to, startAt: started }),
       );
       await service.updateStatus(old, actor, { status: to });
       expect(published().map((event) => event.type)).toEqual([type]);
+      expect(steps()).toEqual([to]);
       expect(stateTypes).toContain(type.type);
     });
 
     it('cancel publishes BookingCancelled', async () => {
-      const { service, published } = lifecycleSetup(
+      const { service, published, steps } = lifecycleSetup(
         booking({ status: BookingStatus.CANCELLED }),
       );
       await service.cancel(booking(), actor, CancelledBy.STAFF, {});
       expect(published().map((event) => event.type)).toEqual([
         BookingCancelled,
       ]);
+      expect(steps()).toEqual([BookingStatus.CANCELLED]);
+    });
+
+    it('cancel by the client link publishes BookingCancelled and leaves a step', async () => {
+      const { service, published, steps } = lifecycleSetup(
+        booking({ status: BookingStatus.CANCELLED }),
+      );
+      await service.cancelByClient(
+        booking({ startAt: new Date(Date.now() + 86_400_000) }),
+        {},
+      );
+      expect(published().map((event) => event.type)).toEqual([
+        BookingCancelled,
+      ]);
+      expect(steps()).toEqual([BookingStatus.CANCELLED]);
     });
 
     it('delete publishes BookingDeleted', async () => {
-      const { service, published } = lifecycleSetup(booking());
+      const { service, published, steps } = lifecycleSetup(booking());
       await service.delete(booking(), actor);
       expect(published().map((event) => event.type)).toEqual([BookingDeleted]);
+      // A deleted visit leaves the lists; its path does not grow.
+      expect(steps()).toEqual([]);
     });
 
     it('auto-completion publishes BookingCompleted', async () => {
-      const { service, published } = lifecycleSetup(
+      const { service, published, steps } = lifecycleSetup(
         booking({ status: BookingStatus.COMPLETED }),
       );
       await expect(
@@ -273,16 +396,18 @@ describe('Every bookings path publishes an event', () => {
       expect(published().map((event) => event.type)).toEqual([
         BookingCompleted,
       ]);
+      expect(steps()).toEqual([BookingStatus.COMPLETED]);
     });
 
     it('completion by payment publishes BookingCompleted', async () => {
-      const { service, tx, published } = lifecycleSetup(
+      const { service, tx, published, steps } = lifecycleSetup(
         booking({ status: BookingStatus.COMPLETED }),
       );
       await service.completeInTransaction(booking(), actor, tx as never);
       expect(published().map((event) => event.type)).toEqual([
         BookingCompleted,
       ]);
+      expect(steps()).toEqual([BookingStatus.COMPLETED]);
     });
   });
 });

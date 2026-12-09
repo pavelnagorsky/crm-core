@@ -84,13 +84,15 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
           ? (run: (client: Prisma.TransactionClient) => unknown) => run(tx)
           : (target as unknown as Record<PropertyKey, unknown>)[key],
     }) as never;
+    let serial = 0;
+    const counters = { next: async () => ++serial } as never;
     const none = {} as never;
     const publisher = new DomainEventPublisher({
       record: async () => undefined,
     } as never);
     const journal = new LoyaltyJournalService();
-    const certificates = new CertificateLedgerService(none, journal);
-    const ledger = new AbonementLedgerService(none, journal);
+    const certificates = new CertificateLedgerService(counters, journal);
+    const ledger = new AbonementLedgerService(counters, journal);
     const loyalty = new LoyaltyFacade(
       new LoyaltyLedgerFacade(journal, publisher, certificates, ledger),
       certificates,
@@ -160,6 +162,7 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
     });
     const order = await tx.order.create({
       data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         clientId: maria.id,
         currency: 'BYN',
@@ -231,6 +234,7 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
       const endAt = new Date(startAt.getTime() + 3_600_000);
       return tx.booking.create({
         data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
           locationId: location.id,
           clientId,
           startAt,

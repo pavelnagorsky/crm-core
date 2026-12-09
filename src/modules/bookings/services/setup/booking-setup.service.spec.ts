@@ -107,6 +107,9 @@ function setup(
       listActiveWithServices: vi
         .fn()
         .mockResolvedValue(options.directory ?? []),
+      listOnlineWithServices: vi
+        .fn()
+        .mockResolvedValue(options.directory ?? []),
     } as never,
     { listForPublicCatalog: vi.fn().mockResolvedValue([]) } as never,
     location as never,
