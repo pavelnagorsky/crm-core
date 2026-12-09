@@ -18,6 +18,7 @@ export function certificateLookupBrief(
     name: account.name,
     status: account.status,
     expiringSoon: view.expiringSoon,
+    remindedAt: account.expiryReminderSentAt,
     initialAmount: MoneyUtils.format(account.initialAmount),
     balance: MoneyUtils.format(account.balance),
     currency: account.currency,

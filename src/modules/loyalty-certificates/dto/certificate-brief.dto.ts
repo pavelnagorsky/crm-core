@@ -39,6 +39,15 @@ export class CertificateBriefDto {
   })
   expiringSoon: boolean;
 
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'The last reminder about the expiry sent by staff; null if none. Automatic notices are not counted.',
+  })
+  remindedAt: Date | null;
+
   @ApiProperty({ type: String, example: '50.00' })
   initialAmount: string;
 
@@ -74,6 +83,7 @@ export class CertificateBriefDto {
     dto.name = row.name;
     dto.status = row.status;
     dto.expiringSoon = isAccountExpiringSoon(row, now);
+    dto.remindedAt = row.expiryReminderSentAt;
     dto.initialAmount = MoneyUtils.format(row.initialAmount);
     dto.balance = MoneyUtils.format(row.balance);
     dto.currency = row.currency;

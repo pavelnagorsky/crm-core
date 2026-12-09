@@ -37,11 +37,12 @@ export class BookingBulkActionsService {
         current,
         BookingStatus.CONFIRMED,
       );
-      // Only a waiting booking is confirmed: a cancelled or completed one is not restored here.
-      if (
-        current.status !== BookingStatus.PENDING &&
-        current.status !== BookingStatus.CONFIRMED
-      )
+      // Only a waiting booking before its start is confirmed: a cancelled, completed or started one is not.
+      const confirmable =
+        current.status === BookingStatus.CONFIRMED ||
+        (current.status === BookingStatus.PENDING &&
+          current.startAt > new Date());
+      if (!confirmable)
         throw new AppException(
           ErrorCode.BOOKING_CANNOT_CONFIRM,
           HttpStatus.CONFLICT,

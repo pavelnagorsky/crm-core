@@ -17,7 +17,11 @@ function setup(statuses: Record<string, BookingStatus | 'missing'>) {
   const read = {
     findByIdInLocation: vi.fn(async (_l: string, id: string) => {
       if (statuses[id] === 'missing') throw new NotFoundException();
-      return { id, status: statuses[id] };
+      return {
+        id,
+        status: statuses[id],
+        startAt: new Date(Date.now() + 3_600_000),
+      };
     }),
   };
   const access = {

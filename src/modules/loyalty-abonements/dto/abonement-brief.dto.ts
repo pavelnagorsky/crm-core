@@ -62,6 +62,15 @@ export class AbonementBriefDto {
   @ApiProperty({ type: Boolean, description: 'ACTIVE with at most 14 days left in the zone of the sale location.' })
   expiringSoon: boolean;
 
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'The last reminder about the expiry sent by staff; null if none. Automatic notices are not counted.',
+  })
+  remindedAt: Date | null;
+
   @ApiProperty({ type: String, format: 'date', nullable: true, description: 'Last day of the freeze over today.' })
   frozenUntil: string | null;
 
@@ -102,6 +111,7 @@ export class AbonementBriefDto {
     dto.validFrom = day(row.abonement?.validFrom);
     dto.validUntil = day(row.validUntil);
     dto.expiringSoon = isAccountExpiringSoon(row, now);
+    dto.remindedAt = row.expiryReminderSentAt;
     dto.frozenUntil = active && frozen ? day(frozen.endDate) : null;
     dto.client = row.client
       ? {
