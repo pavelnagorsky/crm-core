@@ -148,6 +148,29 @@ export class ClientReportAggregatesService {
     }));
   }
 
+  /**
+   * New clients (first visit in the brand, at the locations, in [from, to)) per master: a client counts for every
+   * master with a service in that first visit.
+   */
+  async newClientsByStaff(range: ClientReportRange): Promise<Map<string, number>> {
+    const rows = await this.db.$queryRaw<
+      Array<{ staffId: string; newClients: bigint }>
+    >(
+      Prisma.sql`
+        ${this.visitsCte(range, range.to)}
+        SELECT i."staffId" AS "staffId",
+               COUNT(DISTINCT v."clientId")::bigint AS "newClients"
+        FROM visits v
+        JOIN "BookingItem" i ON i."bookingId" = v."bookingId"
+        WHERE v.rn = 1
+          AND v."startAt" >= ${range.from}::timestamptz AT TIME ZONE 'UTC'
+          AND ${this.atLocations(range)}
+        GROUP BY i."staffId"
+      `,
+    );
+    return new Map(rows.map((row) => [row.staffId, Number(row.newClients)]));
+  }
+
   /** Completed visits in [from, to) at the locations, summed per client. */
   async visitTotalsByClient(
     range: ClientReportRange,
@@ -226,7 +249,7 @@ export class ClientReportAggregatesService {
       : Prisma.sql`FALSE`;
     return Prisma.sql`
       WITH visits AS (
-        SELECT v0."clientId", v0."locationId", v0."startAt",
+        SELECT v0."id" AS "bookingId", v0."clientId", v0."locationId", v0."startAt",
                ROW_NUMBER() OVER w AS rn,
                LAG(v0."startAt") OVER w AS "prevStart"
         FROM "Booking" v0

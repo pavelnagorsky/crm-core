@@ -12,6 +12,7 @@ import { SeriesRow } from '../../interfaces/series-row.interface.js';
 import { ServiceCount } from '../../interfaces/service-count.interface.js';
 import { ChannelCount } from '../../interfaces/channel-count.interface.js';
 import { StaffCount } from '../../interfaces/staff-count.interface.js';
+import { StaffServiceRevenue } from '../../interfaces/staff-service-revenue.interface.js';
 import { StaffVisitPerformance } from '../../interfaces/staff-visit-performance.interface.js';
 import { TrafficSourceTotals } from '../../interfaces/traffic-source-totals.interface.js';
 import { TrafficSourceTotalsRow } from '../../interfaces/traffic-source-totals-row.interface.js';
@@ -272,6 +273,38 @@ export class BookingsAggregatesService {
       staffName: r.staffName,
       count: Number(r.count),
       revenue: MoneyUtils.decimal(r.revenue),
+    }));
+  }
+
+  /** Completed visits: the revenue of every service of every master, for the report to pick the top ones. */
+  async serviceRevenueByStaff(
+    range: AggregateRange,
+  ): Promise<StaffServiceRevenue[]> {
+    const rows = await this.db.$queryRaw<
+      Array<{
+        staffId: string;
+        serviceId: string;
+        serviceTitle: string;
+        revenue: string;
+      }>
+    >(
+      Prisma.sql`
+        SELECT bi."staffId" AS "staffId",
+               bi."serviceId" AS "serviceId",
+               MAX(bi."serviceTitle") AS "serviceTitle",
+               COALESCE(SUM(COALESCE(bi."customPrice", bi."chargedPrice")), 0)::text AS revenue
+        FROM "Booking" b
+        JOIN "BookingItem" bi ON bi."bookingId" = b."id"
+        WHERE ${whereClause(range, [BookingStatus.COMPLETED])}
+          AND ${itemScopeClause(range, 'bi')}
+        GROUP BY bi."staffId", bi."serviceId"
+      `,
+    );
+    return rows.map((row) => ({
+      staffId: row.staffId,
+      serviceId: row.serviceId,
+      serviceTitle: row.serviceTitle,
+      revenue: MoneyUtils.decimal(row.revenue),
     }));
   }
 
