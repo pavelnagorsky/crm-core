@@ -114,6 +114,18 @@ export class PriceRuleReadService {
     });
   }
 
+  /** Rules of the location with these ids, archived ones included, with their targets, intervals and dates. */
+  listRecordsByIds(
+    locationId: string,
+    ids: readonly string[],
+  ): Promise<PriceRuleRecord[]> {
+    if (ids.length === 0) return Promise.resolve([]);
+    return this.db.priceRule.findMany({
+      where: { locationId, id: { in: [...ids] } },
+      include: PRICE_RULE_INCLUDE,
+    });
+  }
+
   /** Rules of the location with these ids, archived ones included, without their parts. */
   listByIds(locationId: string, ids: readonly string[]): Promise<PriceRule[]> {
     if (ids.length === 0) return Promise.resolve([]);

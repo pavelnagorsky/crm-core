@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { PriceAnalyticsPromotionLoadDto } from './price-analytics-promotion-load.dto.js';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { PriceChangeReason } from '../enums/price-change-reason.enum.js';
@@ -38,15 +39,26 @@ export class PriceAnalyticsReasonRowDto {
   @ApiProperty({ type: Number })
   itemsCount: number;
 
-  @ApiPrice({ description: 'Positive amount of the discount or the surcharge.' })
+  @ApiPrice({
+    description: 'Positive amount of the discount or the surcharge.',
+  })
   amount: string;
 
   @ApiProperty({
     type: Number,
     example: 42.5,
-    description: 'Share in its group (discounts or surcharges), 0-100, one decimal.',
+    description:
+      'Share in its group (discounts or surcharges), 0-100, one decimal.',
   })
   sharePct: number;
+
+  @ApiProperty({
+    type: () => PriceAnalyticsPromotionLoadDto,
+    nullable: true,
+    description:
+      'A promotion with time intervals: how busy those hours were. Null for other reasons.',
+  })
+  load: PriceAnalyticsPromotionLoadDto | null;
 
   static fromRow(row: PriceAnalyticsReasonRow): PriceAnalyticsReasonRowDto {
     const dto = new PriceAnalyticsReasonRowDto();
@@ -59,6 +71,9 @@ export class PriceAnalyticsReasonRowDto {
     dto.itemsCount = row.itemsCount;
     dto.amount = MoneyUtils.format(row.amount);
     dto.sharePct = row.sharePct;
+    dto.load = row.load
+      ? PriceAnalyticsPromotionLoadDto.fromLoad(row.load)
+      : null;
     return dto;
   }
 }

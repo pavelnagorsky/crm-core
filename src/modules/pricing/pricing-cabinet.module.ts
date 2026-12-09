@@ -4,6 +4,7 @@ import { BookingsModule } from '../bookings/bookings.module.js';
 import { DashboardModule } from '../dashboard/dashboard.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { LocationModule } from '../location/location.module.js';
+import { OccupancyModule } from '../occupancy/occupancy.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { StaffModule } from '../staff/staff.module.js';
 import { PriceCheckController } from './controllers/price-check.controller.js';
@@ -30,6 +31,7 @@ import { PromotionReportService } from './services/promotion-report.service.js';
     DashboardModule,
     InventoryModule,
     LocationModule,
+    OccupancyModule,
     OrdersModule,
     StaffModule,
   ],

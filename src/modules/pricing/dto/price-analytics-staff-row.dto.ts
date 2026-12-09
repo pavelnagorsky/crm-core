@@ -13,7 +13,11 @@ export class PriceAnalyticsStaffRowDto {
   })
   staffId: string | null;
 
-  @ApiProperty({ type: String, nullable: true, description: 'null - "Без мастера".' })
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'null - "Без мастера".',
+  })
   name: string | null;
 
   @ApiProperty({ type: String, nullable: true })
@@ -34,11 +38,26 @@ export class PriceAnalyticsStaffRowDto {
   @ApiPrice()
   discounts: string;
 
-  @ApiPrice({ description: 'Part of discounts: custom prices below the price list.' })
+  @ApiPrice({
+    description: 'Part of discounts: custom prices below the price list.',
+  })
   customDiscounts: string;
 
   @ApiPrice()
   received: string;
+
+  @ApiProperty({
+    type: Number,
+    description: 'Distinct bookings and sales with a price lowered by hand.',
+  })
+  customDiscountBookingsCount: number;
+
+  @ApiProperty({
+    type: Number,
+    description:
+      'customDiscounts as a share of the price-list total (regular + surcharges), percent, one decimal.',
+  })
+  customDiscountPct: number;
 
   static fromRow(row: PriceAnalyticsStaffRow): PriceAnalyticsStaffRowDto {
     const dto = new PriceAnalyticsStaffRowDto();
@@ -52,6 +71,8 @@ export class PriceAnalyticsStaffRowDto {
     dto.discounts = MoneyUtils.format(row.discounts);
     dto.customDiscounts = MoneyUtils.format(row.customDiscounts);
     dto.received = MoneyUtils.format(row.received);
+    dto.customDiscountBookingsCount = row.customDiscountBookingsCount;
+    dto.customDiscountPct = row.customDiscountPct;
     return dto;
   }
 }

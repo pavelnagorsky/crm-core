@@ -50,7 +50,9 @@ export function priceAnalyticsTotals(
  * Distinct counts over the items with any discount reason and over those with any surcharge
  * reason (the total rows of the tabs); counted like the totals.
  */
-export function priceAnalyticsGroupCounts(items: readonly PriceAnalyticsItem[]): {
+export function priceAnalyticsGroupCounts(
+  items: readonly PriceAnalyticsItem[],
+): {
   discountsCounts: PriceAnalyticsCounts;
   surchargesCounts: PriceAnalyticsCounts;
 } {
@@ -70,10 +72,17 @@ export function priceAnalyticsGroupCounts(items: readonly PriceAnalyticsItem[]):
 export function priceAnalyticsReasonRows(
   items: readonly PriceAnalyticsItem[],
   rules: ReadonlyMap<string, PriceAnalyticsRuleInfo>,
-): { discounts: PriceAnalyticsReasonRow[]; surcharges: PriceAnalyticsReasonRow[] } {
+): {
+  discounts: PriceAnalyticsReasonRow[];
+  surcharges: PriceAnalyticsReasonRow[];
+} {
   const rows = new Map<
     string,
-    { change: PriceAnalyticsChange; items: PriceAnalyticsItem[]; amount: Prisma.Decimal }
+    {
+      change: PriceAnalyticsChange;
+      items: PriceAnalyticsItem[];
+      amount: Prisma.Decimal;
+    }
   >();
   for (const item of items)
     for (const change of item.changes) {
@@ -101,13 +110,24 @@ export function priceAnalyticsReasonRows(
           ...distinctCounts(row.items),
           amount: row.amount,
           sharePct: 0,
+          load: null,
         },
       };
     });
   return {
-    discounts: withShares(built.filter((row) => row.discount).map((row) => row.row)),
-    surcharges: withShares(built.filter((row) => !row.discount).map((row) => row.row)),
+    discounts: withShares(
+      built.filter((row) => row.discount).map((row) => row.row),
+    ),
+    surcharges: withShares(
+      built.filter((row) => !row.discount).map((row) => row.row),
+    ),
   };
+}
+
+function hasCustomDiscount(item: PriceAnalyticsItem): boolean {
+  return item.changes.some(
+    (change) => change.reason === PriceChangeReason.CUSTOM_PRICE_DOWN,
+  );
 }
 
 /** Per staff member or seller (null: none); zero rows left out; received desc, then name. */
@@ -125,23 +145,36 @@ export function priceAnalyticsStaffRows(
     .map(([staffId, staffItems]) => {
       const totals = priceAnalyticsTotals(staffItems);
       const info = staffId === null ? undefined : staff.get(staffId);
+      const customDiscounts = staffItems
+        .flatMap((item) => item.changes)
+        .filter(
+          (change) => change.reason === PriceChangeReason.CUSTOM_PRICE_DOWN,
+        )
+        .reduce((total, change) => total.plus(change.amount), ZERO);
       return {
         staffId,
         name:
           staffId === null
             ? null
-            : (info?.name ?? staffItems.find((item) => item.staffName)?.staffName ?? ''),
+            : (info?.name ??
+              staffItems.find((item) => item.staffName)?.staffName ??
+              ''),
         avatarUrl: info?.avatarUrl ?? null,
         bookingsCount: totals.bookingsCount,
         salesCount: totals.salesCount,
         regular: totals.regular,
         surcharges: totals.surcharges,
         discounts: totals.discounts,
-        customDiscounts: staffItems
-          .flatMap((item) => item.changes)
-          .filter((change) => change.reason === PriceChangeReason.CUSTOM_PRICE_DOWN)
-          .reduce((total, change) => total.plus(change.amount), ZERO),
+        customDiscounts,
         received: totals.received,
+        customDiscountBookingsCount: new Set(
+          staffItems
+            .filter((item) => hasCustomDiscount(item))
+            .map((item) => item.bookingId ?? item.orderId),
+        ).size,
+        customDiscountPct: totals.listTotal.isZero()
+          ? 0
+          : +customDiscounts.dividedBy(totals.listTotal).times(100).toFixed(1),
       };
     })
     .filter(
@@ -178,7 +211,8 @@ export function priceAnalyticsListItems(
     )
     .sort(
       (a, b) =>
-        b.at.getTime() - a.at.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        b.at.getTime() - a.at.getTime() ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     );
 }
 
@@ -191,7 +225,8 @@ export function withRuleNames(
     ...item,
     changes: item.changes.map((change) => {
       const rule =
-        change.ruleId !== null && PRICE_ANALYTICS_RULE_REASONS.has(change.reason)
+        change.ruleId !== null &&
+        PRICE_ANALYTICS_RULE_REASONS.has(change.reason)
           ? rules.get(change.ruleId)
           : undefined;
       return rule ? { ...change, name: rule.name } : change;
@@ -206,7 +241,10 @@ export function priceAnalyticsRuleIds(
   const ids = new Set<string>();
   for (const item of items)
     for (const change of item.changes)
-      if (change.ruleId !== null && PRICE_ANALYTICS_RULE_REASONS.has(change.reason))
+      if (
+        change.ruleId !== null &&
+        PRICE_ANALYTICS_RULE_REASONS.has(change.reason)
+      )
         ids.add(change.ruleId);
   return [...ids];
 }
@@ -263,7 +301,9 @@ function sortName(row: PriceAnalyticsReasonRow): string {
   }
 }
 
-function withShares(rows: PriceAnalyticsReasonRow[]): PriceAnalyticsReasonRow[] {
+function withShares(
+  rows: PriceAnalyticsReasonRow[],
+): PriceAnalyticsReasonRow[] {
   const total = rows.reduce((sum, row) => sum.plus(row.amount), ZERO);
   return rows
     .map((row) => ({

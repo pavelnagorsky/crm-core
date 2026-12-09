@@ -5,6 +5,7 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { DashboardRangeDto } from '../../dashboard/dto/dashboard-range.dto.js';
 import { DashboardRangeService } from '../../dashboard/services/dashboard-range.service.js';
+import { OccupancyReadService } from '../../occupancy/services/occupancy-read.service.js';
 import { OrdersFacade } from '../../orders/orders.facade.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import {
@@ -34,9 +35,13 @@ import {
   priceAnalyticsTotals,
   withRuleNames,
 } from '../rules/price-analytics-report.rules.js';
+import { PriceAnalyticsPromotionLoad } from '../interfaces/price-analytics-promotion-load.interface.js';
+import { PriceAnalyticsReasonRow } from '../interfaces/price-analytics-reason-row.interface.js';
+import { promotionWindow, windowOccupancy } from '../rules/promotion-load.js';
 import { PriceRulesService } from './price-rules.service.js';
 
 const MS_BEFORE_END = 1;
+const LOAD_BEFORE_DAYS = 28;
 
 /**
  * The discounts and surcharges report (docs/pricing-stage8-api.md): the bookings module
@@ -50,6 +55,7 @@ export class PriceAnalyticsService {
     private readonly orders: OrdersFacade,
     private readonly rules: PriceRulesService,
     private readonly staff: StaffService,
+    private readonly occupancy: OccupancyReadService,
   ) {}
 
   /** The block on the analytics page: totals, the previous period, reasons and staff. */
@@ -79,6 +85,12 @@ export class PriceAnalyticsService {
       this.ruleInfos(locationId, priceAnalyticsRuleIds(items)),
       this.staffInfos(locationId, items),
     ]);
+    const reasons = priceAnalyticsReasonRows(items, rules);
+    const discounts = await this.withLoads(
+      locationId,
+      reasons.discounts,
+      range,
+    );
     return {
       period: { from: range.from, to: range.to },
       previousPeriod: range.compareWithPrevious
@@ -87,7 +99,8 @@ export class PriceAnalyticsService {
       currency: range.currency,
       totals: priceAnalyticsTotals(items),
       previousTotals: previous === null ? null : priceAnalyticsTotals(previous),
-      ...priceAnalyticsReasonRows(items, rules),
+      ...reasons,
+      discounts,
       ...priceAnalyticsGroupCounts(items),
       staff: priceAnalyticsStaffRows(items, staff),
     };
@@ -219,6 +232,48 @@ export class PriceAnalyticsService {
           ? null
           : (staff.get(item.staffId)?.name ?? item.staffName),
     }));
+  }
+
+  /** Promotions with time intervals get the load of those hours: 4 weeks before the launch and the period. */
+  private async withLoads(
+    locationId: string,
+    rows: readonly PriceAnalyticsReasonRow[],
+    range: { from: Date; to: Date; timezone: string },
+  ): Promise<PriceAnalyticsReasonRow[]> {
+    const ids = rows.flatMap((row) => (row.rule ? [row.rule.id] : []));
+    const records = await this.rules.listRecordsByIds(locationId, ids);
+    const byId = new Map(records.map((record) => [record.id, record]));
+    const fromDay = TimeUtils.zonedDateStr(range.from, range.timezone);
+    const toDay = TimeUtils.zonedDateStr(
+      new Date(range.to.getTime() - MS_BEFORE_END),
+      range.timezone,
+    );
+    const after = await this.occupancy.calculateRange(
+      locationId,
+      fromDay,
+      toDay,
+    );
+    return Promise.all(
+      rows.map(async (row) => {
+        const record = row.rule ? byId.get(row.rule.id) : undefined;
+        const window = record ? promotionWindow(record) : null;
+        if (!record || !window) return row;
+        const launch = TimeUtils.zonedDateStr(record.createdAt, range.timezone);
+        const before = await this.occupancy.calculateRange(
+          locationId,
+          TimeUtils.addDaysStr(launch, -LOAD_BEFORE_DAYS),
+          TimeUtils.addDaysStr(launch, -1),
+        );
+        const load: PriceAnalyticsPromotionLoad = {
+          weekdays: window.weekdays,
+          fromMinute: window.fromMinute,
+          toMinute: window.toMinute,
+          beforePct: windowOccupancy(before.result.byHourOfWeek, window),
+          afterPct: windowOccupancy(after.result.byHourOfWeek, window),
+        };
+        return { ...row, load };
+      }),
+    );
   }
 
   private async ruleInfos(

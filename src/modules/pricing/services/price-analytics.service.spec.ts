@@ -10,7 +10,10 @@ const FROM = new Date('2026-11-01T00:00:00Z');
 const TO = new Date('2026-12-01T00:00:00Z');
 const NOW = new Date('2026-11-26T10:00:00Z');
 
-const item = (id: string, over: Partial<PriceAnalyticsItem> = {}): PriceAnalyticsItem => ({
+const item = (
+  id: string,
+  over: Partial<PriceAnalyticsItem> = {},
+): PriceAnalyticsItem => ({
   id,
   itemType: PriceAnalyticsItemType.SERVICE,
   source: PriceAnalyticsSource.BOOKING,
@@ -51,7 +54,8 @@ describe('PriceAnalyticsService', () => {
     getPriceAnalyticsItems: vi.fn(),
     countPriceAnalyticsCandidates: vi.fn(),
   };
-  const rules = { listByIds: vi.fn() };
+  const rules = { listByIds: vi.fn(), listRecordsByIds: vi.fn() };
+  const occupancy = { calculateRange: vi.fn() };
   const staff = { listInLocation: vi.fn() };
   const service = new PriceAnalyticsService(
     ranges as never,
@@ -59,6 +63,7 @@ describe('PriceAnalyticsService', () => {
     orders as never,
     rules as never,
     staff as never,
+    occupancy as never,
   );
 
   beforeEach(() => {
@@ -73,6 +78,10 @@ describe('PriceAnalyticsService', () => {
       timezone: 'Europe/Minsk',
     });
     rules.listByIds.mockResolvedValue([]);
+    rules.listRecordsByIds.mockResolvedValue([]);
+    occupancy.calculateRange.mockResolvedValue({
+      result: { byHourOfWeek: {} },
+    });
     staff.listInLocation.mockResolvedValue([]);
     bookings.getPriceAnalyticsItems.mockResolvedValue([]);
     orders.getPriceAnalyticsItems.mockResolvedValue([]);
@@ -92,7 +101,12 @@ describe('PriceAnalyticsService', () => {
       expect(orders.getPriceAnalyticsItems).not.toHaveBeenCalled();
       expect(bookings.countPriceAnalyticsCandidates).toHaveBeenCalledWith(
         'loc',
-        expect.objectContaining({ from: FROM, to: TO, now: NOW, changedOnly: true }),
+        expect.objectContaining({
+          from: FROM,
+          to: TO,
+          now: NOW,
+          changedOnly: true,
+        }),
       );
     });
 
@@ -129,7 +143,10 @@ describe('PriceAnalyticsService', () => {
       bookings.getPriceAnalyticsItems.mockResolvedValue([]);
       await service.exportItems(
         'loc',
-        { period: 'LAST_30D', itemType: PriceAnalyticsItemType.SERVICE } as never,
+        {
+          period: 'LAST_30D',
+          itemType: PriceAnalyticsItemType.SERVICE,
+        } as never,
         NOW,
       );
       expect(orders.countPriceAnalyticsCandidates).not.toHaveBeenCalled();
@@ -175,7 +192,11 @@ describe('PriceAnalyticsService', () => {
         { period: 'LAST_30D', compareWithPrevious: false } as never,
         NOW,
       );
-      expect(summary.totals).toMatchObject({ itemsCount: 3, bookingsCount: 1, salesCount: 1 });
+      expect(summary.totals).toMatchObject({
+        itemsCount: 3,
+        bookingsCount: 1,
+        salesCount: 1,
+      });
       expect(summary.discountsCounts).toEqual({
         itemsCount: 2,
         bookingsCount: 1,

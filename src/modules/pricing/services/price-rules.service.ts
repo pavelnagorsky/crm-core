@@ -96,6 +96,13 @@ export class PriceRulesService {
   }
 
   /** Rules of the location with these ids (archived included) for report rows; missing ids are absent. */
+  listRecordsByIds(
+    locationId: string,
+    ids: readonly string[],
+  ): Promise<PriceRuleRecord[]> {
+    return this.reads.listRecordsByIds(locationId, ids);
+  }
+
   listByIds(locationId: string, ids: readonly string[]): Promise<PriceRule[]> {
     return this.reads.listByIds(locationId, ids);
   }
