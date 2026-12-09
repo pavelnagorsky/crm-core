@@ -57,6 +57,7 @@ export class ClientCohortAggregatesService {
           ${this.cohortAggregates()}
         FROM visits v
         WHERE v."startAt" >= ${range.from}::timestamptz AT TIME ZONE 'UTC'
+          ${this.shownLocations(range.locationIds)}
         GROUP BY GROUPING SETS ((1), ())
         ORDER BY 1 ASC NULLS FIRST
       `,
@@ -155,6 +156,13 @@ export class ClientCohortAggregatesService {
     `;
   }
 
+  private shownLocations(locationIds: string[] | undefined): Prisma.Sql {
+    if (!locationIds) return Prisma.empty;
+    return locationIds.length
+      ? Prisma.sql`AND v."locationId" IN (${Prisma.join(locationIds)})`
+      : Prisma.sql`AND FALSE`;
+  }
+
   private completedVisitsCte(
     brandId: string,
     before: Date,
@@ -164,6 +172,7 @@ export class ClientCohortAggregatesService {
       WITH visits AS (
         SELECT
           b."clientId",
+          b."locationId",
           b."startAt",
           item_totals.revenue AS revenue,
           ROW_NUMBER() OVER (PARTITION BY b."clientId" ORDER BY b."startAt" ASC, b."id" ASC) AS visit_rank

@@ -82,6 +82,8 @@ export class AnalyticsRevenueService {
         abonementSales,
         loyaltyAdjustment,
       ),
+      bookingSnapshot,
+      productSeries,
     };
   }
 }
