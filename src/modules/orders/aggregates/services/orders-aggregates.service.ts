@@ -18,8 +18,11 @@ import { ProductSalesSeriesRange } from '../interfaces/product-sales-series-rang
 import { ProductSalesSeriesRow } from '../interfaces/product-sales-series-row.interface.js';
 import { ProductSalesSnapshot } from '../interfaces/product-sales-snapshot.interface.js';
 import { ProductSalesClientRow } from '../interfaces/product-sales-client-row.interface.js';
+import { ProductSalesProductRow } from '../interfaces/product-sales-product-row.interface.js';
+import { ProductStockRow } from '../interfaces/product-stock-row.interface.js';
 import { ProductSalesStaffRow } from '../interfaces/product-sales-staff-row.interface.js';
 import { SoldItemRange } from '../interfaces/sold-item-range.interface.js';
+import { orderLineReturnedQuantitySql } from '../../sql/order-line-return.sql.js';
 import {
   soldLineCostSql,
   soldLineTotalSql,
@@ -193,6 +196,68 @@ export class OrdersAggregatesService {
       grossProfit: MoneyUtils.decimal(row.grossProfit),
       buyerCount: Number(row.buyerCount),
       repeatBuyerCount: Number(row.repeatBuyerCount),
+    }));
+  }
+
+  /** Sold products of the range, net of returns. Lines without a product (catalogItemId) are left out. */
+  async productSalesByProduct(
+    range: ProductSalesRange,
+  ): Promise<ProductSalesProductRow[]> {
+    if (range.locationIds.length === 0) return [];
+    const rows = await this.db.$queryRaw<
+      Array<{
+        productId: string;
+        title: string;
+        quantity: string;
+        revenue: string;
+        cost: string | null;
+      }>
+    >(
+      Prisma.sql`
+        SELECT i."catalogItemId" AS "productId",
+               MAX(i."title") AS title,
+               SUM(i."quantity" - ${orderLineReturnedQuantitySql(Prisma.sql`i."id"`)})::text AS quantity,
+               COALESCE(SUM(${soldLineTotalSql('i')}), 0)::text AS revenue,
+               CASE WHEN bool_and(i."lineCostSnapshot" IS NOT NULL)
+                    THEN SUM(${soldLineCostSql('i')})::text END AS cost
+        ${this.soldItemsFrom(range)}
+          AND i."catalogItemId" IS NOT NULL
+        GROUP BY i."catalogItemId"
+      `,
+    );
+    return rows.map((row) => ({
+      productId: row.productId,
+      title: row.title,
+      quantity: MoneyUtils.decimal(row.quantity),
+      revenue: MoneyUtils.decimal(row.revenue),
+      cost: row.cost === null ? null : MoneyUtils.decimal(row.cost),
+    }));
+  }
+
+  /** What is on hand now and the reorder level of tracked products at the location. */
+  async productStock(
+    locationId: string,
+    productIds: string[],
+  ): Promise<ProductStockRow[]> {
+    if (productIds.length === 0) return [];
+    const rows = await this.db.$queryRaw<
+      Array<{ productId: string; quantity: string; reorderLevel: string }>
+    >(
+      Prisma.sql`
+        SELECT pl."productId" AS "productId",
+               COALESCE(ib."quantityOnHand", 0)::text AS quantity,
+               pl."reorderLevel"::text AS "reorderLevel"
+        FROM "ProductLocation" pl
+        LEFT JOIN "InventoryBalance" ib ON ib."productLocationId" = pl."id"
+        WHERE pl."locationId" = ${locationId}
+          AND pl."trackInventory"
+          AND pl."productId" IN (${Prisma.join(productIds)})
+      `,
+    );
+    return rows.map((row) => ({
+      productId: row.productId,
+      quantity: MoneyUtils.decimal(row.quantity),
+      reorderLevel: MoneyUtils.decimal(row.reorderLevel),
     }));
   }
 

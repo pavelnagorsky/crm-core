@@ -12,6 +12,8 @@ import { SeriesRow } from '../../interfaces/series-row.interface.js';
 import { ServiceCount } from '../../interfaces/service-count.interface.js';
 import { ChannelCount } from '../../interfaces/channel-count.interface.js';
 import { StaffCount } from '../../interfaces/staff-count.interface.js';
+import { IdleService } from '../../interfaces/idle-service.interface.js';
+import { ServiceSalesRow } from '../../interfaces/service-sales-row.interface.js';
 import { StaffServiceRevenue } from '../../interfaces/staff-service-revenue.interface.js';
 import { StaffVisitPerformance } from '../../interfaces/staff-visit-performance.interface.js';
 import { TrafficSourceTotals } from '../../interfaces/traffic-source-totals.interface.js';
@@ -306,6 +308,77 @@ export class BookingsAggregatesService {
       serviceTitle: row.serviceTitle,
       revenue: MoneyUtils.decimal(row.revenue),
     }));
+  }
+
+  /** Completed visits: every service with its category, count, revenue and discounted items. */
+  async serviceSales(range: AggregateRange): Promise<ServiceSalesRow[]> {
+    const rows = await this.db.$queryRaw<
+      Array<{
+        serviceId: string;
+        title: string;
+        categoryId: string | null;
+        categoryName: string | null;
+        count: bigint;
+        revenue: string;
+        discounted: bigint;
+      }>
+    >(
+      Prisma.sql`
+        SELECT bi."serviceId" AS "serviceId",
+               MAX(bi."serviceTitle") AS title,
+               s."categoryId" AS "categoryId",
+               MAX(c."name") AS "categoryName",
+               COUNT(*)::bigint AS count,
+               COALESCE(SUM(COALESCE(bi."customPrice", bi."chargedPrice")), 0)::text AS revenue,
+               COUNT(*) FILTER (
+                 WHERE bi."discountTotal" > 0
+                    OR (bi."customPrice" IS NOT NULL AND bi."customPrice" < bi."listPrice")
+               )::bigint AS discounted
+        FROM "Booking" b
+        JOIN "BookingItem" bi ON bi."bookingId" = b."id"
+        JOIN "Service" s ON s."id" = bi."serviceId"
+        LEFT JOIN "ServiceCategory" c ON c."id" = s."categoryId"
+        WHERE ${whereClause(range, [BookingStatus.COMPLETED])}
+          AND ${itemScopeClause(range, 'bi')}
+        GROUP BY bi."serviceId", s."categoryId"
+      `,
+    );
+    return rows.map((row) => ({
+      serviceId: row.serviceId,
+      title: row.title,
+      categoryId: row.categoryId,
+      categoryName: row.categoryName,
+      count: Number(row.count),
+      revenue: MoneyUtils.decimal(row.revenue),
+      discounted: Number(row.discounted),
+    }));
+  }
+
+  /** Active services of the location that nobody booked in the range (cancelled bookings do not count). */
+  async idleServices(
+    locationId: string,
+    range: { from: Date; to: Date },
+  ): Promise<IdleService[]> {
+    const rows = await this.db.$queryRaw<Array<{ id: string; title: string }>>(
+      Prisma.sql`
+        SELECT s."id", s."title"
+        FROM "Service" s
+        WHERE s."locationId" = ${locationId}
+          AND s."status"::text = 'ACTIVE'
+          AND NOT EXISTS (
+            SELECT 1
+            FROM "BookingItem" bi
+            JOIN "Booking" b ON b."id" = bi."bookingId"
+            WHERE bi."serviceId" = s."id"
+              AND b."deletedAt" IS NULL
+              AND b."status"::text <> ${BookingStatus.CANCELLED}
+              AND b."startAt" >= ${range.from}::timestamptz AT TIME ZONE 'UTC'
+              AND b."startAt" <  ${range.to}::timestamptz AT TIME ZONE 'UTC'
+          )
+        ORDER BY s."title" ASC
+      `,
+    );
+    return rows.map((row) => ({ serviceId: row.id, title: row.title }));
   }
 
   /**
