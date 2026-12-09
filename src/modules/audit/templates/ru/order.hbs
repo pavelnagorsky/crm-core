@@ -1,5 +1,5 @@
 <p>
-  {{#if (eq eventType 'ORDER_CREATED')}}Продажа №{{payload.number}} создана{{/if}}
+  {{#if (eq eventType 'ORDER_CREATED')}}Продажа{{#if payload.number}} №{{payload.number}}{{/if}} создана{{/if}}
   {{#if (eq eventType 'ORDER_UPDATED')}}Изменён заказ{{/if}}
   {{#if (eq eventType 'ORDER_ITEM_CONFIRMED')}}Позиция заказа подтверждена{{/if}}
   {{#if (eq eventType 'ORDER_ITEM_REVERSED')}}Возврат товара{{/if}}

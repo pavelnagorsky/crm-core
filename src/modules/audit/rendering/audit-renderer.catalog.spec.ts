@@ -34,6 +34,23 @@ describe('AuditRenderer catalog and booking labels', () => {
     expect(html).toContain('9 дек. 2026, 00:30-01:30, 28,00 BYN');
   });
 
+  it('shows the booking number only when the entry has one', () => {
+    const render = (payload: Record<string, unknown>) =>
+      renderer.render(
+        log({
+          entityType: AuditEntity.BOOKING,
+          eventType: AuditEvent.BOOKING_CREATED,
+          payload: { serviceName: 'Стрижка', price: '28.00', currency: 'BYN', ...payload },
+        }),
+        'ru',
+        'Europe/Minsk',
+      );
+
+    expect(render({ number: 412 })).toContain('Запись №412 создана');
+    expect(render({})).toContain('Запись создана');
+    expect(render({})).not.toContain('№');
+  });
+
   it('shows a calendar block wall time as stored, on any location clock', () => {
     const html = renderer.render(
       log({

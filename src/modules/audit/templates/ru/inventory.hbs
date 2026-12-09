@@ -1,7 +1,7 @@
 <p>
-  {{#if (eq eventType "INVENTORY_DOCUMENT_CREATED")}}{{#if (eq payload.type "RECEIPT")}}Приход №{{payload.number}} создан{{else if (eq payload.type "WRITE_OFF")}}Списание №{{payload.number}} создано{{else if (eq payload.type "TRANSFER")}}Перемещение №{{payload.number}} создано{{else}}Корректировка №{{payload.number}} создана{{/if}}{{/if}}
+  {{#if (eq eventType "INVENTORY_DOCUMENT_CREATED")}}{{#if (eq payload.type "RECEIPT")}}Приход{{#if payload.number}} №{{payload.number}}{{/if}} создан{{else if (eq payload.type "WRITE_OFF")}}Списание{{#if payload.number}} №{{payload.number}}{{/if}} создано{{else if (eq payload.type "TRANSFER")}}Перемещение{{#if payload.number}} №{{payload.number}}{{/if}} создано{{else}}Корректировка{{#if payload.number}} №{{payload.number}}{{/if}} создана{{/if}}{{/if}}
   {{#if (eq eventType "INVENTORY_DOCUMENT_UPDATED")}}Изменён складской документ{{/if}}
-  {{#if (eq eventType "INVENTORY_DOCUMENT_POSTED")}}{{#if (eq payload.type "RECEIPT")}}Приход №{{payload.number}} проведён{{else if (eq payload.type "WRITE_OFF")}}Списание №{{payload.number}} проведено{{else if (eq payload.type "TRANSFER")}}Перемещение №{{payload.number}} проведено{{else}}Корректировка №{{payload.number}} проведена{{/if}}{{/if}}
+  {{#if (eq eventType "INVENTORY_DOCUMENT_POSTED")}}{{#if (eq payload.type "RECEIPT")}}Приход{{#if payload.number}} №{{payload.number}}{{/if}} проведён{{else if (eq payload.type "WRITE_OFF")}}Списание{{#if payload.number}} №{{payload.number}}{{/if}} проведено{{else if (eq payload.type "TRANSFER")}}Перемещение{{#if payload.number}} №{{payload.number}}{{/if}} проведено{{else}}Корректировка{{#if payload.number}} №{{payload.number}}{{/if}} проведена{{/if}}{{/if}}
   {{#if (eq eventType "INVENTORY_DOCUMENT_VOIDED")}}Отменён складской документ{{/if}}
   {{#if payload.type}}: {{payload.type}}{{/if}}
   {{#if payload.itemCount}}, позиций: {{payload.itemCount}}{{/if}}
