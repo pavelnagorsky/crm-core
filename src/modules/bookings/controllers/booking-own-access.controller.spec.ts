@@ -59,6 +59,7 @@ describe('Staff booking API', () => {
     bookings as never,
     bookings as never,
     {} as never,
+    {} as never,
   );
   const payments = new BookingPaymentController(
     bookings as never,

@@ -13,6 +13,7 @@ import { BLOCK_CONFLICTS_MAX_ITEMS } from '../../../calendar/constants/block-con
 import { BlockConflictView } from '../../../calendar/interfaces/block-conflict-view.interface.js';
 import { BlockConflicts } from '../../../calendar/interfaces/block-conflicts.interface.js';
 import { BlockInterval } from '../../../calendar/interfaces/block-interval.interface.js';
+import { BULK_BOOKINGS_MAX } from '../../constants/bulk-bookings.constants.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { PaymentStatus } from '../../../payments/enums/payment-status.enum.js';
 import { paymentStatusOf } from '../../../payments/rules/payment-state.rules.js';
@@ -109,7 +110,7 @@ export class BookingCalendarReadService {
     locationId: string,
     intervals: readonly BlockInterval[],
   ): Promise<BlockConflicts> {
-    if (intervals.length === 0) return { items: [], total: 0 };
+    if (intervals.length === 0) return { items: [], total: 0, bookingIds: [] };
     const rows = await this.db.bookingItem.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
@@ -170,6 +171,9 @@ export class BookingCalendarReadService {
     return {
       items: conflicts.slice(0, BLOCK_CONFLICTS_MAX_ITEMS),
       total: conflicts.length,
+      bookingIds: [
+        ...new Set(conflicts.map((conflict) => conflict.bookingId)),
+      ].slice(0, BULK_BOOKINGS_MAX),
     };
   }
 

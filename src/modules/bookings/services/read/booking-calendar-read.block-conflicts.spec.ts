@@ -81,6 +81,7 @@ describe('BookingCalendarReadService.visitsOverlapping', () => {
     ]);
     expect(conflicts).toEqual({
       total: 2,
+      bookingIds: ['b1', 'b2'],
       items: [
         {
           bookingId: 'b1',
@@ -101,6 +102,7 @@ describe('BookingCalendarReadService.visitsOverlapping', () => {
     await expect(service.visitsOverlapping('location', [])).resolves.toEqual({
       items: [],
       total: 0,
+      bookingIds: [],
     });
     expect(db.bookingItem.findMany).not.toHaveBeenCalled();
   });

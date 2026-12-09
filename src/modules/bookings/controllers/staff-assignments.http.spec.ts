@@ -36,6 +36,7 @@ import { BookingPaymentReadService } from '../services/read/booking-payment-read
 import { BookingSummaryReadService } from '../services/read/booking-summary-read.service.js';
 import { BookingReadService } from '../services/read/booking-read.service.js';
 import { BookingLifecycleService } from '../services/write/booking-lifecycle.service.js';
+import { BookingBulkActionsService } from '../services/write/booking-bulk-actions.service.js';
 import { BookingSetupService } from '../services/setup/booking-setup.service.js';
 
 describe('Staff assignment HTTP contract', () => {
@@ -96,6 +97,7 @@ describe('Staff assignment HTTP contract', () => {
           BookingHistoryReadService,
           BookingPaymentReadService,
           BookingLifecycleService,
+          BookingBulkActionsService,
           BookingSummaryReadService,
           BookingCommands,
           BookingSelectionService,

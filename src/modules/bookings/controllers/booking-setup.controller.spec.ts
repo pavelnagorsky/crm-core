@@ -39,6 +39,7 @@ import { BookingPriceRuleStatsService } from '../services/read/booking-price-rul
 import { BookingStaffingPreviewService } from '../services/booking-staffing-preview.service.js';
 import { BookingPaymentService } from '../services/write/booking-payment.service.js';
 import { BookingLifecycleService } from '../services/write/booking-lifecycle.service.js';
+import { BookingBulkActionsService } from '../services/write/booking-bulk-actions.service.js';
 import { BookingMutationService } from '../services/write/booking-mutation.service.js';
 import { BookingsController } from './bookings.controller.js';
 import { BookingAbonementReleaseService } from '../services/write/booking-abonement-release.service.js';
@@ -161,6 +162,7 @@ describe('Public booking setup products (HTTP)', () => {
         { provide: BookingReadService, useValue: {} },
         { provide: BookingMutationService, useValue: {} },
         { provide: BookingLifecycleService, useValue: {} },
+        { provide: BookingBulkActionsService, useValue: {} },
         { provide: BookingSummaryReadService, useValue: {} },
         { provide: BookingCommands, useValue: {} },
         { provide: BookingClientTokenService, useValue: {} },

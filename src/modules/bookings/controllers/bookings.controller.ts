@@ -90,6 +90,10 @@ import { BookingHistoryReadService } from '../services/read/booking-history-read
 import { BookingPaymentReadService } from '../services/read/booking-payment-read.service.js';
 import { BookingReadService } from '../services/read/booking-read.service.js';
 import { BookingLifecycleService } from '../services/write/booking-lifecycle.service.js';
+import { BookingBulkActionsService } from '../services/write/booking-bulk-actions.service.js';
+import { BulkBookingIdsDto } from '../dto/bulk-booking-ids.dto.js';
+import { BulkBookingResultDto } from '../dto/bulk-booking-result.dto.js';
+import { BulkCancelBookingsDto } from '../dto/bulk-cancel-bookings.dto.js';
 import { servicesTotal } from '../rules/booking-services-total.rules.js';
 import {
   BookingReviewRequestReadService,
@@ -120,10 +124,49 @@ export class BookingsController {
     private readonly history: BookingHistoryReadService,
     private readonly paymentReads: BookingPaymentReadService,
     private readonly lifecycle: BookingLifecycleService,
+    private readonly bulk: BookingBulkActionsService,
     private readonly bookingSummary: BookingSummaryReadService,
   ) {}
 
   // ─── Owner / Staff ────────────────────────────────────────────────────────────
+
+  @ApiOperation({
+    summary: 'Confirm several waiting bookings',
+    description:
+      'Each booking is its own step: a refused one is listed in skipped with its reason and does not stop the others. A booking that is already confirmed counts as done.',
+  })
+  @ApiOkResponse({ type: ApiResponse(BulkBookingResultDto) })
+  @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])
+  @Post('locations/:locationId/bookings/confirm')
+  @HttpCode(HttpStatus.OK)
+  async confirmMany(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Body() dto: BulkBookingIdsDto,
+    @TokenPayload() tokenPayload: TokenPayloadDto,
+  ): Promise<BaseResponseDto<BulkBookingResultDto>> {
+    return BaseResponseDto.success(
+      await this.bulk.confirm(locationId, dto.bookingIds, tokenPayload),
+    );
+  }
+
+  @ApiOperation({
+    summary: 'Cancel several bookings',
+    description:
+      'Each booking is its own step: a refused one is listed in skipped with its reason and does not stop the others.',
+  })
+  @ApiOkResponse({ type: ApiResponse(BulkBookingResultDto) })
+  @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])
+  @Post('locations/:locationId/bookings/cancel')
+  @HttpCode(HttpStatus.OK)
+  async cancelMany(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Body() dto: BulkCancelBookingsDto,
+    @TokenPayload() tokenPayload: TokenPayloadDto,
+  ): Promise<BaseResponseDto<BulkBookingResultDto>> {
+    return BaseResponseDto.success(
+      await this.bulk.cancel(locationId, dto, tokenPayload),
+    );
+  }
 
   @ApiOperation({
     summary:

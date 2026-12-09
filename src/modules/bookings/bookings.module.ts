@@ -33,6 +33,7 @@ import { BookingClientTokenModule } from './booking-client-token.module.js';
 import { BookingClientService } from './services/booking-client.service.js';
 import { BookingLinkTokenService } from './services/booking-link-token.service.js';
 import { BookingAccessService } from './services/booking-access.service.js';
+import { BookingBulkActionsService } from './services/write/booking-bulk-actions.service.js';
 import { BookingCronService } from './services/booking-cron.service.js';
 import { BookingRequestsUnansweredCron } from './services/booking-requests-unanswered.cron.js';
 import { BookingEventsService } from './services/booking-events.service.js';
@@ -130,6 +131,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingStatusStepWriter,
     BookingWriteLockService,
     BookingLifecycleService,
+    BookingBulkActionsService,
     BookingRescheduleService,
     BookingClientLinkService,
     BookingAbonementReleaseService,

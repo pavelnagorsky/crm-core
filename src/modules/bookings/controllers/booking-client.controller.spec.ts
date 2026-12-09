@@ -28,6 +28,7 @@ import { BookingPaymentReadService } from '../services/read/booking-payment-read
 import { BookingSummaryReadService } from '../services/read/booking-summary-read.service.js';
 import { BookingReadService } from '../services/read/booking-read.service.js';
 import { BookingLifecycleService } from '../services/write/booking-lifecycle.service.js';
+import { BookingBulkActionsService } from '../services/write/booking-bulk-actions.service.js';
 import { BookingClientController } from './booking-client.controller.js';
 import { BookingLinkController } from './booking-link.controller.js';
 import { BookingLinkTokenService } from '../services/booking-link-token.service.js';
@@ -102,6 +103,7 @@ describe('Client booking API (HTTP)', () => {
           BookingHistoryReadService,
           BookingPaymentReadService,
           BookingLifecycleService,
+          BookingBulkActionsService,
           BookingSummaryReadService,
         ].map((provide) => ({ provide, useValue: {} })),
         {
