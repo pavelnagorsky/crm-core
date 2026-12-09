@@ -15,6 +15,7 @@ const DIGITS: Record<MetricUnit, number> = {
   [MetricUnit.COUNT]: 0,
   [MetricUnit.MINUTES]: 0,
   [MetricUnit.HOURS]: 1,
+  [MetricUnit.DAYS]: 1,
 };
 
 /** Builds the `AnalyticsKpiDto` every analytics tab shares, and the timeline its series run on. */

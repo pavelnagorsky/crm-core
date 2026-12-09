@@ -4,6 +4,10 @@ import { ClientsModule } from '../clients.module.js';
 import { BookingsAggregatesModule } from '../../bookings/aggregates/bookings-aggregates.module.js';
 import { DashboardModule } from '../../dashboard/dashboard.module.js';
 import { OrdersAggregatesModule } from '../../orders/aggregates/orders-aggregates.module.js';
+import { LocationModule } from '../../location/location.module.js';
+import { ClientsReportController } from './controllers/clients-report.controller.js';
+import { ClientsReportFactory } from './factories/clients-report.factory.js';
+import { ClientsReportService } from './services/clients-report.service.js';
 import { ClientsAnalyticsController } from './controllers/clients-analytics.controller.js';
 import { ClientsAnalyticsService } from './services/clients-analytics.service.js';
 
@@ -13,9 +17,10 @@ import { ClientsAnalyticsService } from './services/clients-analytics.service.js
     ClientsModule,
     DashboardModule,
     I18nModule,
+    LocationModule,
     OrdersAggregatesModule,
   ],
-  controllers: [ClientsAnalyticsController],
-  providers: [ClientsAnalyticsService],
+  controllers: [ClientsAnalyticsController, ClientsReportController],
+  providers: [ClientsAnalyticsService, ClientsReportFactory, ClientsReportService],
 })
 export class ClientsAnalyticsModule {}

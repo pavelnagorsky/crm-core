@@ -4,4 +4,5 @@ export enum MetricUnit {
   PERCENT = 'percent',
   MINUTES = 'minutes',
   HOURS = 'hours',
+  DAYS = 'days',
 }

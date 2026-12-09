@@ -97,7 +97,7 @@ function period(from: Date, to: Date, factor: number): AnalyticsPeriodData {
           bucket: from,
           newVisits: 1,
           returningVisits: 3,
-          activeClients: 3,
+            activeClients: 3,
           revenue: money('0'),
         },
       ],

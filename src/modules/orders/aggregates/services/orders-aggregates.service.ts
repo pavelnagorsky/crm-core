@@ -17,6 +17,7 @@ import { ProductSalesRange } from '../interfaces/product-sales-range.interface.j
 import { ProductSalesSeriesRange } from '../interfaces/product-sales-series-range.interface.js';
 import { ProductSalesSeriesRow } from '../interfaces/product-sales-series-row.interface.js';
 import { ProductSalesSnapshot } from '../interfaces/product-sales-snapshot.interface.js';
+import { ProductSalesClientRow } from '../interfaces/product-sales-client-row.interface.js';
 import { ProductSalesStaffRow } from '../interfaces/product-sales-staff-row.interface.js';
 import { SoldItemRange } from '../interfaces/sold-item-range.interface.js';
 import {
@@ -221,6 +222,28 @@ export class OrdersAggregatesService {
       staffId: row.staffId,
       staffName: row.staffName,
       orderCount: Number(row.orderCount),
+      revenue: MoneyUtils.decimal(row.revenue),
+    }));
+  }
+
+  /** Product sales of [from, to) summed per client, for the sales that name a client. */
+  async productSalesByClient(
+    range: ClientSalesRange,
+  ): Promise<ProductSalesClientRow[]> {
+    if (range.locationIds.length === 0) return [];
+    const rows = await this.db.$queryRaw<
+      Array<{ clientId: string; revenue: string }>
+    >(
+      Prisma.sql`
+        SELECT o."clientId" AS "clientId",
+               COALESCE(SUM(${soldLineTotalSql('i')}), 0)::text AS revenue
+        ${this.soldItemsFrom(range)}
+          AND o."clientId" IS NOT NULL
+        GROUP BY o."clientId"
+      `,
+    );
+    return rows.map((row) => ({
+      clientId: row.clientId,
       revenue: MoneyUtils.decimal(row.revenue),
     }));
   }

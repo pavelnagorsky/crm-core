@@ -6,6 +6,7 @@ import { ClientAcquisitionReadService } from './services/client-acquisition-read
 import { ClientBookingStatsService } from './services/client-booking-stats.service.js';
 import { ClientCohortAggregatesService } from './services/client-cohort-aggregates.service.js';
 import { ClientDiscountStatsService } from './services/client-discount-stats.service.js';
+import { ClientReportAggregatesService } from './services/client-report-aggregates.service.js';
 import { ClientRevenueAggregatesService } from './services/client-revenue-aggregates.service.js';
 import { StaffBookingHistoryService } from './services/staff-booking-history.service.js';
 
@@ -18,6 +19,7 @@ import { StaffBookingHistoryService } from './services/staff-booking-history.ser
     ClientBookingStatsService,
     ClientCohortAggregatesService,
     ClientDiscountStatsService,
+    ClientReportAggregatesService,
     ClientRevenueAggregatesService,
     StaffBookingHistoryService,
   ],
@@ -28,6 +30,7 @@ import { StaffBookingHistoryService } from './services/staff-booking-history.ser
     ClientBookingStatsService,
     ClientCohortAggregatesService,
     ClientDiscountStatsService,
+    ClientReportAggregatesService,
     ClientRevenueAggregatesService,
     StaffBookingHistoryService,
   ],
