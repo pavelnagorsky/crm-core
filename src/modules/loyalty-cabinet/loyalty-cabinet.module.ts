@@ -29,6 +29,8 @@ import { OrdersModule } from '../orders/orders.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
 import { LOYALTY_EXPIRY_HANDLERS } from './constants/loyalty-cabinet.constants.js';
 import { LoyaltyExpiringController } from './controllers/loyalty-expiring.controller.js';
+import { LoyaltyExportController } from './controllers/loyalty-export.controller.js';
+import { LoyaltyExportFactory } from './factories/loyalty-export.factory.js';
 import { LoyaltyExpiryRemindersController } from './controllers/loyalty-expiry-reminders.controller.js';
 import { LoyaltyExpiringReadService } from './services/loyalty-expiring-read.service.js';
 import { LoyaltyExpiryRemindersService } from './services/loyalty-expiry-reminders.service.js';
@@ -66,9 +68,11 @@ import { LoyaltyAccountEventsService } from './services/loyalty-account-events.s
     AbonementsController,
     ClientAbonementsController,
     LoyaltyExpiringController,
+    LoyaltyExportController,
     LoyaltyExpiryRemindersController,
   ],
   providers: [
+    LoyaltyExportFactory,
     AccountOperationsService,
     LoyaltyAccountEventsService,
     LoyaltyExpiryJob,

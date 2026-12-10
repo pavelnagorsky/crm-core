@@ -11,6 +11,7 @@ import { LoyaltyAnalyticsController } from './controllers/loyalty-analytics.cont
 import { DashboardController } from './controllers/dashboard.controller.js';
 import { DashboardFacade } from './dashboard.facade.js';
 import { AnalyticsKpiFactory } from './factories/analytics-kpi.factory.js';
+import { AnalyticsOverviewExportFactory } from './factories/analytics-overview-export.factory.js';
 import { AnalyticsOverviewFactory } from './factories/analytics-overview.factory.js';
 import { DashboardBucketFactory } from './factories/dashboard-bucket.factory.js';
 import { DashboardMetricFactory } from './factories/dashboard-metric.factory.js';
@@ -42,6 +43,7 @@ import { FinanceSummaryService } from './services/finance-summary.service.js';
   providers: [
     AnalyticsKpiFactory,
     AnalyticsOverviewFactory,
+    AnalyticsOverviewExportFactory,
     AnalyticsOverviewService,
     LocationLoyaltyAnalyticsService,
     LoyaltyReportFactory,
@@ -62,6 +64,7 @@ import { FinanceSummaryService } from './services/finance-summary.service.js';
     DashboardMetricFactory,
     DashboardSeriesFactory,
     AnalyticsRevenueService,
+    LocationLoyaltyAnalyticsService,
   ],
 })
 export class DashboardModule {}

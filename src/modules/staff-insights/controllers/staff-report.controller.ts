@@ -1,10 +1,22 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Query,
+  Res,
+  StreamableFile,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
+import type { DownloadResponse } from '../../../shared/export/xlsx-download.js';
+import { xlsxDownload } from '../../../shared/export/xlsx-download.js';
+import { XlsxUtils } from '../../../shared/xlsx/xlsx.utils.js';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { Claim } from '../../access/enums/claim.enum.js';
@@ -15,12 +27,15 @@ import { AnalyticsStaffDto } from '../dto/analytics-staff.dto.js';
 import { StaffReportFactory } from '../factories/staff-report.factory.js';
 import { StaffReportService } from '../services/staff-report.service.js';
 
+import { StaffExportFactory } from '../factories/staff-export.factory.js';
+
 @ApiTags('Staff insights')
 @Controller('locations/:locationId/analytics')
 export class StaffReportController {
   constructor(
     private readonly report: StaffReportService,
     private readonly factory: StaffReportFactory,
+    private readonly exports: StaffExportFactory,
   ) {}
 
   @ApiOperation({
@@ -40,6 +55,30 @@ export class StaffReportController {
   ): Promise<BaseResponseDto<AnalyticsStaffDto>> {
     return BaseResponseDto.success(
       this.factory.build(await this.report.read(locationId, dto)),
+    );
+  }
+
+  @ApiOperation({
+    summary: 'Staff report of the location over a period as xlsx',
+    description:
+      'One sheet "Отчёт" with the blocks of the screen: period, headline numbers, the masters with the total, occupancy by week and what makes the revenue of each master. With compareWithPrevious=false the previous period columns are left out.',
+  })
+  @ApiProduces(XlsxUtils.mimeType)
+  @ApiOkResponse({ description: 'xlsx analitika-mastera-<from>-<to>.xlsx' })
+  @ApiBadRequestResponse({
+    description: 'DASHBOARD_CUSTOM_RANGE_REQUIRED or _INVALID',
+  })
+  @Permissions(Read(Claim.ANALYTICS_LOCATION))
+  @Get('staff/export')
+  async export(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Query() dto: DashboardRangeDto,
+    @Res({ passthrough: true }) res: DownloadResponse,
+  ): Promise<StreamableFile> {
+    const data = await this.report.read(locationId, dto);
+    return xlsxDownload(
+      res,
+      this.exports.build(this.factory.build(data), data.range),
     );
   }
 }

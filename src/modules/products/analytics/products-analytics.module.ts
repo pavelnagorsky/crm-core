@@ -18,5 +18,6 @@ import { ProductsAnalyticsWidgetFactory } from './factories/products-analytics-w
     ProductsReportFactory,
     ProductsReportService,
   ],
+  exports: [ProductsReportFactory, ProductsReportService],
 })
 export class ProductsAnalyticsModule {}

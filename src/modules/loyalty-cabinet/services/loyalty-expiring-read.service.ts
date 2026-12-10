@@ -5,6 +5,7 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { formatCertificateCode } from '../../loyalty/rules/certificate-code.rules.js';
 import { certificateToday } from '../../loyalty/rules/certificate-validity.rules.js';
+import { LOYALTY_EXPIRING_DEFAULT_DAYS } from '../constants/loyalty-cabinet.constants.js';
 import { ExpiringAccountItemDto } from '../dto/expiring-account-item.dto.js';
 import { ExpiringRequestDto } from '../dto/expiring-request.dto.js';
 import { ExpiringResponseDto } from '../dto/expiring-response.dto.js';
@@ -45,6 +46,15 @@ export class LoyaltyExpiringReadService {
         remind: ExpiryRemindSummaryDto.fromSummary(expiryRemindSummary(rows, now)),
       },
     );
+  }
+
+  /** Every account of the list, the nearest first: the export takes them all. */
+  all(
+    locationId: string,
+    days = LOYALTY_EXPIRING_DEFAULT_DAYS,
+    now = new Date(),
+  ): Promise<ExpiringAccountRow[]> {
+    return this.rows(locationId, days, now);
   }
 
   private async rows(

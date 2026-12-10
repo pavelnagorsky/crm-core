@@ -6,6 +6,7 @@ import { DashboardModule } from '../../dashboard/dashboard.module.js';
 import { OrdersAggregatesModule } from '../../orders/aggregates/orders-aggregates.module.js';
 import { LocationModule } from '../../location/location.module.js';
 import { ClientsReportController } from './controllers/clients-report.controller.js';
+import { ClientsExportFactory } from './factories/clients-export.factory.js';
 import { ClientsReportFactory } from './factories/clients-report.factory.js';
 import { ClientsReportService } from './services/clients-report.service.js';
 import { ClientsAnalyticsController } from './controllers/clients-analytics.controller.js';
@@ -21,6 +22,11 @@ import { ClientsAnalyticsService } from './services/clients-analytics.service.js
     OrdersAggregatesModule,
   ],
   controllers: [ClientsAnalyticsController, ClientsReportController],
-  providers: [ClientsAnalyticsService, ClientsReportFactory, ClientsReportService],
+  providers: [
+    ClientsAnalyticsService,
+    ClientsExportFactory,
+    ClientsReportFactory,
+    ClientsReportService,
+  ],
 })
 export class ClientsAnalyticsModule {}

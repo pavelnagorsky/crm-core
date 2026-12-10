@@ -13,6 +13,7 @@ import { StaffModule } from '../staff/staff.module.js';
 import { StaffReportController } from './controllers/staff-report.controller.js';
 import { StaffPerformanceController } from './controllers/staff-performance.controller.js';
 import { StaffStatusImpactController } from './controllers/staff-status-impact.controller.js';
+import { StaffExportFactory } from './factories/staff-export.factory.js';
 import { StaffReportFactory } from './factories/staff-report.factory.js';
 import { StaffReportService } from './services/staff-report.service.js';
 import { StaffPerformanceService } from './services/staff-performance.service.js';
@@ -33,9 +34,14 @@ import { StaffStatusImpactService } from './services/staff-status-impact.service
     ReviewsModule,
     StaffModule,
   ],
-  controllers: [StaffPerformanceController, StaffReportController, StaffStatusImpactController],
+  controllers: [
+    StaffPerformanceController,
+    StaffReportController,
+    StaffStatusImpactController,
+  ],
   providers: [
     StaffPerformanceService,
+    StaffExportFactory,
     StaffReportFactory,
     StaffReportService,
     StaffStatusImpactService,
