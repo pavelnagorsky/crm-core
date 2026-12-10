@@ -1,11 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsDateString,
   IsOptional,
   IsString,
   IsUUID,
   MaxLength,
 } from 'class-validator';
+import { ParseBoolean } from '../../../shared/transforms/parse-boolean.transform.js';
 import { IsCalendarDate } from '../../../shared/time/decorators/is-calendar-date.validator.js';
 
 export class OrderStatusCountsRequestDto {
@@ -61,4 +63,15 @@ export class OrderStatusCountsRequestDto {
   @IsOptional()
   @IsCalendarDate()
   dateTo?: string;
+
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    description:
+      'Only active orders of the payment tracking period with something due and no payment mark',
+  })
+  @IsOptional()
+  @ParseBoolean()
+  @IsBoolean()
+  paymentUnmarked?: boolean;
 }

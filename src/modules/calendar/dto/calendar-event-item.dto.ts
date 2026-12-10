@@ -29,9 +29,8 @@ export class CalendarEventItemDto {
     enum: PaymentStatus,
     enumName: 'PaymentStatus',
     nullable: true,
-    deprecated: true,
     description:
-      'Deprecated: cards no longer show payment and the field goes away. Payment status of the visit, the same on every card of a booking. Null for blocks and integration events. NOT_SPECIFIED is worth a mark only on past or completed visits. NOT_TRACKED: the visit is out of payment tracking (tracking disabled or the visit started before Location.paymentTrackingSince), show nothing.',
+      'Payment status of the visit, the same on every card of a booking. Null for blocks and integration events. NOT_SPECIFIED is worth a mark only on past or completed visits. NOT_TRACKED: the visit is out of payment tracking (tracking disabled or the visit started before Location.paymentTrackingSince), show nothing.',
   })
   paymentStatus: PaymentStatus | null;
 

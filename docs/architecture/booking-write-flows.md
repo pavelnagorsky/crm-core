@@ -198,7 +198,7 @@ with search and export) and returns:
 ## Calendar items and grid
 
 Calendar booking items carry `hasClientComment` (non-empty notes) and `isOnline` (channel
-not MANUAL); `paymentStatus` is deprecated. The grid bounds come from the shifts of the
+not MANUAL); `paymentStatus` stays (payment reminders on the card). The grid bounds come from the shifts of the
 visible days; on days without shifts they come from the location's shifts within 14 days,
 else 09:00-21:00, and are widened by visits outside them (a visit past midnight runs to
 23:59).

@@ -47,8 +47,9 @@ export class OrderPersistenceService {
     locationId: string,
     dto: OrderSearchRequestDto,
     timezone?: string,
+    unmarkedOrderIds?: readonly string[],
   ): Promise<PaginatedResult<OrderWithItems>> {
-    const where = this.orderWhere(locationId, dto, timezone);
+    const where = this.orderWhere(locationId, dto, timezone, unmarkedOrderIds);
     const direction = dto.orderDirection ?? OrderDirection.DESC;
     const args: Prisma.OrderFindManyArgs = {
       where,
@@ -71,10 +72,11 @@ export class OrderPersistenceService {
     locationId: string,
     dto: OrderStatusCountsRequestDto,
     timezone?: string,
+    unmarkedOrderIds?: readonly string[],
   ): Promise<OrderStatusCount[]> {
     const rows = await this.db.order.groupBy({
       by: ['status'],
-      where: this.orderWhere(locationId, dto, timezone),
+      where: this.orderWhere(locationId, dto, timezone, unmarkedOrderIds),
       _count: { _all: true },
     });
     const byStatus = new Map(rows.map((row) => [row.status, row._count._all]));
@@ -322,11 +324,14 @@ export class OrderPersistenceService {
       dateTo?: string;
     },
     timezone?: string,
+    unmarkedOrderIds?: readonly string[],
   ): Prisma.OrderWhereInput {
     const where: Prisma.OrderWhereInput = {
       location: ACTIVE_LOCATION_WHERE,
       locationId,
-      id: filter.orderId,
+      id: unmarkedOrderIds
+        ? { in: [...unmarkedOrderIds], equals: filter.orderId }
+        : filter.orderId,
       status: filter.status,
       clientId: filter.clientId,
       bookingId: filter.bookingId,

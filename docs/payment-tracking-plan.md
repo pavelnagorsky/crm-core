@@ -304,7 +304,7 @@ LocationService.getPaymentTracking(locationId: string): Promise<PaymentTracking>
 - `DISABLED` -> `notSpecified = { amount: "0.00", count: 0, items: [] }` без запроса списка. `money` и `refunds` считаются как обычно (журнал может быть).
 - `MANUAL` -> список считается по диапазону `{ from: max(range.from, since), to: range.to }`; если `from >= to` - пустой список без запроса. Деньги - по полному диапазону.
 
-Обрезка диапазона - чистая функция `trackedRange(range, tracking)` в `dashboard/rules/finance-tracked-range.ts` (возвращает `FinanceRange | null`). SQL `OrdersAggregatesService.notSpecified` не меняется по условиям, только получает уже обрезанный диапазон. Визит учитывается по `startAt`, продажа по `occurredAt` - ровно те же поля, по которым SQL выбирает день, поэтому обрезка диапазона даёт то же, что 2.3.
+Обрезка диапазона - чистая функция `trackedRange(range, tracking)` в `orders/aggregates/rules/finance-tracked-range.ts` (возвращает `FinanceRange | null`). SQL `OrdersAggregatesService.notSpecified` не меняется по условиям, только получает уже обрезанный диапазон. Визит учитывается по `startAt`, продажа по `occurredAt` - ровно те же поля, по которым SQL выбирает день, поэтому обрезка диапазона даёт то же, что 2.3.
 
 `FinanceNotSpecifiedItemDto` получает:
 

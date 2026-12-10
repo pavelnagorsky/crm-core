@@ -373,6 +373,7 @@ describe.skipIf(!url)('sold products in the dashboard and analytics on PostgreSQ
         tx as never,
         bookings,
         new ClientRevenueAggregatesService(tx as never),
+        new PaymentsAggregatesService(tx as never),
       ),
       loyalty: new LoyaltyAnalyticsService(tx as never),
       payments,

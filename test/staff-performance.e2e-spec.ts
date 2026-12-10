@@ -1,3 +1,4 @@
+import { PaymentsAggregatesService } from '../src/modules/payments/aggregates/services/payments-aggregates.service.js';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   BookingChannel,
@@ -208,6 +209,7 @@ describe.skipIf(!url)('staff performance on PostgreSQL', () => {
       tx as never,
       bookings,
       new ClientRevenueAggregatesService(tx as never),
+      new PaymentsAggregatesService(tx as never),
     );
     const loyaltyAnalytics = new LoyaltyAnalyticsService(tx as never);
     const loyalty = {

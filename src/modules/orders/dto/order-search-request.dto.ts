@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsOptional,
@@ -7,6 +8,7 @@ import {
   IsUUID,
   MaxLength,
 } from 'class-validator';
+import { ParseBoolean } from '../../../shared/transforms/parse-boolean.transform.js';
 import { IsCalendarDate } from '../../../shared/time/decorators/is-calendar-date.validator.js';
 import { PaginationRequestDto } from '../../../shared/dto/pagination-request.dto.js';
 import { OrderSearchOrderBy } from '../enums/order-search-order-by.enum.js';
@@ -70,6 +72,17 @@ export class OrderSearchRequestDto extends PaginationRequestDto<OrderSearchOrder
   @IsOptional()
   @IsCalendarDate()
   dateTo?: string;
+
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    description:
+      'Only active orders of the payment tracking period with something due and no payment mark',
+  })
+  @IsOptional()
+  @ParseBoolean()
+  @IsBoolean()
+  paymentUnmarked?: boolean;
 
   @ApiProperty({ enum: OrderSearchOrderBy, required: false })
   @IsOptional()

@@ -1,3 +1,4 @@
+import { PaymentsAggregatesService } from '../src/modules/payments/aggregates/services/payments-aggregates.service.js';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
@@ -1109,6 +1110,7 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
         tx as never,
         new BookingsAggregatesService(tx as never),
         new ClientRevenueAggregatesService(tx as never),
+        new PaymentsAggregatesService(tx as never),
       );
       const range = {
         locationIds: [w.here.id],

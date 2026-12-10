@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { BookingsAggregatesModule } from '../../bookings/aggregates/bookings-aggregates.module.js';
 import { LocationModule } from '../../location/location.module.js';
+import { PaymentsAggregatesModule } from '../../payments/aggregates/payments-aggregates.module.js';
 import { ClientOrderStatsService } from './services/client-order-stats.service.js';
 import { OrdersAggregatesService } from './services/orders-aggregates.service.js';
 import { StaffSalesHistoryService } from './services/staff-sales-history.service.js';
@@ -10,7 +11,11 @@ import { StaffSalesHistoryService } from './services/staff-sales-history.service
  * screens. A module of its own, so clients and staff take it without importing OrdersModule.
  */
 @Module({
-  imports: [BookingsAggregatesModule, LocationModule],
+  imports: [
+    BookingsAggregatesModule,
+    LocationModule,
+    PaymentsAggregatesModule,
+  ],
   providers: [
     ClientOrderStatsService,
     OrdersAggregatesService,

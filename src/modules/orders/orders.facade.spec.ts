@@ -322,7 +322,7 @@ function setup() {
     productPricing as never,
     {} as never,
   );
-  const search = new OrderSearchService(locations as never, persistence);
+  const search = new OrderSearchService(locations as never, persistence, {} as never);
   // The controller calls the services; the tests call them through one object.
   const service = Object.assign(facade, {
     create: creation.create.bind(creation),
