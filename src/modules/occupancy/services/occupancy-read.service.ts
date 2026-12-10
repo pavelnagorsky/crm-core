@@ -93,7 +93,7 @@ export class OccupancyReadService {
               : null,
             workMinutes: value?.capacityMinutes ?? 0,
             busyMinutes: value?.bookedMinutes ?? 0,
-            loadPercent: value?.pct ?? 0,
+            loadPercent: Math.round(value?.pct ?? 0),
             freeWindows: free.map((interval) => this.toWindow(interval)),
           };
         },
@@ -103,7 +103,7 @@ export class OccupancyReadService {
         date,
         workMinutes: metrics.capacityMinutes,
         busyMinutes: metrics.bookedMinutes,
-        loadPercent: metrics.pct,
+        loadPercent: Math.round(metrics.pct),
         bookingCount: metrics.bookingCount,
         servicesTotal: includeServicesTotal ? metrics.servicesTotal : null,
         freeMinutesFromNow: freeWindows.reduce(

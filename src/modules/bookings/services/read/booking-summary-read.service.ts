@@ -215,7 +215,8 @@ export class BookingSummaryReadService {
       to,
       staffIds,
     );
-    return result.summary.capacityMinutes > 0 ? result.summary.pct : null;
+    return result.summary.capacityMinutes > 0 ? Math.round(result.summary.pct)
+      : null;
   }
 
   private datePart(
