@@ -30,7 +30,6 @@ import { BillingJobsModule } from './modules/billing/jobs/billing-jobs.module.js
 import { FeedbackModule } from './modules/feedback/feedback.module.js';
 import { SupportModule } from './modules/support/support.module.js';
 import { HealthModule } from './modules/health/health.module.js';
-import { InventoryAnalyticsModule } from './modules/inventory/analytics/inventory-analytics.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { LocationModule } from './modules/location/location.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
@@ -122,7 +121,6 @@ import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.j
     ProductsAnalyticsModule,
     SuppliersModule,
     InventoryModule,
-    InventoryAnalyticsModule,
     ProductImportModule,
     OrdersModule,
     SmsConnectionModule,

@@ -22,7 +22,7 @@ export class LoyaltyAnalyticsController {
   @ApiOperation({
     summary: 'Gift certificates and abonements of the location over a period',
     description:
-      'movement: certificates and abonements sold at this location, wherever they were redeemed (opening, sold, redeemed, expired, voided, closing), by kind and in total; abonements in money by value; redeemedHere: paid by certificates and visits taken from abonements at this location, whoever sold them; money: net cash and card of the location. compareWithPrevious is ignored.',
+      'movement: certificates and abonements sold at this location, wherever they were redeemed (opening, sold, redeemed, expired, voided, closing), by kind and in total; abonements in money by value; redeemedHere: paid by certificates and visits taken from abonements at this location, whoever sold them. compareWithPrevious is ignored.',
   })
   @ApiOkResponse({ type: ApiResponse(LoyaltyAnalyticsDto) })
   @ApiBadRequestResponse({

@@ -15,13 +15,6 @@ export class ClientImportResponseDto {
   })
   mergedCount: number;
 
-  @ApiProperty({
-    type: Number,
-    deprecated: true,
-    description: 'existingCount + mergedCount',
-  })
-  duplicateCount: number;
-
   @ApiProperty({ type: Number })
   errorCount: number;
 
@@ -38,7 +31,6 @@ export class ClientImportResponseDto {
     this.successCount = result.successCount;
     this.existingCount = result.existingCount;
     this.mergedCount = result.mergedCount;
-    this.duplicateCount = result.existingCount + result.mergedCount;
     this.errorCount = result.errorCount;
     this.failedRows = result.failedRows.map(
       (failed) => new ClientImportFailedRowDto(failed),

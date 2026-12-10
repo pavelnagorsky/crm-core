@@ -8,8 +8,6 @@ import { LocationModule } from '../location/location.module.js';
 import { ServiceCatalogModule } from '../services/catalog/service-catalog.module.js';
 import { ReviewsModule } from '../reviews/reviews.module.js';
 import { UserModule } from '../user/user.module.js';
-import { StaffAnalyticsController } from './analytics/controllers/staff-analytics.controller.js';
-import { StaffAnalyticsService } from './analytics/services/staff-analytics.service.js';
 import { StaffController } from './controllers/staff.controller.js';
 import { StaffExportService } from './export/services/staff-export.service.js';
 import { StaffAccessService } from './services/staff-access.service.js';
@@ -28,11 +26,10 @@ import { StaffScheduleEndingCron } from './services/staff-schedule-ending.cron.j
     ReviewsModule,
     BillingCoreModule,
   ],
-  controllers: [StaffAnalyticsController, StaffController],
+  controllers: [StaffController],
   providers: [
     StaffService,
     StaffAccessService,
-    StaffAnalyticsService,
     StaffExportService,
     StaffScheduleEndingCron,
   ],

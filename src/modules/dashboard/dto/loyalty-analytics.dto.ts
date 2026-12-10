@@ -2,7 +2,6 @@ import { ApiProperty } from '@nestjs/swagger';
 import { LoyaltyAnalytics } from '../interfaces/loyalty-analytics.interface.js';
 import { CertificateRedeemedHereDto } from './certificate-redeemed-here.dto.js';
 import { AbonementRedeemedHereDto } from './abonement-redeemed-here.dto.js';
-import { FinanceMoneyDto } from './finance-money.dto.js';
 import { LoyaltyMovementDto } from './loyalty-movement.dto.js';
 import { LoyaltyMovementsDto } from './loyalty-movements.dto.js';
 import { LoyaltyRedeemedHereDto } from './loyalty-redeemed-here.dto.js';
@@ -28,12 +27,6 @@ export class LoyaltyAnalyticsDto {
 
   @ApiProperty({ type: () => LoyaltyRedeemedHereDto })
   redeemedHere: LoyaltyRedeemedHereDto;
-
-  @ApiProperty({
-    type: () => FinanceMoneyDto,
-    description: 'Net cash and card of the location in the period.',
-  })
-  money: FinanceMoneyDto;
 
   @ApiProperty({ type: () => LoyaltyTilesDto })
   tiles: LoyaltyTilesDto;
@@ -73,7 +66,6 @@ export class LoyaltyAnalyticsDto {
           analytics.redeemedHere.abonement,
         ),
       },
-      money: FinanceMoneyDto.fromTotals(analytics.money),
       tiles: analytics.tiles,
       weekly: analytics.weekly,
       certificates: analytics.certificates,

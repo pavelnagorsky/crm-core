@@ -1,13 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { PriceAdjustmentKind, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { REVENUE_STATUSES } from '../../../dashboard/constants/dashboard-widget.constants.js';
+import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { PriceAnalyticsItemType } from '../../../pricing/enums/price-analytics-item-type.enum.js';
 import { PriceAnalyticsSource } from '../../../pricing/enums/price-analytics-source.enum.js';
 import { PriceChangeReason } from '../../../pricing/enums/price-change-reason.enum.js';
 import { PriceAnalyticsItem } from '../../../pricing/interfaces/price-analytics-item.interface.js';
 import { PriceAnalyticsQuery } from '../../../pricing/interfaces/price-analytics-query.interface.js';
 import { priceItemBreakdown } from '../../../pricing/rules/price-analytics-item.rules.js';
+
+const REVENUE_STATUSES: BookingStatus[] = [
+  BookingStatus.CONFIRMED,
+  BookingStatus.COMPLETED,
+];
 
 const RULE_LAYERS = [
   PriceAdjustmentKind.SURCHARGE,

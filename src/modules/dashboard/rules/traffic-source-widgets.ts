@@ -16,7 +16,10 @@ import { WidgetTableRowDto } from '../dto/widget-table-row.dto.js';
 import { WidgetTableDto } from '../dto/widget-table.dto.js';
 import { MetricUnit } from '../enums/metric-unit.enum.js';
 import { TrafficSourceLabels } from '../interfaces/traffic-source-labels.interface.js';
-import { pct } from './dashboard-metrics.js';
+
+function pct(part: number, whole: number): number {
+  return whole > 0 ? +((part / whole) * 100).toFixed(1) : 0;
+}
 
 export const TRAFFIC_SOURCE_TABLE_COLUMNS: WidgetTableColumnDto[] = [
   { key: 'views', unit: MetricUnit.COUNT },

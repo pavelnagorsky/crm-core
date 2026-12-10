@@ -764,14 +764,6 @@ describe('BookingsFacade.search', () => {
       [{ createdAt: OrderDirection.ASC }, { id: OrderDirection.ASC }],
     ],
     [
-      BookingSearchOrderBy.SERVICE_TITLE,
-      [{ startAt: OrderDirection.ASC }, { id: OrderDirection.ASC }],
-    ],
-    [
-      BookingSearchOrderBy.STAFF_NAME,
-      [{ startAt: OrderDirection.ASC }, { id: OrderDirection.ASC }],
-    ],
-    [
       BookingSearchOrderBy.STATUS,
       [{ status: OrderDirection.ASC }, { id: OrderDirection.ASC }],
     ],

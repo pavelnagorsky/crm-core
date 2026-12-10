@@ -13,8 +13,6 @@ import { BookingsReportController } from './controllers/bookings-report.controll
 import { BookingsExportFactory } from './factories/bookings-export.factory.js';
 import { BookingsReportFactory } from './factories/bookings-report.factory.js';
 import { BookingsReportService } from './services/bookings-report.service.js';
-import { BookingsAnalyticsController } from './controllers/bookings-analytics.controller.js';
-import { BookingsAnalyticsService } from './services/bookings-analytics.service.js';
 
 @Module({
   imports: [
@@ -26,12 +24,10 @@ import { BookingsAnalyticsService } from './services/bookings-analytics.service.
     StaffModule,
   ],
   controllers: [
-    BookingsAnalyticsController,
     BookingsReportController,
     SourcesReportController,
   ],
   providers: [
-    BookingsAnalyticsService,
     BookingsExportFactory,
     BookingsReportFactory,
     BookingsReportService,

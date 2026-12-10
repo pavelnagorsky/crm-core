@@ -5,16 +5,11 @@ import { OrdersAggregatesModule } from '../../orders/aggregates/orders-aggregate
 import { ProductsReportController } from './controllers/products-report.controller.js';
 import { ProductsReportFactory } from './factories/products-report.factory.js';
 import { ProductsReportService } from './services/products-report.service.js';
-import { ProductsAnalyticsController } from './controllers/products-analytics.controller.js';
-import { ProductsAnalyticsService } from './services/products-analytics.service.js';
-import { ProductsAnalyticsWidgetFactory } from './factories/products-analytics-widget.factory.js';
 
 @Module({
   imports: [BookingsAggregatesModule, DashboardModule, OrdersAggregatesModule],
-  controllers: [ProductsAnalyticsController, ProductsReportController],
+  controllers: [ProductsReportController],
   providers: [
-    ProductsAnalyticsService,
-    ProductsAnalyticsWidgetFactory,
     ProductsReportFactory,
     ProductsReportService,
   ],

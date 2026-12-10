@@ -267,10 +267,6 @@ export class BookingReadService {
     switch (orderBy) {
       case BookingSearchOrderBy.CLIENT_NAME:
         return [{ clientLastName: direction }, { clientFirstName: direction }];
-      case BookingSearchOrderBy.SERVICE_TITLE:
-        return { startAt: direction };
-      case BookingSearchOrderBy.STAFF_NAME:
-        return { startAt: direction };
       case BookingSearchOrderBy.STATUS:
         return { status: direction };
       case BookingSearchOrderBy.CHANNEL:

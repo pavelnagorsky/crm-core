@@ -28,7 +28,6 @@ function report(): LoyaltyAnalyticsDto {
       certificate: { amount: '30.00', paymentsCount: 2 },
       abonement: { value: '45.50', visits: 3 },
     },
-    money: { cash: '0.00', card: '0.00', total: '0.00' },
     tiles: {
       sold: exportKpi(100, MetricUnit.CURRENCY, 80, 25),
       soldCount: { certificates: 1, abonements: 1 },

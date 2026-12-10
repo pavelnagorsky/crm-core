@@ -9,19 +9,15 @@ import { PaymentsAggregatesModule } from '../payments/aggregates/payments-aggreg
 import { AnalyticsOverviewController } from './controllers/analytics-overview.controller.js';
 import { LoyaltyAnalyticsController } from './controllers/loyalty-analytics.controller.js';
 import { DashboardController } from './controllers/dashboard.controller.js';
-import { DashboardFacade } from './dashboard.facade.js';
 import { AnalyticsKpiFactory } from './factories/analytics-kpi.factory.js';
 import { AnalyticsOverviewExportFactory } from './factories/analytics-overview-export.factory.js';
 import { AnalyticsOverviewFactory } from './factories/analytics-overview.factory.js';
 import { DashboardBucketFactory } from './factories/dashboard-bucket.factory.js';
 import { DashboardMetricFactory } from './factories/dashboard-metric.factory.js';
-import { DashboardSeriesFactory } from './factories/dashboard-series.factory.js';
 import { AnalyticsOverviewService } from './services/analytics-overview.service.js';
 import { AnalyticsRevenueService } from './services/analytics-revenue.service.js';
-import { DashboardWidgetFactory } from './factories/dashboard-widget.factory.js';
 import { LoyaltyReportFactory } from './factories/loyalty-report.factory.js';
 import { LocationLoyaltyAnalyticsService } from './services/loyalty-analytics.service.js';
-import { DashboardContextService } from './services/dashboard-context.service.js';
 import { DashboardRangeService } from './services/dashboard-range.service.js';
 import { FinanceSummaryService } from './services/finance-summary.service.js';
 
@@ -47,13 +43,9 @@ import { FinanceSummaryService } from './services/finance-summary.service.js';
     AnalyticsOverviewService,
     LocationLoyaltyAnalyticsService,
     LoyaltyReportFactory,
-    DashboardContextService,
-    DashboardWidgetFactory,
-    DashboardFacade,
     DashboardRangeService,
     DashboardBucketFactory,
     DashboardMetricFactory,
-    DashboardSeriesFactory,
     AnalyticsRevenueService,
     FinanceSummaryService,
   ],
@@ -62,7 +54,6 @@ import { FinanceSummaryService } from './services/finance-summary.service.js';
     DashboardRangeService,
     DashboardBucketFactory,
     DashboardMetricFactory,
-    DashboardSeriesFactory,
     AnalyticsRevenueService,
     LocationLoyaltyAnalyticsService,
   ],

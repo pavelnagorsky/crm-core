@@ -1,10 +1,8 @@
 import {
-  Body,
   Controller,
   Get,
   Param,
   ParseUUIDPipe,
-  Post,
   Query,
 } from '@nestjs/common';
 import {
@@ -18,9 +16,6 @@ import { Read } from '../../access/utils/permission.js';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { Permissions } from '../../auth/decorators/permissions.decorator.js';
-import { DashboardFacade } from '../dashboard.facade.js';
-import { DashboardWidgetsRequestDto } from '../dto/dashboard-widgets-request.dto.js';
-import { DashboardWidgetsResponseDto } from '../dto/dashboard-widgets-response.dto.js';
 import { FinanceSummaryRequestDto } from '../dto/finance-summary-request.dto.js';
 import { FinanceSummaryResponseDto } from '../dto/finance-summary-response.dto.js';
 import { FinanceSummaryService } from '../services/finance-summary.service.js';
@@ -29,7 +24,6 @@ import { FinanceSummaryService } from '../services/finance-summary.service.js';
 @Controller('locations/:locationId/dashboard')
 export class DashboardController {
   constructor(
-    private readonly dashboardService: DashboardFacade,
     private readonly financeSummary: FinanceSummaryService,
   ) {}
 
@@ -54,17 +48,5 @@ export class DashboardController {
         await this.financeSummary.summary(locationId, dto),
       ),
     );
-  }
-
-  @ApiOperation({ summary: 'Fetch a set of dashboard widgets by key' })
-  @ApiOkResponse({ type: ApiResponse(DashboardWidgetsResponseDto) })
-  @Permissions(Read(Claim.ANALYTICS_LOCATION))
-  @Post('widgets')
-  async getWidgets(
-    @Param('locationId', ParseUUIDPipe) locationId: string,
-    @Body() dto: DashboardWidgetsRequestDto,
-  ): Promise<BaseResponseDto<DashboardWidgetsResponseDto>> {
-    const widgets = await this.dashboardService.getWidgets(locationId, dto);
-    return BaseResponseDto.success(new DashboardWidgetsResponseDto(widgets));
   }
 }
