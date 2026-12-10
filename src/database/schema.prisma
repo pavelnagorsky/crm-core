@@ -3053,6 +3053,9 @@ model BookingTrafficStat {
   source     TrafficSource
   views      Int            @default(0)
   formOpens  Int            @default(0)
+  // Steps of the booking funnel (A15), counted from their release.
+  serviceSelects Int        @default(0)
+  slotSelects    Int        @default(0)
 
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
 

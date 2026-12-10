@@ -20,6 +20,15 @@ export class AnalyticsSourcesDto {
   @ApiProperty({ type: () => [AnalyticsFunnelStepDto], description: 'From the page view to the visit' })
   funnel: AnalyticsFunnelStepDto[];
 
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '2026-12-11T09:00:00.000Z',
+    description:
+      'The first hour the pages counted a service or time pick (UTC). The select steps are null for a period that ends before it; a period that starts before it counts them only from it. Null before any pick.',
+  })
+  funnelStepsSince: string | null;
+
   @ApiProperty({ type: () => [AnalyticsSourceRowDto], description: 'Revenue first' })
   sources: AnalyticsSourceRowDto[];
 

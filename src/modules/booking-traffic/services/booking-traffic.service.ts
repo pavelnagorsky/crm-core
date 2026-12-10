@@ -17,8 +17,8 @@ import { TrafficSourceViews } from '../interfaces/traffic-source-views.interface
 const HOUR_MS = 60 * 60 * 1000;
 
 /**
- * Classifies online visits by marketing source and owns BookingTrafficStat: hourly views and form
- * opens of booking pages and widgets per source.
+ * Classifies online visits by marketing source and owns BookingTrafficStat: hourly views, form
+ * opens and funnel steps (a service picked, a time picked) of booking pages and widgets per source.
  */
 @Injectable()
 export class BookingTrafficService {
@@ -39,33 +39,37 @@ export class BookingTrafficService {
     return classifyTraffic(touch, this.ownHosts);
   }
 
-  /** Adds one view or form open to the source's counter of the current UTC hour. */
+  /** Adds one event to the source's counter of the current UTC hour. */
   async recordChannelEvent(
     event: TrafficChannelEvent,
     now = new Date(),
   ): Promise<void> {
     const hourStart = new Date(Math.floor(now.getTime() / HOUR_MS) * HOUR_MS);
-    const views = event.event === BookingChannelEvent.VIEW ? 1 : 0;
-    const formOpens = event.event === BookingChannelEvent.FORM_OPEN ? 1 : 0;
+    const one = (kind: BookingChannelEvent) => (event.event === kind ? 1 : 0);
     await this.db.$executeRaw`
       INSERT INTO "BookingTrafficStat"
-        ("locationId", "hourStart", "channel", "channelId", "source", "views", "formOpens")
+        ("locationId", "hourStart", "channel", "channelId", "source",
+         "views", "formOpens", "serviceSelects", "slotSelects")
       VALUES (
         ${event.locationId},
         ${hourStart}::timestamptz AT TIME ZONE 'UTC',
         ${event.channel}::"BookingChannel",
         ${event.channelId},
         ${event.source}::"TrafficSource",
-        ${views},
-        ${formOpens}
+        ${one(BookingChannelEvent.VIEW)},
+        ${one(BookingChannelEvent.FORM_OPEN)},
+        ${one(BookingChannelEvent.SERVICE_SELECT)},
+        ${one(BookingChannelEvent.SLOT_SELECT)}
       )
       ON CONFLICT ("locationId", "hourStart", "channelId", "source") DO UPDATE
       SET "views" = "BookingTrafficStat"."views" + EXCLUDED."views",
-          "formOpens" = "BookingTrafficStat"."formOpens" + EXCLUDED."formOpens"
+          "formOpens" = "BookingTrafficStat"."formOpens" + EXCLUDED."formOpens",
+          "serviceSelects" = "BookingTrafficStat"."serviceSelects" + EXCLUDED."serviceSelects",
+          "slotSelects" = "BookingTrafficStat"."slotSelects" + EXCLUDED."slotSelects"
     `;
   }
 
-  /** Views and form opens per source of the location's pages and widgets, hours in [from, to). */
+  /** Views, form opens and funnel steps per source of the location's pages and widgets, hours in [from, to). */
   async trafficBySource(
     locationId: string,
     from: Date,
@@ -74,13 +78,30 @@ export class BookingTrafficService {
     const rows = await this.db.bookingTrafficStat.groupBy({
       by: ['source'],
       where: { locationId, hourStart: { gte: from, lt: to } },
-      _sum: { views: true, formOpens: true },
+      _sum: { views: true, formOpens: true, serviceSelects: true, slotSelects: true },
     });
     return rows.map((row) => ({
       source: row.source as TrafficSource,
       views: row._sum.views ?? 0,
       formOpens: row._sum.formOpens ?? 0,
+      serviceSelects: row._sum.serviceSelects ?? 0,
+      slotSelects: row._sum.slotSelects ?? 0,
     }));
+  }
+
+  /**
+   * The first hour the location's pages counted a funnel step: the steps are counted from their
+   * release (A15). Null before any; the stats are kept for the retention period only.
+   */
+  async funnelStepsSince(locationId: string): Promise<Date | null> {
+    const first = await this.db.bookingTrafficStat.aggregate({
+      where: {
+        locationId,
+        OR: [{ serviceSelects: { gt: 0 } }, { slotSelects: { gt: 0 } }],
+      },
+      _min: { hourStart: true },
+    });
+    return first._min?.hourStart ?? null;
   }
 
   /** Monthly: drops hourly counters older than the retention period. */

@@ -15,6 +15,7 @@ import {
 import {
   conversionPct,
   funnelSteps,
+  periodSelects,
   sourceReportRows,
   untaggedBookings,
 } from '../rules/sources-report.js';
@@ -39,7 +40,8 @@ export class SourcesReportFactory {
       previousPeriod: this.buckets.previousPeriodDto(range),
       currency: range.currency,
       tiles: this.tiles(current, previous),
-      funnel: this.funnel(current, previous),
+      funnel: this.funnel(data),
+      funnelStepsSince: data.funnelStepsSince?.toISOString() ?? null,
       sources: sourceReportRows(current.traffic, current.views).map((row) => ({ ...row })),
       totals: this.totals(current),
       untaggedBookings: untaggedBookings(current.traffic),
@@ -60,12 +62,24 @@ export class SourcesReportFactory {
     };
   }
 
-  private funnel(
-    current: SourcesPeriodData,
-    previous: SourcesPeriodData | undefined,
-  ): AnalyticsFunnelStepDto[] {
-    const now = funnelSteps(sumViews(current), current.online);
-    const before = previous && funnelSteps(sumViews(previous), previous.online);
+  private funnel({
+    range,
+    current,
+    previous,
+    funnelStepsSince: since,
+  }: SourcesReportData): AnalyticsFunnelStepDto[] {
+    const now = funnelSteps(
+      sumViews(current),
+      periodSelects(current.views, range.to, since),
+      current.online,
+    );
+    const before =
+      previous &&
+      funnelSteps(
+        sumViews(previous),
+        periodSelects(previous.views, range.previousTo, since),
+        previous.online,
+      );
     const first = now[0].count ?? 0;
     return now.map((step, index) => ({
       step: step.step,

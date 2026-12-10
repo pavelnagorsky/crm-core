@@ -14,6 +14,14 @@ import { BookingChannelStats } from '../interfaces/booking-channel-stats.interfa
 import { BookingPagesService } from './booking-pages.service.js';
 import { BookingWidgetsService } from './booking-widgets.service.js';
 
+/** Page and widget totals keep views and form opens; the funnel steps are in the traffic stats only. */
+const CHANNEL_TOTAL_FIELD: Partial<
+  Record<BookingChannelEvent, 'views' | 'formOpens'>
+> = {
+  [BookingChannelEvent.VIEW]: 'views',
+  [BookingChannelEvent.FORM_OPEN]: 'formOpens',
+};
+
 @Injectable()
 export class BookingChannelStatsService {
   constructor(
@@ -93,15 +101,17 @@ export class BookingChannelStatsService {
     traffic?: TrafficTouch,
   ): Promise<void> {
     const locationId = await this.pages.getPublishedLocationId(pageId);
-    const field = event === BookingChannelEvent.VIEW ? 'views' : 'formOpens';
-    try {
-      await this.db.bookingPageStats.upsert({
-        where: { pageId },
-        create: { pageId, [field]: 1 },
-        update: { [field]: { increment: 1 } },
-      });
-    } catch (error: unknown) {
-      this.rethrowDeletedChannel(error, ErrorCode.BOOKING_PAGE_NOT_FOUND);
+    const field = CHANNEL_TOTAL_FIELD[event];
+    if (field) {
+      try {
+        await this.db.bookingPageStats.upsert({
+          where: { pageId },
+          create: { pageId, [field]: 1 },
+          update: { [field]: { increment: 1 } },
+        });
+      } catch (error: unknown) {
+        this.rethrowDeletedChannel(error, ErrorCode.BOOKING_PAGE_NOT_FOUND);
+      }
     }
     await this.traffic.recordChannelEvent({
       locationId,
@@ -119,15 +129,17 @@ export class BookingChannelStatsService {
     traffic?: TrafficTouch,
   ): Promise<void> {
     const { locationId } = await this.widgets.getPublished(widgetId);
-    const field = event === BookingChannelEvent.VIEW ? 'views' : 'formOpens';
-    try {
-      await this.db.bookingWidgetStats.upsert({
-        where: { widgetId },
-        create: { widgetId, [field]: 1 },
-        update: { [field]: { increment: 1 } },
-      });
-    } catch (error: unknown) {
-      this.rethrowDeletedChannel(error, ErrorCode.BOOKING_WIDGET_NOT_FOUND);
+    const field = CHANNEL_TOTAL_FIELD[event];
+    if (field) {
+      try {
+        await this.db.bookingWidgetStats.upsert({
+          where: { widgetId },
+          create: { widgetId, [field]: 1 },
+          update: { [field]: { increment: 1 } },
+        });
+      } catch (error: unknown) {
+        this.rethrowDeletedChannel(error, ErrorCode.BOOKING_WIDGET_NOT_FOUND);
+      }
     }
     await this.traffic.recordChannelEvent({
       locationId,

@@ -101,6 +101,17 @@ describe.each(['page', 'widget'] as const)(
       );
     });
 
+    it('counts a funnel step in the traffic stats only', async () => {
+      const { service, db, traffic } = fixture();
+      await record(service, BookingChannelEvent.SLOT_SELECT);
+      const repository =
+        kind === 'page' ? db.bookingPageStats : db.bookingWidgetStats;
+      expect(repository.upsert).not.toHaveBeenCalled();
+      expect(traffic.recordChannelEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ event: BookingChannelEvent.SLOT_SELECT }),
+      );
+    });
+
     it('counts the event under the classified source of the visit', async () => {
       const { service, traffic } = fixture();
       const touch = { utmSource: 'ig' };

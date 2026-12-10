@@ -46,7 +46,13 @@ export class SourcesReportService {
       ],
       REPORT_QUERY_CONCURRENCY,
     );
-    return { range, current: currentData, previous: previousData };
+    const funnelStepsSince = await this.traffic.funnelStepsSince(locationId);
+    return {
+      range,
+      current: currentData,
+      previous: previousData,
+      funnelStepsSince,
+    };
   }
 
   private async period(

@@ -17,4 +17,6 @@ export interface SourcesReportData {
   range: ResolvedRange;
   current: SourcesPeriodData;
   previous?: SourcesPeriodData;
+  /** The first hour the pages counted a funnel select step; null before any. */
+  funnelStepsSince: Date | null;
 }

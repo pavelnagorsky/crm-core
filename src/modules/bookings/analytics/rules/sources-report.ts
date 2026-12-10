@@ -64,15 +64,35 @@ export function sourceReportRows(
     );
 }
 
-/** The way to a visit: views, the select steps (not counted yet), online bookings, completed ones. */
+/**
+ * The select steps of a period that ends after the pages started counting them (`since`, the
+ * first counted hour); null otherwise.
+ */
+export function periodSelects(
+  views: readonly TrafficSourceViews[],
+  end: Date,
+  since: Date | null,
+): { service: number; slot: number } | null {
+  if (!since || end <= since) return null;
+  return {
+    service: views.reduce((sum, row) => sum + row.serviceSelects, 0),
+    slot: views.reduce((sum, row) => sum + row.slotSelects, 0),
+  };
+}
+
+/**
+ * The way to a visit: views, a service picked, a time picked, online bookings, completed ones.
+ * `selects` is null for a period before the pages counted the select steps.
+ */
 export function funnelSteps(
   views: number,
+  selects: { service: number; slot: number } | null,
   online: { bookings: number; came: number },
 ): FunnelStepValue[] {
   return [
     { step: SourcesFunnelStep.PAGE_VIEW, count: views },
-    { step: SourcesFunnelStep.SERVICE_SELECT, count: null },
-    { step: SourcesFunnelStep.SLOT_SELECT, count: null },
+    { step: SourcesFunnelStep.SERVICE_SELECT, count: selects?.service ?? null },
+    { step: SourcesFunnelStep.SLOT_SELECT, count: selects?.slot ?? null },
     { step: SourcesFunnelStep.BOOKED, count: online.bookings },
     { step: SourcesFunnelStep.CAME, count: online.came },
   ];
