@@ -194,6 +194,20 @@ export class OrderBookingSyncService {
       }
     }
 
+    // Services removed from the visit (their booking item is gone) leave the sale.
+    const itemIds = new Set(booking.items.map((item) => item.id));
+    const removed = order.items.filter(
+      (item) =>
+        item.type === OrderItemType.SERVICE &&
+        item.status === OrderItemStatus.CONFIRMED &&
+        (!item.bookingItemId || !itemIds.has(item.bookingItemId)),
+    );
+    if (removed.length > 0)
+      await tx.orderItem.updateMany({
+        where: { id: { in: removed.map((item) => item.id) } },
+        data: { status: OrderItemStatus.REVERSED },
+      });
+
     return this.persistence.refreshTotals(tx, booking.locationId, order.id);
   }
 

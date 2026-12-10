@@ -24,6 +24,10 @@ import {
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
+import {
+  BookingComposition,
+  isNewItem,
+} from '../../rules/booking-composition.rules.js';
 
 @Injectable()
 export class BookingRescheduleService {
@@ -86,6 +90,7 @@ export class BookingRescheduleService {
     old: BookingWithItems,
     dto: UpdateBookingDto,
     clientInitiated = false,
+    composition: BookingComposition | null = null,
   ): Promise<BookingMove> {
     this.assertHasItems(old);
     const location = await this.locationService.findById(old.locationId);
@@ -96,12 +101,18 @@ export class BookingRescheduleService {
       : old.startAt;
     if (clientInitiated && startAt.getTime() !== old.startAt.getTime())
       assertClientRescheduleTime(startAt, location);
+    // The services after the edit go where the move puts the visit.
+    const composed = composition ? { ...old, items: composition.items } : old;
     return {
       location,
       startAt,
-      items: await this.movedItems(old, dto, startAt, location.timezone),
-      manualInterval: dto.endAt !== undefined,
+      items: await this.movedItems(composed, dto, startAt, location.timezone),
+      // Custom time is booked over the schedule: added services are not checked either.
+      manualInterval:
+        dto.endAt !== undefined ||
+        (composition !== null && (dto.isCustomTime ?? old.isCustomTime)),
       clientInitiated,
+      removedIds: composition?.removedIds ?? [],
     };
   }
 
@@ -119,6 +130,11 @@ export class BookingRescheduleService {
     if (items.some((item) => item.endAt.getTime() > Date.now()))
       await this.locationService.lockActive(tx, old.locationId);
     await this.slots.lockSlots(items, location.timezone, tx);
+    // Removed services free their time before the added ones are checked against it.
+    if (move.removedIds.length > 0)
+      await tx.bookingItem.deleteMany({
+        where: { id: { in: move.removedIds }, bookingId: old.id },
+      });
     if (!move.manualInterval) {
       for (const item of items)
         await this.assertStaffCanPerform(
@@ -138,7 +154,11 @@ export class BookingRescheduleService {
       assertClientCanManageBooking(old);
       assertClientRescheduleTime(move.startAt, location);
     }
-    await this.saveItemSchedule(items, tx);
+    // Added items are stored with their prices by the booking write.
+    await this.saveItemSchedule(
+      items.filter((item) => !isNewItem(item)),
+      tx,
+    );
     const starts = items.map((item) => item.startAt.getTime());
     const ends = items.map((item) => item.endAt.getTime());
     return {

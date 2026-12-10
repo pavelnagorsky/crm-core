@@ -95,12 +95,20 @@ export class BookingItemResponseDto {
   @ApiProperty({ type: Date })
   endAt: Date;
 
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'A service added to a bundle visit (bundleId of the booking): priced on its own, not part of the bundle.',
+  })
+  outsideBundle: boolean;
+
   static fromEntity(item: BookingItemWithAdjustments): BookingItemResponseDto {
     const dto = new BookingItemResponseDto();
     dto.id = item.id;
     dto.serviceId = item.serviceId;
     dto.serviceTitle = item.serviceTitle;
     dto.serviceDuration = item.serviceDuration;
+    dto.outsideBundle = item.outsideBundle;
     dto.basePrice = MoneyUtils.format(item.basePrice);
     dto.staffPrice = MoneyUtils.format(item.staffPrice);
     dto.listPrice = MoneyUtils.format(item.listPrice);

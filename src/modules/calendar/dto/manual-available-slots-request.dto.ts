@@ -16,6 +16,7 @@ import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.
 import { BookingItemStaffAssignmentDto } from '../../bookings/dto/booking-item-staff-assignment.dto.js';
 import { IsDateRangeValid } from '../../staff/decorators/is-date-range-valid.decorator.js';
 import { AvailableSlotsRequestDto } from './available-slots-request.dto.js';
+import { ToArray } from '../../../shared/transforms/to-array.transform.js';
 
 @IsDateRangeValid()
 export class ManualAvailableSlotsRequestDto extends AvailableSlotsRequestDto {
@@ -62,4 +63,33 @@ export class ManualAvailableSlotsRequestDto extends AvailableSlotsRequestDto {
   @IsOptional()
   @IsUUID()
   bookingId?: string;
+
+  @ApiProperty({
+    type: String,
+    isArray: true,
+    required: false,
+    description:
+      'With bookingId: services the edit adds (PUT bookings/:id addItems), performed by the master of the visit or by staffId. A sequential visit gets them after its last service, a parallel one at its start.',
+  })
+  @IsOptional()
+  @ToArray()
+  @IsArray()
+  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @IsUUID(undefined, { each: true })
+  addServiceIds?: string[];
+
+  @ApiProperty({
+    type: String,
+    isArray: true,
+    required: false,
+    description:
+      'With bookingId: saved items the edit removes (PUT bookings/:id removeItemIds). A sequential visit closes up.',
+  })
+  @IsOptional()
+  @ToArray()
+  @IsArray()
+  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
+  removeItemIds?: string[];
 }

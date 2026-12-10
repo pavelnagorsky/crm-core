@@ -502,7 +502,7 @@ export class PriceBook {
   ): VisitQuote {
     if (request.bundleId !== null) this.requireBundle(request.bundleId);
     const lines = this.isFixedBundle(request.bundleId)
-      ? this.fixedBundleLines(request, active, date)
+      ? this.fixedBundleVisitLines(request, active, date)
       : this.separateLines(request, active, date);
     const quote: VisitQuote = {
       lines,
@@ -519,19 +519,104 @@ export class PriceBook {
     return quote;
   }
 
-  /** Separate services or a SUM bundle: each line with its own layers and discount. */
-  private separateLines(
+  /**
+   * A FIXED bundle visit: the bundle lines as one package, the services added to it on their
+   * own; promotion minimums see the list total of the whole visit. Lines keep request order.
+   */
+  private fixedBundleVisitLines(
     request: QuoteRequest,
     active: readonly CompiledRule[],
     date: string,
   ): LineQuote[] {
+    const outside = request.lines.map((line) => line.outsideBundle === true);
+    if (!outside.includes(true))
+      return this.fixedBundleLines(request, active, date);
+    const bundlePart = this.subRequest(request, (index) => !outside[index]);
+    const outsidePart = this.subRequest(request, (index) => outside[index]);
+    const outsideListTotal = outsidePart.request.lines.reduce(
+      (sum, line) =>
+        sum + this.separateLine(line, null, active, date).listPrice,
+      0,
+    );
+    const bundleLines = this.fixedBundleLines(
+      bundlePart.request,
+      active,
+      date,
+      outsideListTotal,
+    );
+    const outsideLines = this.separateLines(
+      outsidePart.request,
+      active,
+      date,
+      bundleLines.reduce((sum, line) => sum + line.listPrice, 0),
+    );
+    const lines: LineQuote[] = new Array<LineQuote>(request.lines.length);
+    bundlePart.indexes.forEach((index, k) => (lines[index] = bundleLines[k]));
+    outsidePart.indexes.forEach((index, k) => (lines[index] = outsideLines[k]));
+    return lines;
+  }
+
+  /** The lines a filter keeps, with the per-line picks of the context renumbered. */
+  private subRequest(
+    request: QuoteRequest,
+    keep: (index: number) => boolean,
+  ): { request: QuoteRequest; indexes: number[] } {
+    const indexes = request.lines
+      .map((_, index) => index)
+      .filter((index) => keep(index));
+    const context = request.context ?? null;
+    const renumber = <T>(
+      picks: Record<number, T> | undefined,
+    ): Record<number, T> | undefined => {
+      if (picks === undefined) return undefined;
+      const result: Record<number, T> = {};
+      indexes.forEach((index, k) => {
+        if (picks[index] !== undefined) result[k] = picks[index];
+      });
+      return result;
+    };
+    return {
+      indexes,
+      request: {
+        ...request,
+        lines: indexes.map((index) => request.lines[index]),
+        context:
+          context === null
+            ? null
+            : {
+                ...context,
+                choice: renumber(context.choice),
+                abonementChoice: renumber(context.abonementChoice),
+              },
+      },
+    };
+  }
+
+  /** The bundle a line is priced in: none for a service added to a bundle visit. */
+  private lineBundleId(
+    request: QuoteRequest,
+    line: QuoteLineRequest,
+  ): string | null {
+    return line.outsideBundle ? null : request.bundleId;
+  }
+
+  /**
+   * Separate services or a SUM bundle: each line with its own layers and discount.
+   * `otherListTotal` is the list total of the other lines of the visit (a FIXED bundle).
+   */
+  private separateLines(
+    request: QuoteRequest,
+    active: readonly CompiledRule[],
+    date: string,
+    otherListTotal = 0,
+  ): LineQuote[] {
     const listed = request.lines.map((line) =>
-      this.separateLine(line, request.bundleId, active, date),
+      this.separateLine(line, this.lineBundleId(request, line), active, date),
     );
     const context = request.context ?? null;
     const visitListTotal = listed.reduce(
       (sum, item) => sum + item.listPrice,
-      0,
+      otherListTotal,
     );
     const matcher = this.abonementMatcher(context);
     return listed.map((item, index) => {
@@ -557,7 +642,11 @@ export class PriceBook {
         );
       const service = this.requireService(item.line.serviceId);
       const options = this.lineDiscounts(
-        serviceTargetContext(service.id, service.categoryId, request.bundleId),
+        serviceTargetContext(
+          service.id,
+          service.categoryId,
+          this.lineBundleId(request, item.line),
+        ),
         [item.line.staffId],
         item.listPrice,
         visitListTotal,
@@ -675,6 +764,7 @@ export class PriceBook {
     request: QuoteRequest,
     active: readonly CompiledRule[],
     date: string,
+    otherListTotal = 0,
   ): LineQuote[] {
     const bundle = this.requireBundle(request.bundleId as string);
     const fixedPrice = this.fixedPriceAt(bundle.id, date);
@@ -736,7 +826,7 @@ export class PriceBook {
       serviceTargetContext(null, null, bundle.id),
       request.lines.map((line) => line.staffId),
       bundleList,
-      bundleList,
+      bundleList + otherListTotal,
       request.visit,
       context,
       context.client.servicesDiscountBp,
@@ -948,20 +1038,20 @@ export class PriceBook {
     const { day } = this.promotions.onDate(visit.date);
     const timeReason = rule.timeReason(day, visit.minute);
     if (timeReason !== null) return timeReason;
-    const contexts = this.targetContexts(request);
-    const targetReason = this.targetReason(rule, contexts);
+    const targets = this.targets(request);
+    const targetReason = this.targetReason(
+      rule,
+      targets.map((target) => target.context),
+    );
     if (targetReason !== null) return targetReason;
-    const fixed = this.isFixedBundle(request.bundleId);
-    const index = fixed
-      ? 0
-      : contexts.findIndex((target) => rule.targetReason(target) === null);
+    const target =
+      targets.find((item) => rule.targetReason(item.context) === null) ??
+      targets[0];
     return (
       rule.promotion?.conditionReason({
         context,
         day,
-        staffIds: fixed
-          ? request.lines.map((line) => line.staffId)
-          : [request.lines[index].staffId],
+        staffIds: target.staffIds,
         visitListTotal: quote.listTotal,
       }) ?? null
     );
@@ -1078,15 +1168,35 @@ export class PriceBook {
 
   /** What rule targets are matched against: the package, or each line. */
   private targetContexts(request: QuoteRequest): RuleTargetContext[] {
-    if (this.isFixedBundle(request.bundleId))
-      return [serviceTargetContext(null, null, request.bundleId)];
-    return request.lines.map((line) =>
-      serviceTargetContext(
+    return this.targets(request).map((target) => target.context);
+  }
+
+  /**
+   * The priced units of a visit and their staff: a FIXED bundle is one package of its lines,
+   * every other line (a separate service, a SUM bundle line, a service added to a bundle) is
+   * its own unit.
+   */
+  private targets(
+    request: QuoteRequest,
+  ): { context: RuleTargetContext; staffIds: (string | null)[] }[] {
+    const fixed = this.isFixedBundle(request.bundleId);
+    const lineTarget = (line: QuoteLineRequest) => ({
+      context: serviceTargetContext(
         line.serviceId,
         this.requireService(line.serviceId).categoryId,
-        request.bundleId,
+        this.lineBundleId(request, line),
       ),
-    );
+      staffIds: [line.staffId],
+    });
+    if (!fixed) return request.lines.map(lineTarget);
+    const bundleLines = request.lines.filter((line) => !line.outsideBundle);
+    return [
+      {
+        context: serviceTargetContext(null, null, request.bundleId),
+        staffIds: bundleLines.map((line) => line.staffId),
+      },
+      ...request.lines.filter((line) => line.outsideBundle).map(lineTarget),
+    ];
   }
 
   /** quantity x unit price, half up to a minor unit. */

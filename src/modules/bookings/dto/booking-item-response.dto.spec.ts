@@ -59,6 +59,7 @@ function item(
     abonementAccountId: null,
     abonementCounterId: null,
     abonementVisitPrice: null,
+    outsideBundle: false,
     priceAdjustments,
   };
 }
@@ -124,6 +125,7 @@ describe('Booking item price layers in responses', () => {
         abonementAccountId: null,
         abonementCounterId: null,
         abonementVisitPrice: null,
+        outsideBundle: false,
       }).discountChoice,
     ).toEqual({ mode: 'RULE', ruleId: 'happy' });
     expect(

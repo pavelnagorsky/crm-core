@@ -2834,6 +2834,9 @@ model BookingItem {
   abonementAccountId   String?
   abonementCounterId   String?
   abonementVisitPrice  Decimal?             @db.Decimal(10, 2)
+  /// A service added to a bundle visit (Booking.bundleId): priced on its own, not part of the
+  /// bundle. Always false without a bundle.
+  outsideBundle        Boolean              @default(false)
 
   booking            Booking                      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   location           Location                     @relation(fields: [locationId], references: [id], onDelete: Cascade)

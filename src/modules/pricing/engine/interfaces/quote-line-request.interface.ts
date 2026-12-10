@@ -5,4 +5,9 @@ export interface QuoteLineRequest {
   staffId: string | null;
   /** Price set by an administrator; replaces the total, the layers stay as history. */
   customPrice: number | null;
+  /**
+   * A service added to a bundle visit: priced on its own, as a separate service, while the
+   * other lines stay the bundle. Ignored without a bundle.
+   */
+  outsideBundle?: boolean;
 }

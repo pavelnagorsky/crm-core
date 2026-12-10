@@ -222,6 +222,19 @@ export const ErrorCode = {
     code: 'BOOKING_ITEM_NOT_FOUND',
     message: 'Booking item not found',
   },
+  BOOKING_COMPOSITION_LOCKED: {
+    code: 'BOOKING_COMPOSITION_LOCKED',
+    message: 'Services of a cancelled booking or a no-show cannot be changed',
+  },
+  BOOKING_ITEMS_REQUIRED: {
+    code: 'BOOKING_ITEMS_REQUIRED',
+    message: 'A booking keeps at least one service',
+  },
+  BOOKING_ITEM_ON_ABONEMENT: {
+    code: 'BOOKING_ITEM_ON_ABONEMENT',
+    message:
+      'The service of a completed visit is written off an abonement: take the visit back into work first',
+  },
   BOOKING_STAFF_NOT_FOUND: {
     code: 'BOOKING_STAFF_NOT_FOUND',
     message: 'Staff member not found or does not perform this service',

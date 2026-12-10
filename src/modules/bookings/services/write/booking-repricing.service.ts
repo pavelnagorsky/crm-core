@@ -39,6 +39,10 @@ import {
   storedAbonement,
 } from '../../rules/booking-abonement-choice.rules.js';
 import { BookingAbonementService } from '../booking-abonement.service.js';
+import {
+  BookingComposition,
+  isNewItem,
+} from '../../rules/booking-composition.rules.js';
 
 /** A visit that is over keeps its prices and its abonements. */
 const FINISHED: readonly string[] = [
@@ -69,13 +73,16 @@ export class BookingRepricingService {
 
   /**
    * A cabinet edit (PUT bookings/:id). `items` are at their final staff and time, `clientId`
-   * is the client the edit leaves on the booking. Null when the edit changes no price.
+   * is the client the edit leaves on the booking. Null when the edit changes no price. With a
+   * `composition` the added services and the kept services of a broken bundle are priced, the
+   * rest keep their prices, and the total of the visit is checked against expectedTotal.
    */
   async plan(
     old: BookingWithItems,
     dto: UpdateBookingDto,
     items: BookingWithItems['items'] = old.items,
     clientId: string | null = old.clientId,
+    composition: BookingComposition | null = null,
   ): Promise<BookingRepricing | null> {
     const recalculate = dto.pricing === BookingRepricingMode.RECALCULATE;
     const patches = new Map(
@@ -106,12 +113,15 @@ export class BookingRepricingService {
             before.startAt.getTime() !== item.startAt.getTime()
           );
         }));
-    const priced = recalculate || picked || codeChanged;
+    const priced = recalculate || picked || codeChanged || composition !== null;
     if (!priced && !abonementsChanged) return null;
 
-    const all = recalculate || codeChanged || old.bundleId !== null;
+    // A bundle is priced as a whole: a discount picked on one of its lines takes them all.
+    const all =
+      recalculate || codeChanged || (old.bundleId !== null && picked);
     const repricing = await this.reprice(old, {
       items,
+      bundleId: composition ? composition.bundleId : undefined,
       channel: PromotionChannel.ADMIN,
       clientId,
       promoCode,
@@ -130,6 +140,7 @@ export class BookingRepricingService {
       },
       repriced: (item) =>
         (priced && all) ||
+        Boolean(composition?.pricedIds.has(item.id)) ||
         Boolean(patches.get(item.id)?.promotion) ||
         Boolean(patches.get(item.id)?.abonement),
       abonementChoice: finished
@@ -142,7 +153,8 @@ export class BookingRepricingService {
           },
       // An unchanged code stays as it was booked, unless everything is recalculated.
       keepPromoCode: !recalculate && !codeChanged,
-      expectedTotal: recalculate ? dto.expectedTotal : undefined,
+      expectedTotal:
+        recalculate || composition !== null ? dto.expectedTotal : undefined,
     });
     // A move alone of a booking that cannot be priced any more keeps its prices.
     if (!repricing && !priced && !abonementPicked) return null;
@@ -224,21 +236,74 @@ export class BookingRepricingService {
   bookingWrite(
     repricing: BookingRepricing | null,
     patches: readonly UpdateBookingItemPriceDto[] = [],
-  ): Pick<Prisma.BookingUpdateInput, 'items' | 'promoCode'> {
+    composition: BookingComposition | null = null,
+  ): Pick<Prisma.BookingUpdateInput, 'items' | 'promoCode' | 'bundle'> {
     const repriced = new Set(repricing?.itemIds ?? []);
+    const updates = repricing?.itemUpdates ?? [];
+    // Services added to a bundle that is gone are separate services now.
+    const unbundled = new Set(composition?.unbundledIds ?? []);
     const update = [
       ...patches
         .filter((patch) => !repriced.has(patch.id))
         .map((patch) => ({
           where: { id: patch.id },
-          data: { customPrice: patch.customPrice },
+          data: {
+            customPrice: patch.customPrice,
+            ...(unbundled.has(patch.id) && { outsideBundle: false }),
+          },
         })),
-      ...(repricing?.itemUpdates ?? []),
+      ...updates
+        .filter((entry) => !isNewItem(entry.where))
+        .map((entry) =>
+          unbundled.has(entry.where.id)
+            ? { ...entry, data: { ...entry.data, outsideBundle: false } }
+            : entry,
+        ),
+      ...[...unbundled]
+        .filter(
+          (id) =>
+            !repriced.has(id) && !patches.some((patch) => patch.id === id),
+        )
+        .map((id) => ({ where: { id }, data: { outsideBundle: false } })),
     ];
+    const create = composition ? this.addedItems(composition, updates) : [];
     return {
-      ...(update.length > 0 && { items: { update } }),
+      ...((update.length > 0 || create.length > 0) && {
+        items: {
+          ...(update.length > 0 && { update }),
+          ...(create.length > 0 && { create }),
+        },
+      }),
       ...(repricing && { promoCode: repricing.promoCode }),
+      ...(composition?.dissolved && { bundle: { disconnect: true } }),
     };
+  }
+
+  /** The added items with their schedule and the price layers the repricing gave them. */
+  private addedItems(
+    composition: BookingComposition,
+    updates: BookingRepricing['itemUpdates'],
+  ): Prisma.BookingItemUncheckedCreateWithoutBookingInput[] {
+    const priced = new Map(updates.map((entry) => [entry.where.id, entry.data]));
+    return composition.items.filter(isNewItem).map((item) => {
+      const data = priced.get(item.id);
+      if (!data) throw new Error(`Added item ${item.id} was not priced`);
+      const { priceAdjustments, ...prices } = data;
+      return {
+        locationId: item.locationId,
+        serviceId: item.serviceId,
+        staffId: item.staffId,
+        sortOrder: item.sortOrder,
+        startAt: item.startAt,
+        endAt: item.endAt,
+        serviceTitle: item.serviceTitle,
+        serviceDuration: item.serviceDuration,
+        staffName: item.staffName,
+        outsideBundle: item.outsideBundle,
+        ...prices,
+        priceAdjustments: { create: priceAdjustments.create },
+      };
+    });
   }
 
   /**
@@ -295,33 +360,30 @@ export class BookingRepricingService {
       bookingId: old.id,
       bookedAt: request.bookedAt,
     });
+    const bundleId =
+      request.bundleId !== undefined ? request.bundleId : old.bundleId;
+    const outside = (item: (typeof items)[number]) =>
+      bundleId !== null && item.outsideBundle;
     if (
       !this.pricing.canPrice(
         await pricing.book(),
-        old.bundleId,
-        items.map((item) => item.serviceId),
+        bundleId,
+        items.filter((item) => !outside(item)).map((item) => item.serviceId),
+        items.filter(outside).map((item) => item.serviceId),
       )
     )
       return null;
     const location = await this.locations.getBookingSettings(old.locationId);
     const quote = await pricing.quoteServices({
-      bundleId: old.bundleId,
+      bundleId,
       lines: items.map((item, index) => ({
         serviceId: item.serviceId,
         staffId: item.staffId,
         customPrice: customPrices[index],
+        ...(outside(item) && { outsideBundle: true }),
       })),
       visit: visitTimeAt(visitStartAt, location.timezone),
     });
-    if (request.expectedTotal !== undefined)
-      this.assertExpectedTotal(
-        request.expectedTotal,
-        quote.total,
-        items,
-        quote.lines.map((line) => line.customPrice ?? line.chargedPrice),
-        quote.promoCode,
-      );
-
     // An item whose abonement comes out different gets the new layers with it.
     const abonementMoved = (item: (typeof items)[number], index: number) =>
       abonementChoice !== undefined &&
@@ -329,6 +391,21 @@ export class BookingRepricingService {
         (item.abonementCounterId ?? null);
     const isRepriced = (item: (typeof items)[number], index: number) =>
       request.repriced(item) || abonementMoved(item, index);
+    if (request.expectedTotal !== undefined) {
+      // What the visit will cost: new prices of re-priced items, the rest as stored.
+      const prices = items.map((item, index) =>
+        isRepriced(item, index)
+          ? (quote.lines[index].customPrice ?? quote.lines[index].chargedPrice)
+          : (item.customPrice ?? item.chargedPrice),
+      );
+      this.assertExpectedTotal(
+        request.expectedTotal,
+        prices.reduce((sum, price) => sum.plus(price), new Prisma.Decimal(0)),
+        items,
+        prices,
+        quote.promoCode,
+      );
+    }
     const repriced = items
       .map((item, index) => ({ item, index, line: quote.lines[index] }))
       .filter(({ item, index }) => isRepriced(item, index));

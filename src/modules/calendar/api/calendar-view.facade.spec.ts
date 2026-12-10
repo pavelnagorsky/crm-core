@@ -20,6 +20,7 @@ describe('CalendarViewFacade', () => {
     calendar as never,
     bookings as never,
     location as never,
+    {} as never,
   );
 
   beforeEach(() => vi.clearAllMocks());
@@ -84,6 +85,7 @@ describe('CalendarViewFacade', () => {
       items,
       dto.from,
       dto.to,
+      [],
     );
     expect(calendar.getManualAvailableSlots).not.toHaveBeenCalled();
   });
@@ -120,6 +122,7 @@ describe('CalendarViewFacade', () => {
       [items[0], { ...items[1], staffId: 'replacement' }],
       dto.from,
       dto.to,
+      [],
     );
     expect(items[1].staffId).toBe('staff-1');
     expect(calendar.getManualAvailableSlots).not.toHaveBeenCalled();

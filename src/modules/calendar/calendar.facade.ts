@@ -149,12 +149,14 @@ export class CalendarFacade {
     items: CalendarRescheduleItem[],
     from: string,
     to: string,
+    freedItemIds: readonly string[] = [],
   ): Promise<AvailableSlotsDayDto[]> {
     return this.availability.getManualRescheduleSlots(
       locationId,
       items,
       from,
       to,
+      freedItemIds,
     );
   }
 

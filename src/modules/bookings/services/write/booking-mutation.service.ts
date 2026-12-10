@@ -41,7 +41,9 @@ import { BookingPaymentService } from './booking-payment.service.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
 import { VisitGuards } from './visit-guards.service.js';
+import { BookingCompositionService } from '../booking-composition.service.js';
 import { assertRepricingAllowed } from '../../rules/booking-repricing.rules.js';
+import { editsComposition } from '../../rules/booking-composition.rules.js';
 import {
   bookingPricePatches,
   editMovesBooking,
@@ -65,6 +67,7 @@ export class BookingMutationService {
     private readonly repricing: BookingRepricingService,
     private readonly loyalty: LoyaltyFacade,
     private readonly guards: VisitGuards,
+    private readonly composition: BookingCompositionService,
   ) {}
 
   async update(
@@ -82,7 +85,11 @@ export class BookingMutationService {
     assertRepricingAllowed(old, dto.pricing);
 
     const trafficWrite = this.trafficWrite(old, dto);
-    const pricePatches = bookingPricePatches(old, dto);
+    // Prices of removed services go with them.
+    const removed = new Set(dto.removeItemIds ?? []);
+    const pricePatches = bookingPricePatches(old, dto).filter(
+      (patch) => !removed.has(patch.id),
+    );
     const clientDraft = await this.clientLink.resolve(old, dto);
     const certificateWrite = await this.certificateWrite(old, dto);
     // Confirming products and paying come after the edit, in the same transaction.
@@ -99,18 +106,32 @@ export class BookingMutationService {
       ...planned,
       stock: stockOptions(dto.adjustMissingStock, canAdjustStock, actor),
     };
-    const move = editMovesBooking(dto)
-      ? await this.reschedule.planMove(old, dto)
+    // Services added and removed (R13) are laid out first, then moved with the visit.
+    const composition = editsComposition(dto)
+      ? await this.composition.plan(
+          old,
+          dto.addItems ?? [],
+          dto.removeItemIds ?? [],
+        )
       : null;
-    // A discount picked again, a changed promo code or RECALCULATE: fresh layers at the final
-    // staff and time of the items, after a move in the same request.
+    const move =
+      editMovesBooking(dto) || composition
+        ? await this.reschedule.planMove(old, dto, false, composition)
+        : null;
+    // A discount picked again, a changed promo code, RECALCULATE or changed services: fresh
+    // layers at the final staff and time of the items, after a move in the same request.
     const repricing = await this.repricing.plan(
       old,
       dto.items ? { ...dto, items: pricePatches } : dto,
       move?.items ?? old.items,
       clientDraft ? clientDraft.clientId : old.clientId,
+      composition,
     );
-    const priceWrite = this.repricing.bookingWrite(repricing, pricePatches);
+    const priceWrite = this.repricing.bookingWrite(
+      repricing,
+      pricePatches,
+      composition,
+    );
     const data = {
       isCustomTime: dto.isCustomTime ?? undefined,
       notes: dto.notes !== undefined ? (dto.notes ?? null) : undefined,
@@ -164,7 +185,7 @@ export class BookingMutationService {
           );
           if (
             old.status === BookingStatus.COMPLETED &&
-            (move || pricePatches.length > 0 || repricing)
+            (move || composition || pricePatches.length > 0 || repricing)
           )
             await this.orders.syncForBooking(tx, updated, actor);
           // A booking order follows the client the booking is moved to; so does the client's

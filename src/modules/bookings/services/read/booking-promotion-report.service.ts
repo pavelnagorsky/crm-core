@@ -198,6 +198,7 @@ export class BookingPromotionReportService {
         serviceId: true,
         staffId: true,
         listPrice: true,
+        outsideBundle: true,
         booking: { select: { startAt: true, channel: true, bundleId: true } },
       },
     });
@@ -205,7 +206,8 @@ export class BookingPromotionReportService {
       bookingId: item.bookingId,
       serviceId: item.serviceId,
       staffId: item.staffId,
-      bundleId: item.booking.bundleId,
+      // A service added to a bundle visit is matched as a separate service.
+      bundleId: item.outsideBundle ? null : item.booking.bundleId,
       visitStartAt: item.booking.startAt,
       channel: item.booking.channel,
       listPrice: item.listPrice,

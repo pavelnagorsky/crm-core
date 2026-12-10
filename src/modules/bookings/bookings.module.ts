@@ -62,6 +62,7 @@ import { BookingLifecycleService } from './services/write/booking-lifecycle.serv
 import { BookingMutationService } from './services/write/booking-mutation.service.js';
 import { BookingPaymentService } from './services/write/booking-payment.service.js';
 import { BookingRescheduleService } from './services/write/booking-reschedule.service.js';
+import { BookingCompositionService } from './services/booking-composition.service.js';
 import { PublicBookingRateLimiter } from './services/public-booking-rate-limiter.js';
 import { BookingCalendarReadService } from './services/read/booking-calendar-read.service.js';
 import { BookingHistoryReadService } from './services/read/booking-history-read.service.js';
@@ -133,6 +134,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingLifecycleService,
     BookingBulkActionsService,
     BookingRescheduleService,
+    BookingCompositionService,
     BookingClientLinkService,
     BookingAbonementReleaseService,
     BookingAbonementReleaseSubscriber,
@@ -163,6 +165,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
   exports: [
     BookingClientTokenModule,
     BookingCalendarReadService,
+    BookingCompositionService,
     BookingCommands,
     BookingsFacade,
     BookingAccessService,

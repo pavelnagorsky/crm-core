@@ -96,7 +96,12 @@ export class PricingFacade {
     this.assertPriceable(
       book,
       request.bundleId,
-      request.lines.map((line) => line.serviceId),
+      request.lines
+        .filter((line) => !line.outsideBundle)
+        .map((line) => line.serviceId),
+      request.lines
+        .filter((line) => line.outsideBundle)
+        .map((line) => line.serviceId),
     );
     const context = request.context ?? null;
     const quote = book.quote({
@@ -108,6 +113,7 @@ export class PricingFacade {
           line.customPrice === null
             ? null
             : MoneyUtils.toMinor(line.customPrice),
+        ...(line.outsideBundle && { outsideBundle: true }),
       })),
       visit: request.visit,
       context,
@@ -177,13 +183,17 @@ export class PricingFacade {
     };
   }
 
-  /** Lines must be priced services; bundle lines are exactly the bundle items. */
+  /**
+   * Lines must be priced services; bundle lines are exactly the bundle items. `outsideIds` are
+   * the services added to a bundle visit on their own: they only need to be priced.
+   */
   assertPriceable(
     book: PriceBook,
     bundleId: string | null,
     serviceIds: readonly string[],
+    outsideIds: readonly string[] = [],
   ): void {
-    const problem = this.unpriceable(book, bundleId, serviceIds);
+    const problem = this.unpriceable(book, bundleId, serviceIds, outsideIds);
     if (problem) throw new AppException(problem.code, problem.status);
   }
 
@@ -195,16 +205,22 @@ export class PricingFacade {
     book: PriceBook,
     bundleId: string | null,
     serviceIds: readonly string[],
+    outsideIds: readonly string[] = [],
   ): boolean {
-    return this.unpriceable(book, bundleId, serviceIds) === null;
+    return this.unpriceable(book, bundleId, serviceIds, outsideIds) === null;
   }
 
   private unpriceable(
     book: PriceBook,
     bundleId: string | null,
     serviceIds: readonly string[],
+    outsideIds: readonly string[],
   ): UnpriceableLines | null {
-    if (serviceIds.some((serviceId) => !book.hasService(serviceId)))
+    if (
+      [...serviceIds, ...outsideIds].some(
+        (serviceId) => !book.hasService(serviceId),
+      )
+    )
       return {
         code: ErrorCode.BOOKING_SERVICE_NOT_FOUND,
         status: HttpStatus.NOT_FOUND,

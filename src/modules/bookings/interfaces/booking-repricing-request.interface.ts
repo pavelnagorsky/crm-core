@@ -10,6 +10,8 @@ type Item = BookingWithItems['items'][number];
 export interface BookingRepricingRequest {
   /** The items at their final staff and time. */
   items: BookingWithItems['items'];
+  /** The bundle after a change of the services (null: it fell apart); undefined keeps it. */
+  bundleId?: string | null;
   channel: PromotionChannel;
   clientId: string | null;
   promoCode: string | null;

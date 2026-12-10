@@ -39,6 +39,7 @@ import { TimeUtils } from '../src/shared/time/time.utils.js';
  * - A stock receipt held the Brand row FOR SHARE and waited for the balances a sale held while
  *   it wrote the number to the Brand row.
  * - A booking edit locked the abonements and then the limits, a create the other way round.
+ * - Adding and removing a service (P2) takes the same order as any edit.
  * The spec makes its own brand and removes it in afterAll; the app runs as API only.
  */
 const url = process.env.TEST_DATABASE_URL;
@@ -517,5 +518,29 @@ describe.skipIf(!url)('Lock order on PostgreSQL', () => {
       },
     });
     expect(created).toBe(ROUNDS + 1);
+  }, 120_000);
+
+  it('adds and removes a service while bookings are created on the same abonement', async () => {
+    const bookings = app.get(BookingsFacade);
+    const first = await book(world.holder, 0);
+    // The coloring with the limited promotion goes and comes back, round after round.
+    const recompose = async () => {
+      const old = await bookings.findById(first.id);
+      const coloring = old.items.find((item) => item.serviceId === world.coloring);
+      return bookings.update(old, actor, {
+        ...(coloring
+          ? { removeItemIds: [coloring.id] }
+          : { addItems: [{ serviceId: world.coloring }] }),
+        expectedTotal: '100000.00',
+      } as never);
+    };
+    const failures = await settle(
+      Array.from({ length: ROUNDS }, (_, round) => () => [
+        recompose(),
+        book(world.holder, round + 1),
+      ]),
+    );
+    expect(failures).toEqual([]);
+    expect(retries).toEqual([]);
   }, 120_000);
 });

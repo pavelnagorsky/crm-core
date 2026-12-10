@@ -96,6 +96,7 @@ export class BookingSchedulingService {
             staffId: staffIdAt(index),
             customPrice:
               customPrice == null ? null : new Prisma.Decimal(customPrice),
+            ...(service.outsideBundle && { outsideBundle: true }),
           };
         }),
         visit,
@@ -166,7 +167,10 @@ export class BookingSchedulingService {
       executionMode,
       request.requestedStaffId,
       request.staffAssignments,
-      request.manualItems,
+      services.map(
+        (service, index) =>
+          request.manualItems[index] ?? { serviceId: service.id },
+      ),
     );
     const intervals = startAt
       ? this.intervals(services, startAt, executionMode, request.customEndAt)
@@ -197,7 +201,12 @@ export class BookingSchedulingService {
     this.pricing.assertPriceable(
       book,
       request.bundleId,
-      services.map((service) => service.id),
+      services
+        .filter((service) => !service.outsideBundle)
+        .map((service) => service.id),
+      services
+        .filter((service) => service.outsideBundle)
+        .map((service) => service.id),
     );
     // Surcharges and promotions look at the start of the visit, its earliest item, and reach
     // every item. A discount may depend on the staff member, so candidates rank by it.
@@ -298,7 +307,7 @@ export class BookingSchedulingService {
         book.candidatePrice(
           request.services[index].id,
           staffId,
-          request.bundleId,
+          request.services[index].outsideBundle ? null : request.bundleId,
           visit,
           context,
         ),

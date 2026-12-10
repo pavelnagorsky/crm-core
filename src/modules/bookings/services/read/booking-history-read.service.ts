@@ -129,7 +129,7 @@ export class BookingHistoryReadService {
     const rows = await this.db.$queryRaw<StaffBookingFrequencyRow[]>(Prisma.sql`
       WITH visits AS (
         SELECT b."id" AS "bookingId", b."bundleId", b."startAt",
-               bi."staffId", bi."serviceId", bi."serviceTitle"
+               bi."staffId", bi."serviceId", bi."serviceTitle", bi."outsideBundle"
         FROM "Booking" b
         JOIN "BookingItem" bi ON bi."bookingId" = b."id"
         WHERE b."locationId" = ${locationId}
@@ -144,7 +144,7 @@ export class BookingHistoryReadService {
                MAX("startAt") AS "lastAt",
                (ARRAY_AGG("serviceTitle" ORDER BY "startAt" DESC))[1] AS title
         FROM visits
-        WHERE "bundleId" IS NULL
+        WHERE "bundleId" IS NULL OR "outsideBundle"
         GROUP BY "staffId", "serviceId"
         UNION ALL
         SELECT "staffId", ${ServiceCatalogKind.BUNDLE}::text AS kind,
@@ -153,7 +153,7 @@ export class BookingHistoryReadService {
                MAX("startAt") AS "lastAt",
                NULL AS title
         FROM visits
-        WHERE "bundleId" IS NOT NULL
+        WHERE "bundleId" IS NOT NULL AND NOT "outsideBundle"
         GROUP BY "staffId", "bundleId"
       ),
       ranked AS (
@@ -196,7 +196,7 @@ export class BookingHistoryReadService {
       WHERE b."clientId" = ${clientId}
         AND b."status" = 'COMPLETED'
         AND b."deletedAt" IS NULL
-        AND b."bundleId" IS NULL
+        AND (b."bundleId" IS NULL OR bi."outsideBundle")
         AND ${activeLocationSql(Prisma.sql`b."locationId"`)}
       GROUP BY bi."serviceId", b."locationId"
       ORDER BY count DESC, "lastAt" DESC, id

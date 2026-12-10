@@ -6,6 +6,7 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { normalizeStaffAssignments } from '../rules/normalize-staff-assignments.js';
 import { BookingCalendarReadService } from '../../bookings/services/read/booking-calendar-read.service.js';
 import { LocationService } from '../../location/services/location.service.js';
+import { BookingCompositionService } from '../../bookings/services/booking-composition.service.js';
 import { CalendarFacade } from '../calendar.facade.js';
 import { AvailableSlotsDayDto } from '../dto/available-slots-day.dto.js';
 import { BlockConflictsRequestDto } from '../dto/block-conflicts-request.dto.js';
@@ -20,6 +21,7 @@ export class CalendarViewFacade {
     private readonly calendar: CalendarFacade,
     private readonly bookings: BookingCalendarReadService,
     private readonly locationService: LocationService,
+    private readonly composition: BookingCompositionService,
   ) {}
 
   async getCalendar(
@@ -67,12 +69,31 @@ export class CalendarViewFacade {
         HttpStatus.BAD_REQUEST,
       );
     }
+    if (!dto.bookingId && (dto.addServiceIds?.length || dto.removeItemIds?.length))
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        HttpStatus.BAD_REQUEST,
+      );
     if (dto.bookingId) {
-      const booking = await this.bookings.resolveForReschedule(
+      const saved = await this.bookings.resolveForReschedule(
         locationId,
         dto.bookingId,
         participantStaffId,
       );
+      // The services the edit window holds: added ones go where the edit would put them.
+      const booking =
+        dto.addServiceIds?.length || dto.removeItemIds?.length
+          ? {
+              ...saved,
+              items: (
+                await this.composition.plan(
+                  saved,
+                  (dto.addServiceIds ?? []).map((serviceId) => ({ serviceId })),
+                  dto.removeItemIds ?? [],
+                )
+              ).items,
+            }
+          : saved;
       const requested = normalizeStaffAssignments(
         booking.items.map((item) => item.serviceId),
         booking.executionMode,
@@ -96,6 +117,7 @@ export class CalendarViewFacade {
         })),
         dto.from,
         dto.to,
+        dto.removeItemIds ?? [],
       );
     }
     return this.calendar.getManualAvailableSlots(locationId, dto);

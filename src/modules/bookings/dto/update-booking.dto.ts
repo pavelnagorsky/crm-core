@@ -34,6 +34,7 @@ import { TRAFFIC_DETAIL_MAX_LENGTH } from '../../booking-traffic/constants/traff
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { BookingItemStaffAssignmentDto } from './booking-item-staff-assignment.dto.js';
 import { PaymentInputDto } from '../../payments/dto/payment-input.dto.js';
+import { AddBookingItemDto } from './add-booking-item.dto.js';
 
 export class UpdateBookingDto {
   @ApiProperty({
@@ -159,6 +160,35 @@ export class UpdateBookingDto {
   @Type(() => UpdateBookingItemPriceDto)
   items?: UpdateBookingItemPriceDto[];
 
+  @ApiProperty({
+    type: () => AddBookingItemDto,
+    isArray: true,
+    required: false,
+    description:
+      'Services to add (docs/booking-redesign-api.md, P2). A sequential visit gets them after its last service, a parallel one at its start; the slots are checked as for a move (not with a custom time). Added to a bundle visit they are separate services and the bundle keeps its price. Priced at the visit time like a new booking line. Needs expectedTotal. 409 BOOKING_COMPOSITION_LOCKED for CANCELLED and NO_SHOW. The client gets no SMS about the services; a moved start sends the move notice as usual.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ValidateNested({ each: true })
+  @Type(() => AddBookingItemDto)
+  addItems?: AddBookingItemDto[];
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    isArray: true,
+    required: false,
+    description:
+      'Saved items to remove. Any item may go, at least one service stays (400 BOOKING_ITEMS_REQUIRED). Removing a service of a bundle breaks the bundle: the rest are priced by regular prices; removing all of them removes the bundle. A sequential visit closes up from its start. A COMPLETED item written off an abonement: 409 BOOKING_ITEM_ON_ABONEMENT. Needs expectedTotal. Unknown item: 404 BOOKING_ITEM_NOT_FOUND.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
+  removeItemIds?: string[];
+
   /**
    * A changed code re-prices every item at its staff and time; null removes the code.
    * Missing: unchanged.
@@ -194,10 +224,12 @@ export class UpdateBookingDto {
   @ApiPrice({
     required: false,
     description:
-      'Required with pricing RECALCULATE, ignored otherwise: the services total the administrator saw (serviceTotal of POST pricing with bookingId). A different recalculated total (sum of customPrice ?? chargedPrice) is 409 PRICE_CHANGED { expectedTotal, total, items, promoCode }.',
+      'Required with pricing RECALCULATE, addItems or removeItemIds, ignored otherwise: the services total the administrator saw (serviceTotal of POST pricing with bookingId). A higher total after the edit (sum of customPrice ?? chargedPrice of every item) is 409 PRICE_CHANGED { expectedTotal, total, items, promoCode }; a lower one is taken.',
   })
   @ValidateIf(
-    (dto: UpdateBookingDto) => dto.pricing === BookingRepricingMode.RECALCULATE,
+    (dto: UpdateBookingDto) =>
+      dto.pricing === BookingRepricingMode.RECALCULATE ||
+      Boolean(dto.addItems?.length || dto.removeItemIds?.length),
   )
   @CanonicalAmount()
   @Matches(regularExpressions.moneyAmount, {

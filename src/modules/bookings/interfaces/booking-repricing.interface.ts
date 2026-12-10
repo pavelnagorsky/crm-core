@@ -1,9 +1,10 @@
 import { Prisma } from '@prisma/client';
 import { PricingSession } from '../../pricing/session/pricing-session.js';
+import { BookingItemPriceWrite } from './booking-item-price-write.interface.js';
 
 /** New price layers of the items an edit re-prices, and the promo code to store. */
 export interface BookingRepricing {
-  itemUpdates: Prisma.BookingItemUpdateWithWhereUniqueWithoutBookingInput[];
+  itemUpdates: { where: { id: string }; data: BookingItemPriceWrite }[];
   /** Ids of the re-priced items: their customPrice is written with the layers. */
   itemIds: string[];
   /** Upper case when its promotion applies, else null. */

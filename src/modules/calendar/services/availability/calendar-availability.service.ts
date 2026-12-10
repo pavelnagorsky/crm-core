@@ -270,13 +270,22 @@ export class CalendarAvailabilityService {
     return this.collectRescheduleSlots(locationId, items, from, to, false);
   }
 
+  /** `freedItemIds`: items of the visit the edit removes, they do not block it either. */
   getManualRescheduleSlots(
     locationId: string,
     items: CalendarRescheduleItem[],
     from: string,
     to: string,
+    freedItemIds: readonly string[] = [],
   ): Promise<AvailableSlotsDayDto[]> {
-    return this.collectRescheduleSlots(locationId, items, from, to, true);
+    return this.collectRescheduleSlots(
+      locationId,
+      items,
+      from,
+      to,
+      true,
+      freedItemIds,
+    );
   }
 
   /** The candidates free for [startAt, endAt) on `dateStr`, the local date of the start. */
@@ -350,6 +359,7 @@ export class CalendarAvailabilityService {
     fromRaw: string,
     toRaw: string,
     manual: boolean,
+    freedItemIds: readonly string[] = [],
   ): Promise<AvailableSlotsDayDto[]> {
     const { from, to } = this.manualSlotRange(fromRaw, toRaw);
     const location = await this.locationService.getBookingSettings(locationId);
@@ -389,7 +399,7 @@ export class CalendarAvailabilityService {
       staffIds: [...new Set(items.map((item) => item.staffId))],
       from: first,
       to: TimeUtils.addDaysStr(last, spanDays),
-      excludeItemIds: items.map((item) => item.id),
+      excludeItemIds: [...items.map((item) => item.id), ...freedItemIds],
     });
     return this.slotDays(
       window.dates.filter((date) => date >= first && date <= last),

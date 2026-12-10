@@ -1,3 +1,4 @@
+import { BookingCompositionService } from './services/booking-composition.service.js';
 import { BookingSelectionService } from './services/booking-selection.service.js';
 import { TrafficSource } from '../booking-traffic/enums/traffic-source.enum.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
@@ -207,6 +208,7 @@ describe('BookingLifecycleService.completeElapsed', () => {
         },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
+        { provide: BookingCompositionService, useValue: {} },
         BookingLifecycleService,
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
@@ -399,6 +401,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
+        { provide: BookingCompositionService, useValue: {} },
         BookingLifecycleService,
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
@@ -521,6 +524,7 @@ describe('BookingsFacade.search', () => {
         },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
+        { provide: BookingCompositionService, useValue: {} },
         BookingLifecycleService,
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
@@ -1183,6 +1187,7 @@ describe('BookingsFacade catalog selection', () => {
         },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
+        { provide: BookingCompositionService, useValue: {} },
         BookingLifecycleService,
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
@@ -1501,6 +1506,7 @@ describe('BookingsFacade.update details and item prices', () => {
         },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
+        { provide: BookingCompositionService, useValue: {} },
         BookingLifecycleService,
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
@@ -1591,6 +1597,7 @@ describe('BookingsFacade.update details and item prices', () => {
           abonementAccountId: null,
           abonementCounterId: null,
           abonementVisitPrice: null,
+          outsideBundle: false,
         },
         {
           id: 'item-2',
@@ -1612,6 +1619,7 @@ describe('BookingsFacade.update details and item prices', () => {
           abonementAccountId: null,
           abonementCounterId: null,
           abonementVisitPrice: null,
+          outsideBundle: false,
         },
       ],
     });
@@ -2100,6 +2108,7 @@ describe('BookingsFacade.update manual interval', () => {
         },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
+        { provide: BookingCompositionService, useValue: {} },
         BookingLifecycleService,
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
@@ -2196,6 +2205,7 @@ describe('BookingsFacade.update manual interval', () => {
           abonementAccountId: null,
           abonementCounterId: null,
           abonementVisitPrice: null,
+          outsideBundle: false,
         },
         {
           id: 'item-2',
@@ -2217,6 +2227,7 @@ describe('BookingsFacade.update manual interval', () => {
           abonementAccountId: null,
           abonementCounterId: null,
           abonementVisitPrice: null,
+          outsideBundle: false,
         },
       ],
       ...overrides,
@@ -2441,6 +2452,7 @@ describe('BookingsFacade.addProduct', () => {
         },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
+        { provide: BookingCompositionService, useValue: {} },
         BookingLifecycleService,
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
@@ -2588,6 +2600,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         },
         { provide: BookingClientTokenService, useValue: {} },
         BookingRescheduleService,
+        { provide: BookingCompositionService, useValue: {} },
         BookingLifecycleService,
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
@@ -2745,6 +2758,7 @@ function createMutationService(
       {} as never,
       bookingClients as never,
     ),
+    {} as never,
   );
   return { mutation, lifecycle };
 }

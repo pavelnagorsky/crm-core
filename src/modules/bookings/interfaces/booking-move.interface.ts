@@ -11,4 +11,6 @@ export interface BookingMove {
   manualInterval: boolean;
   /** The client moves the booking from its link: re-checked under the booking lock. */
   clientInitiated: boolean;
+  /** Items the edit removes (R13): deleted under the slot locks, before the checks. */
+  removedIds: string[];
 }

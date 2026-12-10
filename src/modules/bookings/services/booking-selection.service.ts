@@ -80,7 +80,7 @@ export class BookingSelectionService {
     }
 
     const selection = this.hasServiceSelection(dto)
-      ? await this.resolveForBooking(locationId, dto)
+      ? await this.resolveForPricing(locationId, dto, access)
       : null;
     // Surcharges and promotions look at the visit start; without one the preview has none.
     const startAt = dto.startAt
@@ -124,7 +124,7 @@ export class BookingSelectionService {
           locationId,
           location,
           selection,
-          this.manualItems(dto),
+          this.lineItems(dto, selection),
           dto,
           startAt,
           access,
@@ -214,6 +214,53 @@ export class BookingSelectionService {
   }
 
   /**
+   * The selection of a preview. Editing a bundle visit (cabinet, bookingId) the bundle may come
+   * with services added to it: `items` are then the services outside the bundle, after it.
+   */
+  private async resolveForPricing(
+    locationId: string,
+    dto: BookingPricingRequestDto,
+    access: BookingPricingAccess,
+  ): Promise<ResolvedBookingSelection> {
+    if (!dto.bundleId || !dto.items?.length)
+      return this.resolveForBooking(locationId, dto);
+    if (!access.cabinet || !dto.bookingId || dto.serviceIds?.length || dto.serviceId)
+      throw new AppException(
+        ErrorCode.BOOKING_SELECTION_CONFLICT,
+        HttpStatus.BAD_REQUEST,
+      );
+    const bundle = await this.resolveForBooking(locationId, {
+      bundleId: dto.bundleId,
+    });
+    const outside = await this.serviceCatalog.resolveServicesForBooking(
+      locationId,
+      dto.items.map((item) => item.serviceId),
+    );
+    const byId = new Map(outside.map((service) => [service.id, service]));
+    return {
+      ...bundle,
+      services: [
+        ...bundle.services,
+        ...dto.items.map((item) => {
+          const service = byId.get(item.serviceId);
+          if (!service)
+            throw new AppException(
+              ErrorCode.BOOKING_SERVICE_NOT_FOUND,
+              HttpStatus.NOT_FOUND,
+            );
+          return {
+            id: service.id,
+            title: service.title,
+            durationMinutes: service.durationMinutes,
+            bufferMinutes: service.bufferMinutes,
+            outsideBundle: true,
+          };
+        }),
+      ],
+    };
+  }
+
+  /**
    * Preview: prices come through the cache, nothing is stored. Each line is priced with the
    * staff member the request names for it, else the one booking creation would assign
    * (previewTeam), and the surcharges of the visit start.
@@ -223,7 +270,7 @@ export class BookingSelectionService {
     locationId: string,
     location: Location,
     selection: ResolvedBookingSelection,
-    manualItems: ManualBookingItemDto[],
+    manualItems: readonly (ManualBookingItemDto | undefined)[],
     dto: BookingPricingRequestDto,
     startAt: Date | null,
     access: BookingPricingAccess,
@@ -259,6 +306,7 @@ export class BookingSelectionService {
           staffId: team.staffIds[index],
           customPrice:
             customPrice == null ? null : new Prisma.Decimal(customPrice),
+          ...(service.outsideBundle && { outsideBundle: true }),
         };
       }),
       visit,
@@ -325,7 +373,7 @@ export class BookingSelectionService {
     locationId: string,
     location: Location,
     selection: ResolvedBookingSelection,
-    manualItems: ManualBookingItemDto[],
+    manualItems: readonly (ManualBookingItemDto | undefined)[],
     dto: BookingPricingRequestDto,
     startAt: Date | null,
     context: QuoteContext | null,
@@ -339,7 +387,9 @@ export class BookingSelectionService {
       selection.executionMode,
       dto.staffId,
       dto.staffAssignments,
-      manualItems,
+      selection.services.map(
+        (service, index) => manualItems[index] ?? { serviceId: service.id },
+      ),
     );
     const named = selection.services.map(
       (service, index) =>
@@ -489,7 +539,7 @@ export class BookingSelectionService {
     selection: ResolvedBookingSelection,
     stored: readonly BookingItemChoiceRow[],
   ): Record<number, LineDiscountChoice> | undefined {
-    const manualItems = this.manualItems(dto);
+    const manualItems = this.lineItems(dto, selection);
     const choice: Record<number, LineDiscountChoice> = {};
     selection.services.forEach((service, index) => {
       const promotion = manualItems[index]?.promotion;
@@ -514,7 +564,7 @@ export class BookingSelectionService {
     stored: readonly BookingItemChoiceRow[],
     cabinet: boolean,
   ): Record<number, AbonementLineChoice> | undefined {
-    const manualItems = this.manualItems(dto);
+    const manualItems = this.lineItems(dto, selection);
     return abonementChoiceMap(
       selection.services.map((service, index) => {
         const requested = manualItems[index]?.abonement;
@@ -532,6 +582,21 @@ export class BookingSelectionService {
 
   private manualItems(dto: BookingSelectionRequest): ManualBookingItemDto[] {
     return dto.items ?? [];
+  }
+
+  /** The requested item of each line: none for the lines of a bundle. */
+  private lineItems(
+    dto: BookingSelectionRequest,
+    selection: ResolvedBookingSelection,
+  ): (ManualBookingItemDto | undefined)[] {
+    if (!selection.bundleId) return this.manualItems(dto);
+    const bundleLines = selection.services.filter(
+      (service) => !service.outsideBundle,
+    ).length;
+    return [
+      ...new Array<undefined>(bundleLines).fill(undefined),
+      ...this.manualItems(dto),
+    ];
   }
 
   private hasServiceSelection(dto: BookingSelectionRequest): boolean {

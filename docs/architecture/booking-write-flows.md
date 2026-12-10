@@ -304,3 +304,40 @@ Assignment values are normalized in query keys; changing the team clears selecte
 time. Parallel bundle availability in the editor checks for a complete team.
 Lifecycle, calendar details and notifications already aggregate all booking items;
 payroll uses each item's actual staff and allocated price.
+
+## Services of an existing booking (P2, R13)
+
+`PUT bookings/:id` takes `addItems` (`{ serviceId, staffId? }`) and `removeItemIds`, together
+with `expectedTotal` (the services total of the pricing preview; a higher total after the edit
+is 409 `PRICE_CHANGED`, a lower one is taken). Any service may go, one must stay
+(`BOOKING_ITEMS_REQUIRED`); a cancelled visit or a no-show cannot change
+(`BOOKING_COMPOSITION_LOCKED`). A master with `booking.own:write` keeps a service of their own
+(`BOOKING_OWN_STAFF_REQUIRED`).
+
+- **Layout** (`rules/booking-composition.rules.ts`): a sequential visit closes up from its
+  start after a removal and gets the added services after its last one; a parallel visit gets
+  them at its start. An added service goes to the named master or to the master of the visit.
+  The composed items then go through `planMove` with the rest of the edit, so a move, a
+  master change and a custom end apply to them too.
+- **Bundle:** a bundle visit stays the bundle at its price; an added service is a separate
+  service (`BookingItem.outsideBundle`), priced on its own in the same quote: the engine
+  prices the bundle lines as the package and the outside lines apart, while promotion
+  minimums, the promo code and abonements see the whole visit (`QuoteLineRequest.outsideBundle`).
+  Removing a service of the bundle breaks it (`bundleId` null, the rest priced by regular
+  prices); removing all of them removes it.
+- **Prices:** `BookingRepricingService.plan` with the composition prices the added services
+  and the kept services of a broken bundle at their final staff and time; the others keep
+  their stored layers.
+- **Transaction:** the lock order of any edit, no new step. Removed items are deleted under
+  the staff-day slot locks before the slots of the added ones are checked; added items are
+  created with their layers in the booking write. The event is `BookingUpdated` or
+  `BookingRescheduled` with `SERVICES`.
+- **Completed visit:** `orders.syncForBooking` sells the added services and reverses the sale
+  lines of removed ones; payroll converges by its line keys. A completed service written off
+  an abonement cannot be removed (`BOOKING_ITEM_ON_ABONEMENT`): the visit goes back into work
+  first, which returns the abonement visit. Abonement reservations of a visit that is not
+  completed follow its items.
+- **Client:** no SMS about the services; a moved start sends the move notice as usual.
+- **Previews:** manual slots with `bookingId` take `addServiceIds[]` and `removeItemIds[]`;
+  `POST pricing` with `bookingId` in the cabinet takes `bundleId` with `items`: the items are
+  then the services outside the bundle.

@@ -1,4 +1,10 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ForbiddenException, HttpStatus, Injectable } from '@nestjs/common';
+import { AppException } from '../../../shared/exceptions/app.exception.js';
+import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import {
+  addedItemStaffId,
+  editsComposition,
+} from '../rules/booking-composition.rules.js';
 import { Claim } from '../../access/enums/claim.enum.js';
 import { Read, Write } from '../../access/utils/permission.js';
 import {
@@ -104,6 +110,12 @@ export class BookingAccessService {
   ): Promise<void> {
     await this.assertEdit(token, current);
     const { locationId } = current;
+    if (editsComposition(dto))
+      this.assertStaysParticipant(
+        current,
+        dto,
+        await this.assertManageParticipant(token, current),
+      );
     const priceChanged = dto.items?.some((patch) => {
       const previous = current.items.find(
         (item) => item.id === patch.id,
@@ -121,6 +133,32 @@ export class BookingAccessService {
       assertPermission(token, Write(Claim.SALE_PRICE_OVERRIDE), locationId);
     if (dto.confirmProductItemIds?.length)
       assertPermission(token, Write(Claim.ORDER), locationId);
+  }
+
+  /**
+   * A master who manages only their own visits keeps a service of their own after adding and
+   * removing services (403 BOOKING_OWN_STAFF_REQUIRED).
+   */
+  private assertStaysParticipant(
+    current: BookingWithItems,
+    dto: UpdateBookingDto,
+    ownStaffId: string | undefined,
+  ): void {
+    if (!ownStaffId) return;
+    const removed = new Set(dto.removeItemIds ?? []);
+    const keeps = current.items.some(
+      (item) => !removed.has(item.id) && item.staffId === ownStaffId,
+    );
+    const adds = (dto.addItems ?? []).some(
+      (item) =>
+        addedItemStaffId(current, dto.removeItemIds ?? [], item.staffId) ===
+        ownStaffId,
+    );
+    if (!keeps && !adds)
+      throw new AppException(
+        ErrorCode.BOOKING_OWN_STAFF_REQUIRED,
+        HttpStatus.FORBIDDEN,
+      );
   }
 
   /** PATCH bookings/:id/status: taking a visit out of COMPLETED also needs order-return:write. */

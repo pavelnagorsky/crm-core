@@ -42,6 +42,8 @@ export class BookingPricingRequestDto {
     format: 'uuid',
     required: false,
     nullable: true,
+    description:
+      'Bundle of the visit. Alone, or in the cabinet with bookingId together with items: the items are then the services added to the bundle visit (outside the bundle, after it), as PUT bookings/:id addItems. Otherwise bundleId with services is 400 BOOKING_SELECTION_CONFLICT.',
   })
   @IsOptional()
   @IsUUID()

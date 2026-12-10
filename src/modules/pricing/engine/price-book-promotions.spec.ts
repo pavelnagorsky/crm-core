@@ -523,6 +523,72 @@ describe('PriceBook: promotions and the client discount (docs/pricing-stage4-api
       expect(fixed.discountTotal).toBe(0);
       expect(fixed.lines[0].ineligible[0].reason).toBe(R.WRONG_STAFF);
     });
+
+    describe('a service added to a bundle visit', () => {
+      const withWash = (bundleId: string, rules: PricingRuleEntry[] = []) =>
+        book(rules).quote({
+          bundleId,
+          lines: [
+            quoteLine('cut'),
+            { ...quoteLine('wash'), outsideBundle: true },
+            quoteLine('color'),
+          ],
+          visit: noon,
+          context: quoteContext(),
+        });
+
+      it('FIXED: the package keeps its price, the added service has its own', () => {
+        const quoted = withWash('fixed-bundle');
+        expect(quoted.lines.map((item) => item.listPrice)).toEqual([4800, 1500, 7200]);
+        expect(quoted).toMatchObject({ listTotal: 13500, total: 13500 });
+      });
+
+      it('FIXED: the package discount and the line discount are chosen apart', () => {
+        const byBundle = promotionRule('by-bundle', {
+          appliesToAllServices: false,
+          targets: [{ type: PriceRuleTargetType.BUNDLE, id: 'fixed-bundle', excluded: false }],
+        });
+        const byWash = promotionRule('by-wash', {
+          appliesToAllServices: false,
+          value: 5000,
+          targets: [{ type: PriceRuleTargetType.SERVICE, id: 'wash', excluded: false }],
+        });
+        const quoted = withWash('fixed-bundle', [byBundle, byWash]);
+        expect(quoted.lines.map((item) => item.discount?.ruleId ?? null)).toEqual([
+          'by-bundle',
+          'by-wash',
+          'by-bundle',
+        ]);
+        // 120.00 - 10% = 108.00; 15.00 - 50% = 7.50 -> 7.00.
+        expect(quoted.total).toBe(10800 + 700);
+      });
+
+      it('FIXED: a minimum visit total sees the whole visit', () => {
+        const rule = promotionRule(
+          'promo',
+          {
+            appliesToAllServices: false,
+            targets: [{ type: PriceRuleTargetType.SERVICE, id: 'wash', excluded: false }],
+          },
+          { minVisitTotal: 13000 },
+        );
+        const quoted = withWash('fixed-bundle', [rule]);
+        expect(quoted.lines[1].discount?.ruleId).toBe('promo');
+      });
+
+      it('SUM: bundle lines keep the bundle, the added one is a separate service', () => {
+        const byBundle = promotionRule('by-bundle', {
+          appliesToAllServices: false,
+          targets: [{ type: PriceRuleTargetType.BUNDLE, id: 'sum-bundle', excluded: false }],
+        });
+        const quoted = withWash('sum-bundle', [byBundle]);
+        expect(quoted.lines.map((item) => item.discount?.ruleId ?? null)).toEqual([
+          'by-bundle',
+          null,
+          'by-bundle',
+        ]);
+      });
+    });
   });
 
   describe('promo code', () => {

@@ -20,7 +20,8 @@ export interface BookingScheduleRequest {
   requestedStaffId?: string;
   staffAssignments?: StaffAssignment[];
   timezone: string;
-  manualItems: ManualBookingItemDto[];
+  /** The requested item of each service, by index; none for bundle lines. */
+  manualItems: readonly (ManualBookingItemDto | undefined)[];
   customEndAt: Date | null;
   /** Assign qualified staff even when busy or off shift; free staff are still preferred. */
   allowConflicts?: boolean;

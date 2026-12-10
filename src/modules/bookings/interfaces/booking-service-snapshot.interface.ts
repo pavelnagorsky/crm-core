@@ -4,4 +4,6 @@ export interface BookingServiceSnapshot {
   title: string;
   durationMinutes: number;
   bufferMinutes: number;
+  /** A service added to a bundle visit: priced on its own (BookingItem.outsideBundle). */
+  outsideBundle?: boolean;
 }
