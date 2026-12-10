@@ -392,11 +392,12 @@ export class BookingRepricingService {
     const isRepriced = (item: (typeof items)[number], index: number) =>
       request.repriced(item) || abonementMoved(item, index);
     if (request.expectedTotal !== undefined) {
-      // What the visit will cost: new prices of re-priced items, the rest as stored.
+      // What the visit will cost: new prices of re-priced items, the rest as stored with
+      // the custom price the request gives them.
       const prices = items.map((item, index) =>
         isRepriced(item, index)
           ? (quote.lines[index].customPrice ?? quote.lines[index].chargedPrice)
-          : (item.customPrice ?? item.chargedPrice),
+          : (customPrices[index] ?? item.chargedPrice),
       );
       this.assertExpectedTotal(
         request.expectedTotal,

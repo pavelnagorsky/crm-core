@@ -128,7 +128,7 @@ describe.skipIf(!url)('Booking composition on PostgreSQL', () => {
         staffId: anna.id,
         date: new Date(`${date}T00:00:00.000Z`),
         startTime: new Date('1970-01-01T09:00:00.000Z'),
-        endTime: new Date('1970-01-01T20:00:00.000Z'),
+        endTime: new Date('1970-01-01T21:00:00.000Z'),
       },
     });
     return {
@@ -222,6 +222,19 @@ describe.skipIf(!url)('Booking composition on PostgreSQL', () => {
     await expect(
       edit(booking.id, { removeItemIds: [booking.items[0].id], expectedTotal: '0.00' }),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_ITEMS_REQUIRED' });
+  });
+
+  it('counts a custom price typed on a kept service in the same edit', async () => {
+    const booking = await create(manual('19:00'));
+    const added = await edit(booking.id, {
+      items: [{ id: booking.items[0].id, customPrice: '30.00' }],
+      addItems: [{ serviceId: world.wash }],
+      expectedTotal: '45.00',
+    });
+    expect(added.items.map((item) => (item.customPrice ?? item.chargedPrice).toFixed(2))).toEqual([
+      '30.00',
+      '15.00',
+    ]);
   });
 
   it('keeps the bundle and its price when a service is added to it', async () => {
