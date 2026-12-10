@@ -64,6 +64,11 @@ loyalty levels, client spend, certificates and abonements work the same with tra
 only recording cash and card is refused (`PAYMENT_TRACKING_DISABLED`). Settled 2026-12-04, see
 `docs/payment-tracking-plan.md` section 0.
 
+Optional does not mean hidden: with tracking on, the cabinet reminds about unmarked visits and sales (calendar badge
+from `CalendarEventItemDto.paymentStatus`, `notSpecified` in `dashboard/finance-summary`, the unmarked filter of the
+orders list). Keep these read models; never drop them as "unused by the rules". Settled 2026-12-10, crm-frontend
+`docs/ux-redesign-plan/00-01-obshchie-i-obzor.md`, G6c.
+
 ## Architecture: layers and domain ownership
 
 Each module owns its domain. Data access for a given entity lives only in the module that owns it, and other
