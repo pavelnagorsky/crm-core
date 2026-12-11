@@ -70,18 +70,19 @@ export class EmailChannel {
 
   /** Hands the email to SMTP; resolves with the `Message-ID` the server accepted. */
   async transmit(email: ComposedEmail): Promise<string | null> {
+    const subject = this.config.subjectMark + email.subject;
     const info: { messageId?: string } = await this.transporter(
       email.from,
     ).sendMail({
       from: { name: email.senderName, address: email.from },
       to: email.to,
       ...(email.replyTo ? { replyTo: email.replyTo } : {}),
-      subject: email.subject,
+      subject,
       html: email.html,
       attachments: email.attachments,
     });
     this.logger.log(
-      `[EMAIL] subject="${email.subject}" from=${email.from} to=${email.to}`,
+      `[EMAIL] subject="${subject}" from=${email.from} to=${email.to}`,
     );
     return info.messageId ?? null;
   }

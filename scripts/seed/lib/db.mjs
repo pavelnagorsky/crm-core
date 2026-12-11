@@ -8,12 +8,17 @@ const here = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(here, '..', '..', '..');
 
 /**
- * Minimal .env reader — avoids adding a `dotenv` dependency the project does not have.
- * Only parses `KEY=VALUE` lines, strips surrounding quotes, ignores comments/blank lines.
+ * Minimal reader of `.env.local` and `.env` (`.env.local` wins, process env wins over both): avoids a
+ * `dotenv` import in plain .mjs. Only parses `KEY=VALUE` lines, strips surrounding quotes, ignores
+ * comments/blank lines and a missing file.
  */
-function loadEnv() {
-  const path = resolve(projectRoot, '.env');
-  const text = readFileSync(path, 'utf8');
+function readEnvFile(name) {
+  let text;
+  try {
+    text = readFileSync(resolve(projectRoot, name), 'utf8');
+  } catch {
+    return {};
+  }
   const env = {};
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -29,14 +34,22 @@ function loadEnv() {
       value = value.slice(1, -1);
     }
     env[key] = value;
+  }
+  return env;
+}
+
+function loadEnv() {
+  const env = { ...readEnvFile('.env'), ...readEnvFile('.env.local') };
+  for (const [key, value] of Object.entries(env)) {
     if (process.env[key] == null) process.env[key] = value;
+    else env[key] = process.env[key];
   }
   return env;
 }
 
 /**
  * Creates a PrismaClient wired through the pg adapter, mirroring
- * src/database/database.service.ts. Reads DATABASE_URL from the project .env.
+ * src/database/database.service.ts. Reads DATABASE_URL from .env.local / .env.
  */
 export function createPrismaClient() {
   const env = loadEnv();

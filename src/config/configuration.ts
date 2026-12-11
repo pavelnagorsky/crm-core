@@ -1,5 +1,6 @@
 import { appRole } from './app-role.config.js';
 import { databasePoolSize } from './database.config.js';
+import { emailSubjectMark } from './email-subject-mark.config.js';
 import { metricsHost, metricsPort } from './metrics.config.js';
 import { redisUrl } from './redis.config.js';
 import { stateBackend } from './state.config.js';
@@ -65,6 +66,7 @@ export default () => {
       emailPw: process.env['EMAIL_PW'],
       smtpHost: process.env['SMTP_HOST'] ?? 'smtp.hoster.by',
       smtpPort: parseInt(process.env['SMTP_PORT'] ?? '', 10) || 465,
+      subjectMark: emailSubjectMark(),
     },
     notificationsConfig: {
       // Enabled by default. CLIENT_NOTIFICATIONS_ENABLED=false (dev/stage) mutes only emails to a business's clients: those

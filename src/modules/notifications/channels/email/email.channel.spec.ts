@@ -39,6 +39,7 @@ describe('Email branding', () => {
       salesEmail: 'sales@klendo.example',
       supportEmail: 'support@klendo.example',
       emailPw: 'test',
+      subjectMark: '',
     },
   });
   const locations = { findPublicProfile: vi.fn() };
@@ -245,6 +246,7 @@ describe('Email senders', () => {
       emailPw: 'secret',
       smtpHost: 'mail.klendo.example',
       smtpPort: 465,
+      subjectMark: '',
     },
   });
   const renderer = new EmailRenderer(config);
@@ -362,6 +364,26 @@ describe('Email senders', () => {
       secure: true,
       auth: { user: 'noreply@klendo.example', pass: 'secret' },
     });
+  });
+
+  it('starts the subject with the environment mark outside production', async () => {
+    const marked = new EmailChannel(
+      new ConfigService({
+        emailConfig: { ...config.get('emailConfig'), subjectMark: '[stage] ' },
+      }),
+      renderer,
+      {} as unknown as LocationService,
+    );
+    const sent = sendMail.mock.calls.length;
+    await marked.transmit({
+      to: 'user@example.com',
+      from: 'noreply@klendo.example',
+      replyTo: null,
+      senderName: 'K',
+      subject: 'Новая запись',
+      html: 'h',
+    });
+    expect(sendMail.mock.calls[sent][0].subject).toBe('[stage] Новая запись');
   });
 
   it('confirms a support request to the author with Reply-To support and the escaped message', async () => {
