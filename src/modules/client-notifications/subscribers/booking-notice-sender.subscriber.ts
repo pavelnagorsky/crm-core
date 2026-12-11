@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  BookingClientNotice,
   BookingClientNoticeType,
   Prisma,
   SmsMessageKind,
@@ -16,9 +17,14 @@ import { DomainEventInbox } from '../../domain-events/services/domain-event-inbo
 import { withSubjectLock } from '../../domain-events/with-subject-lock.js';
 import { CLIENT_BOOKING_NOTICE_DUE_QUEUE } from '../constants/client-notification-events.constants.js';
 import { BookingNoticeDue } from '../events/client-notifications.events.js';
-import { BookingNoticeState } from '../interfaces/booking-notice-state.interface.js';
+import { KnownBooking } from '../interfaces/known-booking.interface.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
-import { noticeToSend } from '../rules/booking-notice.rules.js';
+import { noticeFor } from '../rules/booking-notice.rules.js';
+import {
+  awaitsClientCreation,
+  knownFrom,
+  knownOf,
+} from '../rules/known-booking.rules.js';
 import { BookingEmailService } from '../services/booking-email.service.js';
 import { BookingNoticeService } from '../services/booking-notice.service.js';
 import { BookingSmsService } from '../services/booking-sms.service.js';
@@ -26,9 +32,12 @@ import { ClientNotificationSettingsService } from '../services/client-notificati
 import { SmsBookingReader } from '../services/sms-booking-reader.service.js';
 
 /**
- * Sends the pending notice of a staff change once its undo window passed: each channel by the
- * location's settings. What to say follows the booking now; a notice that no longer applies is
- * only removed. The event of an older send time finds another time on the notice and does nothing.
+ * Tells the client what changed once the undo window of a staff change passed (docs/
+ * client-notice-state-plan.md, 4.5). What to say is the difference between what the client knows
+ * and the booking as it is now (`noticeFor`); each channel goes by the settings of the location.
+ * Afterwards the client knows the booking as it is, even when nothing was sent: staff said that
+ * the client is told another way. The event of an older due time finds another time on the row and
+ * does nothing.
  */
 @Injectable()
 @DomainEventSubscriber(CLIENT_BOOKING_NOTICE_DUE_QUEUE)
@@ -53,20 +62,32 @@ export class BookingNoticeSender {
       if (!(await this.inbox.claim(tx, event, CLIENT_BOOKING_NOTICE_DUE_QUEUE)))
         return;
       await withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
-      const notice = await this.notices.find(bookingId, tx);
-      if (!notice || notice.sendAt.toISOString() !== sendAt) return;
-      await this.notices.remove(tx, bookingId);
+      const row = await this.notices.find(bookingId, tx);
+      if (!row?.dueAt || row.dueAt.toISOString() !== sendAt) return;
       const booking = await this.bookings.findForNotice(bookingId);
-      if (!booking) return;
-      const type = noticeToSend(notice, booking, now);
-      if (type) await this.send(tx, booking, notice, type);
+      if (!booking) {
+        await this.notices.remove(tx, bookingId);
+        return;
+      }
+      // The creation event of an online booking says what the client saw; it is not handled yet.
+      // The queue tries again.
+      if (awaitsClientCreation(booking, row))
+        throw new Error(
+          `The client's view of booking ${bookingId} is not recorded yet`,
+        );
+      const known = knownOf(row);
+      const type = noticeFor(known, booking, now);
+      if (type) await this.send(tx, booking, row, known, type);
+      await this.notices.advanceKnown(tx, bookingId, knownFrom(booking));
+      await this.notices.clearDue(tx, bookingId);
     });
   }
 
   private async send(
     tx: Prisma.TransactionClient,
     booking: NoticeBooking,
-    notice: BookingNoticeState,
+    row: BookingClientNotice,
+    known: KnownBooking | null,
     type: BookingClientNoticeType,
   ): Promise<void> {
     const settings = await this.settings.get(booking.locationId);
@@ -79,8 +100,8 @@ export class BookingNoticeSender {
       case BookingClientNoticeType.RESCHEDULED:
         if (settings.emailStaffRescheduled)
           await this.emails.queueStatus(tx, booking, 'RESCHEDULED', {
-            previousStartAt: notice.fromStartAt,
-            previousServicesTotal: notice.fromTotal?.toFixed(2) ?? null,
+            previousStartAt: known?.startAt ?? null,
+            previousServicesTotal: known?.total.toFixed(2) ?? null,
           });
         await this.sms.queueEvent(
           tx,

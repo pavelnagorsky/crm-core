@@ -1,7 +1,7 @@
 import { INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PaymentType, PrismaClient } from '@prisma/client';
+import { PaymentType, PrismaClient, ProductUnit } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { OrderPaymentsFacade } from '../src/modules/orders/order-payments.facade.js';
@@ -16,15 +16,18 @@ import { PrismaErrorCode } from '../src/shared/database/prisma-error-codes.js';
  * Keyed order operations against the real database (docs/refactoring-plan.md, D8, Ф1b, B5):
  * parallel repeats of one key give one effect and the same response, payment and refund
  * included, and a foreign unique conflict inside an operation comes out as itself, not as a
- * 409 of idempotency. The repeats must commit side by side, so this spec writes real rows: a
- * sale of an untracked product at an active location with payment tracking, removed in
- * afterAll. The app runs as API only, so no relay picks up its events.
+ * 409 of idempotency. The repeats must commit side by side, so this spec writes real rows: its
+ * own brand and location with an untracked product, removed in afterAll with everything sold.
+ * Never borrow an existing brand: its staff are real people. The app runs as API only, so no
+ * relay picks up its events.
  */
 const url = process.env.TEST_DATABASE_URL;
 const actor = { name: 'e2e идемпотентность', role: AuditActorRole.OWNER };
+const MARK = `e2e-idempotency-${randomUUID().slice(0, 8)}`;
 const REPEATS = 4;
 
 interface Fixture {
+  brandId: string;
   locationId: string;
   productId: string;
 }
@@ -56,22 +59,40 @@ describe.skipIf(!url)('Order idempotency on PostgreSQL', () => {
     orderPayments = app.get(OrderPaymentsFacade);
     transitions = app.get(OrderProductTransitionService);
     returns = app.get(OrderReturnService);
-    const [row] = await db.$queryRaw<Fixture[]>`
-      SELECT l.id AS "locationId", p.id AS "productId"
-      FROM "Location" l
-      JOIN "Brand" b ON b.id = l."brandId" AND b."deletedAt" IS NULL
-      JOIN "ProductLocation" pl ON pl."locationId" = l.id
-      JOIN "Product" p ON p.id = pl."productId"
-      WHERE l."deletedAt" IS NULL AND l."paymentTrackingMode" = 'MANUAL'
-        AND pl.status = 'ACTIVE' AND p.status = 'ACTIVE' AND p.unit = 'PIECE'
-        AND pl."trackInventory" = false AND pl."retailPrice" > 0
-      ORDER BY l.id, p.id
-      LIMIT 1`;
-    fixture = row ?? null;
+    const brand = await db.brand.create({ data: { name: MARK } });
+    const location = await db.location.create({
+      data: {
+        brandId: brand.id,
+        name: MARK,
+        countryCode: 'BY',
+        currency: 'BYN',
+        timezone: 'Europe/Minsk',
+      },
+    });
+    const product = await db.product.create({
+      data: {
+        brandId: brand.id,
+        name: `${MARK} товар`,
+        unit: ProductUnit.PIECE,
+        locations: {
+          create: {
+            locationId: location.id,
+            retailPrice: '10.00',
+            trackInventory: false,
+          },
+        },
+      },
+    });
+    fixture = {
+      brandId: brand.id,
+      locationId: location.id,
+      productId: product.id,
+    };
   }, 120_000);
 
   afterAll(async () => {
     await removeOrders();
+    await removeBrand();
     await app?.close();
     await db.$disconnect();
     if (appRole === undefined) delete process.env.APP_ROLE;
@@ -103,6 +124,23 @@ describe.skipIf(!url)('Order idempotency on PostgreSQL', () => {
       await tx.auditLog.deleteMany({ where: { entityId: { in: ids } } });
       await tx.orderReturn.deleteMany({ where: { orderId: { in: ids } } });
       await tx.order.deleteMany({ where: { id: { in: ids } } });
+    });
+  }
+
+  /** The brand of the spec with its events: some have no subject. */
+  async function removeBrand(): Promise<void> {
+    const current = fixture;
+    if (!current) return;
+    await db.$transaction(async (tx) => {
+      await tx.domainEvent.deleteMany({
+        where: {
+          OR: [{ brandId: current.brandId }, { locationId: current.locationId }],
+        },
+      });
+      await tx.auditLog.deleteMany({ where: { brandId: current.brandId } });
+      await tx.product.deleteMany({ where: { brandId: current.brandId } });
+      await tx.location.delete({ where: { id: current.locationId } });
+      await tx.brand.delete({ where: { id: current.brandId } });
     });
   }
 

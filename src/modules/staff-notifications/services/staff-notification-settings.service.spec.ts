@@ -109,7 +109,6 @@ describe('StaffNotificationSettingsService', () => {
       StaffNotificationTopic.REQUESTS_UNANSWERED,
       StaffNotificationTopic.CHANGED,
       StaffNotificationTopic.CANCELLED,
-      StaffNotificationTopic.CLIENT_CONFIRMED,
       StaffNotificationTopic.REVIEW,
       StaffNotificationTopic.SCHEDULE_ENDING,
     ]);

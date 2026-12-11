@@ -1,6 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
-  BookingClientNotice,
   Prisma,
   SmsMessage,
   SmsMessageKind,
@@ -14,9 +13,10 @@ import {
 } from './constants/sms-event-settings.constants.js';
 import { BookingSmsDto } from './dto/booking-sms.dto.js';
 import { BookingSmsSummary } from './interfaces/booking-sms-summary.interface.js';
-import { BookingNoticeBefore } from './interfaces/booking-notice-before.interface.js';
 import { BookingNoticeBooking } from './interfaces/booking-notice-booking.interface.js';
-import { BookingNoticeState } from './interfaces/booking-notice-state.interface.js';
+import { BookingNoticeSubject } from './interfaces/booking-notice-subject.interface.js';
+import { KnownBooking } from './interfaces/known-booking.interface.js';
+import { PendingNotice } from './interfaces/pending-notice.interface.js';
 import { QueueAbonementSmsInput } from './interfaces/queue-abonement-sms-input.interface.js';
 import { QueueCertificateSmsInput } from './interfaces/queue-certificate-sms-input.interface.js';
 import { SmsCertificateKind } from './interfaces/sms-certificate-kind.interface.js';
@@ -52,47 +52,36 @@ export class ClientNotificationsFacade {
     private readonly noticePreview: BookingNoticePreviewService,
   ) {}
 
-  /** The notice of a staff change still waiting to go to the client, null when none. */
-  pendingNotice(bookingId: string): Promise<BookingClientNotice | null> {
-    return this.notices.find(bookingId);
+  /** What the client knows of the booking, read before a write whose events change it. */
+  knownBooking(bookingId: string): Promise<KnownBooking | null> {
+    return this.noticePreview.known(bookingId);
   }
 
-  /** The waiting notices of the bookings, by booking id. */
+  /** The notices of staff changes still waiting to go to the clients, by booking id. */
   pendingNotices(
-    bookingIds: readonly string[],
-  ): Promise<Map<string, BookingClientNotice>> {
-    return this.notices.findMany(bookingIds);
+    bookings: readonly (BookingNoticeSubject & { id: string })[],
+  ): Promise<Map<string, PendingNotice>> {
+    return this.noticePreview.pending(bookings, new Date());
+  }
+
+  /** The notice still waiting to go to the client of the booking, null when none. */
+  async pendingNotice(
+    booking: BookingNoticeSubject & { id: string },
+  ): Promise<PendingNotice | null> {
+    return (await this.pendingNotices([booking])).get(booking.id) ?? null;
   }
 
   /**
-   * The notice staff creating the booking queues, for the answer to the creation: the notice
-   * itself is written when the event is handled. Nothing is written here.
+   * The notice the booking just written leaves waiting for the client, for the answer to the
+   * write: `known` is `knownBooking` read before it (null for a new booking), `at` when it was
+   * written. Nothing is written here.
    */
-  expectedNoticeOnCreate(
-    booking: BookingNoticeBooking,
-  ): Promise<BookingNoticeState | null> {
-    return this.noticePreview.created(booking);
-  }
-
-  /**
-   * The notice a staff edit of the booking leaves waiting, for the answer to the edit.
-   * `pending` is `pendingNotice` read before the edit. Nothing is written here.
-   */
-  expectedNoticeAfterEdit(
-    pending: BookingNoticeState | null,
-    before: BookingNoticeBefore,
-    after: BookingNoticeBooking,
-  ): Promise<BookingNoticeState | null> {
-    return this.noticePreview.edited(pending, before, after);
-  }
-
-  /** The notice a staff cancellation leaves waiting for the client. */
-  expectedNoticeOnCancel(
-    pending: BookingNoticeState | null,
+  expectedNotice(
+    known: KnownBooking | null,
     booking: BookingNoticeBooking,
     at: Date,
-  ): Promise<BookingNoticeState | null> {
-    return this.noticePreview.cancelled(pending, booking, at);
+  ): Promise<PendingNotice | null> {
+    return this.noticePreview.expected(known, booking, at);
   }
 
   /** Booking id of a short link code (`/v/<code>`); null when unknown or the booking is deleted. */

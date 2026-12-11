@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { BookingClientNotice, BookingClientNoticeType } from '@prisma/client';
+import { BookingClientNoticeType } from '@prisma/client';
+import { PendingNotice } from '../../client-notifications/interfaces/pending-notice.interface.js';
 
 /** A notice to the client (email and SMS) that waits out the undo window after a staff change. */
 export class BookingClientNoticeDto {
@@ -18,7 +19,7 @@ export class BookingClientNoticeDto {
   sendAt: Date;
 
   static fromNotice(
-    notice: Pick<BookingClientNotice, 'type' | 'sendAt'> | null,
+    notice: PendingNotice | null,
   ): BookingClientNoticeDto | null {
     if (!notice) return null;
     return Object.assign(new BookingClientNoticeDto(), {

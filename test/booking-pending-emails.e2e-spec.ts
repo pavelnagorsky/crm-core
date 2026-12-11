@@ -130,7 +130,17 @@ describe.skipIf(!url)('Pending client emails on a booking change', () => {
         locationId: location.id,
         actor,
         subject: { type: AuditEntity.BOOKING, id: booking.id },
-        data: { bookingId: booking.id, before, reason: null, ...data },
+        data: {
+          bookingId: booking.id,
+          before,
+          after: {
+            ...before,
+            status: BookingStatus.CANCELLED,
+            servicesTotal: '0.00',
+          },
+          reason: null,
+          ...data,
+        },
         occurredAt: new Date(occurredAt),
       });
     const statusOf = async (id: string) =>

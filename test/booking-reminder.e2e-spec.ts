@@ -180,11 +180,18 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
       serviceIds: [],
     });
 
+    const after = (startAt: Date, status: BookingStatus) => ({
+      ...before(startAt),
+      status,
+      servicesTotal: '40.00',
+    });
+
     const act = {
       create: async () => {
         await publish(BookingCreated, {
           bookingId: booking.id,
           status: BookingStatus.CONFIRMED,
+          after: after(A, BookingStatus.CONFIRMED),
         });
         await bus.drain();
       },
@@ -196,6 +203,7 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
         await publish(BookingRescheduled, {
           bookingId: booking.id,
           before: before(from),
+          after: after(to, BookingStatus.CONFIRMED),
           changed: [],
           previousServicesTotal: '40.00',
         });
@@ -209,6 +217,7 @@ describe.skipIf(!url)('SMS reminders of bookings', () => {
         await publish(BookingCancelled, {
           bookingId: booking.id,
           before: before(startAt),
+          after: after(startAt, BookingStatus.CANCELLED),
           reason: null,
         });
         await bus.drain();

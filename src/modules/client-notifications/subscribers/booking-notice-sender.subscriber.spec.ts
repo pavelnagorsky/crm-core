@@ -1,6 +1,5 @@
 import {
-  BookingClientNotice,
-  BookingClientNoticeType,
+  BookingChannel,
   BookingStatus,
   Prisma,
   SmsMessageKind,
@@ -9,11 +8,10 @@ import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
-import { BookingNoticeService } from '../services/booking-notice.service.js';
+import { fakeNoticeStore, knownRow } from '../testing/fake-notice-store.js';
 import { BookingNoticeSender } from './booking-notice-sender.subscriber.js';
 
 const NOW = new Date('2026-12-04T10:02:00Z');
-const SEND_AT = NOW;
 const START = new Date('2026-12-10T10:00:00Z');
 const FROM = new Date('2026-12-09T10:00:00Z');
 
@@ -24,6 +22,8 @@ function visit(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     status: BookingStatus.CONFIRMED,
     startAt: START,
     endAt: new Date(START.getTime() + 3_600_000),
+    version: 5,
+    channel: BookingChannel.MANUAL,
     createdAt: NOW,
     clientPhone: '+375291112233',
     clientEmail: 'anna@example.com',
@@ -32,28 +32,20 @@ function visit(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     notifyClient: true,
     cancellationReason: null,
     staffNames: ['Ольга'],
-    items: [],
-    ...overrides,
-  };
-}
-
-function row(
-  type: BookingClientNoticeType,
-  overrides: Partial<BookingClientNotice> = {},
-): BookingClientNotice {
-  return {
-    bookingId: 'b1',
-    type,
-    sendAt: SEND_AT,
-    fromStartAt: null,
-    fromTotal: null,
-    updatedAt: NOW,
+    items: [
+      {
+        serviceTitle: 'Стрижка',
+        staffName: 'Ольга',
+        customPrice: null,
+        chargedPrice: new Prisma.Decimal('45.00'),
+      },
+    ],
     ...overrides,
   };
 }
 
 let nextId = 0;
-const due = (sendAt: Date = SEND_AT) => ({
+const due = (sendAt: Date = NOW) => ({
   id: `due${++nextId}`,
   type: 'client-notifications.booking-notice-due',
   version: 1,
@@ -66,107 +58,75 @@ const due = (sendAt: Date = SEND_AT) => ({
 });
 
 function setup({
-  notice = null as BookingClientNotice | null,
+  row = { bookingId: 'b1', dueAt: NOW } as Parameters<
+    ReturnType<typeof fakeNoticeStore>['seed']
+  >[0] | null,
   booking = visit() as NoticeBooking | null,
   settings = defaultClientNotifications('l1') as ClientNotificationsRow,
 } = {}) {
-  const rows = new Map<string, BookingClientNotice>(
-    notice ? [[notice.bookingId, notice]] : [],
-  );
-  const handled = new Set<string>();
-  const tx = {
-    $executeRaw: vi.fn(),
-    bookingClientNotice: {
-      findUnique: vi.fn(
-        async ({ where }: { where: { bookingId: string } }) =>
-          rows.get(where.bookingId) ?? null,
-      ),
-      deleteMany: vi.fn(async ({ where }: { where: { bookingId: string } }) =>
-        rows.delete(where.bookingId),
-      ),
-    },
-  };
-  const db = {
-    $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => run(tx)),
-  };
-  const inbox = {
-    claim: vi.fn(async (_tx: unknown, message: { id: string }) => {
-      if (handled.has(message.id)) return false;
-      handled.add(message.id);
-      return true;
-    }),
-  };
+  const store = fakeNoticeStore();
+  if (row) store.seed(row);
   const emails = { queueCreated: vi.fn(), queueStatus: vi.fn() };
   const sms = { queueEvent: vi.fn() };
   const sender = new BookingNoticeSender(
-    db as never,
-    inbox as never,
+    store.db as never,
+    store.inbox as never,
     { findForNotice: vi.fn().mockResolvedValue(booking) } as never,
-    new BookingNoticeService(db as never, {} as never),
+    store.notices,
     emails as never,
     sms as never,
     { get: vi.fn().mockResolvedValue(settings) } as never,
   );
-  return { sender, emails, sms, tx, rows };
+  return { sender, emails, sms, store };
 }
 
-const nothingSent = (ctx: ReturnType<typeof setup>) => {
+type Ctx = ReturnType<typeof setup>;
+const nothingSent = (ctx: Ctx) => {
   expect(ctx.emails.queueCreated).not.toHaveBeenCalled();
   expect(ctx.emails.queueStatus).not.toHaveBeenCalled();
   expect(ctx.sms.queueEvent).not.toHaveBeenCalled();
 };
 
 describe('BookingNoticeSender', () => {
-  it('created: the email by the setting and the staff SMS; the notice is gone', async () => {
-    const on = setup({ notice: row(BookingClientNoticeType.CREATED) });
-    await on.sender.onDue(due(), NOW);
-    expect(on.emails.queueCreated).toHaveBeenCalledWith(
-      on.tx,
-      expect.anything(),
-    );
-    expect(on.sms.queueEvent).toHaveBeenCalledWith(
-      on.tx,
+  it('confirms a booking the client has not heard of; afterwards they know it', async () => {
+    const ctx = setup();
+    await ctx.sender.onDue(due(), NOW);
+    expect(ctx.emails.queueCreated).toHaveBeenCalledOnce();
+    expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
+      ctx.store.tx,
       expect.anything(),
       SmsMessageKind.STAFF_CREATED,
     );
-    expect(on.rows.size).toBe(0);
-
-    const off = setup({
-      notice: row(BookingClientNoticeType.CREATED),
-      settings: {
-        ...defaultClientNotifications('l1'),
-        emailStaffCreated: false,
-      },
+    expect(ctx.store.rows.get('b1')).toMatchObject({
+      knownStatus: BookingStatus.CONFIRMED,
+      knownStartAt: START,
+      knownVersion: 5,
+      dueAt: null,
     });
-    await off.sender.onDue(due(), NOW);
-    expect(off.emails.queueCreated).not.toHaveBeenCalled();
-    expect(off.sms.queueEvent).toHaveBeenCalledOnce();
+    expect(ctx.store.rows.get('b1')?.knownTotal?.toFixed(2)).toBe('45.00');
   });
 
-  it('rescheduled: the first start and total of the series', async () => {
+  it('tells a move from the time the client knows, with the old price', async () => {
     const ctx = setup({
-      notice: row(BookingClientNoticeType.RESCHEDULED, {
-        fromStartAt: FROM,
-        fromTotal: new Prisma.Decimal('35'),
-      }),
+      row: { ...knownRow(FROM, 2), dueAt: NOW },
     });
     await ctx.sender.onDue(due(), NOW);
     expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
-      ctx.tx,
+      ctx.store.tx,
       expect.anything(),
       'RESCHEDULED',
-      { previousStartAt: FROM, previousServicesTotal: '35.00' },
+      { previousStartAt: FROM, previousServicesTotal: '45.00' },
     );
     expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
-      ctx.tx,
+      ctx.store.tx,
       expect.anything(),
       SmsMessageKind.STAFF_RESCHEDULED,
     );
   });
 
-  it('cancelled: the reason of the booking, for a cancelled booking only', async () => {
+  it('tells a cancellation with its reason', async () => {
     const ctx = setup({
-      notice: row(BookingClientNoticeType.CANCELLED),
+      row: { ...knownRow(START, 2), dueAt: NOW },
       booking: visit({
         status: BookingStatus.CANCELLED,
         cancellationReason: 'Мастер заболел',
@@ -174,64 +134,94 @@ describe('BookingNoticeSender', () => {
     });
     await ctx.sender.onDue(due(), NOW);
     expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
-      ctx.tx,
+      ctx.store.tx,
       expect.anything(),
       'CANCELLED',
       { cancellationReason: 'Мастер заболел' },
     );
-    expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
-      ctx.tx,
-      expect.anything(),
-      SmsMessageKind.STAFF_CANCELLED,
-    );
-
-    const restored = setup({ notice: row(BookingClientNoticeType.CANCELLED) });
-    await restored.sender.onDue(due(), NOW);
-    nothingSent(restored);
-    expect(restored.rows.size).toBe(0);
   });
 
-  it('the event of an older send time does nothing: a later change has its own', async () => {
-    const later = new Date(SEND_AT.getTime() + 60_000);
+  it('skips the email when its switch is off, keeps the SMS', async () => {
     const ctx = setup({
-      notice: row(BookingClientNoticeType.CREATED, { sendAt: later }),
+      settings: {
+        ...defaultClientNotifications('l1'),
+        emailStaffCreated: false,
+      },
     });
-    await ctx.sender.onDue(due(SEND_AT), NOW);
+    await ctx.sender.onDue(due(), NOW);
+    expect(ctx.emails.queueCreated).not.toHaveBeenCalled();
+    expect(ctx.sms.queueEvent).toHaveBeenCalledOnce();
+  });
+
+  it('sends nothing when the client is not to be told, yet they know the booking after', async () => {
+    const ctx = setup({
+      row: { ...knownRow(FROM, 2), dueAt: NOW },
+      booking: visit({ notifyClient: false }),
+    });
+    await ctx.sender.onDue(due(), NOW);
     nothingSent(ctx);
-    expect(ctx.rows.size).toBe(1);
+    expect(ctx.store.rows.get('b1')).toMatchObject({
+      knownStartAt: START,
+      knownVersion: 5,
+      dueAt: null,
+    });
   });
 
-  it('nothing without a notice, for a deleted booking or a notice that no longer applies', async () => {
-    const cases = [
-      setup(),
-      setup({ notice: row(BookingClientNoticeType.CREATED), booking: null }),
-      setup({
-        notice: row(BookingClientNoticeType.CREATED),
-        booking: visit({ startAt: new Date(NOW.getTime() - 1) }),
-      }),
-      setup({
-        notice: row(BookingClientNoticeType.CREATED),
-        booking: visit({ notifyClient: false }),
-      }),
-      setup({
-        notice: row(BookingClientNoticeType.RESCHEDULED, {
-          fromStartAt: START,
-        }),
-      }),
-    ];
-    for (const ctx of cases) {
-      await ctx.sender.onDue(due(), NOW);
-      nothingSent(ctx);
-      expect(ctx.rows.size).toBe(0);
-    }
+  it('sends nothing when the booking is as the client knows it (a move undone)', async () => {
+    const ctx = setup({
+      row: { ...knownRow(START, 2), dueAt: NOW },
+    });
+    await ctx.sender.onDue(due(), NOW);
+    nothingSent(ctx);
+    expect(ctx.store.rows.get('b1')?.dueAt).toBeNull();
   });
 
-  it('a redelivered event sends once', async () => {
-    const ctx = setup({ notice: row(BookingClientNoticeType.CREATED) });
+  it('does nothing for an event of an older due time', async () => {
+    const ctx = setup({
+      row: { bookingId: 'b1', dueAt: new Date(NOW.getTime() + 60_000) },
+    });
+    await ctx.sender.onDue(due(NOW), NOW);
+    nothingSent(ctx);
+    expect(ctx.store.rows.get('b1')?.dueAt).not.toBeNull();
+  });
+
+  it('does nothing without a plan', async () => {
+    const ctx = setup({ row: { bookingId: 'b1', dueAt: null } });
+    await ctx.sender.onDue(due(), NOW);
+    nothingSent(ctx);
+  });
+
+  it('forgets a deleted booking', async () => {
+    const ctx = setup({ booking: null });
+    await ctx.sender.onDue(due(), NOW);
+    nothingSent(ctx);
+    expect(ctx.store.rows.has('b1')).toBe(false);
+  });
+
+  it('says nothing about a visit that has started', async () => {
+    const ctx = setup({
+      row: { ...knownRow(FROM, 2), dueAt: NOW },
+      booking: visit({ startAt: new Date('2026-12-04T09:00:00Z') }),
+    });
+    await ctx.sender.onDue(due(), NOW);
+    nothingSent(ctx);
+  });
+
+  it('waits for the creation event of an online booking: the queue tries again', async () => {
+    const ctx = setup({
+      booking: visit({ channel: BookingChannel.PUBLIC_PAGE }),
+    });
+    await expect(ctx.sender.onDue(due(), NOW)).rejects.toThrow(
+      /not recorded yet/,
+    );
+    nothingSent(ctx);
+  });
+
+  it('handles an event once', async () => {
+    const ctx = setup();
     const event = due();
     await ctx.sender.onDue(event, NOW);
-    ctx.rows.set('b1', row(BookingClientNoticeType.CREATED));
     await ctx.sender.onDue(event, NOW);
-    expect(ctx.sms.queueEvent).toHaveBeenCalledOnce();
+    expect(ctx.emails.queueCreated).toHaveBeenCalledOnce();
   });
 });

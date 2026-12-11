@@ -173,7 +173,7 @@
   записи, отмечает доставку и шлёт письмо по настройкам. `BookingStaffNotificationService` заменяется
   этим потоком, `StaffBookingEvent` расширяется.
 - **Источники:** создание и изменения записи (`BookingCreateFacade`, `BookingLifecycleService`,
-  `BookingClientService`) с автором из `AuditActor`; подтверждение по ссылке (`confirmByClient`);
+  `BookingClientService`) с автором из `AuditActor`;
   отзыв (`ReviewsService.submitForBooking`, только новый); итоговый `FAILED` SMS (`SmsDeliveryService`,
   `SmsStatusCron`).
 - **API** (описать в `staff-notifications-api.md`): лента филиала с курсором; непрочитанное по всем

@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { BookingClientNotice, BookingStatusStep } from '@prisma/client';
+import { BookingStatusStep } from '@prisma/client';
+import { PendingNotice } from '../../client-notifications/interfaces/pending-notice.interface.js';
 import { BookingSmsDto } from '../../client-notifications/dto/booking-sms.dto.js';
 import { ReviewResponseDto } from '../../reviews/dto/review-response.dto.js';
 import { ReviewWithStaff } from '../../reviews/interfaces/review-with-staff.interface.js';
@@ -84,7 +85,7 @@ export class BookingDetailsResponseDto extends BookingResponseDto {
     payment: VisitPaymentSummary,
     sms: BookingSmsDto[],
     reviewRequest: BookingReviewRequest | null,
-    clientNotice: Pick<BookingClientNotice, 'type' | 'sendAt'> | null,
+    clientNotice: PendingNotice | null,
     statusSteps: readonly BookingStatusStep[],
   ): BookingDetailsResponseDto {
     return Object.assign(new BookingDetailsResponseDto(), {

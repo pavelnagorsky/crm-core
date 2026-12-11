@@ -1,4 +1,4 @@
-import { BookingStatus, Prisma } from '@prisma/client';
+import { BookingChannel, BookingStatus, Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingClientTokenService } from '../../bookings/services/booking-client-token.service.js';
 import { EmailTemplate } from '../../notifications/enums/email-template.enum.js';
@@ -14,6 +14,8 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
   return {
     id: 'b1',
     locationId: 'l1',
+    version: 0,
+    channel: BookingChannel.MANUAL,
     status: BookingStatus.CONFIRMED,
     startAt: new Date('2026-12-06T10:00:00Z'),
     endAt: new Date('2026-12-06T11:00:00Z'),

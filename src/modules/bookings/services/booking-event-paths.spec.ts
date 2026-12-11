@@ -71,6 +71,7 @@ function lifecycleSetup(stored: BookingWithItems) {
       findUniqueOrThrow: vi.fn().mockResolvedValue(stored),
     },
     bookingStatusStep: { create: vi.fn() },
+    $queryRaw: vi.fn().mockResolvedValue([{ version: 2 }]),
   };
   const db = {
     booking: { findMany: vi.fn().mockResolvedValue([stored]) },
@@ -106,8 +107,12 @@ describe('Every bookings path publishes an event', () => {
         const { events, locations, published } = recorder();
         const created = booking({ status });
         const tx = {
-          booking: { create: vi.fn().mockResolvedValue(created) },
+          booking: {
+            create: vi.fn().mockResolvedValue(created),
+            findUniqueOrThrow: vi.fn().mockResolvedValue(created),
+          },
           bookingStatusStep: { create: vi.fn() },
+          $queryRaw: vi.fn().mockResolvedValue([{ version: 1 }]),
         };
         const orders = {
           syncForBooking: vi.fn(),
@@ -311,7 +316,12 @@ describe('Every bookings path publishes an event', () => {
       '%s publishes with its change; the journal only for fields it shows',
       async (_case, patch, change, type, audited) => {
         const { events, published } = recorder();
-        await events.edited({} as never, booking(), booking(patch), actor);
+        const after = booking(patch);
+        const tx = {
+          $queryRaw: vi.fn().mockResolvedValue([{ version: 2 }]),
+          booking: { findUniqueOrThrow: vi.fn().mockResolvedValue(after) },
+        } as never;
+        await events.edited(tx, booking(), after, actor);
         expect(published()).toHaveLength(1);
         const [event] = published();
         expect(event.type).toBe(type);

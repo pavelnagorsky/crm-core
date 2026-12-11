@@ -43,7 +43,9 @@ describe('BookingPaymentService.pay', () => {
     return { service, current, lifecycle };
   }
 
-  const dto = { method: PaymentInputMethod.CASH, idempotencyKey: 'key-1' };
+  const dto = { method: PaymentInputMethod.CASH, idempotencyKey: 'key-1',
+    expectedVersion: 0,
+  };
 
   it('refuses a master whose visit was reassigned before the lock', async () => {
     const { service, current, lifecycle } = setup('boris');

@@ -4,9 +4,9 @@ import { ClientNotificationsFacade } from '../../client-notifications/client-not
 export function clientNotificationsStub() {
   return {
     smsSummary: vi.fn().mockResolvedValue(new Map()),
+    knownBooking: vi.fn().mockResolvedValue(null),
     pendingNotice: vi.fn().mockResolvedValue(null),
     pendingNotices: vi.fn().mockResolvedValue(new Map()),
-    expectedNoticeOnCreate: vi.fn().mockResolvedValue(null),
-    expectedNoticeAfterEdit: vi.fn().mockResolvedValue(null),
+    expectedNotice: vi.fn().mockResolvedValue(null),
   } satisfies Partial<Record<keyof ClientNotificationsFacade, unknown>>;
 }

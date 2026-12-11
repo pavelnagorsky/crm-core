@@ -22,6 +22,8 @@ const SMS_BOOKING_SELECT = {
 const NOTICE_BOOKING_SELECT = {
   ...SMS_BOOKING_SELECT,
   endAt: true,
+  version: true,
+  channel: true,
   clientEmail: true,
   notifyClient: true,
   cancellationReason: true,
@@ -68,6 +70,8 @@ export class SmsBookingReader {
     return {
       ...toSmsBooking(row),
       endAt: row.endAt,
+      version: row.version,
+      channel: row.channel,
       clientEmail: row.clientEmail,
       notifyClient: row.notifyClient,
       cancellationReason: row.cancellationReason,

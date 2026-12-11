@@ -82,7 +82,6 @@ defineStaffNotification({
 | `client-booking-requested` | `booking.created` | клиент, статус `PENDING` | `BOOKING_REQUESTED` | `REQUESTED` | мастера + «Все записи» |
 | `client-booking-rescheduled` | `booking.rescheduled` | клиент | `BOOKING_CHANGED` | `CHANGED` | мастера + «Все записи» |
 | `client-booking-cancelled` | `booking.cancelled` | клиент | `BOOKING_CANCELLED` | `CANCELLED` | мастера + «Все записи» |
-| `client-booking-confirmed` | `booking.confirmed` | клиент | `BOOKING_CONFIRMED_BY_CLIENT` | `CLIENT_CONFIRMED` | мастера + «Все записи» |
 | `colleague-booking-change` | `booking.created`, `rescheduled`, `updated`, `confirmed`, `cancelled`, `restored`, `deleted`, `status-changed` | не клиент | склейка | `NEW`, `CHANGED`, `CANCELLED` | мастера до и после, кроме автора |
 | `review-created` | `review.created` | не импорт | `REVIEW_CREATED` | `REVIEW` | мастера отзыва + «Все записи» |
 | `sms-failed` | `sms.message-failed` | не `TEST`, есть запись | `SMS_FAILED` | `SMS_FAILED` | «Все записи» |
@@ -188,7 +187,6 @@ enum StaffNotificationKind {      // бывший StaffNotificationEvent, зна
   BOOKING_CHANGED
   BOOKING_CANCELLED
   BOOKING_UNASSIGNED
-  BOOKING_CONFIRMED_BY_CLIENT
   REVIEW_CREATED
   SMS_FAILED
   SMS_SERVICE_FAILED
@@ -209,7 +207,6 @@ enum StaffNotificationTopic {     // строки настроек
   REQUESTS_UNANSWERED // с booking или booking.own read
   CHANGED          // BOOKING_CHANGED
   CANCELLED        // BOOKING_CANCELLED, BOOKING_UNASSIGNED
-  CLIENT_CONFIRMED
   REVIEW
   SMS_FAILED
   SMS_SERVICE      // SMS_SERVICE_FAILED, только с location.settings write
@@ -332,7 +329,7 @@ type StaffNotificationLink =
 type StaffNotificationData =
   | {
       kind: 'BOOKING_CREATED' | 'BOOKING_REQUESTED' | 'BOOKING_CHANGED' | 'BOOKING_CANCELLED'
-        | 'BOOKING_UNASSIGNED' | 'BOOKING_CONFIRMED_BY_CLIENT';
+        | 'BOOKING_UNASSIGNED';
       clientName: string | null;      // «Анна К.»
       serviceTitle: string | null;    // «Стрижка, укладка»
       staffName: string | null;       // мастера через запятую
@@ -524,7 +521,7 @@ type StaffNotificationSettingsDto = {
 `staffSmsServiceEmail`, `staffLowStockEmail`, `staffRequestsUnansweredEmail`, `staffScheduleEndingEmail`,
 `staffSmsBalanceEmail`, `staffCertificatesExpiringEmail`. Имя клиента коротко («Анна К.»), без телефона; филиал назван, если у
 человека доступ к записям больше чем в одном филиале. Варианты письма о записи - `StaffBookingEvent`
-(`CREATED_ONLINE`, `REQUESTED`, `RESCHEDULED_BY_CLIENT`, `CANCELLED_BY_CLIENT`, `CONFIRMED_BY_CLIENT`, `CREATED`,
+(`CREATED_ONLINE`, `REQUESTED`, `RESCHEDULED_BY_CLIENT`, `CANCELLED_BY_CLIENT`, `CREATED`,
 `CHANGED`, `CANCELLED`, `UNASSIGNED`, `REVIEW`, `SMS_FAILED`). Письмо уходит в той же транзакции, что `deliveredAt`
 и `emailedAt`.
 

@@ -126,6 +126,7 @@ function setup(current: StaffNoticeBooking | null = booking('dmitry')) {
     usersWithSource: vi.fn().mockResolvedValue(new Set()),
     findWaitingChanges: vi.fn().mockResolvedValue([]),
     postpone: vi.fn(),
+    rebase: vi.fn(),
     createChange: vi.fn(async (change: { userId: string }) => ({
       id: `row-${change.userId}`,
       userId: change.userId,
@@ -219,6 +220,31 @@ describe('StaffNotificationsSubscriber', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('a folded change keeps the state before the FIRST change, whatever order the events came in', async () => {
+    const { subscriber, rows, tx } = setup();
+    rows.findWaitingChanges.mockResolvedValue([
+      { id: 'row-olga', userId: 'olga' },
+    ]);
+    // The event of version 3 arrives first and made the row; the event of version 2 arrives later.
+    const older = {
+      ...event('booking.updated', { bookingId: 'b1', before }, maria),
+      id: 'event-older',
+      subject: { type: 'BOOKING', id: 'b1', version: 2 },
+    };
+    await subscriber.handle(older);
+    expect(rows.rebase).toHaveBeenCalledWith(
+      ['row-olga'],
+      expect.objectContaining({ staffUserIds: ['olga'] }),
+      2,
+      tx,
+    );
+    expect(rows.createChange).toHaveBeenCalledWith(
+      expect.objectContaining({ baselineVersion: 2 }),
+      expect.any(Date),
+      tx,
+    );
   });
 
   it('the author of the change is never told', async () => {

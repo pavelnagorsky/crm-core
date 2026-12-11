@@ -3,16 +3,23 @@ import { BookingClientNotice, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
+import { advanceMark } from '../../domain-events/advance-mark.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { BookingNoticeDue } from '../events/client-notifications.events.js';
-import { BookingNoticeState } from '../interfaces/booking-notice-state.interface.js';
+import { KnownBooking } from '../interfaces/known-booking.interface.js';
 
 type Db = Prisma.TransactionClient;
 
+/** What the client knows of a booking, as of a version of the booking. */
+export interface KnownMark extends KnownBooking {
+  version: number;
+}
+
 /**
- * Owns `BookingClientNotice`: the pending notice of a staff change, one per booking. Each new
- * send time publishes a delayed `BookingNoticeDue`; an event whose time is no longer the
- * notice's sends nothing.
+ * Owns `BookingClientNotice`: what the client knows of a booking (`known*`, moved only forward by
+ * version) and when to check and tell them more (`dueAt`, moved only forward in time). Each new
+ * `dueAt` publishes a delayed `BookingNoticeDue`; an event whose time is no longer `dueAt` sends
+ * nothing. Callers hold the subject lock of the booking.
  */
 @Injectable()
 export class BookingNoticeService {
@@ -38,54 +45,77 @@ export class BookingNoticeService {
     return new Map(rows.map((row) => [row.bookingId, row]));
   }
 
-  /** Writes `next` in place of `current`, null removes the notice. */
-  async save(
+  /**
+   * A change of the booking wants the client checked not before `dueAt`. The time only moves
+   * forward, so a series of changes in the window ends in one check after the last of them.
+   * Publishes the delayed event when the time moved.
+   */
+  async planDue(
     tx: Db,
     booking: { id: string; locationId: string },
-    current: BookingNoticeState | null,
-    next: BookingNoticeState | null,
+    dueAt: Date,
   ): Promise<void> {
-    if (!next) {
-      if (current)
-        await tx.bookingClientNotice.deleteMany({
-          where: { bookingId: booking.id },
-        });
-      return;
-    }
-    if (current && sameNotice(current, next)) return;
-    const data = {
-      type: next.type,
-      sendAt: next.sendAt,
-      fromStartAt: next.fromStartAt,
-      fromTotal: next.fromTotal,
-    };
+    const row = await this.find(booking.id, tx);
+    if (row?.dueAt && row.dueAt.getTime() >= dueAt.getTime()) return;
     await tx.bookingClientNotice.upsert({
       where: { bookingId: booking.id },
-      create: { bookingId: booking.id, ...data },
-      update: data,
+      create: { bookingId: booking.id, dueAt },
+      update: { dueAt },
     });
-    if (current?.sendAt.getTime() === next.sendAt.getTime()) return;
     await this.events.publish(tx, BookingNoticeDue, {
       locationId: booking.locationId,
       actor: SYSTEM_ACTOR,
       subject: { type: AuditEntity.BOOKING, id: booking.id },
-      data: { bookingId: booking.id, sendAt: next.sendAt.toISOString() },
-      deliverAt: next.sendAt,
+      data: { bookingId: booking.id, sendAt: dueAt.toISOString() },
+      deliverAt: dueAt,
+    });
+  }
+
+  /**
+   * The client now knows the booking as `known` (they saw it, or a message told them). Moves
+   * only forward by version: the marks of different events can arrive in any order. True when
+   * the mark moved.
+   */
+  advanceKnown(
+    tx: Db,
+    bookingId: string,
+    known: KnownMark,
+  ): Promise<boolean> {
+    const data = {
+      knownStatus: known.status,
+      knownStartAt: known.startAt,
+      knownTotal: known.total,
+      knownVersion: known.version,
+    };
+    return advanceMark({
+      create: () =>
+        tx.bookingClientNotice.createMany({
+          data: [{ bookingId, ...data }],
+          skipDuplicates: true,
+        }),
+      overwriteIfOlder: () =>
+        tx.bookingClientNotice.updateMany({
+          where: {
+            bookingId,
+            OR: [
+              { knownVersion: null },
+              { knownVersion: { lt: known.version } },
+            ],
+          },
+          data,
+        }),
+    });
+  }
+
+  /** Nothing is planned any more. */
+  async clearDue(tx: Db, bookingId: string): Promise<void> {
+    await tx.bookingClientNotice.updateMany({
+      where: { bookingId },
+      data: { dueAt: null },
     });
   }
 
   async remove(tx: Db, bookingId: string): Promise<void> {
     await tx.bookingClientNotice.deleteMany({ where: { bookingId } });
   }
-}
-
-function sameNotice(a: BookingNoticeState, b: BookingNoticeState): boolean {
-  return (
-    a.type === b.type &&
-    a.sendAt.getTime() === b.sendAt.getTime() &&
-    a.fromStartAt?.getTime() === b.fromStartAt?.getTime() &&
-    (a.fromTotal === null || b.fromTotal === null
-      ? a.fromTotal === b.fromTotal
-      : a.fromTotal.equals(b.fromTotal))
-  );
 }

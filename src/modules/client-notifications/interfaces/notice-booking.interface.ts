@@ -1,9 +1,13 @@
+import { BookingChannel } from '@prisma/client';
 import { NoticeBookingItem } from './notice-booking-item.interface.js';
 import { SmsBooking } from './sms-booking.interface.js';
 
 /** A booking as client emails and SMS about it need it, read when the event is handled. */
 export interface NoticeBooking extends SmsBooking {
   endAt: Date;
+  /** Version of the booking when it was read: what a message describes is known by it. */
+  version: number;
+  channel: BookingChannel;
   clientEmail: string | null;
   notifyClient: boolean;
   cancellationReason: string | null;

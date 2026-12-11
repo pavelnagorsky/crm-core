@@ -1,437 +1,140 @@
-import {
-  BookingClientNotice,
-  BookingClientNoticeType,
-  BookingStatus,
-  Prisma,
-} from '@prisma/client';
+import { BookingChannel, BookingStatus } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
-import { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
-import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
+import {
+  BookingCancelled,
+  BookingDeleted,
+  BookingRescheduled,
+} from '../../bookings/events/booking.events.js';
 import { BookingNoticeDue } from '../events/client-notifications.events.js';
-import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
-import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
-import { BookingNoticeService } from '../services/booking-notice.service.js';
+import { fakeNoticeStore, knownRow } from '../testing/fake-notice-store.js';
 import { BookingNoticeScheduler } from './booking-notice-scheduler.subscriber.js';
 
-// 13:00 in Minsk: the window ends at 13:02, by day.
-const CREATED_AT = '2026-12-04T10:00:00.000Z';
-const A = new Date('2026-12-10T10:00:00Z');
-const B = new Date('2026-12-11T10:00:00Z');
-const C = new Date('2026-12-12T10:00:00Z');
-const plusWindow = (iso: string) => new Date(new Date(iso).getTime() + 120_000);
-
-function visit(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
-  return {
-    id: 'b1',
-    locationId: 'l1',
-    status: BookingStatus.CONFIRMED,
-    startAt: A,
-    endAt: new Date(A.getTime() + 3_600_000),
-    createdAt: new Date(CREATED_AT),
-    clientPhone: '+375291112233',
-    clientEmail: 'anna@example.com',
-    clientFirstName: 'Анна',
-    clientLastName: 'Петрова',
-    notifyClient: true,
-    cancellationReason: null,
-    staffNames: ['Ольга'],
-    items: [],
-    ...overrides,
-  };
-}
+const START = new Date('2026-12-10T10:00:00Z');
+const MOVED = new Date('2026-12-10T12:00:00Z');
+// Minsk is UTC+3: 13:00 local, day time, so the notice waits the undo window only.
+const AT = new Date('2026-12-04T10:00:00Z');
+const WINDOW_END = new Date('2026-12-04T10:02:00Z');
 
 let nextId = 0;
-function event<T>(
-  type: string,
-  data: T,
-  occurredAt: string,
-  role: AuditActorRole = AuditActorRole.OWNER,
-): DomainEventMessage<T> {
+function event(
+  type: { type: string; version: number },
+  options: {
+    version: number;
+    role?: AuditActorRole;
+    occurredAt?: Date;
+    status?: BookingStatus;
+    startAt?: Date;
+  },
+) {
   return {
     id: `e${++nextId}`,
-    type,
-    version: 1,
-    occurredAt,
+    type: type.type,
+    version: type.version,
+    occurredAt: (options.occurredAt ?? AT).toISOString(),
     brandId: 'br1',
     locationId: 'l1',
-    actor: { name: 'Ольга', role },
-    subject: { type: 'BOOKING', id: 'b1' },
-    data,
+    actor: { name: 'A', role: options.role ?? AuditActorRole.STAFF },
+    subject: { type: 'BOOKING', id: 'b1', version: options.version },
+    data: {
+      bookingId: 'b1',
+      after: {
+        status: options.status ?? BookingStatus.CONFIRMED,
+        startAt: (options.startAt ?? START).toISOString(),
+        endAt: new Date((options.startAt ?? START).getTime() + 3_600_000).toISOString(),
+        staffIds: [],
+        serviceIds: [],
+        servicesTotal: '45.00',
+      },
+    },
   };
 }
 
-const before = (
-  startAt: Date,
-  status: BookingStatus = BookingStatus.CONFIRMED,
-) => ({
-  status,
-  startAt: startAt.toISOString(),
-  endAt: new Date(startAt.getTime() + 3_600_000).toISOString(),
-  staffIds: ['s1'],
-  serviceIds: ['sv1'],
-});
-
-/** The notice table in memory, the real `BookingNoticeService` and a recording publisher. */
-function setup(current: NoticeBooking | null = visit()) {
-  const rows = new Map<string, BookingClientNotice>();
-  const handled = new Set<string>();
-  const tx = {
-    $executeRaw: vi.fn(),
-    bookingClientNotice: {
-      findUnique: vi.fn(
-        async ({ where }: { where: { bookingId: string } }) =>
-          rows.get(where.bookingId) ?? null,
-      ),
-      upsert: vi.fn(
-        async ({
-          where,
-          update,
-        }: {
-          where: { bookingId: string };
-          update: Omit<BookingClientNotice, 'bookingId' | 'updatedAt'>;
-        }) =>
-          rows.set(where.bookingId, {
-            bookingId: where.bookingId,
-            updatedAt: new Date(),
-            ...update,
-          }),
-      ),
-      deleteMany: vi.fn(async ({ where }: { where: { bookingId: string } }) =>
-        rows.delete(where.bookingId),
-      ),
-    },
-  };
-  const db = {
-    $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => run(tx)),
-  };
-  const inbox = {
-    claim: vi.fn(async (_tx: unknown, message: { id: string }) => {
-      if (handled.has(message.id)) return false;
-      handled.add(message.id);
-      return true;
-    }),
-  };
-  const state = { booking: current };
-  const reader = { findForNotice: vi.fn(async () => state.booking) };
-  const recorder = new RecordingPublisher();
-  const settings = {
-    get: vi.fn().mockResolvedValue(defaultClientNotifications('l1')),
-  };
-  const locations = {
-    profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
-  };
+function setup() {
+  const store = fakeNoticeStore();
   const scheduler = new BookingNoticeScheduler(
-    db as never,
-    inbox as never,
-    reader as never,
-    new BookingNoticeService(db as never, recorder.publisher),
-    settings as never,
-    locations as never,
+    store.db as never,
+    store.inbox as never,
+    store.notices,
+    { profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }) } as never,
   );
-  const notice = () => rows.get('b1') ?? null;
-  const due = () =>
-    recorder.published
-      .filter((e) => e.type === BookingNoticeDue.type)
-      .map((e) => e.input);
-  return { scheduler, state, notice, due, tx, recorder };
+  return { store, scheduler };
 }
 
 describe('BookingNoticeScheduler', () => {
-  it('a staff creation queues the confirmation and its delayed due event, under the booking lock', async () => {
-    const ctx = setup();
-    await ctx.scheduler.onCreated(
-      event(
-        'booking.created',
-        { bookingId: 'b1', status: BookingStatus.CONFIRMED },
-        CREATED_AT,
-      ),
-    );
-    expect(ctx.notice()).toMatchObject({
-      type: BookingClientNoticeType.CREATED,
-      sendAt: plusWindow(CREATED_AT),
+  it('plans the check after the undo window and publishes the delayed event', async () => {
+    const { store, scheduler } = setup();
+    await scheduler.onBookingChanged(event(BookingRescheduled, { version: 3 }));
+    expect(store.rows.get('b1')?.dueAt).toEqual(WINDOW_END);
+    const due = store.publisher.expectPublished(BookingNoticeDue, {
+      bookingId: 'b1',
+      sendAt: WINDOW_END.toISOString(),
     });
-    expect(ctx.tx.$executeRaw).toHaveBeenCalled();
-    const [due] = ctx.due();
-    expect(due).toMatchObject({
-      deliverAt: plusWindow(CREATED_AT),
-      subject: { type: 'BOOKING', id: 'b1' },
-      data: { bookingId: 'b1', sendAt: plusWindow(CREATED_AT).toISOString() },
+    expect(due.input.deliverAt).toEqual(WINDOW_END);
+  });
+
+  it('moves the check forward with each change and never back', async () => {
+    const { store, scheduler } = setup();
+    const later = new Date(AT.getTime() + 60_000);
+    await scheduler.onBookingChanged(event(BookingRescheduled, { version: 3 }));
+    await scheduler.onBookingChanged(
+      event(BookingCancelled, { version: 4, occurredAt: later }),
+    );
+    // An older event handled late changes nothing.
+    await scheduler.onBookingChanged(event(BookingRescheduled, { version: 2 }));
+    expect(store.rows.get('b1')?.dueAt).toEqual(
+      new Date(WINDOW_END.getTime() + 60_000),
+    );
+    expect(store.publisher.published).toHaveLength(2);
+  });
+
+  it('takes what the client saw as what they know, forward only', async () => {
+    const { store, scheduler } = setup();
+    await scheduler.onBookingChanged(
+      event(BookingRescheduled, {
+        version: 5,
+        role: AuditActorRole.CLIENT,
+        startAt: MOVED,
+      }),
+    );
+    expect(store.rows.get('b1')).toMatchObject({
+      knownStatus: BookingStatus.CONFIRMED,
+      knownStartAt: MOVED,
+      knownVersion: 5,
+      dueAt: null,
     });
-    expect(ctx.recorder.published[0].tx).toBe(ctx.tx);
-  });
-
-  it('an online booking queues nothing here: the client is told at once', async () => {
-    const ctx = setup();
-    await ctx.scheduler.onCreated(
-      event(
-        'booking.created',
-        { bookingId: 'b1', status: BookingStatus.CONFIRMED },
-        CREATED_AT,
-        AuditActorRole.CLIENT,
-      ),
+    await scheduler.onBookingChanged(
+      event(BookingRescheduled, {
+        version: 4,
+        role: AuditActorRole.CLIENT,
+        startAt: START,
+      }),
     );
-    expect(ctx.notice()).toBeNull();
-    ctx.recorder.expectNotPublished();
-  });
-
-  it('a series of staff moves ends in one move notice from the first start; the send time follows the last move', async () => {
-    const ctx = setup();
-    ctx.state.booking = visit({ startAt: B });
-    await ctx.scheduler.onRescheduled(
-      event(
-        'booking.rescheduled',
-        {
-          bookingId: 'b1',
-          before: before(A),
-          changed: [],
-          previousServicesTotal: '40.00',
-        },
-        CREATED_AT,
-      ),
-    );
-    ctx.state.booking = visit({ startAt: C });
-    const second = '2026-12-04T10:01:00.000Z';
-    await ctx.scheduler.onRescheduled(
-      event(
-        'booking.rescheduled',
-        {
-          bookingId: 'b1',
-          before: before(B),
-          changed: [],
-          previousServicesTotal: '55.00',
-        },
-        second,
-      ),
-    );
-    expect(ctx.notice()).toMatchObject({
-      type: BookingClientNoticeType.RESCHEDULED,
-      sendAt: plusWindow(second),
-      fromStartAt: A,
-      fromTotal: new Prisma.Decimal('40.00'),
+    expect(store.rows.get('b1')).toMatchObject({
+      knownStartAt: MOVED,
+      knownVersion: 5,
     });
-    expect(ctx.due().map((due) => due.deliverAt)).toEqual([
-      plusWindow(CREATED_AT),
-      plusWindow(second),
-    ]);
+    expect(store.publisher.published).toHaveLength(0);
   });
 
-  it('moving back to the first start drops the notice', async () => {
-    const ctx = setup();
-    ctx.state.booking = visit({ startAt: B });
-    await ctx.scheduler.onRescheduled(
-      event(
-        'booking.rescheduled',
-        {
-          bookingId: 'b1',
-          before: before(A),
-          changed: [],
-          previousServicesTotal: '40.00',
-        },
-        CREATED_AT,
-      ),
-    );
-    ctx.state.booking = visit({ startAt: A });
-    await ctx.scheduler.onRescheduled(
-      event(
-        'booking.rescheduled',
-        {
-          bookingId: 'b1',
-          before: before(B),
-          changed: [],
-          previousServicesTotal: '40.00',
-        },
-        CREATED_AT,
-      ),
-    );
-    expect(ctx.notice()).toBeNull();
+  it('forgets a deleted booking', async () => {
+    const { store, scheduler } = setup();
+    store.seed(knownRow(START, 1));
+    await scheduler.onBookingChanged(event(BookingDeleted, { version: 6 }));
+    expect(store.rows.has('b1')).toBe(false);
   });
 
-  it('a client move drops a pending staff move', async () => {
-    const ctx = setup();
-    ctx.state.booking = visit({ startAt: B });
-    await ctx.scheduler.onRescheduled(
-      event(
-        'booking.rescheduled',
-        {
-          bookingId: 'b1',
-          before: before(A),
-          changed: [],
-          previousServicesTotal: '40.00',
-        },
-        CREATED_AT,
-      ),
-    );
-    await ctx.scheduler.onRescheduled(
-      event(
-        'booking.rescheduled',
-        {
-          bookingId: 'b1',
-          before: before(B),
-          changed: [],
-          previousServicesTotal: '40.00',
-        },
-        CREATED_AT,
-        AuditActorRole.CLIENT,
-      ),
-    );
-    expect(ctx.notice()).toBeNull();
+  it('handles an event once', async () => {
+    const { store, scheduler } = setup();
+    const changed = event(BookingRescheduled, { version: 3 });
+    await scheduler.onBookingChanged(changed);
+    await scheduler.onBookingChanged(changed);
+    expect(store.publisher.published).toHaveLength(1);
   });
 
-  it('a staff cancellation after a move keeps where it moved from; restoring brings the move back', async () => {
-    const ctx = setup();
-    ctx.state.booking = visit({ startAt: B });
-    await ctx.scheduler.onRescheduled(
-      event(
-        'booking.rescheduled',
-        {
-          bookingId: 'b1',
-          before: before(A),
-          changed: [],
-          previousServicesTotal: '40.00',
-        },
-        CREATED_AT,
-      ),
-    );
-    ctx.state.booking = visit({ startAt: B, status: BookingStatus.CANCELLED });
-    await ctx.scheduler.onCancelled(
-      event(
-        'booking.cancelled',
-        { bookingId: 'b1', before: before(B), reason: null },
-        CREATED_AT,
-      ),
-    );
-    expect(ctx.notice()).toMatchObject({
-      type: BookingClientNoticeType.CANCELLED,
-      fromStartAt: A,
-    });
-    ctx.state.booking = visit({ startAt: B });
-    await ctx.scheduler.onRestored(
-      event(
-        'booking.restored',
-        { bookingId: 'b1', before: before(B, BookingStatus.CANCELLED) },
-        CREATED_AT,
-      ),
-    );
-    expect(ctx.notice()).toMatchObject({
-      type: BookingClientNoticeType.RESCHEDULED,
-      fromStartAt: A,
-    });
-  });
-
-  it('a cancellation inside the creation window tells the client nothing', async () => {
-    const ctx = setup();
-    await ctx.scheduler.onCreated(
-      event(
-        'booking.created',
-        { bookingId: 'b1', status: BookingStatus.CONFIRMED },
-        CREATED_AT,
-      ),
-    );
-    ctx.state.booking = visit({ status: BookingStatus.CANCELLED });
-    await ctx.scheduler.onCancelled(
-      event(
-        'booking.cancelled',
-        { bookingId: 'b1', before: before(A), reason: null },
-        CREATED_AT,
-      ),
-    );
-    expect(ctx.notice()).toBeNull();
-  });
-
-  it('completion, a no-show, deletion and a deleted booking drop the notice', async () => {
-    const closing = [
-      (s: BookingNoticeScheduler) =>
-        s.onClosed(event('booking.completed', { bookingId: 'b1' }, CREATED_AT)),
-      (s: BookingNoticeScheduler) =>
-        s.onStatusChanged(
-          event(
-            'booking.status-changed',
-            {
-              bookingId: 'b1',
-              from: BookingStatus.CONFIRMED,
-              to: BookingStatus.NO_SHOW,
-            },
-            CREATED_AT,
-          ),
-        ),
-      (s: BookingNoticeScheduler) =>
-        s.onClosed(
-          event(
-            'booking.deleted',
-            { bookingId: 'b1', before: before(A) },
-            CREATED_AT,
-          ),
-        ),
-    ];
-    for (const close of closing) {
-      const ctx = setup();
-      await ctx.scheduler.onCreated(
-        event(
-          'booking.created',
-          { bookingId: 'b1', status: BookingStatus.CONFIRMED },
-          CREATED_AT,
-        ),
-      );
-      await close(ctx.scheduler);
-      expect(ctx.notice()).toBeNull();
-    }
-
-    const gone = setup();
-    await gone.scheduler.onCreated(
-      event(
-        'booking.created',
-        { bookingId: 'b1', status: BookingStatus.CONFIRMED },
-        CREATED_AT,
-      ),
-    );
-    gone.state.booking = null;
-    await gone.scheduler.onRescheduled(
-      event(
-        'booking.rescheduled',
-        {
-          bookingId: 'b1',
-          before: before(A),
-          changed: [],
-          previousServicesTotal: '40.00',
-        },
-        CREATED_AT,
-      ),
-    );
-    expect(gone.notice()).toBeNull();
-  });
-
-  it('a status change between active statuses keeps the notice', async () => {
-    const ctx = setup();
-    await ctx.scheduler.onCreated(
-      event(
-        'booking.created',
-        { bookingId: 'b1', status: BookingStatus.CONFIRMED },
-        CREATED_AT,
-      ),
-    );
-    await ctx.scheduler.onStatusChanged(
-      event(
-        'booking.status-changed',
-        {
-          bookingId: 'b1',
-          from: BookingStatus.NO_SHOW,
-          to: BookingStatus.CONFIRMED,
-        },
-        CREATED_AT,
-      ),
-    );
-    expect(ctx.notice()?.type).toBe(BookingClientNoticeType.CREATED);
-  });
-
-  it('a redelivered event changes nothing and publishes nothing again', async () => {
-    const ctx = setup();
-    const created = event(
-      'booking.created',
-      { bookingId: 'b1', status: BookingStatus.CONFIRMED },
-      CREATED_AT,
-    );
-    await ctx.scheduler.onCreated(created);
-    await ctx.scheduler.onCreated(created);
-    expect(ctx.due()).toHaveLength(1);
+  it('keeps the channel out of it: an online booking is planned like any other', async () => {
+    const { store, scheduler } = setup();
+    expect(BookingChannel.MANUAL).toBeDefined();
+    await scheduler.onBookingChanged(event(BookingRescheduled, { version: 3 }));
+    expect(store.rows.get('b1')?.dueAt).not.toBeNull();
   });
 });

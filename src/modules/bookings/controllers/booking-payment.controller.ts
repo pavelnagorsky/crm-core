@@ -38,6 +38,7 @@ import { BookingMutationService } from '../services/write/booking-mutation.servi
 import { BookingPaymentService } from '../services/write/booking-payment.service.js';
 import { PayBookingDto } from '../dto/pay-booking.dto.js';
 import { PayBookingResponseDto } from '../dto/pay-booking-response.dto.js';
+import { StaffAddBookingItemsDto } from '../dto/staff-booking-versioned.dto.js';
 import { UndoBookingPaymentDto } from '../dto/undo-booking-payment.dto.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
 
@@ -97,7 +98,12 @@ export class BookingPaymentController {
       participantStaffId,
       hasPermission(tokenPayload, Write(Claim.INVENTORY), locationId),
     );
-    return BaseResponseDto.success({ id: current.id, orderId, operationId });
+    return BaseResponseDto.success({
+      id: current.id,
+      orderId,
+      operationId,
+      version: await this.bookings.versionOf(current.id),
+    });
   }
 
   @ApiOperation({
@@ -151,7 +157,7 @@ export class BookingPaymentController {
   async addItems(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: AddOrderItemsDto,
+    @Body() dto: StaffAddBookingItemsDto,
     @TokenPayload() tokenPayload: TokenPayloadDto,
   ): Promise<BaseResponseDto<IdResponseDto>> {
     const order = await this.mutation.addProducts(

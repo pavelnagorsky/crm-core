@@ -164,6 +164,7 @@ describe('BookingLifecycleService.completeElapsed', () => {
       updateMany: vi.fn(),
       findUniqueOrThrow: vi.fn(),
     },
+    $queryRaw: async () => [{ version: 1 }],
   } as any;
   db.$transaction = vi.fn((callback) => callback(db));
   const orders = {
@@ -365,7 +366,11 @@ describe('BookingsFacade.updateStatus transactionality', () => {
           update: vi
             .fn()
             .mockResolvedValue(booking({ status: BookingStatus.COMPLETED })),
+          findUniqueOrThrow: vi
+            .fn()
+            .mockResolvedValue(booking({ status: BookingStatus.COMPLETED })),
         },
+        $queryRaw: async () => [{ version: 1 }],
         orderChanged: committed.orderChanged,
       };
       const result = await callback(tx);
@@ -991,6 +996,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
             number: true,
             status: true,
             channel: true,
+            version: true,
             notes: true,
             clientFirstName: true,
             clientLastName: true,
@@ -1451,10 +1457,14 @@ describe('BookingsFacade catalog selection', () => {
 describe('BookingsFacade.update details and item prices', () => {
   const findFirst = vi.fn();
   const update = vi.fn();
+  const findUniqueOrThrow = vi.fn(async () => booking());
   const db = {
     booking: { findFirst, update },
     $transaction: vi.fn((callback) =>
-      callback({ booking: { findFirst, update } }),
+      callback({
+        booking: { findFirst, update, findUniqueOrThrow },
+        $queryRaw: async () => [{ version: 1 }],
+      }),
     ),
   };
   const token = authorizeTestToken({
@@ -2055,9 +2065,14 @@ describe('BookingsFacade.update manual interval', () => {
   const bookingUpdate = vi.fn();
   const bookingItemUpdate = vi.fn();
   const db = {
-    booking: { findFirst, update: bookingUpdate },
+    booking: {
+      findFirst,
+      update: bookingUpdate,
+      findUniqueOrThrow: vi.fn(async () => booking()),
+    },
     bookingItem: { update: bookingItemUpdate },
     $executeRaw: vi.fn(),
+    $queryRaw: async () => [{ version: 1 }],
     $transaction: vi.fn((callback) => callback(db)),
   };
   const calendar = { findUnavailableSlot: vi.fn() };
@@ -2518,7 +2533,7 @@ describe('BookingsFacade.addProduct', () => {
       'biz',
       'booking-1',
       auditActorFromToken(token, 'biz'),
-      { items: [dto] },
+      { items: [dto], expectedVersion: 0 },
       true,
     );
 
@@ -2548,6 +2563,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
     booking: {
       findFirst: vi.fn(),
       update: vi.fn(),
+      findUniqueOrThrow: vi.fn(async () => booking()),
     },
     location: {
       findUnique: vi.fn(),
@@ -2555,6 +2571,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
     auditLog: {
       create: vi.fn(),
     },
+    $queryRaw: async () => [{ version: 1 }],
     $transaction: vi.fn((callback) => callback(db)),
   };
   const orders = {

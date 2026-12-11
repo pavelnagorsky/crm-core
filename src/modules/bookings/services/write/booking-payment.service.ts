@@ -145,6 +145,7 @@ export class BookingPaymentService {
           const outcome = await this.payLocked(
             tx,
             booking,
+            dto.expectedVersion,
             plan,
             actor,
             participantStaffId,
@@ -310,11 +311,18 @@ export class BookingPaymentService {
   private async payLocked(
     tx: Prisma.TransactionClient,
     booking: Pick<BookingWithItems, 'id' | 'locationId'>,
+    expectedVersion: number,
     plan: VisitPaymentPlan,
     actor: AuditActor,
     participantStaffId: string | undefined,
   ): Promise<VisitPaymentOutcome> {
     const locked = await this.lockBooking(tx, booking.locationId, booking.id);
+    // After the replay check: a retried payment answers from its operation, not with a conflict.
+    if (locked.version !== expectedVersion)
+      throw new AppException(
+        ErrorCode.BOOKING_CONCURRENT_UPDATE,
+        HttpStatus.CONFLICT,
+      );
     assertVisitParticipant(
       { staffIds: locked.items.map((item) => item.staffId) },
       participantStaffId,

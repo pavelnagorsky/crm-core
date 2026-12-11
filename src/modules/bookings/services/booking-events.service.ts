@@ -32,12 +32,18 @@ import {
   BookingReviewRequestDue,
   BookingStatusChanged,
   BookingUpdated,
+  BOOKING_STATE_EVENTS,
 } from '../events/booking.events.js';
 import { AbonementReleaseRequest } from '../interfaces/abonement-release-request.interface.js';
+import { BookingAfter } from '../interfaces/booking-after.interface.js';
 import { BookingItemWithAdjustments } from '../interfaces/booking-item-with-adjustments.interface.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { bookingChanges } from '../rules/booking-changes.rules.js';
 import { servicesTotal } from '../rules/booking-services-total.rules.js';
+import {
+  BOOKING_AFTER_SELECT,
+  toBookingAfter,
+} from '../utils/booking-after.js';
 import { toBookingBefore } from '../utils/booking-before.js';
 
 type Tx = Prisma.TransactionClient;
@@ -356,26 +362,67 @@ export class BookingEventsService {
   }
 
   reviewRequestDue(tx: Tx, booking: BookingRef): Promise<void> {
-    return this.publish(tx, booking, SYSTEM_ACTOR, BookingReviewRequestDue, {
-      bookingId: booking.id,
-    });
+    // The booking itself does not change: no new version.
+    return this.publish(
+      tx,
+      booking,
+      SYSTEM_ACTOR,
+      BookingReviewRequestDue,
+      { bookingId: booking.id },
+      null,
+      false,
+    );
   }
 
-  private async publish<TData>(
+  /**
+   * The one place that raises the version of a booking: every path that changes it publishes an
+   * event, so none can forget. A state event also carries `after`, the booking as the action left it.
+   */
+  private async publish<TData extends { bookingId: string }>(
     tx: Tx,
     booking: BookingRef,
     actor: AuditActor,
     type: DomainEventType<TData>,
-    data: TData,
+    data: TData extends { after: BookingAfter } ? Omit<TData, 'after'> : TData,
     audit: DomainEventAudit | null = null,
+    changesBooking = true,
   ): Promise<void> {
+    const version = changesBooking
+      ? await this.raiseVersion(tx, booking)
+      : undefined;
+    const isStateEvent = BOOKING_STATE_EVENTS.some(
+      (event) => event.type === type.type,
+    );
+    const body = isStateEvent
+      ? { ...data, after: await this.after(tx, booking) }
+      : data;
     await this.publisher.publish(tx, type, {
       locationId: booking.locationId,
       actor,
-      subject: { type: AuditEntity.BOOKING, id: booking.id },
-      data,
+      subject: {
+        type: AuditEntity.BOOKING,
+        id: booking.id,
+        ...(version === undefined ? {} : { version }),
+      },
+      data: body as TData,
       audit,
     });
+  }
+
+  private async raiseVersion(tx: Tx, booking: BookingRef): Promise<number> {
+    const rows = await tx.$queryRaw<
+      { version: number }[]
+    >`UPDATE "Booking" SET "version" = "version" + 1 WHERE "id" = ${booking.id} RETURNING "version"`;
+    if (!rows[0]) throw new Error(`Booking ${booking.id} not found`);
+    return rows[0].version;
+  }
+
+  private async after(tx: Tx, booking: BookingRef): Promise<BookingAfter> {
+    const row = await tx.booking.findUniqueOrThrow({
+      where: { id: booking.id },
+      select: BOOKING_AFTER_SELECT,
+    });
+    return toBookingAfter(row);
   }
 
   private audit(

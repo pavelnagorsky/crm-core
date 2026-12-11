@@ -7,10 +7,14 @@ import {
   IsOptional,
   IsUUID,
 } from 'class-validator';
+import { ExpectedVersionField } from '../../../shared/decorators/expected-version-field.decorator.js';
 import { IsOptionalPrice } from '../../../shared/decorators/is-price.decorator.js';
 import { PaymentInputDto } from '../../payments/dto/payment-input.dto.js';
 
 export class PayBookingDto extends PaymentInputDto {
+  @ExpectedVersionField()
+  expectedVersion: number;
+
   @ApiProperty({
     type: String,
     format: 'uuid',

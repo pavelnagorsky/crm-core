@@ -22,9 +22,9 @@
 - `hasActive(locationId): Promise<boolean>`
 
 `ClientNotificationsModule` (импортирует `SmsConnectionModule`) экспортирует `ClientNotificationsFacade`:
-- `pendingNotice(bookingId)`, `pendingNotices(bookingIds)`: the notice of a staff change still waiting (`BookingClientNotice`).
-- `expectedNoticeOnCreate(booking)`, `expectedNoticeAfterEdit(pending, before, after)`: the notice a staff write
-  leaves, for its answer; nothing is written.
+- `pendingNotice(booking)`, `pendingNotices(bookings)`: the notice of a staff change still waiting (`BookingClientNotice.dueAt` against what the client knows).
+- `knownBooking(bookingId)`: what the client knows of the booking, read before a write.
+- `expectedNotice(known, booking, at)`: the notice a staff write leaves, for its answer; nothing is written.
 - `smsSummary(bookingIds: string[]): Promise<Map<string, { problem: boolean; recent: BookingSmsDto[] }>>`
 - При доставке напоминания шлёт событие `sms.reminder.delivered` (`{ bookingId, deliveredAt }`) через `EventEmitter2`;
   `bookings` ставит отметку, если её нет.
@@ -306,12 +306,10 @@ SmsMessageDto { id; kind; status; errorCode; phone; clientName; bookingId; booki
 - **Публичные эндпоинты** (`bookings`, без входа, `@StrictRateLimit`):
   - `GET /public/booking-links/:code` - `{ token }` (новый токен управления записью) или 404 `BOOKING_LINK_NOT_FOUND`.
     Ссылка удалённой записи - 404.
-  - `POST /public/bookings/me/confirm` с токеном управления, как перенос и отмена - `PENDING` -> `CONFIRMED`
-    до начала визита. Иначе 409 `BOOKING_CANNOT_CONFIRM`. Аудит: действие клиента. Клиенту SMS
-    `REQUEST_CONFIRMED` не уходит: он подтвердил сам; письмо тоже нет.
-  - Ответ страницы управления (`GET` по токену) получает `canConfirm: boolean`.
+  - Клиент по ссылке только переносит и отменяет. Подтверждения клиентом нет (решено 2026-12-11): запись подтверждает
+    только сотрудник.
 - Фронтенд: маршрут `/v/[code]` получает токен и переходит на `/booking/manage#token=...`; на странице управления
-  кнопка «Подтвердить запись» при `canConfirm`.
+  кнопки «Перенести» и «Отменить запись».
 - `CalendarEventItemDto`: остаются `clientPhone` и `smsProblem`; `clientWarned` удаляется.
 
 ## Просьба об отзыве по SMS (2026-12-02, миграция `20261202150000_review_request_sms`)

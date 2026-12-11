@@ -28,13 +28,13 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
-import { CancelledBy } from '@prisma/client';
+import { BookingStatus, CancelledBy } from '@prisma/client';
 import {
   ApiResponseArray,
 } from '../../../shared/dto/api-response-array.dto.js';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
-import { IdResponseDto } from '../../../shared/dto/id-response.dto.js';
+import { BookingVersionResponseDto } from '../dto/booking-version-response.dto.js';
 import { XlsxUtils } from '../../../shared/xlsx/xlsx.utils.js';
 import { Claim } from '../../access/enums/claim.enum.js';
 import {
@@ -61,16 +61,19 @@ import {
   BookingStatusCountResponseDto,
 } from '../dto/booking-status-count-response.dto.js';
 import { BookingWriteResponseDto } from '../dto/booking-write-response.dto.js';
+import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { DeleteBookingQueryDto } from '../dto/delete-booking-query.dto.js';
-import { CancelBookingDto } from '../dto/cancel-booking.dto.js';
 import {
   ClientBookingSummaryResponseDto,
 } from '../dto/client-booking-summary-response.dto.js';
 import { ClientLinkResponseDto } from '../dto/client-link-response.dto.js';
 import { StaffPopularServicesDto } from '../dto/staff-popular-services.dto.js';
 import { ManualCreateBookingDto } from '../dto/manual-create-booking.dto.js';
-import { UpdateBookingStatusDto } from '../dto/update-booking-status.dto.js';
-import { UpdateBookingDto } from '../dto/update-booking.dto.js';
+import {
+  StaffCancelBookingDto,
+  StaffUpdateBookingDto,
+  StaffUpdateBookingStatusDto,
+} from '../dto/staff-booking-versioned.dto.js';
 import {
   BookingExportRequestDto,
 } from '../export/dto/booking-export-request.dto.js';
@@ -233,7 +236,12 @@ export class BookingsController {
     return BaseResponseDto.success(
       BookingWriteResponseDto.fromBooking(
         booking,
-        await this.clientNotifications.expectedNoticeOnCreate(booking),
+        await this.clientNotifications.expectedNotice(
+          null,
+          booking,
+          booking.updatedAt,
+        ),
+        await this.bookings.versionOf(booking.id),
       ),
     );
   }
@@ -292,10 +300,10 @@ export class BookingsController {
   ): Promise<BaseResponseDto<BookingCancelPreviewResponseDto>> {
     const booking = await this.bookings.findByIdInLocation(locationId, id);
     await this.access.assertCancel(token, booking);
-    const pending = await this.clientNotifications.pendingNotice(id);
-    const notice = await this.clientNotifications.expectedNoticeOnCancel(
-      pending,
-      booking,
+    const known = await this.clientNotifications.knownBooking(id);
+    const notice = await this.clientNotifications.expectedNotice(
+      known,
+      { ...booking, status: BookingStatus.CANCELLED },
       new Date(),
     );
     return BaseResponseDto.success(
@@ -396,7 +404,7 @@ export class BookingsController {
         this.paymentReads.summary(booking),
         this.clientNotifications.smsSummary([booking.id]),
         this.reviewRequests.find(booking),
-        this.clientNotifications.pendingNotice(booking.id),
+        this.clientNotifications.pendingNotice(booking),
         this.read.statusSteps(booking.id),
       ]);
     return BaseResponseDto.success(
@@ -427,9 +435,7 @@ export class BookingsController {
       dto,
       await this.access.readStaffId(token, locationId),
     );
-    const notices = await this.clientNotifications.pendingNotices(
-      items.map((booking) => booking.id),
-    );
+    const notices = await this.clientNotifications.pendingNotices(items);
     return BaseResponseDto.success(
       new BookingSearchResponseDto(
         items.map((booking) =>
@@ -469,13 +475,16 @@ export class BookingsController {
   async update(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateBookingDto,
+    @Body() dto: StaffUpdateBookingDto,
     @TokenPayload() tokenPayload: TokenPayloadDto,
   ): Promise<BaseResponseDto<BookingWriteResponseDto>> {
-    const current = await this.bookings.findByIdInLocation(locationId, id);
+    const current = atShownVersion(
+      await this.bookings.findByIdInLocation(locationId, id),
+      dto,
+    );
     await this.access.assertUpdate(tokenPayload, current, dto);
-    // Read before the edit: the edit's own event changes it later.
-    const pending = await this.clientNotifications.pendingNotice(current.id);
+    // Read before the edit: the edit's own events change it later.
+    const known = await this.clientNotifications.knownBooking(current.id);
     const booking = await this.bookings.update(
       current,
       auditActorFromToken(tokenPayload, locationId),
@@ -486,15 +495,12 @@ export class BookingsController {
     return BaseResponseDto.success(
       BookingWriteResponseDto.fromBooking(
         booking,
-        await this.clientNotifications.expectedNoticeAfterEdit(
-          pending,
-          {
-            status: current.status,
-            startAt: current.startAt,
-            servicesTotal: servicesTotal(current.items),
-          },
+        await this.clientNotifications.expectedNotice(
+          known,
           booking,
+          booking.updatedAt,
         ),
+        await this.bookings.versionOf(booking.id),
       ),
     );
   }
@@ -504,24 +510,30 @@ export class BookingsController {
     description:
       'The same status again changes nothing. BOOKING_STATUS_BEFORE_START: COMPLETED or NO_SHOW for a visit that has not started.',
   })
-  @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
+  @ApiOkResponse({ type: ApiResponse(BookingVersionResponseDto) })
   @ApiNotFoundResponse({ description: 'Booking not found' })
   @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])
   @Patch('locations/:locationId/bookings/:id/status')
   async updateStatus(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateBookingStatusDto,
+    @Body() dto: StaffUpdateBookingStatusDto,
     @TokenPayload() tokenPayload: TokenPayloadDto,
-  ): Promise<BaseResponseDto<IdResponseDto>> {
-    const current = await this.bookings.findByIdInLocation(locationId, id);
+  ): Promise<BaseResponseDto<BookingVersionResponseDto>> {
+    const current = atShownVersion(
+      await this.bookings.findByIdInLocation(locationId, id),
+      dto,
+    );
     await this.access.assertStatusChange(tokenPayload, current, dto.status);
     const booking = await this.lifecycle.updateStatus(
       current,
       auditActorFromToken(tokenPayload, locationId),
       dto,
     );
-    return BaseResponseDto.success({ id: booking.id });
+    return BaseResponseDto.success({
+      id: booking.id,
+      version: await this.bookings.versionOf(booking.id),
+    });
   }
 
 
@@ -561,13 +573,16 @@ export class BookingsController {
   async cancel(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: CancelBookingDto,
+    @Body() dto: StaffCancelBookingDto,
     @TokenPayload() tokenPayload: TokenPayloadDto,
   ): Promise<BaseResponseDto<BookingWriteResponseDto>> {
-    const current = await this.bookings.findByIdInLocation(locationId, id);
+    const current = atShownVersion(
+      await this.bookings.findByIdInLocation(locationId, id),
+      dto,
+    );
     await this.access.assertCancel(tokenPayload, current);
-    // Read before the cancellation: its own event changes it later.
-    const pending = await this.clientNotifications.pendingNotice(current.id);
+    // Read before the cancellation: its own events change it later.
+    const known = await this.clientNotifications.knownBooking(current.id);
     const booking = await this.bookings.cancel(
       current,
       auditActorFromToken(tokenPayload, locationId),
@@ -577,11 +592,12 @@ export class BookingsController {
     return BaseResponseDto.success(
       BookingWriteResponseDto.fromBooking(
         booking,
-        await this.clientNotifications.expectedNoticeOnCancel(
-          pending,
-          current,
+        await this.clientNotifications.expectedNotice(
+          known,
+          { ...current, status: BookingStatus.CANCELLED },
           booking.cancelledAt ?? new Date(),
         ),
+        await this.bookings.versionOf(booking.id),
       ),
     );
   }
@@ -602,7 +618,10 @@ export class BookingsController {
     @Query() query: DeleteBookingQueryDto,
     @TokenPayload() tokenPayload: TokenPayloadDto,
   ): Promise<void> {
-    const current = await this.bookings.findByIdInLocation(locationId, id);
+    const current = atShownVersion(
+      await this.bookings.findByIdInLocation(locationId, id),
+      query,
+    );
     this.access.assertDelete(tokenPayload, current);
     await this.bookings.delete(
       current,
@@ -610,4 +629,15 @@ export class BookingsController {
       query.payrollNote?.trim() || null,
     );
   }
+}
+
+/**
+ * The booking as the screen showed it: the write lock compares this version with the stored one,
+ * so a change made after the screen was loaded ends in 409 BOOKING_CONCURRENT_UPDATE.
+ */
+function atShownVersion(
+  booking: BookingWithItems,
+  shown: { expectedVersion: number },
+): BookingWithItems {
+  return { ...booking, version: shown.expectedVersion };
 }

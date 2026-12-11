@@ -1,4 +1,4 @@
-import { BookingStatus, Prisma, SmsMessageKind } from '@prisma/client';
+import { BookingChannel, BookingStatus, Prisma, SmsMessageKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { BookingChange } from '../../bookings/enums/booking-change.enum.js';
@@ -8,11 +8,14 @@ import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 import { BookingEmailService } from '../services/booking-email.service.js';
 import { BookingSmsService } from '../services/booking-sms.service.js';
 import { DomainEventInbox } from '../../domain-events/services/domain-event-inbox.service.js';
+import { BookingNoticeService } from '../services/booking-notice.service.js';
 import { SmsBookingReader } from '../services/sms-booking-reader.service.js';
 import { SmsLocationService } from '../services/sms-location.service.js';
 import { BookingEventsSubscriber } from './booking-events.subscriber.js';
 
-const tx = {} as Prisma.TransactionClient;
+const tx = {
+  $executeRaw: vi.fn(),
+} as unknown as Prisma.TransactionClient;
 const NOW = new Date('2026-12-04T12:00:00Z');
 const START = new Date('2026-12-06T10:00:00Z');
 const BEFORE = {
@@ -23,10 +26,21 @@ const BEFORE = {
   serviceIds: ['sv1'],
 };
 
+const AFTER = {
+  status: BookingStatus.CONFIRMED,
+  startAt: '2026-12-06T10:00:00.000Z',
+  endAt: '2026-12-06T11:00:00.000Z',
+  staffIds: ['s1'],
+  serviceIds: ['sv1'],
+  servicesTotal: '40.00',
+};
+
 function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
   return {
     id: 'b1',
     locationId: 'l1',
+    version: 1,
+    channel: BookingChannel.PUBLIC_PAGE,
     status: BookingStatus.CONFIRMED,
     startAt: START,
     endAt: new Date(START.getTime() + 3_600_000),
@@ -105,6 +119,7 @@ function setup({
       .fn()
       .mockResolvedValue(new Set(reviewed ? ['b1'] : [])),
   };
+  const notices = { advanceKnown: vi.fn() };
   const subscriber = new BookingEventsSubscriber(
     bookings as unknown as SmsBookingReader,
     db as unknown as DatabaseService,
@@ -113,8 +128,9 @@ function setup({
     sms as unknown as BookingSmsService,
     locations as unknown as SmsLocationService,
     reviews as unknown as ReviewsFacade,
+    notices as unknown as BookingNoticeService,
   );
-  return { subscriber, emails, sms, inbox, db };
+  return { subscriber, emails, sms, inbox, db, notices };
 }
 
 const nothingSent = (ctx: ReturnType<typeof setup>) => {
@@ -134,7 +150,11 @@ describe('BookingEventsSubscriber', () => {
 
   describe('BookingCreated', () => {
     const created = (status: BookingStatus, role = AuditActorRole.CLIENT) =>
-      event('booking.created', { bookingId: 'b1', status }, role);
+      event(
+        'booking.created',
+        { bookingId: 'b1', status, after: { ...AFTER, status } },
+        role,
+      );
 
     it('an online booking: the email and the SMS, in one transaction', async () => {
       const ctx = setup();
@@ -154,6 +174,12 @@ describe('BookingEventsSubscriber', () => {
         tx,
         expect.objectContaining({ id: 'b1' }),
         SmsMessageKind.SELF_BOOKED,
+      );
+      // The text described the booking as it is: the client knows it so now.
+      expect(ctx.notices.advanceKnown).toHaveBeenCalledWith(
+        tx,
+        'b1',
+        expect.objectContaining({ status: BookingStatus.CONFIRMED }),
       );
     });
 
@@ -206,6 +232,7 @@ describe('BookingEventsSubscriber', () => {
         {
           bookingId: 'b1',
           before: BEFORE,
+          after: AFTER,
           changed: [BookingChange.TIME],
           previousServicesTotal: '35.00',
         },
@@ -259,7 +286,11 @@ describe('BookingEventsSubscriber', () => {
     ) =>
       event(
         'booking.confirmed',
-        { bookingId: 'b1', before: { ...BEFORE, status } },
+        {
+          bookingId: 'b1',
+          before: { ...BEFORE, status },
+          after: AFTER,
+        },
         role,
       );
 
@@ -278,9 +309,8 @@ describe('BookingEventsSubscriber', () => {
       );
     });
 
-    it('nothing when the client confirmed, it was not a request or it is no longer confirmed', async () => {
+    it('nothing when it was not a request or it is no longer confirmed', async () => {
       const cases = [
-        { ctx: setup(), e: confirmed(AuditActorRole.CLIENT) },
         {
           ctx: setup(),
           e: confirmed(AuditActorRole.STAFF, BookingStatus.CANCELLED),
@@ -304,6 +334,7 @@ describe('BookingEventsSubscriber', () => {
         {
           bookingId: 'b1',
           before: { ...BEFORE, status: BookingStatus.CANCELLED },
+          after: AFTER,
         },
         role,
       );
@@ -311,7 +342,11 @@ describe('BookingEventsSubscriber', () => {
       from: BookingStatus,
       to: BookingStatus = BookingStatus.CONFIRMED,
       role = AuditActorRole.STAFF,
-    ) => event('booking.status-changed', { bookingId: 'b1', from, to }, role);
+    ) => event(
+        'booking.status-changed',
+        { bookingId: 'b1', from, to, after: { ...AFTER, status: to } },
+        role,
+      );
 
     it('a restored or no-show booking confirmed again: the CONFIRMED email, no SMS', async () => {
       for (const run of [

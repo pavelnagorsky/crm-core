@@ -4,6 +4,7 @@ import type { PaymentStatus } from '../../payments/enums/payment-status.enum.js'
 export interface CalendarBookingView {
   id: string;
   number: number;
+  version: number;
   entityId: string;
   status: BookingStatus;
   paymentStatus: PaymentStatus;

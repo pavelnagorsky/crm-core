@@ -237,7 +237,18 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
         locationId: location.id,
         actor,
         subject: { type: AuditEntity.BOOKING, id: bookingId },
-        data: { bookingId, ...data },
+        data: {
+          bookingId,
+          after: {
+            status: BookingStatus.COMPLETED,
+            startAt: '2026-12-10T10:00:00.000Z',
+            endAt: '2026-12-10T11:00:00.000Z',
+            staffIds: [],
+            serviceIds: [],
+            servicesTotal: '0.00',
+          },
+          ...data,
+        },
       });
     const publishOrder = (
       type: typeof OrderCreated,

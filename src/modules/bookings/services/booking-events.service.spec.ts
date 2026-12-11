@@ -9,6 +9,8 @@ import {
   BookingCompleted,
   BookingConfirmed,
   BookingCreated,
+  BookingPaid,
+  BookingReviewRequestDue,
   BookingRescheduled,
   BookingRestored,
   BookingStatusChanged,
@@ -18,7 +20,12 @@ import { booking } from '../testing/factories/booking.factory.js';
 import { BookingEventsService } from './booking-events.service.js';
 
 const actor = { id: 'u1', name: 'Olga', role: AuditActorRole.OWNER };
-const tx = { marker: 'tx' } as never;
+const tx = {
+  $queryRaw: vi.fn().mockResolvedValue([{ version: 7 }]),
+  booking: {
+    findUniqueOrThrow: vi.fn().mockImplementation(async () => booking()),
+  },
+} as never;
 
 function setup() {
   const publisher = { publish: vi.fn() };
@@ -39,6 +46,49 @@ function setup() {
 }
 
 describe('Booking events', () => {
+  it('raises the version and carries it, with the booking after the change, in a state event', async () => {
+    const { service, published } = setup();
+    await service.cancelled(tx, booking(), actor, CancelledBy.STAFF, null, []);
+    const [event] = published();
+    expect(event.input.subject).toMatchObject({
+      type: AuditEntity.BOOKING,
+      version: 7,
+    });
+    expect(event.input.data.after).toMatchObject({
+      status: BookingStatus.CONFIRMED,
+      staffIds: ['anna'],
+      serviceIds: ['haircut'],
+      servicesTotal: '50.00',
+    });
+  });
+
+  it('raises the version of a payment, which carries no after', async () => {
+    const { service, published } = setup();
+    await service.paid(tx, booking(), actor);
+    const [event] = published();
+    expect(event.type).toBe(BookingPaid);
+    expect(event.input.subject.version).toBe(7);
+    expect(event.input.data).toEqual({ bookingId: booking().id });
+  });
+
+  it('a review request leaves the booking and its version alone, and carries no after', async () => {
+    const { service, published } = setup();
+    await service.reviewRequestDue(tx, booking());
+    const [event] = published();
+    expect(event.type).toBe(BookingReviewRequestDue);
+    expect(event.input.subject.version).toBeUndefined();
+    expect(event.input.data).not.toHaveProperty('after');
+  });
+
+  it('fails when the booking is gone, publishing nothing', async () => {
+    const { service, published } = setup();
+    const gone = { $queryRaw: vi.fn().mockResolvedValue([]) } as never;
+    await expect(service.paid(gone, booking(), actor)).rejects.toThrow(
+      'not found',
+    );
+    expect(published()).toHaveLength(0);
+  });
+
   it('publishes the creation with its journal entry, in the given transaction', async () => {
     const { service, published } = setup();
     const created = booking({ status: BookingStatus.PENDING });
@@ -85,6 +135,7 @@ describe('Booking events', () => {
       },
       changed: [BookingChange.TIME],
       previousServicesTotal: '50.00',
+      after: expect.objectContaining({ servicesTotal: '50.00' }),
     });
     expect(event.input.audit.eventType).toBe(AuditEvent.BOOKING_UPDATED);
   });

@@ -6,7 +6,6 @@ export enum StaffBookingEvent {
   REQUESTED = 'REQUESTED',
   RESCHEDULED_BY_CLIENT = 'RESCHEDULED_BY_CLIENT',
   CANCELLED_BY_CLIENT = 'CANCELLED_BY_CLIENT',
-  CONFIRMED_BY_CLIENT = 'CONFIRMED_BY_CLIENT',
   /** A colleague gave the recipient a booking. */
   CREATED = 'CREATED',
   /** A colleague changed the time, duration or services. */

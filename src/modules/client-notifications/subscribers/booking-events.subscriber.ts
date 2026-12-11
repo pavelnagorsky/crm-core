@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { BookingStatus, Prisma, SmsMessageKind } from '@prisma/client';
+import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import {
@@ -17,13 +18,16 @@ import {
 import { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
 import { DomainEventInbox } from '../../domain-events/services/domain-event-inbox.service.js';
 import { DomainEventData } from '../../domain-events/interfaces/domain-event-type.interface.js';
+import { withSubjectLock } from '../../domain-events/with-subject-lock.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import {
   CLIENT_NOTIFICATIONS_EVENTS_QUEUE,
   NOTICE_ACTIVE_STATUSES,
 } from '../constants/client-notification-events.constants.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
+import { knownFrom } from '../rules/known-booking.rules.js';
 import { BookingEmailService } from '../services/booking-email.service.js';
+import { BookingNoticeService } from '../services/booking-notice.service.js';
 import { BookingSmsService } from '../services/booking-sms.service.js';
 import { SmsBookingReader } from '../services/sms-booking-reader.service.js';
 import { SmsLocationService } from '../services/sms-location.service.js';
@@ -48,6 +52,7 @@ export class BookingEventsSubscriber {
     private readonly sms: BookingSmsService,
     private readonly locations: SmsLocationService,
     private readonly reviews: ReviewsFacade,
+    private readonly notices: BookingNoticeService,
   ) {}
 
   /** The client booked online: a request hears it waits, a confirmed booking gets the SMS too. */
@@ -59,6 +64,7 @@ export class BookingEventsSubscriber {
       if (booking.status !== event.data.status || !isAhead(booking)) return;
       await this.emails.queueCreated(tx, booking);
       await this.sms.queueEvent(tx, booking, SmsMessageKind.SELF_BOOKED);
+      return true;
     });
   }
 
@@ -81,22 +87,20 @@ export class BookingEventsSubscriber {
         previousServicesTotal: event.data.previousServicesTotal,
       });
       await this.sms.queueEvent(tx, booking, SmsMessageKind.SELF_RESCHEDULED);
+      return true;
     });
   }
 
-  /** Staff confirmed a request. The client who confirmed by the link is not told. */
+  /** Staff confirmed a request: the client is told. */
   @OnDomainEvent(BookingConfirmed)
   async onConfirmed(event: Message<typeof BookingConfirmed>): Promise<void> {
-    if (
-      event.actor.role === AuditActorRole.CLIENT ||
-      event.data.before.status !== BookingStatus.PENDING
-    )
-      return;
+    if (event.data.before.status !== BookingStatus.PENDING) return;
     await this.handle(event, event.data.bookingId, async (booking, tx) => {
       if (booking.status !== BookingStatus.CONFIRMED || !isAhead(booking))
         return;
       await this.emails.queueStatus(tx, booking, 'CONFIRMED');
       await this.sms.queueEvent(tx, booking, SmsMessageKind.REQUEST_CONFIRMED);
+      return true;
     });
   }
 
@@ -151,20 +155,23 @@ export class BookingEventsSubscriber {
       if (booking.status !== BookingStatus.CONFIRMED || !isAhead(booking))
         return;
       await this.emails.queueStatus(tx, booking, 'CONFIRMED');
+      return true;
     });
   }
 
-  /** Reads the booking and runs `work` once per event, in one transaction with the mark. */
+  /**
+   * Runs `work` once per event, in one transaction with the mark of the event and under the lock of
+   * the booking, on the booking as it is then. `work` returns true when it told the client: they then
+   * know the booking as it is now (`BookingClientNotice`), so a later change is told from there.
+   */
   private async handle(
     event: DomainEventMessage,
     bookingId: string,
     work: (
       booking: NoticeBooking,
       tx: Prisma.TransactionClient,
-    ) => Promise<void>,
+    ) => Promise<boolean | void>,
   ): Promise<void> {
-    const booking = await this.bookings.findForNotice(bookingId);
-    if (!booking) return;
     await this.db.$transaction(async (tx) => {
       if (
         !(await this.inbox.claim(tx, event, CLIENT_NOTIFICATIONS_EVENTS_QUEUE))
@@ -174,7 +181,11 @@ export class BookingEventsSubscriber {
         );
         return;
       }
-      await work(booking, tx);
+      await withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
+      const booking = await this.bookings.findForNotice(bookingId);
+      if (!booking) return;
+      if ((await work(booking, tx)) === true)
+        await this.notices.advanceKnown(tx, bookingId, knownFrom(booking));
     });
   }
 }

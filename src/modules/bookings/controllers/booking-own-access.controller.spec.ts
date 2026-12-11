@@ -28,6 +28,7 @@ describe('Staff booking API', () => {
     getStatusCounts: vi.fn(),
     summary: vi.fn(),
     pay: vi.fn(),
+    versionOf: vi.fn().mockResolvedValue(1),
   };
   const staff = {
     resolveOwnProfile: vi.fn().mockResolvedValue({ id: 'anna' }),
@@ -48,9 +49,8 @@ describe('Staff booking API', () => {
     {
       pendingNotice: vi.fn().mockResolvedValue(null),
       pendingNotices: vi.fn().mockResolvedValue(new Map()),
-      expectedNoticeOnCreate: vi.fn().mockResolvedValue(null),
-      expectedNoticeAfterEdit: vi.fn().mockResolvedValue(null),
-      expectedNoticeOnCancel: vi.fn().mockResolvedValue(null),
+      knownBooking: vi.fn().mockResolvedValue(null),
+      expectedNotice: vi.fn().mockResolvedValue(null),
       smsSummary: vi.fn().mockResolvedValue(new Map()),
     } as never,
     // Read, history, payment reads and lifecycle: one mock of the methods the tests call.
@@ -167,13 +167,13 @@ describe('Staff booking API', () => {
       await controller.updateStatus(
         'location-1',
         current.id,
-        { status },
+        { status, expectedVersion: 0 },
         tokenPayload('STAFF'),
       );
       expect(bookings.updateStatus).toHaveBeenCalledWith(
         current,
         expect.objectContaining({ id: 'user-1' }),
-        { status },
+        { status, expectedVersion: 0 },
       );
     },
   );
@@ -256,7 +256,7 @@ describe('Staff booking API', () => {
     await controller.cancel(
       'location-1',
       current.id,
-      {},
+      { expectedVersion: 0 },
       tokenPayload('STAFF'),
     );
     expect(bookings.cancel).toHaveBeenCalledOnce();
@@ -272,15 +272,15 @@ describe('Staff booking API', () => {
       controller.updateStatus(
         'location-1',
         current.id,
-        { status: BookingStatus.COMPLETED },
+        { status: BookingStatus.COMPLETED, expectedVersion: 0 },
         token,
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
     await expect(
-      controller.cancel('location-1', current.id, {}, token),
+      controller.cancel('location-1', current.id, { expectedVersion: 0 }, token),
     ).rejects.toBeInstanceOf(ForbiddenException);
     await expect(
-      controller.update('location-1', current.id, { notes: 'changed' }, token),
+      controller.update('location-1', current.id, { notes: 'changed', expectedVersion: 0 }, token),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(bookings.updateStatus).not.toHaveBeenCalled();
     expect(bookings.cancel).not.toHaveBeenCalled();
@@ -293,13 +293,13 @@ describe('Staff booking API', () => {
       status: BookingStatus.COMPLETED,
     });
     await expect(
-      controller.cancel('location-1', current.id, {}, tokenPayload('STAFF')),
+      controller.cancel('location-1', current.id, { expectedVersion: 0 }, tokenPayload('STAFF')),
     ).rejects.toBeInstanceOf(ForbiddenException);
     await expect(
       controller.updateStatus(
         'location-1',
         current.id,
-        { status: BookingStatus.NO_SHOW },
+        { status: BookingStatus.NO_SHOW, expectedVersion: 0 },
         tokenPayload('STAFF'),
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
@@ -314,6 +314,7 @@ describe('Staff booking API', () => {
   const payDto = {
     method: PaymentInputMethod.CASH,
     idempotencyKey: 'key-1',
+    expectedVersion: 0,
   };
 
   it('lets a master record the payment of their visit without replacing one', async () => {
@@ -335,6 +336,7 @@ describe('Staff booking API', () => {
       id: current.id,
       orderId: 'order-1',
       operationId: 'op-1',
+      version: 1,
     });
   });
 
@@ -373,7 +375,7 @@ describe('Staff booking API', () => {
       controller.update(
         'location-1',
         current.id,
-        { confirmProductItemIds: ['item-1'] },
+        { confirmProductItemIds: ['item-1'], expectedVersion: 0 },
         tokenPayload('STAFF'),
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
@@ -381,13 +383,13 @@ describe('Staff booking API', () => {
     await controller.update(
       'location-1',
       current.id,
-      { payment: payDto },
+      { payment: payDto, expectedVersion: 0 },
       tokenPayload('STAFF'),
     );
     expect(bookings.update).toHaveBeenCalledWith(
       current,
       expect.anything(),
-      { payment: payDto },
+      { payment: payDto, expectedVersion: 0 },
       false,
       false,
     );

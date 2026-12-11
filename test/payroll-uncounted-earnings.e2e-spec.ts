@@ -369,7 +369,18 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       const eventId = await new DomainEventPublisher({} as never).publish(
         tx,
         BookingCompleted,
-        { locationId, actor, data: { bookingId: booking.id } },
+        { locationId, actor, data: {
+            bookingId: booking.id,
+            after: {
+              status: BookingStatus.COMPLETED,
+              startAt: booking.startAt.toISOString(),
+              endAt: booking.endAt.toISOString(),
+              staffIds: [],
+              serviceIds: [],
+              servicesTotal: '0.00',
+            },
+          },
+        },
       );
       const row = await tx.domainEvent.findUniqueOrThrow({
         where: { id: eventId },

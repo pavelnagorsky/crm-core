@@ -32,6 +32,7 @@ function setup() {
       ),
     },
     bookingStatusStep: { create: vi.fn() },
+    $queryRaw: vi.fn().mockResolvedValue([{ version: 2 }]),
   };
   const db = {
     booking: { findMany: vi.fn().mockResolvedValue([old]) },
@@ -314,68 +315,6 @@ describe('Booking lifecycle transaction boundaries', () => {
     );
   });
 
-  describe('confirmByClient', () => {
-    beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(new Date('2026-09-23T10:00:00Z'));
-    });
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
-    it('confirms a pending visit as the client', async () => {
-      const { service, tx, publisher } = setup();
-      tx.booking.update.mockResolvedValue(
-        booking({ status: BookingStatus.CONFIRMED }),
-      );
-      const request = booking({ status: BookingStatus.PENDING });
-      await service.confirmByClient(request);
-      expect(tx.booking.update.mock.calls[0][0].data).toMatchObject({
-        status: BookingStatus.CONFIRMED,
-      });
-      expect(publisher.publish).toHaveBeenCalledExactlyOnceWith(
-        tx,
-        BookingConfirmed,
-        expect.objectContaining({
-          actor: expect.objectContaining({ role: AuditActorRole.CLIENT }),
-          audit: expect.objectContaining({
-            payload: {
-              from: BookingStatus.PENDING,
-              to: BookingStatus.CONFIRMED,
-            },
-          }),
-        }),
-      );
-    });
-
-    it.each([
-      BookingStatus.CONFIRMED,
-      BookingStatus.CANCELLED,
-      BookingStatus.COMPLETED,
-    ])('refuses a %s booking with 409', async (status) => {
-      const { service, tx } = setup();
-      await expect(
-        service.confirmByClient(booking({ status })),
-      ).rejects.toMatchObject({
-        errorCode: 'BOOKING_CANNOT_CONFIRM',
-        status: 409,
-      });
-      expect(tx.booking.update).not.toHaveBeenCalled();
-    });
-
-    it('refuses once the visit has started while waiting for the lock', async () => {
-      const { service, tx, write } = setup();
-      const request = booking({ status: BookingStatus.PENDING });
-      write.lockUnchangedBooking.mockImplementation(async () => {
-        vi.setSystemTime(request.startAt);
-      });
-      await expect(service.confirmByClient(request)).rejects.toMatchObject({
-        errorCode: 'BOOKING_CANNOT_CONFIRM',
-      });
-      expect(tx.booking.update).not.toHaveBeenCalled();
-    });
-  });
-
   it('publishes other status changes as BookingStatusChanged', async () => {
     const { service, old, tx, publisher } = setup();
     await service.updateStatus(old, actor, { status: BookingStatus.NO_SHOW });
@@ -387,6 +326,7 @@ describe('Booking lifecycle transaction boundaries', () => {
           bookingId: old.id,
           from: BookingStatus.CONFIRMED,
           to: BookingStatus.NO_SHOW,
+          after: expect.objectContaining({ servicesTotal: '50.00' }),
         },
       }),
     );

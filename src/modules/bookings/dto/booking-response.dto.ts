@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { BookingClientNotice, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { PendingNotice } from '../../client-notifications/interfaces/pending-notice.interface.js';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingExecutionMode } from '../enums/booking-execution-mode.enum.js';
@@ -167,9 +168,16 @@ export class BookingResponseDto {
   @ApiProperty({ type: Date })
   updatedAt: Date;
 
+  @ApiProperty({
+    type: Number,
+    description:
+      'Version of the booking; staff changes send it back as expectedVersion',
+  })
+  version: number;
+
   static fromEntity(
     booking: BookingWithItems,
-    clientNotice: Pick<BookingClientNotice, 'type' | 'sendAt'> | null,
+    clientNotice: PendingNotice | null,
   ): BookingResponseDto {
     const dto = new BookingResponseDto();
     dto.id = booking.id;
@@ -221,6 +229,7 @@ export class BookingResponseDto {
     dto.phoneUnverified = booking.phoneUnverified;
     dto.createdAt = booking.createdAt;
     dto.updatedAt = booking.updatedAt;
+    dto.version = booking.version;
     return dto;
   }
 }

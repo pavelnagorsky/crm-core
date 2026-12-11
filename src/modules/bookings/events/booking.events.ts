@@ -4,6 +4,7 @@ import { DomainEventType } from '../../domain-events/interfaces/domain-event-typ
 import { BookingChange } from '../enums/booking-change.enum.js';
 import { CancellationInitiator } from '../enums/cancellation-initiator.enum.js';
 import { AbonementReleaseRequest } from '../interfaces/abonement-release-request.interface.js';
+import { BookingAfter } from '../interfaces/booking-after.interface.js';
 import { BookingBefore } from '../interfaces/booking-before.interface.js';
 import { UnansweredRequest } from '../interfaces/unanswered-request.interface.js';
 
@@ -15,20 +16,24 @@ import { UnansweredRequest } from '../interfaces/unanswered-request.interface.js
 /** A new booking, online or by staff; `status` PENDING is a request. */
 export const BookingCreated = defineDomainEvent<{
   bookingId: string;
+  /** The booking right after the action: what its initiator saw. */
+  after: BookingAfter;
   number?: number;
   status: BookingStatus;
-}>('booking.created');
+}>('booking.created', 2);
 
 /** Moved to another time (and maybe masters); `changed` has TIME and whatever else the edit changed. */
 export const BookingRescheduled = defineDomainEvent<{
   bookingId: string;
+  /** The booking right after the action: what its initiator saw. */
+  after: BookingAfter;
   before: BookingBefore;
   changed: BookingChange[];
   /** Services total before the move, decimal string; for the client's price change line. */
   previousServicesTotal: string;
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;
-}>('booking.rescheduled');
+}>('booking.rescheduled', 2);
 
 /**
  * Anything of the booking changed without a move: masters, prices, discounts, abonements, codes,
@@ -38,61 +43,75 @@ export const BookingRescheduled = defineDomainEvent<{
  */
 export const BookingUpdated = defineDomainEvent<{
   bookingId: string;
+  /** The booking right after the action: what its initiator saw. */
+  after: BookingAfter;
   before: BookingBefore;
   changed: BookingChange[];
   abonementRelease?: AbonementReleaseRequest['reason'];
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;
-}>('booking.updated');
+}>('booking.updated', 2);
 
-/** A request confirmed by staff, or the client confirmed the visit by the link (actor CLIENT). */
+/** A request confirmed by staff. */
 export const BookingConfirmed = defineDomainEvent<{
   bookingId: string;
+  /** The booking right after the action: what its initiator saw. */
+  after: BookingAfter;
   before: BookingBefore;
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;
-}>('booking.confirmed');
+}>('booking.confirmed', 2);
 
 export const BookingCancelled = defineDomainEvent<{
   bookingId: string;
+  /** The booking right after the action: what its initiator saw. */
+  after: BookingAfter;
   before: BookingBefore;
   reason: string | null;
   /** Who decided to cancel; absent in events published before it was recorded. */
   initiator?: CancellationInitiator;
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;
-}>('booking.cancelled');
+}>('booking.cancelled', 2);
 
 /** A cancelled booking brought back. */
 export const BookingRestored = defineDomainEvent<{
   bookingId: string;
+  /** The booking right after the action: what its initiator saw. */
+  after: BookingAfter;
   before: BookingBefore;
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;
-}>('booking.restored');
+}>('booking.restored', 2);
 
 export const BookingDeleted = defineDomainEvent<{
   bookingId: string;
+  /** The booking right after the action: what its initiator saw. */
+  after: BookingAfter;
   before: BookingBefore;
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;
-}>('booking.deleted');
+}>('booking.deleted', 2);
 
 /** Completed by staff, by payment or by the cron after the end. */
 export const BookingCompleted = defineDomainEvent<{
   bookingId: string;
+  /** The booking right after the action: what its initiator saw. */
+  after: BookingAfter;
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;
-}>('booking.completed');
+}>('booking.completed', 2);
 
 /** Other status changes (no-show and the like), for the journal. */
 export const BookingStatusChanged = defineDomainEvent<{
   bookingId: string;
+  /** The booking right after the action: what its initiator saw. */
+  after: BookingAfter;
   from: BookingStatus;
   to: BookingStatus;
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;
-}>('booking.status-changed');
+}>('booking.status-changed', 2);
 
 /** A payment of the visit recorded. */
 export const BookingPaid = defineDomainEvent<{

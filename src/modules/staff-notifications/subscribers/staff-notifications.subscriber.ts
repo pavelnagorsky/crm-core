@@ -159,6 +159,7 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
       staffUserIds: beforeUserIds,
       serviceIds: before.serviceIds,
     };
+    const baselineVersion = event.subject?.version ?? null;
     const deliverAt = new Date(Date.now() + STAFF_CHANGE_DELAY_MS);
     const touched = await this.rows.transaction(async (tx) => {
       await this.rows.lockBooking(booking.id, tx);
@@ -175,6 +176,13 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
         deliverAt,
         tx,
       );
+      if (baseline && baselineVersion !== null)
+        await this.rows.rebase(
+          waiting.map((row) => row.id),
+          baseline,
+          baselineVersion,
+          tx,
+        );
       const waitingUsers = new Set(waiting.map((row) => row.userId));
       const created = await Promise.all(
         pending
@@ -188,6 +196,7 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
                 bookingId: booking.id,
                 sourceEventId: event.id,
                 baseline,
+                baselineVersion,
                 link: bookingLink(booking.locationId, booking.id),
               },
               deliverAt,

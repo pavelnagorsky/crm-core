@@ -87,26 +87,30 @@ describe('Every path publishes an event payroll listens to', () => {
   it('visit edit, status change, cancel and delete carry the note to the visit sync', async () => {
     const { sync, events, bookingEvents, deliver } = setup();
     const old = booking({ status: BookingStatus.COMPLETED });
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ version: 2 }]),
+      booking: { findUniqueOrThrow: vi.fn().mockResolvedValue(old) },
+    } as never;
     const moved = { ...old, startAt: new Date(old.startAt.getTime() + 3_600_000) };
     const repriced = {
       ...old,
       items: old.items.map((item) => ({ ...item, customPrice: item.listPrice.minus(10) })),
     };
 
-    await bookingEvents.edited({} as never, old, moved, actor, NOTE);
-    await bookingEvents.edited({} as never, old, repriced, actor, NOTE);
+    await bookingEvents.edited(tx, old, moved, actor, NOTE);
+    await bookingEvents.edited(tx, old, repriced, actor, NOTE);
     await bookingEvents.statusChanged(
-      {} as never,
+      tx,
       old,
       BookingStatus.CONFIRMED,
       actor,
       null,
       NOTE,
     );
-    await bookingEvents.cancelled({} as never, old, actor, CancelledBy.STAFF, null, [], NOTE);
-    await bookingEvents.deleted({} as never, old, actor, [], NOTE);
+    await bookingEvents.cancelled(tx, old, actor, CancelledBy.STAFF, null, [], NOTE);
+    await bookingEvents.deleted(tx, old, actor, [], NOTE);
     await bookingEvents.statusChanged(
-      {} as never,
+      tx,
       { ...old, status: BookingStatus.CONFIRMED },
       BookingStatus.COMPLETED,
       actor,

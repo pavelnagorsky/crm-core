@@ -1,112 +1,110 @@
 import { BookingClientNoticeType, BookingStatus, Prisma } from '@prisma/client';
 import { BookingNoticeBooking } from '../interfaces/booking-notice-booking.interface.js';
-import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
+import { fakeNoticeStore, knownRow } from '../testing/fake-notice-store.js';
 import { BookingNoticePreviewService } from './booking-notice-preview.service.js';
 
-// 13:00 in Minsk.
-const WRITTEN = new Date('2026-12-04T10:00:00Z');
-const SEND_AT = new Date('2026-12-04T10:02:00Z');
-const A = new Date('2026-12-10T10:00:00Z');
-const B = new Date('2026-12-11T10:00:00Z');
+const NOW = new Date('2026-12-04T10:00:00Z');
+const START = new Date('2026-12-10T10:00:00Z');
+const MOVED = new Date('2026-12-10T12:00:00Z');
+const WINDOW_END = new Date('2026-12-04T10:02:00Z');
+const { CREATED, RESCHEDULED, CANCELLED } = BookingClientNoticeType;
 
-function written(
-  overrides: Partial<BookingNoticeBooking> = {},
-): BookingNoticeBooking {
+function booking(
+  overrides: Partial<BookingNoticeBooking & { id: string }> = {},
+): BookingNoticeBooking & { id: string } {
   return {
+    id: 'b1',
     locationId: 'l1',
     status: BookingStatus.CONFIRMED,
-    startAt: A,
+    startAt: START,
+    updatedAt: NOW,
     clientEmail: 'anna@example.com',
-    clientPhone: null,
+    clientPhone: '+375291112233',
     notifyClient: true,
-    updatedAt: WRITTEN,
     ...overrides,
   };
 }
 
-const before = {
-  status: BookingStatus.CONFIRMED,
-  startAt: A,
-  servicesTotal: new Prisma.Decimal('40'),
-};
-
-function setup(row = defaultClientNotifications('l1')) {
-  return new BookingNoticePreviewService(
-    { get: vi.fn().mockResolvedValue(row) } as never,
-    {
-      profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
-    } as never,
-  );
+function setup() {
+  const store = fakeNoticeStore();
+  const preview = new BookingNoticePreviewService(store.notices, {
+    profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
+  } as never);
+  return { store, preview };
 }
 
 describe('BookingNoticePreviewService', () => {
-  it('a staff creation: the confirmation after the undo window, as the scheduler will write it', async () => {
-    await expect(setup().created(written())).resolves.toEqual({
-      type: BookingClientNoticeType.CREATED,
-      sendAt: SEND_AT,
-      fromStartAt: null,
-      fromTotal: null,
-    });
-    await expect(
-      setup({
-        ...defaultClientNotifications('l1'),
-        emailStaffCreated: false,
-      }).created(written()),
-    ).resolves.toBeNull();
-  });
-
-  it('a staff move: the move notice; moving back drops it; an edit without a move keeps it', async () => {
-    const preview = setup();
-    const moved = await preview.edited(null, before, written({ startAt: B }));
-    expect(moved).toEqual({
-      type: BookingClientNoticeType.RESCHEDULED,
-      sendAt: SEND_AT,
-      fromStartAt: A,
-      fromTotal: new Prisma.Decimal('40'),
-    });
-    await expect(
-      preview.edited(moved, { ...before, startAt: B }, written({ startAt: A })),
-    ).resolves.toBeNull();
-    await expect(preview.edited(moved, before, written())).resolves.toBe(moved);
-  });
-
-  it('an edit that completed the visit leaves nothing', async () => {
-    const created = await setup().created(written());
-    await expect(
-      setup().edited(
-        created,
-        before,
-        written({ status: BookingStatus.COMPLETED }),
-      ),
-    ).resolves.toBeNull();
-  });
-  it('a staff cancellation leaves the cancellation notice after the undo window', async () => {
-    const at = new Date('2026-12-04T10:05:00Z');
-    await expect(setup().cancelled(null, written(), at)).resolves.toEqual({
-      type: BookingClientNoticeType.CANCELLED,
-      sendAt: new Date('2026-12-04T10:07:00Z'),
-      fromStartAt: null,
-      fromTotal: null,
+  it('known: what the client knows by the row, null without one or when they have not heard', async () => {
+    const { store, preview } = setup();
+    expect(await preview.known('b1')).toBeNull();
+    store.seed({ bookingId: 'b1', dueAt: NOW });
+    expect(await preview.known('b1')).toBeNull();
+    store.seed(knownRow(START, 2));
+    expect(await preview.known('b1')).toEqual({
+      status: BookingStatus.CONFIRMED,
+      startAt: START,
+      total: new Prisma.Decimal('45.00'),
     });
   });
 
-  it('does not tell the client about an unknown creation or a visit that already started', async () => {
-    const at = new Date('2026-12-04T10:05:00Z');
-    const pendingCreation = {
-      type: BookingClientNoticeType.CREATED,
-      sendAt: SEND_AT,
-      fromStartAt: null,
-      fromTotal: null,
+  it('expected: a new booking waits for its confirmation after the undo window', async () => {
+    const { preview } = setup();
+    expect(await preview.expected(null, booking(), NOW)).toEqual({
+      type: CREATED,
+      sendAt: WINDOW_END,
+    });
+  });
+
+  it('expected: a move and a cancellation against what the client knows', async () => {
+    const { preview } = setup();
+    const known = {
+      status: BookingStatus.CONFIRMED,
+      startAt: START,
+      total: new Prisma.Decimal('45.00'),
     };
-    await expect(
-      setup().cancelled(pendingCreation, written(), at),
-    ).resolves.toBeNull();
-    await expect(
-      setup().cancelled(
-        null,
-        written({ startAt: new Date(at.getTime() - 1) }),
-        at,
-      ),
-    ).resolves.toBeNull();
+    expect(
+      (await preview.expected(known, booking({ startAt: MOVED }), NOW))?.type,
+    ).toBe(RESCHEDULED);
+    expect(
+      (
+        await preview.expected(
+          known,
+          booking({ status: BookingStatus.CANCELLED }),
+          NOW,
+        )
+      )?.type,
+    ).toBe(CANCELLED);
+  });
+
+  it('expected: nothing when the booking is as the client knows it', async () => {
+    const { preview } = setup();
+    const known = {
+      status: BookingStatus.CONFIRMED,
+      startAt: START,
+      total: new Prisma.Decimal('45.00'),
+    };
+    expect(await preview.expected(known, booking(), NOW)).toBeNull();
+  });
+
+  it('pending: the notices of planned checks that still have something to say', async () => {
+    const { store, preview } = setup();
+    store.seed({ ...knownRow(START, 2), bookingId: 'moved', dueAt: WINDOW_END });
+    store.seed({ ...knownRow(START, 2), bookingId: 'undone', dueAt: WINDOW_END });
+    store.seed({ ...knownRow(START, 2), bookingId: 'idle' });
+    store.seed({ bookingId: 'fresh', dueAt: WINDOW_END });
+    const pending = await preview.pending(
+      [
+        booking({ id: 'moved', startAt: MOVED }),
+        booking({ id: 'undone' }),
+        booking({ id: 'idle', startAt: MOVED }),
+        booking({ id: 'fresh' }),
+        booking({ id: 'unknown' }),
+      ],
+      NOW,
+    );
+    expect([...pending.entries()]).toEqual([
+      ['moved', { type: RESCHEDULED, sendAt: WINDOW_END }],
+      ['fresh', { type: CREATED, sendAt: WINDOW_END }],
+    ]);
   });
 });

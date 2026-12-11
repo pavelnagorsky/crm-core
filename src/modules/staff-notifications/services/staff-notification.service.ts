@@ -98,6 +98,7 @@ export class StaffNotificationService {
       bookingId: string;
       sourceEventId: string;
       baseline: StaffNoticeBaseline | null;
+      baselineVersion: number | null;
       link: StaffNotificationLink;
     },
     deliverAt: Date,
@@ -114,8 +115,30 @@ export class StaffNotificationService {
         payload: {},
         link: toJson(change.link),
         baseline: change.baseline ? toJson(change.baseline) : Prisma.DbNull,
+        baselineVersion: change.baseline ? change.baselineVersion : null,
         deliverAt,
       },
+    });
+  }
+
+  /**
+   * The baseline is the state before the FIRST change. An event of a lower version than the one the
+   * row has (or a row without one) takes the baseline over, whatever order the events came in.
+   */
+  async rebase(
+    ids: string[],
+    baseline: StaffNoticeBaseline,
+    version: number,
+    tx: Db,
+  ): Promise<void> {
+    if (!ids.length) return;
+    await tx.staffNotification.updateMany({
+      where: {
+        id: { in: ids },
+        deliveredAt: null,
+        OR: [{ baselineVersion: null }, { baselineVersion: { gt: version } }],
+      },
+      data: { baseline: toJson(baseline), baselineVersion: version },
     });
   }
 

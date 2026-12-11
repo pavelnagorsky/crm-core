@@ -102,7 +102,7 @@ channel, status or interval. Only `MANUAL` bookings can have `isCustomTime: true
 | `BookingRescheduleService`  | Prepare moved intervals and persist booking items through one transaction path.                                                                                                                                                                                                                                                      |
 | `BookingClientService`      | Client-token slot discovery, cancellation and rescheduling from the booking resolved by authentication. Preserves staff, services, durations and prices.                                                                                                                                                                             |
 | `BookingLifecycleService`   | Change status, complete elapsed bookings, cancel and soft-delete bookings with their order/payroll effects.                                                                                                                                                                                                                          |
-| `BookingWriteLockService`   | Lock active locations and reject booking edits if status or `updatedAt` changed since reading.                                                                                                                                                                                                                                       |
+| `BookingWriteLockService`   | Lock the booking row and reject the write (409 `BOOKING_CONCURRENT_UPDATE`) when its `version` is not the expected one: `expectedVersion` of a cabinet request (the version the screen showed), or the version read with the booking for the client link and bulk actions.                                                                                                                                                                                                                                       |
 | `BookingSlotLockService`    | Acquire deduplicated staff/day advisory locks in a stable order and recheck availability using the transaction.                                                                                                                                                                                                                      |
 | `BookingEventsService`      | Build booking audit payloads and send creation/status notifications.                                                                                                                                                                                                                                                                 |
 | `BookingPaymentService`     | Pay a visit: complete a started visit, confirm product lines and record the payment through `PaymentsFacade` in the caller's transaction. Undo a payment just recorded through `OrderPaymentsFacade.undoVisitPayment`.                                                                                                               |
@@ -142,13 +142,18 @@ Booking lifecycle audit is published after its transaction commits. Notification
 delivery still uses in-process events; see [known limitations](./README.md#оставшийся-технический-долг).
 
 Notices about staff changes wait out an undo window, and bookings know nothing of
-it: they only publish their events. `client-notifications` keeps one pending notice
-per booking (`BookingClientNotice`, `BookingNoticeScheduler` on the booking events,
-rules in `client-notifications/rules/booking-notice.rules.ts`) and publishes a
-delayed `client-notifications.booking-notice-due` for each new send time;
-`BookingNoticeSender` sends only the event of the current time and rechecks the
-booking first. The write answers (`clientNotice` of manual create and PUT) show the
-notice the write is expected to leave (`BookingClientNoticeReadService`). Reminders follow
+it: they only publish their events. Every booking event carries the version of the booking
+(`subject.version`, raised only in `BookingEventsService.publish`) and `after`, the booking as the
+action left it. `client-notifications` keeps one row per booking (`BookingClientNotice`): what the
+client knows (`known*`, moved only forward by version) and when to check (`dueAt`).
+`BookingNoticeScheduler` only plans the check after the window (and takes what the client saw from
+their own events); the delayed `client-notifications.booking-notice-due` makes
+`BookingNoticeSender` work out what to say as the difference between what the client knows and the
+booking now (`noticeFor` in `rules/booking-notice.rules.ts`), so the order of events does not matter.
+The write answers (`clientNotice` of manual create, PUT and cancel) show the notice the write is
+expected to leave (`ClientNotificationsFacade.expectedNotice`). Cabinet requests that change one
+booking carry `expectedVersion` (create, PUT, status, cancel, delete, payment, items); the bulk
+actions and the client link do not, they decide by the current state. Reminders follow
 `reminderDueAt` (`rules/booking-reminder.rules.ts`), recomputed whenever a booking
 becomes confirmed or moves. Client actions also reach staff:
 `BookingStaffNotificationService` emails the location's managers and the booking's

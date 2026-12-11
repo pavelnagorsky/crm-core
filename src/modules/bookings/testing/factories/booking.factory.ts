@@ -81,6 +81,7 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
     reviewRequestSentAt: null,
     notifyClient: true,
     createdAt: new Date(),
+    version: 0,
     updatedAt: new Date(),
     deletedAt: null,
     bookingPageId: null,

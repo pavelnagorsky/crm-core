@@ -28,10 +28,7 @@ import {
   AUTO_COMPLETABLE_STATUSES,
   CRON_BATCH_SIZE,
 } from '../../rules/booking-cron.rules.js';
-import {
-  assertClientCanConfirmBooking,
-  assertClientCanManageBooking,
-} from '../../rules/booking-client.rules.js';
+import { assertClientCanManageBooking } from '../../rules/booking-client.rules.js';
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
@@ -51,34 +48,11 @@ export class BookingLifecycleService {
     private readonly statusSteps: BookingStatusStepWriter,
   ) {}
 
-  updateStatus(
+  /** A status set by staff; only staff confirm a booking. */
+  async updateStatus(
     old: BookingWithItems,
     actor: AuditActor,
     dto: UpdateBookingStatusDto,
-  ): Promise<BookingWithItems> {
-    return this.changeStatus(old, actor, dto, false);
-  }
-
-  /** PENDING -> CONFIRMED by the client before the visit; no "confirmed" SMS or email to the client. */
-  async confirmByClient(booking: BookingWithItems): Promise<BookingWithItems> {
-    assertClientCanConfirmBooking(booking);
-    const actor: AuditActor = {
-      name: `${booking.clientFirstName} ${booking.clientLastName}`.trim(),
-      role: AuditActorRole.CLIENT,
-    };
-    return this.changeStatus(
-      booking,
-      actor,
-      { status: BookingStatus.CONFIRMED },
-      true,
-    );
-  }
-
-  private async changeStatus(
-    old: BookingWithItems,
-    actor: AuditActor,
-    dto: UpdateBookingStatusDto,
-    byClient: boolean,
   ): Promise<BookingWithItems> {
     const { locationId, id: bookingId } = old;
     // The same status again changes nothing: no write, no event.
@@ -98,8 +72,6 @@ export class BookingLifecycleService {
     const updated = await withTransactionRetry('booking.status', () =>
       this.db.$transaction(async (tx) => {
         await this.write.lockUnchangedBooking(tx, old);
-        // The visit may have started while waiting for the lock.
-        if (byClient) assertClientCanConfirmBooking(old);
         if (ACTIVE_BOOKING_STATUSES.includes(dto.status)) {
           await this.locationService.lockActive(tx, locationId);
           // A restored visit takes its time again: it must still be free.

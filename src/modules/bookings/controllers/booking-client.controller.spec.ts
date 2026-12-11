@@ -56,7 +56,6 @@ describe('Client booking API (HTTP)', () => {
     availableSlots: vi.fn(),
     rescheduleByClient: vi.fn(),
     cancelByClient: vi.fn(),
-    confirmByClient: vi.fn(),
     getReviewContext: vi.fn(),
     submitReview: vi.fn(),
   };
@@ -134,7 +133,6 @@ describe('Client booking API (HTTP)', () => {
     bookings.findById.mockResolvedValue(current());
     bookings.findByIdInLocation.mockResolvedValue(current());
     client.cancelByClient.mockResolvedValue(current());
-    client.confirmByClient.mockResolvedValue(current());
     client.rescheduleByClient.mockResolvedValue(current());
     client.availableSlots.mockResolvedValue([]);
     client.getReviewContext.mockResolvedValue({
@@ -314,7 +312,6 @@ describe('Client booking API (HTTP)', () => {
       id,
       canCancel: true,
       canReschedule: true,
-      canConfirm: false,
       accessExpiresAt: '2026-10-31T11:00:00.000Z',
     });
     expect(body.responseValue).not.toHaveProperty('internalNotes');
@@ -456,14 +453,11 @@ describe('Client booking API (HTTP)', () => {
         '/public/bookings/me',
         '/public/bookings/me/available-slots?from=2026-10-28&to=2026-10-29',
         '/public/bookings/me/cancel',
-        '/public/bookings/me/confirm',
         '/public/bookings/me/reschedule',
         '/public/bookings/me/review',
       ]) {
         const mutation =
-          path.endsWith('/cancel') ||
-          path.endsWith('/confirm') ||
-          path.endsWith('/reschedule');
+          path.endsWith('/cancel') || path.endsWith('/reschedule');
         let req = path.endsWith('/review')
           ? request(app.getHttpServer()).put(path)
           : mutation
@@ -474,7 +468,6 @@ describe('Client booking API (HTTP)', () => {
       }
       expect(client.rescheduleByClient).not.toHaveBeenCalled();
       expect(client.cancelByClient).not.toHaveBeenCalled();
-      expect(client.confirmByClient).not.toHaveBeenCalled();
     },
   );
 
@@ -543,33 +536,18 @@ describe('Client booking API (HTTP)', () => {
     expect(client.availableSlots).not.toHaveBeenCalled();
   });
 
-  it('offers confirmation of a pending visit and confirms the token booking', async () => {
+  it('has no client confirmation: only staff confirm a booking', async () => {
     const pending = { ...current(), status: BookingStatus.PENDING };
     bookings.findById.mockResolvedValue(pending);
-    client.confirmByClient.mockResolvedValue({
-      ...pending,
-      status: BookingStatus.CONFIRMED,
-    });
-    const { body: page } = await request(app.getHttpServer())
+    const { body } = await request(app.getHttpServer())
       .get('/public/bookings/me')
       .auth(tokens.generateClientToken(id), { type: 'bearer' })
       .expect(200);
-    expect(page.responseValue.canConfirm).toBe(true);
-
-    const { body, headers } = await request(app.getHttpServer())
+    expect(body.responseValue).not.toHaveProperty('canConfirm');
+    await request(app.getHttpServer())
       .post('/public/bookings/me/confirm')
       .auth(tokens.generateClientToken(id), { type: 'bearer' })
-      .send({ bookingId: 'other' })
-      .expect(200);
-    expect(client.confirmByClient).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ id }),
-    );
-    expect(body.responseValue).toMatchObject({
-      id,
-      status: BookingStatus.CONFIRMED,
-      canConfirm: false,
-    });
-    expect(headers['cache-control']).toBe('no-store');
+      .expect(404);
   });
 
   it('opens a short link as a fresh management token', async () => {
@@ -594,7 +572,6 @@ describe('Client booking API (HTTP)', () => {
     expect(body.responseValue).toMatchObject({
       canCancel: false,
       canReschedule: false,
-      canConfirm: false,
     });
   });
 

@@ -45,6 +45,14 @@ export class CalendarEventItemDto {
     type: Number,
     nullable: true,
     description:
+      'Version of the booking; staff changes send it back as expectedVersion. Null for blocks and integration events.',
+  })
+  version: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
       'Brand booking number. Null for blocks and integration events.',
   })
   number: number | null;
@@ -208,6 +216,7 @@ export class CalendarEventItemDto {
     dto.status = booking.status;
     dto.paymentStatus = booking.paymentStatus;
     dto.entityId = booking.entityId;
+    dto.version = booking.version;
     dto.number = booking.number;
     dto.staffId = booking.staffId;
     dto.staffName = booking.staffName;
@@ -247,6 +256,7 @@ export class CalendarEventItemDto {
     dto.status = null;
     dto.paymentStatus = null;
     dto.entityId = event.id;
+    dto.version = null;
     dto.number = null;
     dto.staffId = event.staffId;
     dto.staffName = event.staffId ? staffName : null;

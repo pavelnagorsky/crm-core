@@ -29,7 +29,7 @@ import { BookingsController } from './bookings.controller.js';
 import { PublicSlotsController } from './public-slots.controller.js';
 import { PublicSlotPricingService } from '../services/public-slot-pricing.service.js';
 import { ManualCreateBookingDto } from '../dto/manual-create-booking.dto.js';
-import { UpdateBookingDto } from '../dto/update-booking.dto.js';
+import { StaffUpdateBookingDto } from '../dto/staff-booking-versioned.dto.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { BookingHistoryReadService } from '../services/read/booking-history-read.service.js';
 import { BookingPaymentReadService } from '../services/read/booking-payment-read.service.js';
@@ -279,7 +279,7 @@ describe('Staff assignment HTTP contract', () => {
     await expect(
       pipe.transform(
         { staffAssignments: [{ bookingItemId: serviceId, staffId: null }] },
-        { type: 'body', metatype: UpdateBookingDto },
+        { type: 'body', metatype: StaffUpdateBookingDto },
       ),
     ).rejects.toMatchObject({ status: 400 });
   });
@@ -315,7 +315,7 @@ describe('Staff assignment HTTP contract', () => {
         schema: expect.objectContaining({ type: 'string' }),
       }),
     );
-    expect(doc.components!.schemas!.UpdateBookingDto).toMatchObject({
+    expect(doc.components!.schemas!.StaffUpdateBookingDto).toMatchObject({
       properties: {
         staffAssignments: {
           type: 'array',

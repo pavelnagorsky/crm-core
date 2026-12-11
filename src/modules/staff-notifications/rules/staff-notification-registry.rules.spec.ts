@@ -124,11 +124,10 @@ describe('staff notification registry', () => {
     ).toEqual(['colleague-booking-change']);
   });
 
-  it('a client move, cancel and confirm are at once; staff ones fold', () => {
+  it('a client move and cancel are at once; staff ones fold', () => {
     for (const [type, name] of [
       ['booking.rescheduled', 'client-booking-rescheduled'],
       ['booking.cancelled', 'client-booking-cancelled'],
-      ['booking.confirmed', 'client-booking-confirmed'],
     ]) {
       expect(names(event(type, { bookingId: 'b1' }))).toEqual([name]);
       expect(
@@ -280,7 +279,6 @@ describe('staff notification registry', () => {
         StaffNotificationTopic.REQUESTS_UNANSWERED,
         StaffNotificationTopic.CHANGED,
         StaffNotificationTopic.CANCELLED,
-        StaffNotificationTopic.CLIENT_CONFIRMED,
         StaffNotificationTopic.REVIEW,
         StaffNotificationTopic.SCHEDULE_ENDING,
       ]);

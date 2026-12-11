@@ -53,6 +53,7 @@ function row(overrides: Partial<StaffNotification>): StaffNotification {
     },
     coalesce: false,
     baseline: null,
+    baselineVersion: null,
     deliverAt: NOW,
     deliveredAt: null,
     readAt: null,

@@ -250,7 +250,7 @@ export const ErrorCode = {
   },
   BOOKING_CANNOT_CONFIRM: {
     code: 'BOOKING_CANNOT_CONFIRM',
-    message: 'Only an upcoming pending booking can be confirmed by the client',
+    message: 'Only an upcoming pending booking can be confirmed',
   },
   BOOKING_LINK_NOT_FOUND: {
     code: 'BOOKING_LINK_NOT_FOUND',

@@ -36,8 +36,9 @@ import { OrderReturnService } from '../src/modules/orders/services/order-return.
  * Sales against the real database (docs/refactoring-plan.md, Ф7, В3): a certificate sale, a
  * return, a void, «Оприходовать и продать» for a user who may correct stock and its refusal
  * for one who may not, and a receipt that cannot be cancelled below 0. The spec makes its own
- * tracked product and certificate template at an active location and removes everything it
- * wrote in afterAll. The app runs as API only, so no relay picks up its events.
+ * brand and location with a tracked product and a certificate template, and removes all of it in
+ * afterAll, events without a subject included. Never borrow an existing brand: its staff are real
+ * people and get the low-stock emails. The app runs as API only, so no relay picks up its events.
  */
 const url = process.env.TEST_DATABASE_URL;
 const FIRST = 'e2e';
@@ -71,16 +72,18 @@ describe.skipIf(!url)('Sales, returns and stock on PostgreSQL', () => {
   beforeAll(async () => {
     process.env.APP_ROLE = 'api';
     vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
-    const [location] = await db.$queryRaw<
-      { locationId: string; brandId: string }[]
-    >`
-      SELECT l.id AS "locationId", l."brandId" AS "brandId"
-      FROM "Location" l
-      JOIN "Brand" b ON b.id = l."brandId" AND b."deletedAt" IS NULL
-      WHERE l."deletedAt" IS NULL
-      ORDER BY l."createdAt"
-      LIMIT 1`;
-    if (location) {
+    const brand = await db.brand.create({ data: { name: MARK } });
+    const own = await db.location.create({
+      data: {
+        brandId: brand.id,
+        name: MARK,
+        countryCode: 'BY',
+        currency: 'BYN',
+        timezone: 'Europe/Minsk',
+      },
+    });
+    const location = { locationId: own.id, brandId: brand.id };
+    {
       const product = await db.product.create({
         data: {
           brandId: location.brandId,
@@ -187,12 +190,25 @@ describe.skipIf(!url)('Sales, returns and stock on PostgreSQL', () => {
         where: { orderId: { in: orderIds } },
       });
       await tx.order.deleteMany({ where: { id: { in: orderIds } } });
+      // By brand and location too: `StockFell` has no subject.
       await tx.domainEvent.deleteMany({
-        where: { subjectId: { in: subjects } },
+        where: {
+          OR: [
+            { subjectId: { in: subjects } },
+            { brandId: current.brandId },
+            { locationId: current.locationId },
+          ],
+        },
       });
-      await tx.auditLog.deleteMany({ where: { entityId: { in: subjects } } });
+      await tx.auditLog.deleteMany({
+        where: {
+          OR: [{ entityId: { in: subjects } }, { brandId: current.brandId }],
+        },
+      });
       await tx.certificateTemplate.delete({ where: { id: current.templateId } });
       await tx.product.delete({ where: { id: current.productId } });
+      await tx.location.delete({ where: { id: current.locationId } });
+      await tx.brand.delete({ where: { id: current.brandId } });
     });
   }
 

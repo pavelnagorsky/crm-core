@@ -169,12 +169,6 @@
         "heading": "Клиент отменил запись",
         "body": "Время освободилось."
       },
-      "CONFIRMED_BY_CLIENT": {
-        "subject": "Клиент подтвердил запись на {{formatVisit startAt 'short'}}",
-        "chip": "Подтверждена",
-        "heading": "Клиент подтвердил запись",
-        "body": "Клиент подтвердил запись по ссылке."
-      },
       "CREATED": {
         "subject": "Новая запись на {{formatVisit startAt 'short'}}",
         "chip": "Новая запись",

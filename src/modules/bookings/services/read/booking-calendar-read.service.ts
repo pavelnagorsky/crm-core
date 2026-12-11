@@ -41,6 +41,7 @@ const calendarItemSelect = {
     select: {
       id: true,
       number: true,
+      version: true,
       status: true,
       channel: true,
       notes: true,
@@ -331,6 +332,7 @@ export class BookingCalendarReadService {
       id,
       entityId: ordered[0].booking.id,
       number: ordered[0].booking.number,
+      version: ordered[0].booking.version,
       status: ordered[0].booking.status,
       paymentStatus,
       clientName: [

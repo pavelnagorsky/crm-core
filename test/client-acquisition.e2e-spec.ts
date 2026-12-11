@@ -120,7 +120,12 @@ describe.skipIf(!url)('Client acquisition projection on PostgreSQL', () => {
         locationId: location.id,
         actor,
         subject: { type: AuditEntity.BOOKING, id: bookingId },
-        data: { bookingId, status: BookingStatus.CONFIRMED, ...data },
+        data: {
+          bookingId,
+          status: BookingStatus.CONFIRMED,
+          after: { ...before, servicesTotal: '0.00' },
+          ...data,
+        },
       });
     /** A booking created as the create path does it: the row and `booking.created`. */
     const booking = async (

@@ -6,5 +6,4 @@ export type StaffNotificationBookingKind =
   | typeof StaffNotificationKind.BOOKING_REQUESTED
   | typeof StaffNotificationKind.BOOKING_CHANGED
   | typeof StaffNotificationKind.BOOKING_CANCELLED
-  | typeof StaffNotificationKind.BOOKING_UNASSIGNED
-  | typeof StaffNotificationKind.BOOKING_CONFIRMED_BY_CLIENT;
+  | typeof StaffNotificationKind.BOOKING_UNASSIGNED;

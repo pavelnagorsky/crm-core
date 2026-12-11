@@ -78,6 +78,15 @@ export class BookingReadService {
     });
   }
 
+  /** The version of the booking after the write that just committed, for the response of that write. */
+  async versionOf(bookingId: string): Promise<number> {
+    const row = await this.db.booking.findUniqueOrThrow({
+      where: { id: bookingId },
+      select: { version: true },
+    });
+    return row.version;
+  }
+
   async findByIdInLocation(
     locationId: string,
     bookingId: string,

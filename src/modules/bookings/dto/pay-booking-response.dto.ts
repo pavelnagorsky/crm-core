@@ -8,4 +8,10 @@ export class PayBookingResponseDto extends IdResponseDto {
 
   @ApiProperty({ type: String, format: 'uuid' })
   operationId: string;
+
+  @ApiProperty({
+    type: Number,
+    description: 'Version of the booking after the payment',
+  })
+  version: number;
 }

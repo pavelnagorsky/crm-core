@@ -13,6 +13,7 @@ function booking(
   return {
     id: 'booking-1',
     number: 1042,
+    version: 0,
     entityId: 'booking-1',
     status: BookingStatus.CONFIRMED,
     paymentStatus: PaymentStatus.NOT_SPECIFIED,

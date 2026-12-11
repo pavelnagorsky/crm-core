@@ -5,7 +5,6 @@ import { ClientReviewDto } from '../../reviews/dto/client-review.dto.js';
 import { formatCertificateCode } from '../../loyalty/rules/certificate-code.rules.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import {
-  canClientConfirmBooking,
   canClientManageBooking,
   clientAccessExpiresAt,
 } from '../rules/booking-client.rules.js';
@@ -44,13 +43,6 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
 
   @ApiProperty({ type: Boolean })
   canReschedule: boolean;
-
-  @ApiProperty({
-    type: Boolean,
-    description:
-      'Pending visit that has not started: the client may confirm it (POST confirm)',
-  })
-  canConfirm: boolean;
 
   @ApiProperty({ type: Date })
   accessExpiresAt: Date;
@@ -116,7 +108,6 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
       items: booking.items.map(ClientBookingItemResponseDto.fromBookingItem),
       canCancel: canManage,
       canReschedule: canManage,
-      canConfirm: canClientConfirmBooking(booking),
       accessExpiresAt: clientAccessExpiresAt(booking),
       cancellationReason: booking.cancellationReason,
       canReview: reviewContext.canReview,

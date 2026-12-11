@@ -179,7 +179,13 @@ export function toMessage(row: DomainEvent): DomainEventMessage {
     },
     subject:
       row.subjectType && row.subjectId
-        ? { type: row.subjectType, id: row.subjectId }
+        ? {
+            type: row.subjectType,
+            id: row.subjectId,
+            ...(row.subjectVersion === null
+              ? {}
+              : { version: row.subjectVersion }),
+          }
         : null,
     data: row.data,
   };

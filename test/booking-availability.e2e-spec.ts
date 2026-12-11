@@ -247,7 +247,13 @@ describe.skipIf(!url)('Availability by booking items on PostgreSQL', () => {
   it('does not restore a cancelled visit over a visit that took its time', async () => {
     const bookings = app.get(BookingsFacade);
     const first = await book(PARALLEL + 2, '10:00');
-    await bookings.cancel(first, actor, CancelledBy.STAFF, {});
+    // The booking the creation returned is older than its own events: read it again, as a request does.
+    await bookings.cancel(
+      await bookings.findById(first.id),
+      actor,
+      CancelledBy.STAFF,
+      {},
+    );
     await book(PARALLEL + 3, '10:00');
     await expect(
       app
@@ -271,7 +277,8 @@ describe.skipIf(!url)('Availability by booking items on PostgreSQL', () => {
     const stale = await bookings.findById(row.id);
     await db.booking.update({
       where: { id: row.id },
-      data: { internalNotes: 'changed meanwhile' },
+      // A real write publishes an event, which raises the version.
+      data: { internalNotes: 'changed meanwhile', version: { increment: 1 } },
     });
     await expect(
       bookings.update(stale, actor, dto as never),

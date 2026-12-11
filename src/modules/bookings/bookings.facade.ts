@@ -276,6 +276,10 @@ export class BookingsFacade {
     return this.read.findIncludingDeleted(tx, bookingId);
   }
 
+  versionOf(bookingId: string): Promise<number> {
+    return this.read.versionOf(bookingId);
+  }
+
   async findByIdInLocation(
     locationId: string,
     bookingId: string,

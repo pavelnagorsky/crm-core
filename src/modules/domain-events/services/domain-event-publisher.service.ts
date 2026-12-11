@@ -38,6 +38,7 @@ export class DomainEventPublisher {
         actorRole: input.actor.role,
         subjectType: input.subject?.type ?? null,
         subjectId: input.subject?.id ?? null,
+        subjectVersion: input.subject?.version ?? null,
         data: input.data as Prisma.InputJsonValue,
         occurredAt,
         deliverAt: input.deliverAt ?? null,

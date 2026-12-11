@@ -18,7 +18,7 @@ describe('Manual booking API permissions', () => {
     resolveOwnProfile: vi.fn().mockResolvedValue({ id: 'anna' }),
   };
   const controller = new BookingsController(
-    {} as never,
+    { versionOf: vi.fn().mockResolvedValue(1) } as never,
     create as never,
     {} as never,
     {} as never,
@@ -29,9 +29,8 @@ describe('Manual booking API permissions', () => {
     {
       pendingNotice: vi.fn().mockResolvedValue(null),
       pendingNotices: vi.fn().mockResolvedValue(new Map()),
-      expectedNoticeOnCreate: vi.fn().mockResolvedValue(null),
-      expectedNoticeAfterEdit: vi.fn().mockResolvedValue(null),
-      expectedNoticeOnCancel: vi.fn().mockResolvedValue(null),
+      knownBooking: vi.fn().mockResolvedValue(null),
+      expectedNotice: vi.fn().mockResolvedValue(null),
     } as never,
     {} as never,
     {} as never,

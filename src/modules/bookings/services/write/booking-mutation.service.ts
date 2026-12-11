@@ -213,12 +213,13 @@ export class BookingMutationService {
     locationId: string,
     bookingId: string,
     actor: AuditActor,
-    dto: AddOrderItemsDto,
+    dto: AddOrderItemsDto & { expectedVersion: number },
     canOverridePrice = false,
   ): Promise<OrderWithItems> {
     const booking = await this.read.findByIdInLocation(locationId, bookingId);
     const added = await withTransactionRetry('booking.add-products', () =>
       this.db.$transaction(async (tx) => {
+        await this.write.lockUnchangedBooking(tx, booking, dto.expectedVersion);
         const result = await this.orders.addDraftProductsToBookingOrder(
           booking,
           dto.items,

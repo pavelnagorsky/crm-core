@@ -13,4 +13,6 @@ export type {
 export { DomainEventsFacade } from './domain-events.facade.js';
 export { DomainEventInbox } from './services/domain-event-inbox.service.js';
 export { DomainEventPublisher } from './services/domain-event-publisher.service.js';
+export { advanceMark } from './advance-mark.js';
+export { subjectVersionOf } from './subject-version.js';
 export { withSubjectLock } from './with-subject-lock.js';

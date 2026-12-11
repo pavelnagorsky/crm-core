@@ -30,6 +30,7 @@ import { TrafficSource } from '../booking-traffic/enums/traffic-source.enum.js';
 import { BookingCreated } from './events/booking.events.js';
 import { BookingEventsService } from './services/booking-events.service.js';
 import { bookingCommandsOf } from './testing/factories/booking-commands.factory.js';
+import { booking } from './testing/factories/booking.factory.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
 import { BookingStaffLoadService } from './services/booking-staff-load.service.js';
 import {
@@ -887,7 +888,7 @@ describe('BookingCommands online booking write', () => {
       },
       bookingItem: { groupBy: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn((fn: (client: typeof tx) => Promise<unknown>) =>
-        fn(tx),
+        fn(stubBookingWrites(tx)),
       ),
     };
 
@@ -1036,7 +1037,7 @@ describe('BookingCommands manual item prices', () => {
       },
       bookingItem: { groupBy: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn((fn: (client: typeof tx) => Promise<unknown>) =>
-        fn(tx),
+        fn(stubBookingWrites(tx)),
       ),
     };
     const catalog = catalogMock(db);
@@ -1236,7 +1237,7 @@ function customTimeSetup(
     },
     bookingItem: { groupBy: vi.fn().mockResolvedValue([]) },
     $transaction: vi.fn((fn: (client: typeof tx) => Promise<unknown>) =>
-      fn(tx),
+      fn(stubBookingWrites(tx)),
     ),
   };
   const orders = {
@@ -2764,6 +2765,24 @@ describe('BookingCommands online price', () => {
   });
 });
 
+/**
+ * What the events service reads in the transaction of a change: the raised version and the
+ * booking as the change left it (`after`). A test's own `findUniqueOrThrow` wins.
+ */
+function stubBookingWrites<T>(client: T): T {
+  const target = client as {
+    $queryRaw?: unknown;
+    booking?: { findUniqueOrThrow?: unknown };
+  };
+  target.$queryRaw ??= vi.fn().mockResolvedValue([{ version: 2 }]);
+  if (target.booking)
+    target.booking.findUniqueOrThrow ??= vi.fn(
+      async ({ where }: { where: { id: string } }) =>
+        booking({ id: where.id }),
+    );
+  return client;
+}
+
 function createBookingService(
   db: unknown,
   calendar: ConstructorParameters<typeof BookingSlotLockService>[0] &
@@ -2782,6 +2801,7 @@ function createBookingService(
   priceRules: PriceRuleRecord[] = [],
   loyalty = loyaltyStub(),
 ) {
+  stubBookingWrites(db);
   // Online booking is open unless a test says otherwise (plan section 6.2).
   const bookingLocation = Object.assign(Object.create(location), {
     getBookingSettings:

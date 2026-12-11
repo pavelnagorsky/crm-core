@@ -140,7 +140,18 @@ run through domain events.
   loyalty bonuses and levels, client and staff notifications, analytics. The operation's module does not know about
   them: it publishes its event with `DomainEventPublisher.publish(tx, ...)` and nothing else.
 - **A subscriber syncs to the current state, it does not add.** It recomputes what should be there from the source
-  (the visit, the sale) and writes the difference, so a repeated or reordered event gives the same result.
+  (the visit, the sale) and writes the difference, so a repeated or reordered event gives the same result. The rules
+  that make it true (docs/client-notice-state-plan.md):
+  - The handler takes `inbox.claim`, then `withSubjectLock`, then reads the current state from the database.
+  - From the event it takes the keys, `subject.version` and `after`. `after` means only "what the initiator saw".
+  - An irreversible action (a message, money) keeps a mark with the version it has done and moves it only through
+    `advanceMark`; the action is the difference between the mark and the current state. A time-based plan only moves forward.
+  - The version of a booking is raised only in `BookingEventsService.publish`; a new versioned aggregate is wired the same way.
+  - Cabinet requests that change one booking send `expectedVersion`; 409 `BOOKING_CONCURRENT_UPDATE` when it is stale.
+    Bulk actions and the client link do not.
+  - **Every subscriber to which order matters has an `expectOrderIndependent` test** (`domain-events/testing`); without it
+    the subscriber is not accepted. A subscriber that only passes keys to a service that recomputes from the database
+    needs the reason written in the audit table of the plan instead.
 - **A subscriber never vetoes.** It cannot show an error to anyone, and a throwing subscriber ends as a lost event.
   Example: payroll corrections for a closed period go on today with the original date kept, they are never refused.
   Rows of a closed period never change; a correction is its own row with a reason and an optional note for the

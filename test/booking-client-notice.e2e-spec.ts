@@ -89,14 +89,9 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
     const reader = new SmsBookingReader(inTx);
     const settings = new ClientNotificationSettingsService(inTx);
     const inbox = new DomainEventInbox();
-    const scheduler = new BookingNoticeScheduler(
-      inTx,
-      inbox,
-      reader,
-      notices,
-      settings,
-      { profile: async () => ({ timezone: 'Europe/Minsk' }) } as never,
-    );
+    const scheduler = new BookingNoticeScheduler(inTx, inbox, notices, {
+      profile: async () => ({ timezone: 'Europe/Minsk' }),
+    } as never);
     const emails = { queueCreated: vi.fn(), queueStatus: vi.fn() };
     const sms = { queueEvent: vi.fn() };
     const sender = new BookingNoticeSender(
@@ -135,15 +130,40 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
       },
     });
 
-    const publish = <T>(type: DomainEventType<T>, occurredAt: Date, data: T) =>
-      publisher.publish(tx, type, {
+    /** What bookings do: one write raises the version, the event of it carries the version and `after`. */
+    const publish = async <T extends { bookingId: string }>(
+      type: DomainEventType<T>,
+      occurredAt: Date,
+      data: Omit<T, 'after'>,
+    ) => {
+      const written = await tx.booking.update({
+        where: { id: booking.id },
+        data: { version: { increment: 1 } },
+      });
+      return publisher.publish(tx, type, {
         brandId: brand.id,
         locationId: location.id,
         actor: owner,
-        subject: { type: AuditEntity.BOOKING, id: booking.id },
-        data,
+        subject: {
+          type: AuditEntity.BOOKING,
+          id: booking.id,
+          version: written.version,
+        },
+        data: {
+          ...data,
+          after: {
+            clientId: null,
+            status: written.status,
+            startAt: written.startAt.toISOString(),
+            endAt: written.endAt.toISOString(),
+            staffIds: [],
+            serviceIds: [],
+            servicesTotal: '40.00',
+          },
+        } as unknown as T,
         occurredAt,
       });
+    };
     const before = (startAt: Date, status = BookingStatus.CONFIRMED) => ({
       status,
       startAt: startAt.toISOString(),
@@ -255,7 +275,7 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
         status: [],
         sms: [SmsMessageKind.STAFF_CREATED],
       });
-      expect(await pending()).toBeNull();
+      expect((await pending())?.dueAt ?? null).toBeNull();
     });
   });
 
@@ -275,7 +295,8 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
           {
             kind: 'RESCHEDULED',
             startAt: C,
-            details: { previousStartAt: A, previousServicesTotal: '40.00' },
+            // The booking of this test has no items: what the client knew costs 0.00.
+            details: { previousStartAt: A, previousServicesTotal: '0.00' },
           },
         ],
         sms: [SmsMessageKind.STAFF_CREATED, SmsMessageKind.STAFF_RESCHEDULED],
@@ -316,7 +337,7 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
       await windowsPass();
 
       expect(sent()).toEqual({ created: 0, status: [], sms: [] });
-      expect(await pending()).toBeNull();
+      expect((await pending())?.dueAt ?? null).toBeNull();
     });
   });
 
