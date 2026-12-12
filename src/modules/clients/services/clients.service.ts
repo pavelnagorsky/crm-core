@@ -27,6 +27,7 @@ import { ClientAcquisition } from '../interfaces/client-acquisition.interface.js
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { editTrafficSource } from '../../booking-traffic/rules/traffic-source-edit.rules.js';
 import { birthMonthDay } from '../rules/birth-month-day.rules.js';
+import { ClientImportSummary } from '../interfaces/client-import-summary.interface.js';
 
 const PHONE_LOOKUP_CHUNK = 500;
 const IMPORT_INSERT_CHUNK = 200;
@@ -38,14 +39,20 @@ export class ClientsService {
     private readonly publisher: DomainEventPublisher,
   ) {}
 
-  async hasImported(brandId: string): Promise<boolean> {
-    return (await this.db.client.count({
+  async importSummary(brandId: string): Promise<ClientImportSummary> {
+    const result = await this.db.client.aggregate({
       where: {
         brandId,
         brand: ACTIVE_BRAND_WHERE,
         importedAt: { not: null },
       },
-    })) > 0;
+      _count: { _all: true },
+      _max: { importedAt: true },
+    });
+    return {
+      count: result._count._all,
+      lastImportedAt: result._max.importedAt,
+    };
   }
 
   async create(

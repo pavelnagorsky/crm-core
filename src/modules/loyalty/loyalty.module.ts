@@ -23,6 +23,7 @@ import { LoyaltyJournalService } from './services/loyalty-journal.service.js';
 import { LoyaltyLedgerFacade } from './loyalty-ledger.facade.js';
 import { LoyaltyPublicService } from './services/loyalty-public.service.js';
 import { LoyaltySellerHistoryService } from './services/loyalty-seller-history.service.js';
+import { LoyaltyTemplatesFacade } from './loyalty-templates.facade.js';
 
 /** Loyalty: gift certificates and abonements, their templates and the balance journal (docs/loyalty-stage1-api.md, docs/loyalty-stage3-api.md). */
 @Module({
@@ -50,10 +51,12 @@ import { LoyaltySellerHistoryService } from './services/loyalty-seller-history.s
     LoyaltySalesReportService,
     CertificateOrderReadsService,
     LoyaltyFacade,
+    LoyaltyTemplatesFacade,
     LoyaltySellerHistoryService,
   ],
   exports: [
     LoyaltyFacade,
+    LoyaltyTemplatesFacade,
     LoyaltyLedgerFacade,
     AbonementLedgerService,
     AbonementPublicReadsService,

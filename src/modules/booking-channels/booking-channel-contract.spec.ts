@@ -187,6 +187,7 @@ describe('Booking channel audit', () => {
           publish as never,
           events as never,
           { invalidate: vi.fn() } as never,
+          {} as never,
         );
         const saved = await service.create(
           'location',
@@ -317,6 +318,7 @@ describe('Booking channel audit', () => {
               publish as never,
               events as never,
               { invalidate: vi.fn() } as never,
+              {} as never,
             )
           : new BookingWidgetsService(
               withTransaction({ bookingWidget: repo }) as never,
@@ -371,6 +373,7 @@ describe('booking channel contract', () => {
     {} as never,
     { publish: vi.fn() } as never,
     { invalidate: vi.fn() } as never,
+    {} as never,
   );
   const widgets = new BookingWidgetsService(
     db as never,

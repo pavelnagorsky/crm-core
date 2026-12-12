@@ -33,6 +33,15 @@ export class AccessService {
     private readonly cache: AppCacheService,
   ) {}
 
+  /** Someone accepted an invitation to the brand: the team works in the cabinet. */
+  async hasAcceptedInvitation(brandId: string): Promise<boolean> {
+    return (
+      (await this.db.accessInvitation.count({
+        where: { brandId, acceptedAt: { not: null } },
+      })) > 0
+    );
+  }
+
   /** Access of a signed-in user, from the shared cache; `null` when the user does not exist. */
   userAccess(userId: string): Promise<UserAccess | null> {
     return this.cache.getOrLoad(USER_ACCESS_CACHE, { userId }, () =>

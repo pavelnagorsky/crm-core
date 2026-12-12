@@ -74,6 +74,8 @@ import { StaffServicePrices } from '../interfaces/staff-service-prices.interface
 import { StaffScheduleSnapshot } from '../interfaces/staff-schedule-snapshot.interface.js';
 import { StaffWithAvatar } from '../interfaces/staff-with-avatar.interface.js';
 import { StaffWithServiceCount } from '../interfaces/staff-with-service-count.interface.js';
+import { StaffSetupFacts } from '../interfaces/staff-setup-facts.interface.js';
+import { ReplaceStaffShiftsRequestDto } from '../dto/replace-staff-shifts-request.dto.js';
 
 const STAFF_DESCRIPTION_MAX_LENGTH = 2_000;
 
@@ -221,14 +223,28 @@ export class StaffService {
     });
   }
 
-  countActive(locationId: string): Promise<number> {
-    return this.db.staff.count({
-      where: {
-        locationId,
-        location: ACTIVE_LOCATION_WHERE,
-        status: StaffStatus.ACTIVE,
-      },
-    });
+  async setupFacts(locationId: string, today: string): Promise<StaffSetupFacts> {
+    const active = {
+      locationId,
+      location: ACTIVE_LOCATION_WHERE,
+      status: StaffStatus.ACTIVE,
+    };
+    const [activeCount, withServicesCount, withPhotoCount, lastShift] = await Promise.all([
+      this.db.staff.count({ where: active }),
+      this.db.staff.count({ where: { ...active, staffServices: { some: {} } } }),
+      this.db.staff.count({ where: { ...active, avatarFileId: { not: null } } }),
+      this.db.staffShift.findFirst({
+        where: { staff: active, date: { gte: TimeUtils.dateOnly(today) } },
+        orderBy: { date: 'desc' },
+        select: { date: true },
+      }),
+    ]);
+    return {
+      activeCount,
+      withServicesCount,
+      withPhotoCount,
+      lastShiftDate: lastShift ? TimeUtils.dateOnlyStr(lastShift.date) : null,
+    };
   }
 
   async hasShiftsFrom(locationId: string, today: string): Promise<boolean> {
@@ -1460,46 +1476,71 @@ export class StaffService {
     actor: AuditActor,
   ): Promise<StaffShift[]> {
     const staff = await this.findInLocation(locationId, staffId);
+    const after = await this.db.$transaction((tx) =>
+      this.writeShifts(tx, staff, dto, actor),
+    );
+    await this.cache.invalidate(CacheDependency.staffSchedule(locationId));
+    return after;
+  }
+
+  /** The same shifts for several staff members in one transaction: all of them or none. */
+  async replaceStaffShifts(
+    locationId: string,
+    dto: ReplaceStaffShiftsRequestDto,
+    actor: AuditActor,
+  ): Promise<void> {
+    const staff = await this.db.staff.findMany({
+      where: { location: ACTIVE_LOCATION_WHERE, locationId, id: { in: dto.staffIds } },
+    });
+    if (staff.length !== dto.staffIds.length)
+      throw new NotFoundException('Staff member not found');
+    await this.db.$transaction(async (tx) => {
+      for (const member of staff) await this.writeShifts(tx, member, dto, actor);
+    });
+    await this.cache.invalidate(CacheDependency.staffSchedule(locationId));
+  }
+
+  private async writeShifts(
+    tx: Prisma.TransactionClient,
+    staff: Staff,
+    dto: ReplaceShiftsRequestDto,
+    actor: AuditActor,
+  ): Promise<StaffShift[]> {
+    const staffId = staff.id;
     const from = new Date(dto.from);
     const to = new Date(dto.to);
-
-    const result = await this.db.$transaction(async (tx) => {
-      const before = await tx.staffShift.findMany({
-        where: { staffId, date: { gte: from, lte: to } },
-        orderBy: { date: 'asc' },
-      });
-      await tx.staffShift.deleteMany({
-        where: { staffId, date: { gte: from, lte: to } },
-      });
-
-      if (dto.shifts.length === 0) {
-        await this.publishShifts(tx, staff, dto, actor, before, []);
-        return { before, after: [] as StaffShift[] };
-      }
-
-      await tx.staffShift.createMany({
-        data: dto.shifts.map((s) => ({
-          staffId,
-          date: new Date(s.date),
-          startTime: parseTime(s.startTime),
-          endTime: parseTime(s.endTime),
-        })),
-      });
-
-      const after = await tx.staffShift.findMany({
-        where: {
-          staff: { location: ACTIVE_LOCATION_WHERE },
-          staffId,
-          date: { gte: from, lte: to },
-        },
-        orderBy: { date: 'asc' },
-      });
-      await this.publishShifts(tx, staff, dto, actor, before, after);
-      return { before, after };
+    const before = await tx.staffShift.findMany({
+      where: { staffId, date: { gte: from, lte: to } },
+      orderBy: { date: 'asc' },
+    });
+    await tx.staffShift.deleteMany({
+      where: { staffId, date: { gte: from, lte: to } },
     });
 
-    await this.cache.invalidate(CacheDependency.staffSchedule(locationId));
-    return result.after;
+    if (dto.shifts.length === 0) {
+      await this.publishShifts(tx, staff, dto, actor, before, []);
+      return [];
+    }
+
+    await tx.staffShift.createMany({
+      data: dto.shifts.map((s) => ({
+        staffId,
+        date: new Date(s.date),
+        startTime: parseTime(s.startTime),
+        endTime: parseTime(s.endTime),
+      })),
+    });
+
+    const after = await tx.staffShift.findMany({
+      where: {
+        staff: { location: ACTIVE_LOCATION_WHERE },
+        staffId,
+        date: { gte: from, lte: to },
+      },
+      orderBy: { date: 'asc' },
+    });
+    await this.publishShifts(tx, staff, dto, actor, before, after);
+    return after;
   }
 
   private async publishShifts(

@@ -833,6 +833,7 @@ model Brand {
   loyaltyExpiryReminderRequests LoyaltyExpiryReminderRequest[]
   staffNotifications            StaffNotification[]
   counters                      BrandCounter[]
+  setupDismissals               SetupDismissal[]
 
   @@index([deletedAt])
 }
@@ -935,8 +936,46 @@ model Location {
   soldLoyaltyAccounts        LoyaltyAccount[]               @relation("LoyaltyAccountSoldLocation")
   loyaltyAccounts            LoyaltyAccountLocation[]
   loyaltyEntries             LoyaltyEntry[]
+  launch                     LocationLaunch?
+  setupDismissals            SetupDismissal[]
 
   @@index([brandId, deletedAt])
+}
+
+/// The first time services, staff and a schedule were all in place (crm-frontend docs/onboarding-plan.md).
+/// Written once: deleting the last service later does not bring the launch screen back.
+model LocationLaunch {
+  locationId String   @id
+  launchedAt DateTime @default(now())
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+}
+
+/// What the cabinet suggests setting up after the launch (crm-frontend docs/onboarding-plan.md).
+enum SetupRecommendation {
+  SMS_REMINDERS
+  CLIENT_IMPORT
+  TEAM_ACCESS
+  PRODUCTS
+  LOYALTY
+  PAYROLL
+}
+
+/// «Не нужно» on a recommendation. Brand recommendations have no location; partial unique indexes
+/// (one per brand key, one per location key) live in raw SQL.
+model SetupDismissal {
+  id             String              @id @default(uuid())
+  brandId        String
+  locationId     String?
+  recommendation SetupRecommendation
+  dismissedById  String?
+  dismissedAt    DateTime            @default(now())
+
+  brand    Brand     @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  location Location? @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@index([brandId])
+  @@index([locationId])
 }
 
 model ProductCategory {

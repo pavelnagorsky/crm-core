@@ -39,6 +39,14 @@ import {
   BookingChannelPublishService,
   publishedAtFor,
 } from './booking-channel-publish.service.js';
+import { withSubjectLock } from '../../domain-events/with-subject-lock.js';
+import { LocationService } from '../../location/services/location.service.js';
+import {
+  DRAFT_BOOKING_FORM_CAPTION,
+  DRAFT_BOOKING_FORM_HEADLINE,
+} from '../constants/booking-page-draft.constants.js';
+import { DEFAULT_BOOKING_PALETTE_ID } from '../rendering/booking-palette.presets.js';
+import { draftSlugCandidates } from '../rules/booking-page-draft-slug.js';
 
 const COVER_MIME_TYPES = new Set([
   'image/jpeg',
@@ -61,6 +69,7 @@ export class BookingPagesService {
     private readonly publishService: BookingChannelPublishService,
     private readonly publisher: DomainEventPublisher,
     private readonly cache: AppCacheService,
+    private readonly locations: LocationService,
   ) {}
 
   async list(locationId: string): Promise<BookingPageWithCover[]> {
@@ -69,16 +78,6 @@ export class BookingPagesService {
       include: pageInclude,
       orderBy: { updatedAt: 'desc' },
     });
-  }
-
-  async hasPublished(locationId: string): Promise<boolean> {
-    return (await this.db.bookingPage.count({
-      where: {
-        locationId,
-        status: BookingChannelStatus.PUBLISHED,
-        location: ACTIVE_LOCATION_WHERE,
-      },
-    })) > 0;
   }
 
   async findInLocation(
@@ -176,6 +175,64 @@ export class BookingPagesService {
         ErrorCode.BOOKING_PAGE_NOT_FOUND,
       );
     }
+  }
+
+  /**
+   * The draft page of a new location (docs/onboarding-plan.md): the address from the brand name,
+   * default texts and palette. Only the owner publishes it. Nothing happens when the location
+   * already has a page; a slug taken meanwhile fails the call, and the retry picks the next one.
+   */
+  async createDraft(locationId: string, actor: AuditActor): Promise<void> {
+    const location = await this.locations.findPublicProfile(locationId);
+    const candidates = draftSlugCandidates(location.brand.name, location.name);
+    const taken = new Set(
+      (
+        await this.db.bookingPage.findMany({
+          where: { slug: { in: candidates } },
+          select: { slug: true },
+        })
+      ).map((page) => page.slug),
+    );
+    const slug = candidates.find((candidate) => !taken.has(candidate));
+    if (!slug) {
+      this.logger.warn(`booking page draft skipped, no free slug: locationId=${locationId}`);
+      return;
+    }
+    const page = await this.db.$transaction(async (tx) => {
+      await withSubjectLock(tx, { type: AuditEntity.LOCATION, id: locationId });
+      const existing = await tx.bookingPage.findFirst({
+        where: { locationId },
+        select: { id: true },
+      });
+      if (existing) return null;
+      const created = await tx.bookingPage.create({
+        data: {
+          locationId,
+          title: location.name,
+          heading: location.name,
+          slug,
+          palette: DEFAULT_BOOKING_PALETTE_ID,
+          headline: DRAFT_BOOKING_FORM_HEADLINE,
+          caption: DRAFT_BOOKING_FORM_CAPTION,
+          showStaff: true,
+          showBranding: true,
+        },
+      });
+      await this.record(
+        tx,
+        BookingPageCreated,
+        { pageId: created.id },
+        AuditEvent.BOOKING_PAGE_CREATED,
+        null,
+        created,
+        actor,
+      );
+      return created;
+    });
+    if (page)
+      this.logger.log(
+        `booking page draft created: id=${page.id} locationId=${locationId} slug=${page.slug}`,
+      );
   }
 
   async update(

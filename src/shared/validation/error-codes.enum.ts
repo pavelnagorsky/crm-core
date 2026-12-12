@@ -352,6 +352,10 @@ export const ErrorCode = {
     message:
       'Publish requires an active service assigned to an active staff member',
   },
+  BOOKING_CHANNEL_NO_SCHEDULE: {
+    code: 'BOOKING_CHANNEL_NO_SCHEDULE',
+    message: 'Publish requires staff shifts from today on',
+  },
   STAFF_HAS_EARNINGS: {
     code: 'STAFF_HAS_EARNINGS',
     message:

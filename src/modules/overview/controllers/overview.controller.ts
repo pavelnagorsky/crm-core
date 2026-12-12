@@ -10,7 +10,6 @@ import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { AttentionResponseDto } from '../dto/attention-response.dto.js';
-import { LocationSetupDto } from '../dto/location-setup.dto.js';
 import { OverviewAttentionService } from '../services/overview-attention.service.js';
 
 @ApiTags('Overview')
@@ -42,22 +41,5 @@ export class OverviewController {
     return BaseResponseDto.success(
       new AttentionResponseDto(await this.overview.attention(locationId, scope)),
     );
-  }
-
-  @ApiOperation({ summary: 'Read location setup progress' })
-  @ApiOkResponse({ type: ApiResponse(LocationSetupDto) })
-  @Permissions(Read(Claim.BOOKING))
-  @Get('setup')
-  async setup(
-    @Param('locationId', ParseUUIDPipe) locationId: string,
-    @TokenPayload() token: TokenPayloadDto,
-  ): Promise<BaseResponseDto<LocationSetupDto>> {
-    const includeSms = hasPermission(
-      token,
-      Write(Claim.LOCATION_SETTINGS),
-      locationId,
-      true,
-    );
-    return BaseResponseDto.success(await this.overview.setup(locationId, includeSms));
   }
 }

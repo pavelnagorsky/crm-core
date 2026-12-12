@@ -10,6 +10,7 @@ import { ServiceForCatalog } from '../interfaces/service-for-catalog.interface.j
 import { ServicePriceEntry } from '../interfaces/service-price-entry.interface.js';
 import { ServiceWithImage } from '../interfaces/service-with-image.interface.js';
 import { ServiceWithStaffCount } from '../interfaces/service-with-staff-count.interface.js';
+import { ServiceMediaCounts } from '../interfaces/service-media-counts.interface.js';
 
 const serviceViewInclude = {
   imageFile: true,
@@ -155,6 +156,24 @@ export class ServiceReadService {
     if (filter.categoryId !== undefined) where.categoryId = filter.categoryId;
     if (filter.status !== undefined) where.status = filter.status;
     return where;
+  }
+
+  async mediaCounts(locationId: string): Promise<ServiceMediaCounts> {
+    const active = {
+      location: ACTIVE_LOCATION_WHERE,
+      locationId,
+      status: ServiceStatus.ACTIVE,
+    };
+    const [activeCount, withMediaCount] = await Promise.all([
+      this.db.service.count({ where: active }),
+      this.db.service.count({
+        where: {
+          ...active,
+          OR: [{ imageFileId: { not: null } }, { description: { not: null, notIn: [''] } }],
+        },
+      }),
+    ]);
+    return { activeCount, withMediaCount };
   }
 
   async countBookable(locationId: string): Promise<number> {

@@ -110,7 +110,7 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       placement,
       writer,
     );
-    const payroll = new PayrollFacade(sync, {} as never, placement);
+    const payroll = new PayrollFacade(sync, {} as never, placement, compensation);
     const locale = async (id: string) => {
       const row = await tx.location.findUniqueOrThrow({ where: { id } });
       return { timezone: row.timezone, currency: row.currency };

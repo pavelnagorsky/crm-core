@@ -15,6 +15,7 @@ describe('BookingPagesService.listPublished', () => {
     {} as never,
     { publish: vi.fn() } as never,
     cache,
+    {} as never,
   );
 
   beforeEach(async () => {

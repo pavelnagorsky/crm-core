@@ -60,6 +60,7 @@ import { MetricsModule } from './shared/metrics/metrics.module.js';
 import { RedisModule } from './shared/redis/redis.module.js';
 import { ThrottlerStorageModule } from './shared/throttling/throttler-storage.module.js';
 import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.js';
+import { LocationSetupModule } from './modules/location-setup/location-setup.module.js';
 
 @Module({
   imports: [
@@ -95,6 +96,7 @@ import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.j
     StaffModule,
     StaffInsightsModule,
     OverviewModule,
+    LocationSetupModule,
     ServicesModule,
     CalendarApiModule,
     ClientsModule,

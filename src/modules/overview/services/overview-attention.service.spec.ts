@@ -18,8 +18,6 @@ function setup() {
   };
   const staff = {
     endingSchedules: vi.fn().mockResolvedValue(1),
-    countActive: vi.fn().mockResolvedValue(5),
-    hasShiftsFrom: vi.fn().mockResolvedValue(true),
   };
   const loyalty = {
     expiringCounts: vi.fn().mockResolvedValue({ certificates: 2, abonements: 1 }),
@@ -27,9 +25,6 @@ function setup() {
   const billing = {
     endingNotice: vi.fn().mockResolvedValue({ endsAt: new Date('2026-12-15T00:00:00Z') }),
   };
-  const catalog = { catalogCounts: vi.fn().mockResolvedValue({ servicesCount: 8, categoriesCount: 3 }) };
-  const bookingPages = { hasPublished: vi.fn().mockResolvedValue(true) };
-  const clients = { hasImported: vi.fn().mockResolvedValue(true) };
   const locations = {
     findById: vi.fn().mockResolvedValue({
       brandId: 'brand-1',
@@ -44,9 +39,6 @@ function setup() {
     staff as never,
     loyalty as never,
     billing as never,
-    catalog as never,
-    bookingPages as never,
-    clients as never,
     locations as never,
   );
   return {
@@ -58,9 +50,6 @@ function setup() {
     staff,
     loyalty,
     billing,
-    catalog,
-    bookingPages,
-    clients,
     locations,
   };
 }
@@ -134,29 +123,5 @@ describe('OverviewAttentionService', () => {
     expect(staff.endingSchedules).not.toHaveBeenCalled();
     expect(loyalty.expiringCounts).not.toHaveBeenCalled();
     expect(billing.endingNotice).not.toHaveBeenCalled();
-  });
-
-  it('returns setup facts from domain APIs and hides SMS state without permission', async () => {
-    const { service, sms, clients } = setup();
-    sms.health.mockResolvedValue({ status: null, lowBalance: false, serviceFailed: false });
-    clients.hasImported.mockResolvedValue(false);
-
-    const result = await service.setup(
-      'location-1',
-      false,
-      now,
-    );
-
-    expect(result).toEqual({
-      servicesCount: 8,
-      categoriesCount: 3,
-      staffCount: 5,
-      hasSchedule: true,
-      bookingPagePublished: true,
-      smsConnected: null,
-      clientsImported: false,
-      complete: false,
-    });
-    expect(sms.health).not.toHaveBeenCalled();
   });
 });

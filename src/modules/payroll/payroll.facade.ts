@@ -8,6 +8,7 @@ import { StaffEarningSyncService } from './earnings/services/staff-earning-sync.
 import { LockedPayrollRange } from './periods/interfaces/locked-payroll-range.interface.js';
 import { EarningPlacementPolicy } from './periods/services/earning-placement.policy.js';
 import { PayrollPeriodService } from './periods/services/payroll-period.service.js';
+import { StaffCompensationService } from './compensation/services/staff-compensation.service.js';
 
 /** What other modules may ask of payroll. */
 @Injectable()
@@ -16,7 +17,13 @@ export class PayrollFacade {
     private readonly sync: StaffEarningSyncService,
     private readonly periods: PayrollPeriodService,
     private readonly placement: EarningPlacementPolicy,
+    private readonly compensation: StaffCompensationService,
   ) {}
+
+  /** Some staff member of the location has a pay scheme. */
+  hasCompensationPlans(locationId: string): Promise<boolean> {
+    return this.compensation.hasAnyPlan(locationId);
+  }
 
   /**
    * Brings the commission rows of a visit or an order to what its lines earn now; corrections of

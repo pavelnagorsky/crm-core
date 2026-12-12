@@ -1,19 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import { SmsConnectionStatus } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
-import { BookingPagesService } from '../../booking-channels/services/booking-pages.service.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
-import { ClientsService } from '../../clients/services/clients.service.js';
 import { InventoryFacade } from '../../inventory/inventory.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
-import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { AttentionItemDto } from '../dto/attention-item.dto.js';
-import { LocationSetupDto } from '../dto/location-setup.dto.js';
 import { AttentionKind } from '../enums/attention-kind.enum.js';
 import { AttentionScope } from '../interfaces/attention-scope.interface.js';
 
@@ -27,9 +22,6 @@ export class OverviewAttentionService {
     private readonly staff: StaffService,
     private readonly loyalty: LoyaltyFacade,
     private readonly billing: BillingFacade,
-    private readonly catalog: ServiceCatalogFacade,
-    private readonly bookingPages: BookingPagesService,
-    private readonly clients: ClientsService,
     private readonly locations: LocationService,
   ) {}
 
@@ -96,38 +88,5 @@ export class OverviewAttentionService {
         });
     }
     return items;
-  }
-
-  async setup(locationId: string, includeSms: boolean, now = new Date()): Promise<LocationSetupDto> {
-    const location = await this.locations.findById(locationId);
-    const today = TimeUtils.zonedDateStr(now, location.timezone);
-    const [catalog, staffCount, hasSchedule, bookingPagePublished, smsHealth, clientsImported] =
-      await Promise.all([
-        this.catalog.catalogCounts(locationId),
-        this.staff.countActive(locationId),
-        this.staff.hasShiftsFrom(locationId, today),
-        this.bookingPages.hasPublished(locationId),
-        includeSms ? this.sms.health(locationId) : Promise.resolve(null),
-        this.clients.hasImported(location.brandId),
-      ]);
-    const smsConnected = smsHealth
-      ? smsHealth.status === SmsConnectionStatus.ACTIVE
-      : null;
-    return {
-      servicesCount: catalog.servicesCount,
-      categoriesCount: catalog.categoriesCount,
-      staffCount,
-      hasSchedule,
-      bookingPagePublished,
-      smsConnected,
-      clientsImported,
-      complete:
-        catalog.servicesCount > 0 &&
-        staffCount > 0 &&
-        hasSchedule &&
-        bookingPagePublished &&
-        clientsImported &&
-        (smsConnected === null || smsConnected),
-    };
   }
 }

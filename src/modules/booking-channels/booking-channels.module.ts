@@ -18,6 +18,8 @@ import { BookingChannelPublishService } from './services/booking-channel-publish
 import { BookingChannelStatsService } from './services/booking-channel-stats.service.js';
 import { BookingPagesService } from './services/booking-pages.service.js';
 import { BookingWidgetsService } from './services/booking-widgets.service.js';
+import { BookingPageDraftSubscriber } from './subscribers/booking-page-draft.subscriber.js';
+import { StaffModule } from '../staff/staff.module.js';
 
 @Module({
   imports: [
@@ -29,6 +31,7 @@ import { BookingWidgetsService } from './services/booking-widgets.service.js';
     BookingsAggregatesModule,
     BookingTrafficModule,
     ReviewsModule,
+    StaffModule,
   ],
   controllers: [
     PublicBookingChannelEventsController,
@@ -44,6 +47,7 @@ import { BookingWidgetsService } from './services/booking-widgets.service.js';
     BookingWidgetsService,
     BookingChannelPublishService,
     BookingChannelAttributionService,
+    BookingPageDraftSubscriber,
   ],
   exports: [BookingPagesService],
 })

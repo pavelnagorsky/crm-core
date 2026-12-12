@@ -59,6 +59,7 @@ import { UpdateStaffDto } from '../dto/update-staff.dto.js';
 import { StaffExportService } from '../export/services/staff-export.service.js';
 import { StaffAccessService } from '../services/staff-access.service.js';
 import { StaffService } from '../services/staff.service.js';
+import { ReplaceStaffShiftsRequestDto } from '../dto/replace-staff-shifts-request.dto.js';
 
 @ApiTags('Staff')
 @Controller()
@@ -337,6 +338,26 @@ export class StaffController {
         dto.to,
         shifts.map(ShiftItemDto.fromEntity),
       ),
+    );
+  }
+
+  @ApiOperation({
+    summary: 'Replace shifts for several staff members within a date range',
+  })
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({ description: 'Staff member not found' })
+  @Permissions(Write(Claim.STAFF))
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Put('locations/:locationId/staff-shifts')
+  async replaceStaffShifts(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Body() dto: ReplaceStaffShiftsRequestDto,
+    @TokenPayload() tokenPayload: TokenPayloadDto,
+  ): Promise<void> {
+    await this.staffService.replaceStaffShifts(
+      locationId,
+      dto,
+      auditActorFromToken(tokenPayload, locationId),
     );
   }
 }

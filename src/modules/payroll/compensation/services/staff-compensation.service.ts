@@ -31,6 +31,10 @@ export class StaffCompensationService {
     private readonly publisher: DomainEventPublisher,
   ) {}
 
+  async hasAnyPlan(locationId: string): Promise<boolean> {
+    return (await this.db.staffCompensationPlan.count({ where: { locationId } })) > 0;
+  }
+
   async listHistory(staffId: string): Promise<CompensationPlanWithRates[]> {
     const staff = await this.staffService.findById(staffId);
     return this.db.staffCompensationPlan.findMany({

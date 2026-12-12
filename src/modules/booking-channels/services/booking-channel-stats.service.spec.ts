@@ -34,6 +34,7 @@ function fixture() {
     {} as never,
     { publish: vi.fn() } as never,
     { invalidate: vi.fn() } as never,
+    {} as never,
   );
   const widgets = new BookingWidgetsService(
     db as never,

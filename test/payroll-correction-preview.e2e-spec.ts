@@ -72,6 +72,7 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
       earnings,
       {} as never,
       new EarningPlacementPolicy(),
+      {} as never,
     );
     const locations = {
       getLocalesByIds: async (ids: string[]) => {

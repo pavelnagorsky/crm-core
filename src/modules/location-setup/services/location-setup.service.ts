@@ -1,0 +1,234 @@
+import { Injectable } from '@nestjs/common';
+import { BookingVisibility, SmsConnectionStatus } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { AccessService } from '../../access/services/access.service.js';
+import { BookingPagesService } from '../../booking-channels/services/booking-pages.service.js';
+import { ClientsService } from '../../clients/services/clients.service.js';
+import { LocationService } from '../../location/services/location.service.js';
+import { LoyaltyTemplatesFacade } from '../../loyalty/loyalty-templates.facade.js';
+import { PayrollFacade } from '../../payroll/payroll.facade.js';
+import { ProductsService } from '../../products/services/products.service.js';
+import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
+import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
+import { StaffService } from '../../staff/services/staff.service.js';
+import { LocationSetupResponseDto } from '../dto/location-setup-response.dto.js';
+import { SetupRecommendationItemDto } from '../dto/setup-recommendation-item.dto.js';
+import { SetupRecommendationLevel } from '../enums/setup-recommendation-level.enum.js';
+import { SetupRecommendation } from '../enums/setup-recommendation.enum.js';
+import { SetupDismissalKey } from '../interfaces/setup-dismissal-key.interface.js';
+import {
+  isLaunchReady,
+  pageReadiness,
+  publishBlocker,
+  RECOMMENDATION_LEVEL,
+  recommendationStatus,
+} from '../rules/location-setup.rules.js';
+
+/**
+ * The launch screen of a location (docs/onboarding-plan.md): the steps before the first booking,
+ * the booking page with what clients see on it, and the recommendations with their decisions.
+ * Done facts come from the data, never from a click.
+ */
+@Injectable()
+export class LocationSetupService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly locations: LocationService,
+    private readonly staff: StaffService,
+    private readonly catalog: ServiceCatalogFacade,
+    private readonly bookingPages: BookingPagesService,
+    private readonly clients: ClientsService,
+    private readonly products: ProductsService,
+    private readonly loyaltyTemplates: LoyaltyTemplatesFacade,
+    private readonly payroll: PayrollFacade,
+    private readonly access: AccessService,
+    private readonly sms: SmsConnectionFacade,
+  ) {}
+
+  async read(
+    locationId: string,
+    includeSms: boolean,
+    now = new Date(),
+  ): Promise<LocationSetupResponseDto> {
+    const location = await this.locations.findPublicProfile(locationId);
+    const brandId = location.brandId;
+    const today = TimeUtils.zonedDateStr(now, location.timezone);
+    const [
+      staff,
+      services,
+      bookableServicesCount,
+      [page],
+      dismissed,
+      clientsImport,
+      teamAccess,
+      products,
+      loyalty,
+      payroll,
+      sms,
+    ] = await Promise.all([
+      this.staff.setupFacts(locationId, today),
+      this.catalog.mediaCounts(locationId),
+      this.catalog.countBookableServices(locationId),
+      this.bookingPages.list(locationId),
+      this.dismissedRecommendations(brandId, locationId),
+      this.clients.importSummary(brandId),
+      this.access.hasAcceptedInvitation(brandId),
+      this.products.hasAny(brandId),
+      this.loyaltyTemplates.hasAnyTemplate(brandId),
+      this.payroll.hasCompensationPlans(locationId),
+      includeSms ? this.sms.health(locationId) : Promise.resolve(null),
+    ]);
+    const steps = {
+      servicesCount: services.activeCount,
+      staffCount: staff.activeCount,
+      staffWithServicesCount: staff.withServicesCount,
+      scheduleUntil: staff.lastShiftDate,
+    };
+    const done: Partial<Record<SetupRecommendation, boolean>> = {
+      ...(sms
+        ? {
+            [SetupRecommendation.SMS_REMINDERS]:
+              sms.status === SmsConnectionStatus.ACTIVE,
+          }
+        : {}),
+      [SetupRecommendation.CLIENT_IMPORT]: clientsImport.count > 0,
+      [SetupRecommendation.TEAM_ACCESS]: teamAccess,
+      [SetupRecommendation.PRODUCTS]: products,
+      [SetupRecommendation.LOYALTY]: loyalty,
+      [SetupRecommendation.PAYROLL]: payroll,
+    };
+    const recommendations = Object.values(SetupRecommendation)
+      .filter((key) => done[key] !== undefined)
+      .map((key): SetupRecommendationItemDto => ({
+        key,
+        level: RECOMMENDATION_LEVEL[key],
+        status: recommendationStatus(done[key] === true, dismissed.has(key)),
+        count:
+          key === SetupRecommendation.CLIENT_IMPORT
+            ? clientsImport.count
+            : null,
+        lastAt:
+          key === SetupRecommendation.CLIENT_IMPORT
+            ? (clientsImport.lastImportedAt?.toISOString() ?? null)
+            : null,
+      }));
+    return {
+      launchedAt:
+        (
+          await this.launchedAt(locationId, isLaunchReady(steps))
+        )?.toISOString() ?? null,
+      steps,
+      bookingPage: page
+        ? {
+            id: page.id,
+            slug: page.slug,
+            status: page.status,
+            publishBlocker: publishBlocker({
+              closed: location.bookingVisibility === BookingVisibility.PRIVATE,
+              bookableServicesCount,
+              hasSchedule: staff.lastShiftDate !== null,
+            }),
+          }
+        : null,
+      readiness: pageReadiness({
+        hasLogo: location.brand.logoFile !== null,
+        hasPhone: Boolean(location.phone),
+        hasSocial: Boolean(
+          location.instagram ||
+          location.telegram ||
+          location.whatsapp ||
+          location.website,
+        ),
+        hasAddress: Boolean(location.addressLine),
+        hasMap: Boolean(location.mapWidgetUrl),
+        hasCover: Boolean(page?.coverFileId),
+        hasDescription: Boolean(page && (page.tagline || page.html)),
+        staffCount: staff.activeCount,
+        staffWithPhotoCount: staff.withPhotoCount,
+        servicesCount: services.activeCount,
+        servicesWithMediaCount: services.withMediaCount,
+      }),
+      recommendations,
+    };
+  }
+
+  /** «Не нужно»: a brand recommendation is dismissed for every location of the brand. */
+  async dismiss(
+    locationId: string,
+    recommendation: SetupRecommendation,
+    userId: string,
+  ): Promise<void> {
+    const key = await this.dismissalKey(locationId, recommendation);
+    // A partial unique index per level makes a repeated click a no-op.
+    await this.db.setupDismissal.createMany({
+      data: [{ ...key, dismissedById: userId }],
+      skipDuplicates: true,
+    });
+  }
+
+  /** «Вернуть». */
+  async restore(
+    locationId: string,
+    recommendation: SetupRecommendation,
+  ): Promise<void> {
+    const key = await this.dismissalKey(locationId, recommendation);
+    await this.db.setupDismissal.deleteMany({ where: key });
+  }
+
+  private async dismissalKey(
+    locationId: string,
+    recommendation: SetupRecommendation,
+  ): Promise<SetupDismissalKey> {
+    const location = await this.locations.findById(locationId);
+    const brandLevel =
+      RECOMMENDATION_LEVEL[recommendation] === SetupRecommendationLevel.BRAND;
+    return {
+      brandId: location.brandId,
+      locationId: brandLevel ? null : locationId,
+      recommendation,
+    };
+  }
+
+  private async dismissedRecommendations(
+    brandId: string,
+    locationId: string,
+  ): Promise<Set<SetupRecommendation>> {
+    const rows = await this.db.setupDismissal.findMany({
+      where: { brandId, OR: [{ locationId: null }, { locationId }] },
+      select: { locationId: true, recommendation: true },
+    });
+    return new Set(
+      rows
+        .filter(
+          (row) =>
+            (RECOMMENDATION_LEVEL[row.recommendation] ===
+              SetupRecommendationLevel.BRAND) ===
+            (row.locationId === null),
+        )
+        .map((row) => row.recommendation),
+    );
+  }
+
+  /**
+   * The launch is written the first time the steps are read done, and kept: deleting every
+   * service later does not bring the launch screen back.
+   */
+  private async launchedAt(
+    locationId: string,
+    ready: boolean,
+  ): Promise<Date | null> {
+    const find = () =>
+      this.db.locationLaunch.findUnique({
+        where: { locationId },
+        select: { launchedAt: true },
+      });
+    const launch = await find();
+    if (launch || !ready) return launch?.launchedAt ?? null;
+    await this.db.locationLaunch.createMany({
+      data: [{ locationId }],
+      skipDuplicates: true,
+    });
+    return (await find())?.launchedAt ?? null;
+  }
+}

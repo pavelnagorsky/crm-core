@@ -36,6 +36,10 @@ export class ProductsService {
     private readonly cache: AppCacheService,
   ) {}
 
+  async hasAny(brandId: string): Promise<boolean> {
+    return (await this.db.product.count({ where: { brand: ACTIVE_BRAND_WHERE, brandId } })) > 0;
+  }
+
   listCategories(brandId: string): Promise<ProductCategory[]> {
     return this.db.productCategory.findMany({
       where: { brand: ACTIVE_BRAND_WHERE, brandId },
