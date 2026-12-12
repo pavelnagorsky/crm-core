@@ -1,7 +1,7 @@
 /** Staff of a location as the launch screen counts it (crm-frontend docs/onboarding-plan.md). */
 export interface StaffSetupFacts {
   activeCount: number;
-  /** Active staff with at least one service: clients can book them. */
+  /** Active staff with at least one active service: clients can book them. */
   withServicesCount: number;
   /** Active staff with a photo, shown on the booking page. */
   withPhotoCount: number;

@@ -231,7 +231,12 @@ export class StaffService {
     };
     const [activeCount, withServicesCount, withPhotoCount, lastShift] = await Promise.all([
       this.db.staff.count({ where: active }),
-      this.db.staff.count({ where: { ...active, staffServices: { some: {} } } }),
+      this.db.staff.count({
+        where: {
+          ...active,
+          staffServices: { some: { service: { status: ServiceStatus.ACTIVE } } },
+        },
+      }),
       this.db.staff.count({ where: { ...active, avatarFileId: { not: null } } }),
       this.db.staffShift.findFirst({
         where: { staff: active, date: { gte: TimeUtils.dateOnly(today) } },
