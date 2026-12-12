@@ -43,6 +43,8 @@ function data(compare: boolean): BookingsReportData {
       timezone: 'UTC',
       currency: 'BYN',
       compareWithPrevious: compare,
+      dataSince: new Date('2020-01-01T00:00:00.000Z'),
+      previousHasData: true,
     },
     current: period(10, { COMPLETED: [3, 1], CANCELLED: [1, 1], PENDING: [0, 2] }, '40'),
     previous: compare ? period(8, { COMPLETED: [2, 2], CANCELLED: [0, 4] }, '100') : undefined,

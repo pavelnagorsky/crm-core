@@ -116,6 +116,8 @@ function data(compare: boolean): AnalyticsOverviewData {
       timezone: TZ,
       currency: 'BYN',
       compareWithPrevious: compare,
+      dataSince: new Date('2020-01-01T00:00:00.000Z'),
+      previousHasData: true,
     },
     current: period(day(10), day(12), 2),
     previous: compare ? period(day(8), day(10), 1) : undefined,

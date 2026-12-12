@@ -18,7 +18,9 @@ describe('PromotionReportService', () => {
   const service = new PromotionReportService(
     bookings as never,
     productStats as never,
-    new DashboardRangeService(locations as never),
+    new DashboardRangeService(locations as never, {
+      firstActivity: vi.fn().mockResolvedValue(new Date('2000-01-01T00:00:00.000Z')),
+    } as never),
     locations as never,
   );
   const rule = { id: 'rule', createdAt: new Date('2026-11-20T22:30:00.000Z') };

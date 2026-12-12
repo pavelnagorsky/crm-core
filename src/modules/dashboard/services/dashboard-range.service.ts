@@ -8,17 +8,34 @@ import { DashboardPeriod } from '../enums/dashboard-period.enum.js';
 import { SeriesGranularity } from '../enums/series-granularity.enum.js';
 import { ResolvedBrandRange } from '../interfaces/resolved-brand-range.interface.js';
 import { ResolvedRange } from '../interfaces/resolved-range.interface.js';
+import { AnalyticsDataSinceService } from './analytics-data-since.service.js';
 
+/**
+ * The period of a report. History starts on the first day with data (`dataSince`): a period
+ * that opens before it starts on that day, and a previous period that opens before it is not
+ * compared, so a new salon sees no «-100 %» against the weeks before Klendo.
+ */
 @Injectable()
 export class DashboardRangeService {
-  constructor(private readonly locationService: LocationService) {}
+  constructor(
+    private readonly locationService: LocationService,
+    private readonly dataSince: AnalyticsDataSinceService,
+  ) {}
 
   async resolve(
     locationId: string,
     dto: DashboardRangeDto,
   ): Promise<ResolvedRange> {
-    const locale = await this.locationService.getLocale(locationId);
-    return this.resolveWithLocale(dto, locale.timezone, locale.currency);
+    const [locale, firstActivity] = await Promise.all([
+      this.locationService.getLocale(locationId),
+      this.dataSince.firstActivity([locationId]),
+    ]);
+    return this.resolveWithLocale(
+      dto,
+      locale.timezone,
+      locale.currency,
+      firstActivity,
+    );
   }
 
   async resolveForBrand(
@@ -63,13 +80,15 @@ export class DashboardRangeService {
         HttpStatus.BAD_REQUEST,
       );
     }
+    const selected = locations.map((location) => location.id);
     return {
       ...this.resolveWithLocale(
         dto,
         requestedTimezone ?? locations[0].timezone,
         locations[0].currency,
+        await this.dataSince.firstActivity(selected),
       ),
-      locationIds: locations.map((location) => location.id),
+      locationIds: selected,
     };
   }
 
@@ -77,16 +96,36 @@ export class DashboardRangeService {
     dto: DashboardRangeDto,
     defaultTimezone: string,
     currency: string,
+    firstActivity: Date | null,
   ): ResolvedRange {
     const timezone =
       dto.timezone && TimeUtils.isValidIanaTimezone(dto.timezone)
         ? dto.timezone
         : defaultTimezone;
 
-    const { from, to } = this.resolvePeriodBounds(dto, timezone);
+    const requested = this.resolvePeriodBounds(dto, timezone);
+    const { previousFrom, previousTo } = this.previousPeriod(
+      requested.from,
+      requested.to,
+    );
+    const dataSince = firstActivity
+      ? TimeUtils.zonedDateStart(
+          TimeUtils.zonedDateStr(firstActivity, timezone),
+          timezone,
+        )
+      : null;
+    // A period that ends before the data keeps its bounds: it is simply empty.
+    const from =
+      dataSince && dataSince > requested.from && dataSince < requested.to
+        ? dataSince
+        : requested.from;
+    const { to } = requested;
     const granularity =
-      dto.groupBy ?? this.granularityFor(dto.period, from, to);
-    const { previousFrom, previousTo } = this.previousPeriod(from, to);
+      dto.groupBy ??
+      (from === requested.from
+        ? this.granularityFor(dto.period, from, to)
+        : this.shortenedGranularity(dto.period, requested.from, from, to));
+    const previousHasData = dataSince !== null && previousFrom >= dataSince;
 
     return {
       from,
@@ -96,8 +135,23 @@ export class DashboardRangeService {
       granularity,
       timezone,
       currency,
-      compareWithPrevious: dto.compareWithPrevious ?? true,
+      compareWithPrevious: (dto.compareWithPrevious ?? true) && previousHasData,
+      dataSince,
+      previousHasData,
     };
+  }
+
+  /** Buckets of a period cut to the data: by the days left, never finer than days. */
+  private shortenedGranularity(
+    period: DashboardPeriod,
+    requestedFrom: Date,
+    from: Date,
+    to: Date,
+  ): SeriesGranularity {
+    const requested = this.granularityFor(period, requestedFrom, to);
+    if (requested === SeriesGranularity.HOUR) return requested;
+    const left = this.autoGranularity(from, to);
+    return left === SeriesGranularity.HOUR ? SeriesGranularity.DAY : left;
   }
 
   private resolvePeriodBounds(

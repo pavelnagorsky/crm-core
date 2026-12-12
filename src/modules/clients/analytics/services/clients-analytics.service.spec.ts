@@ -111,6 +111,8 @@ describe('ClientsAnalyticsService', () => {
       timezone: 'UTC',
       currency: 'USD',
       compareWithPrevious: true,
+      dataSince: new Date('2020-01-01T00:00:00.000Z'),
+      previousHasData: true,
       locationIds: ['location-1'],
     };
     rangeService.resolveForBrand.mockResolvedValue(range);

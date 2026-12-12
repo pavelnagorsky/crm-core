@@ -400,11 +400,16 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
         importedAt: new Date('2026-11-01T00:00:00.000Z'),
       });
       await visit(imported.id, '2026-11-12');
+      // Imported and not seen yet: in «Без визитов» and counted apart.
+      await client({
+        firstName: 'Moved',
+        importedAt: new Date('2026-11-01T00:00:00.000Z'),
+      });
 
       await activity.syncBrand(brand.id);
 
       expect(await list.segmentCounts(brand.id, { today: TODAY })).toEqual({
-        all: 8,
+        all: 9,
         new: 1,
         regular: 1,
         oneTime: 3,
@@ -412,19 +417,23 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
         gone: 1,
         birthdaysWeek: 1,
         birthdaysMonth: 1,
-        noVisits: 1,
+        noVisits: 2,
+        importedNoVisits: 1,
       });
 
       const segmentOf = async (segment: ClientSegment) =>
-        (
-          await list.page(brand.id, { segment, today: TODAY }, 1, 20)
-        ).items.map((entry) => entry.client.firstName);
+        (await list.page(brand.id, { segment, today: TODAY }, 1, 20)).items.map(
+          (entry) => entry.client.firstName,
+        );
       expect(await segmentOf(ClientSegment.SLEEPING)).toEqual(['Sleeping']);
       expect(await segmentOf(ClientSegment.GONE)).toEqual(['Gone']);
       expect(await segmentOf(ClientSegment.NEW)).toEqual(['Fresh']);
       expect(await segmentOf(ClientSegment.REGULAR)).toEqual(['Regular']);
       expect(await segmentOf(ClientSegment.BIRTHDAYS)).toEqual(['Birthday']);
-      expect(await segmentOf(ClientSegment.NO_VISITS)).toEqual(['Birthday']);
+      expect((await segmentOf(ClientSegment.NO_VISITS)).sort()).toEqual([
+        'Birthday',
+        'Moved',
+      ]);
 
       const byVisits = await list.page(
         brand.id,
@@ -437,7 +446,7 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
         1,
         3,
       );
-      expect(byVisits.totalItems).toBe(8);
+      expect(byVisits.totalItems).toBe(9);
       expect(byVisits.items[0]).toMatchObject({
         client: { firstName: 'Regular' },
         segment: ClientActivitySegment.REGULAR,

@@ -14,6 +14,8 @@ export function exportRange(compareWithPrevious = true): ResolvedRange {
     timezone: 'Europe/Minsk',
     currency: 'BYN',
     compareWithPrevious,
+    dataSince: new Date('2020-01-01T00:00:00.000Z'),
+    previousHasData: true,
   };
 }
 

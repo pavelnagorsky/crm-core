@@ -38,6 +38,8 @@ function data(compare: boolean): ClientsReportData {
       timezone: 'UTC',
       currency: 'BYN',
       compareWithPrevious: compare,
+      dataSince: new Date('2020-01-01T00:00:00.000Z'),
+      previousHasData: true,
     },
     now: new Date(Date.UTC(2026, 11, 15)),
     current: period(10, 2),
@@ -73,7 +75,13 @@ describe('ClientsReportFactory', () => {
   it('counts the returned share over the previous period\'s new clients, without a comparison', () => {
     const { tiles } = factory.build(data(true));
     expect(tiles.returnedPct).toMatchObject({ value: 25, previous: null, deltaPct: null, points: [] });
-    expect(tiles.returnedPct.unit).toBe(MetricUnit.PERCENT);
+    expect(tiles.returnedPct?.unit).toBe(MetricUnit.PERCENT);
+  });
+
+  it('has no returned share while no new client has had the 60 days', () => {
+    const report = data(true);
+    const { tiles } = factory.build({ ...report, returned: { eligible: 0, returned: 0 } });
+    expect(tiles.returnedPct).toBeNull();
   });
 
   it('shows a longer interval between visits as worse', () => {

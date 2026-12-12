@@ -29,7 +29,9 @@ export class ClientsExportFactory {
           ['Клиенты', tiles.clients],
           ['Пришли впервые', tiles.newClients],
           ['Пришли снова', tiles.returningClients],
-          ['Вернулись за 60 дней', tiles.returnedPct],
+          ...(tiles.returnedPct
+            ? ([['Вернулись за 60 дней', tiles.returnedPct]] as const)
+            : []),
           ['Между визитами', tiles.avgIntervalDays],
         ],
         range,

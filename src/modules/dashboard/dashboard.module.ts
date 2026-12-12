@@ -6,6 +6,7 @@ import { LocationModule } from '../location/location.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { OrdersAggregatesModule } from '../orders/aggregates/orders-aggregates.module.js';
 import { PaymentsAggregatesModule } from '../payments/aggregates/payments-aggregates.module.js';
+import { AnalyticsHistoryController } from './controllers/analytics-history.controller.js';
 import { AnalyticsOverviewController } from './controllers/analytics-overview.controller.js';
 import { LoyaltyAnalyticsController } from './controllers/loyalty-analytics.controller.js';
 import { DashboardController } from './controllers/dashboard.controller.js';
@@ -14,8 +15,10 @@ import { AnalyticsOverviewExportFactory } from './factories/analytics-overview-e
 import { AnalyticsOverviewFactory } from './factories/analytics-overview.factory.js';
 import { DashboardBucketFactory } from './factories/dashboard-bucket.factory.js';
 import { DashboardMetricFactory } from './factories/dashboard-metric.factory.js';
+import { AnalyticsDataSinceService } from './services/analytics-data-since.service.js';
 import { AnalyticsOverviewService } from './services/analytics-overview.service.js';
 import { AnalyticsRevenueService } from './services/analytics-revenue.service.js';
+import { AnalyticsWeekService } from './services/analytics-week.service.js';
 import { LoyaltyReportFactory } from './factories/loyalty-report.factory.js';
 import { LocationLoyaltyAnalyticsService } from './services/loyalty-analytics.service.js';
 import { DashboardRangeService } from './services/dashboard-range.service.js';
@@ -35,8 +38,10 @@ import { FinanceSummaryService } from './services/finance-summary.service.js';
     DashboardController,
     LoyaltyAnalyticsController,
     AnalyticsOverviewController,
+    AnalyticsHistoryController,
   ],
   providers: [
+    AnalyticsDataSinceService,
     AnalyticsKpiFactory,
     AnalyticsOverviewFactory,
     AnalyticsOverviewExportFactory,
@@ -47,9 +52,11 @@ import { FinanceSummaryService } from './services/finance-summary.service.js';
     DashboardBucketFactory,
     DashboardMetricFactory,
     AnalyticsRevenueService,
+    AnalyticsWeekService,
     FinanceSummaryService,
   ],
   exports: [
+    AnalyticsDataSinceService,
     AnalyticsKpiFactory,
     DashboardRangeService,
     DashboardBucketFactory,

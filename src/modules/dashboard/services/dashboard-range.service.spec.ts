@@ -3,13 +3,19 @@ import { LocationService } from '../../location/services/location.service.js';
 import { DashboardRangeDto } from '../dto/dashboard-range.dto.js';
 import { DashboardPeriod } from '../enums/dashboard-period.enum.js';
 import { SeriesGranularity } from '../enums/series-granularity.enum.js';
+import { AnalyticsDataSinceService } from './analytics-data-since.service.js';
 import { DashboardRangeService } from './dashboard-range.service.js';
+
+/** Data long before every period of these tests. */
+const HISTORY = {
+  firstActivity: vi.fn().mockResolvedValue(new Date('2000-01-01T00:00:00.000Z')),
+} as unknown as AnalyticsDataSinceService;
 
 function service(timezone = 'UTC'): DashboardRangeService {
   const businessService = {
     getLocale: vi.fn().mockResolvedValue({ timezone, currency: 'USD' }),
   } as unknown as LocationService;
-  return new DashboardRangeService(businessService);
+  return new DashboardRangeService(businessService, HISTORY);
 }
 
 function range(
@@ -210,9 +216,7 @@ describe('DashboardRangeService brand scope', () => {
   } as unknown as LocationService;
 
   it('checks locale compatibility only within selected locations', async () => {
-    const resolved = await new DashboardRangeService(
-      mixedLocations,
-    ).resolveForBrand('brand-1', range({ period: DashboardPeriod.LAST_7D }), [
+    const resolved = await new DashboardRangeService(mixedLocations, HISTORY).resolveForBrand('brand-1', range({ period: DashboardPeriod.LAST_7D }), [
       'location-2',
     ]);
     expect(resolved.locationIds).toEqual(['location-2']);
@@ -228,7 +232,7 @@ describe('DashboardRangeService brand scope', () => {
     'rejects empty or unavailable selections: $locationIds',
     async ({ locationIds }) => {
       await expect(
-        new DashboardRangeService(mixedLocations).resolveForBrand(
+        new DashboardRangeService(mixedLocations, HISTORY).resolveForBrand(
           'brand-1',
           range({ period: DashboardPeriod.LAST_7D }),
           locationIds,
@@ -239,7 +243,7 @@ describe('DashboardRangeService brand scope', () => {
 
   it('does not combine currencies even with an explicit reporting timezone', async () => {
     await expect(
-      new DashboardRangeService(mixedLocations).resolveForBrand(
+      new DashboardRangeService(mixedLocations, HISTORY).resolveForBrand(
         'brand-1',
         range({ period: DashboardPeriod.LAST_7D, timezone: 'UTC' }),
       ),
@@ -251,7 +255,7 @@ describe('DashboardRangeService brand scope', () => {
       listByBrand: vi.fn().mockResolvedValue([]),
     } as unknown as LocationService;
     await expect(
-      new DashboardRangeService(locations).resolveForBrand(
+      new DashboardRangeService(locations, HISTORY).resolveForBrand(
         'brand-1',
         range({ period: DashboardPeriod.LAST_7D }),
       ),
@@ -265,9 +269,7 @@ describe('DashboardRangeService brand scope', () => {
         { id: 'location-2', timezone: 'Europe/Minsk', currency: 'BYN' },
       ]),
     } as unknown as LocationService;
-    const resolved = await new DashboardRangeService(
-      locationService,
-    ).resolveForBrand('brand-1', range({ period: DashboardPeriod.LAST_7D }));
+    const resolved = await new DashboardRangeService(locationService, HISTORY).resolveForBrand('brand-1', range({ period: DashboardPeriod.LAST_7D }));
 
     expect(resolved.locationIds).toEqual(['location-1', 'location-2']);
     expect(resolved.timezone).toBe('Europe/Minsk');
@@ -281,7 +283,7 @@ describe('DashboardRangeService brand scope', () => {
         { id: 'location-2', timezone: 'Europe/Warsaw', currency: 'USD' },
       ]),
     } as unknown as LocationService;
-    const dashboardRange = new DashboardRangeService(locationService);
+    const dashboardRange = new DashboardRangeService(locationService, HISTORY);
 
     await expect(
       dashboardRange.resolveForBrand(
@@ -345,5 +347,81 @@ describe('DashboardRangeService custom period', () => {
         }),
       ),
     ).rejects.toMatchObject({ errorCode: 'DASHBOARD_CUSTOM_RANGE_INVALID' });
+  });
+});
+
+describe('DashboardRangeService data since', () => {
+  const locations = {
+    getLocale: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk', currency: 'BYN' }),
+  } as unknown as LocationService;
+  const since = (first: string | null) =>
+    new DashboardRangeService(locations, {
+      firstActivity: vi.fn().mockResolvedValue(first ? new Date(first) : null),
+    } as unknown as AnalyticsDataSinceService);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-12T12:00:00.000Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('starts a period on the first day with data and does not compare', async () => {
+    // 3 December 08:30 in Minsk: the day starts at 3 December 00:00 Minsk.
+    const resolved = await since('2026-12-03T05:30:00.000Z').resolve(
+      'location-1',
+      range({ period: DashboardPeriod.LAST_30D }),
+    );
+    expect(resolved.from.toISOString()).toBe('2026-12-02T21:00:00.000Z');
+    expect(resolved.dataSince?.toISOString()).toBe('2026-12-02T21:00:00.000Z');
+    expect(resolved.granularity).toBe(SeriesGranularity.DAY);
+    expect(resolved.previousHasData).toBe(false);
+    expect(resolved.compareWithPrevious).toBe(false);
+  });
+
+  it('keeps a year view in days while there are few days of data', async () => {
+    const resolved = await since('2026-12-11T09:00:00.000Z').resolve(
+      'location-1',
+      range({ period: DashboardPeriod.YTD }),
+    );
+    expect(resolved.from.toISOString()).toBe('2026-12-10T21:00:00.000Z');
+    expect(resolved.granularity).toBe(SeriesGranularity.DAY);
+  });
+
+  it('compares once the previous period has data', async () => {
+    const resolved = await since('2026-11-01T09:00:00.000Z').resolve(
+      'location-1',
+      range({ period: DashboardPeriod.LAST_7D }),
+    );
+    expect(resolved.from.toISOString()).toBe('2026-12-05T21:00:00.000Z');
+    expect(resolved.previousHasData).toBe(true);
+    expect(resolved.compareWithPrevious).toBe(true);
+  });
+
+  it('keeps the request when comparison is off by choice', async () => {
+    const resolved = await since('2026-11-01T09:00:00.000Z').resolve(
+      'location-1',
+      range({ period: DashboardPeriod.LAST_7D, compareWithPrevious: false }),
+    );
+    expect(resolved.previousHasData).toBe(true);
+    expect(resolved.compareWithPrevious).toBe(false);
+  });
+
+  it('leaves a period without data as it is and never compares', async () => {
+    const resolved = await since(null).resolve(
+      'location-1',
+      range({ period: DashboardPeriod.LAST_7D }),
+    );
+    expect(resolved.from.toISOString()).toBe('2026-12-05T21:00:00.000Z');
+    expect(resolved.dataSince).toBeNull();
+    expect(resolved.compareWithPrevious).toBe(false);
+  });
+
+  it('leaves a period that ends before the data as it is', async () => {
+    const resolved = await since('2026-12-10T09:00:00.000Z').resolve(
+      'location-1',
+      range({ period: DashboardPeriod.CUSTOM, from: '2026-11-01', to: '2026-11-30' }),
+    );
+    expect(resolved.from.toISOString()).toBe('2026-10-31T21:00:00.000Z');
+    expect(resolved.compareWithPrevious).toBe(false);
   });
 });

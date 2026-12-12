@@ -30,6 +30,8 @@ function data(over: Partial<LoyaltyReportData> = {}): LoyaltyReportData {
       timezone: 'UTC',
       currency: 'BYN',
       compareWithPrevious: true,
+      dataSince: new Date('2020-01-01T00:00:00.000Z'),
+      previousHasData: true,
     },
     movement: movement('300', '290'),
     previousMovement: movement('200', '150'),

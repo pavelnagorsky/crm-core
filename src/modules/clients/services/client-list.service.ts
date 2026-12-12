@@ -102,9 +102,13 @@ export class ClientListService {
              COUNT(*) FILTER (WHERE t.segment = ${ClientActivitySegment.GONE}::text)::int AS "gone",
              COUNT(*) FILTER (WHERE t."birthdayWeek")::int AS "birthdaysWeek",
              COUNT(*) FILTER (WHERE t."birthdayMonth")::int AS "birthdaysMonth",
-             COUNT(*) FILTER (WHERE t.segment = ${ClientActivitySegment.NO_VISITS}::text)::int AS "noVisits"
+             COUNT(*) FILTER (WHERE t.segment = ${ClientActivitySegment.NO_VISITS}::text)::int AS "noVisits",
+             COUNT(*) FILTER (
+               WHERE t.segment = ${ClientActivitySegment.NO_VISITS}::text AND t.imported
+             )::int AS "importedNoVisits"
       FROM (
         SELECT ${clientSegmentSql(today)} AS segment,
+               c."importedAt" IS NOT NULL AS imported,
                COALESCE(${birthdayWindowSql(today, ClientBirthdayWindow.WEEK)}, FALSE) AS "birthdayWeek",
                COALESCE(${birthdayWindowSql(today, ClientBirthdayWindow.MONTH)}, FALSE) AS "birthdayMonth"
         ${clientListFromSql(filter.currency)}
@@ -122,6 +126,7 @@ export class ClientListService {
       birthdaysWeek: counts.birthdaysWeek,
       birthdaysMonth: counts.birthdaysMonth,
       noVisits: counts.noVisits,
+      importedNoVisits: counts.importedNoVisits,
     };
   }
 

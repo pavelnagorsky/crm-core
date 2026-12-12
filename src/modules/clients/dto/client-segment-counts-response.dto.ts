@@ -33,6 +33,12 @@ export class ClientSegmentCountsResponseDto {
   @ApiProperty({ type: Number })
   noVisits: number;
 
+  @ApiProperty({
+    type: Number,
+    description: 'Of noVisits, the imported clients: brought from another program, no visit in Klendo yet',
+  })
+  importedNoVisits: number;
+
   static fromCounts(counts: ClientSegmentCounts): ClientSegmentCountsResponseDto {
     return Object.assign(new ClientSegmentCountsResponseDto(), counts);
   }

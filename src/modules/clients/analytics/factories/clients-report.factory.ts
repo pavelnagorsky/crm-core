@@ -123,14 +123,17 @@ export class ClientsReportFactory {
         now.active.map((active, i) => Math.max(active - now.newClients[i], 0)),
         before?.active.map((active, i) => Math.max(active - before.newClients[i], 0)),
       ),
-      // Counted over the previous period's new clients: it has no previous value and no series.
-      returnedPct: this.kpis.fromPoints({
-        unit: MetricUnit.PERCENT,
-        value: sharePct(data.returned.returned, data.returned.eligible),
-        higherIsBetter: true,
-        points: [],
-        previousPoints: [],
-      }),
+      // Counted over the previous period's new clients: it has no previous value and no series,
+      // and no value until one of them has had the 60 days.
+      returnedPct: data.returned.eligible
+        ? this.kpis.fromPoints({
+            unit: MetricUnit.PERCENT,
+            value: sharePct(data.returned.returned, data.returned.eligible),
+            higherIsBetter: true,
+            points: [],
+            previousPoints: [],
+          })
+        : null,
       avgIntervalDays: this.kpis.build(timeline, {
         unit: MetricUnit.DAYS,
         value: current.intervals.summary.avgDays,
