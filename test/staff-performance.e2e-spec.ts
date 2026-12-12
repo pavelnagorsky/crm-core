@@ -215,8 +215,8 @@ describe.skipIf(!url)('staff performance on PostgreSQL', () => {
     const loyalty = {
       loyaltyRevenue: (range: { locationId: string; from: Date; to: Date }) =>
         loyaltyAnalytics.revenue(range),
-      certificateMovement: () => Promise.resolve({ sold: MoneyUtils.decimal(0) }),
-      abonementMovement: () => Promise.resolve({ sold: MoneyUtils.decimal(0) }),
+      loyaltyRevenueByType: (range: { locationId: string; from: Date; to: Date }) =>
+        loyaltyAnalytics.revenueByType(range),
     };
     const locations = {
       getLocale: () => Promise.resolve({ timezone: 'UTC', currency: 'BYN' }),

@@ -21,8 +21,10 @@ export function avgCheck(
 }
 
 /**
- * Loyalty sales are shown in their own rows. The net loyalty adjustment is spread across
- * service and product revenue so the four rows always reconcile to total revenue.
+ * Loyalty sales are shown in their own rows, net of the money paid back at a void, from the same
+ * parts as the adjustment (`LoyaltyRevenueByType`). What was paid by certificates is the only
+ * gap between them: it is already revenue on the certificate row, so it comes off the service and
+ * product rows by their shares, and the four rows always reconcile to total revenue.
  */
 export function revenueByKind(
   services: Prisma.Decimal,

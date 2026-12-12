@@ -28,6 +28,36 @@ function snapshot(): AggregateSnapshot {
   };
 }
 
+const range = {
+  locationId: 'location-1',
+  from: new Date('2026-10-01T00:00:00Z'),
+  to: new Date('2026-10-02T00:00:00Z'),
+  granularity: SeriesGranularity.DAY,
+  timezone: 'UTC',
+};
+
+function loyaltyOf(
+  adjustment: string,
+  certificates: string,
+  abonements: string,
+) {
+  return {
+    loyaltyRevenueByType: vi.fn().mockResolvedValue({
+      adjustment: money(adjustment),
+      certificates: money(certificates),
+      abonements: money(abonements),
+    }),
+  };
+}
+
+function serviceOf(bookings: object, orders: object, loyalty: object) {
+  return new AnalyticsRevenueService(
+    bookings as BookingsAggregatesService,
+    orders as OrdersAggregatesService,
+    loyalty as LoyaltyFacade,
+  );
+}
+
 describe('AnalyticsRevenueService', () => {
   it('returns revenue by kind and averages it over completed visits', async () => {
     const bookings = { snapshot: vi.fn().mockResolvedValue(snapshot()) };
@@ -36,23 +66,9 @@ describe('AnalyticsRevenueService', () => {
         .fn()
         .mockResolvedValue([{ bucket: new Date(), revenue: money('50') }]),
     };
-    const loyalty = {
-      loyaltyRevenue: vi.fn().mockResolvedValue(money('70')),
-      certificateMovement: vi.fn().mockResolvedValue({ sold: money('60') }),
-      abonementMovement: vi.fn().mockResolvedValue({ sold: money('20') }),
-    };
-    const service = new AnalyticsRevenueService(
-      bookings as unknown as BookingsAggregatesService,
-      orders as unknown as OrdersAggregatesService,
-      loyalty as unknown as LoyaltyFacade,
-    );
-    const range = {
-      locationId: 'location-1',
-      from: new Date('2026-10-01T00:00:00Z'),
-      to: new Date('2026-10-02T00:00:00Z'),
-      granularity: SeriesGranularity.DAY,
-      timezone: 'UTC',
-    };
+    // Certificates 60 and abonements 20 sold, 10 paid by certificates.
+    const loyalty = loyaltyOf('70', '60', '20');
+    const service = serviceOf(bookings, orders, loyalty);
 
     const result = await service.forRange(range);
     const byKindTotal = result.byKind.reduce(
@@ -77,5 +93,30 @@ describe('AnalyticsRevenueService', () => {
       granularity: SeriesGranularity.DAY,
       timezone: 'UTC',
     });
+  });
+
+  it('keeps a certificate voided with the money back out of every row', async () => {
+    // A visit for 28.00, an abonement for 450.00, a certificate for 100.00 voided with 100.00 back.
+    const completed = { count: 1, revenue: money('28'), duration: 60 };
+    const bookings = {
+      snapshot: vi.fn().mockResolvedValue({
+        byStatus: new Map([[BookingStatus.COMPLETED, completed]]),
+        totalCount: 1,
+        totalRevenue: money('28'),
+        totalDuration: 60,
+      }),
+    };
+    const orders = { productSalesSeries: vi.fn().mockResolvedValue([]) };
+    const service = serviceOf(bookings, orders, loyaltyOf('450', '0', '450'));
+
+    const result = await service.forRange(range);
+
+    expect(result.total.toFixed(2)).toBe('478.00');
+    expect(result.byKind.map((row) => row.revenue.toFixed(2))).toEqual([
+      '28.00',
+      '0.00',
+      '0.00',
+      '450.00',
+    ]);
   });
 });

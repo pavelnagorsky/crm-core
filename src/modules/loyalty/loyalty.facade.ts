@@ -7,6 +7,7 @@ import { CertificateNoticeRow } from './constants/certificate-notice.include.js'
 import { CertificateUnusableReason } from './enums/certificate-unusable-reason.enum.js';
 import { LoyaltyAccountType } from './enums/loyalty-account-type.enum.js';
 import { AbonementCoverageState } from './interfaces/abonement-coverage-state.interface.js';
+import { LoyaltyRevenueByType } from './interfaces/loyalty-revenue-by-type.interface.js';
 import { AbonementRedeemedHere } from './interfaces/abonement-redeemed-here.interface.js';
 import { AbonementReserve } from './interfaces/abonement-reserve.interface.js';
 import { AbonementSaleTerms } from './interfaces/abonement-sale-terms.interface.js';
@@ -345,6 +346,11 @@ export class LoyaltyFacade {
    */
   loyaltyRevenue(range: CertificateLedgerRange): Promise<Prisma.Decimal> {
     return this.analytics.revenue(range);
+  }
+
+  /** The same adjustment with the certificate and abonement sales it is made of. */
+  loyaltyRevenueByType(range: CertificateLedgerRange): Promise<LoyaltyRevenueByType> {
+    return this.analytics.revenueByType(range);
   }
 
   expiringCounts(

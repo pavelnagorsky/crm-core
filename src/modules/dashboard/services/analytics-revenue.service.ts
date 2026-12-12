@@ -21,13 +21,7 @@ export class AnalyticsRevenueService {
   ) {}
 
   async forRange(range: AnalyticsRevenueRange): Promise<AnalyticsRevenue> {
-    const [
-      bookingSnapshot,
-      productSeries,
-      loyaltyAdjustment,
-      certificates,
-      abonements,
-    ] = await Promise.all([
+    const [bookingSnapshot, productSeries, loyalty] = await Promise.all([
       this.bookings.snapshot({
         locationIds: [range.locationId],
         from: range.from,
@@ -40,17 +34,7 @@ export class AnalyticsRevenueService {
         granularity: range.granularity,
         timezone: range.timezone,
       }),
-      this.loyalty.loyaltyRevenue({
-        locationId: range.locationId,
-        from: range.from,
-        to: range.to,
-      }),
-      this.loyalty.certificateMovement({
-        locationId: range.locationId,
-        from: range.from,
-        to: range.to,
-      }),
-      this.loyalty.abonementMovement({
+      this.loyalty.loyaltyRevenueByType({
         locationId: range.locationId,
         from: range.from,
         to: range.to,
@@ -64,8 +48,7 @@ export class AnalyticsRevenueService {
       (sum: Prisma.Decimal, row) => sum.plus(row.revenue),
       MoneyUtils.decimal(0),
     );
-    const certificateSales = certificates.sold;
-    const abonementSales = abonements.sold;
+    const loyaltyAdjustment = loyalty.adjustment;
     const total = revenue(services, products, loyaltyAdjustment);
 
     return {
@@ -78,8 +61,8 @@ export class AnalyticsRevenueService {
       byKind: revenueByKind(
         services,
         products,
-        certificateSales,
-        abonementSales,
+        loyalty.certificates,
+        loyalty.abonements,
         loyaltyAdjustment,
       ),
       bookingSnapshot,

@@ -449,6 +449,11 @@ describe.skipIf(!url)('sold products in the dashboard and analytics on PostgreSQ
         to: TO,
       });
       expect(products.revenue.plus(loyalty).toFixed(2)).toBe('130.00');
+      // The rows of «Выручка по видам» keep what was not paid back, and add up to the adjustment.
+      const byType = await w.loyalty.revenueByType({ locationId: w.location.id, from: FROM, to: TO });
+      expect(byType.certificates.toFixed(2)).toBe('60.00');
+      expect(byType.abonements.toFixed(2)).toBe('40.00');
+      expect(byType.adjustment.toFixed(2)).toBe(loyalty.toFixed(2));
     });
   });
 

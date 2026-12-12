@@ -1,6 +1,10 @@
 import { Prisma } from '@prisma/client';
 import { CertificateRevenuePart } from '../enums/certificate-revenue-part.enum.js';
-import { certificateRevenue } from './certificate-revenue.rules.js';
+import { LoyaltyAccountType } from '../enums/loyalty-account-type.enum.js';
+import {
+  certificateRevenue,
+  loyaltyRevenueByType,
+} from './certificate-revenue.rules.js';
 
 const d = (value: string) => new Prisma.Decimal(value);
 const part = (kind: CertificateRevenuePart, amount: string) => ({
@@ -67,5 +71,45 @@ describe('certificateRevenue', () => {
         part(CertificateRevenuePart.VOID_REFUND, '150.00'),
       ]).toFixed(2),
     ).toBe('50.00');
+  });
+});
+
+describe('loyaltyRevenueByType', () => {
+  const typed = (
+    part: CertificateRevenuePart,
+    type: LoyaltyAccountType,
+    amount: string,
+  ) => ({ part, type, amount: new Prisma.Decimal(amount) });
+
+  it('takes the money paid back at a void off the sales of its type', () => {
+    // Certificate 100 voided with 40 back, abonement 90 voided with 50 back, 30 paid by certificates.
+    const result = loyaltyRevenueByType([
+      typed(
+        CertificateRevenuePart.SALE,
+        LoyaltyAccountType.CERTIFICATE,
+        '100.00',
+      ),
+      typed(
+        CertificateRevenuePart.VOID_REFUND,
+        LoyaltyAccountType.CERTIFICATE,
+        '40.00',
+      ),
+      typed(CertificateRevenuePart.SALE, LoyaltyAccountType.ABONEMENT, '90.00'),
+      typed(
+        CertificateRevenuePart.VOID_REFUND,
+        LoyaltyAccountType.ABONEMENT,
+        '50.00',
+      ),
+      typed(
+        CertificateRevenuePart.REDEEMED,
+        LoyaltyAccountType.CERTIFICATE,
+        '30.00',
+      ),
+    ]);
+
+    expect(result.certificates.toFixed(2)).toBe('60.00');
+    expect(result.abonements.toFixed(2)).toBe('40.00');
+    // The sales minus what was paid by certificates.
+    expect(result.adjustment.toFixed(2)).toBe('70.00');
   });
 });

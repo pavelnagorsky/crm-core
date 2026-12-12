@@ -22,6 +22,7 @@ import { CertificateRedeemedHere } from '../interfaces/certificate-redeemed-here
 import { CertificateRevenuePartRow } from '../interfaces/certificate-revenue-part-row.interface.js';
 import { CertificateRevenueSeriesRange } from '../interfaces/certificate-revenue-series-range.interface.js';
 import { CertificateRevenueSeriesRow } from '../interfaces/certificate-revenue-series-row.interface.js';
+import { LoyaltyRevenueByType } from '../interfaces/loyalty-revenue-by-type.interface.js';
 import { LoyaltyExpiringCounts } from '../interfaces/loyalty-expiring-counts.interface.js';
 import { AbonementRedeemedHere } from '../interfaces/abonement-redeemed-here.interface.js';
 import {
@@ -29,7 +30,7 @@ import {
   abonementMovement,
   certificateMovement,
 } from '../rules/certificate-movement.rules.js';
-import { certificateRevenue } from '../rules/certificate-revenue.rules.js';
+import { certificateRevenue, loyaltyRevenueByType } from '../rules/certificate-revenue.rules.js';
 import { certificateToday } from '../rules/certificate-validity.rules.js';
 
 /** Naive UTC `timestamp` columns are compared with UTC bounds as timestamps. */
@@ -224,6 +225,31 @@ export class LoyaltyAnalyticsService {
     );
   }
 
+  /**
+   * The adjustment and, by type, the sales it is made of: sold minus the money paid back at a
+   * void. Both from the same parts, so the revenue rows by kind always add up to the revenue.
+   */
+  async revenueByType(
+    range: CertificateLedgerRange,
+    client: Prisma.TransactionClient = this.db,
+  ): Promise<LoyaltyRevenueByType> {
+    const rows = await client.$queryRaw<
+      Array<{ part: CertificateRevenuePart; type: LoyaltyAccountType; amount: string }>
+    >(Prisma.sql`
+      WITH parts AS (${this.partsSql(range)})
+      SELECT part, type, COALESCE(SUM(amount), 0)::text AS amount
+      FROM parts
+      GROUP BY part, type
+    `);
+    return loyaltyRevenueByType(
+      rows.map((row) => ({
+        part: row.part,
+        type: row.type,
+        amount: MoneyUtils.decimal(row.amount),
+      })),
+    );
+  }
+
   /** The same adjustment per bucket of the dashboard series; buckets without movement are absent. */
   async revenueSeries(
     range: CertificateRevenueSeriesRange,
@@ -253,8 +279,8 @@ export class LoyaltyAnalyticsService {
   }
 
   /**
-   * Unsigned rows `(part, at, amount)` of the three parts of the adjustment, by the moment each
-   * happened (`occurredAt`):
+   * Unsigned rows `(part, type, at, amount)` of the three parts of the adjustment, by the moment
+   * each    * happened (`occurredAt`):
    *  - SALE: ISSUE lines of the location; a sale voided as a whole (its order VOIDED) is not revenue.
    *  - REDEEMED: active CERTIFICATE payment records minus active refunds to certificates (the
    *    journal records, so a replaced or cancelled payment is gone from the period it was in).
@@ -266,6 +292,7 @@ export class LoyaltyAnalyticsService {
   private partsSql(range: CertificateLedgerRange): Prisma.Sql {
     return Prisma.sql`
       SELECT ${CertificateRevenuePart.SALE}::text AS part,
+             ${LoyaltyAccountType.CERTIFICATE}::text AS type,
              e."occurredAt" AS at,
              e."amount" AS amount
       FROM "LoyaltyEntry" e
@@ -280,6 +307,7 @@ export class LoyaltyAnalyticsService {
         AND e."occurredAt" < ${utc(range.to)}
       UNION ALL
       SELECT ${CertificateRevenuePart.SALE}::text,
+             ${LoyaltyAccountType.ABONEMENT}::text,
              i."occurredAt",
              i."lineTotal"
       FROM "OrderItem" i
@@ -293,6 +321,7 @@ export class LoyaltyAnalyticsService {
         AND i."occurredAt" < ${utc(range.to)}
       UNION ALL
       SELECT ${CertificateRevenuePart.REDEEMED}::text,
+             ${LoyaltyAccountType.CERTIFICATE}::text,
              p."occurredAt",
              CASE WHEN p."type"::text = 'PAYMENT' THEN p."amount" ELSE -p."amount" END
       FROM "Payment" p
@@ -304,6 +333,7 @@ export class LoyaltyAnalyticsService {
         AND p."occurredAt" < ${utc(range.to)}
       UNION ALL
       SELECT ${CertificateRevenuePart.VOID_REFUND}::text,
+             a."type"::text,
              e."occurredAt",
              e."refundAmount"
       FROM "LoyaltyEntry" e
