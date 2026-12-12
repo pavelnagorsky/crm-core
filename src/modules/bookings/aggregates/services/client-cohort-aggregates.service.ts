@@ -29,7 +29,8 @@ export class ClientCohortAggregatesService {
 
   /**
    * Completed-visit cohort for [from, to). A visit is "new" when it is the client's
-   * first completed visit ever; later completed visits are "returning". Rank is computed
+   * first completed visit ever and the client was not imported (an imported client is an
+   * old client of the salon); other completed visits are "returning". Rank is computed
    * from history before `to`, then the window is applied - filtering the window first
    * would mark every client's first in-range visit as new.
    * The grand total row is the summary and each bucket row is the series. A previous
@@ -149,8 +150,8 @@ export class ClientCohortAggregatesService {
 
   private cohortAggregates(): Prisma.Sql {
     return Prisma.sql`
-      COUNT(*) FILTER (WHERE visit_rank = 1)::bigint AS "newVisits",
-      COUNT(*) FILTER (WHERE visit_rank > 1)::bigint AS "returningVisits",
+      COUNT(*) FILTER (WHERE visit_rank = 1 AND NOT imported)::bigint AS "newVisits",
+      COUNT(*) FILTER (WHERE visit_rank > 1 OR imported)::bigint AS "returningVisits",
       COUNT(DISTINCT "clientId")::bigint AS "activeClients",
       COALESCE(SUM(revenue), 0)::text AS revenue
     `;
@@ -175,7 +176,8 @@ export class ClientCohortAggregatesService {
           b."locationId",
           b."startAt",
           item_totals.revenue AS revenue,
-          ROW_NUMBER() OVER (PARTITION BY b."clientId" ORDER BY b."startAt" ASC, b."id" ASC) AS visit_rank
+          ROW_NUMBER() OVER (PARTITION BY b."clientId" ORDER BY b."startAt" ASC, b."id" ASC) AS visit_rank,
+          c."importedAt" IS NOT NULL AS imported
         FROM "Booking" b
         JOIN "Client" c ON c."id" = b."clientId"
         ${bookingItemTotalsJoin()}

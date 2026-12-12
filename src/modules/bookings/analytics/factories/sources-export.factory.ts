@@ -41,7 +41,7 @@ export class SourcesExportFactory {
           ['Просмотры', tiles.views],
           ['Онлайн-записи', tiles.onlineBookings.kpi],
           ['Пришли', tiles.came.kpi],
-          ['Новые клиенты', tiles.newClients.kpi],
+          ['Записались впервые', tiles.newClients.kpi],
           ['Выручка онлайн', tiles.onlineRevenue.kpi],
         ],
         range,
@@ -69,7 +69,7 @@ export class SourcesExportFactory {
           'Записи',
           'Из просмотров в запись, %',
           'Пришли',
-          'Новые клиенты',
+          'Записались впервые',
           `Выручка, ${dto.currency}`,
         ],
         rows:

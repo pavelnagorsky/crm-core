@@ -49,6 +49,8 @@ export class PublicPhoneVerificationController {
 
   @ApiOperation({
     summary: 'Send an SMS code to confirm the phone of an online booking',
+    description:
+      'Without verificationId, within the pause after the last SMS, the newest live code of the phone at this location is returned as CODE_SENT without a new SMS (a reloaded page). PHONE_CODE_TOO_EARLY only when there is no such code.',
   })
   @ApiOkResponse({ type: ApiResponse(PhoneVerificationResponseDto) })
   @ApiNotFoundResponse({ description: 'Location not found' })

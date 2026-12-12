@@ -22,7 +22,8 @@ export class ClientReportAggregatesService {
   constructor(private readonly db: DatabaseService) {}
 
   /**
-   * New clients (first visit in the brand, at the location, in [from, to)) who came again within `days`.
+   * New clients (first visit in the brand, not imported, at the location, in [from, to)) who came again within
+   * `days`.
    * Clients whose `days` have not passed by `now` are left out: they could still come.
    */
   async returnedWithin(
@@ -44,7 +45,7 @@ export class ClientReportAggregatesService {
                  )
                )::bigint AS returned
         FROM visits v
-        WHERE v.rn = 1
+        WHERE v.rn = 1 AND NOT v.imported
           AND v."startAt" >= ${range.from}::timestamptz AT TIME ZONE 'UTC'
           AND v."startAt" <  ${range.to}::timestamptz AT TIME ZONE 'UTC'
           AND ${this.atLocations(range)}
@@ -132,7 +133,7 @@ export class ClientReportAggregatesService {
                ${within(d60)} AS returned60,
                ${within(d90)} AS returned90
         FROM visits v
-        WHERE v.rn = 1
+        WHERE v.rn = 1 AND NOT v.imported
           AND v."startAt" >= ${range.from}::timestamptz AT TIME ZONE 'UTC'
           AND ${this.atLocations(range)}
         GROUP BY 1
@@ -162,7 +163,7 @@ export class ClientReportAggregatesService {
                COUNT(DISTINCT v."clientId")::bigint AS "newClients"
         FROM visits v
         JOIN "BookingItem" i ON i."bookingId" = v."bookingId"
-        WHERE v.rn = 1
+        WHERE v.rn = 1 AND NOT v.imported
           AND v."startAt" >= ${range.from}::timestamptz AT TIME ZONE 'UTC'
           AND ${this.atLocations(range)}
         GROUP BY i."staffId"
@@ -242,7 +243,10 @@ export class ClientReportAggregatesService {
     return new Map(rows.map((row) => [row.clientId, row.staffName]));
   }
 
-  /** The completed visits of the brand's clients before `before`, numbered per client. */
+  /**
+   * The completed visits of the brand's clients before `before`, numbered per client. A client is new on
+   * visit 1 unless imported: an imported client is an old client of the salon.
+   */
   private visitsCte(range: ClientReportRange, before: Date): Prisma.Sql {
     const brandLocations = range.brandLocationIds.length
       ? Prisma.sql`v0."locationId" IN (${Prisma.join(range.brandLocationIds)})`
@@ -251,7 +255,8 @@ export class ClientReportAggregatesService {
       WITH visits AS (
         SELECT v0."id" AS "bookingId", v0."clientId", v0."locationId", v0."startAt",
                ROW_NUMBER() OVER w AS rn,
-               LAG(v0."startAt") OVER w AS "prevStart"
+               LAG(v0."startAt") OVER w AS "prevStart",
+               c."importedAt" IS NOT NULL AS imported
         FROM "Booking" v0
         JOIN "Client" c ON c."id" = v0."clientId"
         WHERE c."brandId" = ${range.brandId}

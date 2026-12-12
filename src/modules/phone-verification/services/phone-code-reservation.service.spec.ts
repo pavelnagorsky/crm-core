@@ -74,4 +74,35 @@ describe('PhoneCodeReservationService', () => {
     expect(result.state).toBe(PhoneVerificationState.UNAVAILABLE);
     expect(sms).toBeNull();
   });
+
+  it('shows the live code again without an SMS when a reloaded page asks within the pause', async () => {
+    const { service, tx } = setup();
+    const sentAt = new Date(Date.now() - 20_000);
+    const expiresAt = new Date(Date.now() + 9 * 60_000);
+    tx.phoneCodeSms.findFirst.mockResolvedValue({ createdAt: sentAt });
+    tx.phoneVerification.findFirst.mockResolvedValue({
+      id: 'live-1',
+      expiresAt,
+      requestAllowedAt: null,
+    });
+
+    const { result, sms } = await service.reserve(input, tx as never);
+
+    expect(result.state).toBe(PhoneVerificationState.CODE_SENT);
+    expect(result.verificationId).toBe('live-1');
+    expect(result.expiresAt).toBe(expiresAt);
+    expect(result.resendAt?.getTime()).toBeGreaterThan(Date.now());
+    expect(sms).toBeNull();
+    expect(tx.phoneCodeSms.create).not.toHaveBeenCalled();
+  });
+
+  it('answers «too early» within the pause when the phone has no live code at this location', async () => {
+    const { service, tx } = setup();
+    tx.phoneCodeSms.findFirst.mockResolvedValue({ createdAt: new Date(Date.now() - 20_000) });
+
+    await expect(service.reserve(input, tx as never)).rejects.toMatchObject({
+      errorCode: 'PHONE_CODE_TOO_EARLY',
+    });
+    expect(tx.phoneCodeSms.create).not.toHaveBeenCalled();
+  });
 });

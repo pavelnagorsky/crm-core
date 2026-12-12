@@ -499,12 +499,6 @@ export class BookingsAggregatesService {
     }));
   }
 
-  /**
-   * Completed-visit cohort for [from, to). A visit is "new" when it is the client's
-   * first completed visit ever; later completed visits are "returning". Rank is computed
-   * from history before `to`, then the window is applied - filtering the window first
-   * would mark every client's first in-range visit as new.
-
   /** Completed visit in `range` whose id equals `bookingId`. Embedded in the order scan. */
   completedBookingExists(
     range: AggregateRange,

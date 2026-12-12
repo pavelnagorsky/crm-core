@@ -56,7 +56,17 @@ export class PhoneCodeReservationService {
         tx,
       );
     const current = await this.current(input, now, tx);
-    await this.assertPause(phone, now, tx);
+    const pauseUntil = await this.pauseUntil(phone, now, tx);
+    if (pauseUntil) {
+      // A reloaded page forgot its attempt: the live code of this phone and location shows again.
+      const live = current ? null : await this.live(input, now, tx);
+      if (live) return this.resumed(live, pauseUntil);
+      throw new AppException(
+        ErrorCode.PHONE_CODE_TOO_EARLY,
+        HttpStatus.TOO_MANY_REQUESTS,
+        { resendAt: pauseUntil.toISOString() },
+      );
+    }
     const platform = await this.countPlatform(input, now, tx);
     if (platform === null)
       return current
@@ -120,23 +130,54 @@ export class PhoneCodeReservationService {
     });
   }
 
-  private async assertPause(
+  /** The end of the pause after the last SMS to the phone, or null when a new SMS may go. */
+  private async pauseUntil(
     phone: string,
     now: Date,
     tx: Prisma.TransactionClient,
-  ): Promise<void> {
+  ): Promise<Date | null> {
     const last = await tx.phoneCodeSms.findFirst({
       where: { ...COUNTED, phone },
       orderBy: { createdAt: 'desc' },
     });
-    if (!last) return;
+    if (!last) return null;
     const resendAt = new Date(last.createdAt.getTime() + RESEND_PAUSE_MS);
-    if (resendAt > now)
-      throw new AppException(
-        ErrorCode.PHONE_CODE_TOO_EARLY,
-        HttpStatus.TOO_MANY_REQUESTS,
-        { resendAt: resendAt.toISOString() },
-      );
+    return resendAt > now ? resendAt : null;
+  }
+
+  /** The newest attempt of the phone at the location whose code still works. */
+  private async live(
+    { phone, locationId }: StartPhoneVerification,
+    now: Date,
+    tx: Prisma.TransactionClient,
+  ): Promise<PhoneVerification | null> {
+    return tx.phoneVerification.findFirst({
+      where: {
+        phone,
+        locationId,
+        status: PhoneVerificationStatus.ACTIVE,
+        expiresAt: { gt: now },
+        createdAt: { gte: new Date(now.getTime() - REQUEST_WINDOW_MS) },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /** The live attempt as it is, without a new SMS: the guest types the code already sent. */
+  private resumed(
+    live: PhoneVerification,
+    resendAt: Date,
+  ): ReservedPhoneCode {
+    return {
+      result: {
+        ...verificationResult(PhoneVerificationState.CODE_SENT),
+        verificationId: live.id,
+        expiresAt: live.expiresAt,
+        resendAt,
+        canRequestWithoutCodeAt: live.requestAllowedAt,
+      },
+      sms: null,
+    };
   }
 
   /** SMS of the platform in the last day, or null when any limit is used up. */

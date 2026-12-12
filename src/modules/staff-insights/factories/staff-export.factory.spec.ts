@@ -84,7 +84,7 @@ describe('StaffExportFactory', () => {
     expect(text).toContain('Салон|72');
     expect(text).toContain('Ольга|Стрижка|720|80');
     expect(text).toContain('Ольга|Товары|80');
-    expect(text).toContain('Ольга|Новые клиенты, %||13.3');
+    expect(text).toContain('Ольга|Пришли впервые, %||13.3');
   });
 
   it('drops the change of revenue when the comparison is off', async () => {

@@ -27,19 +27,19 @@ export class ClientsExportFactory {
         'Показатели',
         [
           ['Клиенты', tiles.clients],
-          ['Новые', tiles.newClients],
-          ['Вернувшиеся', tiles.returningClients],
+          ['Пришли впервые', tiles.newClients],
+          ['Пришли снова', tiles.returningClients],
           ['Вернулись за 60 дней', tiles.returnedPct],
           ['Между визитами', tiles.avgIntervalDays],
         ],
         range,
       ),
       {
-        title: 'Новые и вернувшиеся',
+        title: 'Пришли впервые и снова',
         header: [
           'Период',
-          'Новые',
-          'Вернувшиеся',
+          'Пришли впервые',
+          'Пришли снова',
           ...(compare ? ['Всего в прошлом периоде'] : []),
         ],
         rows: dto.series.map((bucket) => [

@@ -25,8 +25,8 @@ export class StaffExportFactory {
       'Показатели',
       [
         ['Загрузка', tiles.avgOccupancyPct],
-        ['Повторные клиенты', tiles.repeatPct],
-        ['Новые клиенты', tiles.newClients],
+        ['Пришли снова', tiles.repeatPct],
+        ['Пришли впервые', tiles.newClients],
         ['Отмены и неявки', tiles.cancelNoShowPct],
       ],
       range,
@@ -63,8 +63,8 @@ export class StaffExportFactory {
         'Визиты',
         `Средний чек, ${dto.currency}`,
         'Загрузка, %',
-        'Новые клиенты',
-        'Повторные, %',
+        'Пришли впервые',
+        'Пришли снова, %',
         'Отмены и неявки',
         'Отмены и неявки, %',
         'Рейтинг',
@@ -140,7 +140,7 @@ export class StaffExportFactory {
             service.sharePct,
           ]),
           [name, 'Товары', member.productsAmount, null],
-          [name, 'Новые клиенты, %', null, member.newClientsPct],
+          [name, 'Пришли впервые, %', null, member.newClientsPct],
         ];
       }),
     };
