@@ -267,9 +267,9 @@ export class AbonementReadService {
           _sum: { balance: true },
           _count: { _all: true },
         }),
-        this.db.loyaltyEntry.aggregate({
+        this.db.abonementDetails.aggregate({
           where: { account: active },
-          _sum: { value: true },
+          _sum: { valueLeft: true },
         }),
         this.db.loyaltyAccount.count({
           where: { ...account, ...NOT_STARTED_WHERE },
@@ -306,7 +306,7 @@ export class AbonementReadService {
       currency: range.currency,
       outstanding: {
         visits: (outstanding._sum.balance ?? ZERO).toNumber(),
-        value: value._sum.value ?? ZERO,
+        value: value._sum.valueLeft ?? ZERO,
       },
       active: { count: outstanding._count._all, notStarted },
       frozen: { count: frozen },

@@ -272,6 +272,7 @@ describe.skipIf(!url)('Lock order on PostgreSQL', () => {
             validityUnit: ValidityUnit.MONTH,
             freezeMaxTimes: 2,
             freezeMaxDays: 30,
+            valueLeft: 0,
           },
         },
         locations: { create: [{ locationId: location.id }] },

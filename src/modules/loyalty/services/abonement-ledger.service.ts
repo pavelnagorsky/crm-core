@@ -123,6 +123,7 @@ export class AbonementLedgerService implements AccountLedgerPart {
             validityUnit: terms.validityUnit,
             freezeMaxTimes: terms.freezeMaxTimes,
             freezeMaxDays: terms.freezeMaxDays,
+            valueLeft: plan.value,
           },
         },
         counters: {
@@ -489,7 +490,7 @@ export class AbonementLedgerService implements AccountLedgerPart {
     return details;
   }
 
-  /** Counters and the money left (sum of `value`) of a locked abonement. */
+  /** Counters and the money left of a locked abonement. */
   private async state(
     tx: Tx,
     account: { id: string; status: LoyaltyAccountStatus; balance: Prisma.Decimal },
@@ -499,14 +500,11 @@ export class AbonementLedgerService implements AccountLedgerPart {
       orderBy: { sortOrder: 'asc' },
       select: { id: true, balance: true, visitPrice: true },
     });
-    const value = await tx.loyaltyEntry.aggregate({
-      where: { accountId: account.id },
-      _sum: { value: true },
-    });
+    const { valueLeft } = await this.details(tx, account.id);
     return {
       status: account.status,
       balance: account.balance,
-      value: value._sum.value ?? new Prisma.Decimal(0),
+      value: valueLeft,
       counters,
     };
   }
@@ -608,7 +606,7 @@ export class AbonementLedgerService implements AccountLedgerPart {
     );
   }
 
-  /** The account and every counter whose balance the plan changed. */
+  /** The account, the money left and every counter whose balance the plan changed. */
   private async save(
     tx: Tx,
     accountId: string,
@@ -623,6 +621,11 @@ export class AbonementLedgerService implements AccountLedgerPart {
           where: { id: counter.id },
           data: { balance: counter.balance },
         });
+    if (!before.value.equals(plan.value))
+      await tx.abonementDetails.update({
+        where: { accountId },
+        data: { valueLeft: plan.value },
+      });
     return this.journal.saveState(tx, accountId, plan, data);
   }
 }

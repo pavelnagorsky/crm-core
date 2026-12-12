@@ -74,6 +74,7 @@ export function abonementRow(
       validityUnit: ValidityUnit.MONTH,
       freezeMaxTimes: 2,
       freezeMaxDays: 30,
+      valueLeft: d('450.00'),
       template: { id: 't1', name: 'Массаж спины ×10' },
     },
     counters: [

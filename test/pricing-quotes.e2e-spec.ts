@@ -362,6 +362,7 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
             validityUnit: ValidityUnit.MONTH,
             freezeMaxTimes: 2,
             freezeMaxDays: 30,
+            valueLeft: 0,
           },
         },
         locations: { create: [{ locationId: location.id }] },

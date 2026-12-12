@@ -213,6 +213,7 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
             validityUnit: ValidityUnit.MONTH,
             freezeMaxTimes: 2,
             freezeMaxDays: 30,
+            valueLeft: 0,
           },
         },
       },
@@ -291,7 +292,11 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
     };
     const releaseEvents = () =>
       tx.domainEvent.findMany({
-        where: { type: BookingUpdated.type, subjectType: AuditEntity.BOOKING },
+        where: {
+          type: BookingUpdated.type,
+          subjectType: AuditEntity.BOOKING,
+          brandId: brand.id,
+        },
         orderBy: { occurredAt: 'asc' },
       });
     return { bus, maria, olga, account, booking, publish, itemOf, releaseEvents };

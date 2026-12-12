@@ -29,6 +29,7 @@
     "template:reviews-import": "tsx scripts/build-reviews-import-template.ts",
     "events:replay": "tsx scripts/replay-domain-event.ts",
     "payroll:convergence": "tsx scripts/payroll-convergence.ts",
+    "ledger:convergence": "tsx scripts/ledger-convergence.ts",
     "client-activity:backfill": "tsx scripts/client-activity-backfill.ts"
   },
   "dependencies": {

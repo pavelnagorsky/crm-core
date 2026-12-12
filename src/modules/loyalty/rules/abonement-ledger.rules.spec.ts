@@ -313,3 +313,52 @@ describe('abonement journal', () => {
     ).toBe(ErrorCode.ABONEMENT_CLOSED.code);
   });
 });
+
+describe('money left of a plan', () => {
+  /** `valueLeft` the service saves equals the money before plus every line it writes. */
+  const converges = (before: AbonementLedgerState, plan: AbonementLedgerPlan) =>
+    expect(
+      plan.value.toFixed(2),
+    ).toBe(
+      plan.entries
+        .reduce((sum, entry) => sum.plus(entry.value), before.value)
+        .toFixed(2),
+    );
+
+  it('matches the journal after every operation of a life', () => {
+    const issue = planAbonementIssue(d('450'), 10);
+    converges(state([], '0'), issue);
+    let current = state(
+      [
+        { id: 'a', balance: 6, visitPrice: '40.00' },
+        { id: 'b', balance: 4, visitPrice: '52.50' },
+      ],
+      issue.value.toString(),
+    );
+    const steps: ((from: AbonementLedgerState) => AbonementLedgerPlan | null)[] = [
+      (from) => planAbonementMark(from, LoyaltyEntryKind.START),
+      (from) => planAbonementVisit(from, 'a', d('40.00')),
+      (from) => planAbonementWriteOff(from, 'b', 2),
+      (from) => planAbonementVisitReversal(from, 'a', d('40.00')),
+      (from) => planAbonementMark(from, LoyaltyEntryKind.FREEZE),
+      (from) => planAbonementExpire(from, new Map([['a', 1]])),
+      (from) => planAbonementVisitReversal(from, 'b', d('52.50'), true),
+      (from) => planAbonementExpire(from),
+      (from) =>
+        planAbonementExtend(from, [
+          { counterId: 'a', visits: 6, value: d('240.00') },
+          { counterId: 'b', visits: 2, value: d('105.00') },
+        ]),
+      (from) => planAbonementVisit(from, 'b', d('52.50')),
+      (from) => planAbonementVoid(from),
+    ];
+    for (const step of steps) {
+      const plan = step(current);
+      if (!plan) continue;
+      converges(current, plan);
+      current = next(plan);
+    }
+    expect(current.status).toBe(VOIDED);
+    expect(current.value.toFixed(2)).toBe('0.00');
+  });
+});

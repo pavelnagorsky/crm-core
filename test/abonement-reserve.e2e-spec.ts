@@ -163,6 +163,7 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
               validityUnit: ValidityUnit.MONTH,
               freezeMaxTimes: 0,
               freezeMaxDays: 0,
+              valueLeft: 0,
             },
           },
         },

@@ -1572,6 +1572,7 @@ model LoyaltyAccount {
   @@index([type, status, validUntil])
   @@index([templateId])
   @@index([orderId])
+  @@index([soldLocationId, type])
 }
 
 /// An abonement kind the brand sells (docs/loyalty-stage3-api.md, section 1). Range CHECKs live in raw SQL.
@@ -1675,6 +1676,8 @@ model AbonementDetails {
   validityUnit   ValidityUnit
   freezeMaxTimes Int
   freezeMaxDays  Int
+  /// Money left: the sum of `value` of the account's journal lines, written with every line.
+  valueLeft      Decimal              @db.Decimal(10, 2)
 
   account  LoyaltyAccount    @relation(fields: [accountId], references: [id], onDelete: Cascade)
   template AbonementTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)

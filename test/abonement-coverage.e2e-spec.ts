@@ -197,6 +197,7 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
               validityUnit: ValidityUnit.MONTH,
               freezeMaxTimes: 2,
               freezeMaxDays: 30,
+              valueLeft: 0,
             },
           },
         },
