@@ -15,6 +15,7 @@ import { PaymentReference } from '../../compute/payment-reference.js';
 import { PAYMENT_DATE_FUTURE_TOLERANCE_MS } from '../../constants/payment-date-tolerance.js';
 import { ConfirmPaymentInput } from '../../interfaces/confirm-payment-input.interface.js';
 import { ConfirmPaymentResult } from '../../interfaces/confirm-payment-result.interface.js';
+import { PaymentToApply } from '../../interfaces/payment-to-apply.interface.js';
 import { SubscriptionEventService } from '../../subscriptions/services/subscription-event.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { PaymentProviderRegistry } from '../payment-provider.registry.js';
@@ -22,7 +23,7 @@ import { PaymentApplicationService } from './payment-application.service.js';
 import { SubscriptionPaymentService } from './subscription-payment.service.js';
 
 /** A payment in one of these may still become PAID (plan section 4.2). */
-const CONFIRMABLE_STATUSES = [
+const CONFIRMABLE_STATUSES: SubscriptionPaymentStatus[] = [
   SubscriptionPaymentStatus.PENDING,
   SubscriptionPaymentStatus.CANCELED,
   SubscriptionPaymentStatus.EXPIRED,
@@ -82,28 +83,39 @@ export class PaymentConfirmationService {
     }
 
     return this.subscriptions.withLock(payment.brandId, async (locked, tx) => {
-      const { count } = await tx.subscriptionPayment.updateMany({
-        where: { id, status: { in: CONFIRMABLE_STATUSES } },
-        data: {
-          status: SubscriptionPaymentStatus.PAID,
-          paidAt: input.paidAt,
-          confirmedAt: now,
-          method: input.method,
-          externalId: input.externalId ?? undefined,
-          reference: input.reference ?? undefined,
-          adminNote: input.adminNote ?? undefined,
-          providerData: input.providerData,
-          confirmedById: input.actor.id,
-          failureReason: null,
-        },
-      });
-      const paid = await tx.subscriptionPayment.findUniqueOrThrow({
+      // Read again under the lock: a concurrent confirmation may have applied it already.
+      const current = await tx.subscriptionPayment.findUniqueOrThrow({
         where: { id },
       });
-      if (!count) return { payment: paid, applied: false };
+      if (!CONFIRMABLE_STATUSES.includes(current.status))
+        return { payment: current, applied: false };
+      const persist: PaymentToApply['persist'] = (period) =>
+        tx.subscriptionPayment.update({
+          where: { id, status: { in: CONFIRMABLE_STATUSES } },
+          data: {
+            ...period,
+            status: SubscriptionPaymentStatus.PAID,
+            paidAt: input.paidAt,
+            confirmedAt: now,
+            method: input.method,
+            externalId: input.externalId ?? undefined,
+            reference: input.reference ?? undefined,
+            adminNote: input.adminNote ?? undefined,
+            providerData: input.providerData,
+            confirmedById: input.actor.id,
+            failureReason: null,
+          },
+        });
       const applied = await this.application.apply(
         locked,
-        paid,
+        {
+          terms: {
+            planId: current.planId,
+            billingPeriod: current.billingPeriod,
+            paidAt: input.paidAt,
+          },
+          persist,
+        },
         input.actor,
         tx,
         now,

@@ -3,8 +3,11 @@ import {
   BillingPeriod,
   Prisma,
   SubscriptionEventType,
+  SubscriptionPayment,
   SubscriptionPaymentProvider,
 } from '@prisma/client';
+import { ComplimentaryLength } from '../../interfaces/complimentary-length.type.js';
+import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import {
   BILLING_SETTINGS,
@@ -46,16 +49,43 @@ describe('SubscriptionPeriodService', () => {
   describe('applyPayment', () => {
     const actor = BillingActors.admin('admin-1');
 
+    /** project + applyPayment, as PaymentApplicationService runs them; returns the period. */
+    async function applyPaid(
+      sub: SubscriptionWithPlan,
+      paid: SubscriptionPayment,
+      now: Date,
+      complimentary?: ComplimentaryLength,
+    ) {
+      const projection = await service.project(
+        sub,
+        {
+          planId: paid.planId,
+          billingPeriod: paid.billingPeriod,
+          paidAt: paid.paidAt ?? now,
+        },
+        tx as never,
+        now,
+        complimentary,
+      );
+      await service.applyPayment(
+        sub,
+        paid,
+        projection,
+        actor,
+        tx as never,
+        complimentary,
+      );
+      return projection.period;
+    }
+
     it('a payment during the trial continues from the trial end', async () => {
       const now = new Date('2026-11-20T09:00:00Z');
-      const result = await service.applyPayment(
+      const result = await applyPaid(
         subscription({
           graceExtendedUntil: minsk('2026-12-07'),
           graceExtendedFor: minsk('2026-12-01'),
         }),
         payment({ paidAt: now }),
-        actor,
-        tx as never,
         now,
       );
 
@@ -102,13 +132,7 @@ describe('SubscriptionPeriodService', () => {
         accessEndsAt: minsk('2027-01-31'),
       });
 
-      const result = await service.applyPayment(
-        paid,
-        payment({ paidAt: now }),
-        actor,
-        tx as never,
-        now,
-      );
+      const result = await applyPaid(paid, payment({ paidAt: now }), now);
 
       expect(result).toMatchObject({
         periodStart: minsk('2027-01-31'),
@@ -129,13 +153,7 @@ describe('SubscriptionPeriodService', () => {
         accessEndsAt: minsk('2027-01-31'),
       });
 
-      const result = await service.applyPayment(
-        paid,
-        payment({ paidAt }),
-        actor,
-        tx as never,
-        paidAt,
-      );
+      const result = await applyPaid(paid, payment({ paidAt }), paidAt);
 
       expect(result).toMatchObject({
         periodStart: minsk('2027-02-10'),
@@ -156,7 +174,7 @@ describe('SubscriptionPeriodService', () => {
         accessEndsAt: minsk('2027-01-01'),
       });
 
-      const result = await service.applyPayment(
+      const result = await applyPaid(
         paid,
         payment({
           planId: PRO.id,
@@ -164,8 +182,6 @@ describe('SubscriptionPeriodService', () => {
           amount: new Prisma.Decimal('59.00'),
           paidAt: now,
         }),
-        actor,
-        tx as never,
         now,
       );
 
@@ -201,11 +217,9 @@ describe('SubscriptionPeriodService', () => {
         accessEndsAt: minsk('2027-01-01'),
       });
 
-      const result = await service.applyPayment(
+      const result = await applyPaid(
         paid,
         payment({ planId: NO_PRICES.id, paidAt: now }),
-        actor,
-        tx as never,
         now,
       );
 
@@ -220,7 +234,7 @@ describe('SubscriptionPeriodService', () => {
 
     it('a complimentary extension records PERIOD_EXTENDED with the admin note', async () => {
       const now = new Date('2026-11-20T09:00:00Z');
-      const result = await service.applyPayment(
+      const result = await applyPaid(
         subscription({ planId: START.id, plan: withoutPrices(START) }),
         payment({
           provider: SubscriptionPaymentProvider.COMPLIMENTARY,
@@ -228,8 +242,6 @@ describe('SubscriptionPeriodService', () => {
           adminNote: 'goodwill',
           paidAt: now,
         }),
-        actor,
-        tx as never,
         now,
         { days: 10 },
       );
@@ -248,11 +260,9 @@ describe('SubscriptionPeriodService', () => {
     it('rejects a period that ends before it starts', async () => {
       const now = new Date('2026-11-20T09:00:00Z');
       await expect(
-        service.applyPayment(
+        applyPaid(
           subscription({ planId: START.id, plan: withoutPrices(START) }),
           payment({ paidAt: now }),
-          actor,
-          tx as never,
           now,
           { until: minsk('2026-11-25') },
         ),

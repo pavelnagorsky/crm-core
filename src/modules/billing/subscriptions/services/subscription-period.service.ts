@@ -13,8 +13,9 @@ import { SubscriptionStateCalculator } from '../../compute/subscription-state.ca
 import { GRACE_EXTENSION_RESET } from '../../constants/grace-extension-reset.js';
 import { SubscriptionState } from '../../enums/subscription-state.enum.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
-import { BillingPeriodResult } from '../../interfaces/billing-period-result.interface.js';
 import { ComplimentaryLength } from '../../interfaces/complimentary-length.type.js';
+import { PaymentProjection } from '../../interfaces/payment-projection.interface.js';
+import { PaymentTerms } from '../../interfaces/payment-terms.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
@@ -34,39 +35,50 @@ export class SubscriptionPeriodService {
   ) {}
 
   /**
-   * Applies a PAID payment (plan section 4.2). Knows nothing about the provider.
-   * A different plan with a paid remainder converts the remainder first (4.4).
+   * The period a payment buys (plan section 4.2), before anything is written: the payment row
+   * is stored PAID together with this period. A different plan with a paid remainder converts
+   * the remainder first (4.4).
    */
-  async applyPayment(
+  async project(
     subscription: SubscriptionWithPlan,
-    payment: SubscriptionPayment,
-    actor: BillingActor,
+    terms: PaymentTerms,
     tx: Tx,
     now = new Date(),
     complimentary?: ComplimentaryLength,
-  ): Promise<BillingPeriodResult> {
+  ): Promise<PaymentProjection> {
     const settings = await this.settings.read(tx);
     const plans = await this.plans.findAllCached();
-    const { period, convertedPaidUntil, conversionFailed } =
-      PaymentProjectionCalculator.project(
-        subscription,
-        {
-          plan: plans.find((p) => p.id === payment.planId) ?? null,
-          billingPeriod: payment.billingPeriod,
-          paidAt: payment.paidAt ?? now,
-          complimentary,
-        },
-        plans,
-        settings,
-        now,
-      );
-    if (conversionFailed)
+    const projection = PaymentProjectionCalculator.project(
+      subscription,
+      {
+        plan: plans.find((p) => p.id === terms.planId) ?? null,
+        billingPeriod: terms.billingPeriod,
+        paidAt: terms.paidAt,
+        complimentary,
+      },
+      plans,
+      settings,
+      now,
+    );
+    if (projection.conversionFailed)
       this.logger.warn(
-        `Payment ${payment.id}: no price to convert the remainder of ${subscription.brandId}, applied without conversion`,
+        `Brand ${subscription.brandId}: no price to convert the remainder, the payment is applied without conversion`,
       );
+    const { period } = projection;
     if (period.periodEnd <= period.periodStart)
       throw new BadRequestException('The period must end after it starts');
+    return projection;
+  }
 
+  /** Moves the subscription by a stored PAID payment and its projection, with the history event. */
+  async applyPayment(
+    subscription: SubscriptionWithPlan,
+    payment: SubscriptionPayment,
+    { period, convertedPaidUntil }: PaymentProjection,
+    actor: BillingActor,
+    tx: Tx,
+    complimentary?: ComplimentaryLength,
+  ): Promise<void> {
     await tx.subscription.update({
       where: { id: subscription.id },
       data: {
@@ -98,7 +110,6 @@ export class SubscriptionPeriodService {
       },
       tx,
     );
-    return period;
   }
 
   /**

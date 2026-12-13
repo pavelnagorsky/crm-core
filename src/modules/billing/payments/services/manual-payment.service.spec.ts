@@ -68,7 +68,11 @@ describe('ManualPaymentService', () => {
         confirmedAt: now,
         confirmedById: 'admin-1',
         createdByRole: BillingActorRole.ADMIN,
+        // PAID and the period in one write: the database requires both together.
+        periodStart: APPLIED_PERIOD.periodStart,
+        periodEnd: APPLIED_PERIOD.periodEnd,
       });
+      expect(m.tx.subscriptionPayment.update).not.toHaveBeenCalled();
       expect(m.periods.applyPayment).toHaveBeenCalledTimes(1);
       expect(m.periods.applyPayment.mock.calls[0][5]).toBeUndefined();
       expect(result).toMatchObject({
@@ -172,7 +176,10 @@ describe('ManualPaymentService', () => {
         currency: 'BYN',
         adminNote: 'outage',
         paidAt: now,
+        periodStart: APPLIED_PERIOD.periodStart,
+        periodEnd: APPLIED_PERIOD.periodEnd,
       });
+      expect(m.periods.project.mock.calls[0][4]).toEqual({ days: 10 });
       expect(data.amount.toFixed(2)).toBe('0.00');
       expect(m.periods.applyPayment.mock.calls[0][5]).toEqual({ days: 10 });
       expect(m.publisher.publish.mock.calls[0][2]).toMatchObject({

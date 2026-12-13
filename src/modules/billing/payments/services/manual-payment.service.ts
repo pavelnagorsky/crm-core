@@ -14,6 +14,7 @@ import { PricingCountryResolver } from '../../compute/pricing-country.resolver.j
 import { PAYMENT_DATE_FUTURE_TOLERANCE_MS } from '../../constants/payment-date-tolerance.js';
 import { AdminPaymentInput } from '../../interfaces/admin-payment-input.interface.js';
 import { ComplimentaryExtensionInput } from '../../interfaces/complimentary-extension-input.interface.js';
+import { PaymentToApply } from '../../interfaces/payment-to-apply.interface.js';
 import { BillingPlanService } from '../../plans/services/billing-plan.service.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
@@ -56,31 +57,40 @@ export class ManualPaymentService {
           'plan_changed',
           tx,
         );
-      const created = await tx.subscriptionPayment.create({
-        data: {
-          subscriptionId: subscription.id,
-          brandId,
-          planId: input.plan.id,
-          planName: input.plan.name,
-          billingPeriod: input.billingPeriod,
-          countryCode: subscription.countryCode,
-          currency: input.currency.toUpperCase(),
-          amount,
-          provider: SubscriptionPaymentProvider.OFFLINE,
-          status: SubscriptionPaymentStatus.PAID,
-          method: input.method,
-          reference: input.reference,
-          adminNote: input.adminNote,
-          paidAt: input.paidAt,
-          confirmedAt: now,
-          confirmedById: input.actor.id,
-          createdById: input.actor.id,
-          createdByRole: input.actor.role,
-        },
-      });
+      const persist: PaymentToApply['persist'] = (period) =>
+        tx.subscriptionPayment.create({
+          data: {
+            ...period,
+            subscriptionId: subscription.id,
+            brandId,
+            planId: input.plan.id,
+            planName: input.plan.name,
+            billingPeriod: input.billingPeriod,
+            countryCode: subscription.countryCode,
+            currency: input.currency.toUpperCase(),
+            amount,
+            provider: SubscriptionPaymentProvider.OFFLINE,
+            status: SubscriptionPaymentStatus.PAID,
+            method: input.method,
+            reference: input.reference,
+            adminNote: input.adminNote,
+            paidAt: input.paidAt,
+            confirmedAt: now,
+            confirmedById: input.actor.id,
+            createdById: input.actor.id,
+            createdByRole: input.actor.role,
+          },
+        });
       return this.application.apply(
         subscription,
-        created,
+        {
+          terms: {
+            planId: input.plan.id,
+            billingPeriod: input.billingPeriod,
+            paidAt: input.paidAt,
+          },
+          persist,
+        },
         input.actor,
         tx,
         now,
@@ -112,29 +122,33 @@ export class ManualPaymentService {
         settings.defaultCountryCode,
         now,
       );
-      const created = await tx.subscriptionPayment.create({
-        data: {
-          subscriptionId: subscription.id,
-          brandId,
-          planId: subscription.plan.id,
-          planName: subscription.plan.name,
-          billingPeriod: subscription.billingPeriod ?? BillingPeriod.MONTH,
-          countryCode: subscription.countryCode,
-          currency:
-            subscription.customCurrency ??
-            PricingCountryResolver.currency(plans, pricingCountry),
-          amount: MoneyUtils.decimal(0),
-          provider: SubscriptionPaymentProvider.COMPLIMENTARY,
-          status: SubscriptionPaymentStatus.PAID,
-          method: SubscriptionPaymentMethod.NONE,
-          adminNote: input.reason,
-          paidAt: now,
-          confirmedAt: now,
-          confirmedById: input.actor.id,
-          createdById: input.actor.id,
-          createdByRole: input.actor.role,
-        },
-      });
+      const plan = subscription.plan;
+      const billingPeriod = subscription.billingPeriod ?? BillingPeriod.MONTH;
+      const persist: PaymentToApply['persist'] = (period) =>
+        tx.subscriptionPayment.create({
+          data: {
+            ...period,
+            subscriptionId: subscription.id,
+            brandId,
+            planId: plan.id,
+            planName: plan.name,
+            billingPeriod,
+            countryCode: subscription.countryCode,
+            currency:
+              subscription.customCurrency ??
+              PricingCountryResolver.currency(plans, pricingCountry),
+            amount: MoneyUtils.decimal(0),
+            provider: SubscriptionPaymentProvider.COMPLIMENTARY,
+            status: SubscriptionPaymentStatus.PAID,
+            method: SubscriptionPaymentMethod.NONE,
+            adminNote: input.reason,
+            paidAt: now,
+            confirmedAt: now,
+            confirmedById: input.actor.id,
+            createdById: input.actor.id,
+            createdByRole: input.actor.role,
+          },
+        });
       const length =
         input.days !== undefined
           ? { days: input.days }
@@ -146,7 +160,7 @@ export class ManualPaymentService {
             };
       return this.application.apply(
         subscription,
-        created,
+        { terms: { planId: plan.id, billingPeriod, paidAt: now }, persist },
         input.actor,
         tx,
         now,

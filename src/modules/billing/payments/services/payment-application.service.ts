@@ -10,14 +10,16 @@ import { SUBSCRIPTION_SUBJECT } from '../../constants/subscription-subject.js';
 import { SubscriptionPaymentReceived } from '../../events/billing.events.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
 import { ComplimentaryLength } from '../../interfaces/complimentary-length.type.js';
+import { PaymentToApply } from '../../interfaces/payment-to-apply.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { SubscriptionPeriodService } from '../../subscriptions/services/subscription-period.service.js';
 
 type Tx = Prisma.TransactionClient;
 
 /**
- * Applies a PAID payment to the locked subscription, stamps the period it bought and publishes
- * `billing.payment-received` in the same transaction.
+ * Makes a payment PAID on the locked subscription: projects the period it buys, writes the row
+ * PAID with that period, moves the subscription and publishes `billing.payment-received`, all
+ * in the same transaction.
  */
 @Injectable()
 export class PaymentApplicationService {
@@ -28,24 +30,29 @@ export class PaymentApplicationService {
 
   async apply(
     subscription: SubscriptionWithPlan,
-    payment: SubscriptionPayment,
+    pending: PaymentToApply,
     actor: BillingActor,
     tx: Tx,
     now: Date,
     complimentary?: ComplimentaryLength,
   ): Promise<SubscriptionPayment> {
-    const period = await this.periods.applyPayment(
+    const projection = await this.periods.project(
       subscription,
-      payment,
-      actor,
+      pending.terms,
       tx,
       now,
       complimentary,
     );
-    const applied = await tx.subscriptionPayment.update({
-      where: { id: payment.id },
-      data: { periodStart: period.periodStart, periodEnd: period.periodEnd },
-    });
+    const { periodStart, periodEnd } = projection.period;
+    const payment = await pending.persist({ periodStart, periodEnd });
+    await this.periods.applyPayment(
+      subscription,
+      payment,
+      projection,
+      actor,
+      tx,
+      complimentary,
+    );
     await this.publisher.publish(tx, SubscriptionPaymentReceived, {
       brandId: subscription.brandId,
       actor: BillingActors.audit(actor),
@@ -57,6 +64,6 @@ export class PaymentApplicationService {
           payment.provider === SubscriptionPaymentProvider.COMPLIMENTARY,
       },
     });
-    return applied;
+    return payment;
   }
 }

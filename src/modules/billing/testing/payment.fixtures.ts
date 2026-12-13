@@ -29,11 +29,18 @@ export const PAYMENT_SETTINGS = {
   offlinePaymentInstructions: 'IBAN BY00 0000',
 };
 
-/** What SubscriptionPeriodService.applyPayment returns by default. */
+/** The period of APPLIED_PROJECTION. */
 export const APPLIED_PERIOD = {
   periodStart: minsk('2026-12-01'),
   periodEnd: minsk('2027-01-01'),
   anchorDay: 1,
+};
+
+/** What SubscriptionPeriodService.project returns in these tests. */
+export const APPLIED_PROJECTION = {
+  period: APPLIED_PERIOD,
+  convertedPaidUntil: null,
+  conversionFailed: false,
 };
 
 export const START: BillingPlanWithPrices = {
@@ -193,7 +200,8 @@ export function paymentMocks() {
   };
   const events = { record: vi.fn(), recordMany: vi.fn() };
   const periods = {
-    applyPayment: vi.fn().mockResolvedValue(APPLIED_PERIOD),
+    project: vi.fn().mockResolvedValue(APPLIED_PROJECTION),
+    applyPayment: vi.fn().mockResolvedValue(undefined),
     extendGraceForRequest: vi.fn(),
   };
   const settings = {

@@ -9,6 +9,7 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import {
   APPLIED_PERIOD,
+  APPLIED_PROJECTION,
   minsk,
   paidSubscription,
   PaymentMocks,
@@ -45,9 +46,8 @@ describe('PaymentConfirmationService', () => {
       m.providers,
     );
     m.db.subscriptionPayment.findUnique.mockResolvedValue(pendingPayment());
-    m.tx.subscriptionPayment.updateMany.mockResolvedValue({ count: 1 });
     m.tx.subscriptionPayment.findUniqueOrThrow.mockResolvedValue(
-      pendingPayment({ status: SubscriptionPaymentStatus.PAID, paidAt }),
+      pendingPayment(),
     );
   });
 
@@ -55,7 +55,20 @@ describe('PaymentConfirmationService', () => {
     it('marks the payment PAID, applies it and writes the period', async () => {
       const result = await service.confirm('pay-1', input(), now);
 
-      expect(m.tx.subscriptionPayment.updateMany).toHaveBeenCalledWith({
+      expect(m.periods.project).toHaveBeenCalledWith(
+        paidSubscription(),
+        {
+          planId: pendingPayment().planId,
+          billingPeriod: pendingPayment().billingPeriod,
+          paidAt,
+        },
+        m.tx,
+        now,
+        undefined,
+      );
+      // PAID and the period in one write: the database requires both together.
+      expect(m.tx.subscriptionPayment.update).toHaveBeenCalledTimes(1);
+      expect(m.tx.subscriptionPayment.update).toHaveBeenCalledWith({
         where: {
           id: 'pay-1',
           status: {
@@ -75,23 +88,18 @@ describe('PaymentConfirmationService', () => {
           reference: 'erip-1',
           confirmedById: 'admin-1',
           failureReason: null,
+          periodStart: APPLIED_PERIOD.periodStart,
+          periodEnd: APPLIED_PERIOD.periodEnd,
         }),
       });
       expect(m.periods.applyPayment).toHaveBeenCalledWith(
         paidSubscription(),
         expect.objectContaining({ status: SubscriptionPaymentStatus.PAID }),
+        APPLIED_PROJECTION,
         admin,
         m.tx,
-        now,
         undefined,
       );
-      expect(m.tx.subscriptionPayment.update).toHaveBeenCalledWith({
-        where: { id: 'pay-1' },
-        data: {
-          periodStart: APPLIED_PERIOD.periodStart,
-          periodEnd: APPLIED_PERIOD.periodEnd,
-        },
-      });
       expect(result.applied).toBe(true);
       expect(m.subscriptions.invalidate).toHaveBeenCalledWith('brand-1');
     });
@@ -141,9 +149,12 @@ describe('PaymentConfirmationService', () => {
     });
 
     it('a concurrent confirmation does not apply the payment twice', async () => {
-      m.tx.subscriptionPayment.updateMany.mockResolvedValue({ count: 0 });
+      m.tx.subscriptionPayment.findUniqueOrThrow.mockResolvedValue(
+        pendingPayment({ status: SubscriptionPaymentStatus.PAID, paidAt }),
+      );
       const result = await service.confirm('pay-1', input(), now);
       expect(result.applied).toBe(false);
+      expect(m.periods.project).not.toHaveBeenCalled();
       expect(m.periods.applyPayment).not.toHaveBeenCalled();
       expect(m.tx.subscriptionPayment.update).not.toHaveBeenCalled();
       expect(m.publisher.publish).not.toHaveBeenCalled();
