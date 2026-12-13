@@ -386,14 +386,14 @@ describe('Email senders', () => {
     expect(sendMail.mock.calls[sent][0].subject).toBe('[stage] Новая запись');
   });
 
-  it('confirms a support request to the author with Reply-To support and the escaped message', async () => {
+  it('confirms a support request to the author from support with the escaped message', async () => {
     const mail = await send(new SupportRequestReceivedNotification(support));
     expect(mail.to).toBe('author@example.com');
     expect(mail.from).toEqual({
       name: 'Klendo',
-      address: 'noreply@klendo.example',
+      address: 'support@klendo.example',
     });
-    expect(mail.replyTo).toBe('support@klendo.example');
+    expect(mail.replyTo).toBeUndefined();
     expect(mail.subject).toMatch(/^Klendo .+ Получили ваше обращение$/);
     expect(mail.html).toContain('Здравствуйте! Поддержка Klendo ответит');
     expect(mail.html).toContain('Не работает &lt;b&gt;запись&lt;/b&gt;');

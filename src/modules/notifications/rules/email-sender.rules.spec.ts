@@ -59,12 +59,17 @@ describe('resolveEmailSender', () => {
     EmailTemplate.RESET_PASSWORD,
     EmailTemplate.ACCESS_INVITATION,
     EmailTemplate.STAFF_BOOKING_EVENT,
-    EmailTemplate.SUPPORT_REQUEST_RECEIVED,
   ])('sends %s from noreply with Reply-To support', (template) => {
     expect(resolveEmailSender(template, {}, MAILBOXES)).toEqual({
       address: 'noreply@klendo.by',
       replyTo: 'support@klendo.by',
     });
+  });
+
+  it('confirms a support request from support', () => {
+    expect(
+      resolveEmailSender(EmailTemplate.SUPPORT_REQUEST_RECEIVED, {}, MAILBOXES),
+    ).toEqual({ address: 'support@klendo.by', replyTo: null });
   });
 
   it.each([
