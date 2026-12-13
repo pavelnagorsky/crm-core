@@ -13,7 +13,7 @@ import { SMS_EVENT_SETTINGS } from '../constants/sms-event-settings.constants.js
 import { UpdateClientNotificationsDto } from '../dto/update-client-notifications.dto.js';
 import { SmsTextFamily } from '../enums/sms-text-family.enum.js';
 import { SmsTextProblem } from '../enums/sms-text-problem.enum.js';
-import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
+import { ClientNotificationsFormRow } from '../interfaces/client-notifications-form-row.interface.js';
 import { ClientNotificationsView } from '../interfaces/client-notifications-view.interface.js';
 import { SmsLengthContext } from '../interfaces/sms-length-context.interface.js';
 import { smsTextProblem } from '../rules/sms-length.rules.js';
@@ -61,7 +61,7 @@ export class ClientNotificationsService {
     if (hasDuplicateReminders(dto.reminders.map(toRule)))
       throw new AppException(ErrorCode.SMS_REMINDER_DUPLICATE);
 
-    const row: Omit<ClientNotificationsRow, 'locationId'> = {
+    const row: ClientNotificationsFormRow = {
       emailStaffCreated: dto.email.staffCreated,
       emailStaffRescheduled: dto.email.staffRescheduled,
       emailStaffCancelled: dto.email.staffCancelled,

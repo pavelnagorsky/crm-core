@@ -1,5 +1,5 @@
-import { LocationClientNotifications } from '@prisma/client';
 import { SmsTextKind } from '../constants/sms-default-texts.js';
+import { ClientNotificationsFormRow } from './client-notifications-form-row.interface.js';
 
 /** Where an event row of the settings table keeps its switch and text. */
 export interface SmsEventSetting {
@@ -15,6 +15,6 @@ export interface SmsEventSetting {
     | 'certificateExpiring'
     | 'abonementExpiring';
   kind: SmsTextKind;
-  toggle: keyof LocationClientNotifications & `sms${string}`;
-  text: keyof LocationClientNotifications & `text${string}`;
+  toggle: keyof ClientNotificationsFormRow & `sms${string}`;
+  text: keyof ClientNotificationsFormRow & `text${string}`;
 }

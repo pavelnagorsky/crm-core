@@ -13,12 +13,14 @@ import { OrderProductItemDto } from './dto/order-product-item.dto.js';
 import { OrderItemsConfirmed } from './events/order.events.js';
 import { BookingOrderProducts } from './interfaces/booking-order-products.interface.js';
 import { DraftProductsAdded } from './interfaces/draft-products-added.interface.js';
+import { OrderPurchaseLines } from './interfaces/order-purchase-lines.interface.js';
 import { OrderSoldLines } from './interfaces/order-sold-lines.interface.js';
 import { OrderTransition } from './interfaces/order-transition.interface.js';
 import { OrderWithItems } from './interfaces/order-with-items.interface.js';
 import { PurchaseCostAccess } from './interfaces/purchase-cost-access.interface.js';
 import { VisitProductsPricing } from './interfaces/visit-products-pricing.interface.js';
 import { orderProductsNet } from './rules/order-payment-due.rules.js';
+import { orderPurchaseLines } from './rules/order-purchase-lines.rules.js';
 import { orderSoldLines } from './rules/order-sold-lines.rules.js';
 import { OrderBookingSyncService } from './services/order-booking-sync.service.js';
 import { OrderEvents } from './services/order-events.service.js';
@@ -75,6 +77,18 @@ export class OrdersFacade {
   ): Promise<OrderSoldLines | null> {
     const order = await this.persistence.findAnyInTransaction(tx, ref);
     return order ? orderSoldLines(order) : null;
+  }
+
+  /**
+   * The confirmed lines of an order of any status, a visit order by its booking, in the caller's
+   * transaction; null when there is no such order. For the bonus purchases.
+   */
+  async purchaseLines(
+    tx: Prisma.TransactionClient,
+    ref: { orderId: string } | { bookingId: string },
+  ): Promise<OrderPurchaseLines | null> {
+    const order = await this.persistence.findAnyInTransaction(tx, ref);
+    return order ? orderPurchaseLines(order) : null;
   }
 
   addDraftProductsToBookingOrder(

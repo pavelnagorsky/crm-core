@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { LocationSmsReminder } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ClientNotificationsFormRow } from '../interfaces/client-notifications-form-row.interface.js';
 import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
 import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
 import { SmsReminderRule } from '../interfaces/sms-reminder-rule.interface.js';
@@ -31,7 +32,7 @@ export class ClientNotificationSettingsService {
   /** Replaces the settings and the reminders (positions follow the order). */
   async save(
     locationId: string,
-    row: Omit<ClientNotificationsRow, 'locationId'>,
+    row: ClientNotificationsFormRow,
     reminders: (SmsReminderRule & { enabled: boolean })[],
   ): Promise<void> {
     await this.db.$transaction(async (tx) => {

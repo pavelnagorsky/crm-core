@@ -30,7 +30,8 @@
     "events:replay": "tsx scripts/replay-domain-event.ts",
     "payroll:convergence": "tsx scripts/payroll-convergence.ts",
     "ledger:convergence": "tsx scripts/ledger-convergence.ts",
-    "client-activity:backfill": "tsx scripts/client-activity-backfill.ts"
+    "client-activity:backfill": "tsx scripts/client-activity-backfill.ts",
+    "loyalty-purchases:backfill": "tsx scripts/loyalty-purchases-backfill.ts"
   },
   "dependencies": {
     "@google-cloud/storage": "^8.2.0",

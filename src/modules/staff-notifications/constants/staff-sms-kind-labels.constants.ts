@@ -14,5 +14,10 @@ export const STAFF_SMS_KIND_LABELS: Record<SmsMessageKind, string> = {
   [SmsMessageKind.CERTIFICATE_REDEEMED]: 'оплата сертификатом',
   [SmsMessageKind.CERTIFICATE_EXPIRING]: 'срок сертификата',
   [SmsMessageKind.ABONEMENT_EXPIRING]: 'срок абонемента',
+  [SmsMessageKind.BONUS_EARNED]: 'начисление бонусов',
+  [SmsMessageKind.BONUS_REFERRAL]: 'бонусы за рекомендацию',
+  [SmsMessageKind.BONUS_EXPIRING]: 'сгорание бонусов',
+  [SmsMessageKind.LEVEL_UP]: 'новый уровень',
+  [SmsMessageKind.LEVEL_EXPIRING]: 'срок уровня',
   [SmsMessageKind.TEST]: 'тестовая SMS',
 };

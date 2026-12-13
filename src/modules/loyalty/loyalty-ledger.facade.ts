@@ -17,6 +17,7 @@ import { LoyaltyAccountChange } from './interfaces/loyalty-account-change.interf
 import { LoyaltyAccountWithLocations } from './interfaces/loyalty-account-with-locations.interface.js';
 import { LoyaltyEntryMeta } from './interfaces/loyalty-entry-meta.interface.js';
 import { RedeemCheck } from './interfaces/redeem-check.interface.js';
+import { SoldAccountType } from './interfaces/sold-account-type.interface.js';
 import { RedeemInput } from './interfaces/redeem-input.interface.js';
 import { RedeemResult } from './interfaces/redeem-result.interface.js';
 import { RefundToAccountInput } from './interfaces/refund-to-account-input.interface.js';
@@ -52,7 +53,7 @@ type Tx = Prisma.TransactionClient;
  */
 @Injectable()
 export class LoyaltyLedgerFacade {
-  private readonly parts: Readonly<Record<LoyaltyAccountType, AccountLedgerPart>>;
+  private readonly parts: Readonly<Record<SoldAccountType, AccountLedgerPart>>;
 
   constructor(
     private readonly journal: LoyaltyJournalService,
@@ -64,6 +65,16 @@ export class LoyaltyLedgerFacade {
       [LoyaltyAccountType.CERTIFICATE]: certificates,
       [LoyaltyAccountType.ABONEMENT]: abonements,
     };
+  }
+
+  /**
+   * The lines of a sold account (certificate, abonement). A bonus account is never sold, voided,
+   * extended or handed over: its lines come from the bonus operations (docs/loyalty-stage2-api.md).
+   */
+  private part(type: LoyaltyAccountType): AccountLedgerPart {
+    if (type === LoyaltyAccountType.BONUS)
+      throw new Error('A bonus account has no sale lines');
+    return this.parts[type];
   }
 
   /** Locks accounts with SELECT ... FOR UPDATE in id order; missing ids are absent. */
@@ -260,14 +271,14 @@ export class LoyaltyLedgerFacade {
         touched.add(account.id);
     for (const policy of Object.values(ACCOUNT_TYPE_POLICIES)) {
       const used = [...touched].filter((id) => accounts.get(id)?.type === policy.type);
-      if (used.length)
+      if (used.length && policy.alreadyUsed)
         throw new AppException(policy.alreadyUsed, HttpStatus.CONFLICT, {
           accountIds: used.sort(),
         });
     }
     const voided: LoyaltyAccountWithLocations[] = [];
     for (const account of accounts.values()) {
-      const result = await this.parts[account.type].void(
+      const result = await this.part(account.type).void(
         tx,
         account,
         {
@@ -306,7 +317,7 @@ export class LoyaltyLedgerFacade {
   ): Promise<LoyaltyAccountChange> {
     const account = await this.journal.lock(tx, ACCOUNT_TYPE_POLICIES[type], input.accountId);
     const latest = await this.journal.latestOccurredAt(tx, account.id);
-    const voided = await this.parts[type].void(
+    const voided = await this.part(type).void(
       tx,
       account,
       {
@@ -335,7 +346,7 @@ export class LoyaltyLedgerFacade {
   ): Promise<LoyaltyAccountChange> {
     const account = await this.journal.lock(tx, ACCOUNT_TYPE_POLICIES[type], accountId);
     const latest = await this.journal.latestOccurredAt(tx, accountId);
-    return this.parts[type].expire(
+    return this.part(type).expire(
       tx,
       account,
       { ...meta, occurredAt: certificateExpiryDate(meta.occurredAt, latest) },
@@ -360,7 +371,7 @@ export class LoyaltyLedgerFacade {
     const validUntil = TimeUtils.dateOnly(input.validUntil);
     if (validUntil <= account.validUntil)
       throw new AppException(ErrorCode.CERTIFICATE_EXTEND_NOT_LATER, HttpStatus.BAD_REQUEST);
-    return this.parts[type].extend(tx, account, validUntil, {
+    return this.part(type).extend(tx, account, validUntil, {
       occurredAt: input.occurredAt,
       actor: input.actor,
       reason: input.reason,
@@ -378,7 +389,7 @@ export class LoyaltyLedgerFacade {
     input: ChangeAccountClientInput,
   ): Promise<LoyaltyAccountChange> {
     const account = await this.journal.lock(tx, ACCOUNT_TYPE_POLICIES[type], input.accountId);
-    return this.parts[type].changeClient(tx, account, input.clientId, {
+    return this.part(type).changeClient(tx, account, input.clientId, {
       occurredAt: input.occurredAt,
       actor: input.actor,
       reason: input.reason,

@@ -17,6 +17,7 @@ import {
   ABONEMENT_SETTINGS_AUDIT_FIELDS,
   ABONEMENT_TEMPLATE_AUDIT_FIELDS,
 } from '../../loyalty-abonements/fields/loyalty.fields.js';
+import { BONUS_PROGRAM_AUDIT_FIELDS } from '../../loyalty-bonuses/fields/bonus-program.fields.js';
 
 const allFields = [
   ...BOOKING_AUDIT_FIELDS,
@@ -35,6 +36,7 @@ const allFields = [
   ...REVIEW_AUDIT_FIELDS,
   ...ABONEMENT_TEMPLATE_AUDIT_FIELDS,
   ...ABONEMENT_SETTINGS_AUDIT_FIELDS,
+  ...BONUS_PROGRAM_AUDIT_FIELDS,
 ];
 
 export const AUDIT_FIELD_TYPES: Record<string, FieldType> = Object.fromEntries(

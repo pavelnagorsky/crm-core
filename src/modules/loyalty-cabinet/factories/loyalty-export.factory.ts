@@ -31,6 +31,7 @@ const MOVEMENT_COLUMNS: readonly (readonly [
 const ACCOUNT_TYPE_LABELS: Record<LoyaltyAccountType, string> = {
   [LoyaltyAccountType.CERTIFICATE]: 'Сертификат',
   [LoyaltyAccountType.ABONEMENT]: 'Абонемент',
+  [LoyaltyAccountType.BONUS]: 'Бонусы',
 };
 
 /** The «Сертификаты и абонементы» tab as xlsx, with the accounts that expire soon. */

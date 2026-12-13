@@ -1,6 +1,7 @@
 import { SmsMessageKind } from '@prisma/client';
 import {
   SMS_ABONEMENT_KINDS,
+  SMS_BONUS_KINDS,
   SMS_CERTIFICATE_KINDS,
   SMS_DEFAULT_TEXTS,
 } from '../constants/sms-default-texts.js';
@@ -96,6 +97,8 @@ describe('smsTextProblem', () => {
       SmsMessageKind.REVIEW_REQUEST,
     ];
     for (const [kind, text] of Object.entries(SMS_DEFAULT_TEXTS)) {
+      // Bonus texts get their variables and check with the bonus notices (step 5).
+      if (SMS_BONUS_KINDS.some((item) => item === kind)) continue;
       const certificate = SMS_CERTIFICATE_KINDS.some((item) => item === kind);
       const abonement = SMS_ABONEMENT_KINDS.some((item) => item === kind);
       expect(

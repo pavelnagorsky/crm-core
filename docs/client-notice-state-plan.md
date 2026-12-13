@@ -339,3 +339,4 @@ tx:
 | `AbonementNoticesService`, `CertificateNoticesService` | события абонементов и сертификатов | `data` события | claim | не нужен: одно событие - одно сообщение, события не зависят друг от друга | нет |
 | `BillingMailSubscriber` | письма биллинга | `data` события | claim | не нужен: одно событие - одно письмо | нет |
 | `PriceRuleTargetCleanupSubscriber` | очистка целей правил | ключи | идемпотентно | не нужен: удаление по текущей базе | нет |
+| `BonusEventsSubscriber` | `onProgramUpdated` | `enabledChanged`, `levelsChanged`, `notifyLevelUp` | advisory-блокировка программы в каждом пакете | не нужен: пересчёт по текущей программе и покупкам только повышает, повтор ничего не меняет; от порядка зависит только `notify` повышения | нет |

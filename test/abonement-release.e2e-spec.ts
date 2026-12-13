@@ -108,6 +108,7 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
       none,
       none,
       none,
+      none,
     );
     const release = new BookingAbonementReleaseService(
       inTx,

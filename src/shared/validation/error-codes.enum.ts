@@ -1184,7 +1184,7 @@ export const ErrorCode = {
   },
   CERTIFICATE_AMOUNT_EXCEEDS_DUE: {
     code: 'CERTIFICATE_AMOUNT_EXCEEDS_DUE',
-    message: 'Certificates exceed the amount due',
+    message: 'Certificates and bonuses exceed the amount due',
   },
   CERTIFICATE_NOT_USABLE: {
     code: 'CERTIFICATE_NOT_USABLE',
@@ -1235,6 +1235,35 @@ export const ErrorCode = {
   LOYALTY_CURRENCY_MIXED: {
     code: 'LOYALTY_CURRENCY_MIXED',
     message: 'Locations of the brand use different currencies',
+  },
+  BONUS_PROGRAM_DISABLED: {
+    code: 'BONUS_PROGRAM_DISABLED',
+    message: 'The bonus program is off',
+  },
+  BONUS_NO_CLIENT: {
+    code: 'BONUS_NO_CLIENT',
+    message: 'Only a client pays with bonuses: choose the client',
+  },
+  BONUS_BALANCE_EXCEEDED: {
+    code: 'BONUS_BALANCE_EXCEEDED',
+    message: 'The amount exceeds the bonus balance of the client',
+  },
+  BONUS_LIMIT_EXCEEDED: {
+    code: 'BONUS_LIMIT_EXCEEDED',
+    message: 'Bonuses exceed the share of the payment they may cover',
+  },
+  BONUS_ACCOUNT_NOT_FOUND: {
+    code: 'BONUS_ACCOUNT_NOT_FOUND',
+    message: 'Bonus account not found',
+  },
+  LOYALTY_LEVELS_INVALID: {
+    code: 'LOYALTY_LEVELS_INVALID',
+    message:
+      'Levels must start at 0, have ascending thresholds and different names',
+  },
+  REFERRAL_INVALID: {
+    code: 'REFERRAL_INVALID',
+    message: 'The referrer must be another client of the brand, with the referral source',
   },
   CERTIFICATE_EXTEND_NOT_LATER: {
     code: 'CERTIFICATE_EXTEND_NOT_LATER',

@@ -7,6 +7,8 @@ import { CertificateNoticeRow } from './constants/certificate-notice.include.js'
 import { CertificateUnusableReason } from './enums/certificate-unusable-reason.enum.js';
 import { LoyaltyAccountType } from './enums/loyalty-account-type.enum.js';
 import { AbonementCoverageState } from './interfaces/abonement-coverage-state.interface.js';
+import { BonusAccountLevel } from './interfaces/bonus-account-level.interface.js';
+import { SetBonusLevelInput } from './interfaces/set-bonus-level-input.interface.js';
 import { LoyaltyRevenueByType } from './interfaces/loyalty-revenue-by-type.interface.js';
 import { AbonementRedeemedHere } from './interfaces/abonement-redeemed-here.interface.js';
 import { AbonementReserve } from './interfaces/abonement-reserve.interface.js';
@@ -49,6 +51,7 @@ import { AbonementCoverageService } from './services/abonement-coverage.service.
 import { AbonementLedgerService } from './services/abonement-ledger.service.js';
 import { AbonementReserveQuery } from './services/abonement-reserve.query.js';
 import { AbonementTemplatesService } from './services/abonement-templates.service.js';
+import { BonusAccountsService } from './services/bonus-accounts.service.js';
 import { CertificateLedgerService } from './services/certificate-ledger.service.js';
 import { CertificateOrderReadsService } from './services/certificate-order-reads.service.js';
 import { CertificateTemplatesService } from './services/certificate-templates.service.js';
@@ -87,6 +90,7 @@ export class LoyaltyFacade {
     private readonly abonementCoverage: AbonementCoverageService,
     private readonly abonementReserveQuery: AbonementReserveQuery,
     private readonly salesReport: LoyaltySalesReportService,
+    private readonly bonusAccounts: BonusAccountsService,
   ) {
     this.frontendDomain = config.get<IFrontendConfig>('frontend')!.domain;
   }
@@ -264,6 +268,45 @@ export class LoyaltyFacade {
     tx?: Tx,
   ): Promise<Map<string, Prisma.Decimal>> {
     return this.orderReads.refundedByOrderItems(orderItemIds, tx);
+  }
+
+  // ─── Bonus accounts (docs/loyalty-stage2-api.md) ───────────────────────────
+
+  /** The bonus account of a client, created when missing, locked FOR UPDATE. */
+  ensureBonusAccount(
+    tx: Tx,
+    brandId: string,
+    clientId: string,
+    currency: string,
+  ): Promise<{ id: string }> {
+    return this.bonusAccounts.ensure(tx, brandId, clientId, currency);
+  }
+
+  /** Level columns of the bonus accounts of these clients, by client id. */
+  bonusLevelsOf(
+    tx: Tx,
+    brandId: string,
+    clientIds: readonly string[],
+  ): Promise<Map<string, BonusAccountLevel>> {
+    return this.bonusAccounts.levelsOf(tx, brandId, clientIds);
+  }
+
+  /** Clients of the brand with a level above the first one. */
+  leveledBonusAccounts(brandId: string): Promise<BonusAccountLevel[]> {
+    return this.bonusAccounts.leveled(brandId);
+  }
+
+  /** Accounts on levels about to be deleted drop to the first level; returns them as they were. */
+  clearBonusLevels(
+    tx: Tx,
+    levelIds: readonly string[],
+  ): Promise<BonusAccountLevel[]> {
+    return this.bonusAccounts.clearLevels(tx, levelIds);
+  }
+
+  /** Sets the level of a client, creating the bonus account; returns the level before. */
+  setBonusLevel(tx: Tx, input: SetBonusLevelInput): Promise<BonusAccountLevel> {
+    return this.bonusAccounts.setLevel(tx, input);
   }
 
   // ─── Online booking ────────────────────────────────────────────────────────

@@ -100,6 +100,7 @@ describe.skipIf(!url)('loyalty expiring notice on PostgreSQL', () => {
       none,
       none,
       none,
+      none,
     );
     const expiry = new LoyaltyExpiryJob(inTx, ledgerFacade, [
       new CertificateExpiryHandler(

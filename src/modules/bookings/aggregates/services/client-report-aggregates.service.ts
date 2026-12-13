@@ -172,6 +172,25 @@ export class ClientReportAggregatesService {
     return new Map(rows.map((row) => [row.staffId, Number(row.newClients)]));
   }
 
+  /**
+   * Clients whose first completed visit in the brand is in [from, to) at the locations, imported
+   * clients included: the first-visit reward of the bonuses counts them so
+   * (docs/loyalty-stage2-api.md, sections 2a and 7).
+   */
+  async firstVisitClientsCount(range: ClientReportRange): Promise<number> {
+    const rows = await this.db.$queryRaw<Array<{ count: bigint }>>(
+      Prisma.sql`
+        ${this.visitsCte(range, range.to)}
+        SELECT COUNT(*)::bigint AS count
+        FROM visits v
+        WHERE v.rn = 1
+          AND v."startAt" >= ${range.from}::timestamptz AT TIME ZONE 'UTC'
+          AND ${this.atLocations(range)}
+      `,
+    );
+    return Number(rows[0]?.count ?? 0);
+  }
+
   /** Completed visits in [from, to) at the locations, summed per client. */
   async visitTotalsByClient(
     range: ClientReportRange,

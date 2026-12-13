@@ -639,7 +639,10 @@
     "ABONEMENT_CLIENT_CHANGED": "Абонемент передан другому клиенту",
     "ABONEMENT_EXTENDED": "Абонемент продлён",
     "ABONEMENT_REFUNDED": "Абонемент возвращён",
-    "ABONEMENT_EXPIRED": "Абонемент истёк"
+    "ABONEMENT_EXPIRED": "Абонемент истёк",
+    "BONUS_PROGRAM_UPDATED": "Бонусная программа изменена",
+    "BONUS_ADJUSTED": "Бонусы изменены вручную",
+    "BONUS_EXPIRED": "Бонусы сгорели"
   },
   "actorRole": {
     "UNKNOWN": "роль не сохранена",
@@ -1065,6 +1068,10 @@
     "MONTH": "В месяц",
     "WEEK": "В неделю"
   },
+  "bonusSpendScope": {
+    "SERVICES": "Только услуги",
+    "SERVICES_AND_PRODUCTS": "Услуги и товары"
+  },
   "booleanValue": {
     "true": "Да",
     "false": "Нет"
@@ -1374,6 +1381,18 @@
       "freezeMaxTimes": "Заморозок за срок",
       "freezeMaxDays": "Дней заморозки за срок",
       "onSale": "Продаётся"
+    },
+    "BONUS_PROGRAM": {
+      "enabled": "Программа включена",
+      "countPurchasesFrom": "Учитывать покупки с",
+      "maxPaymentPercent": "Бонусами можно оплатить, %",
+      "bonusSpendScope": "Тратить бонусы на",
+      "earnOnPrepaidSales": "Бонусы за покупку сертификатов и абонементов",
+      "expiryDays": "Сгорают через (дней)",
+      "welcomeBonus": "Бонусы за первый визит",
+      "referralBonus": "Бонусы за рекомендацию",
+      "referralMonthlyLimit": "Рекомендаций в месяц",
+      "levels": "Уровни"
     }
   }
 }

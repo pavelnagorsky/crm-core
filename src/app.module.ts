@@ -41,6 +41,7 @@ import { ClientLoyaltyNoticesModule } from './modules/client-notifications/loyal
 import { StaffNotificationsModule } from './modules/staff-notifications/staff-notifications.module.js';
 import { DomainEventsModule } from './modules/domain-events/domain-events.module.js';
 import { CertificateLookupModule } from './modules/loyalty/lookup/certificate-lookup.module.js';
+import { LoyaltyBonusesModule } from './modules/loyalty-bonuses/loyalty-bonuses.module.js';
 import { LoyaltyCabinetModule } from './modules/loyalty-cabinet/loyalty-cabinet.module.js';
 import { LoyaltyModule } from './modules/loyalty/loyalty.module.js';
 import { LoyaltyPublicModule } from './modules/loyalty-public/loyalty-public.module.js';
@@ -130,6 +131,7 @@ import { LocationSetupModule } from './modules/location-setup/location-setup.mod
     StaffNotificationsModule,
     LoyaltyModule,
     LoyaltyCabinetModule,
+    LoyaltyBonusesModule,
     ClientLoyaltyNoticesModule,
     CertificateLookupModule,
     LoyaltyPublicModule,

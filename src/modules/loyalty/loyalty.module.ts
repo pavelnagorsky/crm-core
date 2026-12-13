@@ -11,6 +11,7 @@ import { LoyaltyFacade } from './loyalty.facade.js';
 import { AbonementPublicReadsService } from './services/abonement-public-reads.service.js';
 import { AbonementTemplatesService } from './services/abonement-templates.service.js';
 import { AbonementCoverageService } from './services/abonement-coverage.service.js';
+import { BonusAccountsService } from './services/bonus-accounts.service.js';
 import { AbonementReserveQuery } from './services/abonement-reserve.query.js';
 import { CertificateOrderReadsService } from './services/certificate-order-reads.service.js';
 import { CertificateTemplatesService } from './services/certificate-templates.service.js';
@@ -25,7 +26,11 @@ import { LoyaltyPublicService } from './services/loyalty-public.service.js';
 import { LoyaltySellerHistoryService } from './services/loyalty-seller-history.service.js';
 import { LoyaltyTemplatesFacade } from './loyalty-templates.facade.js';
 
-/** Loyalty: gift certificates and abonements, their templates and the balance journal (docs/loyalty-stage1-api.md, docs/loyalty-stage3-api.md). */
+/**
+ * Loyalty: gift certificates, abonements and bonus accounts, their templates and the balance journal
+ * (docs/loyalty-stage1-api.md, docs/loyalty-stage2-api.md, docs/loyalty-stage3-api.md). The bonus
+ * program and purchases live in loyalty-bonuses.
+ */
 @Module({
   imports: [BrandModule, BrandCountersModule, LocationModule],
   controllers: [
@@ -40,6 +45,7 @@ import { LoyaltyTemplatesFacade } from './loyalty-templates.facade.js';
     AbonementTemplatesService,
     AbonementCoverageService,
     AbonementReserveQuery,
+    BonusAccountsService,
     CertificateTemplatesService,
     LoyaltyAccountsService,
     LoyaltyJournalService,

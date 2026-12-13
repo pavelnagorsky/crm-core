@@ -15,6 +15,18 @@ export const SMS_ABONEMENT_KINDS: readonly SmsMessageKind[] = [
   SmsMessageKind.ABONEMENT_EXPIRING,
 ];
 
+/**
+ * Bonus and level texts (docs/loyalty-stage2-api.md, section 12). Their variables and length check
+ * (a bonus text family) come with the bonus notices of step 5.
+ */
+export const SMS_BONUS_KINDS: readonly SmsMessageKind[] = [
+  SmsMessageKind.BONUS_EARNED,
+  SmsMessageKind.BONUS_REFERRAL,
+  SmsMessageKind.BONUS_EXPIRING,
+  SmsMessageKind.LEVEL_UP,
+  SmsMessageKind.LEVEL_EXPIRING,
+];
+
 /** Texts used while a location keeps its own text null (docs/client-notifications-api.md, «Тексты»). */
 export const SMS_DEFAULT_TEXTS: Record<SmsTextKind, string> = {
   [SmsMessageKind.SELF_BOOKED]: '{salon}: вы записаны на {date} в {time}',
@@ -38,6 +50,17 @@ export const SMS_DEFAULT_TEXTS: Record<SmsTextKind, string> = {
     '{salon}: на сертификате {balance}, успейте потратить до {validUntil}. {link}',
   [SmsMessageKind.ABONEMENT_EXPIRING]:
     '{salon}: у вас {visits} по абонементу «{name}». Успейте до {validUntil}: {link}',
+  // Bonuses and levels (docs/loyalty-stage2-api.md, section 12).
+  [SmsMessageKind.BONUS_EARNED]:
+    '{salon}: +{amount}, всего у вас {balance}. Ими можно оплатить часть следующего визита',
+  [SmsMessageKind.BONUS_REFERRAL]:
+    '{salon}: спасибо, что посоветовали нас {friend}! Дарим {amount}, всего у вас {balance}',
+  [SmsMessageKind.BONUS_EXPIRING]:
+    '{salon}: ваши {balanceText} сгорят {date}. Запишитесь и оплатите ими часть визита: {link}',
+  [SmsMessageKind.LEVEL_UP]:
+    '{salon}: поздравляем, у вас уровень {level}! Теперь {reward}',
+  [SmsMessageKind.LEVEL_EXPIRING]:
+    '{salon}: чтобы сохранить {level} и {reward}, до {date} осталось {amount} покупок. Записаться: {link}',
 };
 
 /** The test SMS a staff member sends to their own phone. */

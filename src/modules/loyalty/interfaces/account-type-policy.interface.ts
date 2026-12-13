@@ -18,8 +18,8 @@ export interface AccountTypePolicy {
   type: LoyaltyAccountType;
   /** 404 for an unknown account or one of another type. */
   notFound: ErrorCodeEntry;
-  /** 409 of a sale void that meets an account already used. */
-  alreadyUsed: ErrorCodeEntry;
+  /** 409 of a sale void that meets an account already used; absent for a type no sale sells (bonus). */
+  alreadyUsed?: ErrorCodeEntry;
   /** Lines a sale void tolerates: the account was not touched. */
   untouchedKinds: readonly LoyaltyEntryKind[];
   /**
