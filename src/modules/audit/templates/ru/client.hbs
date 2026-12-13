@@ -9,3 +9,7 @@
   {{/each}}
 </ul>
 {{/if}}
+
+{{#if (eq eventType "CLIENT_MAILINGS_OPT_OUT_CHANGED")}}
+<p>{{#if payload.optedOut}}Отказался от рассылок{{else}}Снова получает рассылки{{/if}}</p>
+{{/if}}

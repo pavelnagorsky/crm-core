@@ -5,4 +5,5 @@ export interface ServiceCatalogServiceItem extends ServiceCatalogEntry {
   kind: ServiceCatalogKind.SERVICE;
   bufferMinutes: number;
   hasNoStaff: boolean;
+  repeatIntervalDays: number | null;
 }

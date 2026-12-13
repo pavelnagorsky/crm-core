@@ -361,6 +361,9 @@ enum AuditEntity {
   LOYALTY_ACCOUNT
   ABONEMENT_TEMPLATE
   BONUS_PROGRAM
+  MAILING_SCENARIO
+  MAILING_SETTINGS
+  MAILING_CAMPAIGN
 }
 
 enum AuditEvent {
@@ -492,6 +495,13 @@ enum AuditEvent {
   BONUS_PROGRAM_UPDATED
   BONUS_ADJUSTED
   BONUS_EXPIRED
+  MAILING_SCENARIO_UPDATED
+  MAILING_SETTINGS_UPDATED
+  MAILING_CAMPAIGN_SENT
+  MAILING_CAMPAIGN_SCHEDULED
+  MAILING_CAMPAIGN_UPDATED
+  MAILING_CAMPAIGN_CANCELLED
+  CLIENT_MAILINGS_OPT_OUT_CHANGED
 }
 
 enum AuditActorRole {
@@ -822,6 +832,7 @@ model User {
   privateFiles              PrivateFile[]
   staffNotifications        StaffNotification[]
   staffNotificationSettings StaffNotificationSettings[]
+  mailingCampaigns          MailingCampaign[]
 }
 
 model RefreshToken {
@@ -880,6 +891,10 @@ model Brand {
   loyaltyExpiryReminderRequests LoyaltyExpiryReminderRequest[]
   staffNotifications            StaffNotification[]
   counters                      BrandCounter[]
+  mailingSettings               MailingSettings?
+  mailingScenarios              MailingScenario[]
+  mailingCampaigns              MailingCampaign[]
+  mailingSends                  MailingSend[]
   setupDismissals               SetupDismissal[]
 
   @@index([deletedAt])
@@ -980,6 +995,9 @@ model Location {
   clientNotifications        LocationClientNotifications?
   smsReminders               LocationSmsReminder[]
   smsMessages                SmsMessage[]
+  mailingSends               MailingSend[]
+  mailingLinks               MailingLink[]
+  mailingPasses              MailingPass[]
   staffNotifications         StaffNotification[]
   staffNotificationSettings  StaffNotificationSettings[]
   certificateTemplates       CertificateTemplateLocation[]
@@ -2077,6 +2095,8 @@ model Client {
   notes         String?   @db.VarChar(1000)
   bannedAt      DateTime?
   banReason     String?   @db.VarChar(500)
+  /// The client asked for no mailings of the brand (docs/mailings-api.md); written only by clients.
+  mailingsOptOutAt DateTime?
 
   // Where the client came from: the source of the first booking in the brand, or set by staff.
   acquisitionSource            TrafficSource?
@@ -2117,6 +2137,8 @@ model Client {
   referredBookings   Booking[]         @relation("BookingReferredBy")
   referralEntries    LoyaltyEntry[]    @relation("LoyaltyEntryReferredClient")
   loyaltyPurchases   LoyaltyPurchase[]
+  smsMessages        SmsMessage[]
+  mailingSends       MailingSend[]
 
   @@unique([brandId, phone])
   @@index([brandId])
@@ -2197,6 +2219,8 @@ model Service {
   bufferMinutes   Int           @default(0)
   status          ServiceStatus @default(ACTIVE)
   sortOrder       Int           @default(0)
+  /// «Напомнить о повторе через, дней» (docs/mailings-api.md): 1-365 (CHECK); null - no reminder.
+  repeatIntervalDays Int?       @db.SmallInt
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -2762,6 +2786,11 @@ enum SmsMessageKind {
   LEVEL_UP
   LEVEL_EXPIRING
   TEST
+  MAILING_REPEAT
+  MAILING_LAPSED
+  MAILING_BIRTHDAY
+  MAILING_CAMPAIGN
+  MAILING_TEST
 }
 
 enum SmsMessageStatus {
@@ -3040,6 +3069,8 @@ model SmsMessage {
   bookingId         String?
   /// The certificate of a CERTIFICATE_* message.
   accountId         String?
+  /// The client of a MAILING_* message: the delivery checks the opt-out and the ban before sending.
+  clientId          String?
   phone             String           @db.VarChar(30)
   clientName        String?          @db.VarChar(201)
   kind              SmsMessageKind
@@ -3063,9 +3094,12 @@ model SmsMessage {
   location Location        @relation(fields: [locationId], references: [id], onDelete: Cascade)
   booking  Booking?        @relation(fields: [bookingId], references: [id], onDelete: SetNull)
   account  LoyaltyAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  client   Client?         @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  mailingSend MailingSend?
 
   @@unique([bookingId, reminderKey])
   @@index([accountId, kind])
+  @@index([clientId, kind])
   @@index([locationId, createdAt])
   @@index([status, sendAt])
   @@index([bookingId, createdAt])
@@ -3241,6 +3275,7 @@ model BookingPage {
   coverFile File?             @relation(fields: [coverFileId], references: [id], onDelete: Restrict)
   bookings  Booking[]
   stats     BookingPageStats?
+  mailingLinks MailingLink[]
 
   @@index([locationId, updatedAt])
 }
@@ -4158,4 +4193,172 @@ model LoyaltyExpiryReminderRequest {
   brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
 
   @@unique([brandId, idempotencyKey])
+}
+
+// ─── Mailings (docs/mailings-api.md) ─────────────────────────────────────────
+
+enum MailingScenarioType {
+  REPEAT
+  LAPSED
+  BIRTHDAY
+}
+
+enum MailingCampaignStatus {
+  SCHEDULED
+  /// Batches are going out; the last one makes it SENT.
+  SENDING
+  SENT
+  CANCELLED
+}
+
+enum MailingSendStatus {
+  QUEUED
+  SKIPPED
+}
+
+enum MailingSkipReason {
+  OPTED_OUT
+  BANNED
+  RECENTLY_MESSAGED
+  HAS_FUTURE_BOOKING
+  NO_SMS_SERVICE
+  NO_BOOKING_PAGE
+  LOCATION_FILTERED
+}
+
+/// The sending rule of a brand; no row - the defaults.
+model MailingSettings {
+  brandId       String   @id
+  /// One message to a client at most once in this many days, all scenarios and campaigns (1-30, CHECK).
+  frequencyDays Int      @default(3) @db.SmallInt
+  updatedAt     DateTime @updatedAt
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+}
+
+/// An automatic scenario of a brand; no row - off with the defaults.
+model MailingScenario {
+  id          String              @id @default(uuid())
+  brandId     String
+  type        MailingScenarioType
+  enabled     Boolean             @default(false)
+  /// The last switch-on: occasions of earlier days never fire. Kept on a switch-off.
+  enabledAt   DateTime?
+  /// Null - the default text.
+  text        String?             @db.VarChar(300)
+  /// LAPSED 14-365, BIRTHDAY 0-14, REPEAT null (CHECK).
+  days        Int?                @db.SmallInt
+  /// Locations of the brand the scenario sends from; empty - all.
+  locationIds String[]            @default([])
+  /// MailingPromotionChoice[]: { locationId, priceRuleId }, at most one per location.
+  promotions  Json                @default("[]")
+  updatedAt   DateTime            @updatedAt
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([brandId, type])
+}
+
+/// A one-off mailing of a brand: sent at once or at `scheduledAt`.
+model MailingCampaign {
+  id             String                @id @default(uuid())
+  brandId        String
+  authorId       String?
+  authorName     String                @db.VarChar(201)
+  /// MailingCampaignFilters.
+  filters        Json
+  text           String                @db.VarChar(300)
+  /// MailingPromotionChoice[].
+  promotions     Json                  @default("[]")
+  status         MailingCampaignStatus
+  /// Null - sent at once.
+  scheduledAt    DateTime?
+  sentAt         DateTime?
+  queued         Int                   @default(0)
+  skipped        Int                   @default(0)
+  idempotencyKey String?               @db.VarChar(120)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  brand  Brand         @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  author User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  sends  MailingSend[]
+
+  @@unique([brandId, idempotencyKey])
+  @@index([brandId, createdAt])
+  @@index([status, scheduledAt])
+}
+
+/// One message of a scenario or a campaign to one client, queued or skipped with a reason. The unique keys make
+/// "one message per occasion" hold through catch-up and parallel processes.
+model MailingSend {
+  id           String               @id @default(uuid())
+  brandId      String
+  clientId     String
+  /// A scenario message; null for a campaign (CHECK: exactly one of scenario and campaignId).
+  scenario     MailingScenarioType?
+  campaignId   String?
+  /// REPEAT and LAPSED - the visit id, BIRTHDAY - the year of the birthday, a campaign - its id.
+  occasionKey  String               @db.VarChar(64)
+  /// The location the message goes from; null when there is none.
+  locationId   String?
+  smsMessageId String?              @unique
+  linkCode     String?              @db.VarChar(16)
+  /// The service of a REPEAT occasion.
+  serviceId    String?
+  status       MailingSendStatus
+  /// Set exactly for SKIPPED (CHECK).
+  skipReason   MailingSkipReason?
+  /// When the SMS goes out (or would have gone).
+  sendAt       DateTime
+  createdAt    DateTime             @default(now())
+
+  brand      Brand            @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  client     Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  campaign   MailingCampaign? @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  location   Location?        @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  smsMessage SmsMessage?      @relation(fields: [smsMessageId], references: [id], onDelete: SetNull)
+
+  @@unique([clientId, scenario, occasionKey])
+  @@unique([clientId, campaignId])
+  @@index([brandId, sendAt])
+  @@index([brandId, clientId, status, sendAt])
+  @@index([campaignId, status])
+}
+
+/// The short link of a mailing message: klendo.by/r/<code> opens the booking page with the service, staff and
+/// promotion of the message.
+model MailingLink {
+  /// 7 random characters of [0-9A-Za-z], as BookingShortLink.
+  code          String   @id @db.VarChar(16)
+  locationId    String
+  /// The page chosen when the link was made; null when it was deleted since (another published page opens).
+  bookingPageId String?
+  serviceId     String?
+  staffId       String?
+  priceRuleId   String?
+  /// repeat | lapsed | birthday | campaign-<id> | test.
+  utmCampaign   String   @db.VarChar(64)
+  /// After it only the page opens, without the service, staff and promotion.
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+
+  location    Location     @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  bookingPage BookingPage? @relation(fields: [bookingPageId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+}
+
+/// The daily scenario pass of a location: one per local day, the cron skips a location that has it.
+model MailingPass {
+  locationId String
+  /// YYYY-MM-DD in the location zone.
+  day        String   @db.VarChar(10)
+  queued     Int
+  skipped    Int
+  createdAt  DateTime @default(now())
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([locationId, day])
 }

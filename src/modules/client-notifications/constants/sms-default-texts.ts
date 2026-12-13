@@ -1,7 +1,19 @@
 import { SmsMessageKind } from '@prisma/client';
 
+/** Kinds of a mailing (docs/mailings-api.md): their texts live in the mailing scenarios and campaigns. */
+export const SMS_MAILING_KINDS = [
+  SmsMessageKind.MAILING_REPEAT,
+  SmsMessageKind.MAILING_LAPSED,
+  SmsMessageKind.MAILING_BIRTHDAY,
+  SmsMessageKind.MAILING_CAMPAIGN,
+  SmsMessageKind.MAILING_TEST,
+] as const;
+
 /** Kinds of SMS a location writes the text of. */
-export type SmsTextKind = Exclude<SmsMessageKind, 'TEST'>;
+export type SmsTextKind = Exclude<
+  SmsMessageKind,
+  'TEST' | (typeof SMS_MAILING_KINDS)[number]
+>;
 
 /** Kinds about a certificate: their texts use the certificate variables (docs/loyalty-stage1-api.md, section 9). */
 export const SMS_CERTIFICATE_KINDS: readonly SmsMessageKind[] = [

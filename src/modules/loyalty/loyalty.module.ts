@@ -9,6 +9,7 @@ import { AbonementTemplatesController } from './controllers/abonement-templates.
 import { LocationAbonementTemplatesController } from './controllers/location-abonement-templates.controller.js';
 import { CertificateTemplatesController } from './controllers/certificate-templates.controller.js';
 import { LocationCertificateTemplatesController } from './controllers/location-certificate-templates.controller.js';
+import { LoyaltyAudienceFacade } from './loyalty-audience.facade.js';
 import { LoyaltyFacade } from './loyalty.facade.js';
 import { AbonementPublicReadsService } from './services/abonement-public-reads.service.js';
 import { AbonementTemplatesService } from './services/abonement-templates.service.js';
@@ -61,6 +62,7 @@ import { LoyaltyTemplatesFacade } from './loyalty-templates.facade.js';
     LoyaltyAnalyticsService,
     LoyaltySalesReportService,
     CertificateOrderReadsService,
+    LoyaltyAudienceFacade,
     LoyaltyFacade,
     LoyaltyTemplatesFacade,
     LoyaltySellerHistoryService,
@@ -68,6 +70,7 @@ import { LoyaltyTemplatesFacade } from './loyalty-templates.facade.js';
     BonusLedgerFacade,
   ],
   exports: [
+    LoyaltyAudienceFacade,
     LoyaltyFacade,
     LoyaltyTemplatesFacade,
     LoyaltyLedgerFacade,

@@ -44,6 +44,7 @@ import { CertificateLookupModule } from './modules/loyalty/lookup/certificate-lo
 import { LoyaltyBonusesModule } from './modules/loyalty-bonuses/loyalty-bonuses.module.js';
 import { LoyaltyCabinetModule } from './modules/loyalty-cabinet/loyalty-cabinet.module.js';
 import { LoyaltyModule } from './modules/loyalty/loyalty.module.js';
+import { MailingsModule } from './modules/mailings/mailings.module.js';
 import { LoyaltyPublicModule } from './modules/loyalty-public/loyalty-public.module.js';
 import { ProductsAnalyticsModule } from './modules/products/analytics/products-analytics.module.js';
 import { ProductImportModule } from './modules/product-import/product-import.module.js';
@@ -130,6 +131,7 @@ import { LocationSetupModule } from './modules/location-setup/location-setup.mod
     ClientNotificationsModule,
     StaffNotificationsModule,
     LoyaltyModule,
+    MailingsModule,
     LoyaltyCabinetModule,
     LoyaltyBonusesModule,
     ClientLoyaltyNoticesModule,

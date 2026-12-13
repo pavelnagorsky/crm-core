@@ -20,4 +20,9 @@ export const STAFF_SMS_KIND_LABELS: Record<SmsMessageKind, string> = {
   [SmsMessageKind.LEVEL_UP]: 'новый уровень',
   [SmsMessageKind.LEVEL_EXPIRING]: 'срок уровня',
   [SmsMessageKind.TEST]: 'тестовая SMS',
+  [SmsMessageKind.MAILING_REPEAT]: 'рассылка «Пора повторить»',
+  [SmsMessageKind.MAILING_LAPSED]: 'рассылка «Давно не был»',
+  [SmsMessageKind.MAILING_BIRTHDAY]: 'рассылка «День рождения»',
+  [SmsMessageKind.MAILING_CAMPAIGN]: 'рассылка',
+  [SmsMessageKind.MAILING_TEST]: 'пробная рассылка',
 };

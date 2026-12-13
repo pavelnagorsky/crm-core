@@ -32,6 +32,7 @@ import {
 import { ServiceWithImage } from '../../catalog/interfaces/service-with-image.interface.js';
 import { CreateServiceDto } from '../dto/create-service.dto.js';
 import { UpdateServiceDto } from '../dto/update-service.dto.js';
+import { ServiceRepeatIntervalInput } from '../interfaces/service-repeat-interval-input.interface.js';
 import { StarterServiceInput } from '../interfaces/starter-service-input.interface.js';
 
 const serviceAuditInclude = {
@@ -82,6 +83,7 @@ export class ServiceWriteService {
           bufferMinutes: dto.bufferMinutes ?? 0,
           status: dto.status ?? ServiceStatus.ACTIVE,
           sortOrder: dto.sortOrder ?? 0,
+          repeatIntervalDays: dto.repeatIntervalDays ?? null,
         },
         include: serviceAuditInclude,
       });
@@ -142,6 +144,7 @@ export class ServiceWriteService {
           durationMinutes: dto.durationMinutes,
           bufferMinutes: dto.bufferMinutes,
           sortOrder: dto.sortOrder,
+          repeatIntervalDays: dto.repeatIntervalDays,
         },
         include: serviceAuditInclude,
       });
@@ -177,6 +180,63 @@ export class ServiceWriteService {
         `service updated: id=${serviceId} locationId=${locationId} fields=${changes.map((change) => change.field).join(',')}`,
       );
     return service;
+  }
+
+  /**
+   * «Напомнить о повторе» of many services of the location at once (docs/mailings-api.md,
+   * section 3.5): one transaction, one `service.updated` with its audit per changed service.
+   * 404 when a service is not of the location.
+   */
+  async updateRepeatIntervals(
+    locationId: string,
+    items: readonly ServiceRepeatIntervalInput[],
+    actor: AuditActor,
+  ): Promise<void> {
+    const wanted = new Map(items.map((item) => [item.serviceId, item.repeatIntervalDays]));
+    const changed = await this.db.$transaction(async (tx) => {
+      const services = await tx.service.findMany({
+        where: { location: ACTIVE_LOCATION_WHERE, locationId, id: { in: [...wanted.keys()] } },
+        include: serviceAuditInclude,
+        orderBy: { id: 'asc' },
+      });
+      if (services.length !== wanted.size) throw new NotFoundException('Service not found');
+      const ids: string[] = [];
+      for (const old of services) {
+        const repeatIntervalDays = wanted.get(old.id) ?? null;
+        if (old.repeatIntervalDays === repeatIntervalDays) continue;
+        const updated = await tx.service.update({
+          where: { id: old.id },
+          data: { repeatIntervalDays },
+          include: serviceAuditInclude,
+        });
+        await this.publisher.publish(tx, ServiceUpdated, {
+          locationId,
+          actor,
+          subject: { type: AuditEntity.SERVICE, id: old.id },
+          data: { serviceId: old.id },
+          audit: {
+            entityType: AuditEntity.SERVICE,
+            entityId: old.id,
+            eventType: AuditEvent.SERVICE_UPDATED,
+            actionType: AuditActionType.MODIFY,
+            payload: {
+              changes: diffFields(
+                toServiceAuditShape(old),
+                toServiceAuditShape(updated),
+                SERVICE_AUDIT_FIELDS,
+              ),
+            },
+          },
+        });
+        ids.push(old.id);
+      }
+      return ids;
+    });
+    if (!changed.length) return;
+    await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
+    this.logger.log(
+      `service repeat intervals updated: locationId=${locationId} services=${changed.length}`,
+    );
   }
 
   private async findInLocation(locationId: string, serviceId: string) {

@@ -13,6 +13,13 @@ export class ServiceCatalogServiceItemDto extends ServiceCatalogItemBaseDto {
   @ApiProperty({ type: Boolean })
   hasNoStaff: boolean;
 
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: '«Напомнить о повторе через, дней»; null - no reminder.',
+  })
+  repeatIntervalDays: number | null;
+
   static fromEntity(
     item: ServiceCatalogServiceItem,
   ): ServiceCatalogServiceItemDto {
@@ -20,6 +27,7 @@ export class ServiceCatalogServiceItemDto extends ServiceCatalogItemBaseDto {
     ServiceCatalogItemBaseDto.assign(dto, item);
     dto.bufferMinutes = item.bufferMinutes;
     dto.hasNoStaff = item.hasNoStaff;
+    dto.repeatIntervalDays = item.repeatIntervalDays;
     return dto;
   }
 }

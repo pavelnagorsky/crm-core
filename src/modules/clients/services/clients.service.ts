@@ -20,6 +20,7 @@ import { UpdateClientDto } from '../dto/update-client.dto.js';
 import {
   ClientBanChanged,
   ClientCreated,
+  ClientMailingsOptOutChanged,
   ClientReferralPending,
   ClientEmailFilled,
   ClientUpdated,
@@ -36,6 +37,7 @@ import { ReferralInvalidReason } from '../enums/referral-invalid-reason.enum.js'
 import { ClientReferral } from '../interfaces/client-referral.interface.js';
 import { ClientReferralWrite } from '../interfaces/client-referral-write.interface.js';
 import { isNewReferrer, referralWrite } from '../rules/client-referral.rules.js';
+import { ClientMailingsState } from '../interfaces/client-mailings-state.interface.js';
 
 const PHONE_LOOKUP_CHUNK = 500;
 const IMPORT_INSERT_CHUNK = 200;
@@ -215,6 +217,65 @@ export class ClientsService {
         },
       });
     });
+  }
+
+  /**
+   * «Не отправлять рассылки» (docs/mailings-api.md, sections 6 and 7): the staff in the client card
+   * (`brandId` checked) or the client on the booking management page. Setting the state the client
+   * is already in changes nothing and publishes nothing.
+   */
+  async setMailingsOptOut(
+    clientId: string,
+    optedOut: boolean,
+    actor: AuditActor,
+    brandId?: string,
+  ): Promise<void> {
+    const current = brandId
+      ? await this.findInBrand(brandId, clientId)
+      : await this.db.client.findFirst({
+          where: { id: clientId, brand: ACTIVE_BRAND_WHERE },
+        });
+    if (!current) throw new NotFoundException('Client not found');
+    if ((current.mailingsOptOutAt !== null) === optedOut) return;
+    const now = new Date();
+    await this.db.$transaction(async (tx) => {
+      const { count } = await tx.client.updateMany({
+        where: {
+          id: clientId,
+          mailingsOptOutAt: optedOut ? null : { not: null },
+        },
+        data: { mailingsOptOutAt: optedOut ? now : null },
+      });
+      if (count === 0) return;
+      await this.publisher.publish(tx, ClientMailingsOptOutChanged, {
+        brandId: current.brandId,
+        actor,
+        subject: { type: AuditEntity.CLIENT, id: clientId },
+        data: { clientId, optedOut },
+        occurredAt: now,
+        audit: {
+          entityType: AuditEntity.CLIENT,
+          entityId: clientId,
+          eventType: AuditEvent.CLIENT_MAILINGS_OPT_OUT_CHANGED,
+          actionType: AuditActionType.MODIFY,
+          payload: { optedOut },
+        },
+      });
+    });
+  }
+
+  /** The brand of a client and whether it opted out of mailings; null for an unknown client. */
+  async mailingsState(clientId: string): Promise<ClientMailingsState | null> {
+    const client = await this.db.client.findUnique({
+      where: { id: clientId },
+      select: { brandId: true, mailingsOptOutAt: true },
+    });
+    return (
+      client && {
+        brandId: client.brandId,
+        optedOut: client.mailingsOptOutAt !== null,
+      }
+    );
   }
 
   /** «Кто порекомендовал» of a client and the reward state; null for an unknown client. */

@@ -126,6 +126,9 @@ Every write transaction takes its locks in this order. It may skip a step, never
 13. Bonus accounts (`BonusLedgerFacade.lockBonusAccounts`, FOR UPDATE in id order). An account created after this
     step is new and held by nobody; a bulk adjustment creates them in client id order.
 
+- Mailings take only their own advisory locks, after any of the steps above: `mailing-settings` (brand id) in a
+  scenario or settings save, `mailing-client` (client id) per message. A campaign batch locks its clients in client
+  id order; a scenario occasion is one client per transaction.
 - The active brand and location (`acquireActiveOperationLock`, FOR SHARE) are shared locks: they block only an
   edit of that brand or location, which takes no other lock. Never write to the `Brand` or `Location` row inside
   a booking, sale or stock transaction; a hot value of the brand gets its own row (as `BrandCounter`).

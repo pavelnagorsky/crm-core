@@ -17,6 +17,11 @@ import { SmsMessageSearchRequestDto } from '../dto/sms-message-search-request.dt
 import { NewSmsMessage } from '../interfaces/new-sms-message.interface.js';
 import { SmsSearchResult } from '../interfaces/sms-search-result.interface.js';
 import { smsLength } from '../rules/sms-length.rules.js';
+import { SmsStatusEntry } from '../interfaces/sms-status-entry.interface.js';
+import { SMS_MAILING_KINDS } from '../constants/sms-default-texts.js';
+
+/** SMS ids read at once. */
+const STATUS_CHUNK = 5000;
 
 type Db = Prisma.TransactionClient;
 
@@ -187,6 +192,50 @@ export class SmsMessageService {
         createdAt: { gte: since },
       },
     });
+  }
+
+  /** Mailing tests sent from these locations since then (docs/mailings-api.md, section 3.8). */
+  countMailingTests(locationIds: readonly string[], since: Date): Promise<number> {
+    if (!locationIds.length) return Promise.resolve(0);
+    return this.db.smsMessage.count({
+      where: {
+        locationId: { in: [...locationIds] },
+        kind: SmsMessageKind.MAILING_TEST,
+        createdAt: { gte: since },
+      },
+    });
+  }
+
+  /** Status and error of each SMS by id; deleted ones are absent. */
+  async statuses(ids: readonly string[]): Promise<Map<string, SmsStatusEntry>> {
+    const result = new Map<string, SmsStatusEntry>();
+    for (let start = 0; start < ids.length; start += STATUS_CHUNK) {
+      const rows = await this.db.smsMessage.findMany({
+        where: { id: { in: ids.slice(start, start + STATUS_CHUNK) } },
+        select: { id: true, status: true, errorCode: true },
+      });
+      for (const row of rows) result.set(row.id, { status: row.status, errorCode: row.errorCode });
+    }
+    return result;
+  }
+
+  /** Ids of the mailing SMS (not tests) of the locations in these statuses, sent in the range. */
+  async mailingIdsWithStatus(
+    locationIds: readonly string[],
+    statuses: readonly SmsMessageStatus[],
+    range: { from: Date | null; to: Date | null },
+  ): Promise<string[]> {
+    if (!locationIds.length || !statuses.length) return [];
+    const rows = await this.db.smsMessage.findMany({
+      where: {
+        locationId: { in: [...locationIds] },
+        kind: { in: [...SMS_MAILING_KINDS].filter((kind) => kind !== SmsMessageKind.MAILING_TEST) },
+        status: { in: [...statuses] },
+        sendAt: { ...(range.from ? { gte: range.from } : {}), ...(range.to ? { lt: range.to } : {}) },
+      },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
   }
 
   /** Locations with sent messages still waiting for a final status. */

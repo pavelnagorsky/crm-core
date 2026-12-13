@@ -52,6 +52,7 @@ import { ClientSegmentCountsRequestDto } from '../dto/client-segment-counts-requ
 import { ClientSegmentCountsResponseDto } from '../dto/client-segment-counts-response.dto.js';
 import { CreateClientDto } from '../dto/create-client.dto.js';
 import { SetClientBanDto } from '../dto/set-client-ban.dto.js';
+import { SetClientMailingsOptOutDto } from '../dto/set-client-mailings-opt-out.dto.js';
 import { UpdateClientDto } from '../dto/update-client.dto.js';
 import { ClientImportFile } from '../import/decorators/client-import-upload.decorator.js';
 import { ClientImportResponseDto } from '../import/dto/client-import-response.dto.js';
@@ -173,6 +174,30 @@ export class ClientsController {
       id,
       dto,
       auditActorFromToken(tokenPayload, brandId),
+    );
+  }
+
+  @ApiOperation({
+    summary: 'Opt the client out of the brand mailings or take them back',
+    description:
+      'docs/mailings-api.md, section 7. The same state again changes nothing. Messages about bookings are not mailings and still go.',
+  })
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({ description: 'Client not found' })
+  @Permissions(Write(Claim.CLIENT))
+  @Patch(':id/mailings-opt-out')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async setMailingsOptOut(
+    @Param('brandId', ParseUUIDPipe) brandId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetClientMailingsOptOutDto,
+    @TokenPayload() tokenPayload: TokenPayloadDto,
+  ): Promise<void> {
+    await this.clientsService.setMailingsOptOut(
+      id,
+      dto.optedOut,
+      auditActorFromToken(tokenPayload, brandId),
+      brandId,
     );
   }
 

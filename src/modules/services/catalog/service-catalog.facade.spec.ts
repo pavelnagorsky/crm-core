@@ -39,6 +39,7 @@ describe('ServiceCatalogFacade.loadCatalogSnapshot', () => {
       locations as never,
       cache,
       {} as never,
+      {} as never,
     );
   });
   afterEach(() => cache.onModuleDestroy());

@@ -28,6 +28,7 @@ export class ServiceCatalogItemFactory {
       updatedAt: service.updatedAt,
       bufferMinutes: service.bufferMinutes,
       hasNoStaff: service._count.staffServices === 0,
+      repeatIntervalDays: service.repeatIntervalDays,
     };
   }
 

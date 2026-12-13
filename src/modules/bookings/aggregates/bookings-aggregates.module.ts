@@ -8,6 +8,7 @@ import { ClientCohortAggregatesService } from './services/client-cohort-aggregat
 import { ClientDiscountStatsService } from './services/client-discount-stats.service.js';
 import { ClientReportAggregatesService } from './services/client-report-aggregates.service.js';
 import { ClientRevenueAggregatesService } from './services/client-revenue-aggregates.service.js';
+import { ClientVisitReadService } from './services/client-visit-read.service.js';
 import { StaffBookingHistoryService } from './services/staff-booking-history.service.js';
 
 @Module({
@@ -21,6 +22,7 @@ import { StaffBookingHistoryService } from './services/staff-booking-history.ser
     ClientDiscountStatsService,
     ClientReportAggregatesService,
     ClientRevenueAggregatesService,
+    ClientVisitReadService,
     StaffBookingHistoryService,
   ],
   exports: [
@@ -32,6 +34,7 @@ import { StaffBookingHistoryService } from './services/staff-booking-history.ser
     ClientDiscountStatsService,
     ClientReportAggregatesService,
     ClientRevenueAggregatesService,
+    ClientVisitReadService,
     StaffBookingHistoryService,
   ],
 })

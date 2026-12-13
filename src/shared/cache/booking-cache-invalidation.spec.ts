@@ -234,6 +234,7 @@ describe('Cache invalidation through domain writes', () => {
       locations as never,
       cache,
       {} as never,
+      {} as never,
     );
     const models = {
       service: {

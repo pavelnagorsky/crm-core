@@ -8,6 +8,7 @@ import { ServiceCatalogFacade } from './service-catalog.facade.js';
 import { ServiceBundleReadService } from './services/service-bundle-read.service.js';
 import { ServicePriceCatalogReadService } from './services/service-price-catalog-read.service.js';
 import { ServiceCatalogReadService } from './services/service-catalog-read.service.js';
+import { ServiceIntervalReadService } from './services/service-interval-read.service.js';
 import { ServiceReadService } from './services/service-read.service.js';
 
 @Module({
@@ -16,6 +17,7 @@ import { ServiceReadService } from './services/service-read.service.js';
   providers: [
     ServiceCatalogFacade,
     ServiceCatalogReadService,
+    ServiceIntervalReadService,
     ServiceReadService,
     ServiceBundleReadService,
     ServicePriceCatalogReadService,

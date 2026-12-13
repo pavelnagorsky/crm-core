@@ -1,10 +1,12 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Post,
   Put,
   Query,
@@ -15,6 +17,8 @@ import {
   ApiBearerAuth,
   ApiConflictResponse,
   ApiForbiddenResponse,
+  ApiNoContentResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -23,6 +27,8 @@ import {
 import { ApiResponseArray } from '../../../shared/dto/api-response-array.dto.js';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
+import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
+import { ClientsService } from '../../clients/services/clients.service.js';
 import { ClientReviewDto } from '../../reviews/dto/client-review.dto.js';
 import { SubmitReviewDto } from '../../reviews/dto/submit-review.dto.js';
 import { ClientBooking } from '../../bookings/decorators/client-booking.decorator.js';
@@ -45,6 +51,7 @@ export class PublicClientBookingController {
   constructor(
     private readonly bookings: BookingClientService,
     private readonly view: ClientBookingViewService,
+    private readonly clients: ClientsService,
   ) {}
 
   @ApiOperation({ summary: 'Get booking info via client management token' })
@@ -158,5 +165,38 @@ export class PublicClientBookingController {
   ): Promise<BaseResponseDto<ClientBookingResponseDto>> {
     const updated = await this.bookings.rescheduleByClient(booking, dto);
     return BaseResponseDto.success(await this.view.build(updated));
+  }
+
+  @ApiOperation({ summary: 'The client opts out of mailings of the brand' })
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({ description: 'The booking has no client' })
+  @Post('mailings-opt-out')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async optOutOfMailings(
+    @ClientBooking() booking: BookingWithItems,
+  ): Promise<void> {
+    await this.setMailingsOptOut(booking, true);
+  }
+
+  @ApiOperation({ summary: 'The client allows mailings of the brand again' })
+  @ApiNoContentResponse()
+  @ApiNotFoundResponse({ description: 'The booking has no client' })
+  @Delete('mailings-opt-out')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async optInToMailings(
+    @ClientBooking() booking: BookingWithItems,
+  ): Promise<void> {
+    await this.setMailingsOptOut(booking, false);
+  }
+
+  private async setMailingsOptOut(
+    booking: BookingWithItems,
+    optedOut: boolean,
+  ): Promise<void> {
+    if (!booking.clientId) throw new NotFoundException('Client not found');
+    await this.clients.setMailingsOptOut(booking.clientId, optedOut, {
+      name: `${booking.clientFirstName} ${booking.clientLastName}`.trim(),
+      role: AuditActorRole.CLIENT,
+    });
   }
 }

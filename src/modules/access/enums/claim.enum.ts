@@ -26,6 +26,7 @@ export enum Claim {
   LOYALTY = 'loyalty',
   LOYALTY_SETTINGS = 'loyalty.settings',
   LOYALTY_MANAGE = 'loyalty.manage',
+  MAILING = 'mailing',
   PRODUCT_CATALOG = 'product.catalog',
   PRODUCT_LOCATION = 'product.location',
   SERVICE = 'service',

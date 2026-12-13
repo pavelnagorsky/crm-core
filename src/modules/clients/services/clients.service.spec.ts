@@ -141,6 +141,7 @@ function storedClient(overrides: Partial<Client> = {}): Client {
     referralRewardState: null,
     bannedAt: null,
     banReason: null,
+    mailingsOptOutAt: null,
     acquisitionSource: null,
     acquisitionSourceDetail: null,
     acquisitionSourceFromBooking: false,

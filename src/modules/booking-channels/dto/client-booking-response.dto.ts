@@ -15,6 +15,7 @@ import { BookingResponseDto } from '../../bookings/dto/booking-response.dto.js';
 import { ClientBookingItemResponseDto } from '../../bookings/dto/client-booking-item-response.dto.js';
 import { ClientReviewLinksDto } from '../../bookings/dto/client-review-links.dto.js';
 import { ClientBookingViewContext } from '../interfaces/client-booking-view-context.interface.js';
+import { ClientBookingMailingsDto } from './client-booking-mailings.dto.js';
 import { BookingFormThemeDto } from './booking-form-theme.dto.js';
 
 export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
@@ -134,6 +135,13 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
   })
   reviewLinks: ClientReviewLinksDto | null;
 
+  @ApiProperty({
+    type: () => ClientBookingMailingsDto,
+    nullable: true,
+    description: 'Mailings consent of the client; null when the booking has no client',
+  })
+  mailings: ClientBookingMailingsDto | null;
+
   static fromBooking(
     booking: BookingWithItems,
     context: ClientBookingViewContext,
@@ -187,6 +195,7 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
         ? ClientReviewDto.fromEntity(reviewContext.review)
         : null,
       reviewLinks: reviewContext.reviewLinks,
+      mailings: context.mailings,
     });
   }
 }

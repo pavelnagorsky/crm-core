@@ -26,6 +26,8 @@ import { BookingPagesService } from './services/booking-pages.service.js';
 import { BookingWidgetsService } from './services/booking-widgets.service.js';
 import { BookingPageDraftSubscriber } from './subscribers/booking-page-draft.subscriber.js';
 import { StaffModule } from '../staff/staff.module.js';
+import { ClientsModule } from '../clients/clients.module.js';
+import { MailingAvailabilityModule } from '../mailings/availability/mailing-availability.module.js';
 
 @Module({
   imports: [
@@ -41,6 +43,8 @@ import { StaffModule } from '../staff/staff.module.js';
     StaffModule,
     LoyaltyModule,
     ClientNotificationsModule,
+    ClientsModule,
+    MailingAvailabilityModule,
   ],
   controllers: [
     PublicBookingChannelEventsController,

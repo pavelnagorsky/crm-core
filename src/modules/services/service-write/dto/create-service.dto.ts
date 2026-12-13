@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -72,4 +73,18 @@ export class CreateServiceDto {
   @IsInt()
   @Min(0)
   sortOrder?: number;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    nullable: true,
+    minimum: 1,
+    maximum: 365,
+    description: '«Напомнить о повторе через, дней» for the «Пора повторить» mailing; null - no reminder.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  repeatIntervalDays?: number | null;
 }

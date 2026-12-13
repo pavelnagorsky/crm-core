@@ -43,6 +43,16 @@ export function shortLinkUrl(host: string, code: string): string {
   return `${host}/v/${code}`;
 }
 
+/** `klendo.by/r/Ab3dE7k`: the link of a mailing message to the booking page (docs/mailings-api.md, section 6). */
+export function mailingLinkUrl(host: string, code: string): string {
+  return `${host}/r/${code}`;
+}
+
+/** A mailing link of the real length, for the worst-case length of a mailing text. */
+export function mailingLinkSample(host: string): string {
+  return mailingLinkUrl(host, SAMPLE_CODE);
+}
+
 /** A link of the real length, for the worst-case length of a text. */
 export function shortLinkSample(host: string): string {
   return shortLinkUrl(host, SAMPLE_CODE);

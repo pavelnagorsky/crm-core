@@ -29,7 +29,7 @@ import { BonusDailyBrand } from '../interfaces/bonus-daily-brand.interface.js';
 import { BonusDailyResult } from '../interfaces/bonus-daily-result.interface.js';
 import { BonusProgramWithLevels } from '../interfaces/bonus-program-with-levels.interface.js';
 import { BonusProgramFacade } from '../program/bonus-program.facade.js';
-import { bonusBurnDay } from '../program/rules/bonus-burn.rules.js';
+import { bonusBurnDay, bonusBurnWhere } from '../program/rules/bonus-burn.rules.js';
 import {
   bonusExpiredPayload,
   bonusExpiryReason,
@@ -345,16 +345,7 @@ export class BonusDailyService {
     brand: BonusDailyBrand,
     day: string,
   ): Prisma.LoyaltyAccountWhereInput | null {
-    const { program, locale } = brand;
-    if (program.expiryDays === null) return null;
-    const cutoff = TimeUtils.addDaysStr(day, -program.expiryDays);
-    if (program.enabledAt && TimeUtils.zonedDateStr(program.enabledAt, locale.timezone) > cutoff)
-      return null;
-    return {
-      balance: { gt: 0 },
-      createdAt: { lt: TimeUtils.zonedDateStart(TimeUtils.addDaysStr(cutoff, 1), locale.timezone) },
-      OR: [{ lastActivityOn: null }, { lastActivityOn: { lte: TimeUtils.dateOnly(cutoff) } }],
-    };
+    return bonusBurnWhere(brand.program, day, brand.locale.timezone);
   }
 
   private burnOf(
