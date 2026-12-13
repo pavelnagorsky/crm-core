@@ -2,7 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 import { Payment, PaymentOperation } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { PaymentMethod } from '../enums/payment-method.enum.js';
+import { ACCOUNT_METHODS } from '../constants/payment-account-methods.constants.js';
 import { PaymentType } from '../enums/payment-type.enum.js';
 
 /** Whether every record of the operation is voided already: a void or undo has nothing to do. */
@@ -27,8 +27,9 @@ export function assertVoidNotLinkedToReturn(
 }
 
 /**
- * 409 CERTIFICATE_REFUND_NOT_VOIDABLE for a refund to a certificate: its amount may already
- * be spent, expired or voided, so it stays (docs/loyalty-stage1-api.md, «Возврат денег»).
+ * 409 CERTIFICATE_REFUND_NOT_VOIDABLE for a refund to a certificate or to bonuses: its amount
+ * may already be spent, expired or voided, so it stays (docs/loyalty-stage1-api.md, «Возврат
+ * денег»).
  */
 export function assertVoidNotCertificateRefund(
   operation: Pick<PaymentOperation, 'type'> & {
@@ -37,9 +38,7 @@ export function assertVoidNotCertificateRefund(
 ): void {
   if (
     operation.type === PaymentType.REFUND &&
-    operation.payments.some(
-      (payment) => payment.method === PaymentMethod.CERTIFICATE,
-    )
+    operation.payments.some((payment) => ACCOUNT_METHODS.includes(payment.method))
   )
     throw new AppException(
       ErrorCode.CERTIFICATE_REFUND_NOT_VOIDABLE,

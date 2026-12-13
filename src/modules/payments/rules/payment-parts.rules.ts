@@ -94,22 +94,27 @@ export function certificatesTotal(
 }
 
 /**
- * All records of a payment (docs/loyalty-stage1-api.md, «Ввод»). The remainder is what the
- * payment must cover minus the certificates:
- * - below 0: 409 CERTIFICATE_AMOUNT_EXCEEDS_DUE `{ requiredAmount }` (no change from a certificate);
+ * All records of a payment (docs/loyalty-stage1-api.md, «Ввод»; docs/loyalty-stage2-api.md,
+ * section 6). The remainder is what the payment must cover minus the certificates and bonuses:
+ * - below 0: 409 CERTIFICATE_AMOUNT_EXCEEDS_DUE `{ requiredAmount }` (no change from an account);
  * - 0: no method (400 PAYMENT_SPLIT_INVALID with one);
  * - above 0: a method takes it (as `resolvePaymentParts`, `requiredAmount` of a mismatch is the
- *   remainder), or, with certificates and no method, it stays unmarked in any tracking mode.
- * Neither a method nor certificates: 400 PAYMENT_SPLIT_INVALID.
+ *   remainder), or, with certificates or bonuses and no method, it stays unmarked in any
+ *   tracking mode.
+ * Neither a method nor an account part: 400 PAYMENT_SPLIT_INVALID.
  */
 export function planPaymentParts(
-  request: PaymentSplit & { certificates: readonly CertificatePart[] },
+  request: PaymentSplit & {
+    certificates: readonly CertificatePart[];
+    bonus: Prisma.Decimal | null;
+  },
   requiredAmount: Prisma.Decimal,
   amountDue: Prisma.Decimal,
 ): PaymentPartsPlan {
-  const remainder = requiredAmount.minus(
-    certificatesTotal(request.certificates),
-  );
+  const bonus = request.bonus && request.bonus.gt(0) ? request.bonus : null;
+  const remainder = requiredAmount
+    .minus(certificatesTotal(request.certificates))
+    .minus(bonus ?? 0);
   if (remainder.lt(0))
     throw new AppException(
       ErrorCode.CERTIFICATE_AMOUNT_EXCEEDS_DUE,
@@ -118,12 +123,13 @@ export function planPaymentParts(
     );
   const certificates = [...request.certificates];
   if (request.method == null) {
-    if (certificates.length === 0) throw splitInvalid();
-    return { certificates, money: [] };
+    if (certificates.length === 0 && bonus === null) throw splitInvalid();
+    return { certificates, bonus, money: [] };
   }
   if (remainder.isZero()) throw splitInvalid();
   return {
     certificates,
+    bonus,
     money: resolvePaymentParts(request, remainder, amountDue),
   };
 }

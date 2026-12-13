@@ -38,6 +38,7 @@ describe('assertPaymentAllowedByTracking', () => {
     cardAmount: null,
     expectedAmount: null,
     certificates,
+    bonus: null,
     ...overrides,
   });
 
@@ -49,6 +50,15 @@ describe('assertPaymentAllowedByTracking', () => {
 
   it('lets certificates alone through when tracking is off', () => {
     expect(() => assertPaymentAllowedByTracking(disabled, request())).not.toThrow();
+  });
+
+  it('lets bonuses alone through when tracking is off', () => {
+    expect(() =>
+      assertPaymentAllowedByTracking(
+        disabled,
+        request({ certificates: [], bonus: new Prisma.Decimal(20) }),
+      ),
+    ).not.toThrow();
   });
 
   it('refuses a payment without certificates when tracking is off: 409', () => {

@@ -10,13 +10,14 @@ import { PaymentJournalRecord } from '../interfaces/payment-journal-record.inter
 import { OrderPaymentTotals } from '../interfaces/order-payment-totals.interface.js';
 import { PaymentTotals } from '../interfaces/payment-totals.interface.js';
 
-/** Sums the active records: payments minus refunds, overall and by method. */
+/** Sums the active records: payments minus refunds, overall and by method (bonuses apart from certificates). */
 export function paymentTotals(
   records: readonly PaymentJournalRecord[],
 ): PaymentTotals {
   let cash = MoneyUtils.decimal(0);
   let card = MoneyUtils.decimal(0);
   let certificate = MoneyUtils.decimal(0);
+  let bonus = MoneyUtils.decimal(0);
   let refunded = MoneyUtils.decimal(0);
   let hasRecords = false;
   for (const record of records) {
@@ -27,13 +28,15 @@ export function paymentTotals(
       refunded = refunded.minus(signed);
     if (record.method === PaymentMethod.CASH) cash = cash.plus(signed);
     else if (record.method === PaymentMethod.CARD) card = card.plus(signed);
+    else if (record.method === PaymentMethod.BONUS) bonus = bonus.plus(signed);
     else certificate = certificate.plus(signed);
   }
   return {
-    paidAmount: cash.plus(card).plus(certificate),
+    paidAmount: cash.plus(card).plus(certificate).plus(bonus),
     cashAmount: cash,
     cardAmount: card,
     certificateAmount: certificate,
+    bonusAmount: bonus,
     refundedAmount: refunded,
     hasRecords,
   };
@@ -47,15 +50,14 @@ function signedAmount(
   return record.type === PaymentType.REFUND ? amount.neg() : amount;
 }
 
-/** What one certificate brought to the order, net of its refunds (active records). */
-export function certificateNetAmount(
+/** What one loyalty account (certificate, bonuses) brought to the order, net of its refunds (active records). */
+export function accountNetAmount(
   records: readonly PaymentJournalRecord[],
   accountId: string,
 ): Prisma.Decimal {
   return records.reduce(
     (sum, record) =>
       !record.voidedAt &&
-      record.method === PaymentMethod.CERTIFICATE &&
       record.accountId === accountId
         ? sum.plus(signedAmount(record))
         : sum,
@@ -66,8 +68,8 @@ export function certificateNetAmount(
 /**
  * Derived payment state. Nothing about it is stored or changed automatically. `tracked`
  * (payment tracking of the location covers the visit or sale) only tells a missing payment
- * apart: NOT_SPECIFIED when tracked, NOT_TRACKED otherwise. Without tracking, certificate
- * records alone make no payment state either (docs/loyalty-stage1-api.md, «Учёт оплат
+ * apart: NOT_SPECIFIED when tracked, NOT_TRACKED otherwise. Without tracking, certificate and
+ * bonus records alone make no payment state either (docs/loyalty-stage1-api.md, «Учёт оплат
  * выключен»): with no cash or card the state stays NOT_TRACKED (NOT_REQUIRED when nothing is
  * due). Other records are shown as they are.
  */

@@ -138,15 +138,40 @@ describe('planPaymentParts', () => {
   const request = (
     method: PaymentInputMethod | null,
     certificates: ReturnType<typeof part>[],
-    split: { cashAmount?: string; cardAmount?: string } = {},
+    split: { cashAmount?: string; cardAmount?: string; bonus?: string } = {},
   ) => ({
     method,
     cashAmount: split.cashAmount ?? null,
     cardAmount: split.cardAmount ?? null,
     certificates,
+    bonus: split.bonus ? d(split.bonus) : null,
   });
   const money = (plan: ReturnType<typeof planPaymentParts>) =>
     plan.money.map((item) => [item.method, item.amount.toFixed(2)]);
+
+  it('bonuses come off the remainder after the certificates', () => {
+    const plan = planPaymentParts(
+      request(PaymentInputMethod.CARD, [part('a', '30')], { bonus: '20' }),
+      d('100'),
+      d('100'),
+    );
+    expect(plan.bonus?.toFixed(0)).toBe('20');
+    expect(money(plan)).toEqual([[PaymentMethod.CARD, '50.00']]);
+  });
+
+  it('bonuses alone without a method leave the remainder unmarked', () => {
+    const plan = planPaymentParts(request(null, [], { bonus: '20' }), d('100'), d('100'));
+    expect(plan).toMatchObject({ certificates: [], money: [] });
+    expect(plan.bonus?.toFixed(0)).toBe('20');
+  });
+
+  it('certificates and bonuses above the amount due: CERTIFICATE_AMOUNT_EXCEEDS_DUE', () => {
+    expect(
+      thrownAppException(() =>
+        planPaymentParts(request(null, [part('a', '90')], { bonus: '20' }), d('100'), d('100')),
+      ),
+    ).toMatchObject({ errorCode: 'CERTIFICATE_AMOUNT_EXCEEDS_DUE' });
+  });
 
   it('leaves the remainder after the certificates to the method', () => {
     const plan = planPaymentParts(

@@ -26,6 +26,7 @@ export function pricingContextStub(
           isNew: false,
           usage: {},
           abonements: [],
+          levelDiscount: null,
           ...overrides,
         }),
     ),

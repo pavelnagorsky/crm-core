@@ -16,12 +16,14 @@ const ZERO = new Prisma.Decimal(0);
 /**
  * The lines of an order its sellers earn from, as they are now: a confirmed line of an order
  * that is not voided earns on the day it was sold; returns and refunds take back their share.
- * `refunded`: money given back for a sold certificate or abonement, by order item id.
+ * `refunded`: money given back for a sold certificate or abonement, by order item id;
+ * `bonusParts`: the share of a product line in the bonus part of the payment, by order item id.
  */
 export function orderCommissionLines(
   order: OrderSoldLines,
   timezone: string,
   refunded: ReadonlyMap<string, Prisma.Decimal> = new Map(),
+  bonusParts: ReadonlyMap<string, Prisma.Decimal> = new Map(),
 ): CommissionSourceLine[] {
   return order.lines.map((line) => {
     const active =
@@ -53,6 +55,7 @@ export function orderCommissionLines(
         quantity: line.quantity,
         returnedQuantity: line.returnedQuantity,
         returnedLineTotal: line.returnedLineTotal,
+        bonusPart: bonusParts.get(line.orderItemId),
       };
     return {
       ...common,

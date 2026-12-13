@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { CertificatePart } from './certificate-part.interface.js';
 import { PaymentExpectations } from './payment-expectations.interface.js';
 import { PaymentSplit } from './payment-split.interface.js';
@@ -9,5 +10,7 @@ import { PaymentSplit } from './payment-split.interface.js';
 export interface PaymentRequest extends PaymentSplit, PaymentExpectations {
   /** Distinct accounts, in the request order; empty without certificates. */
   certificates: CertificatePart[];
+  /** Whole bonuses to pay from the bonus account of the order client; null without them. */
+  bonus: Prisma.Decimal | null;
   occurredAt: Date | null;
 }

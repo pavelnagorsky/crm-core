@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { EarningChangeReason, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { BookingWithItems } from '../../bookings/interfaces/booking-with-items.interface.js';
@@ -12,6 +12,8 @@ import { CommissionSyncDifference } from '../../payroll/earnings/interfaces/comm
 import { CommissionSyncTrigger } from '../../payroll/earnings/interfaces/commission-sync-trigger.interface.js';
 import { PayrollFacade } from '../../payroll/payroll.facade.js';
 import { PayrollNoteData } from '../interfaces/payroll-note-data.interface.js';
+import { PaymentsFacade } from '../../payments/payments.facade.js';
+import { bonusShareLines } from '../rules/bonus-share-lines.rules.js';
 import { orderCommissionLines } from '../rules/order-commission-lines.rules.js';
 import { visitCommissionLines } from '../rules/visit-commission-lines.rules.js';
 import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
@@ -31,14 +33,16 @@ export class PayrollSourceSyncService {
     private readonly loyalty: LoyaltyFacade,
     private readonly locations: LocationService,
     private readonly payroll: PayrollFacade,
+    private readonly payments: PaymentsFacade,
   ) {}
 
   syncBooking(
     bookingId: string,
     event: DomainEventMessage<PayrollNoteData>,
+    changeReason?: EarningChangeReason,
   ): Promise<void> {
     return this.inSourceLock(bookingId, async (tx) => {
-      await this.syncBookingIn(tx, bookingId, triggerOf(event));
+      await this.syncBookingIn(tx, bookingId, triggerOf(event, changeReason));
     });
   }
 
@@ -46,16 +50,30 @@ export class PayrollSourceSyncService {
   async syncOrder(
     orderId: string,
     event: DomainEventMessage<PayrollNoteData>,
+    changeReason?: EarningChangeReason,
   ): Promise<void> {
     const order = await this.db.$transaction((tx) =>
       this.orders.soldLines(tx, { orderId }),
     );
     if (!order) return;
-    if (order.bookingId) return this.syncBooking(order.bookingId, event);
+    if (order.bookingId)
+      return this.syncBooking(order.bookingId, event, changeReason);
     return this.inSourceLock(orderId, async (tx) => {
       const current = await this.orders.soldLines(tx, { orderId });
-      if (current) await this.syncOrderIn(tx, current, triggerOf(event));
+      if (current)
+        await this.syncOrderIn(tx, current, triggerOf(event, changeReason));
     });
+  }
+
+  /**
+   * A payment of the order changed: the bonus share of its lines may have moved
+   * (docs/loyalty-stage2-api.md, section 13). Corrections say BONUS_PART_CHANGED.
+   */
+  syncPayment(
+    orderId: string,
+    event: DomainEventMessage<PayrollNoteData>,
+  ): Promise<void> {
+    return this.syncOrder(orderId, event, EarningChangeReason.BONUS_PART_CHANGED);
   }
 
   /** A certificate or abonement changed after the sale: sync the order that sold it. */
@@ -113,17 +131,25 @@ export class PayrollSourceSyncService {
     const locale = await this.localeOf(booking.locationId);
     if (!locale) return [];
     const order = await this.orders.soldLines(tx, { bookingId });
+    const bonusParts = await this.bonusParts(tx, booking.locationId, booking, order?.orderId ?? null);
     const source = {
       locationId: booking.locationId,
       currency: locale.currency,
       timezone: locale.timezone,
       scope: { bookingId },
-      lines: visitCommissionLines(booking, locale.timezone, order?.orderId ?? null),
+      lines: visitCommissionLines(
+        booking,
+        locale.timezone,
+        order?.orderId ?? null,
+        bonusParts,
+      ),
     };
     const visit = trigger
       ? await this.payroll.syncSource(tx, source, trigger)
       : await this.payroll.syncDifferences(tx, source);
-    const sold = order ? await this.syncOrderIn(tx, order, trigger) : [];
+    const sold = order
+      ? await this.syncOrderIn(tx, order, trigger, bonusParts)
+      : [];
     return [...visit, ...sold];
   }
 
@@ -131,6 +157,7 @@ export class PayrollSourceSyncService {
     tx: Prisma.TransactionClient,
     order: OrderSoldLines,
     trigger: CommissionSyncTrigger | null,
+    visitBonusParts?: ReadonlyMap<string, Prisma.Decimal>,
   ): Promise<CommissionSyncDifference[]> {
     const locale = await this.localeOf(order.locationId);
     if (!locale) return [];
@@ -138,16 +165,41 @@ export class PayrollSourceSyncService {
       order.lines.map((line) => line.orderItemId),
       tx,
     );
+    const bonusParts =
+      visitBonusParts ??
+      (await this.bonusParts(tx, order.locationId, null, order.orderId));
     const source = {
       locationId: order.locationId,
       currency: locale.currency,
       timezone: locale.timezone,
       scope: { orderId: order.orderId },
-      lines: orderCommissionLines(order, locale.timezone, refunded),
+      lines: orderCommissionLines(order, locale.timezone, refunded, bonusParts),
     };
     return trigger
       ? this.payroll.syncSource(tx, source, trigger)
       : this.payroll.syncDifferences(tx, source);
+  }
+
+  /**
+   * The share of each line in the bonus part of the order payment (docs/loyalty-stage2-api.md,
+   * sections 6 and 13), by booking item or order item id: never stored, read from the order and
+   * its active BONUS payments now, so a replaced or refunded payment moves it by itself. Empty
+   * without bonuses.
+   */
+  private async bonusParts(
+    tx: Prisma.TransactionClient,
+    locationId: string,
+    booking: BookingWithItems | null,
+    orderId: string | null,
+  ): Promise<Map<string, Prisma.Decimal>> {
+    if (!orderId) return new Map();
+    const totals = (await this.payments.totalsByOrders([orderId], tx)).get(orderId);
+    if (!totals || totals.bonusAmount.lte(0)) return new Map();
+    const { brandId } = await this.locations.findById(locationId, tx);
+    const terms = await this.loyalty.bonusPaymentTerms(brandId, tx);
+    if (!terms) return new Map();
+    const lines = bonusShareLines(booking, await this.orders.purchaseLines(tx, { orderId }));
+    return this.loyalty.bonusLineShares(lines, totals.bonusAmount, terms);
   }
 
   /** null: the location is deleted or blocked; its commissions stay as they are. */
@@ -175,11 +227,15 @@ export class PayrollSourceSyncService {
   }
 }
 
-function triggerOf(event: DomainEventMessage<PayrollNoteData>): CommissionSyncTrigger {
+function triggerOf(
+  event: DomainEventMessage<PayrollNoteData>,
+  changeReason?: EarningChangeReason,
+): CommissionSyncTrigger {
   return {
     eventId: event.id,
     occurredAt: new Date(event.occurredAt),
     actor: event.actor,
     note: event.data.payrollNote?.trim() || null,
+    ...(changeReason && { changeReason }),
   };
 }

@@ -276,6 +276,7 @@ function setup() {
     scheduling,
     staff as never,
     bookingAbonementStub(),
+    {} as never,
   );
   const clients = { resolveForBooking: vi.fn() };
   const create = bookingCommandsOf({

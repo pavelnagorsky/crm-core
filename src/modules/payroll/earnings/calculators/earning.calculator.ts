@@ -20,7 +20,9 @@ export class EarningCalculator {
    * charged price); LIST - the list price, or the own price when it is higher
    * (docs/pricing-stage8-api.md, «Зарплата: база процента»). A visit paid by an abonement
    * charges nothing: CHARGED takes the price of the visit of its counter, LIST the list price
-   * (docs/loyalty-stage3-api.md, section 10).
+   * (docs/loyalty-stage3-api.md, section 10). `bonusPart` - the share of the line paid with
+   * bonuses when the plan excludes it - comes off any base, never below 0
+   * (docs/loyalty-stage2-api.md, section 13).
    */
   serviceBase(
     item: {
@@ -30,15 +32,18 @@ export class EarningCalculator {
       abonementVisitPrice?: Prisma.Decimal | null;
     },
     commissionBase: CommissionBase | undefined,
+    bonusPart?: Prisma.Decimal,
   ): Prisma.Decimal {
-    if (item.abonementVisitPrice != null)
-      return commissionBase === CommissionBase.LIST
-        ? item.listPrice
-        : item.abonementVisitPrice;
     const charged = item.customPrice ?? item.chargedPrice;
-    return commissionBase === CommissionBase.LIST
-      ? Prisma.Decimal.max(item.listPrice, charged)
-      : charged;
+    const base =
+      item.abonementVisitPrice != null
+        ? commissionBase === CommissionBase.LIST
+          ? item.listPrice
+          : item.abonementVisitPrice
+        : commissionBase === CommissionBase.LIST
+          ? Prisma.Decimal.max(item.listPrice, charged)
+          : charged;
+    return withoutBonusPart(base, bonusPart);
   }
 
   /** As serviceBase for a product line: the line total, or the list line total with LIST. */
@@ -46,10 +51,13 @@ export class EarningCalculator {
     lineTotal: Prisma.Decimal,
     listLineTotal: Prisma.Decimal,
     commissionBase: CommissionBase | undefined,
+    bonusPart?: Prisma.Decimal,
   ): Prisma.Decimal {
-    return commissionBase === CommissionBase.LIST
-      ? Prisma.Decimal.max(listLineTotal, lineTotal)
-      : lineTotal;
+    const base =
+      commissionBase === CommissionBase.LIST
+        ? Prisma.Decimal.max(listLineTotal, lineTotal)
+        : lineTotal;
+    return withoutBonusPart(base, bonusPart);
   }
 
   hourly(
@@ -103,4 +111,14 @@ export class EarningCalculator {
     if (type === StaffEarningType.DEDUCTION) return value.abs().negated();
     return value;
   }
+}
+
+/** The base without the bonus share, never below 0. */
+function withoutBonusPart(
+  base: Prisma.Decimal,
+  bonusPart: Prisma.Decimal | undefined,
+): Prisma.Decimal {
+  return bonusPart && bonusPart.gt(0)
+    ? Prisma.Decimal.max(0, base.minus(bonusPart))
+    : base;
 }

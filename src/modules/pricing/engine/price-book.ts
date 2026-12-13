@@ -10,12 +10,12 @@ import {
 } from './compile/rule-target-contexts.js';
 import {
   ABONEMENT_PUBLIC_TITLE,
-  CLIENT_DISCOUNT_PUBLIC_TITLE,
-  CLIENT_DISCOUNT_TITLE,
+  clientDiscountTitles,
   abonementLayerTitle,
 } from './constants/discount-titles.constants.js';
 import { AbonementMatcher } from './abonement-matcher.js';
 import { BundlePricingMode } from './enums/bundle-pricing-mode.enum.js';
+import { ClientDiscountSource } from './enums/client-discount-source.enum.js';
 import { DiscountChoiceMode } from './enums/discount-choice-mode.enum.js';
 import { PriceAdjustmentKind } from './enums/price-adjustment-kind.enum.js';
 import {
@@ -652,7 +652,9 @@ export class PriceBook {
         visitListTotal,
         request.visit,
         context,
-        context.client.servicesDiscountBp,
+        context.client.servicesDiscountBp === null
+          ? null
+          : { bp: context.client.servicesDiscountBp, source: context.client.servicesDiscountSource },
         (value, listPrice) => listPrice - value,
       );
       const chosen = this.choose(options.eligible, context.choice?.[index]);
@@ -829,7 +831,9 @@ export class PriceBook {
       bundleList + otherListTotal,
       request.visit,
       context,
-      context.client.servicesDiscountBp,
+      context.client.servicesDiscountBp === null
+          ? null
+          : { bp: context.client.servicesDiscountBp, source: context.client.servicesDiscountSource },
       (value, listPrice) => listPrice - value,
     );
     const choice = request.lines
@@ -912,26 +916,28 @@ export class PriceBook {
     visitListTotal: number,
     visit: VisitTime | null,
     context: QuoteContext,
-    clientDiscountBp: number | null,
+    clientDiscount: { bp: number; source: ClientDiscountSource | null } | null,
     amountPrice: (value: number, listPrice: number) => number,
     noVisit = false,
   ): LineDiscountOptions {
     const eligible: DiscountCandidate[] = [];
     const ineligible: PromotionSkip[] = [];
     const { client } = context;
-    if (client.known && clientDiscountBp !== null && clientDiscountBp > 0)
+    if (client.known && clientDiscount !== null && clientDiscount.bp > 0) {
+      const titles = clientDiscountTitles(clientDiscount.source, client.levelName);
       eligible.push(
         this.candidate(
           PriceAdjustmentKind.CLIENT_DISCOUNT,
           null,
-          CLIENT_DISCOUNT_TITLE,
-          CLIENT_DISCOUNT_PUBLIC_TITLE,
+          titles.title,
+          titles.publicTitle,
           PriceValueType.PERCENT,
-          Math.min(clientDiscountBp, FULL_PERCENT_BP),
+          Math.min(clientDiscount.bp, FULL_PERCENT_BP),
           listPrice,
           amountPrice,
         ),
       );
+    }
     if (visit !== null && !this.promotions.isEmpty) {
       const { day } = this.promotions.onDate(visit.date);
       const check = { context, day, staffIds, visitListTotal, noVisit };
@@ -1269,7 +1275,9 @@ export class PriceBook {
       visitListTotal,
       request.time,
       context,
-      context.client.productsDiscountBp,
+      context.client.productsDiscountBp === null
+        ? null
+        : { bp: context.client.productsDiscountBp, source: context.client.productsDiscountSource },
       (value, listPrice) =>
         listPrice -
         (perPiece ? PriceBook.lineAmount(line.quantityMilli, value) : value),

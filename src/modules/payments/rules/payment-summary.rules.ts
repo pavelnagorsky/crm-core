@@ -7,6 +7,7 @@ import { paymentStatusOf } from './payment-state.rules.js';
 
 const METHOD_ORDER: readonly PaymentMethod[] = [
   PaymentMethod.CERTIFICATE,
+  PaymentMethod.BONUS,
   PaymentMethod.CASH,
   PaymentMethod.CARD,
 ];

@@ -37,6 +37,13 @@ export class StaffEarningResponseDto {
   @ApiPrice({ nullable: true })
   baseAmount: string | null;
 
+  @ApiPrice({
+    nullable: true,
+    description:
+      'The bonus-paid share taken out of the base by the pay scheme rule excludeBonusPaidPart («Из базы вычтено 12,00 BYN, оплаченных бонусами»); null - the rule did not apply.',
+  })
+  bonusPaidAmount: string | null;
+
   @ApiPercent({ nullable: true })
   ratePercent: string | null;
 
@@ -115,6 +122,10 @@ export class StaffEarningResponseDto {
     dto.baseAmount =
       earning.baseAmount !== null
         ? MoneyUtils.format(earning.baseAmount)
+        : null;
+    dto.bonusPaidAmount =
+      earning.bonusPaidAmount !== null
+        ? MoneyUtils.format(earning.bonusPaidAmount)
         : null;
     dto.ratePercent =
       earning.ratePercent !== null

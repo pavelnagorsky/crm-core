@@ -155,6 +155,7 @@ export class StaffCompensationService {
             salaryMode:
               dto.salaryMode ?? CompensationSalaryMode.GUARANTEED_MINIMUM,
             commissionBase: dto.commissionBase ?? CommissionBase.CHARGED,
+            excludeBonusPaidPart: dto.excludeBonusPaidPart ?? false,
             note: dto.note ?? null,
             serviceRates: serviceRates.length
               ? {
@@ -195,6 +196,7 @@ export class StaffCompensationService {
             hourlyRate: dto.hourlyRate ?? null,
             salaryMode: plan.salaryMode,
             commissionBase: plan.commissionBase,
+            excludeBonusPaidPart: plan.excludeBonusPaidPart,
             currency,
           },
         },

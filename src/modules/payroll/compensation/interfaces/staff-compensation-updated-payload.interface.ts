@@ -7,5 +7,7 @@ export interface StaffCompensationUpdatedPayload {
   hourlyRate: string | null;
   salaryMode: string;
   commissionBase?: string;
+  /** «Не платить процент с части, оплаченной бонусами». */
+  excludeBonusPaidPart?: boolean;
   currency: string;
 }

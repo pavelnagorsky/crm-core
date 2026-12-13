@@ -112,6 +112,7 @@ function setup() {
     { assignTeam: vi.fn(async () => null) } as never,
     { namesByIds: vi.fn(async () => new Map()) } as never,
     bookingAbonementStub(),
+    {} as never,
   );
   return { selection, bookings, orders };
 }

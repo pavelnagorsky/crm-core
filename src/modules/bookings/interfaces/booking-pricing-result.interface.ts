@@ -15,6 +15,11 @@ export interface BookingPricingResult {
   items: BookingPricingLine[];
   /** Null without a promo code in the request. */
   promoCode: PromoCodeResult | null;
+  /**
+   * Online with a token of the phone: the most bonuses of the client may pay for these lines
+   * (docs/loyalty-stage2-api.md, section 6); null otherwise.
+   */
+  bonusMaxAmount: number | null;
   /** The response shows internal titles and discount menus. */
   cabinet: boolean;
 }

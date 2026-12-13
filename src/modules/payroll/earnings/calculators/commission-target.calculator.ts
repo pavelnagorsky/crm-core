@@ -14,7 +14,9 @@ import { EarningCalculator } from './earning.calculator.js';
  *
  * Returns and refunds take a cumulative share, so the rows of a line always add up to the target
  * to the kopeck (B11). `ratePercent`: the rate the line already earns at (its first row), kept
- * over the plan's current one, so a later plan never rewrites an old line (B12).
+ * over the plan's current one, so a later plan never rewrites an old line (B12). A plan with
+ * `excludeBonusPaidPart` takes the bonus share of the line out of its base
+ * (docs/loyalty-stage2-api.md, section 13).
  */
 @Injectable()
 export class CommissionTargetCalculator {
@@ -38,7 +40,7 @@ export class CommissionTargetCalculator {
     }
   }
 
-  /** A visit item: its price by the plan's base, at the rate of its service. */
+  /** A visit item: its price by the plan's base (less the bonus share by the plan), at the rate of its service. */
   private service(
     line: CommissionSourceLine,
     staffId: string,
@@ -48,22 +50,26 @@ export class CommissionTargetCalculator {
     if (!line.serviceId) return null;
     const percent = ratePercent ?? servicePercentOf(plan, line.serviceId);
     if (percent === null) return null;
+    const item = {
+      customPrice: line.customPrice ?? null,
+      chargedPrice: MoneyUtils.decimal(line.chargedPrice),
+      listPrice: MoneyUtils.decimal(line.listPrice),
+      abonementVisitPrice: line.abonementVisitPrice ?? null,
+    };
+    const full = this.earnings.serviceBase(item, plan.commissionBase);
     const base = this.earnings.serviceBase(
-      {
-        customPrice: line.customPrice ?? null,
-        chargedPrice: MoneyUtils.decimal(line.chargedPrice),
-        listPrice: MoneyUtils.decimal(line.listPrice),
-        abonementVisitPrice: line.abonementVisitPrice ?? null,
-      },
+      item,
       plan.commissionBase,
+      bonusPartOf(line, plan),
     );
-    return this.result(staffId, base, percent, plan);
+    return this.result(staffId, base, percent, plan, deducted(full, base));
   }
 
   /**
    * A product line: the commission of the whole line less the commission of what posted returns
    * took back. A base equal to the line total loses the returned money; a LIST base above the
-   * line total loses the same share of the base as of the quantity.
+   * line total loses the same share of the base as of the quantity. The bonus share of what is
+   * left comes off by the plan.
    */
   private product(
     line: CommissionSourceLine,
@@ -89,13 +95,23 @@ export class CommissionTargetCalculator {
           : base.equals(lineTotal)
             ? MoneyUtils.decimal(line.returnedLineTotal)
             : MoneyUtils.quantize(base.mul(returnedQuantity).div(quantity));
+    const kept = Prisma.Decimal.max(base.minus(returnedBase), 0);
+    const bonusBase = this.earnings.productBase(
+      kept,
+      kept,
+      plan.commissionBase,
+      bonusPartOf(line, plan),
+    );
+    const bonusPaid = deducted(kept, bonusBase);
     const amount = this.earnings
       .commission(base, percent)
-      .minus(this.earnings.commission(returnedBase, percent));
+      .minus(this.earnings.commission(returnedBase, percent))
+      .minus(bonusPaid ? this.earnings.commission(bonusPaid, percent) : 0);
     return {
       staffId,
       amount: Prisma.Decimal.max(amount, 0),
-      base: Prisma.Decimal.max(base.minus(returnedBase), 0),
+      base: bonusBase,
+      bonusPaidAmount: bonusPaid,
       ratePercent: MoneyUtils.decimal(percent),
       planId: plan.id,
     };
@@ -127,6 +143,7 @@ export class CommissionTargetCalculator {
       staffId,
       amount: full.minus(taken),
       base: price,
+      bonusPaidAmount: null,
       ratePercent: MoneyUtils.decimal(percent),
       planId: plan.id,
     };
@@ -137,13 +154,29 @@ export class CommissionTargetCalculator {
     base: Prisma.Decimal,
     percent: Prisma.Decimal | string,
     plan: CompensationPlanWithRates,
+    bonusPaidAmount: Prisma.Decimal | null,
   ): CommissionTarget {
     return {
       staffId,
       amount: this.earnings.commission(base, percent),
       base: MoneyUtils.quantize(base),
+      bonusPaidAmount,
       ratePercent: MoneyUtils.decimal(percent),
       planId: plan.id,
     };
   }
+}
+
+/** The bonus share of the line when its plan excludes it; undefined otherwise. */
+function bonusPartOf(
+  line: CommissionSourceLine,
+  plan: CompensationPlanWithRates,
+): Prisma.Decimal | undefined {
+  return plan.excludeBonusPaidPart && line.bonusPart?.gt(0) ? line.bonusPart : undefined;
+}
+
+/** What came off the base; null when nothing did. */
+function deducted(full: Prisma.Decimal, base: Prisma.Decimal): Prisma.Decimal | null {
+  const taken = MoneyUtils.quantize(full.minus(base));
+  return taken.gt(0) ? taken : null;
 }

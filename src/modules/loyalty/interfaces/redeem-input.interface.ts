@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { BonusRedeemContext } from './bonus-redeem-context.interface.js';
 
-/** A payment record with a loyalty account (CERTIFICATE): the REDEEM line of the account. */
+/** A payment record with a loyalty account (CERTIFICATE, BONUS): the REDEEM line of the account. */
 export interface RedeemInput {
   accountId: string;
   /** Positive. */
@@ -28,4 +29,6 @@ export interface RedeemInput {
    */
   clientId: string | null;
   actor: AuditActor;
+  /** A bonus payment: what its checks need beyond the account; required for BONUS. */
+  bonus?: BonusRedeemContext;
 }

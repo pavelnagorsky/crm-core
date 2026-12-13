@@ -285,6 +285,9 @@ function imagineClient(
       birthday: null,
       servicesDiscountBp: null,
       productsDiscountBp: null,
+      servicesDiscountSource: null,
+      productsDiscountSource: null,
+      levelName: null,
     },
   };
 }

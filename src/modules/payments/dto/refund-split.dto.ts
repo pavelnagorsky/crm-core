@@ -10,7 +10,7 @@ export class RefundSplitDto {
     type: () => PaymentPartDto,
     isArray: true,
     description:
-      'Certificates first (each at most what it paid net of its refunds), then card up to the card paid net, then cash. Cover at most refundableAmount. Empty where the sale location does not track payments.',
+      'Certificates first (each at most what it paid net of its refunds), then bonuses (whole, at most what they paid net), then card up to the card paid net, then cash. Cover at most refundableAmount. Empty where the sale location does not track payments.',
   })
   parts: PaymentPartDto[];
 

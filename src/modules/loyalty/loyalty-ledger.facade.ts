@@ -9,6 +9,7 @@ import { LoyaltyAccountStatus } from './enums/loyalty-account-status.enum.js';
 import { LoyaltyAccountType } from './enums/loyalty-account-type.enum.js';
 import { LoyaltyEntryKind } from './enums/loyalty-entry-kind.enum.js';
 import { AccountLedgerPart } from './interfaces/account-ledger-part.interface.js';
+import { BonusPaymentTerms } from './interfaces/bonus-payment-terms.interface.js';
 import { ChangeAccountClientInput } from './interfaces/change-account-client-input.interface.js';
 import { ExtendAccountInput } from './interfaces/extend-account-input.interface.js';
 import { EntryLine } from './interfaces/ledger-entry-line.interface.js';
@@ -38,6 +39,7 @@ import {
   planRedeem,
 } from './rules/loyalty-ledger.rules.js';
 import { AbonementLedgerService } from './services/abonement-ledger.service.js';
+import { BonusTermsService } from './services/bonus-terms.service.js';
 import { CertificateLedgerService } from './services/certificate-ledger.service.js';
 import { LoyaltyJournalService } from './services/loyalty-journal.service.js';
 
@@ -60,6 +62,7 @@ export class LoyaltyLedgerFacade {
     private readonly publisher: DomainEventPublisher,
     certificates: CertificateLedgerService,
     abonements: AbonementLedgerService,
+    private readonly bonusTerms: BonusTermsService,
   ) {
     this.parts = {
       [LoyaltyAccountType.CERTIFICATE]: certificates,
@@ -86,6 +89,16 @@ export class LoyaltyLedgerFacade {
   }
 
   // ─── Payments ──────────────────────────────────────────────────────────────
+
+  /** The bonus account of a client that a bonus payment takes, not locked; null when there is none yet. */
+  async bonusAccountId(tx: Tx, brandId: string, clientId: string): Promise<string | null> {
+    return (await this.bonusTerms.account(brandId, clientId, tx))?.id ?? null;
+  }
+
+  /** Paying with bonuses in the brand (docs/loyalty-stage2-api.md, section 6); null - never set up. */
+  bonusPaymentTerms(tx: Tx, brandId: string): Promise<BonusPaymentTerms | null> {
+    return this.bonusTerms.terms(brandId, tx);
+  }
 
   /**
    * Checks of one account in a payment, in the contract order of its type (a certificate:
@@ -121,8 +134,12 @@ export class LoyaltyLedgerFacade {
       locationId: input.locationId,
       occurredAt: input.occurredAt,
       amount: input.amount,
+      bonus: input.bonus,
     });
-    const redeemed = planRedeem(account, input.amount);
+    const planned = planRedeem(account, input.amount);
+    const redeemed = policy.alwaysActive
+      ? { ...planned, status: LoyaltyAccountStatus.ACTIVE }
+      : planned;
     const lines: EntryLine[] = redeemed.entries.map((entry) => ({
       ...entry,
       clientId: input.clientId,

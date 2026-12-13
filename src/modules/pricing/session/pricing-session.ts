@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { ClientDiscountSource } from '../engine/enums/client-discount-source.enum.js';
 import { PriceRuleKind } from '../engine/enums/price-rule-kind.enum.js';
 import { PromotionChannel } from '../engine/enums/promotion-channel.enum.js';
 import { LineDiscountChoice } from '../engine/interfaces/line-discount-choice.interface.js';
@@ -30,6 +31,9 @@ const UNKNOWN_CLIENT: QuoteClient = {
   birthday: null,
   servicesDiscountBp: null,
   productsDiscountBp: null,
+  servicesDiscountSource: null,
+  productsDiscountSource: null,
+  levelName: null,
 };
 
 /** Shared by the sessions of one request that price from the same snapshot (forSubject). */
@@ -120,6 +124,11 @@ export class PricingSession {
       choice,
       abonements: [],
     };
+  }
+
+  /** The known client of the subject (found by id or phone); null when there is none. */
+  async clientId(): Promise<string | null> {
+    return (await this.subjectFacts())?.client?.id ?? null;
   }
 
   /** Service lines of the subject visit (PricingFacade.quoteWithBook with the session context). */
@@ -237,34 +246,37 @@ export class PricingSession {
   }
 
   /**
-   * The client as discounts see it. A client-level discount (loyalty levels, stage 2) joins
-   * the personal ones here, at this one point.
+   * The client as discounts see it: the client discount of each kind is the larger of the
+   * personal one and the one of the loyalty level (docs/loyalty-stage2-api.md, section 5), the
+   * personal one on a tie. One CLIENT_DISCOUNT layer either way, titled by its source.
    */
   private quoteClient(facts: SubjectFacts): QuoteClient {
     const { client } = facts;
     if (client === undefined) return UNKNOWN_CLIENT;
-    if (client === null)
-      return {
-        known: true,
-        isNew: true,
-        birthday: null,
-        servicesDiscountBp: null,
-        productsDiscountBp: null,
-      };
+    if (client === null) return { ...UNKNOWN_CLIENT, known: true, isNew: true };
+    const level = facts.levelDiscount;
+    const services = bestClientDiscount(
+      percentBp(client.servicesDiscountPercent),
+      level?.servicesBp ?? null,
+    );
+    const products = bestClientDiscount(
+      percentBp(client.productsDiscountPercent),
+      level?.productsBp ?? null,
+    );
+    const byLevel =
+      services.source === ClientDiscountSource.LEVEL ||
+      products.source === ClientDiscountSource.LEVEL;
     return {
       known: true,
       isNew: facts.isNew,
       birthday: client.birthDate
         ? TimeUtils.dateOnlyStr(client.birthDate).slice(5)
         : null,
-      servicesDiscountBp:
-        client.servicesDiscountPercent === null
-          ? null
-          : MoneyUtils.toMinor(client.servicesDiscountPercent),
-      productsDiscountBp:
-        client.productsDiscountPercent === null
-          ? null
-          : MoneyUtils.toMinor(client.productsDiscountPercent),
+      servicesDiscountBp: services.bp,
+      productsDiscountBp: products.bp,
+      servicesDiscountSource: services.source,
+      productsDiscountSource: products.source,
+      levelName: byLevel && level ? level.levelName : null,
     };
   }
 
@@ -280,6 +292,23 @@ export class PricingSession {
       minute: TimeUtils.dateToMinutes(at, timezone),
     };
   }
+}
+
+/** A personal percent as basis points; null without one. */
+function percentBp(percent: Prisma.Decimal | null): number | null {
+  return percent === null ? null : MoneyUtils.toMinor(percent);
+}
+
+/** The larger of the personal and the level discount, the personal one on a tie. */
+function bestClientDiscount(
+  personalBp: number | null,
+  levelBp: number | null,
+): { bp: number | null; source: ClientDiscountSource | null } {
+  if (levelBp !== null && levelBp > 0 && (personalBp === null || levelBp > personalBp))
+    return { bp: levelBp, source: ClientDiscountSource.LEVEL };
+  return personalBp === null
+    ? { bp: null, source: null }
+    : { bp: personalBp, source: ClientDiscountSource.PERSONAL };
 }
 
 /** Live promotions with a usage limit, as the snapshot has them. */

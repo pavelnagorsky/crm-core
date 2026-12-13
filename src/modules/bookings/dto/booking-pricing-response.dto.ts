@@ -46,6 +46,14 @@ export class BookingPricingResponseDto {
   })
   promoCode: PromoCodeResultDto | null;
 
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'Online with X-Phone-Token of clientPhone: the most bonuses the client may pay for this booking (whole, min of the balance and the program limit); 0 when no line may be paid with bonuses. Null in the cabinet, without the token, with the program off or no bonuses on the balance.',
+  })
+  bonusMaxAmount: number | null;
+
   static fromResult(result: BookingPricingResult): BookingPricingResponseDto {
     return Object.assign(new BookingPricingResponseDto(), {
       currency: result.currency,
@@ -61,6 +69,7 @@ export class BookingPricingResponseDto {
         BookingPricingItemResponseDto.fromLine(line, result.cabinet),
       ),
       promoCode: PromoCodeResultDto.fromResult(result.promoCode),
+      bonusMaxAmount: result.bonusMaxAmount,
     });
   }
 }

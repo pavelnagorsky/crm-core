@@ -125,6 +125,7 @@ function command(overrides: Partial<PaymentCommand> = {}): PaymentCommand {
       expectedAmount: null,
       expectNoPayment: false,
       certificates: [],
+      bonus: null,
     },
     defaultOccurredAt: new Date(),
     idempotencyKey: 'key-1',

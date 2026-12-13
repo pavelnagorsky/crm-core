@@ -1,4 +1,5 @@
 import { Client } from '@prisma/client';
+import { BonusLevelDiscount } from '../../loyalty/interfaces/bonus-level-discount.interface.js';
 import { PricingAbonementEntry } from '../engine/interfaces/pricing-abonement-entry.interface.js';
 import { PromotionUsage } from '../engine/interfaces/promotion-usage.interface.js';
 
@@ -17,4 +18,6 @@ export interface SubjectFacts {
   usage: Record<string, PromotionUsage>;
   /** ACTIVE abonements of the client when the subject asks for them. */
   abonements: PricingAbonementEntry[];
+  /** The discount of the known client's loyalty level; null - none (docs/loyalty-stage2-api.md, section 5). */
+  levelDiscount: BonusLevelDiscount | null;
 }

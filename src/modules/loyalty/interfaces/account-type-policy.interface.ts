@@ -30,6 +30,8 @@ export interface AccountTypePolicy {
     account: LoyaltyAccountWithLocations | null,
     check: RedeemCheck,
   ): RedeemIneligibility | null;
+  /** The account stays ACTIVE at a zero balance (a bonus account): a payment never makes it USED. */
+  alwaysActive?: boolean;
   /** Published with a REDEEM line, unless the payment replaces one that took the same amount. */
   redeemed?: DomainEventType<AccountRedeemedData>;
   /** Published for each account of this type a sale void voided (`voidForSale`). */

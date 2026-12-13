@@ -95,6 +95,9 @@ function quote(
         birthday: null,
         servicesDiscountBp: 1000,
         productsDiscountBp: null,
+        servicesDiscountSource: null,
+        productsDiscountSource: null,
+        levelName: null,
       },
     }),
   });

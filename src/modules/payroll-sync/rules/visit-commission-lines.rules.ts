@@ -1,4 +1,4 @@
-import { BookingStatus, EarningChangeReason, StaffEarningType } from '@prisma/client';
+import { BookingStatus, EarningChangeReason, Prisma, StaffEarningType } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BookingWithItems } from '../../bookings/interfaces/booking-with-items.interface.js';
 import { BOOKING_ITEM_LINE_PREFIX } from '../../payroll/constants/payroll-sync.constants.js';
@@ -18,12 +18,14 @@ export function visitChangeReason(
 
 /**
  * The service lines of a visit as they are now: a completed visit that is not deleted earns its
- * masters a commission on the visit day; any other visit earns nothing.
+ * masters a commission on the visit day; any other visit earns nothing. `bonusParts`: the share
+ * of each item in the bonus part of the payment, by booking item id.
  */
 export function visitCommissionLines(
   booking: BookingWithItems,
   timezone: string,
   orderId: string | null,
+  bonusParts: ReadonlyMap<string, Prisma.Decimal> = new Map(),
 ): CommissionSourceLine[] {
   const active =
     booking.status === BookingStatus.COMPLETED && !booking.deletedAt;
@@ -45,5 +47,6 @@ export function visitCommissionLines(
     chargedPrice: item.chargedPrice,
     listPrice: item.listPrice,
     abonementVisitPrice: item.abonementVisitPrice,
+    bonusPart: bonusParts.get(item.id),
   }));
 }

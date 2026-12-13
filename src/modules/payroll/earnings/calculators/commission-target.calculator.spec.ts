@@ -72,6 +72,63 @@ const loyalty = (fields: Partial<CommissionSourceLine> = {}) =>
 describe('CommissionTargetCalculator', () => {
   const calculator = new CommissionTargetCalculator(new EarningCalculator());
 
+  describe('the bonus-paid part (docs/loyalty-stage2-api.md, section 13)', () => {
+    // Haircut 60.00 (Anna, 40%) and manicure 40.00 (Olga, 30%), 20 bonuses: shares 12.00 and 8.00.
+    const haircut = service({ chargedPrice: d('60.00'), listPrice: d('60.00'), bonusPart: d('12.00') });
+    const manicure = service({
+      staffId: 'olga',
+      chargedPrice: d('40.00'),
+      listPrice: d('40.00'),
+      bonusPart: d('8.00'),
+    });
+
+    it('excluded by the plan: the percent of the base without the share', () => {
+      expect(calculator.target(haircut, plan({ excludeBonusPaidPart: true }))).toMatchObject({
+        amount: d('19.20'),
+        base: d('48.00'),
+        bonusPaidAmount: d('12.00'),
+      });
+      expect(
+        calculator.target(
+          manicure,
+          plan({ excludeBonusPaidPart: true, serviceCommissionPercent: d('30') }),
+        ),
+      ).toMatchObject({ amount: d('9.60'), base: d('32.00'), bonusPaidAmount: d('8.00') });
+    });
+
+    it('by default the bonus part does not touch the master', () => {
+      expect(calculator.target(haircut, plan())).toMatchObject({
+        amount: d('24.00'),
+        base: d('60.00'),
+        bonusPaidAmount: null,
+      });
+    });
+
+    it('comes off a LIST base too and never takes the base below 0', () => {
+      expect(
+        calculator.target(
+          service({ bonusPart: d('20.00') }),
+          plan({ excludeBonusPaidPart: true, commissionBase: CommissionBase.LIST }),
+        ),
+      ).toMatchObject({ base: d('80.00'), amount: d('32.00') });
+      expect(
+        calculator.target(
+          service({ bonusPart: d('500.00') }),
+          plan({ excludeBonusPaidPart: true }),
+        ),
+      ).toMatchObject({ base: d('0'), amount: d('0'), bonusPaidAmount: d('80.00') });
+    });
+
+    it('a product line loses the commission of its share after returns', () => {
+      expect(
+        calculator.target(
+          product({ bonusPart: d('30.00') }),
+          plan({ excludeBonusPaidPart: true }),
+        ),
+      ).toMatchObject({ amount: d('6.00'), base: d('60.00'), bonusPaidAmount: d('30.00') });
+    });
+  });
+
   it('earns nothing for an inactive line, a line without a master or without a plan', () => {
     expect(calculator.target(service({ active: false }), plan())).toBeNull();
     expect(calculator.target(service({ staffId: null }), plan())).toBeNull();

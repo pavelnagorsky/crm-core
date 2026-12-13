@@ -40,8 +40,8 @@ export interface CommissionSourceLine {
   refundedAmount?: Prisma.Decimal;
 
   /**
-   * Bonuses stage 2 (docs/loyalty-stage2-api.md, section 13): the part of the line paid with
-   * bonuses, taken out of the base when the plan says so. Always 0 for now.
+   * The share of the line in the bonus part of its payment (docs/loyalty-stage2-api.md, sections 6
+   * and 13), taken out of the base when the plan excludes it (`excludeBonusPaidPart`).
    */
   bonusPart?: Prisma.Decimal;
 }
