@@ -53,6 +53,7 @@ function setup() {
     new BookingSlotLockService(calendar as never),
     {} as never,
     {} as never,
+    { write: vi.fn() } as never,
   );
   /** A staff move as the booking update runs it: planned, then applied in the transaction. */
   const move = async (dto: UpdateBookingDto) => {

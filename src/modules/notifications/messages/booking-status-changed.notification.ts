@@ -7,8 +7,13 @@ import { AbstractNotification } from './abstract.notification.js';
 import { EmailTemplate } from '../enums/email-template.enum.js';
 import { EmailReference } from '../interfaces/email-reference.interface.js';
 
+/** The email variant: `RESCHEDULED_PENDING` - a guest move waits for the salon again. */
 export type BookingStatusChangedStatus =
-  'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
+  | 'CONFIRMED'
+  | 'CANCELLED'
+  | 'CANCELLED_BY_CLIENT'
+  | 'RESCHEDULED'
+  | 'RESCHEDULED_PENDING';
 
 export class BookingStatusChangedNotification
   extends AbstractNotification
@@ -50,6 +55,7 @@ export class BookingStatusChangedNotification
         previousStartAt: this.details.previousStartAt ?? null,
         priceChange: this.details.priceChange ?? null,
         manageLink: this.details.manageLink ?? null,
+        canChange: this.details.canChange ?? false,
       },
     };
   }

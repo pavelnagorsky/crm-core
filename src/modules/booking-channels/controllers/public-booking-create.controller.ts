@@ -20,8 +20,9 @@ import {
 import type { Request } from 'express';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
-import { PublicBookingCreatedResponseDto } from '../../bookings/dto/public-booking-created-response.dto.js';
-import { ClientBookingResponseDto } from '../../bookings/dto/client-booking-response.dto.js';
+import { PublicBookingCreatedResponseDto } from '../dto/public-booking-created-response.dto.js';
+import { ClientBookingViewService } from '../services/client-booking-view.service.js';
+import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { BookingClientTokenService } from '../../bookings/services/booking-client-token.service.js';
 import {
   clientIp,
@@ -40,6 +41,8 @@ export class PublicBookingCreateController {
     private readonly bookingCommands: BookingCommands,
     private readonly clientTokens: BookingClientTokenService,
     private readonly traffic: BookingTrafficService,
+    private readonly view: ClientBookingViewService,
+    private readonly notifications: ClientNotificationsFacade,
   ) {}
 
   @ApiOperation({
@@ -83,11 +86,18 @@ export class PublicBookingCreateController {
       { ip: clientIp(req), origin: requestOrigin(req), phoneToken },
     );
     const token = this.clientTokens.generateClientToken(booking.id);
+    const [view, shortUrl, sms] = await Promise.all([
+      this.view.build(booking),
+      this.notifications.shortLink(booking.id),
+      this.notifications.bookingSmsOutlook(booking.id),
+    ]);
     return BaseResponseDto.success({
       id: booking.id,
       token,
       manageUrl: this.clientTokens.managementUrl(token),
-      booking: ClientBookingResponseDto.fromBooking(booking),
+      shortUrl,
+      booking: view,
+      manageLinkSent: Boolean(booking.clientEmail) || sms.bookedSmsWithLink,
     });
   }
 }

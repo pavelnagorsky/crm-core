@@ -20,7 +20,9 @@ import {
   assertClientCanManageBooking,
   assertClientRescheduleTime,
   resolveClientRescheduleStart,
+  statusAfterClientMove,
 } from '../../rules/booking-client.rules.js';
+import { BookingStatusStepWriter } from './booking-status-step.writer.js';
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
@@ -40,6 +42,7 @@ export class BookingRescheduleService {
     private readonly slots: BookingSlotLockService,
     private readonly repricing: BookingRepricingService,
     private readonly events: BookingEventsService,
+    private readonly statusSteps: BookingStatusStepWriter,
   ) {}
 
   /**
@@ -52,7 +55,6 @@ export class BookingRescheduleService {
     expectedTotal: string,
     actor: AuditActor,
   ): Promise<BookingWithItems> {
-    assertClientCanManageBooking(old);
     const move = await this.planMove(old, { startAt }, true);
     if (move.startAt.getTime() === old.startAt.getTime()) return old;
     const repricing = await this.repricing.planClientMove(
@@ -61,6 +63,7 @@ export class BookingRescheduleService {
       expectedTotal,
     );
     const priceWrite = this.repricing.bookingWrite(repricing);
+    const status = statusAfterClientMove(old, move.location);
     return withTransactionRetry('booking.move', () =>
       this.db.$transaction(
         async (tx) => {
@@ -69,9 +72,10 @@ export class BookingRescheduleService {
           const schedule = await this.applyMove(tx, old, move);
           const updated = await tx.booking.update({
             where: { id: old.id },
-            data: { ...priceWrite, ...schedule },
+            data: { ...priceWrite, ...schedule, ...(status && { status }) },
             include: bookingWithItemsInclude,
           });
+          if (status) await this.statusSteps.write(tx, old.id, status, actor);
           await this.events.edited(tx, old, updated, actor, null);
           // Draft products are priced at the new visit start.
           await this.orders.repriceBookingDrafts(updated, tx);
@@ -94,6 +98,7 @@ export class BookingRescheduleService {
   ): Promise<BookingMove> {
     this.assertHasItems(old);
     const location = await this.locationService.findById(old.locationId);
+    if (clientInitiated) assertClientCanManageBooking(old, location);
     const startAt = dto.startAt
       ? clientInitiated
         ? resolveClientRescheduleStart(dto.startAt, location.timezone)
@@ -151,7 +156,7 @@ export class BookingRescheduleService {
       );
     }
     if (move.clientInitiated) {
-      assertClientCanManageBooking(old);
+      assertClientCanManageBooking(old, location);
       assertClientRescheduleTime(move.startAt, location);
     }
     // Added items are stored with their prices by the booking write.

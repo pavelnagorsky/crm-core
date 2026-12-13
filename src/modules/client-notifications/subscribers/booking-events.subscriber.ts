@@ -6,6 +6,7 @@ import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import {
   BookingConfirmed,
   BookingCreated,
+  BookingCancelled,
   BookingRescheduled,
   BookingRestored,
   BookingReviewRequestDue,
@@ -82,11 +83,31 @@ export class BookingEventsSubscriber {
         booking.startAt.getTime() === previousStartAt.getTime()
       )
         return;
-      await this.emails.queueStatus(tx, booking, 'RESCHEDULED', {
+      // A location that confirms online bookings by hand takes the new time as a request again.
+      const variant =
+        booking.status === BookingStatus.PENDING
+          ? 'RESCHEDULED_PENDING'
+          : 'RESCHEDULED';
+      await this.emails.queueStatus(tx, booking, variant, {
         previousStartAt,
         previousServicesTotal: event.data.previousServicesTotal,
       });
       await this.sms.queueEvent(tx, booking, SmsMessageKind.SELF_RESCHEDULED);
+      return true;
+    });
+  }
+
+  /**
+   * The client cancelled by the link: the email confirms it. No SMS: the screen has just said
+   * it, and SMS cost the salon money.
+   */
+  @OnDomainEvent(BookingCancelled)
+  async onCancelled(event: Message<typeof BookingCancelled>): Promise<void> {
+    if (event.actor.role !== AuditActorRole.CLIENT) return;
+    await this.handle(event, event.data.bookingId, async (booking, tx) => {
+      if (booking.status !== BookingStatus.CANCELLED || !isAhead(booking))
+        return;
+      await this.emails.queueStatus(tx, booking, 'CANCELLED_BY_CLIENT');
       return true;
     });
   }

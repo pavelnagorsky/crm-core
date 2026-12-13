@@ -25,6 +25,8 @@ export const LOCATION_SETTINGS_SELECT = {
   minimumBookingNoticeMinutes: true,
   bookingVisibility: true,
   isBookingConfirmationRequired: true,
+  clientChangesEnabled: true,
+  clientChangeNoticeMinutes: true,
   anyStaffEnabled: true,
   anyStaffRule: true,
   reviewsEnabled: true,

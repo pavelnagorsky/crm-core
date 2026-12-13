@@ -1,0 +1,77 @@
+import { Injectable } from '@nestjs/common';
+import { BookingWithItems } from '../../bookings/interfaces/booking-with-items.interface.js';
+import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
+import { LocationService } from '../../location/services/location.service.js';
+import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
+import { ReviewsFacade } from '../../reviews/reviews.facade.js';
+import { ClientBookingResponseDto } from '../dto/client-booking-response.dto.js';
+import { ClientBookingReviewContext } from '../interfaces/client-booking-review-context.interface.js';
+import { ClientBookingChannelService } from './client-booking-channel.service.js';
+
+type BookingSettings = Awaited<ReturnType<LocationService['getBookingSettings']>>;
+
+/**
+ * The guest booking screen (the screen after booking, «Ваша запись», the answer to a move): one
+ * answer for all three, built from the booking and what its location, channel, abonements and
+ * SMS say now.
+ */
+@Injectable()
+export class ClientBookingViewService {
+  constructor(
+    private readonly locations: LocationService,
+    private readonly reviews: ReviewsFacade,
+    private readonly loyalty: LoyaltyFacade,
+    private readonly notifications: ClientNotificationsFacade,
+    private readonly channels: ClientBookingChannelService,
+  ) {}
+
+  async build(
+    booking: BookingWithItems,
+    now = new Date(),
+  ): Promise<ClientBookingResponseDto> {
+    const settings = await this.locations.getBookingSettings(booking.locationId);
+    const accountIds = booking.items.flatMap((item) =>
+      item.abonementAccountId ? [item.abonementAccountId] : [],
+    );
+    const [review, reserve, channel, sms, shortUrl] = await Promise.all([
+      this.reviewContext(booking, settings),
+      accountIds.length > 0
+        ? this.loyalty.abonementReserve(accountIds)
+        : { byCounter: new Map<string, number>() },
+      this.channels.resolve(booking, settings.bookingVisibility),
+      this.notifications.bookingSmsOutlook(booking.id),
+      this.notifications.shortLink(booking.id),
+    ]);
+    return ClientBookingResponseDto.fromBooking(booking, {
+      policy: settings,
+      review,
+      heldVisits: reserve.byCounter,
+      channel,
+      sms,
+      shortUrl,
+      now,
+    });
+  }
+
+  private async reviewContext(
+    booking: BookingWithItems,
+    settings: BookingSettings,
+  ): Promise<ClientBookingReviewContext> {
+    const state = await this.reviews.getBookingReviewState(
+      booking,
+      settings.reviewsEnabled,
+    );
+    const links = {
+      google: settings.googleReviewUrl,
+      yandex: settings.yandexReviewUrl,
+    };
+    return {
+      ...state,
+      // Sent with the form so the thank-you step needs no extra request; the UI shows them after the review.
+      reviewLinks:
+        (state.canReview || state.review) && (links.google || links.yandex)
+          ? links
+          : null,
+    };
+  }
+}

@@ -20,6 +20,9 @@ function setup() {
   });
   const location = {
     timezone: 'Europe/Minsk',
+    clientChangesEnabled: true,
+    clientChangeNoticeMinutes: 0,
+    isBookingConfirmationRequired: false,
     slotIntervalMinutes: 15,
     advanceBookingWindowDays: 60,
     minimumBookingNoticeMinutes: 60,
@@ -48,6 +51,7 @@ function setup() {
     $transaction: vi.fn(async (run: (value: typeof tx) => unknown) => run(tx)),
   };
   const events = { edited: vi.fn() };
+  const statusSteps = { write: vi.fn() };
   const staff = {
     resolveStaffForService: vi.fn().mockResolvedValue([{ id: 'anna' }]),
   };
@@ -73,13 +77,14 @@ function setup() {
     slots as never,
     repricing,
     events as never,
+    statusSteps as never,
   );
   const service = new BookingClientService(
     reschedule,
     {} as never,
     calendar as never,
     {} as never,
-    {} as never,
+    { getBookingSettings: vi.fn(async () => location) } as never,
   );
   return {
     service,
@@ -91,6 +96,7 @@ function setup() {
     events,
     staff,
     location,
+    statusSteps,
   };
 }
 
@@ -168,6 +174,64 @@ describe('Client booking changes', () => {
       null,
     );
   });
+
+  it('takes a confirmed visit back to a request when the location confirms online bookings by hand', async () => {
+    const { service, old, tx, location, statusSteps } = setup();
+    location.isBookingConfirmationRequired = true;
+    await service.rescheduleByClient(old, {
+      startAt: '2026-10-29T14:00:00',
+      expectedTotal: '42.00',
+    });
+    expect(tx.booking.update.mock.calls[0][0].data).toMatchObject({
+      status: BookingStatus.PENDING,
+    });
+    expect(statusSteps.write).toHaveBeenCalledExactlyOnceWith(
+      tx,
+      old.id,
+      BookingStatus.PENDING,
+      expect.objectContaining({ role: AuditActorRole.CLIENT }),
+    );
+  });
+
+  it('keeps the status of a visit the location does not confirm by hand', async () => {
+    const { service, old, tx, statusSteps } = setup();
+    await service.rescheduleByClient(old, {
+      startAt: '2026-10-29T14:00:00',
+      expectedTotal: '42.00',
+    });
+    expect(tx.booking.update.mock.calls[0][0].data).not.toHaveProperty(
+      'status',
+    );
+    expect(statusSteps.write).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['past the location deadline', { clientChangeNoticeMinutes: 2880 }],
+    ['with guest changes off', { clientChangesEnabled: false }],
+  ])(
+    'refuses moves and their times %s with BOOKING_CLIENT_CHANGE_DEADLINE_PASSED, before any write',
+    async (_case, policy) => {
+      const { service, old, tx, calendar, location } = setup();
+      Object.assign(location, policy);
+      // 2026-10-26T10:00Z is 48 hours before the visit.
+      vi.setSystemTime(new Date('2026-10-26T10:00:00Z'));
+      await expect(
+        service.rescheduleByClient(old, {
+          startAt: '2026-10-29T14:00:00',
+          expectedTotal: '42.00',
+        }),
+      ).rejects.toMatchObject({
+        errorCode: 'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED',
+      });
+      await expect(
+        service.availableSlots(old, { from: '2026-10-29', to: '2026-10-30' }),
+      ).rejects.toMatchObject({
+        errorCode: 'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED',
+      });
+      expect(tx.booking.update).not.toHaveBeenCalled();
+      expect(calendar.getRescheduleSlots).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects a price other than the one of the slot with PRICE_CHANGED, before any write', async () => {
     const { service, old, tx } = setup();
@@ -355,56 +419,8 @@ describe('Client booking reviews', () => {
     return { service, reviews, locations };
   }
 
-  it('sends map links with the form and keeps them once reviewed', async () => {
-    const { service, reviews } = reviewSetup();
-    expect((await service.getReviewContext(completed)).reviewLinks).toEqual({
-      google: 'https://g.page/r/abc',
-      yandex: null,
-    });
-    reviews.getBookingReviewState.mockResolvedValue({
-      canReview: false,
-      review,
-    });
-    expect((await service.getReviewContext(completed)).reviewLinks).toEqual({
-      google: 'https://g.page/r/abc',
-      yandex: null,
-    });
-    reviews.getBookingReviewState.mockResolvedValue({
-      canReview: true,
-      review,
-    });
-    expect(await service.getReviewContext(completed)).toEqual({
-      canReview: true,
-      review,
-      reviewLinks: { google: 'https://g.page/r/abc', yandex: null },
-    });
-  });
-
-  it('omits map links when no review can be left', async () => {
-    const { service, reviews } = reviewSetup();
-    reviews.getBookingReviewState.mockResolvedValue({
-      canReview: false,
-      review: null,
-    });
-    expect((await service.getReviewContext(completed)).reviewLinks).toBeNull();
-  });
-
-  it('omits map links when the location has none', async () => {
-    const { service, reviews } = reviewSetup({ googleReviewUrl: null });
-    reviews.getBookingReviewState.mockResolvedValue({
-      canReview: true,
-      review,
-    });
-    expect((await service.getReviewContext(completed)).reviewLinks).toBeNull();
-  });
-
-  it('passes the location reviews switch to the reviews domain', async () => {
+  it('passes the location reviews switch to the reviews domain on submit', async () => {
     const { service, reviews } = reviewSetup({ reviewsEnabled: false });
-    await service.getReviewContext(completed);
-    expect(reviews.getBookingReviewState).toHaveBeenCalledWith(
-      completed,
-      false,
-    );
     await service.submitReview(completed, { rating: 5, text: 'ok' });
     expect(reviews.submitForBooking).toHaveBeenCalledWith(
       completed,

@@ -39,6 +39,10 @@ const stateTypes = BOOKING_STATE_EVENTS.map(({ type }) => type);
 function recorder() {
   const publisher = { publish: vi.fn() };
   const locations = {
+    getBookingSettings: vi.fn().mockResolvedValue({
+      clientChangesEnabled: true,
+      clientChangeNoticeMinutes: 0,
+    }),
     getLocale: vi.fn().mockResolvedValue({ timezone: 'UTC', currency: 'BYN' }),
     getAutomaticProcessingCutoffs: vi
       .fn()

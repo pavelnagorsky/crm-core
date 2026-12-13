@@ -1,9 +1,15 @@
 {{> greeting name=clientFirstName body=(tv "body")}}
 {{> bookingDetails}}
 {{#if manageLink}}
+{{#if canChange}}
 {{> button href=manageLink label=(t "email" "common" "manageAction")}}
-{{else if locationPhone}}
-{{> button tel=locationPhone label=(t "email" "common" "callAction")}}
-{{/if}}
 <p style="margin: 0; font-size: 14px; line-height: 22px; color: #637381;">{{tv "hint"}}</p>
-{{#if manageLink}}{{> linkFallback href=manageLink}}{{/if}}
+{{else}}
+{{> button href=manageLink label=(t "email" "common" "openAction")}}
+<p style="margin: 0; font-size: 14px; line-height: 22px; color: #637381;">{{tv "hintLocked"}}</p>
+{{/if}}
+{{> linkFallback href=manageLink}}
+{{else}}
+{{#if locationPhone}}{{> button tel=locationPhone label=(t "email" "common" "callAction")}}{{/if}}
+<p style="margin: 0; font-size: 14px; line-height: 22px; color: #637381;">{{tv "hint"}}</p>
+{{/if}}

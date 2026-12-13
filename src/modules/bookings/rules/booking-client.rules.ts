@@ -1,10 +1,11 @@
 import { HttpStatus } from '@nestjs/common';
-import { Booking } from '@prisma/client';
+import { Booking, Location } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ClientBookingWindow } from '../interfaces/client-booking-window.interface.js';
+import { ClientChangePolicy } from '../interfaces/client-change-policy.interface.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CLIENT_ACCESS_DAYS = 3;
@@ -38,9 +39,10 @@ export function resolveClientRescheduleStart(
   return startAt;
 }
 
-export function canClientManageBooking(
+/** An upcoming booking the guest could still change, the location policy aside. */
+function isClientChangeableState(
   booking: Pick<Booking, 'status' | 'startAt'>,
-  now = new Date(),
+  now: Date,
 ): boolean {
   return (
     (booking.status === BookingStatus.PENDING ||
@@ -49,13 +51,46 @@ export function canClientManageBooking(
   );
 }
 
+/**
+ * The last moment the guest moves or cancels the booking online; null when the location
+ * turned guest changes off or the booking is not upcoming any more.
+ */
+export function clientChangesUntil(
+  booking: Pick<Booking, 'status' | 'startAt'>,
+  policy: ClientChangePolicy,
+  now = new Date(),
+): Date | null {
+  if (!policy.clientChangesEnabled || !isClientChangeableState(booking, now))
+    return null;
+  return new Date(
+    booking.startAt.getTime() - policy.clientChangeNoticeMinutes * 60_000,
+  );
+}
+
+export function canClientManageBooking(
+  booking: Pick<Booking, 'status' | 'startAt'>,
+  policy: ClientChangePolicy,
+  now = new Date(),
+): boolean {
+  const until = clientChangesUntil(booking, policy, now);
+  return until !== null && until > now;
+}
+
+/** 403 for a past or closed booking, 409 when the location policy closed guest changes. */
 export function assertClientCanManageBooking(
   booking: Pick<Booking, 'status' | 'startAt'>,
+  policy: ClientChangePolicy,
+  now = new Date(),
 ): void {
-  if (!canClientManageBooking(booking))
+  if (!isClientChangeableState(booking, now))
     throw new AppException(
       ErrorCode.BOOKING_CLIENT_ACTION_UNAVAILABLE,
       HttpStatus.FORBIDDEN,
+    );
+  if (!canClientManageBooking(booking, policy, now))
+    throw new AppException(
+      ErrorCode.BOOKING_CLIENT_CHANGE_DEADLINE_PASSED,
+      HttpStatus.CONFLICT,
     );
 }
 
@@ -85,4 +120,18 @@ export function assertClientRescheduleTime(
       HttpStatus.CONFLICT,
     );
   }
+}
+
+/**
+ * The status a guest move leaves: a confirmed visit waits for the salon again when the location
+ * confirms online bookings by hand; null keeps the status.
+ */
+export function statusAfterClientMove(
+  booking: Pick<Booking, 'status'>,
+  location: Pick<Location, 'isBookingConfirmationRequired'>,
+): BookingStatus.PENDING | null {
+  return location.isBookingConfirmationRequired &&
+    booking.status === BookingStatus.CONFIRMED
+    ? BookingStatus.PENDING
+    : null;
 }

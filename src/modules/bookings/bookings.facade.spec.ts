@@ -2738,6 +2738,7 @@ function createMutationService(
     slots,
     repricing,
     events,
+    { write: vi.fn() } as never,
   );
   const lifecycle = new BookingLifecycleService(
     db,

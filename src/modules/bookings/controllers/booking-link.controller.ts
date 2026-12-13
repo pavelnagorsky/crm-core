@@ -1,7 +1,14 @@
-import { Controller, Get, Header, Param } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Header,
+  Param,
+  StreamableFile,
+} from '@nestjs/common';
 import {
   ApiNotFoundResponse,
   ApiOkResponse,
+  ApiProduces,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
@@ -36,5 +43,29 @@ export class BookingLinkController {
     return BaseResponseDto.success({
       token: await this.shortLinks.resolveToken(code),
     });
+  }
+
+  @ApiOperation({
+    summary: 'The booking of a short link as an iCalendar file',
+    description:
+      'One event in UTC: UID is the booking id, SEQUENCE follows its changes, so importing the file again updates the event. A cancelled booking has STATUS:CANCELLED',
+  })
+  @ApiProduces('text/calendar')
+  @ApiOkResponse({ description: 'iCalendar file', type: String })
+  @ApiNotFoundResponse({
+    description:
+      'BOOKING_LINK_NOT_FOUND: unknown code, deleted booking, inactive location or the management access has expired',
+  })
+  @StrictRateLimit()
+  @Get(':code/calendar.ics')
+  @Header('Cache-Control', 'no-store')
+  async calendar(@Param('code') code: string): Promise<StreamableFile> {
+    return new StreamableFile(
+      Buffer.from(await this.shortLinks.calendarFile(code), 'utf-8'),
+      {
+        type: 'text/calendar; charset=utf-8',
+        disposition: 'attachment; filename="booking.ics"',
+      },
+    );
   }
 }

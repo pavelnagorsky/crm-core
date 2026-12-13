@@ -58,6 +58,19 @@ export class LocationPublicResponseDto {
   @ApiProperty({ enum: BookingVisibility })
   bookingVisibility: BookingVisibility;
 
+  @ApiProperty({
+    type: Boolean,
+    description: 'Guests may move and cancel the booking online',
+  })
+  clientChangesEnabled: boolean;
+
+  @ApiProperty({
+    type: Number,
+    description:
+      'Minutes before the visit when guest changes close; 0: until the visit starts',
+  })
+  clientChangeNoticeMinutes: number;
+
   static fromEntity(
     location: LocationPublicProfile,
   ): LocationPublicResponseDto {
@@ -82,6 +95,8 @@ export class LocationPublicResponseDto {
     dto.timezone = location.timezone;
     dto.currency = location.currency;
     dto.bookingVisibility = location.bookingVisibility;
+    dto.clientChangesEnabled = location.clientChangesEnabled;
+    dto.clientChangeNoticeMinutes = location.clientChangeNoticeMinutes;
     return dto;
   }
 }

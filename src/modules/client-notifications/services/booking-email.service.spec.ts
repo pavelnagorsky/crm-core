@@ -58,10 +58,17 @@ function setup() {
       .fn()
       .mockResolvedValue({ timezone: 'Europe/Minsk', currency: 'BYN' }),
   };
+  const settings = {
+    getBookingSettings: vi.fn().mockResolvedValue({
+      clientChangesEnabled: true,
+      clientChangeNoticeMinutes: 120,
+    }),
+  };
   const service = new BookingEmailService(
     notifications as unknown as NotificationsService,
     tokens as unknown as BookingClientTokenService,
     locations as unknown as SmsLocationService,
+    settings as never,
   );
   const sent = () => {
     const [notification, client] = notifications.enqueue.mock.calls[0] as [
@@ -71,7 +78,7 @@ function setup() {
     expect(client).toBe(tx);
     return { template: notification.emailTemplate, ...notification.toEmail() };
   };
-  return { service, notifications, sent };
+  return { service, notifications, sent, settings };
 }
 
 describe('BookingEmailService', () => {
@@ -152,6 +159,53 @@ describe('BookingEmailService', () => {
     expect(sent().data).toMatchObject({
       cancellationReason: 'Мастер заболел',
       manageLink: null,
+    });
+  });
+
+  it('a guest cancellation has its own text and no link', async () => {
+    const { service, sent } = setup();
+    await service.queueStatus(
+      tx,
+      booking({ status: BookingStatus.CANCELLED }),
+      'CANCELLED_BY_CLIENT',
+    );
+    expect(sent().data).toMatchObject({
+      variant: 'CANCELLED_BY_CLIENT',
+      manageLink: null,
+      canChange: false,
+    });
+  });
+
+  describe('moving and cancelling online', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it.each([
+      ['before the location deadline', '2026-12-06T07:59:00Z', true],
+      ['at the location deadline', '2026-12-06T08:00:00Z', false],
+    ])(
+      'the button offers it %s, otherwise sends the guest to the salon',
+      async (_case, now, canChange) => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(now));
+        const { service, sent } = setup();
+        await service.queueCreated(tx, booking());
+        expect(sent().data).toMatchObject({ canChange });
+      },
+    );
+
+    it('a move tells whether the guest can still change it', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-01T10:00:00Z'));
+      const { service, sent, settings } = setup();
+      settings.getBookingSettings.mockResolvedValue({
+        clientChangesEnabled: false,
+        clientChangeNoticeMinutes: 0,
+      });
+      await service.queueStatus(tx, booking(), 'RESCHEDULED');
+      expect(sent().data).toMatchObject({
+        manageLink: 'https://klendo.by/booking/manage#token=t1',
+        canChange: false,
+      });
     });
   });
 

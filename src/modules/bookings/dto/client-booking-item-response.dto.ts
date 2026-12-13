@@ -6,6 +6,7 @@ import { clientItemEnd } from '../rules/client-visit-time.rules.js';
 import { itemDiscount } from '../rules/booking-item-discount.rules.js';
 import { BookingItemResponseDto } from './booking-item-response.dto.js';
 import { ClientBookingDiscountDto } from './client-booking-discount.dto.js';
+import { ClientBookingItemAbonementDto } from './client-booking-item-abonement.dto.js';
 
 export class ClientBookingItemResponseDto extends PickType(
   BookingItemResponseDto,
@@ -38,9 +39,19 @@ export class ClientBookingItemResponseDto extends PickType(
   })
   discount: ClientBookingDiscountDto | null;
 
+  @ApiProperty({
+    type: () => ClientBookingItemAbonementDto,
+    nullable: true,
+    description: 'The abonement line the service is paid with; null without one',
+  })
+  abonement: ClientBookingItemAbonementDto | null;
+
+  /** `held`: visits of upcoming bookings by abonement counter id. */
   static fromBookingItem(
     item: BookingItemWithAdjustments,
+    held: ReadonlyMap<string, number>,
   ): ClientBookingItemResponseDto {
+    const counter = item.abonementCounter;
     const discount =
       item.customPrice === null
         ? itemDiscount(item.priceAdjustments, true)
@@ -66,6 +77,16 @@ export class ClientBookingItemResponseDto extends PickType(
               ...discount,
               publicTitle,
             })
+          : null,
+      abonement:
+        counter && item.abonementCounterId
+          ? {
+              remaining: Math.max(
+                counter.balance - (held.get(item.abonementCounterId) ?? 0),
+                0,
+              ),
+              total: counter.initialVisits,
+            }
           : null,
     });
   }

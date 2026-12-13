@@ -26,8 +26,8 @@ export const SMS_BONUS_KINDS: readonly SmsMessageKind[] = [
 
 /** Texts used while a location keeps its own text null (docs/client-notifications-api.md, «Тексты»). */
 export const SMS_DEFAULT_TEXTS: Record<SmsTextKind, string> = {
-  [SmsMessageKind.SELF_BOOKED]: '{salon}: вы записаны на {date} в {time}',
-  [SmsMessageKind.STAFF_CREATED]: '{salon}: вы записаны на {date} в {time}',
+  [SmsMessageKind.SELF_BOOKED]: '{salon}: вы записаны на {date} в {time} {link}',
+  [SmsMessageKind.STAFF_CREATED]: '{salon}: вы записаны на {date} в {time} {link}',
   [SmsMessageKind.SELF_RESCHEDULED]:
     '{salon}: запись перенесена на {date} в {time}',
   [SmsMessageKind.STAFF_RESCHEDULED]:

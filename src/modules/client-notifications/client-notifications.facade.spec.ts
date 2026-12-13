@@ -95,6 +95,7 @@ function setup({
     shortLinks as unknown as BookingShortLinkService,
     {} as never,
     {} as never,
+    {} as never,
   );
   return { facade, outbox, messages, shortLinks, connections, locations };
 }

@@ -39,6 +39,10 @@ function setup() {
     $transaction: vi.fn(async (run: (value: typeof tx) => unknown) => run(tx)),
   };
   const locations = {
+    getBookingSettings: vi.fn().mockResolvedValue({
+      clientChangesEnabled: true,
+      clientChangeNoticeMinutes: 0,
+    }),
     getAutomaticProcessingCutoffs: vi
       .fn()
       .mockResolvedValue(new Map([['biz', null]])),
@@ -207,6 +211,27 @@ describe('Booking lifecycle transaction boundaries', () => {
       vi.useRealTimers();
     }
   });
+  it('refuses a client cancellation the location deadline closed while waiting for the lock', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-23T10:00:00Z'));
+    try {
+      const { service, old, write, tx, locations } = setup();
+      locations.getBookingSettings.mockResolvedValue({
+        clientChangesEnabled: true,
+        clientChangeNoticeMinutes: 120,
+      });
+      write.lockUnchangedBooking.mockImplementation(async () => {
+        vi.setSystemTime(new Date(old.startAt.getTime() - 120 * 60_000));
+      });
+      await expect(service.cancelByClient(old, {})).rejects.toMatchObject({
+        errorCode: 'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED',
+      });
+      expect(tx.booking.update).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('frees the time by the status alone and publishes the cancellation in the same transaction', async () => {
     const { service, old, tx, publisher } = setup();
     await service.cancel(old, actor, CancelledBy.STAFF, {});

@@ -25,7 +25,6 @@ import { BookingsFacade } from './bookings.facade.js';
 import { BookingsController } from './controllers/bookings.controller.js';
 import { BookingPaymentController } from './controllers/booking-payment.controller.js';
 import { BookingSetupController } from './controllers/booking-setup.controller.js';
-import { BookingClientController } from './controllers/booking-client.controller.js';
 import { BookingLinkController } from './controllers/booking-link.controller.js';
 import { PublicSlotsController } from './controllers/public-slots.controller.js';
 import { BookingsExportService } from './export/services/bookings-export.service.js';
@@ -108,7 +107,6 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingsController,
     BookingSetupController,
     BookingPaymentController,
-    BookingClientController,
     BookingLinkController,
     PublicSlotsController,
   ],
@@ -169,6 +167,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingCommands,
     BookingsFacade,
     BookingAccessService,
+    BookingClientService,
     ClientBookingHistoryService,
   ],
 })

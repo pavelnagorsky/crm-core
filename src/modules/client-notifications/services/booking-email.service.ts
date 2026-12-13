@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { BookingStatus, Prisma } from '@prisma/client';
+import { canClientManageBooking } from '../../bookings/rules/booking-client.rules.js';
 import { BookingClientTokenService } from '../../bookings/services/booking-client-token.service.js';
+import { LocationService } from '../../location/services/location.service.js';
 import { BookingConfirmedNotification } from '../../notifications/messages/booking-confirmed.notification.js';
 import { BookingPendingNotification } from '../../notifications/messages/booking-pending.notification.js';
 import {
@@ -27,6 +29,7 @@ export class BookingEmailService {
     private readonly notifications: NotificationsService,
     private readonly tokens: BookingClientTokenService,
     private readonly locations: SmsLocationService,
+    private readonly locationSettings: LocationService,
   ) {}
 
   /** A new booking: "waiting for confirmation" for a request, "you are booked" for a confirmed one. */
@@ -35,19 +38,22 @@ export class BookingEmailService {
     booking: NoticeBooking,
   ): Promise<void> {
     if (!booking.clientEmail) return;
-    const Notification =
-      booking.status === BookingStatus.PENDING
-        ? BookingPendingNotification
-        : booking.status === BookingStatus.CONFIRMED
-          ? BookingConfirmedNotification
-          : null;
-    if (!Notification) return;
+    if (
+      booking.status !== BookingStatus.PENDING &&
+      booking.status !== BookingStatus.CONFIRMED
+    )
+      return;
     const { timezone } = await this.locations.profile(booking.locationId);
+    const data = bookingEmailData(booking, booking.clientEmail, timezone);
+    const link = this.manageLink(booking.id);
     await this.notifications.enqueue(
-      new Notification(
-        bookingEmailData(booking, booking.clientEmail, timezone),
-        this.manageLink(booking.id),
-      ),
+      booking.status === BookingStatus.PENDING
+        ? new BookingPendingNotification(data, link)
+        : new BookingConfirmedNotification(
+            data,
+            link,
+            await this.canChange(booking),
+          ),
       tx,
     );
   }
@@ -60,6 +66,7 @@ export class BookingEmailService {
     details: BookingStatusEmailDetails = {},
   ): Promise<void> {
     if (!booking.clientEmail) return;
+    const cancelled = status === 'CANCELLED' || status === 'CANCELLED_BY_CLIENT';
     const { timezone, currency } = await this.locations.profile(
       booking.locationId,
     );
@@ -76,8 +83,8 @@ export class BookingEmailService {
             currency,
           ),
           // A cancelled booking has nothing left to manage.
-          manageLink:
-            status === 'CANCELLED' ? null : this.manageLink(booking.id),
+          manageLink: cancelled ? null : this.manageLink(booking.id),
+          canChange: !cancelled && (await this.canChange(booking)),
         },
       ),
       tx,
@@ -97,6 +104,14 @@ export class BookingEmailService {
         this.manageLink(booking.id),
       ),
       tx,
+    );
+  }
+
+  /** The guest may move and cancel online when the email goes: the button and hint follow it. */
+  private async canChange(booking: NoticeBooking): Promise<boolean> {
+    return canClientManageBooking(
+      booking,
+      await this.locationSettings.getBookingSettings(booking.locationId),
     );
   }
 

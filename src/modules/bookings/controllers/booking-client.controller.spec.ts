@@ -29,9 +29,13 @@ import { BookingSummaryReadService } from '../services/read/booking-summary-read
 import { BookingReadService } from '../services/read/booking-read.service.js';
 import { BookingLifecycleService } from '../services/write/booking-lifecycle.service.js';
 import { BookingBulkActionsService } from '../services/write/booking-bulk-actions.service.js';
-import { BookingClientController } from './booking-client.controller.js';
+import { PublicClientBookingController } from '../../booking-channels/controllers/public-client-booking.controller.js';
+import { ClientBookingChannelService } from '../../booking-channels/services/client-booking-channel.service.js';
+import { ClientBookingViewService } from '../../booking-channels/services/client-booking-view.service.js';
+import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { BookingLinkController } from './booking-link.controller.js';
 import { BookingLinkTokenService } from '../services/booking-link-token.service.js';
+import { ResponseInterceptor } from '../../../shared/interceptors/response.interceptor.js';
 
 const KEY = '7f1d6a1e-3c1b-4d6c-9a52-1f3c0a7b2e10';
 
@@ -51,16 +55,24 @@ describe('Client booking API (HTTP)', () => {
   };
   const notifications = {
     shortLink: vi.fn().mockResolvedValue('https://klendo.by/v/Ab3dE7k'),
+    bookingSmsOutlook: vi.fn(),
   };
+  const settings = { getBookingSettings: vi.fn() };
+  const reviews = { getBookingReviewState: vi.fn() };
+  const channel = {
+    bookingPageSlug: 'lokon',
+    theme: { background: '#FFFFFF' },
+    showStaff: true,
+  };
+  const channels = { resolve: vi.fn() };
   const client = {
     availableSlots: vi.fn(),
     rescheduleByClient: vi.fn(),
     cancelByClient: vi.fn(),
-    getReviewContext: vi.fn(),
     submitReview: vi.fn(),
   };
   const create = { createPublic: vi.fn() };
-  const shortLinks = { resolveToken: vi.fn() };
+  const shortLinks = { resolveToken: vi.fn(), calendarFile: vi.fn() };
   const attribution = { resolve: vi.fn() };
   const current = () =>
     booking({
@@ -77,7 +89,7 @@ describe('Client booking API (HTTP)', () => {
       imports: [PassportModule.register({})],
       controllers: [
         BookingsController,
-        BookingClientController,
+        PublicClientBookingController,
         BookingLinkController,
         PublicBookingCreateController,
       ],
@@ -92,8 +104,11 @@ describe('Client booking API (HTTP)', () => {
         { provide: BookingClientService, useValue: client },
         { provide: BookingLinkTokenService, useValue: shortLinks },
         { provide: BookingsExportService, useValue: {} },
-        { provide: LocationService, useValue: {} },
-        { provide: ReviewsFacade, useValue: {} },
+        { provide: LocationService, useValue: settings },
+        { provide: ReviewsFacade, useValue: reviews },
+        { provide: LoyaltyFacade, useValue: {} },
+        { provide: ClientBookingChannelService, useValue: channels },
+        ClientBookingViewService,
         { provide: BookingAccessService, useValue: {} },
         { provide: BookingReviewRequestReadService, useValue: {} },
         { provide: ClientNotificationsFacade, useValue: notifications },
@@ -123,6 +138,7 @@ describe('Client booking API (HTTP)', () => {
     app.useGlobalPipes(
       new ValidationPipe({ transform: true, whitelist: true }),
     );
+    app.useGlobalInterceptors(new ResponseInterceptor());
     await app.init();
   });
   afterAll(async () => app?.close());
@@ -135,10 +151,23 @@ describe('Client booking API (HTTP)', () => {
     client.cancelByClient.mockResolvedValue(current());
     client.rescheduleByClient.mockResolvedValue(current());
     client.availableSlots.mockResolvedValue([]);
-    client.getReviewContext.mockResolvedValue({
+    settings.getBookingSettings.mockResolvedValue({
+      clientChangesEnabled: true,
+      clientChangeNoticeMinutes: 120,
+      bookingVisibility: 'PUBLIC',
+      reviewsEnabled: true,
+      googleReviewUrl: 'https://g.page/r/x',
+      yandexReviewUrl: null,
+    });
+    reviews.getBookingReviewState.mockResolvedValue({
       canReview: false,
       review: null,
-      reviewLinks: null,
+    });
+    channels.resolve.mockResolvedValue(channel);
+    notifications.bookingSmsOutlook.mockResolvedValue({
+      nextReminderAt: new Date('2026-10-27T15:00:00Z'),
+      confirmationSms: false,
+      bookedSmsWithLink: false,
     });
     create.createPublic.mockResolvedValue(current());
     attribution.resolve.mockResolvedValue({
@@ -321,6 +350,88 @@ describe('Client booking API (HTTP)', () => {
     expect(bookings.findById).toHaveBeenCalledExactlyOnceWith(id);
   });
 
+  it('gives the guest screen its deadline, channel and SMS promises', async () => {
+    const { body } = await request(app.getHttpServer())
+      .get('/public/bookings/me')
+      .auth(tokens.generateClientToken(id), { type: 'bearer' })
+      .expect(200);
+    expect(body.responseValue).toMatchObject({
+      changesUntil: '2026-10-28T08:00:00.000Z',
+      cancelledBy: null,
+      ...channel,
+      nextSmsReminderAt: '2026-10-27T15:00:00.000Z',
+      confirmationSms: false,
+    });
+    expect(channels.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ id }),
+      'PUBLIC',
+    );
+  });
+
+  it('closes guest changes at the location deadline, keeping the deadline to show', async () => {
+    vi.setSystemTime(new Date('2026-10-28T08:00:00Z'));
+    const { body } = await request(app.getHttpServer())
+      .get('/public/bookings/me')
+      .auth(tokens.generateClientToken(id), { type: 'bearer' })
+      .expect(200);
+    expect(body.responseValue).toMatchObject({
+      canCancel: false,
+      canReschedule: false,
+      changesUntil: '2026-10-28T08:00:00.000Z',
+    });
+  });
+
+  it('answers a cancellation with the cancelled booking for the screen', async () => {
+    client.cancelByClient.mockResolvedValue({
+      ...current(),
+      status: BookingStatus.CANCELLED,
+      cancelledBy: 'CLIENT',
+    });
+    const { body } = await request(app.getHttpServer())
+      .post('/public/bookings/me/cancel')
+      .auth(tokens.generateClientToken(id), { type: 'bearer' })
+      .send({ reason: 'Changed plans' })
+      .expect(200);
+    expect(body.responseValue).toMatchObject({
+      id,
+      status: BookingStatus.CANCELLED,
+      cancelledBy: 'CLIENT',
+      canCancel: false,
+      changesUntil: null,
+    });
+  });
+
+  it.each([
+    ['without email or SMS link', null, false, false],
+    ['with an email', 'anna@example.com', false, true],
+    ['with the booking SMS carrying the link', null, true, true],
+  ])(
+    'tells on creation whether the guest gets the link %s',
+    async (_case, clientEmail, bookedSmsWithLink, sent) => {
+      create.createPublic.mockResolvedValue({ ...current(), clientEmail });
+      notifications.bookingSmsOutlook.mockResolvedValue({
+        nextReminderAt: null,
+        confirmationSms: false,
+        bookedSmsWithLink,
+      });
+      const { body } = await request(app.getHttpServer())
+        .post(`/public/locations/${locationId}/bookings`)
+        .send({
+          serviceId: id,
+          startAt: '2026-10-28T13:00:00',
+          expectedTotal: '50.00',
+          firstName: 'Anna',
+          phone: '+375291112233',
+          idempotencyKey: KEY,
+        })
+        .expect(201);
+      expect(body.responseValue).toMatchObject({
+        shortUrl: 'https://klendo.by/v/Ab3dE7k',
+        manageLinkSent: sent,
+      });
+    },
+  );
+
   it('exposes review state, the 14-day window of completed visits and map links', async () => {
     const completed = {
       ...current(),
@@ -328,7 +439,7 @@ describe('Client booking API (HTTP)', () => {
       endAt: new Date('2026-10-20T11:00:00Z'),
     };
     bookings.findById.mockResolvedValue(completed);
-    client.getReviewContext.mockResolvedValue({
+    reviews.getBookingReviewState.mockResolvedValue({
       canReview: true,
       review: {
         rating: 5,
@@ -339,7 +450,6 @@ describe('Client booking API (HTTP)', () => {
         repliedAt: null,
         staff: [],
       },
-      reviewLinks: { google: 'https://g.page/r/x', yandex: null },
     });
     const { body } = await request(app.getHttpServer())
       .get('/public/bookings/me')
@@ -558,6 +668,27 @@ describe('Client booking API (HTTP)', () => {
     expect(body.responseValue).toEqual({ token: 'token-1' });
     expect(shortLinks.resolveToken).toHaveBeenCalledExactlyOnceWith('Ab3dE7k');
     expect(headers['cache-control']).toBe('no-store');
+  });
+
+  it('serves the calendar file of a short link as is', async () => {
+    shortLinks.calendarFile.mockResolvedValue('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n');
+    const response = await request(app.getHttpServer())
+      .get('/public/booking-links/Ab3dE7k/calendar.ics')
+      .buffer(true)
+      .parse((res, done) => {
+        let data = '';
+        res.on('data', (chunk: Buffer) => (data += chunk.toString()));
+        res.on('end', () => done(null, data));
+      })
+      .expect(200);
+    expect(response.body).toBe('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n');
+    expect(response.headers['content-type']).toBe(
+      'text/calendar; charset=utf-8',
+    );
+    expect(response.headers['content-disposition']).toBe(
+      'attachment; filename="booking.ics"',
+    );
+    expect(shortLinks.calendarFile).toHaveBeenCalledExactlyOnceWith('Ab3dE7k');
   });
 
   it('keeps cancelled bookings readable with both actions disabled', async () => {

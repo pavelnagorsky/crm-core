@@ -8,4 +8,6 @@ export interface BookingStatusChangeDetails {
   priceChange?: BookingPriceChange | null;
   /** Absent once there is nothing left to manage, e.g. after a cancellation. */
   manageLink?: string | null;
+  /** The guest may still move and cancel online; otherwise the email sends them to the salon. */
+  canChange?: boolean;
 }

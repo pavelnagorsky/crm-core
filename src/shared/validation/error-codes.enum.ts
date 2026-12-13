@@ -248,6 +248,11 @@ export const ErrorCode = {
     message:
       'Only upcoming pending or confirmed bookings can be managed by the client',
   },
+  BOOKING_CLIENT_CHANGE_DEADLINE_PASSED: {
+    code: 'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED',
+    message:
+      'The location does not let the client move or cancel this booking online any more',
+  },
   BOOKING_CANNOT_CONFIRM: {
     code: 'BOOKING_CANNOT_CONFIRM',
     message: 'Only an upcoming pending booking can be confirmed',
