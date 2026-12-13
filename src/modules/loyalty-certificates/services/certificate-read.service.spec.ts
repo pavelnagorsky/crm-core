@@ -76,6 +76,21 @@ describe('summary', () => {
     expect(where.account.order).toEqual({ status: { not: 'VOIDED' } });
   });
 
+  it('refunded is the money paid back at the voids of the period, voided sales left out', async () => {
+    const { service, db } = setup();
+    db.loyaltyEntry.aggregate
+      .mockResolvedValueOnce({ _sum: { amount: d('300.00') }, _count: { _all: 6 } })
+      .mockResolvedValueOnce({ _sum: { refundAmount: d('100.00') }, _count: { _all: 1 } });
+    const view = await service.summary('b1', {} as never);
+    expect(view.refunded.amount.toFixed(2)).toBe('100.00');
+    expect(view.refunded.count).toBe(1);
+    const where = db.loyaltyEntry.aggregate.mock.calls[1][0].where;
+    expect(where.kind).toBe(LoyaltyEntryKind.VOID);
+    expect(where.refundAmount).toEqual({ not: null });
+    expect(where.occurredAt).toEqual({ gte: FROM, lt: TO });
+    expect(where.account.order).toEqual({ status: { not: 'VOIDED' } });
+  });
+
   it('redeemed is REDEEM - REDEEM_REVERSAL - REFUND, counted in payments', async () => {
     const { service, db } = setup();
     db.loyaltyEntry.groupBy.mockResolvedValue([

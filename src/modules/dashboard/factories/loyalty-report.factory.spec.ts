@@ -13,6 +13,8 @@ const movement = (sold: string, closing: string) => ({
   redeemed: money('10'),
   expired: money('0'),
   voided: money('0'),
+  refunded: money('0'),
+  refundedMoney: money('15'),
   closing: money(closing),
 });
 
@@ -89,6 +91,7 @@ describe('LoyaltyReportFactory', () => {
     expect(tiles.sold.deltaPct).toBe(50);
     expect(tiles.expired.higherIsBetter).toBe(false);
     expect(tiles.soldCount).toEqual({ certificates: 4, abonements: 1 });
+    expect(tiles.refunded).toBe('15.00');
     expect(tiles.redeemedCounts).toEqual({ payments: 3, visits: 5 });
   });
 

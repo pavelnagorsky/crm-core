@@ -359,7 +359,7 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
 
     const service = new LoyaltyAnalyticsService(tx as never);
     const range = (loc: { id: string }) => ({ locationId: loc.id, from: FROM, to: TO });
-    return { a, b, service, range };
+    return { a, b, service, range, account, entry };
   }
 
   /** Movement columns as plain two-digit strings. */
@@ -370,13 +370,16 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
     await inRolledBackTransaction(async (tx) => {
       const w = await world(tx);
       // A: opening 100 + 10 (certificates 1 and 7); sold 50; redeemed 30 + 20 - 20 - 5; burnt
-      // 10 - 4 extended; voided 50 + 10. Closing 69 is the balance of certificate 1 alone.
+      // 10 - 4 extended; voided 50 + 10, of it 40 paid back (certificate 2). Closing 69 is the
+      // balance of certificate 1 alone.
       expect(plain(await w.service.movement(w.range(w.a), tx))).toEqual({
         opening: '110.00',
         sold: '50.00',
         redeemed: '25.00',
         expired: '6.00',
-        voided: '60.00',
+        voided: '20.00',
+        refunded: '40.00',
+        refundedMoney: '40.00',
         closing: '69.00',
       });
       // B: certificate 4 is 200 - 7 before the period and 60 + 15 paid in it; certificate 8 sold.
@@ -386,6 +389,8 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
         redeemed: '75.00',
         expired: '0.00',
         voided: '0.00',
+        refunded: '0.00',
+        refundedMoney: '0.00',
         closing: '418.00',
       });
     });
@@ -395,14 +400,16 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
     await inRolledBackTransaction(async (tx) => {
       const w = await world(tx);
       // A: opening 60 - 10 (abonement 2); sold 100 + 30; redeemed 10 + 10 - 10 + 20 + 10;
-      // burnt 12; voided 40. Closing 88 = 70 + 0 + 18. The voided sale (4) and the sale after
+      // burnt 12; voided 40, of it 30 paid back. Closing 88 = 70 + 0 + 18. The voided sale (4) and the sale after
       // the period (5) are in no column.
       expect(plain(await w.service.abonementMovement(w.range(w.a), tx))).toEqual({
         opening: '50.00',
         sold: '130.00',
         redeemed: '40.00',
         expired: '12.00',
-        voided: '40.00',
+        voided: '10.00',
+        refunded: '30.00',
+        refundedMoney: '30.00',
         closing: '88.00',
       });
       // B: abonement 3, visits taken at A count for the seller; the visit on `to` does not.
@@ -412,8 +419,27 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
         redeemed: '11.00',
         expired: '0.00',
         voided: '0.00',
+        refunded: '0.00',
+        refundedMoney: '0.00',
         closing: '69.00',
       });
+    });
+  });
+
+  it('an abonement refunded more than its value left closes only that value', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const w = await world(tx);
+      // Sold at B for 100, 70 of it used, the rest 30 voided with the whole price back.
+      const ab = await w.account(LoyaltyAccountType.ABONEMENT, w.b, { soldAt: at('02-03T10:00'), total: 100 });
+      await w.entry(ab.id, ISSUE, at('02-03T10:00'), { amount: 10, value: 100, loc: w.b });
+      await w.entry(ab.id, VISIT, at('02-05T10:00'), { amount: -7, value: -70, loc: w.b });
+      await w.entry(ab.id, VOID, at('02-20T10:00'), { amount: -3, value: -30, loc: w.b, refund: 100 });
+
+      const movement = await w.service.abonementMovement(w.range(w.b), tx);
+
+      expect(movement.refunded.toFixed(2)).toBe('30.00');
+      expect(movement.refundedMoney.toFixed(2)).toBe('100.00');
+      expect(movement.voided.toFixed(2)).toBe('0.00');
     });
   });
 
@@ -508,6 +534,8 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
         redeemed: '0.00',
         expired: '0.00',
         voided: '0.00',
+        refunded: '0.00',
+        refundedMoney: '0.00',
         closing: '0.00',
       };
       expect(plain(await w.service.movement(range, tx))).toEqual(empty);

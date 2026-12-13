@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { LoyaltyAbonementsStatsDto } from '../dto/loyalty-abonements-stats.dto.js';
 import { LoyaltyCertificatesStatsDto } from '../dto/loyalty-certificates-stats.dto.js';
 import { LoyaltyTilesDto } from '../dto/loyalty-tiles.dto.js';
@@ -39,6 +40,7 @@ export class LoyaltyReportFactory {
       });
     return {
       sold: kpi(movement.sold, before?.sold, true),
+      refunded: MoneyUtils.format(movement.refundedMoney),
       soldCount: {
         certificates: stats.certificates.soldCount,
         abonements: stats.abonements.soldCount,

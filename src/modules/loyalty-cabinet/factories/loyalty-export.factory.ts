@@ -21,9 +21,10 @@ const MOVEMENT_COLUMNS: readonly (readonly [
 ])[] = [
   ['opening', 'На начало'],
   ['sold', 'Продано'],
-  ['redeemed', 'Погашено'],
+  ['redeemed', 'Использовано'],
   ['expired', 'Сгорело'],
   ['voided', 'Аннулировано'],
+  ['refunded', 'Возвращено'],
   ['closing', 'На конец'],
 ];
 

@@ -23,6 +23,7 @@ import { CertificateRevenuePartRow } from '../interfaces/certificate-revenue-par
 import { CertificateRevenueSeriesRange } from '../interfaces/certificate-revenue-series-range.interface.js';
 import { CertificateRevenueSeriesRow } from '../interfaces/certificate-revenue-series-row.interface.js';
 import { LoyaltyRevenueByType } from '../interfaces/loyalty-revenue-by-type.interface.js';
+import { VoidRefunds } from '../interfaces/void-refunds.interface.js';
 import { LoyaltyExpiringCounts } from '../interfaces/loyalty-expiring-counts.interface.js';
 import { AbonementRedeemedHere } from '../interfaces/abonement-redeemed-here.interface.js';
 import {
@@ -74,15 +75,18 @@ export class LoyaltyAnalyticsService {
   /**
    * The certificates sold at the location: balance at the borders and what moved in between.
    * A sale voided as a whole is in no column: its ISSUE and VOID drop out as a pair (its order
-   * is VOIDED; a certificate voided by hand stays in the order and in the «voided» column).
+   * is VOIDED; a certificate voided by hand stays in the order and splits into «refunded» and
+   * «voided»).
    */
   async movement(
     range: CertificateLedgerRange,
     client: Prisma.TransactionClient = this.db,
   ): Promise<CertificateMovement> {
-    return certificateMovement(
-      await this.movementRows(range, LoyaltyAccountType.CERTIFICATE, 'amount', client),
-    );
+    const [rows, refunds] = await Promise.all([
+      this.movementRows(range, LoyaltyAccountType.CERTIFICATE, 'amount', client),
+      this.voidRefunds(range, LoyaltyAccountType.CERTIFICATE, 'amount', client),
+    ]);
+    return certificateMovement(rows, refunds);
   }
 
   /**
@@ -93,9 +97,47 @@ export class LoyaltyAnalyticsService {
     range: CertificateLedgerRange,
     client: Prisma.TransactionClient = this.db,
   ): Promise<CertificateMovement> {
-    return abonementMovement(
-      await this.movementRows(range, LoyaltyAccountType.ABONEMENT, 'value', client),
-    );
+    const [rows, refunds] = await Promise.all([
+      this.movementRows(range, LoyaltyAccountType.ABONEMENT, 'value', client),
+      this.voidRefunds(range, LoyaltyAccountType.ABONEMENT, 'value', client),
+    ]);
+    return abonementMovement(rows, refunds);
+  }
+
+  /**
+   * Money paid back at the voids of the period of the accounts sold at the location, per account:
+   * all of it and the part that closed what the account had left (its VOID lines).
+   */
+  private async voidRefunds(
+    range: CertificateLedgerRange,
+    type: LoyaltyAccountType,
+    column: 'amount' | 'value',
+    client: Prisma.TransactionClient,
+  ): Promise<VoidRefunds> {
+    const sum = Prisma.raw(`e."${column}"`);
+    const [row] = await client.$queryRaw<Array<{ closed: string; money: string }>>(Prisma.sql`
+      SELECT COALESCE(SUM(LEAST(v.refund, v."balanceLeft")), 0)::text AS closed,
+             COALESCE(SUM(v.refund), 0)::text AS money
+      FROM (
+        SELECT SUM(e."refundAmount") AS refund, -SUM(${sum}) AS "balanceLeft"
+        FROM "LoyaltyEntry" e
+        JOIN "LoyaltyAccount" a ON a."id" = e."accountId"
+        JOIN "Order" sale ON sale."id" = a."orderId"
+        WHERE a."soldLocationId" = ${range.locationId}
+          AND ${activeLocationSql(Prisma.sql`a."soldLocationId"`)}
+          AND a."type"::text = ${type}
+          AND sale."status"::text = ${OrderStatus.ACTIVE}
+          AND e."kind"::text = ${LoyaltyEntryKind.VOID}
+          AND e."occurredAt" >= ${utc(range.from)}
+          AND e."occurredAt" < ${utc(range.to)}
+        GROUP BY e."accountId"
+        HAVING SUM(e."refundAmount") IS NOT NULL
+      ) v
+    `);
+    return {
+      closed: MoneyUtils.decimal(row?.closed),
+      money: MoneyUtils.decimal(row?.money),
+    };
   }
 
   private async movementRows(

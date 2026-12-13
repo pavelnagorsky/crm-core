@@ -70,7 +70,7 @@ describe('LoyaltyAnalyticsService abonement movement', () => {
       { kind: 'WRITE_OFF', before: '0.00', within: '-30.00' },
       { kind: 'EXPIRE', before: '-40.00', within: '-20.00' },
       { kind: 'VOID', before: '0.00', within: '-100.00' },
-    ]);
+    ], [{ closed: '60.00', money: '80.00' }]);
     const movement = await service.abonementMovement(range);
     expect(
       Object.fromEntries(
@@ -81,8 +81,11 @@ describe('LoyaltyAnalyticsService abonement movement', () => {
       sold: '450.00',
       redeemed: '90.00', // 90 - 30 + 30
       expired: '20.00',
-      voided: '100.00',
-      closing: '440.00', // 200 + 450 - 90 - 20 - 100
+      // 100 voided: 60 of it paid back (80 in money, more than the value left), 40 kept.
+      voided: '40.00',
+      refunded: '60.00',
+      refundedMoney: '80.00',
+      closing: '440.00', // 200 + 450 - 90 - 20 - 40 - 60
     });
     const { text, values } = sqlOf(queryRaw.mock.calls[0]);
     expect(text).toContain('e."value"');
@@ -91,7 +94,7 @@ describe('LoyaltyAnalyticsService abonement movement', () => {
   });
 
   it('reads the amount column for certificates', async () => {
-    const { service, queryRaw } = setup([]);
+    const { service, queryRaw } = setup([], [{ closed: '0.00', money: '0.00' }]);
     await service.movement(range);
     const { text, values } = sqlOf(queryRaw.mock.calls[0]);
     expect(text).toContain('e."amount"');

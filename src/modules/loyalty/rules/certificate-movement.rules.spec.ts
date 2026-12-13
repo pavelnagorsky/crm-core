@@ -25,6 +25,8 @@ describe('certificateMovement', () => {
       redeemed: '0.00',
       expired: '0.00',
       voided: '0.00',
+      refunded: '0.00',
+      refundedMoney: '0.00',
       closing: '0.00',
     });
   });
@@ -43,6 +45,8 @@ describe('certificateMovement', () => {
       redeemed: '40.00',
       expired: '30.00',
       voided: '20.00',
+      refunded: '0.00',
+      refundedMoney: '0.00',
       closing: '140.00', // 130 + 100 - 40 - 30 - 20
     });
   });
@@ -100,5 +104,21 @@ describe('certificateMovement', () => {
       expired: '-50.00',
       closing: '50.00',
     });
+  });
+
+  it('splits a void into the money paid back and what the salon kept', () => {
+    // Sold 100, 30 spent, the rest 70 voided with 50 back: 20 stays with the salon.
+    const movement = certificateMovement(
+      [
+        row(LoyaltyEntryKind.ISSUE, '0.00', '100.00'),
+        row(LoyaltyEntryKind.REDEEM, '0.00', '-30.00'),
+        row(LoyaltyEntryKind.VOID, '0.00', '-70.00'),
+      ],
+      { closed: d('50.00'), money: d('50.00') },
+    );
+
+    expect(movement.refunded.toFixed(2)).toBe('50.00');
+    expect(movement.voided.toFixed(2)).toBe('20.00');
+    expect(movement.closing.toFixed(2)).toBe('0.00');
   });
 });

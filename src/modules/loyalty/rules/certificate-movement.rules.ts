@@ -2,8 +2,10 @@ import { Prisma } from '@prisma/client';
 import { LoyaltyEntryKind } from '../enums/loyalty-entry-kind.enum.js';
 import { CertificateMovement } from '../interfaces/certificate-movement.interface.js';
 import { CertificateMovementRow } from '../interfaces/certificate-movement-row.interface.js';
+import { VoidRefunds } from '../interfaces/void-refunds.interface.js';
 
 const ZERO = new Prisma.Decimal(0);
+const NO_REFUNDS: VoidRefunds = { closed: ZERO, money: ZERO };
 
 /** Kinds that take the balance down by paying: REDEEM -, REDEEM_REVERSAL +, REFUND + (signed). */
 const REDEEMED_KINDS: readonly LoyaltyEntryKind[] = [
@@ -26,13 +28,16 @@ const EXPIRED_KINDS: readonly LoyaltyEntryKind[] = [
 /**
  * The movement of the certificates of one location from the signed sums of their journal lines
  * by kind. `opening` and `closing` are the balance at the period borders (sum of all lines up to
- * them); `redeemed`, `expired` and `voided` are shown positive. closing = opening + sold -
- * redeemed - expired - voided holds because every kind with an amount is in one column.
+ * them); `redeemed`, `expired`, `voided` and `refunded` are shown positive. A void splits into
+ * what was paid back (`refunded`) and what was left with the salon (`voided`). closing = opening +
+ * sold - redeemed - expired - voided - refunded holds because every kind with an amount is in one
+ * column.
  */
 export function certificateMovement(
   rows: readonly CertificateMovementRow[],
+  refunds: VoidRefunds = NO_REFUNDS,
 ): CertificateMovement {
-  return movementOf(rows, REDEEMED_KINDS);
+  return movementOf(rows, REDEEMED_KINDS, refunds);
 }
 
 /**
@@ -41,8 +46,9 @@ export function certificateMovement(
  */
 export function abonementMovement(
   rows: readonly CertificateMovementRow[],
+  refunds: VoidRefunds = NO_REFUNDS,
 ): CertificateMovement {
-  return movementOf(rows, ABONEMENT_REDEEMED_KINDS);
+  return movementOf(rows, ABONEMENT_REDEEMED_KINDS, refunds);
 }
 
 /** Column by column sum of two movements: certificates and abonements. */
@@ -56,6 +62,8 @@ export function totalMovement(
     redeemed: first.redeemed.plus(second.redeemed),
     expired: first.expired.plus(second.expired),
     voided: first.voided.plus(second.voided),
+    refunded: first.refunded.plus(second.refunded),
+    refundedMoney: first.refundedMoney.plus(second.refundedMoney),
     closing: first.closing.plus(second.closing),
   };
 }
@@ -63,6 +71,7 @@ export function totalMovement(
 function movementOf(
   rows: readonly CertificateMovementRow[],
   redeemedKinds: readonly LoyaltyEntryKind[],
+  refunds: VoidRefunds,
 ): CertificateMovement {
   const within = (kinds: readonly LoyaltyEntryKind[]) =>
     rows
@@ -72,13 +81,20 @@ function movementOf(
   const sold = within([LoyaltyEntryKind.ISSUE]);
   const redeemed = within(redeemedKinds).neg();
   const expired = within(EXPIRED_KINDS).neg();
-  const voided = within([LoyaltyEntryKind.VOID]).neg();
+  const voided = within([LoyaltyEntryKind.VOID]).neg().minus(refunds.closed);
   return {
     opening,
     sold,
     redeemed,
     expired,
     voided,
-    closing: opening.plus(sold).minus(redeemed).minus(expired).minus(voided),
+    refunded: refunds.closed,
+    refundedMoney: refunds.money,
+    closing: opening
+      .plus(sold)
+      .minus(redeemed)
+      .minus(expired)
+      .minus(voided)
+      .minus(refunds.closed),
   };
 }

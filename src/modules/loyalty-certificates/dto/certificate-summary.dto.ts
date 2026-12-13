@@ -37,6 +37,13 @@ export class CertificateSummaryDto {
 
   @ApiProperty({
     type: () => CertificateSummaryTotalDto,
+    description:
+      'Money paid back at the voids of the period (refundAmount of VOID); count is the certificates. Sales voided as a whole not counted.',
+  })
+  refunded: CertificateSummaryTotalDto;
+
+  @ApiProperty({
+    type: () => CertificateSummaryTotalDto,
     description: 'REDEEM minus REDEEM_REVERSAL minus REFUND in the period; count is payments.',
   })
   redeemed: CertificateSummaryTotalDto;
@@ -52,6 +59,7 @@ export class CertificateSummaryDto {
       currency: view.currency,
       outstanding: CertificateSummaryTotalDto.from(view.outstanding),
       sold: CertificateSummaryTotalDto.from(view.sold),
+      refunded: CertificateSummaryTotalDto.from(view.refunded),
       redeemed: CertificateSummaryTotalDto.from(view.redeemed),
       expired: CertificateSummaryTotalDto.from(view.expired),
     };

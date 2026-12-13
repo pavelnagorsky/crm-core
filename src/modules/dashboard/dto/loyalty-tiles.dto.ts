@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { AnalyticsKpiDto } from './analytics-kpi.dto.js';
 import { LoyaltyRedeemedCountsDto } from './loyalty-redeemed-counts.dto.js';
 import { LoyaltySoldCountDto } from './loyalty-sold-count.dto.js';
@@ -10,6 +11,12 @@ export class LoyaltyTilesDto {
 
   @ApiProperty({ type: () => LoyaltySoldCountDto })
   soldCount: LoyaltySoldCountDto;
+
+  @ApiPrice({
+    description:
+      'Money paid back at the voids of the period, all of it (refundAmount), certificates and abonements together.',
+  })
+  refunded: string;
 
   @ApiProperty({ type: () => AnalyticsKpiDto, description: 'Redeemed, in money; no series.' })
   redeemed: AnalyticsKpiDto;

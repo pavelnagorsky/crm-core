@@ -16,6 +16,7 @@ const movement = {
   redeemed: '30.00',
   expired: '0.00',
   voided: '0.00',
+  refunded: '0.00',
   closing: '120.00',
 };
 
@@ -31,6 +32,7 @@ function report(): LoyaltyAnalyticsDto {
     tiles: {
       sold: exportKpi(100, MetricUnit.CURRENCY, 80, 25),
       soldCount: { certificates: 1, abonements: 1 },
+      refunded: '0.00',
       redeemed: exportKpi(75.5, MetricUnit.CURRENCY, 60, 25.8),
       redeemedCounts: { payments: 2, visits: 3 },
       expired: exportKpi(0, MetricUnit.CURRENCY, 0, null),
@@ -109,7 +111,7 @@ describe('LoyaltyExportFactory', () => {
     const text = lines(await readExportTable(file));
     expect(text).not.toContain('Сравнение с');
     expect(text).toContain('Использовано, BYN|75.5|60|25.8');
-    expect(text).toContain('Сертификаты|100|50|30|0|0|120');
+    expect(text).toContain('Сертификаты|100|50|30|0|0|0|120');
     expect(text).toContain('Абонемент|45.5|3');
     expect(text).toContain('2026-11-02 - 2026-11-08|50|30|40');
     expect(text).toContain('Чаще всего берут, BYN|50');

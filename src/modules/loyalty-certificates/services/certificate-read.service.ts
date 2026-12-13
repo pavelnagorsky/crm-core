@@ -231,7 +231,10 @@ export class CertificateReadService {
     return { items: [...active, ...others].map(soldAccount), now: new Date() };
   }
 
-  /** The four cards of the tab: the balance now, and the period's sales, redemptions and expiries. */
+  /**
+   * The four cards of the tab: the balance now, and the period's sales (with the money paid back at
+   * voids), redemptions and expiries.
+   */
   async summary(
     brandId: string,
     dto: DashboardRangeDto,
@@ -239,7 +242,8 @@ export class CertificateReadService {
     const range = await this.ranges.resolveForBrand(brandId, dto);
     const account = { brandId, type: LoyaltyAccountType.CERTIFICATE };
     const inPeriod = { gte: range.from, lt: range.to };
-    const [outstanding, sold, movements] = await Promise.all([
+    const notVoidedSale = { ...account, order: { status: { not: OrderStatus.VOIDED } } };
+    const [outstanding, sold, refunded, movements] = await Promise.all([
       this.db.loyaltyAccount.aggregate({
         where: {
           ...account,
@@ -253,9 +257,19 @@ export class CertificateReadService {
         where: {
           kind: LoyaltyEntryKind.ISSUE,
           occurredAt: inPeriod,
-          account: { ...account, order: { status: { not: OrderStatus.VOIDED } } },
+          account: notVoidedSale,
         },
         _sum: { amount: true },
+        _count: { _all: true },
+      }),
+      this.db.loyaltyEntry.aggregate({
+        where: {
+          kind: LoyaltyEntryKind.VOID,
+          occurredAt: inPeriod,
+          refundAmount: { not: null },
+          account: notVoidedSale,
+        },
+        _sum: { refundAmount: true },
         _count: { _all: true },
       }),
       this.db.loyaltyEntry.groupBy({
@@ -297,6 +311,10 @@ export class CertificateReadService {
         count: outstanding._count._all,
       },
       sold: { amount: sold._sum.amount ?? ZERO, count: sold._count._all },
+      refunded: {
+        amount: refunded._sum.refundAmount ?? ZERO,
+        count: refunded._count._all,
+      },
       redeemed,
       expired: {
         amount: sum(LoyaltyEntryKind.EXPIRE).neg(),

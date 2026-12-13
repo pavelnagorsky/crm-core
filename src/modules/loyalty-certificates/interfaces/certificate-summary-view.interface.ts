@@ -11,6 +11,8 @@ export interface CertificateSummaryView {
   currency: string;
   outstanding: CertificateSummaryTotal;
   sold: CertificateSummaryTotal;
+  /** Money paid back at the voids of the period; count is the voided certificates. */
+  refunded: CertificateSummaryTotal;
   redeemed: CertificateSummaryTotal;
   expired: CertificateSummaryTotal;
 }

@@ -2,7 +2,7 @@ import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { CertificateMovement } from '../../loyalty/interfaces/certificate-movement.interface.js';
 
-/** Balance of the certificates or abonements sold at the location: opening + sold - redeemed - expired - voided = closing. */
+/** Balance of the certificates or abonements sold at the location: opening + sold - redeemed - expired - voided - refunded = closing. */
 export class LoyaltyMovementDto {
   @ApiPrice({ description: 'Balance at the start of the period.' })
   opening: string;
@@ -22,9 +22,16 @@ export class LoyaltyMovementDto {
   expired: string;
 
   @ApiPrice({
-    description: 'VOID lines, except sales voided as a whole.',
+    description:
+      'Left with the salon at a void: VOID lines minus what was paid back, except sales voided as a whole.',
   })
   voided: string;
+
+  @ApiPrice({
+    description:
+      'Paid back at a void (refundAmount), at most the balance each account had left: an abonement refunded more than its value left counts its value left here.',
+  })
+  refunded: string;
 
   @ApiPrice({ description: 'Balance at the end of the period.' })
   closing: string;
@@ -36,6 +43,7 @@ export class LoyaltyMovementDto {
       redeemed: MoneyUtils.format(movement.redeemed),
       expired: MoneyUtils.format(movement.expired),
       voided: MoneyUtils.format(movement.voided),
+      refunded: MoneyUtils.format(movement.refunded),
       closing: MoneyUtils.format(movement.closing),
     });
   }
