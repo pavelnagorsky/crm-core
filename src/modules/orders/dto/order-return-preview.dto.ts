@@ -5,6 +5,7 @@ import { PaymentPartDto } from '../../payments/dto/payment-part.dto.js';
 import { refundPartDtos } from '../../payments/dto/refund-split.dto.js';
 import { QuantityUtils } from '../../../shared/quantity/quantity.utils.js';
 import { OrderReturnPreview } from '../interfaces/order-return-preview.interface.js';
+import { OrderReturnBonusDto } from './order-return-bonus.dto.js';
 import { OrderReturnPreviewItemDto } from './order-return-preview-item.dto.js';
 
 export class OrderReturnPreviewDto {
@@ -34,6 +35,14 @@ export class OrderReturnPreviewDto {
   })
   refundUnmarkedAmount: string;
 
+  @ApiProperty({
+    type: () => OrderReturnBonusDto,
+    nullable: true,
+    description:
+      'Bonuses the return takes back from the accrual for the purchase; null - the purchase earned no bonuses. Show the line when remove > 0: removable < remove means the rest was already spent.',
+  })
+  bonus: OrderReturnBonusDto | null;
+
   static fromPreview(preview: OrderReturnPreview): OrderReturnPreviewDto {
     const dto = new OrderReturnPreviewDto();
     dto.items = preview.items.map((item) =>
@@ -51,6 +60,9 @@ export class OrderReturnPreviewDto {
     dto.refundUnmarkedAmount = MoneyUtils.format(
       preview.refundSplit?.unmarked ?? MoneyUtils.decimal(0),
     );
+    dto.bonus = preview.bonus
+      ? Object.assign(new OrderReturnBonusDto(), preview.bonus)
+      : null;
     return dto;
   }
 }

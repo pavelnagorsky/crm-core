@@ -17,6 +17,9 @@ import { OrderPaymentsFacade } from '../src/modules/orders/order-payments.facade
 import { OrderCreationService } from '../src/modules/orders/services/order-creation.service.js';
 import { OrderProductTransitionService } from '../src/modules/orders/services/order-product-transition.service.js';
 import { PaymentInputMethod } from '../src/modules/payments/enums/payment-input-method.enum.js';
+import { BookingSelectionService } from '../src/modules/bookings/services/booking-selection.service.js';
+import { OrderReturnService } from '../src/modules/orders/services/order-return.service.js';
+import { PhoneTokenService } from '../src/modules/phone-verification/services/phone-token.service.js';
 import { PayrollSourceSyncService } from '../src/modules/payroll-sync/services/payroll-source-sync.service.js';
 
 /**
@@ -49,6 +52,9 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
   let transitions: OrderProductTransitionService;
   let orderPayments: OrderPaymentsFacade;
   let payroll: PayrollSourceSyncService;
+  let returns: OrderReturnService;
+  let selection: BookingSelectionService;
+  let phoneTokens: PhoneTokenService;
   let fixture: Fixture | null = null;
   const appRole = process.env.APP_ROLE;
 
@@ -65,6 +71,9 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
     transitions = app.get(OrderProductTransitionService);
     orderPayments = app.get(OrderPaymentsFacade);
     payroll = app.get(PayrollSourceSyncService, { strict: false });
+    returns = app.get(OrderReturnService, { strict: false });
+    selection = app.get(BookingSelectionService, { strict: false });
+    phoneTokens = app.get(PhoneTokenService, { strict: false });
 
     const brand = await db.brand.create({ data: { name: MARK } });
     const location = await db.location.create({
@@ -407,26 +416,155 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
       },
     });
     const orderId = await sale(current, current.staffId);
-    await pay(current, orderId, 10);
-    await payroll.syncPayment(orderId, {
-      id: randomUUID(),
-      type: 'payment.recorded',
-      version: 1,
-      occurredAt: new Date().toISOString(),
-      brandId: current.brandId,
-      locationId: current.locationId,
-      actor,
-      subject: null,
-      data: {},
-    } as never);
+    const operationId = await pay(current, orderId, 10);
+    const sync = () =>
+      payroll.syncPayment(orderId, {
+        id: randomUUID(),
+        type: 'payment.recorded',
+        version: 1,
+        occurredAt: new Date().toISOString(),
+        brandId: current.brandId,
+        locationId: current.locationId,
+        actor,
+        subject: null,
+        data: {},
+      } as never);
+    const earned = async () => {
+      const earnings = await db.staffEarning.findMany({
+        where: { orderId, staffId: current.staffId },
+        select: { amount: true, bonusPaidAmount: true },
+      });
+      return {
+        total: earnings.reduce((sum, row) => sum + Number(row.amount), 0).toFixed(2),
+        bonusPaid: earnings.some((row) => row.bonusPaidAmount?.toFixed(2) === '10.00'),
+      };
+    };
+    await sync();
 
     // 10% of 20.00 is 2.00; the 10.00 paid with bonuses takes 1.00 off.
-    const earnings = await db.staffEarning.findMany({
-      where: { orderId, staffId: current.staffId },
-      select: { amount: true, bonusPaidAmount: true },
+    expect(await earned()).toEqual({ total: '1.00', bonusPaid: true });
+    // The payment keeps the scope it was made with.
+    const bonusRecord = await db.payment.findFirstOrThrow({
+      where: { operationId, method: PaymentMethod.BONUS },
     });
-    const total = earnings.reduce((sum, row) => sum + Number(row.amount), 0);
-    expect(total.toFixed(2)).toBe('1.00');
-    expect(earnings.some((row) => row.bonusPaidAmount?.toFixed(2) === '10.00')).toBe(true);
+    expect(bonusRecord.bonusSpendScope).toBe(BonusSpendScope.SERVICES_AND_PRODUCTS);
+
+    // Bonuses on services only from now on: the share of this sale does not move.
+    await db.loyaltyBonusProgram.update({
+      where: { brandId: current.brandId },
+      data: { bonusSpendScope: BonusSpendScope.SERVICES },
+    });
+    try {
+      await sync();
+      expect(await earned()).toEqual({ total: '1.00', bonusPaid: true });
+    } finally {
+      await db.loyaltyBonusProgram.update({
+        where: { brandId: current.brandId },
+        data: { bonusSpendScope: BonusSpendScope.SERVICES_AND_PRODUCTS },
+      });
+    }
   }, 60_000);
+
+  it('the return window shows the bonuses the return takes back', async (context) => {
+    if (!fixture) return context.skip();
+    const current = fixture;
+    await setBalance(current, 1);
+    const orderId = await sale(current);
+    const order = await db.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: { items: true },
+    });
+    // The purchase of the sale as the sync leaves it: 20.00 of products at 10%, 2 bonuses.
+    await db.loyaltyPurchase.create({
+      data: {
+        brandId: current.brandId,
+        clientId: current.clientId,
+        source: 'ORDER',
+        orderId,
+        locationId: current.locationId,
+        occurredAt: order.occurredAt,
+        active: true,
+        servicesAmount: 0,
+        prepaidAmount: 0,
+        productsAmount: 20,
+        nonMoneyAmount: 0,
+        spendAmount: 20,
+        rewardType: 'BONUS',
+        servicesPercent: 10,
+        productsPercent: 10,
+        earnsOnPrepaid: true,
+        bonusTarget: 2,
+      },
+    });
+    const preview = (quantity: string) =>
+      returns.preview(current.locationId, orderId, [
+        { orderItemId: order.items[0].id, quantity },
+      ]);
+
+    // One of two units: 1 bonus of 2 is removed.
+    expect((await preview('1')).bonus).toEqual({ remove: 1, removable: 1 });
+    // Both: 2 bonuses, 1 is left on the balance.
+    expect((await preview('2')).bonus).toEqual({ remove: 2, removable: 1 });
+  }, 60_000);
+
+  describe('the bonus hint of the online booking', () => {
+    const phone = '+375290000077';
+    const price = (current: Fixture, phoneToken?: string) =>
+      selection.price(
+        current.locationId,
+        { clientPhone: phone, products: [{ productId: current.productId, quantity: '2' }] },
+        { cabinet: false, phoneToken },
+      );
+    const otherPhone = '+375290000099';
+    beforeAll(async () => {
+      // A token counts only for a confirmed phone.
+      for (const number of [phone, otherPhone])
+        await db.verifiedPhone.upsert({
+          where: { phone: number },
+          create: { phone: number, verifiedAt: new Date(), lastUsedAt: new Date() },
+          update: {},
+        });
+    });
+    afterAll(async () => {
+      await db.verifiedPhone.deleteMany({ where: { phone: { in: [phone, otherPhone] } } });
+    });
+    const program = (current: Fixture, data: { enabled?: boolean; bonusSpendScope?: BonusSpendScope }) =>
+      db.loyaltyBonusProgram.update({ where: { brandId: current.brandId }, data });
+
+    it('shows the most bonuses may pay only with a token of the phone', async (context) => {
+      if (!fixture) return context.skip();
+      const current = fixture;
+      await setBalance(current, 30);
+      const token = phoneTokens.issue(phone);
+
+      // 50% of 20.00 of products.
+      expect((await price(current, token)).bonusMaxAmount).toBe(10);
+      expect((await price(current)).bonusMaxAmount).toBeNull();
+      expect((await price(current, phoneTokens.issue(otherPhone))).bonusMaxAmount).toBeNull();
+      // Less on the balance than the limit.
+      await setBalance(current, 4);
+      expect((await price(current, token)).bonusMaxAmount).toBe(4);
+      // Nothing on the balance.
+      await setBalance(current, 0);
+      expect((await price(current, token)).bonusMaxAmount).toBeNull();
+    }, 60_000);
+
+    it('follows the program: off - no hint, services only - products give 0', async (context) => {
+      if (!fixture) return context.skip();
+      const current = fixture;
+      await setBalance(current, 30);
+      const token = phoneTokens.issue(phone);
+      try {
+        await program(current, { enabled: false });
+        expect((await price(current, token)).bonusMaxAmount).toBeNull();
+        await program(current, { enabled: true, bonusSpendScope: BonusSpendScope.SERVICES });
+        expect((await price(current, token)).bonusMaxAmount).toBe(0);
+      } finally {
+        await program(current, {
+          enabled: true,
+          bonusSpendScope: BonusSpendScope.SERVICES_AND_PRODUCTS,
+        });
+      }
+    }, 60_000);
+  });
 });

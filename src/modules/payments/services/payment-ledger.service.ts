@@ -219,7 +219,15 @@ export class PaymentLedgerService {
           accountId: part.accountId,
         })),
         ...(plan.bonus && bonusAccountId
-          ? [{ method: PaymentMethod.BONUS, amount: plan.bonus, accountId: bonusAccountId }]
+          ? [
+              {
+                method: PaymentMethod.BONUS,
+                amount: plan.bonus,
+                accountId: bonusAccountId,
+                // The check above passed, so the program is on and has terms.
+                bonusSpendScope: bonus?.terms?.spendScope ?? null,
+              },
+            ]
           : []),
         ...plan.money,
       ],
@@ -595,6 +603,7 @@ export class PaymentLedgerService {
             method: part.method,
             amount: part.amount,
             accountId: part.accountId ?? null,
+            bonusSpendScope: part.bonusSpendScope ?? null,
             currency: operation.currency,
             occurredAt: operation.occurredAt,
             ...author,

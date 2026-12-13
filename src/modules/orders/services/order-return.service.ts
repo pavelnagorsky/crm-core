@@ -26,6 +26,8 @@ import { OrderStateRules } from '../rules/order-state.rules.js';
 import { NESTED_PAYMENT_KEY_PREFIX } from '../../payments/constants/payment.constants.js';
 import { PaymentChange } from '../../payments/interfaces/payment-change.interface.js';
 import { PaymentsFacade } from '../../payments/payments.facade.js';
+import { PaymentMethod } from '../../payments/enums/payment-method.enum.js';
+import { BonusReturnPreviewFacade } from '../../loyalty-bonuses/returns/bonus-return-preview.facade.js';
 import { assertPaymentDate } from '../../payments/rules/payment-occurred-at.rules.js';
 import { untrackedRefundSplit } from '../../payments/rules/refund-split.rules.js';
 import { isMoneyTracked } from '../../payments/rules/payment-tracking.rules.js';
@@ -51,6 +53,7 @@ export class OrderReturnService {
     private readonly payments: PaymentsFacade,
     private readonly locks: OrderLockService,
     private readonly idempotency: IdempotentOperation,
+    private readonly bonusReturns: BonusReturnPreviewFacade,
   ) {}
 
   async create(
@@ -218,6 +221,17 @@ export class OrderReturnService {
       };
       const tracked = isMoneyTracked(await this.locations.getPaymentTracking(locationId));
       const refundSplit = whole && !tracked ? untrackedRefundSplit(whole) : whole;
+      const refunded = (methods: readonly PaymentMethod[]) =>
+        (split?.parts ?? [])
+          .filter((part) => methods.includes(part.method))
+          .reduce((sum, part) => sum.plus(part.amount), new Prisma.Decimal(0));
+      const bonus = await this.bonusReturns.preview(tx, {
+        bookingId: locked.order.bookingId,
+        orderId,
+        productsAmount: totalAmount,
+        accountRefund: refunded([PaymentMethod.CERTIFICATE, PaymentMethod.BONUS]),
+        bonusRefund: refunded([PaymentMethod.BONUS]),
+      });
       return {
         items: lines.map((line) => ({
           orderItemId: line.orderItemId,
@@ -229,6 +243,7 @@ export class OrderReturnService {
         totalAmount,
         refundAmount,
         refundSplit,
+        bonus,
       };
     });
   }

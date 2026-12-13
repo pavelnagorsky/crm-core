@@ -12,6 +12,7 @@ import { CommissionSyncDifference } from '../../payroll/earnings/interfaces/comm
 import { CommissionSyncTrigger } from '../../payroll/earnings/interfaces/commission-sync-trigger.interface.js';
 import { PayrollFacade } from '../../payroll/payroll.facade.js';
 import { PayrollNoteData } from '../interfaces/payroll-note-data.interface.js';
+import { PaymentMethod } from '../../payments/enums/payment-method.enum.js';
 import { PaymentsFacade } from '../../payments/payments.facade.js';
 import { bonusShareLines } from '../rules/bonus-share-lines.rules.js';
 import { orderCommissionLines } from '../rules/order-commission-lines.rules.js';
@@ -131,7 +132,7 @@ export class PayrollSourceSyncService {
     const locale = await this.localeOf(booking.locationId);
     if (!locale) return [];
     const order = await this.orders.soldLines(tx, { bookingId });
-    const bonusParts = await this.bonusParts(tx, booking.locationId, booking, order?.orderId ?? null);
+    const bonusParts = await this.bonusParts(tx, booking, order?.orderId ?? null);
     const source = {
       locationId: booking.locationId,
       currency: locale.currency,
@@ -167,7 +168,7 @@ export class PayrollSourceSyncService {
     );
     const bonusParts =
       visitBonusParts ??
-      (await this.bonusParts(tx, order.locationId, null, order.orderId));
+      (await this.bonusParts(tx, null, order.orderId));
     const source = {
       locationId: order.locationId,
       currency: locale.currency,
@@ -182,24 +183,25 @@ export class PayrollSourceSyncService {
 
   /**
    * The share of each line in the bonus part of the order payment (docs/loyalty-stage2-api.md,
-   * sections 6 and 13), by booking item or order item id: never stored, read from the order and
-   * its active BONUS payments now, so a replaced or refunded payment moves it by itself. Empty
-   * without bonuses.
+   * sections 6 and 13), by booking item or order item id: read from the order and its active
+   * BONUS payments with the program scope stored on the payment, so a replaced or refunded
+   * payment moves it and a later change of the program does not. Empty without bonuses.
    */
   private async bonusParts(
     tx: Prisma.TransactionClient,
-    locationId: string,
     booking: BookingWithItems | null,
     orderId: string | null,
   ): Promise<Map<string, Prisma.Decimal>> {
     if (!orderId) return new Map();
     const totals = (await this.payments.totalsByOrders([orderId], tx)).get(orderId);
     if (!totals || totals.bonusAmount.lte(0)) return new Map();
-    const { brandId } = await this.locations.findById(locationId, tx);
-    const terms = await this.loyalty.bonusPaymentTerms(brandId, tx);
-    if (!terms) return new Map();
+    // The scope the payment was made with, not the program now: master pay does not move.
+    const spendScope = totals.payment?.payments.find(
+      (record) => record.method === PaymentMethod.BONUS,
+    )?.bonusSpendScope;
+    if (!spendScope) return new Map();
     const lines = bonusShareLines(booking, await this.orders.purchaseLines(tx, { orderId }));
-    return this.loyalty.bonusLineShares(lines, totals.bonusAmount, terms);
+    return this.loyalty.bonusLineShares(lines, totals.bonusAmount, { spendScope });
   }
 
   /** null: the location is deleted or blocked; its commissions stay as they are. */

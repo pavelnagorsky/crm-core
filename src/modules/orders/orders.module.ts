@@ -4,6 +4,7 @@ import { BookingVisitsModule } from '../bookings/visits/booking-visits.module.js
 import { ClientsModule } from '../clients/clients.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { LocationModule } from '../location/location.module.js';
+import { BonusReturnPreviewModule } from '../loyalty-bonuses/returns/bonus-return-preview.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { PaymentsAggregatesModule } from '../payments/aggregates/payments-aggregates.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
@@ -44,6 +45,7 @@ import { OrderReturnService } from './services/order-return.service.js';
     BookingVisitsModule,
     LocationModule,
     LoyaltyModule,
+    BonusReturnPreviewModule,
     ProductsModule,
     InventoryModule,
     StaffModule,

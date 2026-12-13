@@ -1526,6 +1526,9 @@ model Payment {
   voidReason    String?       @db.VarChar(500)
   /// The account of a CERTIFICATE or BONUS record; required for them and only for them (CHECK).
   accountId     String?
+  /// A BONUS payment record only (CHECK): the program scope at payment time. The bonus share of
+  /// the lines is computed by it, so a later change of the program does not move master pay.
+  bonusSpendScope BonusSpendScope?
 
   operation      PaymentOperation @relation(fields: [operationId], references: [id], onDelete: Cascade)
   location       Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)

@@ -1071,11 +1071,17 @@ BonusReachDto {
 - Возврат бонусов, как и возврат сертификата, не отменяется: `CERTIFICATE_REFUND_NOT_VOIDABLE` и для `BONUS`.
 - `GET locations/:locationId/loyalty/bonus-payment` живёт в `CertificateLookupModule` рядом с поиском сертификата;
   без `bookingId` и `orderId` - 400.
-- Доля бонусов по строкам не хранится: её считают из активных оплат `BONUS` заказа с текущим `bonusSpendScope`.
-  Смена охвата программы после оплаты меняет долю при следующем пересчёте зарплаты.
+- Доля бонусов по строкам не хранится: её считают из активных оплат `BONUS` заказа. Охват программы на момент
+  оплаты хранится в строке оплаты (`Payment.bonusSpendScope`, только у `BONUS` + `PAYMENT`, CHECK; миграция
+  `20261213150000_payment_bonus_scope`). Смена охвата позже не двигает долю и зарплату мастера.
 - Зарплата: `payroll.earnings` слушает и `payment.recorded`, `replaced`, `voided`, `refunded`; строки начислений
   пишутся с `changeReason = BONUS_PART_CHANGED`.
 - `bonusMaxAmount` в публичных ценах: 0 - бонусы не могут оплатить строки; `null` - кабинет, нет токена телефона,
   программа выключена или на счёте нет бонусов.
-- `returns/preview` с `bonus: { remove, removable }` не сделан: формула начисления за покупку живёт в
-  `loyalty-bonuses`, а `orders` его не импортирует. Нужен отдельный шаг.
+- `returns/preview` с `bonus: { remove, removable }` считает `BonusReturnPreviewModule`
+  (`loyalty-bonuses/returns`): низкая часть `loyalty-bonuses`, импортирует только `loyalty` (остаток), поэтому
+  `orders` импортирует её без цикла. Она читает покупку заказа (по `bookingId` у заказа визита) и считает цель
+  начисления по снимку правила покупки после возврата: товары минус возврат, `nonMoney` минус сертификаты и бонусы
+  возврата. `remove` = `bonusTarget` покупки - новая цель (после синхронизации клиент держит ровно `bonusTarget`),
+  `removable` = min(remove, остаток + бонусы, которые вернёт этот возврат). `null` - покупки нет или она ничего не
+  начислила.

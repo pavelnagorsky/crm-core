@@ -291,6 +291,7 @@ function setup() {
     payments as never,
     locks,
     idempotency,
+    { preview: vi.fn().mockResolvedValue(null) } as never,
   );
   const creation = new OrderCreationService(
     db as never,
