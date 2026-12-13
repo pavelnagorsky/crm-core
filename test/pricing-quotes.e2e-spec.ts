@@ -941,9 +941,10 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
       const count = spy.mock.calls.length;
       process.stdout.write(`\nbooking window queries: ${count}\n`);
       // 78 before the pricing session (two contexts, two books), 49 with one session, 51 since
-      // visits hold time through booking items (Ф8: one read per staff check, no copies).
+      // visits hold time through booking items (Ф8: one read per staff check, no copies), 52 with
+      // the bonus program read for the level discount.
       expect(count).toBeGreaterThan(0);
-      expect(count).toBeLessThanOrEqual(51);
+      expect(count).toBeLessThanOrEqual(52);
     } finally {
       spy.mockRestore();
     }

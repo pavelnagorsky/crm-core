@@ -264,6 +264,7 @@
       "reason": null,
       "minVisitTotal": null
     },
+    "bonusMaxAmount": null,
     "cabinet": true
   },
   "window.cabinet.services-code": {
@@ -413,6 +414,7 @@
       "reason": null,
       "minVisitTotal": null
     },
+    "bonusMaxAmount": null,
     "cabinet": true
   },
   "window.online.newcomer": {
@@ -507,6 +509,7 @@
       }
     ],
     "promoCode": null,
+    "bonusMaxAmount": null,
     "cabinet": false
   },
   "window.online.unknown.no-start": {
@@ -576,6 +579,7 @@
       "reason": "OUT_OF_INTERVAL",
       "minVisitTotal": null
     },
+    "bonusMaxAmount": null,
     "cabinet": false
   },
   "window.cabinet.holder.abonement": {
@@ -635,6 +639,7 @@
       }
     ],
     "promoCode": null,
+    "bonusMaxAmount": null,
     "cabinet": true
   },
   "window.cabinet.picks": {
@@ -823,6 +828,7 @@
       }
     ],
     "promoCode": null,
+    "bonusMaxAmount": null,
     "cabinet": true
   },
   "window.cabinet.not-applicable": {
@@ -1341,6 +1347,7 @@
     "staffSelection": "SINGLE",
     "executionMode": "SEQUENTIAL",
     "totalDuration": 120,
+    "clientDuration": 120,
     "totalListPrice": "140",
     "totalPrice": "134",
     "promoCode": null
@@ -2063,6 +2070,7 @@
       "reason": null,
       "minVisitTotal": null
     },
+    "bonusMaxAmount": null,
     "cabinet": true
   },
   "window.cabinet.limit-used": {
@@ -2178,6 +2186,7 @@
       }
     ],
     "promoCode": null,
+    "bonusMaxAmount": null,
     "cabinet": true
   },
   "slots.reschedule": [
