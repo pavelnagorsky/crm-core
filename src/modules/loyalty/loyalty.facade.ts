@@ -21,7 +21,6 @@ import { AbonementSaleTerms } from './interfaces/abonement-sale-terms.interface.
 import { AbonementsForOptions } from './interfaces/abonements-for-options.interface.js';
 import { CertificateColumns } from './interfaces/certificate-columns.interface.js';
 import { CertificateLedgerRange } from './interfaces/certificate-ledger-range.interface.js';
-import { BonusMovementHere } from './interfaces/bonus-movement-here.interface.js';
 import { CertificateMovement } from './interfaces/certificate-movement.interface.js';
 import { CertificateRedeemedHere } from './interfaces/certificate-redeemed-here.interface.js';
 import { CertificateRevenueSeriesRange } from './interfaces/certificate-revenue-series-range.interface.js';
@@ -428,14 +427,6 @@ export class LoyaltyFacade {
   }
 
   /** Visits taken from abonements at the location in the period, any abonement. */
-  /** Bonuses earned for purchases of the location and paid with bonuses there, in the period. */
-  async bonusMovementHere(range: CertificateLedgerRange): Promise<BonusMovementHere> {
-    const [earned, spent] = await Promise.all([
-      this.analytics.bonusEarnedHere(range),
-      this.analytics.redeemedHere(range, undefined, LoyaltyAccountType.BONUS),
-    ]);
-    return { earned, spent: { amount: spent.amount.toNumber(), payments: spent.paymentsCount } };
-  }
 
   abonementRedeemedHere(
     range: CertificateLedgerRange,
