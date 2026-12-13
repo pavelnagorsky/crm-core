@@ -13,7 +13,10 @@ export interface BookingSelectionResolution {
   canAssignStaff: boolean;
   staffSelection: StaffSelectionMode;
   executionMode: BookingExecutionMode;
+  /** Time the selection takes in the schedule, the preparation after each service included. */
   totalDuration: number;
+  /** Visit length the client sees: without the preparation after the last service. */
+  clientDuration: number;
   totalListPrice: Prisma.Decimal;
   resolvedItems: ResolvedBookingItem[];
   /** Exact total of the preview (sum of the charged prices); null without a start time. */

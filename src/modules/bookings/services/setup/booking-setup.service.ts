@@ -214,6 +214,10 @@ export class BookingSetupService {
       ? await this.preview(locationId, dto, pricing, quote.context)
       : null;
     const resolvedItems = preview?.items ?? [];
+    const metricsSelection = {
+      executionMode,
+      items: selected.map((service) => ({ service })),
+    };
 
     return {
       availableServiceIds,
@@ -223,10 +227,8 @@ export class BookingSetupService {
       resolvedItems,
       staffSelection: staff.staffSelection,
       executionMode,
-      totalDuration: BundleMetrics.durationMinutes({
-        executionMode,
-        items: selected.map((service) => ({ service })),
-      }),
+      totalDuration: BundleMetrics.durationMinutes(metricsSelection),
+      clientDuration: BundleMetrics.clientDurationMinutes(metricsSelection),
       totalListPrice: this.totalListPrice(quote),
       totalPrice: dto.startAt
         ? resolvedItems.reduce(
@@ -346,6 +348,7 @@ export class BookingSetupService {
       staffSelection: StaffSelectionMode.SINGLE,
       executionMode: BookingExecutionMode.SEQUENTIAL,
       totalDuration: 0,
+      clientDuration: 0,
       totalListPrice: new Prisma.Decimal(0),
       staffByService: [],
       canAssignStaff: availableStaff.length > 0,

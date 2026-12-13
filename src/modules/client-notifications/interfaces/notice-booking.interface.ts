@@ -4,6 +4,7 @@ import { SmsBooking } from './sms-booking.interface.js';
 
 /** A booking as client emails and SMS about it need it, read when the event is handled. */
 export interface NoticeBooking extends SmsBooking {
+  /** When the visit ends for the client: without the preparation after the last service. */
   endAt: Date;
   /** Version of the booking when it was read: what a message describes is known by it. */
   version: number;

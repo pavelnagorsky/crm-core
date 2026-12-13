@@ -2,6 +2,7 @@ import { ApiProperty, PickType } from '@nestjs/swagger';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingItemWithAdjustments } from '../interfaces/booking-item-with-adjustments.interface.js';
+import { clientItemEnd } from '../rules/client-visit-time.rules.js';
 import { itemDiscount } from '../rules/booking-item-discount.rules.js';
 import { BookingItemResponseDto } from './booking-item-response.dto.js';
 import { ClientBookingDiscountDto } from './client-booking-discount.dto.js';
@@ -53,7 +54,7 @@ export class ClientBookingItemResponseDto extends PickType(
       staffId: item.staffId,
       staffName: item.staffName,
       startAt: item.startAt,
-      endAt: item.endAt,
+      endAt: clientItemEnd(item),
       price: MoneyUtils.format(item.customPrice ?? item.chargedPrice),
       listPrice:
         discount !== null && publicTitle !== null
@@ -61,7 +62,10 @@ export class ClientBookingItemResponseDto extends PickType(
           : null,
       discount:
         discount !== null && publicTitle !== null
-          ? ClientBookingDiscountDto.fromAdjustment({ ...discount, publicTitle })
+          ? ClientBookingDiscountDto.fromAdjustment({
+              ...discount,
+              publicTitle,
+            })
           : null,
     });
   }

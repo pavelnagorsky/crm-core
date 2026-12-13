@@ -8,6 +8,7 @@ import {
   canClientManageBooking,
   clientAccessExpiresAt,
 } from '../rules/booking-client.rules.js';
+import { clientVisitEnd } from '../rules/client-visit-time.rules.js';
 import { ClientBookingReviewContext } from '../interfaces/client-booking-review-context.interface.js';
 import { BookingResponseDto } from './booking-response.dto.js';
 import { ClientBookingItemResponseDto } from './client-booking-item-response.dto.js';
@@ -81,11 +82,13 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
     reviewContext: ClientBookingReviewContext = NO_REVIEW_CONTEXT,
   ): ClientBookingResponseDto {
     const canManage = canClientManageBooking(booking);
+    // The client sees the visit without the preparation after the last service.
+    const endAt = clientVisitEnd(booking);
     return Object.assign(new ClientBookingResponseDto(), {
       id: booking.id,
       locationId: booking.locationId,
       startAt: booking.startAt,
-      endAt: booking.endAt,
+      endAt,
       executionMode: booking.executionMode,
       status: booking.status,
       clientFirstName: booking.clientFirstName,
@@ -103,7 +106,7 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
         ),
       ),
       totalDuration: Math.round(
-        (booking.endAt.getTime() - booking.startAt.getTime()) / 60_000,
+        (endAt.getTime() - booking.startAt.getTime()) / 60_000,
       ),
       items: booking.items.map(ClientBookingItemResponseDto.fromBookingItem),
       canCancel: canManage,

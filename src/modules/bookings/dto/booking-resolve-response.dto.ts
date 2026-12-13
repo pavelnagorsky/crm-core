@@ -45,8 +45,19 @@ export class BookingResolveResponseDto {
   @ApiProperty({ enum: BookingExecutionMode, enumName: 'BookingExecutionMode' })
   executionMode: BookingExecutionMode;
 
-  @ApiProperty({ type: Number })
+  @ApiProperty({
+    type: Number,
+    description:
+      'Minutes the selection takes in the schedule, the preparation after each service included',
+  })
   totalDuration: number;
+
+  @ApiProperty({
+    type: Number,
+    description:
+      'Minutes of the visit the client sees: without the preparation after the last service',
+  })
+  clientDuration: number;
 
   @ApiPrice()
   totalListPrice: string;

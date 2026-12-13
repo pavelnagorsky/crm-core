@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { clientVisitEnd } from '../../bookings/rules/client-visit-time.rules.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 import { SmsBooking } from '../interfaces/sms-booking.interface.js';
 import { SMS_REMINDED_STATUSES } from '../rules/sms-reminder.rules.js';
@@ -33,6 +34,8 @@ const NOTICE_BOOKING_SELECT = {
       serviceTitle: true,
       customPrice: true,
       chargedPrice: true,
+      startAt: true,
+      serviceDuration: true,
     },
     orderBy: { sortOrder: 'asc' },
   },
@@ -69,13 +72,18 @@ export class SmsBookingReader {
     if (!row) return null;
     return {
       ...toSmsBooking(row),
-      endAt: row.endAt,
+      endAt: clientVisitEnd(row),
       version: row.version,
       channel: row.channel,
       clientEmail: row.clientEmail,
       notifyClient: row.notifyClient,
       cancellationReason: row.cancellationReason,
-      items: row.items,
+      items: row.items.map((item) => ({
+        staffName: item.staffName,
+        serviceTitle: item.serviceTitle,
+        customPrice: item.customPrice,
+        chargedPrice: item.chargedPrice,
+      })),
     };
   }
 
@@ -118,7 +126,6 @@ export class SmsBookingReader {
     });
     return rows.map((row) => row.id);
   }
-
 }
 
 function toSmsBooking(row: SmsBookingRow): SmsBooking {

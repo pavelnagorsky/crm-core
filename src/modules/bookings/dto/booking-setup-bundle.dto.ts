@@ -60,7 +60,11 @@ export class BookingSetupBundleDto {
   })
   listPriceTo: string | null;
 
-  @ApiProperty({ type: Number })
+  @ApiProperty({
+    type: Number,
+    description:
+      'Visit length without the preparation after the last service, as the client sees it; like durationMinutes of a service',
+  })
   durationMinutes: number;
 
   @ApiProperty({ enum: BookingExecutionMode, enumName: 'BookingExecutionMode' })
@@ -102,7 +106,7 @@ export class BookingSetupBundleDto {
       ? MoneyUtils.format(range.listPriceTo)
       : null;
     dto.promotion = BookingPromotionLabelDto.fromLabel(range.promotion);
-    dto.durationMinutes = BundleMetrics.durationMinutes(bundle);
+    dto.durationMinutes = BundleMetrics.clientDurationMinutes(bundle);
     dto.executionMode = bundle.executionMode as BookingExecutionMode;
     dto.serviceIds = bundle.items.map((item) => item.serviceId);
     return dto;
