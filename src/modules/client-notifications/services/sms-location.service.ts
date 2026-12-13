@@ -6,6 +6,11 @@ import { LocationService } from '../../location/services/location.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { SmsLengthContext } from '../interfaces/sms-length-context.interface.js';
 import { SmsLocationProfile } from '../interfaces/sms-location-profile.interface.js';
+import {
+  mailingLinkSample,
+  mailingLinkUrl,
+  shortLinkHost,
+} from '../rules/sms-link.rules.js';
 import { smsAddress } from '../rules/sms-text.rules.js';
 import { BookingShortLinkService } from './booking-short-link.service.js';
 
@@ -16,6 +21,8 @@ const CERTIFICATE_LINK_SAMPLE_TOKEN = 'Ab3dE7kLmN';
 @Injectable()
 export class SmsLocationService {
   private readonly frontendDomain: string;
+  /** `klendo.by`: mailing links carry no scheme, as the booking links. */
+  private readonly host: string;
 
   constructor(
     private readonly locations: LocationService,
@@ -24,6 +31,7 @@ export class SmsLocationService {
     config: ConfigService,
   ) {
     this.frontendDomain = config.get<IFrontendConfig>('frontend')!.domain;
+    this.host = shortLinkHost(this.frontendDomain);
   }
 
   async profile(locationId: string): Promise<SmsLocationProfile> {
@@ -43,16 +51,10 @@ export class SmsLocationService {
   }
 
   async lengthContext(locationId: string): Promise<SmsLengthContext> {
-    const [profile, staff] = await Promise.all([
+    const [profile, longestStaff] = await Promise.all([
       this.profile(locationId),
-      this.staff.listActiveWithServices(locationId),
+      this.longestStaffName([locationId]),
     ]);
-    const longestStaff = staff
-      .map((member) => member.name.trim())
-      .reduce(
-        (longest, name) => (name.length > longest.length ? name : longest),
-        '',
-      );
     return {
       salon: profile.salon,
       address: profile.address || null,
@@ -65,5 +67,56 @@ export class SmsLocationService {
       ),
       currency: profile.currency,
     };
+  }
+
+  /** The `{link}` of a mailing message: `klendo.by/r/<code>`. */
+  mailingLink(code: string): string {
+    return mailingLinkUrl(this.host, code);
+  }
+
+  /**
+   * Values for the worst-case length of a mailing text of a brand (docs/mailings-api.md, section
+   * 4): the brand name, the longest staff name of all its locations, a mailing link of the real
+   * length. A mailing has no address or phone of a location. `locationIds` are the active
+   * locations of the brand, the oldest first.
+   */
+  async mailingLengthContext(
+    locationIds: readonly string[],
+  ): Promise<SmsLengthContext> {
+    const [first] = locationIds;
+    const [profile, longestStaff] = await Promise.all([
+      first ? this.profile(first) : null,
+      this.longestStaffName(locationIds),
+    ]);
+    return {
+      salon: profile?.salon ?? '',
+      address: null,
+      locationPhone: null,
+      longestStaff,
+      link: mailingLinkSample(this.host),
+      certificateLink: certificatePublicUrl(
+        this.frontendDomain,
+        CERTIFICATE_LINK_SAMPLE_TOKEN,
+      ),
+      currency: profile?.currency ?? '',
+    };
+  }
+
+  /** Longest name of an active staff member of these locations; empty without staff. */
+  private async longestStaffName(
+    locationIds: readonly string[],
+  ): Promise<string> {
+    const lists = await Promise.all(
+      locationIds.map((locationId) =>
+        this.staff.listActiveWithServices(locationId),
+      ),
+    );
+    return lists
+      .flat()
+      .map((member) => member.name.trim())
+      .reduce(
+        (longest, name) => (name.length > longest.length ? name : longest),
+        '',
+      );
   }
 }

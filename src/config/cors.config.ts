@@ -8,6 +8,7 @@ export const corsConfig: CorsOptions = {
     'X-Requested-With',
     'X-Request-Id',
     'If-Match',
+    'Idempotency-Key',
   ],
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   optionsSuccessStatus: 200,

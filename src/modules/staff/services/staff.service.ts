@@ -361,6 +361,35 @@ export class StaffService {
     return new Map(rows.map((row) => [row.id, row.name]));
   }
 
+  /** Names of the staff of these locations by id; ids outside them are absent. */
+  async namesInLocations(
+    locationIds: readonly string[],
+    ids: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (!ids.length || !locationIds.length) return new Map();
+    const rows = await this.db.staff.findMany({
+      where: {
+        location: ACTIVE_LOCATION_WHERE,
+        locationId: { in: [...locationIds] },
+        id: { in: [...ids] },
+      },
+      select: { id: true, name: true },
+    });
+    return new Map(rows.map((row) => [row.id, row.name]));
+  }
+
+  /** The active staff profile of the user at the location; null when there is none. */
+  findActiveProfile(locationId: string, userId: string): Promise<Staff | null> {
+    return this.db.staff.findFirst({
+      where: {
+        location: ACTIVE_LOCATION_WHERE,
+        locationId,
+        userId,
+        status: StaffStatus.ACTIVE,
+      },
+    });
+  }
+
   /**
    * Active staff of the location whose name matches each given name, ignoring case, `ё` and
    * extra spaces. Keys are the names as given; several matches mean the name is ambiguous.

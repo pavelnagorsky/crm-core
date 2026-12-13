@@ -589,6 +589,38 @@
         }
       }
     },
+    "mailing": {
+      "scope": "G",
+      "group": "Лояльность",
+      "actions": {
+        "read": {
+          "label": "Видеть рассылки и отчёт",
+          "defaultRoles": [
+            "OWNER",
+            "MANAGER"
+          ],
+          "configurableRoles": [
+            "STAFF"
+          ],
+          "description": "Раздел «Рассылки»: сценарии, разовые рассылки, журнал и отчёт. Правка интервалов услуг и отправка - право mailing:write.",
+          "dependencies": []
+        },
+        "write": {
+          "label": "Настраивать сценарии и отправлять рассылки",
+          "defaultRoles": [
+            "OWNER",
+            "MANAGER"
+          ],
+          "configurableRoles": [],
+          "dependencies": [
+            {
+              "claim": "mailing",
+              "access": "read"
+            }
+          ]
+        }
+      }
+    },
     "product.catalog": {
       "scope": "G",
       "group": "Товары и услуги",

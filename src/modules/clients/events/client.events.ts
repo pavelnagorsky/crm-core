@@ -19,6 +19,15 @@ export const ClientBanChanged = defineDomainEvent<{
 }>('client.ban-changed');
 
 /**
+ * The client opted out of the brand's mailings or took them back (docs/mailings-api.md, section 6):
+ * from the booking management page (actor CLIENT) or the client card (actor STAFF).
+ */
+export const ClientMailingsOptOutChanged = defineDomainEvent<{
+  clientId: string;
+  optedOut: boolean;
+}>('client.mailings-opt-out-changed');
+
+/**
  * The client got a referrer whose reward is PENDING (docs/loyalty-stage2-api.md, section 7): staff
  * set it, or the acquisition projection took it from the first booking. Bonuses sync the client's
  * first completed visit, so the reward comes whichever of this and the visit event is first.

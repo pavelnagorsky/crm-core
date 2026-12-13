@@ -3,6 +3,7 @@ import {
   Prisma,
   SmsMessage,
   SmsMessageKind,
+  SmsMessageStatus,
 } from '@prisma/client';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
@@ -21,6 +22,14 @@ import { PendingNotice } from './interfaces/pending-notice.interface.js';
 import { QueueAbonementSmsInput } from './interfaces/queue-abonement-sms-input.interface.js';
 import { QueueBonusSmsInput } from './interfaces/queue-bonus-sms-input.interface.js';
 import { SmsBonusKind } from './interfaces/sms-bonus-kind.interface.js';
+import { QueueMailingSmsInput } from './interfaces/queue-mailing-sms-input.interface.js';
+import { SmsLengthContext } from './interfaces/sms-length-context.interface.js';
+import { SmsSearchResult } from './interfaces/sms-search-result.interface.js';
+import { SmsStatusEntry } from './interfaces/sms-status-entry.interface.js';
+import { SmsTextFamily } from './enums/sms-text-family.enum.js';
+import { SmsTextProblem } from './enums/sms-text-problem.enum.js';
+import { composeMailingSms } from './rules/sms-mailing-compose.rules.js';
+import { smsTextProblem } from './rules/sms-length.rules.js';
 import { QueueCertificateSmsInput } from './interfaces/queue-certificate-sms-input.interface.js';
 import { SmsCertificateKind } from './interfaces/sms-certificate-kind.interface.js';
 import { composeAbonementSms } from './rules/sms-abonement-compose.rules.js';
@@ -36,9 +45,16 @@ import { SmsLocationService } from './services/sms-location.service.js';
 import { SmsReadyConnectionService } from './services/sms-ready-connection.service.js';
 import { SmsMessageService } from './services/sms-message.service.js';
 import { SmsOutboxService } from './services/sms-outbox.service.js';
+import { SmsTestService } from './services/sms-test.service.js';
 
 /** SMS in the booking card. */
 const RECENT_PER_BOOKING = 5;
+
+const TEXT_ERRORS = {
+  [SmsTextProblem.EMPTY]: ErrorCode.SMS_TEXT_EMPTY,
+  [SmsTextProblem.UNKNOWN_VARIABLE]: ErrorCode.SMS_TEXT_UNKNOWN_VARIABLE,
+  [SmsTextProblem.TOO_LONG]: ErrorCode.SMS_TEXT_TOO_LONG,
+};
 
 /**
  * What other modules ask of client notifications: settings, links, the SMS log, certificate SMS,
@@ -56,6 +72,7 @@ export class ClientNotificationsFacade {
     private readonly notices: BookingNoticeService,
     private readonly noticePreview: BookingNoticePreviewService,
     private readonly smsOutlook: BookingSmsOutlookService,
+    private readonly tests: SmsTestService,
   ) {}
 
   /** What the client knows of the booking, read before a write whose events change it. */
@@ -283,5 +300,86 @@ export class ClientNotificationsFacade {
         },
       ]),
     );
+  }
+
+  // ─── Mailings (docs/mailings-api.md) ──────────────────────────────────────
+
+  /** Values the length of a mailing text of a brand is checked with; `locationIds` - its active locations, the oldest first. */
+  mailingLengthContext(locationIds: readonly string[]): Promise<SmsLengthContext> {
+    return this.locations.mailingLengthContext(locationIds);
+  }
+
+  /**
+   * 400 SMS_TEXT_EMPTY | SMS_TEXT_UNKNOWN_VARIABLE | SMS_TEXT_TOO_LONG with `{ field }` when the
+   * mailing text cannot be saved: a scenario text by the MAILING family, a one-off mailing by
+   * MAILING_CAMPAIGN (no {service} and {staff}).
+   */
+  assertMailingText(
+    template: string,
+    family: SmsTextFamily.MAILING | SmsTextFamily.MAILING_CAMPAIGN,
+    context: SmsLengthContext,
+    field: string,
+  ): void {
+    const problem = smsTextProblem(template.trim(), context, family);
+    if (problem)
+      throw new AppException(TEXT_ERRORS[problem], HttpStatus.BAD_REQUEST, {
+        field,
+      });
+  }
+
+  /** When an SMS of the location written at `at` goes out: the next 9:00 when `at` is at night. */
+  async eventSendAt(locationId: string, at: Date): Promise<Date> {
+    return eventSendAt(at, (await this.locations.profile(locationId)).timezone);
+  }
+
+  /**
+   * A mailing SMS from the location, in `tx`: the row and its job exist only if `tx` commits.
+   * Null when SMS cannot go out from the location now (no ACTIVE connection with a sender) or the
+   * phone is empty. Night messages wait for 9:00.
+   */
+  async queueMailingSms(
+    tx: Prisma.TransactionClient,
+    input: QueueMailingSmsInput,
+  ): Promise<SmsMessage | null> {
+    const connection = await this.readyConnections.find(input.locationId);
+    if (!connection || !input.phone.trim()) return null;
+    const profile = await this.locations.profile(input.locationId);
+    return this.outbox.enqueue(
+      composeMailingSms({
+        input,
+        salon: profile.salon,
+        link: input.linkCode ? this.locations.mailingLink(input.linkCode) : '',
+        provider: connection.provider,
+        sender: connection.sender,
+        sendAt: input.sendAt ?? eventSendAt(new Date(), profile.timezone),
+      }),
+      tx,
+    );
+  }
+
+  /** «Отправить себе»: the mailing text to the staff phone at once; 409 SMS_NOT_READY without a ready connection. */
+  sendMailingTest(
+    input: QueueMailingSmsInput,
+  ): Promise<SmsSearchResult['items'][number]> {
+    return this.tests.sendMailing(input);
+  }
+
+  /** Mailing tests sent from these locations since then. */
+  countMailingTests(locationIds: readonly string[], since: Date): Promise<number> {
+    return this.messages.countMailingTests(locationIds, since);
+  }
+
+  /** Delivery state of the SMS by id; deleted ones are absent. */
+  smsStatuses(ids: readonly string[]): Promise<Map<string, SmsStatusEntry>> {
+    return this.messages.statuses(ids);
+  }
+
+  /** Ids of the mailing SMS (not tests) of the locations in these statuses, sent in the range. */
+  mailingSmsIdsWithStatus(
+    locationIds: readonly string[],
+    statuses: readonly SmsMessageStatus[],
+    range: { from: Date | null; to: Date | null },
+  ): Promise<string[]> {
+    return this.messages.mailingIdsWithStatus(locationIds, statuses, range);
   }
 }

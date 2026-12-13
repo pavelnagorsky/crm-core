@@ -10,6 +10,7 @@ export type ServiceAuditShape = {
   description: Service['description'];
   status: Service['status'];
   sortOrder: Service['sortOrder'];
+  repeatIntervalDays: Service['repeatIntervalDays'];
   categoryName: string | null;
   imageName: string | null;
 };
@@ -22,6 +23,7 @@ export type ServiceAuditSource = {
   description: string | null;
   status: Service['status'];
   sortOrder: number;
+  repeatIntervalDays: number | null;
   category: { name: string } | null;
   imageFile: { fileName: string } | null;
 };
@@ -37,6 +39,7 @@ export function toServiceAuditShape(
     description: service.description,
     status: service.status,
     sortOrder: service.sortOrder,
+    repeatIntervalDays: service.repeatIntervalDays,
     categoryName: service.category?.name ?? null,
     imageName: service.imageFile?.fileName ?? null,
   };
@@ -53,6 +56,7 @@ export const SERVICE_AUDIT_FIELDS: FieldDescriptor<ServiceAuditShape>[] = [
   { key: 'description' },
   { key: 'status' },
   { key: 'sortOrder' },
+  { key: 'repeatIntervalDays' },
   { key: 'categoryName' },
   { key: 'imageName' },
 ];

@@ -42,6 +42,13 @@ export class ServiceResponseDto {
   @ApiProperty({ type: Number })
   sortOrder: number;
 
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: '«Напомнить о повторе через, дней»; null - no reminder.',
+  })
+  repeatIntervalDays: number | null;
+
   @ApiProperty({ type: Date })
   createdAt: Date;
 
@@ -64,6 +71,7 @@ export class ServiceResponseDto {
     dto.status = service.status;
     dto.hasNoStaff = service._count.staffServices === 0;
     dto.sortOrder = service.sortOrder;
+    dto.repeatIntervalDays = service.repeatIntervalDays;
     dto.createdAt = service.createdAt;
     dto.updatedAt = service.updatedAt;
     return dto;

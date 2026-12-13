@@ -15,7 +15,11 @@ export class SmsFailureService {
     message: Pick<SmsMessage, 'id' | 'kind' | 'locationId' | 'bookingId'>,
   ): Promise<void> {
     // A test SMS is the staff's own check: they see its result on the screen.
-    if (message.kind === SmsMessageKind.TEST) return;
+    if (
+      message.kind === SmsMessageKind.TEST ||
+      message.kind === SmsMessageKind.MAILING_TEST
+    )
+      return;
     await this.events.publish(tx, SmsMessageFailed, {
       locationId: message.locationId,
       actor: SYSTEM_ACTOR,

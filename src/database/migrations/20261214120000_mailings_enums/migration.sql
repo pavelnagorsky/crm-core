@@ -1,0 +1,20 @@
+-- Mailings, «Рассылки и удержание» (docs/mailings-api.md, section 1): new enum values. They go in their own migration: a
+-- value added in a transaction cannot be used in it, and the next migration builds CHECKs on the SMS kinds.
+
+ALTER TYPE "AuditEntity" ADD VALUE 'MAILING_SCENARIO';
+ALTER TYPE "AuditEntity" ADD VALUE 'MAILING_SETTINGS';
+ALTER TYPE "AuditEntity" ADD VALUE 'MAILING_CAMPAIGN';
+
+ALTER TYPE "AuditEvent" ADD VALUE 'MAILING_SCENARIO_UPDATED';
+ALTER TYPE "AuditEvent" ADD VALUE 'MAILING_SETTINGS_UPDATED';
+ALTER TYPE "AuditEvent" ADD VALUE 'MAILING_CAMPAIGN_SENT';
+ALTER TYPE "AuditEvent" ADD VALUE 'MAILING_CAMPAIGN_SCHEDULED';
+ALTER TYPE "AuditEvent" ADD VALUE 'MAILING_CAMPAIGN_UPDATED';
+ALTER TYPE "AuditEvent" ADD VALUE 'MAILING_CAMPAIGN_CANCELLED';
+ALTER TYPE "AuditEvent" ADD VALUE 'CLIENT_MAILINGS_OPT_OUT_CHANGED';
+
+ALTER TYPE "SmsMessageKind" ADD VALUE 'MAILING_REPEAT';
+ALTER TYPE "SmsMessageKind" ADD VALUE 'MAILING_LAPSED';
+ALTER TYPE "SmsMessageKind" ADD VALUE 'MAILING_BIRTHDAY';
+ALTER TYPE "SmsMessageKind" ADD VALUE 'MAILING_CAMPAIGN';
+ALTER TYPE "SmsMessageKind" ADD VALUE 'MAILING_TEST';

@@ -1,17 +1,19 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { PriceRuleKind, PromotionChannel } from '@prisma/client';
+import { PriceRuleKind, PromotionChannel, PromotionClientFilter } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
+import { PriceRuleStatus } from '../enums/price-rule-status.enum.js';
+import { MailingPromotionOption } from '../interfaces/mailing-promotion-option.interface.js';
 import { PriceRuleRecord } from '../interfaces/price-rule-record.interface.js';
 import { BookingSetupPromotions } from '../interfaces/booking-setup-promotions.interface.js';
 import { PublicPromotionLinkView } from '../interfaces/public-promotion-link-view.interface.js';
 import { PublicPromotionView } from '../interfaces/public-promotion-view.interface.js';
 import { toPricingRuleEntry } from '../rules/price-rule-entry.rules.js';
 import { isProductTarget } from '../rules/price-rule-input.rules.js';
-import { nextRuleDate } from '../rules/price-rule-schedule.rules.js';
+import { nextRuleDate, priceRuleSchedule } from '../rules/price-rule-schedule.rules.js';
 import {
   buildPromotionConditions,
   buildPromotionTerms,
@@ -103,6 +105,37 @@ export class PromotionPublicService {
       usedUp,
       online: (rule.channels ?? []).includes(PromotionChannel.ONLINE),
     };
+  }
+
+  /**
+   * Promotions a mailing link of the location can carry (docs/mailings-api.md, section 3.4):
+   * enabled, not archived, online, reaching a service or bundle, running today or starting
+   * later. Promo code promotions too: the link carries the code.
+   */
+  async listForMailings(locationId: string, today: string): Promise<MailingPromotionOption[]> {
+    const result: MailingPromotionOption[] = [];
+    for (const rule of await this.reads.listLivePromotions(locationId)) {
+      if (!(rule.channels ?? []).includes(PromotionChannel.ONLINE) || !reachesServices(rule))
+        continue;
+      const { status } = priceRuleSchedule(rule, today);
+      if (status !== PriceRuleStatus.ACTIVE && status !== PriceRuleStatus.SCHEDULED) continue;
+      result.push({
+        id: rule.id,
+        locationId,
+        name: rule.name,
+        publicName: rule.publicName,
+        promoCode: rule.promoCode,
+        birthday: rule.clientFilter === PromotionClientFilter.BIRTHDAY,
+        status,
+      });
+    }
+    return result;
+  }
+
+  /** Names of promotions of the location by id, archived and ended ones included. */
+  async promotionNames(locationId: string, ids: readonly string[]): Promise<Map<string, string>> {
+    const rules = await this.reads.listRecordsByIds(locationId, ids);
+    return new Map(rules.map((rule) => [rule.id, rule.name]));
   }
 
   /** The location "today", for callers that have only the location. */

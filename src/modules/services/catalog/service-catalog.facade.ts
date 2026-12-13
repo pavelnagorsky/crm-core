@@ -23,6 +23,10 @@ import { ServicePriceCatalog } from './interfaces/service-price-catalog.interfac
 import { ServicePriceCatalogReadService } from './services/service-price-catalog-read.service.js';
 import { ServiceBundleReadService } from './services/service-bundle-read.service.js';
 import { ServiceCatalogReadService } from './services/service-catalog-read.service.js';
+import { ServiceIntervalReadService } from './services/service-interval-read.service.js';
+import { ServiceIntervalCategory } from './interfaces/service-interval-category.interface.js';
+import { ServiceIntervalCoverage } from './interfaces/service-interval-coverage.interface.js';
+import { ServiceTitle } from './interfaces/service-title.interface.js';
 import { ServiceReadService } from './services/service-read.service.js';
 import { ServiceMediaCounts } from './interfaces/service-media-counts.interface.js';
 
@@ -36,6 +40,7 @@ export class ServiceCatalogFacade {
     private readonly locations: LocationService,
     private readonly cache: AppCacheService,
     private readonly priceCatalog: ServicePriceCatalogReadService,
+    private readonly intervals: ServiceIntervalReadService,
   ) {}
 
   async loadForBooking(locationId: string): Promise<BookingServiceCatalog> {
@@ -235,5 +240,25 @@ export class ServiceCatalogFacade {
 
   countBookableServices(locationId: string): Promise<number> {
     return this.services.countBookable(locationId);
+  }
+
+  /** «Напомнить о повторе» of the location: categories and services in catalog order. */
+  intervalCatalog(locationId: string): Promise<ServiceIntervalCategory[]> {
+    return this.intervals.catalog(locationId);
+  }
+
+  /** Active services of the locations, and how many of them have «Напомнить о повторе». */
+  intervalCoverage(locationIds: readonly string[]): Promise<ServiceIntervalCoverage> {
+    return this.intervals.coverage(locationIds);
+  }
+
+  /** The service a test mailing names: the first active one with an interval, else the first active one. */
+  mailingSampleService(locationId: string): Promise<ServiceTitle | null> {
+    return this.intervals.sample(locationId);
+  }
+
+  /** Services of the locations by id with their titles; ids outside them are absent. */
+  serviceTitlesIn(locationIds: readonly string[], ids: readonly string[]): Promise<ServiceTitle[]> {
+    return this.intervals.titles(locationIds, ids);
   }
 }

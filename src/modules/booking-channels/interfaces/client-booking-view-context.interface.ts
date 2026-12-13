@@ -1,5 +1,6 @@
 import { BookingSmsOutlook } from '../../client-notifications/interfaces/booking-sms-outlook.interface.js';
 import { ClientChangePolicy } from '../../bookings/interfaces/client-change-policy.interface.js';
+import { ClientBookingMailings } from './client-booking-mailings.interface.js';
 import { ClientBookingChannel } from './client-booking-channel.interface.js';
 import { ClientBookingReviewContext } from './client-booking-review-context.interface.js';
 
@@ -13,5 +14,6 @@ export interface ClientBookingViewContext {
   sms: BookingSmsOutlook;
   /** The short link of the booking with the scheme, `https://klendo.by/v/Ab3dE7k`. */
   shortUrl: string;
+  mailings: ClientBookingMailings | null;
   now: Date;
 }

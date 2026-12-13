@@ -47,6 +47,7 @@ import {
 } from '../constants/booking-page-draft.constants.js';
 import { DEFAULT_BOOKING_PALETTE_ID } from '../rendering/booking-palette.presets.js';
 import { draftSlugCandidates } from '../rules/booking-page-draft-slug.js';
+import { PublishedPageRef } from '../interfaces/published-page-ref.interface.js';
 
 const COVER_MIME_TYPES = new Set([
   'image/jpeg',
@@ -404,19 +405,41 @@ export class BookingPagesService {
   async publishedSlugsByLocation(
     locationIds: readonly string[],
   ): Promise<Map<string, string>> {
+    const pages = await this.publishedPagesByLocation(locationIds);
+    return new Map([...pages].map(([locationId, page]) => [locationId, page.slug]));
+  }
+
+  /** The earliest published page of each location that has one, with its id, by location id. */
+  async publishedPagesByLocation(
+    locationIds: readonly string[],
+  ): Promise<Map<string, PublishedPageRef>> {
     if (locationIds.length === 0) return new Map();
     const pages = await this.db.bookingPage.findMany({
       where: {
         locationId: { in: [...locationIds] },
         status: BookingChannelStatus.PUBLISHED,
       },
-      select: { locationId: true, slug: true },
+      select: { id: true, locationId: true, slug: true },
       orderBy: [{ publishedAt: 'asc' }, { createdAt: 'asc' }],
     });
-    const slugs = new Map<string, string>();
+    const result = new Map<string, PublishedPageRef>();
     for (const page of pages)
-      if (!slugs.has(page.locationId)) slugs.set(page.locationId, page.slug);
-    return slugs;
+      if (!result.has(page.locationId))
+        result.set(page.locationId, { id: page.id, slug: page.slug });
+    return result;
+  }
+
+  /** The slug of the page while it is published at an active location; null otherwise. */
+  async publishedSlug(pageId: string): Promise<string | null> {
+    const page = await this.db.bookingPage.findFirst({
+      where: {
+        id: pageId,
+        status: BookingChannelStatus.PUBLISHED,
+        location: ACTIVE_LOCATION_WHERE,
+      },
+      select: { slug: true },
+    });
+    return page?.slug ?? null;
   }
 
   /** The location of a published page of an active location; 404 otherwise. */

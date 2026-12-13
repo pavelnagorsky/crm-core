@@ -1,10 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { BookingWithItems } from '../../bookings/interfaces/booking-with-items.interface.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
+import { ClientsService } from '../../clients/services/clients.service.js';
+import { MailingAvailabilityFacade } from '../../mailings/availability/mailing-availability.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { ClientBookingResponseDto } from '../dto/client-booking-response.dto.js';
+import { ClientBookingMailings } from '../interfaces/client-booking-mailings.interface.js';
 import { ClientBookingReviewContext } from '../interfaces/client-booking-review-context.interface.js';
 import { ClientBookingChannelService } from './client-booking-channel.service.js';
 
@@ -23,6 +26,8 @@ export class ClientBookingViewService {
     private readonly loyalty: LoyaltyFacade,
     private readonly notifications: ClientNotificationsFacade,
     private readonly channels: ClientBookingChannelService,
+    private readonly clients: ClientsService,
+    private readonly mailingAvailability: MailingAvailabilityFacade,
   ) {}
 
   async build(
@@ -33,7 +38,7 @@ export class ClientBookingViewService {
     const accountIds = booking.items.flatMap((item) =>
       item.abonementAccountId ? [item.abonementAccountId] : [],
     );
-    const [review, reserve, channel, sms, shortUrl] = await Promise.all([
+    const [review, reserve, channel, sms, shortUrl, mailings] = await Promise.all([
       this.reviewContext(booking, settings),
       accountIds.length > 0
         ? this.loyalty.abonementReserve(accountIds)
@@ -41,6 +46,7 @@ export class ClientBookingViewService {
       this.channels.resolve(booking, settings.bookingVisibility),
       this.notifications.bookingSmsOutlook(booking.id),
       this.notifications.shortLink(booking.id),
+      this.mailings(booking.clientId, now),
     ]);
     return ClientBookingResponseDto.fromBooking(booking, {
       policy: settings,
@@ -49,8 +55,22 @@ export class ClientBookingViewService {
       channel,
       sms,
       shortUrl,
+      mailings,
       now,
     });
+  }
+
+  private async mailings(
+    clientId: string | null,
+    now: Date,
+  ): Promise<ClientBookingMailings | null> {
+    if (!clientId) return null;
+    const state = await this.clients.mailingsState(clientId);
+    if (!state) return null;
+    return {
+      available: await this.mailingAvailability.available(state.brandId, now),
+      optedOut: state.optedOut,
+    };
   }
 
   private async reviewContext(

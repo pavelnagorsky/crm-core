@@ -1366,4 +1366,36 @@ export const ErrorCode = {
     code: 'ABONEMENT_REFUND_EXCEEDS_PRICE',
     message: 'The refund exceeds the abonement price',
   },
+  MAILING_PROMOTION_INVALID: {
+    code: 'MAILING_PROMOTION_INVALID',
+    message: 'The promotion cannot go into a mailing link of this location',
+  },
+  MAILING_CAMPAIGN_NOT_SCHEDULED: {
+    code: 'MAILING_CAMPAIGN_NOT_SCHEDULED',
+    message: 'Only a scheduled mailing can be changed or cancelled',
+  },
+  MAILING_CAMPAIGN_SCHEDULE_INVALID: {
+    code: 'MAILING_CAMPAIGN_SCHEDULE_INVALID',
+    message: 'A mailing can be planned from 10 minutes to 30 days ahead, from 9:00 to 21:00',
+  },
+  MAILING_TEST_NO_PHONE: {
+    code: 'MAILING_TEST_NO_PHONE',
+    message: 'Your profile has no phone number',
+  },
+  MAILING_TEST_LIMIT: {
+    code: 'MAILING_TEST_LIMIT',
+    message: 'The brand sent all its test mailings for today',
+  },
+  MAILING_NO_BOOKING_PAGE: {
+    code: 'MAILING_NO_BOOKING_PAGE',
+    message: 'The location has no published booking page',
+  },
+  MAILING_LINK_NOT_FOUND: {
+    code: 'MAILING_LINK_NOT_FOUND',
+    message: 'The mailing link is unknown or leads nowhere',
+  },
+  MAILING_AUDIENCE_EMPTY: {
+    code: 'MAILING_AUDIENCE_EMPTY',
+    message: 'The mailing reaches nobody',
+  },
 } as const satisfies Record<string, ErrorCodeEntry>;

@@ -55,6 +55,26 @@ export const SMS_BONUS_TEXT_VARIABLES = [
   'link',
 ] as const;
 
+/**
+ * Variables of a scenario mailing (docs/mailings-api.md, section 4): {clientName} the first name,
+ * {salon} the brand, {service} the service of the visit (cut to SMS_SERVICE_NAME_RESERVE with «…»),
+ * {staff} the staff member, {link} the short link to the booking page.
+ */
+export const SMS_MAILING_TEXT_VARIABLES = [
+  'clientName',
+  'salon',
+  'service',
+  'staff',
+  'link',
+] as const;
+
+/** Variables of a one-off mailing: it has no visit, so no service and no staff. */
+export const SMS_MAILING_CAMPAIGN_TEXT_VARIABLES = [
+  'clientName',
+  'salon',
+  'link',
+] as const;
+
 /** Variables a stored SMS text may hold. */
 export const SMS_TEXT_VARIABLES = [
   ...SMS_BOOKING_TEXT_VARIABLES,
@@ -68,6 +88,7 @@ export const SMS_TEXT_VARIABLES = [
   'level',
   'reward',
   'friend',
+  'service',
 ] as const;
 
 export type SmsTextVariable = (typeof SMS_TEXT_VARIABLES)[number];
@@ -77,6 +98,9 @@ export const SMS_ABONEMENT_NAME_RESERVE = 20;
 
 /** Worst case of a level name when the length is checked; a longer name only makes a longer SMS. */
 export const SMS_LEVEL_NAME_RESERVE = 15;
+
+/** Longest service name in a mailing: a longer one is cut to it with «…» when sent. */
+export const SMS_SERVICE_NAME_RESERVE = 30;
 
 /** Worst case of the client name when the length is checked. */
 export const SMS_CLIENT_NAME_RESERVE = 20;

@@ -7,8 +7,11 @@ import {
   SMS_CERTIFICATE_TEXT_VARIABLES,
   SMS_CLIENT_NAME_RESERVE,
   SMS_LEVEL_NAME_RESERVE,
+  SMS_MAILING_CAMPAIGN_TEXT_VARIABLES,
+  SMS_MAILING_TEXT_VARIABLES,
   SMS_MAX_GSM,
   SMS_MAX_UCS2,
+  SMS_SERVICE_NAME_RESERVE,
 } from '../constants/sms-text.constants.js';
 import { SmsEncoding } from '../enums/sms-encoding.enum.js';
 import { SmsTextFamily } from '../enums/sms-text-family.enum.js';
@@ -140,11 +143,32 @@ export function worstCaseBonusText(
   });
 }
 
+/**
+ * The text of a mailing with the longest values it may get: a first name of the client name
+ * reserve, a service name of its reserve, the longest staff name of the brand, the real link
+ * (docs/mailings-api.md, section 4). A one-off mailing has no {service} and {staff}: its own
+ * family refuses them.
+ */
+export function worstCaseMailingText(
+  template: string,
+  context: SmsLengthContext,
+): string {
+  return renderSmsText(template, {
+    salon: context.salon,
+    clientName: CLIENT_NAME_WORST,
+    service: 'Ж'.repeat(SMS_SERVICE_NAME_RESERVE),
+    staff: context.longestStaff,
+    link: context.link,
+  });
+}
+
 const KNOWN_VARIABLES: Record<SmsTextFamily, readonly string[]> = {
   [SmsTextFamily.BOOKING]: SMS_BOOKING_TEXT_VARIABLES,
   [SmsTextFamily.CERTIFICATE]: SMS_CERTIFICATE_TEXT_VARIABLES,
   [SmsTextFamily.ABONEMENT]: SMS_ABONEMENT_TEXT_VARIABLES,
   [SmsTextFamily.BONUS]: SMS_BONUS_TEXT_VARIABLES,
+  [SmsTextFamily.MAILING]: SMS_MAILING_TEXT_VARIABLES,
+  [SmsTextFamily.MAILING_CAMPAIGN]: SMS_MAILING_CAMPAIGN_TEXT_VARIABLES,
 };
 
 const WORST_CASE: Record<
@@ -155,6 +179,8 @@ const WORST_CASE: Record<
   [SmsTextFamily.CERTIFICATE]: worstCaseCertificateText,
   [SmsTextFamily.ABONEMENT]: worstCaseAbonementText,
   [SmsTextFamily.BONUS]: worstCaseBonusText,
+  [SmsTextFamily.MAILING]: worstCaseMailingText,
+  [SmsTextFamily.MAILING_CAMPAIGN]: worstCaseMailingText,
 };
 
 /** Why the template cannot be saved, or null. */

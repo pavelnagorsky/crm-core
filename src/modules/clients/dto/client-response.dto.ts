@@ -47,6 +47,14 @@ export class ClientResponseDto {
   banReason: string | null;
 
   @ApiProperty({
+    type: Date,
+    nullable: true,
+    description:
+      'When the client opted out of the brand mailings (docs/mailings-api.md); null - mailings reach the client',
+  })
+  mailingsOptOutAt: Date | null;
+
+  @ApiProperty({
     enum: TrafficSource,
     enumName: 'TrafficSource',
     nullable: true,
@@ -129,6 +137,7 @@ export class ClientResponseDto {
     dto.notes = client.notes;
     dto.bannedAt = client.bannedAt;
     dto.banReason = client.banReason;
+    dto.mailingsOptOutAt = client.mailingsOptOutAt;
     dto.acquisitionSource = client.acquisitionSource as TrafficSource | null;
     dto.acquisitionSourceDetail = client.acquisitionSourceDetail;
     dto.acquiredAt = client.acquiredAt;

@@ -37,14 +37,22 @@ function setup(settings: Record<string, unknown> = {}) {
     shortLink: vi.fn().mockResolvedValue('https://klendo.by/v/Ab3dE7k'),
   };
   const channels = { resolve: vi.fn().mockResolvedValue(channel) };
+  const clients = {
+    mailingsState: vi
+      .fn()
+      .mockResolvedValue({ brandId: 'b1', optedOut: false }),
+  };
+  const mailingAvailability = { available: vi.fn().mockResolvedValue(true) };
   const service = new ClientBookingViewService(
     locations as never,
     reviews as never,
     loyalty as never,
     notifications as never,
     channels as never,
+    clients as never,
+    mailingAvailability as never,
   );
-  return { service, reviews, loyalty, channels };
+  return { service, reviews, loyalty, channels, clients };
 }
 
 function byAbonement(): BookingWithItems {
@@ -130,5 +138,19 @@ describe('ClientBookingViewService', () => {
       (await service.build(booking({ status: BookingStatus.COMPLETED }), NOW))
         .reviewLinks,
     ).toBeNull();
+  });
+
+  it('passes the mailings consent of the client and the brand availability', async () => {
+    const { service, clients } = setup();
+    const view = await service.build(booking(), NOW);
+    expect(view.mailings).toEqual({ available: true, optedOut: false });
+    expect(clients.mailingsState).toHaveBeenCalledWith('client');
+  });
+
+  it('has no mailings consent without a client', async () => {
+    const { service, clients } = setup();
+    const view = await service.build(booking({ clientId: null }), NOW);
+    expect(view.mailings).toBeNull();
+    expect(clients.mailingsState).not.toHaveBeenCalled();
   });
 });

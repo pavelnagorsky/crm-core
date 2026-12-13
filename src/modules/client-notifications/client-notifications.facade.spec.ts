@@ -96,6 +96,7 @@ function setup({
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   return { facade, outbox, messages, shortLinks, connections, locations };
 }

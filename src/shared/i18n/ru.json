@@ -613,6 +613,13 @@
     "CLIENT_CREATED": "Клиент создан",
     "CLIENT_UPDATED": "Данные клиента изменены",
     "CLIENT_DELETED": "Клиент удалён",
+    "MAILING_SCENARIO_UPDATED": "Сценарий рассылки изменён",
+    "MAILING_SETTINGS_UPDATED": "Предел рассылок изменён",
+    "MAILING_CAMPAIGN_SENT": "Рассылка отправлена",
+    "MAILING_CAMPAIGN_SCHEDULED": "Рассылка запланирована",
+    "MAILING_CAMPAIGN_UPDATED": "Рассылка изменена",
+    "MAILING_CAMPAIGN_CANCELLED": "Рассылка отменена",
+    "CLIENT_MAILINGS_OPT_OUT_CHANGED": "Рассылки клиента",
     "STAFF_CREATED": "Сотрудник добавлен",
     "STAFF_UPDATED": "Данные сотрудника изменены",
     "STAFF_DEACTIVATED": "Сотрудник деактивирован",
@@ -1167,6 +1174,11 @@
     "SERVICES": "Только услуги",
     "SERVICES_AND_PRODUCTS": "Услуги и товары"
   },
+  "mailingScenario": {
+    "REPEAT": "«Пора повторить»",
+    "LAPSED": "«Давно не был»",
+    "BIRTHDAY": "«День рождения»"
+  },
   "booleanValue": {
     "true": "Да",
     "false": "Нет"
@@ -1406,6 +1418,7 @@
       "description": "Описание",
       "status": "Статус",
       "sortOrder": "Порядок",
+      "repeatIntervalDays": "Напомнить о повторе через, дней",
       "categoryName": "Категория",
       "imageName": "Изображение",
       "executionMode": "Выполнение",
@@ -1491,6 +1504,22 @@
       "referralBonus": "Бонусы за рекомендацию",
       "referralMonthlyLimit": "Рекомендаций в месяц",
       "levels": "Уровни"
+    },
+    "MAILING_SCENARIO": {
+      "enabled": "Включён",
+      "scenarioText": "Текст",
+      "scenarioDays": "Дней",
+      "scenarioLocations": "Филиалы",
+      "scenarioPromotions": "Акции"
+    },
+    "MAILING_SETTINGS": {
+      "frequencyDays": "Не чаще раза в, дней"
+    },
+    "MAILING_CAMPAIGN": {
+      "campaignAudience": "Кому",
+      "campaignText": "Текст",
+      "campaignPromotions": "Акции",
+      "scheduledAt": "Отправка"
     }
   }
 }

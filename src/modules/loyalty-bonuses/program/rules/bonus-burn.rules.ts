@@ -1,4 +1,4 @@
-import { LoyaltyBonusProgram } from '@prisma/client';
+import { LoyaltyBonusProgram, Prisma } from '@prisma/client';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { BonusBurnAccount } from '../interfaces/bonus-burn-account.interface.js';
 
@@ -21,4 +21,25 @@ export function bonusBurnDay(
   ];
   const from = days.reduce((latest, day) => (day > latest ? day : latest));
   return TimeUtils.addDaysStr(from, program.expiryDays);
+}
+
+/**
+ * Bonus accounts whose burn day comes by `day`, as a query prefilter: a positive balance, made
+ * and last active `expiryDays` or more before it. Null when nothing can burn by then: the
+ * program keeps bonuses forever or was switched on too recently. `bonusBurnDay` decides each.
+ */
+export function bonusBurnWhere(
+  program: Pick<LoyaltyBonusProgram, 'enabledAt' | 'expiryDays'>,
+  day: string,
+  timezone: string,
+): Prisma.LoyaltyAccountWhereInput | null {
+  if (program.expiryDays === null) return null;
+  const cutoff = TimeUtils.addDaysStr(day, -program.expiryDays);
+  if (program.enabledAt && TimeUtils.zonedDateStr(program.enabledAt, timezone) > cutoff)
+    return null;
+  return {
+    balance: { gt: 0 },
+    createdAt: { lt: TimeUtils.zonedDateStart(TimeUtils.addDaysStr(cutoff, 1), timezone) },
+    OR: [{ lastActivityOn: null }, { lastActivityOn: { lte: TimeUtils.dateOnly(cutoff) } }],
+  };
 }

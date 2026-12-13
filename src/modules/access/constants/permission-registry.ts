@@ -230,6 +230,13 @@ export const PERMISSION_REGISTRY: Readonly<
       ),
     },
   },
+  [Claim.MAILING]: {
+    scope: PermissionScope.SHARED,
+    actions: {
+      [PermissionAccess.READ]: action([BusinessRole.STAFF]),
+      [PermissionAccess.WRITE]: action([], [Read(Claim.MAILING)]),
+    },
+  },
   [Claim.PRODUCT_CATALOG]: {
     scope: PermissionScope.SHARED,
     actions: {

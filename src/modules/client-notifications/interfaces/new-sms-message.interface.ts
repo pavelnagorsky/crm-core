@@ -6,6 +6,8 @@ export interface NewSmsMessage {
   bookingId: string | null;
   /** The certificate of a CERTIFICATE_* message. */
   accountId?: string | null;
+  /** The client of a MAILING_* message. */
+  clientId?: string | null;
   phone: string;
   clientName: string | null;
   kind: SmsMessageKind;

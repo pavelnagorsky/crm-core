@@ -16,6 +16,7 @@ import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { SmsBookingReader } from './sms-booking-reader.service.js';
 import { SmsDeliveryService } from './sms-delivery.service.js';
 import { SmsFailureService } from './sms-failure.service.js';
+import { SmsMailingReader } from './sms-mailing-reader.service.js';
 import { SmsLocationService } from './sms-location.service.js';
 import { SmsMessageService } from './sms-message.service.js';
 
@@ -28,6 +29,7 @@ function message(overrides: Partial<SmsMessage> = {}): SmsMessage {
     locationId: 'l1',
     bookingId: 'b1',
     accountId: null,
+    clientId: null,
     phone: '+375291112233',
     clientName: 'Анна',
     kind: SmsMessageKind.REMINDER,
@@ -67,11 +69,15 @@ function setup({
   },
   reviewsEnabled = true,
   reviewed = false,
+  takesMailings = true,
+  futureBooking = false,
 }: {
   row?: SmsMessage | null;
   enabled?: boolean;
   reviewsEnabled?: boolean;
   reviewed?: boolean;
+  takesMailings?: boolean;
+  futureBooking?: boolean;
   connection?: { status: SmsConnectionStatus; sender: string | null } | null;
   booking?: { status: BookingStatus; startAt: Date } | null;
   sendResult?: {
@@ -118,6 +124,10 @@ function setup({
       .mockResolvedValue(new Set(reviewed ? ['b1'] : [])),
   };
   const failures = { publish: vi.fn().mockResolvedValue(undefined) };
+  const mailings = {
+    clientTakesMailings: vi.fn().mockResolvedValue(takesMailings),
+    hasFutureBooking: vi.fn().mockResolvedValue(futureBooking),
+  };
   const service = new SmsDeliveryService(
     messages as unknown as SmsMessageService,
     connections as unknown as SmsConnectionFacade,
@@ -125,6 +135,7 @@ function setup({
     locations as unknown as SmsLocationService,
     reviews as unknown as ReviewsFacade,
     failures as unknown as SmsFailureService,
+    mailings as unknown as SmsMailingReader,
     new ConfigService({
       notificationsConfig: { clientNotificationsEnabled: enabled },
     }),
@@ -136,6 +147,7 @@ function setup({
     connections,
     bookings,
     failures,
+    mailings,
   };
 }
 
@@ -393,5 +405,71 @@ describe('SmsDeliveryService', () => {
       'UNAVAILABLE',
       tx,
     );
+  });
+
+  describe('mailing messages (docs/mailings-api.md, section 0.2)', () => {
+    const mailing = (kind: SmsMessageKind, clientId: string | null = 'c1') =>
+      message({ kind, bookingId: null, reminderKey: null, clientId });
+
+    it('a scenario message goes to a client who takes mailings and has no future booking', async () => {
+      const { service, gateway, mailings } = setup({
+        row: mailing(SmsMessageKind.MAILING_REPEAT),
+      });
+      await service.process('m1', JOB);
+      expect(mailings.clientTakesMailings).toHaveBeenCalledWith('c1');
+      expect(mailings.hasFutureBooking).toHaveBeenCalledWith('c1', expect.any(Date));
+      expect(gateway.send).toHaveBeenCalled();
+    });
+
+    it('a scenario message is dropped when the client booked by now', async () => {
+      for (const kind of [
+        SmsMessageKind.MAILING_REPEAT,
+        SmsMessageKind.MAILING_LAPSED,
+        SmsMessageKind.MAILING_BIRTHDAY,
+      ]) {
+        const { service, gateway, messages } = setup({
+          row: mailing(kind),
+          futureBooking: true,
+        });
+        await service.process('m1', JOB);
+        expect(messages.discard).toHaveBeenCalledWith('m1');
+        expect(gateway.send).not.toHaveBeenCalled();
+      }
+    });
+
+    it('a one-off mailing ignores future bookings: it had its own filter', async () => {
+      const { service, gateway, mailings } = setup({
+        row: mailing(SmsMessageKind.MAILING_CAMPAIGN),
+        futureBooking: true,
+      });
+      await service.process('m1', JOB);
+      expect(mailings.hasFutureBooking).not.toHaveBeenCalled();
+      expect(gateway.send).toHaveBeenCalled();
+    });
+
+    it('any mailing is dropped after an opt-out or a ban, or when the client is gone', async () => {
+      const optedOut = setup({
+        row: mailing(SmsMessageKind.MAILING_CAMPAIGN),
+        takesMailings: false,
+      });
+      await optedOut.service.process('m1', JOB);
+      expect(optedOut.messages.discard).toHaveBeenCalledWith('m1');
+      expect(optedOut.gateway.send).not.toHaveBeenCalled();
+
+      const deleted = setup({ row: mailing(SmsMessageKind.MAILING_LAPSED, null) });
+      await deleted.service.process('m1', JOB);
+      expect(deleted.messages.discard).toHaveBeenCalledWith('m1');
+      expect(deleted.mailings.clientTakesMailings).not.toHaveBeenCalled();
+    });
+
+    it('a mailing test to staff always goes', async () => {
+      const { service, gateway, mailings } = setup({
+        row: mailing(SmsMessageKind.MAILING_TEST, null),
+        takesMailings: false,
+      });
+      await service.process('m1', JOB);
+      expect(mailings.clientTakesMailings).not.toHaveBeenCalled();
+      expect(gateway.send).toHaveBeenCalled();
+    });
   });
 });

@@ -8,11 +8,13 @@ import {
 import { SmsTextFamily } from '../enums/sms-text-family.enum.js';
 import { SmsEncoding } from '../enums/sms-encoding.enum.js';
 import { SmsTextProblem } from '../enums/sms-text-problem.enum.js';
+import { MAILING_CAMPAIGN_DEFAULT_TEXT, MAILING_SCENARIO_DEFAULT_TEXTS } from '../../mailings/constants/mailing-default-texts.js';
 import { SmsLengthContext } from '../interfaces/sms-length-context.interface.js';
 import {
   smsLength,
   smsTextProblem,
   worstCaseCertificateText,
+  worstCaseMailingText,
   worstCaseText,
 } from './sms-length.rules.js';
 
@@ -235,5 +237,39 @@ describe('smsTextProblem for a certificate text', () => {
     expect(certificate('{salon}{link}' + 'a'.repeat(filler + 1), latin)).toBe(
       SmsTextProblem.TOO_LONG,
     );
+  });
+});
+
+describe('smsTextProblem for a mailing text', () => {
+  const mailingContext = { ...CONTEXT, link: 'klendo.by/r/Ab3dE7k' };
+  const scenario = (template: string, context = mailingContext) =>
+    smsTextProblem(template, context, SmsTextFamily.MAILING);
+  const campaign = (template: string, context = mailingContext) =>
+    smsTextProblem(template, context, SmsTextFamily.MAILING_CAMPAIGN);
+
+  it('a scenario knows the visit variables, a one-off mailing does not', () => {
+    expect(scenario('{clientName} {salon} {service} {staff} {link}')).toBeNull();
+    expect(scenario('{clientName}: {date}')).toBe(SmsTextProblem.UNKNOWN_VARIABLE);
+    expect(campaign('{clientName}, {salon}: {link}')).toBeNull();
+    expect(campaign('{clientName}: {service}')).toBe(SmsTextProblem.UNKNOWN_VARIABLE);
+    expect(campaign('{clientName}: {staff}')).toBe(SmsTextProblem.UNKNOWN_VARIABLE);
+  });
+
+  it('counts the service at its reserve of 30, the longest staff and the link', () => {
+    expect(worstCaseMailingText('{service}|{staff}|{link}', mailingContext)).toBe(
+      `${'Ж'.repeat(30)}|${CONTEXT.longestStaff}|${mailingContext.link}`,
+    );
+  });
+
+  it('the default texts of a 30-character brand fit the limit', () => {
+    const context = { ...mailingContext, salon: 'Я'.repeat(30) };
+    for (const text of Object.values(MAILING_SCENARIO_DEFAULT_TEXTS))
+      expect(scenario(text, context)).toBeNull();
+    expect(campaign(`${MAILING_CAMPAIGN_DEFAULT_TEXT}скидка 10% до пятницы {link}`, context)).toBeNull();
+  });
+
+  it('a text over two SMS is too long', () => {
+    expect(campaign('{clientName}' + 'я'.repeat(134))).toBe(SmsTextProblem.TOO_LONG);
+    expect(campaign('   ')).toBe(SmsTextProblem.EMPTY);
   });
 });

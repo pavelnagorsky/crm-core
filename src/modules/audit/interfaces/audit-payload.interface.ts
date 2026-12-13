@@ -13,6 +13,10 @@ import { LocationDeletedPayload } from '../../location/interfaces/location-delet
 import { ClientCreatedPayload } from '../../clients/interfaces/client-created-payload.interface.js';
 import { ClientDeletedPayload } from '../../clients/interfaces/client-deleted-payload.interface.js';
 import { ClientUpdatedPayload } from '../../clients/interfaces/client-updated-payload.interface.js';
+import { ClientMailingsOptOutPayload } from '../../clients/interfaces/client-mailings-opt-out-payload.interface.js';
+import { MailingCampaignAuditPayload } from '../../mailings/interfaces/mailing-campaign-audit-payload.interface.js';
+import { MailingScenarioAuditPayload } from '../../mailings/interfaces/mailing-scenario-audit-payload.interface.js';
+import { MailingSettingsAuditPayload } from '../../mailings/interfaces/mailing-settings-audit-payload.interface.js';
 import { PaymentAuditPayload } from '../../payments/interfaces/payment-audit-payload.interface.js';
 import { PayrollPeriodAuditPayload } from '../../payroll/periods/interfaces/payroll-period-audit-payload.interface.js';
 import { PriceLevelCreatedPayload } from './price-level-created-payload.interface.js';
@@ -58,6 +62,10 @@ export type AuditPayload =
   | ClientCreatedPayload
   | ClientUpdatedPayload
   | ClientDeletedPayload
+  | ClientMailingsOptOutPayload
+  | MailingScenarioAuditPayload
+  | MailingSettingsAuditPayload
+  | MailingCampaignAuditPayload
   | StaffCreatedPayload
   | StaffUpdatedPayload
   | StaffDeletedPayload

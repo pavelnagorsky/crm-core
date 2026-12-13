@@ -31,6 +31,8 @@ import { BookingLifecycleService } from '../services/write/booking-lifecycle.ser
 import { BookingBulkActionsService } from '../services/write/booking-bulk-actions.service.js';
 import { PublicClientBookingController } from '../../booking-channels/controllers/public-client-booking.controller.js';
 import { ClientBookingChannelService } from '../../booking-channels/services/client-booking-channel.service.js';
+import { ClientsService } from '../../clients/services/clients.service.js';
+import { MailingAvailabilityFacade } from '../../mailings/availability/mailing-availability.facade.js';
 import { ClientBookingViewService } from '../../booking-channels/services/client-booking-view.service.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { BookingLinkController } from './booking-link.controller.js';
@@ -109,6 +111,11 @@ describe('Client booking API (HTTP)', () => {
         { provide: LoyaltyFacade, useValue: {} },
         { provide: ClientBookingChannelService, useValue: channels },
         ClientBookingViewService,
+        {
+          provide: ClientsService,
+          useValue: { mailingsState: vi.fn().mockResolvedValue(null) },
+        },
+        { provide: MailingAvailabilityFacade, useValue: {} },
         { provide: BookingAccessService, useValue: {} },
         { provide: BookingReviewRequestReadService, useValue: {} },
         { provide: ClientNotificationsFacade, useValue: notifications },

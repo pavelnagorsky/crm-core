@@ -23,8 +23,16 @@ import { SMS_REMINDED_STATUSES } from '../rules/sms-reminder.rules.js';
 import { SmsJobContext } from '../interfaces/sms-job-context.interface.js';
 import { SmsBookingReader } from './sms-booking-reader.service.js';
 import { SmsFailureService } from './sms-failure.service.js';
+import { SmsMailingReader } from './sms-mailing-reader.service.js';
 import { SmsLocationService } from './sms-location.service.js';
 import { SmsMessageService } from './sms-message.service.js';
+
+/** Scenario messages: a client who booked by himself does not need the reminder any more. */
+const MAILING_SCENARIO_KINDS = new Set<SmsMessageKind>([
+  SmsMessageKind.MAILING_REPEAT,
+  SmsMessageKind.MAILING_LAPSED,
+  SmsMessageKind.MAILING_BIRTHDAY,
+]);
 
 /** Our codes of a broken connection: every queued message fails with them at once. */
 const CONNECTION_ERRORS = new Set([SMS_ERROR_AUTH_FAILED, SMS_ERROR_NO_SENDER]);
@@ -47,6 +55,7 @@ export class SmsDeliveryService {
     private readonly locations: SmsLocationService,
     private readonly reviews: ReviewsFacade,
     private readonly failures: SmsFailureService,
+    private readonly mailings: SmsMailingReader,
     config: ConfigService,
   ) {
     this.enabled = config.get<INotificationsConfig>(
@@ -173,7 +182,17 @@ export class SmsDeliveryService {
 
   /** The booking still is what the message says, and the visit has not started (a review request: is over). */
   private async stillWanted(message: SmsMessage): Promise<boolean> {
-    if (message.kind === SmsMessageKind.TEST || !message.bookingId) return true;
+    if (
+      MAILING_SCENARIO_KINDS.has(message.kind) ||
+      message.kind === SmsMessageKind.MAILING_CAMPAIGN
+    )
+      return this.mailingStillWanted(message);
+    if (
+      message.kind === SmsMessageKind.TEST ||
+      message.kind === SmsMessageKind.MAILING_TEST ||
+      !message.bookingId
+    )
+      return true;
     const booking = await this.bookings.find(message.bookingId);
     if (!booking) return false;
     // A review request waiting for the morning: the visit is still completed and not reviewed.
@@ -194,5 +213,20 @@ export class SmsDeliveryService {
       default:
         return booking.status === BookingStatus.CONFIRMED;
     }
+  }
+
+  /**
+   * A mailing message goes only to a client who still takes mailings (docs/mailings-api.md,
+   * section 0.2); a scenario message also not to one who has booked by now. A one-off mailing has
+   * its own filter of future bookings, picked when it was sent.
+   */
+  private async mailingStillWanted(message: SmsMessage): Promise<boolean> {
+    if (!message.clientId) return false;
+    if (!(await this.mailings.clientTakesMailings(message.clientId)))
+      return false;
+    return (
+      !MAILING_SCENARIO_KINDS.has(message.kind) ||
+      !(await this.mailings.hasFutureBooking(message.clientId, new Date()))
+    );
   }
 }

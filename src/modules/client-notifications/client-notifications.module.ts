@@ -22,6 +22,7 @@ import { SmsBookingReader } from './services/sms-booking-reader.service.js';
 import { SmsDeliveryService } from './services/sms-delivery.service.js';
 import { SmsFailureService } from './services/sms-failure.service.js';
 import { SmsLocationService } from './services/sms-location.service.js';
+import { SmsMailingReader } from './services/sms-mailing-reader.service.js';
 import { SmsMessageService } from './services/sms-message.service.js';
 import { SmsLogRetentionCron } from './jobs/sms-log-retention.cron.js';
 import { SmsOutboxService } from './services/sms-outbox.service.js';
@@ -72,6 +73,7 @@ import { BookingReminderSender } from './subscribers/booking-reminder-sender.sub
     SmsDeliveryService,
     SmsFailureService,
     SmsLocationService,
+    SmsMailingReader,
     SmsMessageService,
     SmsOutboxService,
     SmsLogRetentionCron,

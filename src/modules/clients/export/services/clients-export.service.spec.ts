@@ -47,6 +47,7 @@ function client(overrides: Partial<Client> = {}): Client {
     notes: 'постоянный клиент',
     bannedAt: null,
     banReason: null,
+    mailingsOptOutAt: null,
     acquisitionSource: null,
     acquisitionSourceDetail: null,
     acquisitionSourceFromBooking: false,
