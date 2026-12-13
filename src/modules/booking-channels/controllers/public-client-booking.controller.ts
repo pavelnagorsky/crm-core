@@ -23,26 +23,29 @@ import {
 import { ApiResponseArray } from '../../../shared/dto/api-response-array.dto.js';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
-import { IdResponseDto } from '../../../shared/dto/id-response.dto.js';
 import { ClientReviewDto } from '../../reviews/dto/client-review.dto.js';
 import { SubmitReviewDto } from '../../reviews/dto/submit-review.dto.js';
-import { ClientBooking } from '../decorators/client-booking.decorator.js';
-import { CancelBookingDto } from '../dto/cancel-booking.dto.js';
+import { ClientBooking } from '../../bookings/decorators/client-booking.decorator.js';
+import { CancelBookingDto } from '../../bookings/dto/cancel-booking.dto.js';
+import { ClientBookingSlotsRequestDto } from '../../bookings/dto/client-booking-slots-request.dto.js';
+import { PublicAvailableSlotsDayDto } from '../../bookings/dto/public-available-slots-day.dto.js';
+import { RescheduleClientBookingDto } from '../../bookings/dto/reschedule-client-booking.dto.js';
+import { JwtBookingClientGuard } from '../../bookings/guards/jwt-booking-client.guard.js';
+import type { BookingWithItems } from '../../bookings/interfaces/booking-with-items.interface.js';
+import { BookingClientService } from '../../bookings/services/booking-client.service.js';
 import { ClientBookingResponseDto } from '../dto/client-booking-response.dto.js';
-import { ClientBookingSlotsRequestDto } from '../dto/client-booking-slots-request.dto.js';
-import { PublicAvailableSlotsDayDto } from '../dto/public-available-slots-day.dto.js';
-import { RescheduleClientBookingDto } from '../dto/reschedule-client-booking.dto.js';
-import { JwtBookingClientGuard } from '../guards/jwt-booking-client.guard.js';
-import type { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
-import { BookingClientService } from '../services/booking-client.service.js';
+import { ClientBookingViewService } from '../services/client-booking-view.service.js';
 
 @ApiTags('Bookings')
 @ApiBearerAuth('booking-client-token')
 @ApiUnauthorizedResponse({ description: 'Invalid or expired booking link' })
 @UseGuards(JwtBookingClientGuard)
 @Controller('public/bookings/me')
-export class BookingClientController {
-  constructor(private readonly bookings: BookingClientService) {}
+export class PublicClientBookingController {
+  constructor(
+    private readonly bookings: BookingClientService,
+    private readonly view: ClientBookingViewService,
+  ) {}
 
   @ApiOperation({ summary: 'Get booking info via client management token' })
   @ApiOkResponse({ type: ApiResponse(ClientBookingResponseDto) })
@@ -51,12 +54,7 @@ export class BookingClientController {
   async getByClientToken(
     @ClientBooking() booking: BookingWithItems,
   ): Promise<BaseResponseDto<ClientBookingResponseDto>> {
-    return BaseResponseDto.success(
-      ClientBookingResponseDto.fromBooking(
-        booking,
-        await this.bookings.getReviewContext(booking),
-      ),
-    );
+    return BaseResponseDto.success(await this.view.build(booking));
   }
 
   @ApiOperation({
@@ -84,21 +82,23 @@ export class BookingClientController {
 
   @ApiOperation({ summary: 'Cancel booking via client management token' })
   @ApiForbiddenResponse({
-    description: 'Only upcoming pending or confirmed bookings can be cancelled',
+    description:
+      'BOOKING_CLIENT_ACTION_UNAVAILABLE: only upcoming pending or confirmed bookings can be cancelled',
   })
   @ApiConflictResponse({
-    description: 'Booking is already cancelled or changed concurrently',
+    description:
+      'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED: the location change deadline has passed or guest changes are off; or the booking is already cancelled or changed concurrently',
   })
-  @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
+  @ApiOkResponse({ type: ApiResponse(ClientBookingResponseDto) })
   @Post('cancel')
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
   async cancelByClientToken(
     @ClientBooking() booking: BookingWithItems,
     @Body() dto: CancelBookingDto,
-  ): Promise<BaseResponseDto<IdResponseDto>> {
+  ): Promise<BaseResponseDto<ClientBookingResponseDto>> {
     const cancelled = await this.bookings.cancelByClient(booking, dto);
-    return BaseResponseDto.success({ id: cancelled.id });
+    return BaseResponseDto.success(await this.view.build(cancelled));
   }
 
   @ApiOperation({
@@ -111,7 +111,12 @@ export class BookingClientController {
     description: 'Invalid date range or range longer than 62 days',
   })
   @ApiForbiddenResponse({
-    description: 'This booking can no longer be rescheduled',
+    description:
+      'BOOKING_CLIENT_ACTION_UNAVAILABLE: this booking can no longer be rescheduled',
+  })
+  @ApiConflictResponse({
+    description:
+      'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED: the location change deadline has passed or guest changes are off',
   })
   @ApiOkResponse({ type: ApiResponseArray(PublicAvailableSlotsDayDto) })
   @Get('available-slots')
@@ -136,11 +141,12 @@ export class BookingClientController {
     description: 'Invalid local datetime or expectedTotal',
   })
   @ApiForbiddenResponse({
-    description: 'This booking can no longer be rescheduled',
+    description:
+      'BOOKING_CLIENT_ACTION_UNAVAILABLE: this booking can no longer be rescheduled',
   })
   @ApiConflictResponse({
     description:
-      'The slot is unavailable or the booking changed concurrently. PRICE_CHANGED { expectedTotal, total, items: [{ serviceId, serviceTitle, staffId, staffName, price }], promoCode }: the price at this time differs, confirm and send again with expectedTotal = total. PROMOTION_NOT_APPLICABLE: a limited promotion ran out meanwhile, reload the times',
+      'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED: the location change deadline has passed or guest changes are off. The slot is unavailable or the booking changed concurrently. PRICE_CHANGED { expectedTotal, total, items: [{ serviceId, serviceTitle, staffId, staffName, price }], promoCode }: the price at this time differs, confirm and send again with expectedTotal = total. PROMOTION_NOT_APPLICABLE: a limited promotion ran out meanwhile, reload the times',
   })
   @ApiOkResponse({ type: ApiResponse(ClientBookingResponseDto) })
   @Post('reschedule')
@@ -151,8 +157,6 @@ export class BookingClientController {
     @Body() dto: RescheduleClientBookingDto,
   ): Promise<BaseResponseDto<ClientBookingResponseDto>> {
     const updated = await this.bookings.rescheduleByClient(booking, dto);
-    return BaseResponseDto.success(
-      ClientBookingResponseDto.fromBooking(updated),
-    );
+    return BaseResponseDto.success(await this.view.build(updated));
   }
 }

@@ -1,10 +1,20 @@
 import { NotFoundException } from '@nestjs/common';
+import { BookingStatus } from '../enums/booking-status.enum.js';
 import { booking } from '../testing/factories/booking.factory.js';
 import { BookingLinkTokenService } from './booking-link-token.service.js';
 
 function setup(bookingId: string | null = 'b1') {
   const clientNotifications = {
     resolveShortLink: vi.fn().mockResolvedValue(bookingId),
+    shortLink: vi.fn().mockResolvedValue('https://klendo.by/v/Ab3dE7k'),
+  };
+  const locations = {
+    findPublicProfile: vi.fn().mockResolvedValue({
+      city: 'Минск',
+      addressLine: 'ул. Ленина, 5',
+      phone: null,
+      brand: { name: 'Локон' },
+    }),
   };
   const bookings = {
     findById: vi.fn().mockResolvedValue(booking({ id: 'b1' })),
@@ -14,6 +24,7 @@ function setup(bookingId: string | null = 'b1') {
     clientNotifications as never,
     bookings as never,
     tokens as never,
+    locations as never,
   );
   return { service, clientNotifications, bookings, tokens };
 }
@@ -71,5 +82,28 @@ describe('BookingLinkTokenService.resolveToken', () => {
       errorCode: 'BOOKING_LINK_NOT_FOUND',
     });
     expect(tokens.generateClientToken).not.toHaveBeenCalled();
+  });
+
+  it('builds the calendar file of the linked booking with its salon and link', async () => {
+    const { service, bookings } = setup();
+    bookings.findById.mockResolvedValue(
+      booking({ id: 'b1', status: BookingStatus.CANCELLED }),
+    );
+    const file = await service.calendarFile(
+      'Ab3dE7k',
+      new Date('2026-09-23T10:00:00Z'),
+    );
+    expect(file).toContain('UID:b1@klendo');
+    expect(file).toContain('SUMMARY:Локон: ');
+    expect(file).toContain('LOCATION:Минск\\, ул. Ленина\\, 5');
+    expect(file).toContain('URL:https://klendo.by/v/Ab3dE7k');
+    expect(file).toContain('STATUS:CANCELLED');
+  });
+
+  it('answers 404 for the calendar of an unknown code', async () => {
+    const { service } = setup(null);
+    await expect(service.calendarFile('Ab3dE7k')).rejects.toMatchObject({
+      errorCode: 'BOOKING_LINK_NOT_FOUND',
+    });
   });
 });

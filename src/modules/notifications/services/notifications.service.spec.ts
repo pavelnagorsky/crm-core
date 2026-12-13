@@ -32,6 +32,7 @@ const clientBooking = new BookingConfirmedNotification(
     timezone: 'Europe/Minsk',
   },
   'https://crm.example/booking',
+  true,
 );
 
 beforeEach(() => {

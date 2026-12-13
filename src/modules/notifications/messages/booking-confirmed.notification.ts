@@ -16,6 +16,8 @@ export class BookingConfirmedNotification
   constructor(
     private readonly booking: BookingNotificationData,
     private readonly manageLink: string,
+    /** The guest may still move and cancel online; otherwise the email sends them to the salon. */
+    private readonly canChange: boolean,
   ) {
     super();
   }
@@ -40,6 +42,7 @@ export class BookingConfirmedNotification
         endAt: this.booking.endAt,
         timezone: this.booking.timezone,
         manageLink: this.manageLink,
+        canChange: this.canChange,
       },
     };
   }

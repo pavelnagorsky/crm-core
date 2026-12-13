@@ -12,6 +12,7 @@ import {
   smsEventSetting,
 } from './constants/sms-event-settings.constants.js';
 import { BookingSmsDto } from './dto/booking-sms.dto.js';
+import { BookingSmsOutlook } from './interfaces/booking-sms-outlook.interface.js';
 import { BookingSmsSummary } from './interfaces/booking-sms-summary.interface.js';
 import { BookingNoticeBooking } from './interfaces/booking-notice-booking.interface.js';
 import { BookingNoticeSubject } from './interfaces/booking-notice-subject.interface.js';
@@ -26,6 +27,7 @@ import { eventSendAt } from './rules/sms-night.rules.js';
 import { BookingNoticePreviewService } from './services/booking-notice-preview.service.js';
 import { BookingNoticeService } from './services/booking-notice.service.js';
 import { BookingShortLinkService } from './services/booking-short-link.service.js';
+import { BookingSmsOutlookService } from './services/booking-sms-outlook.service.js';
 import { ClientNotificationSettingsService } from './services/client-notification-settings.service.js';
 import { SmsLocationService } from './services/sms-location.service.js';
 import { SmsReadyConnectionService } from './services/sms-ready-connection.service.js';
@@ -50,6 +52,7 @@ export class ClientNotificationsFacade {
     private readonly shortLinks: BookingShortLinkService,
     private readonly notices: BookingNoticeService,
     private readonly noticePreview: BookingNoticePreviewService,
+    private readonly smsOutlook: BookingSmsOutlookService,
   ) {}
 
   /** What the client knows of the booking, read before a write whose events change it. */
@@ -97,6 +100,11 @@ export class ClientNotificationsFacade {
   /** The newest review request SMS of the booking. */
   latestReviewRequestSms(bookingId: string): Promise<SmsMessage | null> {
     return this.messages.latestOfKind(bookingId, SmsMessageKind.REVIEW_REQUEST);
+  }
+
+  /** The SMS the guest of the booking will get from now on, for the guest booking screen. */
+  bookingSmsOutlook(bookingId: string): Promise<BookingSmsOutlook> {
+    return this.smsOutlook.outlook(bookingId);
   }
 
   /** SMS can go out from the location: an ACTIVE connection with a sender name. */

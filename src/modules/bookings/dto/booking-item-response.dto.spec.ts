@@ -144,6 +144,7 @@ describe('Booking item price layers in responses', () => {
     it('shows a public discount with the old price', () => {
       const dto = ClientBookingItemResponseDto.fromBookingItem(
         item([surcharge, promotion]),
+        new Map(),
       );
       expect(dto).toMatchObject({
         price: '51.00',
@@ -155,13 +156,13 @@ describe('Booking item price layers in responses', () => {
     it('a promotion not shown as one is just a lower price', () => {
       const hidden = { ...promotion, publicTitle: null };
       expect(
-        ClientBookingItemResponseDto.fromBookingItem(item([hidden])),
+        ClientBookingItemResponseDto.fromBookingItem(item([hidden]), new Map()),
       ).toMatchObject({ price: '51.00', listPrice: null, discount: null });
     });
 
     it('a custom price shows no discount', () => {
       expect(
-        ClientBookingItemResponseDto.fromBookingItem(item([promotion], '45')),
+        ClientBookingItemResponseDto.fromBookingItem(item([promotion], '45'), new Map()),
       ).toMatchObject({ price: '45.00', listPrice: null, discount: null });
     });
   });

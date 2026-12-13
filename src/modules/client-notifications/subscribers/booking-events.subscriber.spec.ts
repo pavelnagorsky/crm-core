@@ -279,6 +279,83 @@ describe('BookingEventsSubscriber', () => {
     });
   });
 
+  describe('a move the salon confirms again', () => {
+    it('the email says the new time waits for the salon', async () => {
+      const ctx = setup({
+        current: booking({ status: BookingStatus.PENDING }),
+      });
+      await ctx.subscriber.onRescheduled(
+        event(
+          'booking.rescheduled',
+          {
+            bookingId: 'b1',
+            before: BEFORE,
+            after: { ...AFTER, status: BookingStatus.PENDING },
+            changed: [],
+            previousServicesTotal: '40.00',
+          },
+          AuditActorRole.CLIENT,
+        ),
+      );
+      expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ id: 'b1' }),
+        'RESCHEDULED_PENDING',
+        expect.anything(),
+      );
+    });
+  });
+
+  describe('BookingCancelled', () => {
+    const cancelled = (role = AuditActorRole.CLIENT) =>
+      event(
+        'booking.cancelled',
+        {
+          bookingId: 'b1',
+          before: BEFORE,
+          after: { ...AFTER, status: BookingStatus.CANCELLED },
+          reason: null,
+        },
+        role,
+      );
+
+    it('the client cancelled by the link: the email confirms it, no SMS', async () => {
+      const ctx = setup({
+        current: booking({ status: BookingStatus.CANCELLED }),
+      });
+      await ctx.subscriber.onCancelled(cancelled());
+      expect(ctx.emails.queueStatus).toHaveBeenCalledExactlyOnceWith(
+        tx,
+        expect.objectContaining({ id: 'b1' }),
+        'CANCELLED_BY_CLIENT',
+      );
+      expect(ctx.sms.queueEvent).not.toHaveBeenCalled();
+    });
+
+    it('nothing for a staff cancellation, one restored since or a past visit', async () => {
+      const cases = [
+        {
+          ctx: setup({ current: booking({ status: BookingStatus.CANCELLED }) }),
+          e: cancelled(AuditActorRole.STAFF),
+        },
+        { ctx: setup(), e: cancelled() },
+        {
+          ctx: setup({
+            current: booking({
+              status: BookingStatus.CANCELLED,
+              startAt: new Date(NOW.getTime() - 60_000),
+            }),
+          }),
+          e: cancelled(),
+        },
+      ];
+      for (const { ctx, e } of cases) {
+        await ctx.subscriber.onCancelled(e);
+        nothingSent(ctx);
+      }
+    });
+  });
+
   describe('BookingConfirmed', () => {
     const confirmed = (
       role = AuditActorRole.STAFF,

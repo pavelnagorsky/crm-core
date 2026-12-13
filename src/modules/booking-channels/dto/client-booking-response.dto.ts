@@ -3,22 +3,19 @@ import { Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ClientReviewDto } from '../../reviews/dto/client-review.dto.js';
 import { formatCertificateCode } from '../../loyalty/rules/certificate-code.rules.js';
-import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
+import { BookingWithItems } from '../../bookings/interfaces/booking-with-items.interface.js';
 import {
   canClientManageBooking,
   clientAccessExpiresAt,
-} from '../rules/booking-client.rules.js';
-import { clientVisitEnd } from '../rules/client-visit-time.rules.js';
-import { ClientBookingReviewContext } from '../interfaces/client-booking-review-context.interface.js';
-import { BookingResponseDto } from './booking-response.dto.js';
-import { ClientBookingItemResponseDto } from './client-booking-item-response.dto.js';
-import { ClientReviewLinksDto } from './client-review-links.dto.js';
-
-const NO_REVIEW_CONTEXT: ClientBookingReviewContext = {
-  canReview: false,
-  review: null,
-  reviewLinks: null,
-};
+  clientChangesUntil,
+} from '../../bookings/rules/booking-client.rules.js';
+import { clientVisitEnd } from '../../bookings/rules/client-visit-time.rules.js';
+import { CancelledBy } from '../../bookings/enums/cancelled-by.enum.js';
+import { BookingResponseDto } from '../../bookings/dto/booking-response.dto.js';
+import { ClientBookingItemResponseDto } from '../../bookings/dto/client-booking-item-response.dto.js';
+import { ClientReviewLinksDto } from '../../bookings/dto/client-review-links.dto.js';
+import { ClientBookingViewContext } from '../interfaces/client-booking-view-context.interface.js';
+import { BookingFormThemeDto } from './booking-form-theme.dto.js';
 
 export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
   'id',
@@ -44,6 +41,58 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
 
   @ApiProperty({ type: Boolean })
   canReschedule: boolean;
+
+  @ApiProperty({
+    type: Date,
+    nullable: true,
+    description:
+      'Last moment the guest moves or cancels online (the location change deadline before the visit); null when the location turned guest changes off or the visit is not upcoming. Past it canCancel and canReschedule are false and the actions answer 409 BOOKING_CLIENT_CHANGE_DEADLINE_PASSED',
+  })
+  changesUntil: Date | null;
+
+  @ApiProperty({
+    enum: CancelledBy,
+    enumName: 'CancelledBy',
+    nullable: true,
+    description: 'Who cancelled the booking; null while it is not cancelled',
+  })
+  cancelledBy: CancelledBy | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Slug of the booking page the guest booked through while it is published, else of the earliest published page of the location; null without one or when the location is closed for online booking. «Записаться снова» leads there',
+  })
+  bookingPageSlug: string | null;
+
+  @ApiProperty({
+    type: () => BookingFormThemeDto,
+    description:
+      'Colors of the page or widget the guest booked through, else of the page above, else the default palette',
+  })
+  theme: BookingFormThemeDto;
+
+  @ApiProperty({
+    type: Boolean,
+    description: 'The channel shows staff; false hides the staff card',
+  })
+  showStaff: boolean;
+
+  @ApiProperty({
+    type: Date,
+    nullable: true,
+    description:
+      'When the next SMS reminder goes out: SMS connected, the reminder on, the guest has a phone. Null when none will',
+  })
+  nextSmsReminderAt: Date | null;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'A pending booking: the SMS that the salon confirmed it will go out (SMS connected, the event on, the guest has a phone)',
+  })
+  confirmationSms: boolean;
 
   @ApiProperty({ type: Date })
   accessExpiresAt: Date;
@@ -79,9 +128,10 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
 
   static fromBooking(
     booking: BookingWithItems,
-    reviewContext: ClientBookingReviewContext = NO_REVIEW_CONTEXT,
+    context: ClientBookingViewContext,
   ): ClientBookingResponseDto {
-    const canManage = canClientManageBooking(booking);
+    const { policy, review: reviewContext, now } = context;
+    const canManage = canClientManageBooking(booking, policy, now);
     // The client sees the visit without the preparation after the last service.
     const endAt = clientVisitEnd(booking);
     return Object.assign(new ClientBookingResponseDto(), {
@@ -108,9 +158,16 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
       totalDuration: Math.round(
         (endAt.getTime() - booking.startAt.getTime()) / 60_000,
       ),
-      items: booking.items.map(ClientBookingItemResponseDto.fromBookingItem),
+      items: booking.items.map((item) =>
+        ClientBookingItemResponseDto.fromBookingItem(item, context.heldVisits),
+      ),
       canCancel: canManage,
       canReschedule: canManage,
+      changesUntil: clientChangesUntil(booking, policy, now),
+      cancelledBy: booking.cancelledBy,
+      ...context.channel,
+      nextSmsReminderAt: context.sms.nextReminderAt,
+      confirmationSms: context.sms.confirmationSms,
       accessExpiresAt: clientAccessExpiresAt(booking),
       cancellationReason: booking.cancellationReason,
       canReview: reviewContext.canReview,

@@ -104,12 +104,12 @@ describe('BookingSmsService', () => {
     const { service, outbox, messages, shortLinks } = setup();
     await service.queueEvent(tx, booking(), SmsMessageKind.SELF_BOOKED);
     expect(messages.deleteWaitingEvents).toHaveBeenCalledWith('b1', tx);
-    // No {link} in the text: no code is created.
-    expect(shortLinks.url).not.toHaveBeenCalled();
+    // The default text carries the booking link.
+    expect(shortLinks.url).toHaveBeenCalledWith('b1', tx);
     expect(outbox.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: SmsMessageKind.SELF_BOOKED,
-        text: 'Лотос: вы записаны на 05.12 в 15:00',
+        text: expect.stringMatching(/^Лотос: вы записаны на 05\.12 в 15:00 \S+$/),
         clientName: 'Анна Петрова',
         sendAt: minsk('2026-12-02T12:00'),
         sender: 'Lotos',

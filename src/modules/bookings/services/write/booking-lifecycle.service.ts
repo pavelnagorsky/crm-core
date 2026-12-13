@@ -266,13 +266,7 @@ export class BookingLifecycleService {
   async cancelByClient(
     booking: BookingWithItems,
     dto: CancelBookingDto,
-  ): Promise<Booking> {
-    if (booking.status === BookingStatus.CANCELLED)
-      throw new AppException(
-        ErrorCode.BOOKING_ALREADY_CANCELLED,
-        HttpStatus.CONFLICT,
-      );
-    assertClientCanManageBooking(booking);
+  ): Promise<BookingWithItems> {
     const actor: AuditActor = {
       name: `${booking.clientFirstName} ${booking.clientLastName}`,
       role: AuditActorRole.CLIENT,
@@ -351,8 +345,12 @@ export class BookingLifecycleService {
     const updated = await withTransactionRetry('booking.cancel', () =>
       this.db.$transaction(async (tx) => {
         await this.write.lockUnchangedBooking(tx, booking);
+        // Checked under the booking lock: the deadline may pass while the request waits.
         if (cancelledBy === CancelledBy.CLIENT)
-          assertClientCanManageBooking(booking);
+          assertClientCanManageBooking(
+            booking,
+            await this.locationService.getBookingSettings(booking.locationId),
+          );
         const result = await tx.booking.update({
           where: { id: booking.id },
           data: {

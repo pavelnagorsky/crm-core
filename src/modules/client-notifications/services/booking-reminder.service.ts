@@ -131,6 +131,11 @@ export class BookingReminderService {
     });
   }
 
+  /** The next reminder the booking gets as things are now, sent ones skipped; null when none. */
+  upcoming(booking: SmsBooking, now: Date): Promise<SmsReminderDue | null> {
+    return this.next(booking, now, new Set());
+  }
+
   private async next(
     booking: SmsBooking,
     now: Date,

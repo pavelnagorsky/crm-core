@@ -13,6 +13,11 @@ import { BookingWidgetsController } from './controllers/booking-widgets.controll
 import { PublicBookingChannelEventsController } from './controllers/public-booking-channel-events.controller.js';
 import { PublicBookingChannelsController } from './controllers/public-booking-channels.controller.js';
 import { PublicBookingCreateController } from './controllers/public-booking-create.controller.js';
+import { PublicClientBookingController } from './controllers/public-client-booking.controller.js';
+import { ClientBookingChannelService } from './services/client-booking-channel.service.js';
+import { ClientBookingViewService } from './services/client-booking-view.service.js';
+import { LoyaltyModule } from '../loyalty/loyalty.module.js';
+import { ClientNotificationsModule } from '../client-notifications/client-notifications.module.js';
 import { BookingChannelAttributionService } from './services/booking-channel-attribution.service.js';
 import { BookingChannelPublishService } from './services/booking-channel-publish.service.js';
 import { BookingChannelStatsService } from './services/booking-channel-stats.service.js';
@@ -32,6 +37,8 @@ import { StaffModule } from '../staff/staff.module.js';
     BookingTrafficModule,
     ReviewsModule,
     StaffModule,
+    LoyaltyModule,
+    ClientNotificationsModule,
   ],
   controllers: [
     PublicBookingChannelEventsController,
@@ -40,6 +47,7 @@ import { StaffModule } from '../staff/staff.module.js';
     BookingWidgetsController,
     PublicBookingChannelsController,
     PublicBookingCreateController,
+    PublicClientBookingController,
   ],
   providers: [
     BookingChannelStatsService,
@@ -48,6 +56,8 @@ import { StaffModule } from '../staff/staff.module.js';
     BookingChannelPublishService,
     BookingChannelAttributionService,
     BookingPageDraftSubscriber,
+    ClientBookingChannelService,
+    ClientBookingViewService,
   ],
   exports: [BookingPagesService],
 })

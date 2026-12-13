@@ -50,4 +50,12 @@ export class StaffNotificationBookingDataDto {
     description: 'BOOKING_CHANGED that moved the start',
   })
   previousStartAt: string | null;
+
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    description:
+      'BOOKING_CHANGED by a client: the location confirms online bookings by hand, so the new time waits for staff',
+  })
+  awaitsConfirmation?: boolean;
 }

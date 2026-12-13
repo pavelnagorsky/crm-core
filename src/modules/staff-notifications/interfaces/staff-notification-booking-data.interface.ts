@@ -12,4 +12,6 @@ export interface StaffNotificationBookingData {
   endAt: string;
   /** A move: the start before it. */
   previousStartAt: string | null;
+  /** A client move the salon confirms again; absent on other notifications. */
+  awaitsConfirmation?: boolean;
 }

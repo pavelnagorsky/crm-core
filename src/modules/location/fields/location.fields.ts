@@ -21,6 +21,8 @@ export const LOCATION_AUDIT_FIELDS: FieldDescriptor<Location>[] = [
   { key: 'minimumBookingNoticeMinutes' },
   { key: 'bookingVisibility', i18n: 'bookingVisibility' },
   { key: 'isBookingConfirmationRequired', i18n: 'booleanValue' },
+  { key: 'clientChangesEnabled', i18n: 'booleanValue' },
+  { key: 'clientChangeNoticeMinutes' },
   { key: 'anyStaffEnabled', i18n: 'booleanValue' },
   { key: 'anyStaffRule' },
   {

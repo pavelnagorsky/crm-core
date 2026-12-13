@@ -13,6 +13,7 @@ import { BookingNoticePreviewService } from './services/booking-notice-preview.s
 import { BookingNoticeService } from './services/booking-notice.service.js';
 import { BookingReminderService } from './services/booking-reminder.service.js';
 import { BookingShortLinkService } from './services/booking-short-link.service.js';
+import { BookingSmsOutlookService } from './services/booking-sms-outlook.service.js';
 import { BookingSmsService } from './services/booking-sms.service.js';
 import { ClientNotificationSettingsService } from './services/client-notification-settings.service.js';
 import { ClientNotificationsFacade } from './client-notifications.facade.js';
@@ -63,6 +64,7 @@ import { BookingReminderSender } from './subscribers/booking-reminder-sender.sub
     BookingReminderService,
     BookingShortLinkService,
     BookingSmsService,
+    BookingSmsOutlookService,
     ClientNotificationSettingsService,
     ClientNotificationsService,
     ClientNotificationsFacade,

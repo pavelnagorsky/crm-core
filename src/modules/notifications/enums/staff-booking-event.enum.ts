@@ -5,6 +5,8 @@ export enum StaffBookingEvent {
   /** A client booked online, waiting for staff to confirm. */
   REQUESTED = 'REQUESTED',
   RESCHEDULED_BY_CLIENT = 'RESCHEDULED_BY_CLIENT',
+  /** A client move the salon confirms again. */
+  RESCHEDULED_BY_CLIENT_PENDING = 'RESCHEDULED_BY_CLIENT_PENDING',
   CANCELLED_BY_CLIENT = 'CANCELLED_BY_CLIENT',
   /** A colleague gave the recipient a booking. */
   CREATED = 'CREATED',

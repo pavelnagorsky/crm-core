@@ -928,6 +928,10 @@ model Location {
   minimumBookingNoticeMinutes   Int                          @default(0)
   bookingVisibility             BookingVisibility            @default(PUBLIC)
   isBookingConfirmationRequired Boolean                      @default(true)
+  /// Guests may move and cancel the booking themselves (link, success screen); off: only through the salon.
+  clientChangesEnabled          Boolean                      @default(true)
+  /// How long before the visit guest changes close; 0: until the visit starts.
+  clientChangeNoticeMinutes     Int                          @default(0)
   /// Online booking offers "any staff"; the rule picks the staff member and the slot price.
   anyStaffEnabled               Boolean                      @default(true)
   anyStaffRule                  AnyStaffRule                 @default(CHEAPER_AND_FREER)

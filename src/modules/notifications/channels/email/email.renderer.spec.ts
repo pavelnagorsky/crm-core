@@ -315,6 +315,11 @@ describe('EmailRenderer', () => {
   });
 
   describe('client booking emails', () => {
+    const text = (html: string) =>
+      html
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
     const client = {
       brandName: 'Салон',
       clientFirstName: 'Анна',
@@ -362,6 +367,55 @@ describe('EmailRenderer', () => {
       expect(email.html).toContain('+375291234567');
       expect(email.html).not.toContain('Перенести или отменить');
       expect(email.html).toContain('>Позвонить в салон</a>');
+    });
+
+    it('offers to move or cancel only while the guest can, else opens the booking', () => {
+      const open = renderer.render(EmailTemplate.BOOKING_CONFIRMED, {
+        ...client,
+        canChange: true,
+      });
+      expect(open.html).toContain('>Перенести или отменить</a>');
+      expect(text(open.html)).toContain('перенесите или отмените запись по кнопке');
+      const locked = renderer.render(EmailTemplate.BOOKING_CONFIRMED, {
+        ...client,
+        canChange: false,
+      });
+      expect(locked.html).not.toContain('Перенести или отменить');
+      expect(locked.html).toContain('>Открыть запись</a>');
+      expect(text(locked.html)).toContain(
+        'Чтобы перенести или отменить запись, свяжитесь с салоном.',
+      );
+    });
+
+    it('tells the guest a move waits for the salon', () => {
+      const email = renderer.render(EmailTemplate.BOOKING_STATUS_CHANGED, {
+        ...client,
+        status: 'RESCHEDULED_PENDING',
+        variant: 'RESCHEDULED_PENDING',
+        previousStartAt: new Date('2026-11-13T09:00:00Z'),
+        cancellationReason: null,
+        canChange: true,
+      });
+      expect(email.html).toContain('Ожидает подтверждения');
+      expect(text(email.html)).toContain('Когда салон его подтвердит');
+      expect(email.html).toContain('>Перенести или отменить</a>');
+    });
+
+    it('confirms a guest cancellation without anything to manage', () => {
+      const email = renderer.render(EmailTemplate.BOOKING_STATUS_CHANGED, {
+        ...client,
+        status: 'CANCELLED_BY_CLIENT',
+        variant: 'CANCELLED_BY_CLIENT',
+        previousStartAt: null,
+        cancellationReason: null,
+        manageLink: null,
+      });
+      expect(email.subject).toBe(
+        'Салон - Запись отменена - сб, 14 ноября в 15:00',
+      );
+      expect(email.html).toContain('>Вы отменили запись</h1>');
+      expect(email.html).not.toContain('К сожалению');
+      expect(email.html).not.toContain('Открыть запись');
     });
 
     it('leaves out the address and phone rows when the location has none', () => {

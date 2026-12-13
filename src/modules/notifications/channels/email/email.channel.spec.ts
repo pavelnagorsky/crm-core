@@ -135,7 +135,11 @@ describe('Email branding', () => {
   );
 
   it.each([
-    new BookingConfirmedNotification(booking, 'https://example.com/manage'),
+    new BookingConfirmedNotification(
+      booking,
+      'https://example.com/manage',
+      true,
+    ),
     new BookingStatusChangedNotification(booking, 'RESCHEDULED'),
   ])('uses the location brand for client email %s', async (notification) => {
     await send(notification);

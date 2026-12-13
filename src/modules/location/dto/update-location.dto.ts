@@ -11,6 +11,7 @@ import { PaymentTrackingMode } from '../enums/payment-tracking-mode.enum.js';
 import {
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -18,7 +19,10 @@ import {
   Max,
   Min,
 } from 'class-validator';
-import { ADVANCE_BOOKING_WINDOW_MAX_DAYS } from '../constants/booking-window.constants.js';
+import {
+  ADVANCE_BOOKING_WINDOW_MAX_DAYS,
+  CLIENT_CHANGE_NOTICE_OPTIONS,
+} from '../constants/booking-window.constants.js';
 
 export class UpdateLocationDto {
   @ApiProperty({ type: String, maxLength: 255, required: false })
@@ -108,6 +112,26 @@ export class UpdateLocationDto {
   @IsOptional()
   @IsBoolean()
   isBookingConfirmationRequired?: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    description: 'Guests may move and cancel the booking online',
+  })
+  @IsOptional()
+  @IsBoolean()
+  clientChangesEnabled?: boolean;
+
+  @ApiProperty({
+    type: Number,
+    enum: CLIENT_CHANGE_NOTICE_OPTIONS,
+    required: false,
+    description:
+      'Minutes before the visit when guest changes close; 0: until the visit starts',
+  })
+  @IsOptional()
+  @IsIn(CLIENT_CHANGE_NOTICE_OPTIONS)
+  clientChangeNoticeMinutes?: number;
 
   @ApiProperty({ type: Boolean, required: false })
   @IsOptional()

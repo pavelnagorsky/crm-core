@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
+import { CLIENT_CHANGE_NOTICE_OPTIONS } from '../constants/booking-window.constants.js';
 import { PaymentTrackingMode } from '../enums/payment-tracking-mode.enum.js';
 
 export class LocationResponseDto {
@@ -79,6 +80,20 @@ export class LocationResponseDto {
   @ApiProperty({ type: Boolean })
   isBookingConfirmationRequired: boolean;
 
+  @ApiProperty({
+    type: Boolean,
+    description: 'Guests may move and cancel the booking online',
+  })
+  clientChangesEnabled: boolean;
+
+  @ApiProperty({
+    type: Number,
+    enum: CLIENT_CHANGE_NOTICE_OPTIONS,
+    description:
+      'Minutes before the visit when guest changes close; 0: until the visit starts',
+  })
+  clientChangeNoticeMinutes: number;
+
   @ApiProperty({ type: Boolean })
   anyStaffEnabled: boolean;
 
@@ -137,6 +152,8 @@ export class LocationResponseDto {
     dto.minimumBookingNoticeMinutes = location.minimumBookingNoticeMinutes;
     dto.bookingVisibility = location.bookingVisibility;
     dto.isBookingConfirmationRequired = location.isBookingConfirmationRequired;
+    dto.clientChangesEnabled = location.clientChangesEnabled;
+    dto.clientChangeNoticeMinutes = location.clientChangeNoticeMinutes;
     dto.anyStaffEnabled = location.anyStaffEnabled;
     dto.anyStaffRule = location.anyStaffRule;
     dto.priceRoundingStep = MoneyUtils.format(location.priceRoundingStep);
