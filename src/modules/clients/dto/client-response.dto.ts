@@ -5,6 +5,9 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ClientDiscountStats } from '../../bookings/interfaces/client-discount-stats.interface.js';
 import { ClientDiscountStatsDto } from './client-discount-stats.dto.js';
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
+import { ClientReferralView } from '../interfaces/client-referral-view.interface.js';
+import { ClientReferralRewardDto } from './client-referral-reward.dto.js';
+import { ClientReferrerDto } from './client-referrer.dto.js';
 
 export class ClientResponseDto {
   @ApiProperty({ type: String })
@@ -88,6 +91,20 @@ export class ClientResponseDto {
   @ApiProperty({ type: () => ClientDiscountStatsDto })
   discountStats: ClientDiscountStatsDto;
 
+  @ApiProperty({
+    type: () => ClientReferrerDto,
+    nullable: true,
+    description: '«Кто порекомендовал»; null - nobody',
+  })
+  referredBy: ClientReferrerDto | null;
+
+  @ApiProperty({
+    type: () => ClientReferralRewardDto,
+    nullable: true,
+    description: 'The reward of the referrer; null without a referrer',
+  })
+  referralReward: ClientReferralRewardDto | null;
+
   @ApiProperty({ type: Date })
   createdAt: Date;
 
@@ -97,6 +114,7 @@ export class ClientResponseDto {
   static fromEntity(
     client: Client,
     discountStats?: ClientDiscountStats,
+    referral?: ClientReferralView,
   ): ClientResponseDto {
     const dto = new ClientResponseDto();
     dto.id = client.id;
@@ -124,6 +142,10 @@ export class ClientResponseDto {
         ? null
         : MoneyUtils.format(client.productsDiscountPercent);
     dto.discountStats = ClientDiscountStatsDto.fromStats(discountStats);
+    dto.referredBy = referral?.referredBy
+      ? ClientReferrerDto.fromEntity(referral.referredBy)
+      : null;
+    dto.referralReward = referral?.reward ?? null;
     dto.createdAt = client.createdAt;
     dto.updatedAt = client.updatedAt;
     return dto;

@@ -66,6 +66,7 @@ describe('ClientsService personal discount (docs/pricing-stage7-api.md)', () => 
       $transaction: (work: (client: typeof tx) => unknown) => work(tx),
     } as never,
     { publish } as never,
+    {} as never,
   );
   let current: Client;
 

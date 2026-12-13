@@ -81,6 +81,7 @@ export class ClientAcquisitionSubscriber {
             source: first.trafficSource,
             detail: first.trafficSourceDetail,
             acquiredAt: first.createdAt,
+            referredById: first.referredById,
           },
         );
       }

@@ -17,4 +17,17 @@ export class AdvisoryLock {
     const key = JSON.stringify([scope, ...ids]);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
   }
+
+  /**
+   * The shared form of `xact` on the same key: shared holders run together, an `xact` holder
+   * waits for them and they for it.
+   */
+  static async xactShared(
+    tx: Prisma.TransactionClient,
+    scope: string,
+    ...ids: string[]
+  ): Promise<void> {
+    const key = JSON.stringify([scope, ...ids]);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${key}, 0))`;
+  }
 }

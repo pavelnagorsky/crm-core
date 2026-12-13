@@ -6,4 +6,6 @@ export interface ClientAcquisition {
   source: TrafficSource | null;
   detail: string | null;
   acquiredAt: Date;
+  /** «Кто порекомендовал» picked with the booking (docs/loyalty-stage2-api.md, section 7). */
+  referredById: string | null;
 }

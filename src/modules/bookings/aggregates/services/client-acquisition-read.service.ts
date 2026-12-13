@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { BookingStatus, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { TrafficSource } from '../../../booking-traffic/enums/traffic-source.enum.js';
 import { FirstClientBooking } from '../../interfaces/first-client-booking.interface.js';
 
 /**
- * Read-only booking facts the client acquisition projection is built from
- * (docs/refactoring-plan.md, D9). Deleted bookings included where it says so.
+ * Read-only booking facts the client acquisition projection (docs/refactoring-plan.md, D9) and
+ * the first-visit rewards (docs/loyalty-stage2-api.md, section 7) are built from. Deleted bookings
+ * included where it says so.
  */
 @Injectable()
 export class ClientAcquisitionReadService {
@@ -37,6 +38,7 @@ export class ClientAcquisitionReadService {
         createdAt: true,
         trafficSource: true,
         trafficSourceDetail: true,
+        referredById: true,
       },
     });
     return first
@@ -45,5 +47,35 @@ export class ClientAcquisitionReadService {
           trafficSource: first.trafficSource as TrafficSource | null,
         }
       : null;
+  }
+
+  /** The client has a completed visit that is not deleted. */
+  async hasCompletedVisit(
+    clientId: string,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<boolean> {
+    const visit = await tx.booking.findFirst({
+      where: { clientId, status: BookingStatus.COMPLETED, deletedAt: null },
+      select: { id: true },
+    });
+    return visit !== null;
+  }
+
+  /**
+   * The visit is the client's first completed one: completed, not deleted, and no other completed
+   * visit of the client starts before it (by start, then id). Exactly one visit of a client is the
+   * first, whatever order the visits were completed in.
+   */
+  async isFirstCompletedVisit(
+    clientId: string,
+    bookingId: string,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<boolean> {
+    const first = await tx.booking.findFirst({
+      where: { clientId, status: BookingStatus.COMPLETED, deletedAt: null },
+      orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+    return first?.id === bookingId;
   }
 }

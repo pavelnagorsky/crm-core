@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { ReferralInvalidReason } from '../../../clients/enums/referral-invalid-reason.enum.js';
 import { BookingVisibility, Location, Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
@@ -91,6 +92,7 @@ export class BookingCreatePreparation {
     const startAt = TimeUtils.localToUtc(dto.startAt, location.timezone);
     this.assertRequestedStatus(manual, startAt);
     const client = await this.admittedClient(location.brandId, input, manual);
+    await this.assertReferrer(location.brandId, input.traffic.referredById, client.known.id);
     // The code the client names is checked before anything is priced or locked: a certificate
     // that cannot be used is the guest's to fix first. The price of the booking does not change.
     const certificateCode = dto.certificateCode?.trim()
@@ -484,6 +486,26 @@ export class BookingCreatePreparation {
       HttpStatus.CONFLICT,
       recountedServices(expectedTotalOf(dto), items, promoCode),
     );
+  }
+
+  /**
+   * «Кто порекомендовал» of a manual booking is another client of the brand
+   * (docs/loyalty-stage2-api.md, section 7): 400 REFERRAL_INVALID otherwise.
+   */
+  private async assertReferrer(
+    brandId: string,
+    referredById: string | null | undefined,
+    clientId: string | null,
+  ): Promise<void> {
+    if (!referredById) return;
+    if (referredById === clientId)
+      throw new AppException(ErrorCode.REFERRAL_INVALID, HttpStatus.BAD_REQUEST, {
+        reason: ReferralInvalidReason.SELF,
+      });
+    if (!(await this.clients.findForBooking(brandId, referredById)))
+      throw new AppException(ErrorCode.REFERRAL_INVALID, HttpStatus.BAD_REQUEST, {
+        reason: ReferralInvalidReason.OTHER_BRAND,
+      });
   }
 
   /** A banned guest is refused before anything is priced; the transaction checks it again. */

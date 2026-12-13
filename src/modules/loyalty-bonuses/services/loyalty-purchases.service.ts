@@ -75,6 +75,29 @@ export class LoyaltyPurchasesService {
     }));
   }
 
+  /** Σ spendAmount of the client's active purchases in the window. */
+  async spendOf(
+    tx: Tx,
+    brandId: string,
+    clientId: string,
+    window: BonusLevelWindow,
+  ): Promise<Prisma.Decimal> {
+    const row = await tx.loyaltyPurchase.aggregate({
+      where: { ...activeIn(brandId, window), clientId },
+      _sum: { spendAmount: true },
+    });
+    return row._sum.spendAmount ?? new Prisma.Decimal(0);
+  }
+
+  /** occurredAt of the client's last active purchase in the brand; null without one. */
+  async lastActiveAt(tx: Tx, brandId: string, clientId: string): Promise<Date | null> {
+    const row = await tx.loyaltyPurchase.aggregate({
+      where: { brandId, clientId, active: true },
+      _max: { occurredAt: true },
+    });
+    return row._max.occurredAt;
+  }
+
   /** Clients with an active purchase in the window. */
   async clientIds(brandId: string, window: BonusLevelWindow): Promise<string[]> {
     const rows = await this.db.loyaltyPurchase.findMany({

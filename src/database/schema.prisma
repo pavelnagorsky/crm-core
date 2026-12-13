@@ -2107,6 +2107,7 @@ model Client {
   spend              ClientSpend[]
   referredBy         Client?           @relation("ClientReferredBy", fields: [referredById], references: [id], onDelete: SetNull)
   referredClients    Client[]          @relation("ClientReferredBy")
+  referredBookings   Booking[]         @relation("BookingReferredBy")
   referralEntries    LoyaltyEntry[]    @relation("LoyaltyEntryReferredClient")
   loyaltyPurchases   LoyaltyPurchase[]
 
@@ -2568,6 +2569,8 @@ model Booking {
   // read-only; on a manual booking staff pick it, null meaning not specified.
   trafficSource       TrafficSource?
   trafficSourceDetail String?        @db.VarChar(64)
+  /// «Кто порекомендовал» picked with a REFERRAL source: the acquisition projection hands it to the client of a first booking (docs/loyalty-stage2-api.md, section 7).
+  referredById        String?
 
   bookingPageId   String?
   bookingWidgetId String?
@@ -2616,6 +2619,7 @@ model Booking {
   location       Location             @relation(fields: [locationId], references: [id], onDelete: Cascade)
   client         Client?              @relation("BookingClient", fields: [clientId], references: [id], onDelete: Restrict)
   acquiredClient Client?              @relation("ClientAcquisition")
+  referredBy     Client?              @relation("BookingReferredBy", fields: [referredById], references: [id], onDelete: SetNull)
   bundle         ServiceBundle?       @relation(fields: [bundleId], references: [id], onDelete: SetNull)
   items          BookingItem[]
   earnings       StaffEarning[]
@@ -2640,6 +2644,7 @@ model Booking {
   @@index([locationId, deletedAt, createdAt])
   @@index([clientId, deletedAt, startAt])
   @@index([bundleId])
+  @@index([referredById])
   @@index([bookingPageId])
   @@index([bookingWidgetId])
 }

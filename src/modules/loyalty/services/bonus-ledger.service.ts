@@ -1,0 +1,205 @@
+import { Injectable } from '@nestjs/common';
+import { LoyaltyAccountType, LoyaltyEntryKind, Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { BonusAccountState } from '../interfaces/bonus-account-state.interface.js';
+import { BonusLinesResult } from '../interfaces/bonus-lines-result.interface.js';
+import { EntryLine } from '../interfaces/ledger-entry-line.interface.js';
+import { PurchaseBonusTotal } from '../interfaces/purchase-bonus-total.interface.js';
+import { WriteBonusLinesInput } from '../interfaces/write-bonus-lines-input.interface.js';
+import { WrittenBonusLine } from '../interfaces/written-bonus-line.interface.js';
+import { BonusAccountsService } from './bonus-accounts.service.js';
+import { LoyaltyJournalService } from './loyalty-journal.service.js';
+
+type Tx = Prisma.TransactionClient;
+
+/**
+ * Bonus lines of purchases (docs/loyalty-stage2-api.md, sections 3 and 7): EARN, WELCOME and
+ * REFERRAL, signed. A take-off never takes the balance below 0: it is cut to the balance and keeps
+ * what it had to take in `requestedAmount`. Every method runs in the caller's transaction; the
+ * caller locks the accounts first (`lockForClients`).
+ */
+@Injectable()
+export class BonusLedgerService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly accounts: BonusAccountsService,
+    private readonly journal: LoyaltyJournalService,
+  ) {}
+
+  /**
+   * The bonus accounts of these clients that exist, locked FOR UPDATE in id order, by client id.
+   * A purchase sync locks every account it may touch with this first; an account it creates later
+   * is new and held by nobody else.
+   */
+  async lockForClients(
+    tx: Tx,
+    brandId: string,
+    clientIds: readonly string[],
+  ): Promise<Map<string, BonusAccountState>> {
+    const ids = [...new Set(clientIds)];
+    if (!ids.length) return new Map();
+    const rows = await tx.$queryRaw<Array<{ clientId: string; balance: Prisma.Decimal }>>`
+      SELECT "clientId", "balance" FROM "LoyaltyAccount"
+      WHERE "brandId" = ${brandId} AND "type" = 'BONUS' AND "clientId" IN (${Prisma.join(ids)})
+      ORDER BY "id"
+      FOR UPDATE`;
+    if (!rows.length) return new Map();
+    const levels = await this.accounts.levelsOf(
+      tx,
+      brandId,
+      rows.map((row) => row.clientId),
+    );
+    return new Map(
+      rows.map((row) => [
+        row.clientId,
+        { ...levels.get(row.clientId)!, balance: Number(row.balance) },
+      ]),
+    );
+  }
+
+  /**
+   * Signed bonus lines of one client: a plus as asked, a take-off cut to the balance; zero lines
+   * are not written. The account is created for a plus; without one a take-off writes nothing.
+   */
+  async writeLines(tx: Tx, input: WriteBonusLinesInput): Promise<BonusLinesResult> {
+    const existing = await tx.loyaltyAccount.findFirst({
+      where: {
+        brandId: input.brandId,
+        clientId: input.clientId,
+        type: LoyaltyAccountType.BONUS,
+      },
+      select: { id: true, balance: true },
+    });
+    let accountId = existing?.id ?? null;
+    let balance = existing?.balance.toNumber() ?? 0;
+    if (!accountId && input.lines.some((line) => line.amount > 0)) {
+      // A concurrent first write may have made the account meanwhile: read what it holds.
+      accountId = (
+        await this.accounts.ensure(tx, input.brandId, input.clientId, input.currency)
+      ).id;
+      const created = await tx.loyaltyAccount.findUniqueOrThrow({
+        where: { id: accountId },
+        select: { balance: true },
+      });
+      balance = created.balance.toNumber();
+    }
+    const written: WrittenBonusLine[] = [];
+    const entries: EntryLine[] = [];
+    for (const line of input.lines) {
+      const amount =
+        accountId === null
+          ? 0
+          : line.amount >= 0
+            ? line.amount
+            : -Math.min(-line.amount, balance);
+      written.push({ kind: line.kind, amount, requested: line.amount });
+      if (amount === 0) continue;
+      balance += amount;
+      entries.push({
+        kind: line.kind,
+        amount: new Prisma.Decimal(amount),
+        balanceAfter: new Prisma.Decimal(balance),
+        purchaseId: line.purchaseId,
+        referredClientId: line.referredClientId ?? null,
+        requestedAmount: amount === line.amount ? null : new Prisma.Decimal(line.amount),
+      });
+    }
+    if (accountId && entries.length) {
+      await this.journal.writeEntries(tx, { id: accountId, issuedAt: null }, entries, input.meta);
+      await tx.loyaltyAccount.update({ where: { id: accountId }, data: { balance } });
+    }
+    return { accountId, balance, lines: written };
+  }
+
+  /** Net bonus lines of a purchase per account, kind and referred client. */
+  async purchaseTotals(tx: Tx, purchaseId: string): Promise<PurchaseBonusTotal[]> {
+    const lines = await tx.loyaltyEntry.findMany({
+      where: { purchaseId },
+      select: {
+        accountId: true,
+        kind: true,
+        referredClientId: true,
+        amount: true,
+        requestedAmount: true,
+        account: { select: { clientId: true } },
+      },
+    });
+    const totals = new Map<string, PurchaseBonusTotal>();
+    for (const line of lines) {
+      const key = [line.accountId, line.kind, line.referredClientId ?? ''].join('|');
+      const total = totals.get(key) ?? {
+        accountId: line.accountId,
+        clientId: line.account.clientId!,
+        kind: line.kind,
+        referredClientId: line.referredClientId,
+        amount: 0,
+        intended: 0,
+      };
+      total.amount += line.amount.toNumber();
+      total.intended += (line.requestedAmount ?? line.amount).toNumber();
+      totals.set(key, total);
+    }
+    return [...totals.values()];
+  }
+
+  /** Net of what the lines of this kind asked for on the account (a cut take-off in full). */
+  async intendedNet(tx: Tx, accountId: string, kind: LoyaltyEntryKind): Promise<number> {
+    const lines = await tx.loyaltyEntry.findMany({
+      where: { accountId, kind },
+      select: { amount: true, requestedAmount: true },
+    });
+    return lines.reduce(
+      (total, line) => total + (line.requestedAmount ?? line.amount).toNumber(),
+      0,
+    );
+  }
+
+  /**
+   * Referral rewards of the account granted in [from, to) that still stand: referred clients whose
+   * REFERRAL lines net above 0 and whose last plus falls in the range.
+   */
+  async referralRewardsIn(tx: Tx, accountId: string, from: Date, to: Date): Promise<number> {
+    const lines = await tx.loyaltyEntry.findMany({
+      where: { accountId, kind: LoyaltyEntryKind.REFERRAL, referredClientId: { not: null } },
+      select: { referredClientId: true, amount: true, requestedAmount: true, occurredAt: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const byClient = new Map<string, { net: number; grantedAt: Date | null }>();
+    for (const line of lines) {
+      const row = byClient.get(line.referredClientId!) ?? { net: 0, grantedAt: null };
+      row.net += (line.requestedAmount ?? line.amount).toNumber();
+      if (line.amount.gt(0)) row.grantedAt = line.occurredAt;
+      byClient.set(line.referredClientId!, row);
+    }
+    return [...byClient.values()].filter(
+      (row) => row.net > 0 && row.grantedAt && row.grantedAt >= from && row.grantedAt < to,
+    ).length;
+  }
+
+  /** The bonuses each of these referred clients brought their referrer, net; absent - none. */
+  async referralRewardAmounts(referredClientIds: readonly string[]): Promise<Map<string, number>> {
+    if (!referredClientIds.length) return new Map();
+    const rows = await this.db.loyaltyEntry.groupBy({
+      by: ['referredClientId'],
+      where: {
+        kind: LoyaltyEntryKind.REFERRAL,
+        referredClientId: { in: [...referredClientIds] },
+      },
+      _sum: { amount: true },
+    });
+    return new Map(
+      rows
+        .filter((row) => row._sum.amount?.gt(0))
+        .map((row) => [row.referredClientId!, row._sum.amount!.toNumber()]),
+    );
+  }
+
+  /** The day of the last active purchase of the client: bonuses burn `expiryDays` after it. */
+  async setLastActivity(tx: Tx, accountId: string, day: string | null): Promise<void> {
+    await tx.loyaltyAccount.update({
+      where: { id: accountId },
+      data: { lastActivityOn: day && TimeUtils.dateOnly(day) },
+    });
+  }
+}

@@ -58,6 +58,7 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
     channel: BookingChannel.MANUAL,
     trafficSource: null,
     trafficSourceDetail: null,
+    referredById: null,
     isCustomTime: false,
     executionMode: BookingExecutionMode.SEQUENTIAL,
     bundleId: null,

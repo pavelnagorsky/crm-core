@@ -179,6 +179,18 @@ export class ManualCreateBookingDto extends CreateBookingDto {
   trafficSourceDetail?: string;
 
   @ApiProperty({
+    type: String,
+    format: 'uuid',
+    required: false,
+    nullable: true,
+    description:
+      '«Кто порекомендовал»: another client of the brand, only with trafficSource REFERRAL. The client of a first booking gets it, when they have no referrer yet (docs/loyalty-stage2-api.md, section 7). 400 REFERRAL_INVALID with reason SELF, OTHER_BRAND or SOURCE.',
+  })
+  @IsOptional()
+  @IsUUID()
+  referredById?: string | null;
+
+  @ApiProperty({
     type: Boolean,
     required: false,
     default: false,

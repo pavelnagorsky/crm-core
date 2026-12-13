@@ -57,6 +57,7 @@ import { ClientImportFile } from '../import/decorators/client-import-upload.deco
 import { ClientImportResponseDto } from '../import/dto/client-import-response.dto.js';
 import { ClientsImportService } from '../import/services/clients-import.service.js';
 import { ClientsService } from '../services/clients.service.js';
+import { ClientReferralViewService } from '../services/client-referral-view.service.js';
 import { ClientListService } from '../services/client-list.service.js';
 import { ClientListEntry } from '../interfaces/client-list-entry.interface.js';
 import { ClientDiscountStatsService } from '../../bookings/aggregates/services/client-discount-stats.service.js';
@@ -72,6 +73,7 @@ export class ClientsController {
     private readonly clientsImportService: ClientsImportService,
     private readonly clientsExportService: ClientsExportService,
     private readonly clientDiscountStats: ClientDiscountStatsService,
+    private readonly referrals: ClientReferralViewService,
   ) {}
 
   @ApiOperation({ summary: 'Create a client' })
@@ -218,7 +220,10 @@ export class ClientsController {
     );
     return BaseResponseDto.success(
       new ClientSearchResponseDto(
-        await this.toResponses(items.map((entry) => entry.client)),
+        await this.toResponses(
+          brandId,
+          items.map((entry) => entry.client),
+        ),
         dto.page,
         dto.pageSize,
         totalItems,
@@ -258,7 +263,7 @@ export class ClientsController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<BaseResponseDto<ClientResponseDto>> {
     const client = await this.clientsService.findInBrand(brandId, id);
-    const [response] = await this.toResponses([client]);
+    const [response] = await this.toResponses(brandId, [client]);
     return BaseResponseDto.success(response);
   }
 
@@ -306,13 +311,23 @@ export class ClientsController {
     );
   }
 
-  /** Client cards with the personal discount use, one grouped query per page. */
-  private async toResponses(clients: Client[]): Promise<ClientResponseDto[]> {
-    const stats = await this.clientDiscountStats.clientDiscountStats(
-      clients.map((client) => client.id),
-    );
+  /** Client cards with the personal discount use and the referrer, grouped queries per page. */
+  private async toResponses(
+    brandId: string,
+    clients: Client[],
+  ): Promise<ClientResponseDto[]> {
+    const [stats, referrals] = await Promise.all([
+      this.clientDiscountStats.clientDiscountStats(
+        clients.map((client) => client.id),
+      ),
+      this.referrals.views(brandId, clients),
+    ]);
     return clients.map((client) =>
-      ClientResponseDto.fromEntity(client, stats.get(client.id)),
+      ClientResponseDto.fromEntity(
+        client,
+        stats.get(client.id),
+        referrals.get(client.id),
+      ),
     );
   }
 }

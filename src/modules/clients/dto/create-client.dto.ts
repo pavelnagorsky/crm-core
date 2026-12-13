@@ -5,6 +5,7 @@ import {
   IsEnum,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   MaxLength,
 } from 'class-validator';
@@ -116,4 +117,16 @@ export class CreateClientDto {
       'productsDiscountPercent must be above 0 and at most 100 with at most 2 decimal places',
   })
   productsDiscountPercent?: string | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    required: false,
+    nullable: true,
+    description:
+      '«Кто порекомендовал»: another client of the brand, only with acquisitionSource REFERRAL (docs/loyalty-stage2-api.md, section 7). 400 REFERRAL_INVALID with reason SELF, OTHER_BRAND or SOURCE.',
+  })
+  @IsOptional()
+  @IsUUID()
+  referredById?: string | null;
 }

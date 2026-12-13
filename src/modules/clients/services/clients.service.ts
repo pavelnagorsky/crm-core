@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { Client, Prisma } from '@prisma/client';
+import { Client, Prisma, ReferralRewardState } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_BRAND_WHERE } from '../../../shared/database/active-business.where.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
@@ -10,6 +10,7 @@ import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { CLIENT_AUDIT_FIELDS } from '../fields/client.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
+import { AuditFieldChange } from '../../audit/interfaces/audit-field-change.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { CreateClientDto } from '../dto/create-client.dto.js';
@@ -28,6 +29,11 @@ import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.j
 import { editTrafficSource } from '../../booking-traffic/rules/traffic-source-edit.rules.js';
 import { birthMonthDay } from '../rules/birth-month-day.rules.js';
 import { ClientImportSummary } from '../interfaces/client-import-summary.interface.js';
+import { ClientAcquisitionReadService } from '../../bookings/aggregates/services/client-acquisition-read.service.js';
+import { ReferralInvalidReason } from '../enums/referral-invalid-reason.enum.js';
+import { ClientReferral } from '../interfaces/client-referral.interface.js';
+import { ClientReferralWrite } from '../interfaces/client-referral-write.interface.js';
+import { isNewReferrer, referralWrite } from '../rules/client-referral.rules.js';
 
 const PHONE_LOOKUP_CHUNK = 500;
 const IMPORT_INSERT_CHUNK = 200;
@@ -37,6 +43,7 @@ export class ClientsService {
   constructor(
     private readonly db: DatabaseService,
     private readonly publisher: DomainEventPublisher,
+    private readonly visits: ClientAcquisitionReadService,
   ) {}
 
   async importSummary(brandId: string): Promise<ClientImportSummary> {
@@ -60,6 +67,8 @@ export class ClientsService {
     dto: CreateClientDto,
     actor: AuditActor,
   ): Promise<Client> {
+    const source = this.acquisitionSourceWrite(null, dto);
+    await this.assertReferrer(brandId, null, dto.referredById);
     let client: Client;
     try {
       client = await this.db.$transaction(async (tx) => {
@@ -67,7 +76,14 @@ export class ClientsService {
           data: {
             brandId,
             ...this.buildClientFields(dto),
-            ...this.acquisitionSourceWrite(null, dto),
+            ...source,
+            ...referralWrite(
+              { referredById: null, referralRewardState: null },
+              dto.referredById,
+              source.acquisitionSource,
+              false,
+              new Date(),
+            ),
             servicesDiscountPercent: dto.servicesDiscountPercent ?? null,
             productsDiscountPercent: dto.productsDiscountPercent ?? null,
           },
@@ -94,14 +110,18 @@ export class ClientsService {
     actor: AuditActor,
   ): Promise<Client> {
     const old = await this.findInBrand(brandId, clientId);
+    const source = this.acquisitionSourceWrite(old, dto);
+    await this.assertReferrer(brandId, clientId, dto.referredById);
     let client: Client;
     try {
       client = await this.db.$transaction(async (tx) => {
+        const referral = await this.referralUpdate(tx, old, dto, source.acquisitionSource);
         const updated = await tx.client.update({
           where: { id: clientId },
           data: {
             ...this.buildClientFields(dto),
-            ...this.acquisitionSourceWrite(old, dto),
+            ...source,
+            ...referral,
             // Omitted keeps a personal discount, null clears it.
             ...(dto.servicesDiscountPercent !== undefined && {
               servicesDiscountPercent: dto.servicesDiscountPercent,
@@ -111,7 +131,12 @@ export class ClientsService {
             }),
           },
         });
-        const changes = diffFields(old, updated, CLIENT_AUDIT_FIELDS);
+        const changes = await this.withReferrerNames(
+          tx,
+          diffFields(old, updated, CLIENT_AUDIT_FIELDS),
+          old,
+          updated,
+        );
         if (changes.length > 0)
           await this.publisher.publish(tx, ClientUpdated, {
             brandId,
@@ -183,6 +208,50 @@ export class ClientsService {
         },
       });
     });
+  }
+
+  /** «Кто порекомендовал» of a client and the reward state; null for an unknown client. */
+  async referralOf(
+    tx: Prisma.TransactionClient,
+    clientId: string,
+  ): Promise<ClientReferral | null> {
+    const client = await tx.client.findUnique({
+      where: { id: clientId },
+      select: {
+        id: true,
+        firstName: true,
+        referredById: true,
+        referralRewardState: true,
+      },
+    });
+    return client && { ...client, clientId: client.id };
+  }
+
+  /**
+   * The referrer's reward moved (docs/loyalty-stage2-api.md, section 7): granted, refused by the
+   * monthly limit or the program, or pending again. A client without a referrer is left alone.
+   */
+  async setReferralRewardState(
+    tx: Prisma.TransactionClient,
+    clientId: string,
+    state: ReferralRewardState,
+  ): Promise<void> {
+    await tx.client.updateMany({
+      where: { id: clientId, referredById: { not: null } },
+      data: { referralRewardState: state },
+    });
+  }
+
+  /** Referrers of these clients (any brand state), by id. */
+  async referrers(
+    referrerIds: readonly string[],
+  ): Promise<Map<string, Pick<Client, 'id' | 'firstName' | 'lastName' | 'phone'>>> {
+    if (!referrerIds.length) return new Map();
+    const rows = await this.db.client.findMany({
+      where: { id: { in: [...new Set(referrerIds)] } },
+      select: { id: true, firstName: true, lastName: true, phone: true },
+    });
+    return new Map(rows.map((row) => [row.id, row]));
   }
 
   async findById(clientId: string): Promise<Client> {
@@ -350,8 +419,41 @@ export class ClientsService {
           client.acquisitionSourceDetail === next.acquisitionSourceDetail &&
           client.acquisitionSourceFromBooking ===
             next.acquisitionSourceFromBooking));
-    if (unchanged) return;
-    await tx.client.update({ where: { id: clientId }, data: next });
+    const referral = await this.referralFromBooking(tx, client, first, followsBooking);
+    if (unchanged && !referral) return;
+    await tx.client.update({
+      where: { id: clientId },
+      data: { ...next, ...referral },
+    });
+  }
+
+  /**
+   * «Кто порекомендовал» of the first booking goes to a client who has no referrer yet and came by
+   * the REFERRAL source (docs/loyalty-stage2-api.md, section 7). It only fills: a referrer set by
+   * staff or an earlier booking is never replaced or cleared here.
+   */
+  private async referralFromBooking(
+    tx: Prisma.TransactionClient,
+    client: Client,
+    first: ClientAcquisition | null,
+    followsBooking: boolean,
+  ): Promise<ClientReferralWrite | null> {
+    const source = followsBooking ? first?.source : client.acquisitionSource;
+    if (
+      !first?.referredById ||
+      client.referredById ||
+      first.referredById === client.id ||
+      source !== TrafficSource.REFERRAL
+    )
+      return null;
+    const visited = await this.visits.hasCompletedVisit(client.id, tx);
+    return referralWrite(
+      client,
+      first.referredById,
+      TrafficSource.REFERRAL,
+      visited,
+      new Date(),
+    );
   }
 
   /** Clients of an active brand acquired in [from, to), per acquisition source. */
@@ -497,6 +599,68 @@ export class ClientsService {
       acquisitionSourceDetail: detail,
       ...(changed && { acquisitionSourceFromBooking: false }),
     };
+  }
+
+  /** A referrer must be another client of the brand: 400 REFERRAL_INVALID otherwise. */
+  private async assertReferrer(
+    brandId: string,
+    clientId: string | null,
+    referredById: string | null | undefined,
+  ): Promise<void> {
+    if (!referredById) return;
+    if (referredById === clientId)
+      throw new AppException(ErrorCode.REFERRAL_INVALID, HttpStatus.BAD_REQUEST, {
+        reason: ReferralInvalidReason.SELF,
+      });
+    const referrer = await this.db.client.findFirst({
+      where: { id: referredById, brandId },
+      select: { id: true },
+    });
+    if (!referrer)
+      throw new AppException(ErrorCode.REFERRAL_INVALID, HttpStatus.BAD_REQUEST, {
+        reason: ReferralInvalidReason.OTHER_BRAND,
+      });
+  }
+
+  /** The referral columns of an update; a new referrer reads whether the client was here. */
+  private async referralUpdate(
+    tx: Prisma.TransactionClient,
+    old: Client,
+    dto: UpdateClientDto,
+    source: TrafficSource | null,
+  ): Promise<ClientReferralWrite> {
+    const visited =
+      source === TrafficSource.REFERRAL &&
+      isNewReferrer(old.referredById, dto.referredById) &&
+      (await this.visits.hasCompletedVisit(old.id, tx));
+    return referralWrite(old, dto.referredById, source, visited, new Date());
+  }
+
+  /** The audit shows the referrer by name, not by id. */
+  private async withReferrerNames(
+    tx: Prisma.TransactionClient,
+    changes: AuditFieldChange[],
+    old: Client,
+    updated: Client,
+  ): Promise<AuditFieldChange[]> {
+    if (!changes.some((change) => change.field === 'referredById')) return changes;
+    const ids = [old.referredById, updated.referredById].filter(
+      (id): id is string => id !== null,
+    );
+    const names = new Map(
+      (
+        await tx.client.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, firstName: true, lastName: true },
+        })
+      ).map((row) => [row.id, `${row.firstName} ${row.lastName}`.trim()]),
+    );
+    const name = (id: string | null) => (id && names.get(id)) || '-';
+    return changes.map((change) =>
+      change.field === 'referredById'
+        ? { ...change, from: name(old.referredById), to: name(updated.referredById) }
+        : change,
+    );
   }
 
   private buildClientFields(dto: CreateClientDto | UpdateClientDto) {

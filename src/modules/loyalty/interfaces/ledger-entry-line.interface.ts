@@ -19,4 +19,10 @@ export interface EntryLine extends LedgerPlannedEntry {
   freezeId?: string | null;
   /** WRITE_OFF by hand: the key of the request, unique per account. */
   idempotencyKey?: string | null;
+  /** Bonus EARN, WELCOME, REFERRAL: the purchase it is for. */
+  purchaseId?: string | null;
+  /** Bonus REFERRAL: the new client whose first visit brought it. */
+  referredClientId?: string | null;
+  /** A take-off the balance could not cover: how much it had to take, signed. */
+  requestedAmount?: Prisma.Decimal | null;
 }

@@ -165,7 +165,7 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
       purchases,
       reader,
       audit,
-      subscriber: new BonusEventsSubscriber(recount),
+      subscriber: new BonusEventsSubscriber(recount, {} as never),
       preview: new BonusPreviewStatsService(
         program,
         purchases,

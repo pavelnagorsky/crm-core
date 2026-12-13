@@ -340,3 +340,4 @@ tx:
 | `BillingMailSubscriber` | письма биллинга | `data` события | claim | не нужен: одно событие - одно письмо | нет |
 | `PriceRuleTargetCleanupSubscriber` | очистка целей правил | ключи | идемпотентно | не нужен: удаление по текущей базе | нет |
 | `BonusEventsSubscriber` | `onProgramUpdated` | `enabledChanged`, `levelsChanged`, `notifyLevelUp` | advisory-блокировка программы в каждом пакете | не нужен: пересчёт по текущей программе и покупкам только повышает, повтор ничего не меняет; от порядка зависит только `notify` повышения | нет |
+| `BonusEventsSubscriber` | `onBooking`, `onOrder`, `onSoldAccount` | `actor` (автор строк и фактов) | advisory-блокировка покупки, разделяемая программы, счета в порядке id | не нужен: `syncPurchase` приводит покупку к текущему визиту или продаже и пишет разницу; `loyalty.bonuses-earned` один раз по `earnedEventAt`; тесты повтора, обратного порядка и гонки в `test/loyalty-bonus-purchases.e2e-spec.ts` | нет |
