@@ -36,11 +36,19 @@ export class PublicBookingWidgetResponseDto {
   @ApiProperty({ type: () => PublicBookingWidgetDetailsDto })
   widget: PublicBookingWidgetDetailsDto;
 
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'The brand runs the bonus program: the guest link reads "bonuses and certificates"',
+  })
+  bonusProgramEnabled: boolean;
+
   static from(
     widget: BookingWidget,
     location: LocationPublicProfile,
     setup: BookingSetupResponseDto,
     reviews: LocationReviewsOverviewDto | null = null,
+    bonusProgramEnabled = false,
   ): PublicBookingWidgetResponseDto {
     const dto = new PublicBookingWidgetResponseDto();
     dto.config = toBookingFormConfig(widget);
@@ -48,6 +56,7 @@ export class PublicBookingWidgetResponseDto {
     dto.location = LocationPublicResponseDto.fromEntity(location);
     dto.setup = setup;
     dto.reviews = reviews;
+    dto.bonusProgramEnabled = bonusProgramEnabled;
     dto.widget = PublicBookingWidgetDetailsDto.from(widget);
     return dto;
   }

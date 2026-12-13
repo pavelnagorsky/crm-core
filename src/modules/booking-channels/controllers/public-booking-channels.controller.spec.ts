@@ -5,6 +5,7 @@ import request from 'supertest';
 import { corsOptionsDelegate } from '../../../config/public-cors.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
+import { BonusProgramFacade } from '../../loyalty-bonuses/program/bonus-program.facade.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingPagesService } from '../services/booking-pages.service.js';
 import { BookingWidgetsService } from '../services/booking-widgets.service.js';
@@ -20,6 +21,7 @@ describe('Widget initialization headers (HTTP)', () => {
   const bookings = { getBookingSetup: vi.fn() };
   const locations = { findPublicProfile: vi.fn() };
   const reviews = { getLocationOverview: vi.fn(), getStaffSummaries: vi.fn() };
+  const bonusProgram = { isEnabled: vi.fn() };
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -30,6 +32,7 @@ describe('Widget initialization headers (HTTP)', () => {
         { provide: LocationService, useValue: locations },
         { provide: BookingsFacade, useValue: bookings },
         { provide: ReviewsFacade, useValue: reviews },
+        { provide: BonusProgramFacade, useValue: bonusProgram },
       ],
     }).compile();
     app = module.createNestApplication();
@@ -69,6 +72,7 @@ describe('Widget initialization headers (HTTP)', () => {
       latest: [],
     });
     reviews.getStaffSummaries.mockResolvedValue(new Map());
+    bonusProgram.isEnabled.mockResolvedValue(false);
   });
 
   it('allows the page URL header in cross-origin preflights', async () => {
@@ -127,6 +131,24 @@ describe('Widget initialization headers (HTTP)', () => {
       .expect(500);
     expect(widgets.recordInitialization).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])(
+    'exposes the bonus program flag (%s) of the location brand',
+    async (enabled) => {
+      locations.findPublicProfile.mockResolvedValue({
+        id: 'location',
+        brandId: 'brand-1',
+        reviewsEnabled: false,
+        brand: { name: 'Brand', logoFile: null },
+      });
+      bonusProgram.isEnabled.mockResolvedValue(enabled);
+      const { body } = await request(app.getHttpServer())
+        .get(`/public/booking-widgets/${id}`)
+        .expect(200);
+      expect(body.responseValue.bonusProgramEnabled).toBe(enabled);
+      expect(bonusProgram.isEnabled).toHaveBeenCalledWith('brand-1');
+    },
+  );
 
   describe('reviews in the widget response', () => {
     const staffMember = {

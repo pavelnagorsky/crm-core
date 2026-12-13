@@ -18,6 +18,7 @@ import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { BookingSetupResponseDto } from '../../bookings/dto/booking-setup-response.dto.js';
+import { BonusProgramFacade } from '../../loyalty-bonuses/program/bonus-program.facade.js';
 import { LocationPublicProfile } from '../../location/interfaces/location-public-profile.interface.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LocationReviewsOverviewDto } from '../../reviews/dto/location-reviews-overview.dto.js';
@@ -42,6 +43,7 @@ export class PublicBookingChannelsController {
     private readonly locationService: LocationService,
     private readonly bookings: BookingsFacade,
     private readonly reviews: ReviewsFacade,
+    private readonly bonusProgram: BonusProgramFacade,
   ) {}
 
   @ApiOperation({
@@ -83,8 +85,17 @@ export class PublicBookingChannelsController {
       page.locationId,
     );
     const { setup, reviews } = await this.loadSetup(location);
+    const bonusProgramEnabled = await this.bonusProgram.isEnabled(
+      location.brandId,
+    );
     return BaseResponseDto.success(
-      PublicBookingPageResponseDto.from(page, location, setup, reviews),
+      PublicBookingPageResponseDto.from(
+        page,
+        location,
+        setup,
+        reviews,
+        bonusProgramEnabled,
+      ),
     );
   }
 
@@ -111,9 +122,18 @@ export class PublicBookingChannelsController {
       widget.locationId,
     );
     const { setup, reviews } = await this.loadSetup(location);
+    const bonusProgramEnabled = await this.bonusProgram.isEnabled(
+      location.brandId,
+    );
     await this.widgets.recordInitialization(widgetId, pageUrl);
     return BaseResponseDto.success(
-      PublicBookingWidgetResponseDto.from(widget, location, setup, reviews),
+      PublicBookingWidgetResponseDto.from(
+        widget,
+        location,
+        setup,
+        reviews,
+        bonusProgramEnabled,
+      ),
     );
   }
 

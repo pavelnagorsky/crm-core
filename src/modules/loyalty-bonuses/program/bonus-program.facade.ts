@@ -31,6 +31,15 @@ export class BonusProgramFacade {
     });
   }
 
+  /** Whether the brand's program is on; a program never set up counts as off. */
+  async isEnabled(brandId: string): Promise<boolean> {
+    const program = await this.db.loyaltyBonusProgram.findUnique({
+      where: { brandId },
+      select: { enabled: true },
+    });
+    return program?.enabled ?? false;
+  }
+
   /** Brands whose program is on: the daily bonus job walks them. */
   async enabledBrandIds(): Promise<string[]> {
     const rows = await this.db.loyaltyBonusProgram.findMany({

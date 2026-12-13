@@ -3,6 +3,7 @@ import { AppCacheModule } from '../../shared/cache/app-cache.module.js';
 import { BookingsAggregatesModule } from '../bookings/aggregates/bookings-aggregates.module.js';
 import { BookingTrafficModule } from '../booking-traffic/booking-traffic.module.js';
 import { BookingsModule } from '../bookings/bookings.module.js';
+import { BonusProgramModule } from '../loyalty-bonuses/program/bonus-program.module.js';
 import { FilesModule } from '../files/files.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { ReviewsModule } from '../reviews/reviews.module.js';
@@ -30,6 +31,7 @@ import { StaffModule } from '../staff/staff.module.js';
     BookingsModule,
     BookingsAggregatesModule,
     BookingTrafficModule,
+    BonusProgramModule,
     ReviewsModule,
     StaffModule,
   ],

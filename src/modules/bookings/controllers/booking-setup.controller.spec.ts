@@ -11,6 +11,7 @@ import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
 import request from 'supertest';
+import { BonusProgramFacade } from '../../loyalty-bonuses/program/bonus-program.facade.js';
 import { PublicBookingChannelsController } from '../../booking-channels/controllers/public-booking-channels.controller.js';
 import { BookingPagesService } from '../../booking-channels/services/booking-pages.service.js';
 import { BookingWidgetsService } from '../../booking-channels/services/booking-widgets.service.js';
@@ -181,6 +182,10 @@ describe('Public booking setup products (HTTP)', () => {
           },
         },
         { provide: ReviewsFacade, useValue: reviews },
+        {
+          provide: BonusProgramFacade,
+          useValue: { isEnabled: vi.fn().mockResolvedValue(false) },
+        },
         {
           provide: LocationService,
           useValue: {
