@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BOOKING_STATE_EVENTS } from '../../bookings/events/booking.events.js';
+import { ClientReferralPending } from '../../clients/events/client.events.js';
 import {
   DomainEventSubscriber,
   OnDomainEvent,
@@ -80,6 +81,13 @@ export class BonusEventsSubscriber {
   async onOrder(event: DomainEventMessage<{ orderId: string }>): Promise<void> {
     const context = contextOf(event);
     if (context) await this.purchases.sync({ orderId: event.data.orderId }, context);
+  }
+
+  /** A pending referral reward: the client's first completed visit may already be synced without it. */
+  @OnDomainEvent(ClientReferralPending)
+  async onReferralPending(event: DomainEventMessage<{ clientId: string }>): Promise<void> {
+    const context = contextOf(event);
+    if (context) await this.purchases.syncFirstVisit(event.data.clientId, context);
   }
 
   /** A certificate voided with money back or an abonement refunded: the bonuses of its sale. */

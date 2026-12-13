@@ -1,3 +1,4 @@
+import { ClientReferralPending } from '../src/modules/clients/events/client.events.js';
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
@@ -671,6 +672,69 @@ describe.skipIf(!url)('loyalty bonus purchases on PostgreSQL', () => {
         .filter(([kind]) => kind === LoyaltyEntryKind.WELCOME)
         .reduce((sum, [, amount]) => sum + (amount as number), 0);
       expect([welcome, await s.balance(olga.id)]).toEqual([50, 20]);
+    });
+  });
+
+  it('a first booking made completed with a referrer is the first visit: the reward comes in any event order', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const s = await seed(tx, programData({ welcomeBonus: 3, referralBonus: 15 }));
+      const visits = new ClientAcquisitionReadService(tx as never);
+      const anna = await s.client();
+      /** A manual booking of a new client, completed at once, «Кто порекомендовал» - Anna. */
+      const referredVisit = async (clientId: string) => {
+        const { booking } = await s.visit(clientId, [[OrderItemType.SERVICE, 100]]);
+        await tx.booking.update({
+          where: { id: booking.id },
+          data: { trafficSource: 'REFERRAL', referredById: anna.id },
+        });
+        return booking;
+      };
+      /** What the acquisition projection does for the client's first booking. */
+      const project = async (clientId: string) => {
+        const first = (await visits.firstBooking(clientId, tx))!;
+        await s.clients.syncAcquisition(tx, clientId, {
+          bookingId: first.id,
+          source: first.trafficSource,
+          detail: first.trafficSourceDetail,
+          acquiredAt: first.createdAt,
+          referredById: first.referredById,
+        });
+      };
+      const state = async (clientId: string) =>
+        (await tx.client.findUniqueOrThrow({ where: { id: clientId } })).referralRewardState;
+      const pendingEvents = async () =>
+        (await s.events(ClientReferralPending)).map((event) => (event.data as { clientId: string }).clientId);
+
+      // The projection first: the completed booking does not make the client «not new».
+      const maria = await s.client();
+      const mariaVisit = await referredVisit(maria.id);
+      await project(maria.id);
+      expect(await state(maria.id)).toBe(ReferralRewardState.PENDING);
+      await s.sync({ bookingId: mariaVisit.id });
+      expect(await state(maria.id)).toBe(ReferralRewardState.GRANTED);
+      expect(await s.lines(anna.id)).toEqual([[LoyaltyEntryKind.REFERRAL, 15, null]]);
+
+      // The visit first: WELCOME only; the projection then asks the bonuses to sync the first visit.
+      const olga = await s.client();
+      const olgaVisit = await referredVisit(olga.id);
+      await s.sync({ bookingId: olgaVisit.id });
+      expect(await state(olga.id)).toBeNull();
+      await project(olga.id);
+      expect(await pendingEvents()).toEqual([maria.id, olga.id]);
+      await s.syncService.syncFirstVisit(olga.id, { brandId: s.brand.id, actor: ACTOR, now: NOW });
+      expect(await state(olga.id)).toBe(ReferralRewardState.GRANTED);
+      expect(await s.lines(anna.id)).toEqual([
+        [LoyaltyEntryKind.REFERRAL, 15, null],
+        [LoyaltyEntryKind.REFERRAL, 15, null],
+      ]);
+      expect((await s.lines(olga.id)).filter(([kind]) => kind === LoyaltyEntryKind.WELCOME)).toEqual([
+        [LoyaltyEntryKind.WELCOME, 3, null],
+      ]);
+      // A repeat of the projection or of the sync changes nothing.
+      await project(olga.id);
+      await s.syncService.syncFirstVisit(olga.id, { brandId: s.brand.id, actor: ACTOR, now: NOW });
+      expect(await s.balance(anna.id)).toBe(30);
+      expect(await pendingEvents()).toHaveLength(2);
     });
   });
 

@@ -18,6 +18,15 @@ export const ClientBanChanged = defineDomainEvent<{
   banned: boolean;
 }>('client.ban-changed');
 
+/**
+ * The client got a referrer whose reward is PENDING (docs/loyalty-stage2-api.md, section 7): staff
+ * set it, or the acquisition projection took it from the first booking. Bonuses sync the client's
+ * first completed visit, so the reward comes whichever of this and the visit event is first.
+ */
+export const ClientReferralPending = defineDomainEvent<{ clientId: string }>(
+  'client.referral-pending',
+);
+
 /** The email typed for a booking was saved to a profile that had none. */
 export const ClientEmailFilled = defineDomainEvent<{ clientId: string }>(
   'client.email-filled',

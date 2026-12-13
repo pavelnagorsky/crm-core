@@ -9,6 +9,7 @@ import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { CLIENT_AUDIT_FIELDS } from '../fields/client.fields.js';
+import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { AuditFieldChange } from '../../audit/interfaces/audit-field-change.interface.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
@@ -19,6 +20,7 @@ import { UpdateClientDto } from '../dto/update-client.dto.js';
 import {
   ClientBanChanged,
   ClientCreated,
+  ClientReferralPending,
   ClientEmailFilled,
   ClientUpdated,
 } from '../events/client.events.js';
@@ -37,6 +39,9 @@ import { isNewReferrer, referralWrite } from '../rules/client-referral.rules.js'
 
 const PHONE_LOOKUP_CHUNK = 500;
 const IMPORT_INSERT_CHUNK = 200;
+
+/** The author of what the acquisition projection does on its own. */
+const ACQUISITION_ACTOR: AuditActor = { name: 'Система', role: AuditActorRole.SYSTEM };
 
 @Injectable()
 export class ClientsService {
@@ -131,6 +136,8 @@ export class ClientsService {
             }),
           },
         });
+        if (referral.referralRewardState === ReferralRewardState.PENDING)
+          await this.publishReferralPending(tx, brandId, clientId, actor);
         const changes = await this.withReferrerNames(
           tx,
           diffFields(old, updated, CLIENT_AUDIT_FIELDS),
@@ -440,25 +447,42 @@ export class ClientsService {
           client.acquisitionSourceDetail === next.acquisitionSourceDetail &&
           client.acquisitionSourceFromBooking ===
             next.acquisitionSourceFromBooking));
-    const referral = await this.referralFromBooking(tx, client, first, followsBooking);
+    const referral = await this.referralFromBooking(client, first, followsBooking);
     if (unchanged && !referral) return;
     await tx.client.update({
       where: { id: clientId },
       data: { ...next, ...referral },
+    });
+    if (referral?.referralRewardState === ReferralRewardState.PENDING)
+      await this.publishReferralPending(tx, client.brandId, clientId, ACQUISITION_ACTOR);
+  }
+
+  private publishReferralPending(
+    tx: Prisma.TransactionClient,
+    brandId: string,
+    clientId: string,
+    actor: AuditActor,
+  ): Promise<unknown> {
+    return this.publisher.publish(tx, ClientReferralPending, {
+      brandId,
+      actor,
+      subject: { type: AuditEntity.CLIENT, id: clientId },
+      data: { clientId },
     });
   }
 
   /**
    * «Кто порекомендовал» of the first booking goes to a client who has no referrer yet and came by
    * the REFERRAL source (docs/loyalty-stage2-api.md, section 7). It only fills: a referrer set by
-   * staff or an earlier booking is never replaced or cleared here.
+   * staff or an earlier booking is never replaced or cleared here. The first booking comes before
+   * any other visit of the client, so the client is new by it: the reward is PENDING even when that
+   * booking (or a later one) is already completed.
    */
-  private async referralFromBooking(
-    tx: Prisma.TransactionClient,
+  private referralFromBooking(
     client: Client,
     first: ClientAcquisition | null,
     followsBooking: boolean,
-  ): Promise<ClientReferralWrite | null> {
+  ): ClientReferralWrite | null {
     const source = followsBooking ? first?.source : client.acquisitionSource;
     if (
       !first?.referredById ||
@@ -467,14 +491,7 @@ export class ClientsService {
       source !== TrafficSource.REFERRAL
     )
       return null;
-    const visited = await this.visits.hasCompletedVisit(client.id, tx);
-    return referralWrite(
-      client,
-      first.referredById,
-      TrafficSource.REFERRAL,
-      visited,
-      new Date(),
-    );
+    return referralWrite(client, first.referredById, TrafficSource.REFERRAL, false, new Date());
   }
 
   /** Clients of an active brand acquired in [from, to), per acquisition source. */

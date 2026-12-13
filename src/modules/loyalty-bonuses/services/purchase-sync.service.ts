@@ -73,6 +73,12 @@ export class PurchaseSyncService {
     );
   }
 
+  /** The client's first completed visit, when there is one: its first-visit rewards. */
+  async syncFirstVisit(clientId: string, context: PurchaseSyncContext): Promise<void> {
+    const first = await this.rewards.otherFirstVisit(this.db, clientId, null);
+    if (first) await this.sync({ bookingId: first }, context);
+  }
+
   /** The sale of a certificate or an abonement: a void or a refund of it moves the bonuses. */
   async syncSoldAccount(accountId: string, context: PurchaseSyncContext): Promise<void> {
     const account = await this.loyalty.findAccount(accountId);

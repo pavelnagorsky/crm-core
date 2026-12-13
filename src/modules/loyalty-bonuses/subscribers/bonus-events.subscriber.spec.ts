@@ -1,5 +1,6 @@
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { BOOKING_STATE_EVENTS } from '../../bookings/events/booking.events.js';
+import { ClientReferralPending } from '../../clients/events/client.events.js';
 import { domainEventRoutesOf, routeDomainEvent } from '../../domain-events/domain-event-routes.js';
 import { DomainEventRoutes } from '../../domain-events/interfaces/domain-event-routes.interface.js';
 import { AbonementRefunded } from '../../loyalty-abonements/events/abonement.events.js';
@@ -25,7 +26,7 @@ import { BonusEventsSubscriber } from './bonus-events.subscriber.js';
 const actor = { id: 'u1', name: 'Ольга', role: AuditActorRole.OWNER };
 
 function setup() {
-  const purchases = { sync: vi.fn(), syncSoldAccount: vi.fn() };
+  const purchases = { sync: vi.fn(), syncSoldAccount: vi.fn(), syncFirstVisit: vi.fn() };
   const recount = { recount: vi.fn() };
   const routes = domainEventRoutesOf(
     new BonusEventsSubscriber(recount as never, purchases as never),
@@ -66,6 +67,7 @@ describe('BonusEventsSubscriber', () => {
         PaymentRefunded,
         CertificateVoided,
         AbonementRefunded,
+        ClientReferralPending,
       ]
         .map(({ type }) => type)
         .sort(),
@@ -86,6 +88,12 @@ describe('BonusEventsSubscriber', () => {
     ]);
     expect(purchases.sync.mock.calls.at(-1)?.[0]).toEqual({ orderId: 'o1' });
     expect(purchases.syncSoldAccount).toHaveBeenCalledExactlyOnceWith('a1', expect.objectContaining({ brandId: 'b1' }));
+  });
+
+  it('syncs the first completed visit of a client with a pending referral reward', async () => {
+    const { purchases, deliver } = setup();
+    await deliver(ClientReferralPending, { clientId: 'c1' });
+    expect(purchases.syncFirstVisit).toHaveBeenCalledExactlyOnceWith('c1', expect.objectContaining({ brandId: 'b1' }));
   });
 
   it('skips an event without a brand', async () => {
