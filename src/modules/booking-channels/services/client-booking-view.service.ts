@@ -33,13 +33,14 @@ export class ClientBookingViewService {
     const accountIds = booking.items.flatMap((item) =>
       item.abonementAccountId ? [item.abonementAccountId] : [],
     );
-    const [review, reserve, channel, sms] = await Promise.all([
+    const [review, reserve, channel, sms, shortUrl] = await Promise.all([
       this.reviewContext(booking, settings),
       accountIds.length > 0
         ? this.loyalty.abonementReserve(accountIds)
         : { byCounter: new Map<string, number>() },
       this.channels.resolve(booking, settings.bookingVisibility),
       this.notifications.bookingSmsOutlook(booking.id),
+      this.notifications.shortLink(booking.id),
     ]);
     return ClientBookingResponseDto.fromBooking(booking, {
       policy: settings,
@@ -47,6 +48,7 @@ export class ClientBookingViewService {
       heldVisits: reserve.byCounter,
       channel,
       sms,
+      shortUrl,
       now,
     });
   }

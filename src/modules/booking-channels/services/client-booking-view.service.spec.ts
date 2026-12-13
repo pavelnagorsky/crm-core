@@ -34,6 +34,7 @@ function setup(settings: Record<string, unknown> = {}) {
       confirmationSms: true,
       bookedSmsWithLink: false,
     }),
+    shortLink: vi.fn().mockResolvedValue('https://klendo.by/v/Ab3dE7k'),
   };
   const channels = { resolve: vi.fn().mockResolvedValue(channel) };
   const service = new ClientBookingViewService(
@@ -74,6 +75,7 @@ describe('ClientBookingViewService', () => {
       ...channel,
       nextSmsReminderAt: null,
       confirmationSms: true,
+      shortUrl: 'https://klendo.by/v/Ab3dE7k',
     });
     expect(channels.resolve).toHaveBeenCalledWith(value, 'PUBLIC');
     expect(

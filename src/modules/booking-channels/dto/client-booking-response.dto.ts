@@ -94,6 +94,14 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
   })
   confirmationSms: boolean;
 
+  @ApiProperty({
+    type: String,
+    example: 'https://klendo.by/v/Ab3dE7k',
+    description:
+      'Short link of the booking, the same as in SMS. Its code also gives the calendar file: GET /public/booking-links/{code}/calendar.ics',
+  })
+  shortUrl: string;
+
   @ApiProperty({ type: Date })
   accessExpiresAt: Date;
 
@@ -168,6 +176,7 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
       ...context.channel,
       nextSmsReminderAt: context.sms.nextReminderAt,
       confirmationSms: context.sms.confirmationSms,
+      shortUrl: context.shortUrl,
       accessExpiresAt: clientAccessExpiresAt(booking),
       cancellationReason: booking.cancellationReason,
       canReview: reviewContext.canReview,

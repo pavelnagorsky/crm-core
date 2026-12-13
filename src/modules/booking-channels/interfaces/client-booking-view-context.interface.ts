@@ -11,5 +11,7 @@ export interface ClientBookingViewContext {
   heldVisits: ReadonlyMap<string, number>;
   channel: ClientBookingChannel;
   sms: BookingSmsOutlook;
+  /** The short link of the booking with the scheme, `https://klendo.by/v/Ab3dE7k`. */
+  shortUrl: string;
   now: Date;
 }
