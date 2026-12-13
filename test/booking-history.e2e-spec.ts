@@ -221,7 +221,7 @@ describe.skipIf(!url)('BookingHistoryReadService on PostgreSQL', () => {
         findById: (id: string) =>
           tx.location.findUniqueOrThrow({ where: { id } }),
       } as never,
-      new ClientsService(tx as never, { emit: () => true } as never),
+      new ClientsService(tx as never, { emit: () => true } as never, {} as never),
       { findBundleTitles: (ids: string[]) => bundles.findTitles(ids) } as never,
     );
   }

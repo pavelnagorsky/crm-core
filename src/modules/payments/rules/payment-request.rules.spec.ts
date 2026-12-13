@@ -15,7 +15,18 @@ describe('paymentRequest', () => {
       expectedAmount: null,
       expectNoPayment: false,
       certificates: [],
+      bonus: null,
     });
+  });
+
+  it('carries whole bonuses; a fraction, zero or bonuses with expectedAmount are 400', () => {
+    expect(paymentRequest({ bonus: 14 }, null).bonus?.toFixed(0)).toBe('14');
+    for (const input of [
+      { bonus: 1.5 },
+      { bonus: 0 },
+      { method: PaymentInputMethod.CARD, bonus: 3, expectedAmount: '10.00' },
+    ])
+      expect(() => paymentRequest(input, null)).toThrow();
   });
 
   it('carries the expectations of a one-click payment', () => {

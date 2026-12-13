@@ -24,7 +24,7 @@ export class PaymentSummaryDto {
 
   @ApiSignedAmount({
     description:
-      'Active payments minus active refunds, certificates included (cash + card + certificateAmount).',
+      'Active payments minus active refunds, certificates and bonuses included (cash + card + certificateAmount + bonusAmount).',
   })
   paidAmount: string;
 
@@ -39,6 +39,12 @@ export class PaymentSummaryDto {
       'Net gift certificates: payments minus refunds to certificates. Not money: reports of money take only cashAmount and cardAmount.',
   })
   certificateAmount: string;
+
+  @ApiSignedAmount({
+    description:
+      'Net bonuses: payments minus refunds to bonuses (1 bonus = 1 unit of the currency, whole). Not money: reports of money take only cashAmount and cardAmount.',
+  })
+  bonusAmount: string;
 
   @ApiProperty({
     type: () => PaymentOperationDto,
@@ -67,6 +73,7 @@ export class PaymentSummaryDto {
     dto.cashAmount = MoneyUtils.format(totals?.cashAmount);
     dto.cardAmount = MoneyUtils.format(totals?.cardAmount);
     dto.certificateAmount = MoneyUtils.format(totals?.certificateAmount);
+    dto.bonusAmount = MoneyUtils.format(totals?.bonusAmount);
     const codes = totals?.certificateCodes ?? new Map<string, string>();
     dto.payment = totals?.payment
       ? PaymentOperationDto.fromEntity(totals.payment, codes)

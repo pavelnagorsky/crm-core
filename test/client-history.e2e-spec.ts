@@ -531,7 +531,7 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
       staff,
       staffIdsByBookings,
       service: new ClientHistoryService(
-        new ClientsService(tx as never, { emit: () => true } as never),
+        new ClientsService(tx as never, { emit: () => true } as never, {} as never),
         locations as never,
         bookingHistory,
         new ClientOrderHistoryService(tx as never, orderPayments),

@@ -12,6 +12,8 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ProductPricingLineView } from '../../orders/interfaces/product-pricing-line-view.interface.js';
+import { BonusPaymentUnavailableReason } from '../../loyalty/enums/bonus-payment-unavailable-reason.enum.js';
+import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { OrdersFacade } from '../../orders/orders.facade.js';
 import { PromotionChannel } from '../../pricing/engine/enums/promotion-channel.enum.js';
 import { mergePromoCodeResults } from '../../pricing/engine/promo-code-merge.js';
@@ -59,6 +61,7 @@ export class BookingSelectionService {
     private readonly scheduling: BookingSchedulingService,
     private readonly staff: StaffService,
     private readonly abonements: BookingAbonementService,
+    private readonly loyalty: LoyaltyFacade,
   ) {}
 
   /**
@@ -86,14 +89,16 @@ export class BookingSelectionService {
     const startAt = dto.startAt
       ? TimeUtils.localToUtc(dto.startAt, location.timezone)
       : null;
-    // Abonements are personal: the cabinet sees them, a guest only with a token of the phone.
+    // Abonements and bonuses are personal: the cabinet sees abonements, a guest only with a
+    // token of the phone.
+    const guestVerified =
+      !access.cabinet &&
+      (await this.abonements.phoneTokenMatches(
+        access.phoneToken,
+        dto.clientPhone,
+      ));
     const withAbonements =
-      selection !== null &&
-      (access.cabinet ||
-        (await this.abonements.phoneTokenMatches(
-          access.phoneToken,
-          dto.clientPhone,
-        )));
+      selection !== null && (access.cabinet || guestVerified);
     const stored =
       selection && access.cabinet && dto.bookingId
         ? await this.bookings.findDiscountChoices(locationId, dto.bookingId)
@@ -141,6 +146,14 @@ export class BookingSelectionService {
     const serviceTotals = sumPrices(serviceLines);
     const productTotals = sumPrices(productLines);
     const totals = sumPrices([...serviceLines, ...productLines]);
+    const bonusMaxAmount = guestVerified
+      ? await this.bonusMaxAmount(
+          location.brandId,
+          await pricing.clientId(),
+          serviceTotals.totalAmount,
+          productTotals.totalAmount,
+        )
+      : null;
 
     return {
       currency: location.currency,
@@ -152,8 +165,27 @@ export class BookingSelectionService {
       items: [...serviceLines, ...productLines],
       // A code that applies only to products counts too (docs/pricing-stage7-api.md).
       promoCode: mergePromoCodeResults(priced.promoCode, products.promoCode),
+      bonusMaxAmount,
       cabinet: access.cabinet,
     };
+  }
+
+  /** The bonus hint of the booking page: null without the program or bonuses on the balance. */
+  private async bonusMaxAmount(
+    brandId: string,
+    clientId: string | null,
+    services: Prisma.Decimal,
+    products: Prisma.Decimal,
+  ): Promise<number | null> {
+    if (!clientId) return null;
+    const info = await this.loyalty.bonusPaymentInfo(brandId, clientId, {
+      services,
+      products,
+    });
+    return info.balance > 0 &&
+      info.reason !== BonusPaymentUnavailableReason.PROGRAM_DISABLED
+      ? info.maxAmount
+      : null;
   }
 
   async resolveForBooking(

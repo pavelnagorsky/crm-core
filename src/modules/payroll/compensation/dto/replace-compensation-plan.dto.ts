@@ -2,6 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsArray,
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsOptional,
@@ -56,6 +57,16 @@ export class ReplaceCompensationPlanDto {
   @IsOptional()
   @IsEnum(CommissionBase)
   commissionBase?: CommissionBase;
+
+  @ApiProperty({
+    required: false,
+    default: false,
+    description:
+      '«Не платить процент с части, оплаченной бонусами» (docs/loyalty-stage2-api.md, section 13): the share of a line in the bonus part of its payment comes off the commission base (any base), never below 0. Not set - false. Lines keep the plan of their first row.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  excludeBonusPaidPart?: boolean;
 
   @ApiProperty({
     type: String,

@@ -3,6 +3,7 @@ import { BookingsModule } from '../bookings/bookings.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
+import { PaymentsModule } from '../payments/payments.module.js';
 import { PayrollModule } from '../payroll/payroll.module.js';
 import { StaffModule } from '../staff/staff.module.js';
 import { PayrollCorrectionPreviewController } from './controllers/payroll-correction-preview.controller.js';
@@ -25,6 +26,7 @@ import { PayrollEarningsSubscriber } from './subscribers/payroll-earnings.subscr
     LoyaltyModule,
     LocationModule,
     PayrollModule,
+    PaymentsModule,
     StaffModule,
   ],
   controllers: [

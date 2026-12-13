@@ -1,0 +1,301 @@
+import { Injectable } from '@nestjs/common';
+import { LoyaltyEntryKind, LoyaltyPurchase, Prisma } from '@prisma/client';
+import { DatabaseService } from '../../../database/database.service.js';
+import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
+import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
+import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
+import { ClientsService } from '../../clients/services/clients.service.js';
+import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
+import { BonusLedgerFacade } from '../../loyalty/bonus-ledger.facade.js';
+import { BonusLineRequest } from '../../loyalty/interfaces/bonus-line-request.interface.js';
+import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
+import { OrdersFacade } from '../../orders/orders.facade.js';
+import { BonusesEarned } from '../events/bonus.events.js';
+import { BonusSyncScope } from '../interfaces/bonus-sync-scope.interface.js';
+import { PurchaseAccrualRule } from '../interfaces/purchase-accrual-rule.interface.js';
+import { PurchaseRef } from '../interfaces/purchase-ref.interface.js';
+import { PurchaseSource } from '../interfaces/purchase-source.interface.js';
+import { PurchaseSyncContext } from '../interfaces/purchase-sync-context.interface.js';
+import { BonusProgramFacade } from '../program/bonus-program.facade.js';
+import {
+  accrualRule,
+  bonusTarget,
+  earnDelta,
+  NO_ACCRUAL_RULE,
+  purchaseEntryMeta,
+  purchaseLineTotal,
+} from '../rules/bonus-accrual.rules.js';
+import { purchaseAmounts } from '../rules/purchase-amounts.rules.js';
+import { BonusLevelChangeService } from './bonus-level-change.service.js';
+import { BONUS_PROGRAM_LOCK, BonusProgramService } from './bonus-program.service.js';
+import { BonusRewardsService } from './bonus-rewards.service.js';
+import { LoyaltyPurchasesService } from './loyalty-purchases.service.js';
+import { PurchaseSourceReader } from './purchase-source.reader.js';
+
+type Tx = Prisma.TransactionClient;
+
+/** Advisory lock scope of one visit or sale: two events of it never sync at once. */
+export const LOYALTY_PURCHASE_LOCK = 'loyalty-purchase';
+
+/**
+ * The purchase of a visit or a sale and its bonuses (docs/loyalty-stage2-api.md, sections 3, 4
+ * and 7). `syncPurchase` reads the visit or sale as it is now and brings the purchase and its
+ * lines to it: amounts, the rule snapshot at the first activation, the EARN difference with
+ * forgiveness, WELCOME and REFERRAL, the level raise or rollback, the activity day. It writes
+ * differences only, so a repeated or reordered event converges to the same state. Locks: the
+ * purchase, the program (shared), then the bonus accounts in id order.
+ */
+@Injectable()
+export class PurchaseSyncService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly reader: PurchaseSourceReader,
+    private readonly orders: OrdersFacade,
+    private readonly clients: ClientsService,
+    private readonly programs: BonusProgramFacade,
+    private readonly programService: BonusProgramService,
+    private readonly loyalty: LoyaltyFacade,
+    private readonly ledger: BonusLedgerFacade,
+    private readonly purchases: LoyaltyPurchasesService,
+    private readonly rewards: BonusRewardsService,
+    private readonly levels: BonusLevelChangeService,
+    private readonly publisher: DomainEventPublisher,
+  ) {}
+
+  /** The sync of one event in its own transaction; an error goes back to the queue. */
+  sync(ref: PurchaseRef, context: PurchaseSyncContext): Promise<void> {
+    return withTransactionRetry('loyalty-purchase-sync', () =>
+      this.db.$transaction((tx) => this.syncPurchase(tx, ref, context), {
+        timeout: 30_000,
+      }),
+    );
+  }
+
+  /** The sale of a certificate or an abonement: a void or a refund of it moves the bonuses. */
+  async syncSoldAccount(accountId: string, context: PurchaseSyncContext): Promise<void> {
+    const account = await this.loyalty.findAccount(accountId);
+    if (account?.orderId) await this.sync({ orderId: account.orderId }, context);
+  }
+
+  async syncPurchase(tx: Tx, ref: PurchaseRef, context: PurchaseSyncContext): Promise<void> {
+    const target = await this.resolve(tx, ref);
+    await AdvisoryLock.xact(tx, LOYALTY_PURCHASE_LOCK, target.bookingId ?? target.orderId!);
+    const existing = await tx.loyaltyPurchase.findUnique({
+      where: target.bookingId ? { bookingId: target.bookingId } : { orderId: target.orderId! },
+    });
+    const read = target.bookingId
+      ? await this.reader.readVisit(tx, target.bookingId)
+      : await this.reader.readSale(tx, target.orderId!);
+    const source = read ?? (existing && goneSource(existing));
+    const clientId = source?.clientId ?? existing?.clientId ?? null;
+    if (!source || !clientId) return;
+    const amounts = purchaseAmounts(source);
+    if (!existing && !amounts.active) return;
+
+    await AdvisoryLock.xactShared(tx, BONUS_PROGRAM_LOCK, context.brandId);
+    const program = await this.programs.find(context.brandId, tx);
+    const locale = await this.programService.locale(context.brandId);
+    const totals = existing ? await this.ledger.purchaseBonusTotals(tx, existing.id) : [];
+    const formerClientId = existing && existing.clientId !== clientId ? existing.clientId : null;
+    const referrerId = (await this.clients.referralOf(tx, clientId))?.referredById ?? null;
+    await this.ledger.lockBonusAccounts(tx, context.brandId, [
+      clientId,
+      ...(formerClientId ? [formerClientId] : []),
+      ...(referrerId ? [referrerId] : []),
+      ...totals.map((total) => total.clientId),
+    ]);
+    const base: Omit<BonusSyncScope, 'purchase'> = {
+      ...context,
+      program,
+      locale,
+      today: TimeUtils.zonedDateStr(context.now, locale.timezone),
+      totals,
+      entryAt: totals.length ? context.now : source.occurredAt,
+    };
+
+    if (existing && formerClientId)
+      await this.leave(tx, { ...base, purchase: existing }, formerClientId);
+    const rule =
+      amounts.active && (!existing || formerClientId)
+        ? await this.snapshot(tx, base, clientId)
+        : null;
+    const purchase = await this.writeRow(tx, existing, source, {
+      brandId: context.brandId,
+      clientId,
+      ...amounts,
+      ...(rule ?? {}),
+      ...(formerClientId ? { bonusForgiven: 0, earnedEventAt: null } : {}),
+    });
+    const scope: BonusSyncScope = { ...base, purchase };
+    await this.accrue(tx, scope, clientId);
+    await this.rewards.syncReferral(tx, scope, clientId, purchase.active);
+    if (purchase.active) await this.levels.raise(tx, scope, clientId);
+    else if (existing?.active && !formerClientId)
+      await this.levels.rollback(tx, scope, clientId, purchase.occurredAt);
+    await this.touchActivity(tx, scope, clientId);
+    if (existing && formerClientId) {
+      if (existing.active)
+        await this.levels.rollback(tx, scope, formerClientId, existing.occurredAt);
+      await this.touchActivity(tx, scope, formerClientId);
+    }
+  }
+
+  /** An order of a visit leads to its visit; an unknown order stays a sale (it may be gone). */
+  private async resolve(
+    tx: Tx,
+    ref: PurchaseRef,
+  ): Promise<{ bookingId: string | null; orderId: string | null }> {
+    if ('bookingId' in ref) return { bookingId: ref.bookingId, orderId: null };
+    const order = await this.orders.purchaseLines(tx, { orderId: ref.orderId });
+    return order?.bookingId
+      ? { bookingId: order.bookingId, orderId: null }
+      : { bookingId: null, orderId: ref.orderId };
+  }
+
+  /**
+   * The rule of a purchase activated now: the client's level before this purchase raises it and
+   * the prepaid switch; the program off - no rule.
+   */
+  private async snapshot(
+    tx: Tx,
+    base: Omit<BonusSyncScope, 'purchase'>,
+    clientId: string,
+  ): Promise<PurchaseAccrualRule> {
+    const program = base.program;
+    if (!program?.enabled || !program.levels.length) return NO_ACCRUAL_RULE;
+    const current = (await this.loyalty.bonusLevelsOf(tx, base.brandId, [clientId])).get(clientId);
+    const level =
+      program.levels.find((candidate) => candidate.id === current?.levelId) ?? program.levels[0];
+    return accrualRule(level, program.earnOnPrepaidSales);
+  }
+
+  private writeRow(
+    tx: Tx,
+    existing: LoyaltyPurchase | null,
+    source: PurchaseSource,
+    columns: Omit<Prisma.LoyaltyPurchaseUncheckedCreateInput, 'source' | 'locationId' | 'occurredAt'>,
+  ): Promise<LoyaltyPurchase> {
+    const data = { ...columns, locationId: source.locationId, occurredAt: source.occurredAt };
+    if (existing) return tx.loyaltyPurchase.update({ where: { id: existing.id }, data });
+    return tx.loyaltyPurchase.create({
+      data: {
+        ...data,
+        source: source.source,
+        bookingId: source.bookingId,
+        orderId: source.orderId,
+      },
+    });
+  }
+
+  /**
+   * EARN and WELCOME of the client of the purchase: the EARN difference to the target, the
+   * welcome reward, forgiveness of what the balance could not cover, and `loyalty.bonuses-earned`
+   * at the first plus of the purchase.
+   */
+  private async accrue(tx: Tx, scope: BonusSyncScope, clientId: string): Promise<void> {
+    const { purchase } = scope;
+    const target = bonusTarget(purchase, purchase);
+    const earned = purchaseLineTotal(scope.totals, clientId, LoyaltyEntryKind.EARN, 'amount');
+    const delta = earnDelta(target, earned, purchase.bonusForgiven);
+    const welcome = await this.rewards.welcomeLine(tx, scope, clientId);
+    const lines: BonusLineRequest[] = [
+      ...(delta.line !== 0
+        ? [{ kind: LoyaltyEntryKind.EARN, amount: delta.line, purchaseId: purchase.id }]
+        : []),
+      ...(welcome ? [welcome] : []),
+    ];
+    const result = lines.length
+      ? await this.ledger.writeBonusLines(tx, {
+          brandId: scope.brandId,
+          clientId,
+          currency: scope.locale.currency,
+          lines,
+          meta: purchaseEntryMeta(purchase, scope.actor, scope.entryAt),
+        })
+      : null;
+    const earn = result?.lines.find((line) => line.kind === LoyaltyEntryKind.EARN);
+    const plus = (result?.lines ?? []).reduce((sum, line) => sum + Math.max(0, line.amount), 0);
+    const announce = plus > 0 && purchase.earnedEventAt === null && result?.accountId;
+    if (announce)
+      await this.publisher.publish(tx, BonusesEarned, {
+        brandId: scope.brandId,
+        locationId: purchase.locationId,
+        actor: scope.actor,
+        subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: result.accountId! },
+        data: {
+          accountId: result.accountId!,
+          purchaseId: purchase.id,
+          amount: plus,
+          balance: result.balance,
+        },
+      });
+    await tx.loyaltyPurchase.update({
+      where: { id: purchase.id },
+      data: {
+        bonusTarget: target,
+        // A take-off the balance could not cover stays with the client as forgiven.
+        bonusForgiven: delta.forgiven + (earn ? earn.amount - earn.requested : 0),
+        ...(announce ? { earnedEventAt: scope.now } : {}),
+      },
+    });
+  }
+
+  /**
+   * The purchase moved to another client: the former one gives back what it brought them (EARN,
+   * WELCOME, the referral reward of their first visit) by «сколько есть». What their balance cannot
+   * cover is forgotten: the purchase starts over for the new client.
+   */
+  private async leave(tx: Tx, scope: BonusSyncScope, clientId: string): Promise<void> {
+    const { purchase } = scope;
+    const earned = purchaseLineTotal(scope.totals, clientId, LoyaltyEntryKind.EARN, 'amount');
+    const delta = earnDelta(0, earned, purchase.bonusForgiven);
+    const welcome = purchaseLineTotal(scope.totals, clientId, LoyaltyEntryKind.WELCOME, 'intended');
+    const lines: BonusLineRequest[] = [
+      ...(delta.line < 0
+        ? [{ kind: LoyaltyEntryKind.EARN, amount: delta.line, purchaseId: purchase.id }]
+        : []),
+      ...(welcome > 0
+        ? [{ kind: LoyaltyEntryKind.WELCOME, amount: -welcome, purchaseId: purchase.id }]
+        : []),
+    ];
+    if (lines.length)
+      await this.ledger.writeBonusLines(tx, {
+        brandId: scope.brandId,
+        clientId,
+        currency: scope.locale.currency,
+        lines,
+        meta: purchaseEntryMeta(purchase, scope.actor, scope.now),
+      });
+    await this.rewards.syncReferral(tx, scope, clientId, false);
+  }
+
+  /** The day of the client's last active purchase on their bonus account, when they have one. */
+  private async touchActivity(tx: Tx, scope: BonusSyncScope, clientId: string): Promise<void> {
+    const account = (await this.ledger.lockBonusAccounts(tx, scope.brandId, [clientId])).get(clientId);
+    if (!account) return;
+    const last = await this.purchases.lastActiveAt(tx, scope.brandId, clientId);
+    await this.ledger.setLastBonusActivity(
+      tx,
+      account.accountId,
+      last && TimeUtils.zonedDateStr(last, scope.locale.timezone),
+    );
+  }
+}
+
+/** A visit or sale that is gone for good (a deleted draft): its purchase as a dead source. */
+function goneSource(existing: LoyaltyPurchase): PurchaseSource {
+  return {
+    source: existing.source,
+    bookingId: existing.bookingId,
+    orderId: existing.orderId,
+    clientId: existing.clientId,
+    locationId: existing.locationId,
+    occurredAt: existing.occurredAt,
+    live: false,
+    services: existing.servicesAmount.minus(existing.prepaidAmount),
+    prepaid: existing.prepaidAmount,
+    products: existing.productsAmount,
+    nonMoney: existing.nonMoneyAmount,
+  };
+}

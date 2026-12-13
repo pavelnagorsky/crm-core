@@ -84,7 +84,7 @@ describe.skipIf(!url)('loyalty expiring notice on PostgreSQL', () => {
     const journal = new LoyaltyJournalService();
     const certificates = new CertificateLedgerService(counters, journal);
     const ledger = new AbonementLedgerService(counters, journal);
-    const ledgerFacade = new LoyaltyLedgerFacade(journal, publisher, certificates, ledger);
+    const ledgerFacade = new LoyaltyLedgerFacade(journal, publisher, certificates, ledger, {} as never);
     const loyalty = new LoyaltyFacade(
       ledgerFacade,
       certificates,
@@ -97,6 +97,7 @@ describe.skipIf(!url)('loyalty expiring notice on PostgreSQL', () => {
       none,
       none,
       { get: () => ({ domain: 'https://klendo.by' }) } as never,
+      none,
       none,
       none,
       none,

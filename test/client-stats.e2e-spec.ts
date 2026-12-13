@@ -379,7 +379,7 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
       locationStats as never,
     );
     const stats = new ClientStatsService(
-      new ClientsService(tx as never, { emit: () => true } as never),
+      new ClientsService(tx as never, { emit: () => true } as never, {} as never),
       {
         listByBrand: (brandId: string) =>
           tx.location.findMany({

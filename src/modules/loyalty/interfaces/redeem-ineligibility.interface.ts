@@ -5,5 +5,5 @@ import { ErrorCodeEntry } from '../../../shared/interfaces/error-code-entry.inte
 export interface RedeemIneligibility {
   error: ErrorCodeEntry;
   status: HttpStatus;
-  responseValue: Record<string, string>;
+  responseValue: Record<string, string | number>;
 }

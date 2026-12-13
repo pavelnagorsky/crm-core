@@ -99,6 +99,7 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
       {} as never,
       locations as never,
       payroll,
+      {} as never,
     );
     const previews = new PayrollCorrectionPreviewService(
       inTest as never,

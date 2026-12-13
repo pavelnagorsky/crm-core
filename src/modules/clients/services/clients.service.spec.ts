@@ -37,6 +37,7 @@ describe('ClientsService automatic booking registration', () => {
     const service = new ClientsService(
       { client: { upsert } } as never,
       {} as never,
+      {} as never,
     );
 
     await expect(
@@ -69,6 +70,7 @@ describe('ClientsService.insertImported', () => {
   const service = new ClientsService(
     { $transaction: runIn(tx) } as never,
     { publish } as never,
+    {} as never,
   );
 
   beforeEach(() => {
@@ -159,6 +161,7 @@ describe('ClientsService.setBan', () => {
   const service = new ClientsService(
     { client: { findFirst }, $transaction: runIn(tx) } as never,
     { publish } as never,
+    {} as never,
   );
   let current: Client;
 
@@ -296,6 +299,7 @@ describe('ClientsService email filled while booking', () => {
     const service = new ClientsService(
       {} as never,
       { publish: vi.fn() } as never,
+      {} as never,
     );
 
     expect(
@@ -310,7 +314,7 @@ describe('ClientsService email filled while booking', () => {
   it('audits only the email change', async () => {
     const publish = vi.fn();
     const tx = {};
-    const service = new ClientsService({} as never, { publish } as never);
+    const service = new ClientsService({} as never, { publish } as never, {} as never);
     await service.publishEmailFilled(
       tx as never,
       'business-1',

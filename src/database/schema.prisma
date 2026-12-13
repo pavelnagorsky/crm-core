@@ -2111,6 +2111,7 @@ model Client {
   spend              ClientSpend[]
   referredBy         Client?           @relation("ClientReferredBy", fields: [referredById], references: [id], onDelete: SetNull)
   referredClients    Client[]          @relation("ClientReferredBy")
+  referredBookings   Booking[]         @relation("BookingReferredBy")
   referralEntries    LoyaltyEntry[]    @relation("LoyaltyEntryReferredClient")
   loyaltyPurchases   LoyaltyPurchase[]
 
@@ -2572,6 +2573,8 @@ model Booking {
   // read-only; on a manual booking staff pick it, null meaning not specified.
   trafficSource       TrafficSource?
   trafficSourceDetail String?        @db.VarChar(64)
+  /// «Кто порекомендовал» picked with a REFERRAL source: the acquisition projection hands it to the client of a first booking (docs/loyalty-stage2-api.md, section 7).
+  referredById        String?
 
   bookingPageId   String?
   bookingWidgetId String?
@@ -2620,6 +2623,7 @@ model Booking {
   location       Location             @relation(fields: [locationId], references: [id], onDelete: Cascade)
   client         Client?              @relation("BookingClient", fields: [clientId], references: [id], onDelete: Restrict)
   acquiredClient Client?              @relation("ClientAcquisition")
+  referredBy     Client?              @relation("BookingReferredBy", fields: [referredById], references: [id], onDelete: SetNull)
   bundle         ServiceBundle?       @relation(fields: [bundleId], references: [id], onDelete: SetNull)
   items          BookingItem[]
   earnings       StaffEarning[]
@@ -2644,6 +2648,7 @@ model Booking {
   @@index([locationId, deletedAt, createdAt])
   @@index([clientId, deletedAt, startAt])
   @@index([bundleId])
+  @@index([referredById])
   @@index([bookingPageId])
   @@index([bookingWidgetId])
 }
@@ -3356,6 +3361,8 @@ model StaffCompensationPlan {
   loyaltySaleCommissionPercent Decimal?               @db.Decimal(5, 2)
   salaryMode                   CompensationSalaryMode @default(GUARANTEED_MINIMUM)
   commissionBase               CommissionBase         @default(CHARGED)
+  /// «Не платить процент с части, оплаченной бонусами» (docs/loyalty-stage2-api.md, section 13).
+  excludeBonusPaidPart         Boolean                @default(false)
   note                         String?                @db.VarChar(1000)
   createdAt                    DateTime               @default(now())
 
@@ -3393,6 +3400,8 @@ model StaffEarning {
   amount                  Decimal              @db.Decimal(12, 2)
   currency                String               @db.VarChar(3)
   baseAmount              Decimal?             @db.Decimal(12, 2)
+  /// The bonus share taken out of the base (excludeBonusPaidPart); null - the rule did not apply.
+  bonusPaidAmount         Decimal?             @db.Decimal(12, 2)
   ratePercent             Decimal?             @db.Decimal(5, 2)
   rateAmount              Decimal?             @db.Decimal(10, 2)
   quantity                Decimal?             @db.Decimal(10, 2)

@@ -15,4 +15,5 @@ export const CLIENT_AUDIT_FIELDS: FieldDescriptor<Client>[] = [
   { key: 'acquisitionSourceDetail' },
   { key: 'servicesDiscountPercent' },
   { key: 'productsDiscountPercent' },
+  { key: 'referredById' },
 ];

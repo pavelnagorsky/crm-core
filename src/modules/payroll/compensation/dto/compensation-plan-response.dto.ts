@@ -47,6 +47,12 @@ export class CompensationPlanResponseDto {
   @ApiProperty({ enum: CommissionBase, enumName: 'CommissionBase' })
   commissionBase: CommissionBase;
 
+  @ApiProperty({
+    description:
+      '«Не платить процент с части, оплаченной бонусами»: the bonus share of a line comes off its commission base.',
+  })
+  excludeBonusPaidPart: boolean;
+
   @ApiProperty({ type: String, nullable: true })
   note: string | null;
 
@@ -89,6 +95,7 @@ export class CompensationPlanResponseDto {
         : null;
     dto.salaryMode = plan.salaryMode;
     dto.commissionBase = plan.commissionBase;
+    dto.excludeBonusPaidPart = plan.excludeBonusPaidPart;
     dto.note = plan.note;
     dto.serviceRates = plan.serviceRates.map(
       CompensationServiceRateResponseDto.fromEntity,

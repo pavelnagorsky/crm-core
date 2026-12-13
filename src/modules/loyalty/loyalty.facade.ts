@@ -8,6 +8,11 @@ import { CertificateUnusableReason } from './enums/certificate-unusable-reason.e
 import { LoyaltyAccountType } from './enums/loyalty-account-type.enum.js';
 import { AbonementCoverageState } from './interfaces/abonement-coverage-state.interface.js';
 import { BonusAccountLevel } from './interfaces/bonus-account-level.interface.js';
+import { BonusEligibleBase } from './interfaces/bonus-eligible-base.interface.js';
+import { BonusLevelDiscount } from './interfaces/bonus-level-discount.interface.js';
+import { BonusPaymentInfo } from './interfaces/bonus-payment-info.interface.js';
+import { BonusPaymentTerms } from './interfaces/bonus-payment-terms.interface.js';
+import { BonusShareLine } from './interfaces/bonus-share-line.interface.js';
 import { SetBonusLevelInput } from './interfaces/set-bonus-level-input.interface.js';
 import { LoyaltyRevenueByType } from './interfaces/loyalty-revenue-by-type.interface.js';
 import { AbonementRedeemedHere } from './interfaces/abonement-redeemed-here.interface.js';
@@ -47,11 +52,13 @@ import {
   isAccountExpiringSoon,
 } from './rules/certificate-validity.rules.js';
 import { soldAccount } from './rules/loyalty-sale.rules.js';
+import { bonusLineShares } from './rules/bonus-payment.rules.js';
 import { AbonementCoverageService } from './services/abonement-coverage.service.js';
 import { AbonementLedgerService } from './services/abonement-ledger.service.js';
 import { AbonementReserveQuery } from './services/abonement-reserve.query.js';
 import { AbonementTemplatesService } from './services/abonement-templates.service.js';
 import { BonusAccountsService } from './services/bonus-accounts.service.js';
+import { BonusTermsService } from './services/bonus-terms.service.js';
 import { CertificateLedgerService } from './services/certificate-ledger.service.js';
 import { CertificateOrderReadsService } from './services/certificate-order-reads.service.js';
 import { CertificateTemplatesService } from './services/certificate-templates.service.js';
@@ -91,6 +98,7 @@ export class LoyaltyFacade {
     private readonly abonementReserveQuery: AbonementReserveQuery,
     private readonly salesReport: LoyaltySalesReportService,
     private readonly bonusAccounts: BonusAccountsService,
+    private readonly bonusTerms: BonusTermsService,
   ) {
     this.frontendDomain = config.get<IFrontendConfig>('frontend')!.domain;
   }
@@ -307,6 +315,43 @@ export class LoyaltyFacade {
   /** Sets the level of a client, creating the bonus account; returns the level before. */
   setBonusLevel(tx: Tx, input: SetBonusLevelInput): Promise<BonusAccountLevel> {
     return this.bonusAccounts.setLevel(tx, input);
+  }
+
+  // ─── Bonus discount and payment (docs/loyalty-stage2-api.md, sections 5 and 6) ─
+
+  /**
+   * The discount of the client's level for pricing: the program is on, the level gives a
+   * DISCOUNT with a percent above 0. Null otherwise.
+   */
+  levelDiscountFor(
+    brandId: string,
+    clientId: string,
+    tx?: Tx,
+  ): Promise<BonusLevelDiscount | null> {
+    return this.bonusTerms.levelDiscountFor(brandId, clientId, tx);
+  }
+
+  /** Paying with bonuses in the brand; null - the program was never set up. */
+  bonusPaymentTerms(brandId: string, tx?: Tx): Promise<BonusPaymentTerms | null> {
+    return this.bonusTerms.terms(brandId, tx);
+  }
+
+  /** The bonus line of the payment window: balance, the most bonuses may pay, why not. */
+  bonusPaymentInfo(
+    brandId: string,
+    clientId: string | null,
+    base: BonusEligibleBase,
+  ): Promise<BonusPaymentInfo> {
+    return this.bonusTerms.paymentInfo(brandId, clientId, base);
+  }
+
+  /** The bonus part of a payment spread over the eligible lines in proportion to their price. */
+  bonusLineShares(
+    lines: readonly BonusShareLine[],
+    bonus: Prisma.Decimal,
+    terms: Pick<BonusPaymentTerms, 'spendScope'>,
+  ): Map<string, Prisma.Decimal> {
+    return bonusLineShares(lines, bonus, terms.spendScope);
   }
 
   // ─── Online booking ────────────────────────────────────────────────────────

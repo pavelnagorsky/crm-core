@@ -164,6 +164,7 @@ function setup() {
     events.publisher,
     certificates,
     new AbonementLedgerService(counters, journalService),
+    {} as never,
   );
   type Tx = Prisma.TransactionClient;
   // The certificate journal: the certificate ledger and the ledger facade for type CERTIFICATE.

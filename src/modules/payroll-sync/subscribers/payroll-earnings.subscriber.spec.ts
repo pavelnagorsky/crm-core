@@ -1,3 +1,9 @@
+import {
+  PaymentRecorded,
+  PaymentRefunded,
+  PaymentReplaced,
+  PaymentVoided,
+} from '../../payments/events/payment.events.js';
 import { CancelledBy } from '@prisma/client';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
@@ -78,6 +84,10 @@ describe('Every path publishes an event payroll listens to', () => {
         OrderVoided,
         CertificateVoided,
         AbonementRefunded,
+        PaymentRecorded,
+        PaymentReplaced,
+        PaymentVoided,
+        PaymentRefunded,
       ]
         .map(({ type }) => type)
         .sort(),

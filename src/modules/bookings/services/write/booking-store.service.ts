@@ -88,6 +88,7 @@ export class BookingStore {
         channel: attribution.channel,
         trafficSource: traffic.source,
         trafficSourceDetail: traffic.detail,
+        referredById: traffic.referredById ?? null,
         // Written once with an online booking: the evidence behind its source.
         trafficTouch: traffic.touch ? { create: traffic.touch } : undefined,
         isCustomTime: prepared.isCustomTime,

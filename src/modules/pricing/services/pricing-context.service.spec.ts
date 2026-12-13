@@ -1,6 +1,7 @@
 import { BookingPricingReadService } from '../../bookings/services/read/booking-pricing-read.service.js';
 import { NotFoundException } from '@nestjs/common';
 import { Prisma, PromotionLimitPeriod } from '@prisma/client';
+import { BonusLevelDiscount } from '../../loyalty/interfaces/bonus-level-discount.interface.js';
 import { PromotionChannel } from '../engine/enums/promotion-channel.enum.js';
 import { LineDiscountChoice } from '../engine/interfaces/line-discount-choice.interface.js';
 import { QuoteContext } from '../engine/interfaces/quote-context.interface.js';
@@ -56,6 +57,7 @@ function setup(
     earlierSale?: boolean;
     client?: Record<string, unknown> | null;
     edited?: Record<string, unknown> | null;
+    levelDiscount?: BonusLevelDiscount | null;
   } = {},
 ) {
   const calls: unknown[][] = [];
@@ -113,7 +115,10 @@ function setup(
   const service = new PricingContextService(
     db as never,
     clients as never,
-    { abonementsFor: vi.fn().mockResolvedValue([]) } as never,
+    {
+      abonementsFor: vi.fn().mockResolvedValue([]),
+      levelDiscountFor: vi.fn(async () => options.levelDiscount ?? null),
+    } as never,
     {
       getBookingSettings: vi.fn(async () => ({
         brandId: 'brand-1',
@@ -262,6 +267,9 @@ describe('PricingContextService', () => {
         birthday: null,
         servicesDiscountBp: null,
         productsDiscountBp: null,
+        servicesDiscountSource: null,
+        productsDiscountSource: null,
+        levelName: null,
       });
       expect(clients.findByPhoneForBooking).not.toHaveBeenCalled();
     });
@@ -289,6 +297,31 @@ describe('PricingContextService', () => {
         servicesDiscountBp: 1550,
         productsDiscountBp: 500,
       });
+    });
+
+    it.each([
+      [
+        'the level wins where it is larger, the personal one on a tie',
+        { servicesDiscountPercent: new Prisma.Decimal('10.00'), productsDiscountPercent: new Prisma.Decimal('5.00') },
+        { levelName: 'VIP', servicesBp: 1500, productsBp: 500 },
+        { servicesDiscountBp: 1500, servicesDiscountSource: 'LEVEL', productsDiscountBp: 500, productsDiscountSource: 'PERSONAL', levelName: 'VIP' },
+      ],
+      [
+        'a larger personal discount stays and the level gives no title',
+        { servicesDiscountPercent: new Prisma.Decimal('20.00') },
+        { levelName: 'VIP', servicesBp: 1000, productsBp: null },
+        { servicesDiscountBp: 2000, servicesDiscountSource: 'PERSONAL', productsDiscountBp: null, productsDiscountSource: null, levelName: null },
+      ],
+      [
+        'only the level: products from the level',
+        {},
+        { levelName: 'Gold', servicesBp: null, productsBp: 700 },
+        { servicesDiscountBp: null, servicesDiscountSource: null, productsDiscountBp: 700, productsDiscountSource: 'LEVEL', levelName: 'Gold' },
+      ],
+    ])('client discount: %s', async (_name, fields, levelDiscount, expected) => {
+      const { service, request } = setup({ client: fields, levelDiscount });
+      const { client } = await build(service, { ...request, clientId: 'client-1' });
+      expect(client).toMatchObject(expected);
     });
 
     it.each([

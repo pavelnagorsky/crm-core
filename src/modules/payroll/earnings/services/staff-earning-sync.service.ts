@@ -275,6 +275,9 @@ export class StaffEarningSyncService {
         amount: delta,
         currency: source.currency,
         baseAmount: cell.targetOf?.base ?? cell.sample?.baseAmount ?? null,
+        bonusPaidAmount: cell.targetOf
+          ? cell.targetOf.bonusPaidAmount
+          : (cell.sample?.bonusPaidAmount ?? null),
         ratePercent: cell.targetOf?.ratePercent ?? cell.sample?.ratePercent ?? null,
         description: line.description,
         actorId: trigger.actor.id ?? null,
@@ -293,7 +296,9 @@ export class StaffEarningSyncService {
         orderId: line.refs.orderId ?? null,
         orderItemId: line.refs.orderItemId ?? null,
         lineKey: line.lineKey,
-        changeReason: correction ? line.correctionReason : null,
+        changeReason: correction
+          ? (trigger.changeReason ?? line.correctionReason)
+          : null,
         changeNote: correction ? trigger.note : null,
         sourceEventId: trigger.eventId,
       },

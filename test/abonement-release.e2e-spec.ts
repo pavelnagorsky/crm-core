@@ -94,7 +94,7 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
     const certificates = new CertificateLedgerService(counters, journal);
     const ledger = new AbonementLedgerService(counters, journal);
     const loyalty = new LoyaltyFacade(
-      new LoyaltyLedgerFacade(journal, publisher, certificates, ledger),
+      new LoyaltyLedgerFacade(journal, publisher, certificates, ledger, none),
       certificates,
       ledger,
       journal,
@@ -105,6 +105,7 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
       none,
       none,
       { get: () => ({ domain: 'https://klendo.by' }) } as never,
+      none,
       none,
       none,
       none,

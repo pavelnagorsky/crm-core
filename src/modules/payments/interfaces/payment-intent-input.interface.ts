@@ -7,6 +7,8 @@ import { PaymentSplit } from './payment-split.interface.js';
  */
 export interface PaymentIntentInput extends PaymentSplit {
   certificates?: CertificatePaymentInput[] | null;
+  /** Whole bonuses, at least 1. */
+  bonus?: number | null;
   occurredAt?: string | null;
   expectedAmount?: string | null;
   expectNoPayment?: boolean | null;

@@ -108,7 +108,19 @@ export class PricingContextService {
             tx: options.tx,
           })
         : [];
-    return { timezone, now, edited, client, isNew, usage, abonements };
+    const levelDiscount = client
+      ? await this.loyalty.levelDiscountFor(brandId, client.id, options.tx)
+      : null;
+    return {
+      timezone,
+      now,
+      edited,
+      client,
+      isNew,
+      usage,
+      abonements,
+      levelDiscount,
+    };
   }
 
   /**

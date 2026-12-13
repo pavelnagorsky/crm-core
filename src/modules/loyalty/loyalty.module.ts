@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { BrandModule } from '../brand/brand.module.js';
 import { BrandCountersModule } from '../brand/counters/brand-counters.module.js';
 import { LocationModule } from '../location/location.module.js';
+import { BonusProgramModule } from '../loyalty-bonuses/program/bonus-program.module.js';
+import { BonusLedgerFacade } from './bonus-ledger.facade.js';
 import { AbonementSettingsController } from './controllers/abonement-settings.controller.js';
 import { AbonementTemplatesController } from './controllers/abonement-templates.controller.js';
 import { LocationAbonementTemplatesController } from './controllers/location-abonement-templates.controller.js';
@@ -12,6 +14,8 @@ import { AbonementPublicReadsService } from './services/abonement-public-reads.s
 import { AbonementTemplatesService } from './services/abonement-templates.service.js';
 import { AbonementCoverageService } from './services/abonement-coverage.service.js';
 import { BonusAccountsService } from './services/bonus-accounts.service.js';
+import { BonusLedgerService } from './services/bonus-ledger.service.js';
+import { BonusTermsService } from './services/bonus-terms.service.js';
 import { AbonementReserveQuery } from './services/abonement-reserve.query.js';
 import { CertificateOrderReadsService } from './services/certificate-order-reads.service.js';
 import { CertificateTemplatesService } from './services/certificate-templates.service.js';
@@ -32,7 +36,7 @@ import { LoyaltyTemplatesFacade } from './loyalty-templates.facade.js';
  * program and purchases live in loyalty-bonuses.
  */
 @Module({
-  imports: [BrandModule, BrandCountersModule, LocationModule],
+  imports: [BrandModule, BrandCountersModule, LocationModule, BonusProgramModule],
   controllers: [
     CertificateTemplatesController,
     LocationCertificateTemplatesController,
@@ -46,6 +50,7 @@ import { LoyaltyTemplatesFacade } from './loyalty-templates.facade.js';
     AbonementCoverageService,
     AbonementReserveQuery,
     BonusAccountsService,
+    BonusTermsService,
     CertificateTemplatesService,
     LoyaltyAccountsService,
     LoyaltyJournalService,
@@ -59,6 +64,8 @@ import { LoyaltyTemplatesFacade } from './loyalty-templates.facade.js';
     LoyaltyFacade,
     LoyaltyTemplatesFacade,
     LoyaltySellerHistoryService,
+    BonusLedgerService,
+    BonusLedgerFacade,
   ],
   exports: [
     LoyaltyFacade,
@@ -67,6 +74,7 @@ import { LoyaltyTemplatesFacade } from './loyalty-templates.facade.js';
     AbonementLedgerService,
     AbonementPublicReadsService,
     LoyaltySellerHistoryService,
+    BonusLedgerFacade,
   ],
 })
 export class LoyaltyModule {}

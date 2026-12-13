@@ -1,5 +1,10 @@
+import { HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
+import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
+import { ReferralInvalidReason } from '../../clients/enums/referral-invalid-reason.enum.js';
 import { editTrafficSource } from '../../booking-traffic/rules/traffic-source-edit.rules.js';
 import { PriceAdjustmentKind } from '../../pricing/engine/enums/price-adjustment-kind.enum.js';
 import { AbonementLineChoice } from '../../pricing/engine/interfaces/abonement-line-choice.interface.js';
@@ -110,7 +115,12 @@ export function manualTraffic(dto: ManualCreateBookingDto): BookingTraffic {
     dto.trafficSource,
     dto.trafficSourceDetail,
   );
-  return { ...picked, touch: null };
+  // «Кто порекомендовал» comes only with the REFERRAL source (docs/loyalty-stage2-api.md, section 7).
+  if (dto.referredById && picked.source !== TrafficSource.REFERRAL)
+    throw new AppException(ErrorCode.REFERRAL_INVALID, HttpStatus.BAD_REQUEST, {
+      reason: ReferralInvalidReason.SOURCE,
+    });
+  return { ...picked, touch: null, referredById: dto.referredById ?? null };
 }
 
 /**

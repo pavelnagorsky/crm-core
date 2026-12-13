@@ -51,10 +51,16 @@ import {
   isOperationVoided,
 } from '../rules/payment-void.rules.js';
 import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
+import { ACCOUNT_TYPE_BY_METHOD } from '../constants/payment-account-methods.constants.js';
 
 type Accounts = Map<string, LoyaltyAccountWithLocations>;
 /** The account a CERTIFICATE payment record moves: payments call the ledger by account type. */
 const CERTIFICATE = LoyaltyAccountType.CERTIFICATE;
+
+/** The loyalty account type of a record paid from an account; null for cash and card. */
+function accountTypeOf(record: Pick<Payment, 'method' | 'accountId'>): LoyaltyAccountType | null {
+  return record.accountId ? (ACCOUNT_TYPE_BY_METHOD[record.method] ?? null) : null;
+}
 
 const operationInclude = {
   payments: { orderBy: [{ method: 'asc' }, { id: 'asc' }] },
@@ -69,22 +75,21 @@ function idempotencyConflict(operationId: string): AppException {
   );
 }
 
-/** Accounts of the CERTIFICATE records among `records`. */
-function certificateAccountIds(
+/** Loyalty accounts (certificates, bonuses) of the records among `records`. */
+function recordAccountIds(
   records: readonly Pick<Payment, 'method' | 'accountId'>[],
 ): string[] {
   return records.flatMap((record) =>
-    record.method === PaymentMethod.CERTIFICATE && record.accountId
-      ? [record.accountId]
-      : [],
+    accountTypeOf(record) ? [record.accountId!] : [],
   );
 }
 
 /**
  * Writes the money journal. Every write runs in the caller's transaction, and the caller
- * holds the order lock, so the amounts read here cannot change before commit. Certificate
- * records move their balance through LoyaltyFacade in the same transaction; their accounts
- * are locked after the order, all at once in id order.
+ * holds the order lock, so the amounts read here cannot change before commit. Records paid from
+ * a loyalty account (certificates, bonuses: one «account payment» mechanism,
+ * docs/loyalty-stage2-api.md, section 6) move its balance through the loyalty ledger in the same
+ * transaction; their accounts are locked after the order, all at once in id order.
  */
 @Injectable()
 export class PaymentLedgerService {
@@ -138,9 +143,11 @@ export class PaymentLedgerService {
    * Records the payment of an order, replacing the active one. Checks in order: a payment that
    * expected none (409 PAYMENT_ALREADY_RECORDED), the right to replace, something due, the
    * shown amount (409 PAYMENT_AMOUNT_MISMATCH), the parts and the remainder. Then, under the
-   * locks of the certificates, the replaced payment is voided (its certificates get their
-   * amounts back) and every certificate of the new one is checked
-   * (docs/loyalty-stage1-api.md, «Проверки каждого сертификата») before its REDEEM.
+   * locks of the accounts, the replaced payment is voided (its certificates and bonuses get
+   * their amounts back), every certificate of the new one is checked
+   * (docs/loyalty-stage1-api.md, «Проверки каждого сертификата») and then the bonuses
+   * (docs/loyalty-stage2-api.md, section 6: program, client, balance, limit) before the REDEEM
+   * of each.
    */
   async record(
     tx: Prisma.TransactionClient,
@@ -164,9 +171,14 @@ export class PaymentLedgerService {
     const replaced = active.filter(
       (record) => record.operationId === previousId,
     );
+    const bonusAccountId =
+      plan.bonus && command.clientId
+        ? await this.loyalty.bonusAccountId(tx, context.brandId, command.clientId)
+        : null;
     const accounts = await this.loyalty.lockAccounts(tx, [
       ...plan.certificates.map((part) => part.accountId),
-      ...certificateAccountIds(replaced),
+      ...(bonusAccountId ? [bonusAccountId] : []),
+      ...recordAccountIds(replaced),
     ]);
     const occurredAt = recordedPaymentDate(
       request.occurredAt,
@@ -182,12 +194,21 @@ export class PaymentLedgerService {
           accounts,
         )
       : null;
-    this.assertCertificatesCanPay(
-      plan.certificates,
-      accounts,
-      { brandId: context.brandId, locationId: command.locationId, occurredAt },
-      command.eligibleBase,
-    );
+    const at = { brandId: context.brandId, locationId: command.locationId, occurredAt };
+    this.assertCertificatesCanPay(plan.certificates, accounts, at, command.eligibleBase);
+    const bonus = plan.bonus
+      ? {
+          terms: await this.loyalty.bonusPaymentTerms(tx, context.brandId),
+          clientId: command.clientId,
+          base: command.eligibleBase,
+        }
+      : undefined;
+    if (plan.bonus)
+      this.loyalty.assertCanRedeem(
+        LoyaltyAccountType.BONUS,
+        (bonusAccountId && accounts.get(bonusAccountId)) || null,
+        { ...at, amount: plan.bonus, bonus },
+      );
     const operation = await this.createOperation(tx, {
       ...command,
       type: PaymentType.PAYMENT,
@@ -197,6 +218,9 @@ export class PaymentLedgerService {
           amount: part.amount,
           accountId: part.accountId,
         })),
+        ...(plan.bonus && bonusAccountId
+          ? [{ method: PaymentMethod.BONUS, amount: plan.bonus, accountId: bonusAccountId }]
+          : []),
         ...plan.money,
       ],
       occurredAt,
@@ -204,17 +228,18 @@ export class PaymentLedgerService {
       orderReturnId: null,
       reason: null,
     });
-    for (const record of operation.payments)
-      if (record.method === PaymentMethod.CERTIFICATE && record.accountId)
-        await this.loyalty.redeem(tx, CERTIFICATE, {
-          accountId: record.accountId,
+    for (const record of operation.payments) {
+      const type = accountTypeOf(record);
+      if (type)
+        await this.loyalty.redeem(tx, type, {
+          accountId: record.accountId!,
           brandId: context.brandId,
           amount: record.amount,
           paymentId: record.id,
           paymentOperationId: operation.id,
           replacedAmount: replacedCertificateAmount(
             previous?.payments ?? [],
-            record.accountId,
+            record.accountId!,
           ),
           orderId: command.orderId,
           bookingId: command.bookingId,
@@ -222,7 +247,9 @@ export class PaymentLedgerService {
           occurredAt,
           clientId: command.clientId,
           actor: command.actor,
+          bonus,
         });
+    }
     return this.change(
       previous ? PaymentChangeKind.REPLACED : PaymentChangeKind.RECORDED,
       command,
@@ -239,8 +266,8 @@ export class PaymentLedgerService {
   /**
    * Gives marked payments back (the refund of the payments section): a new movement, the days
    * of earlier payments stay as they were. The method is derived from how the order was paid
-   * (`refundSplit`): certificates get their part back (REFUND line of each), then card, then
-   * cash. At most what the marks brought in net of their refunds (409 PAYMENT_REFUND_EXCEEDS_PAID).
+   * (`refundSplit`): certificates get their part back (REFUND line of each), then bonuses (whole),
+   * then card, then cash. At most what the marks brought in net of their refunds (409 PAYMENT_REFUND_EXCEEDS_PAID).
    */
   async refund(
     tx: Prisma.TransactionClient,
@@ -284,10 +311,10 @@ export class PaymentLedgerService {
       replacesOperationId: null,
     });
     for (const record of operation.payments) {
-      if (record.method !== PaymentMethod.CERTIFICATE || !record.accountId)
-        continue;
-      await this.loyalty.refund(tx, CERTIFICATE, {
-        accountId: record.accountId,
+      const type = accountTypeOf(record);
+      if (!type) continue;
+      await this.loyalty.refund(tx, type, {
+        accountId: record.accountId!,
         amount: record.amount,
         paymentId: record.id,
         orderId: command.orderId,
@@ -457,7 +484,7 @@ export class PaymentLedgerService {
       command.actor,
     );
     const again = new Set(spentAgain.map((part) => part.accountId));
-    await this.reverseCertificates(
+    await this.reverseAccounts(
       tx,
       previous.payments,
       { ...command, reason: PAYMENT_REPLACEMENT_VOID_REASON },
@@ -467,8 +494,8 @@ export class PaymentLedgerService {
     return previous;
   }
 
-  /** REDEEM_REVERSAL of each CERTIFICATE record of a voided payment. */
-  private async reverseCertificates(
+  /** REDEEM_REVERSAL of each record of a voided payment paid from a loyalty account. */
+  private async reverseAccounts(
     tx: Prisma.TransactionClient,
     records: readonly Payment[],
     scope: Pick<
@@ -479,13 +506,13 @@ export class PaymentLedgerService {
     keepLinkOf: ReadonlySet<string> = new Set(),
   ): Promise<void> {
     for (const record of records) {
-      if (record.method !== PaymentMethod.CERTIFICATE || !record.accountId)
-        continue;
-      // A refund to a certificate is never voided (assertVoidNotCertificateRefund).
+      const type = accountTypeOf(record);
+      if (!type) continue;
+      // A refund to an account is never voided (assertVoidNotCertificateRefund).
       if (record.type !== PaymentType.PAYMENT) continue;
-      const keepClientLink = keepLinkOf.has(record.accountId);
-      const account = await this.loyalty.reverseRedeem(tx, CERTIFICATE, {
-        accountId: record.accountId,
+      const keepClientLink = keepLinkOf.has(record.accountId!);
+      const account = await this.loyalty.reverseRedeem(tx, type, {
+        accountId: record.accountId!,
         amount: record.amount,
         paymentId: record.id,
         orderId: scope.orderId,
@@ -494,9 +521,11 @@ export class PaymentLedgerService {
         occurredAt: record.occurredAt,
         reason: scope.reason,
         keepClientLink,
-        replacedPaymentIds: keepClientLink
-          ? []
-          : await this.replacedCertificateRecords(tx, record),
+        // Only a certificate links a client by paying; a bonus account always has its client.
+        replacedPaymentIds:
+          keepClientLink || type !== CERTIFICATE
+            ? []
+            : await this.replacedCertificateRecords(tx, record),
         actor: scope.actor,
       });
       accounts.set(account.id, account);
@@ -577,7 +606,7 @@ export class PaymentLedgerService {
   }
 
   /**
-   * Voids the active records of `operation`; its certificate payments get their amounts back.
+   * Voids the active records of `operation`; its certificate and bonus payments get their amounts back.
    * The change carries the operation with the records it voided.
    */
   private async voidOperation(
@@ -590,12 +619,9 @@ export class PaymentLedgerService {
     currency: string,
   ): Promise<PaymentChange> {
     const records = operation.payments.filter((payment) => !payment.voidedAt);
-    const accounts = await this.loyalty.lockAccounts(
-      tx,
-      certificateAccountIds(records),
-    );
+    const accounts = await this.loyalty.lockAccounts(tx, recordAccountIds(records));
     await this.voidRecords(tx, operation.id, command.reason, command.actor);
-    await this.reverseCertificates(tx, records, command, accounts);
+    await this.reverseAccounts(tx, records, command, accounts);
     return this.change(
       PaymentChangeKind.VOIDED,
       { ...command, currency },

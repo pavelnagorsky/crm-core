@@ -61,6 +61,7 @@ function setup() {
   const service = new ClientsService(
     db as never,
     { publish: vi.fn() } as never,
+    {} as never,
   );
   return { db, service, tx: db as never };
 }
@@ -71,6 +72,7 @@ describe('ClientsService.syncAcquisition', () => {
     source: TrafficSource.INSTAGRAM,
     detail: 'bio',
     acquiredAt,
+    referredById: null,
   };
 
   it('a client without a source takes the first booking and its source', async () => {
@@ -415,6 +417,7 @@ describe('ClientsService.resolveForBooking race', () => {
     const service = new ClientsService(
       { client: { upsert, findUniqueOrThrow } } as never,
       {} as never,
+      {} as never,
     );
 
     await expect(
@@ -430,6 +433,7 @@ describe('ClientsService.resolveForBooking race', () => {
       {
         client: { upsert: vi.fn().mockRejectedValue(new Error('down')) },
       } as never,
+      {} as never,
       {} as never,
     );
     await expect(

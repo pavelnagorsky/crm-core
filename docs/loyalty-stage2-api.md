@@ -1015,3 +1015,67 @@ BonusReachDto {
   форма уведомлений пишет только прежние поля (`ClientNotificationsFormRow`), бонусные добавит шаг 5.
 - Коды ошибок: сообщения в `ErrorCode` английские, как у всех кодов; русские тексты таблицы раздела 15 показывает
   кабинет.
+
+**Покупки и награды (шаги 2 и 4a)**
+
+- Разница EARN считается как `bonusTarget - (начислено строками EARN - bonusForgiven)`, а не `+ bonusForgiven`: прощённые
+  бонусы остались у клиента, поэтому вычитаются из начисленного. Пример: начислено 10, снято 4 из 10 (6 прощено), визит
+  снова завершён - гасится 6 прощённых, строка EARN `+4`, у клиента снова 10.
+- Строка снятия пишется только на ненулевую сумму: при нулевом остатке строки нет, вся разница уходит в `bonusForgiven`
+  (у WELCOME и REFERRAL - просто не снимается). `requestedAmount` заполнен только у урезанной строки.
+- Повторно не снимается: WELCOME и REFERRAL считаются по «нетто запрошенного» (`requestedAmount ?? amount`), поэтому
+  урезанное снятие не повторяется, когда остаток вырастет.
+- «Первый завершённый визит» - самый ранний по `startAt` (затем id) завершённый и не удалённый визит клиента, а не «нет
+  других завершённых». Так ровно один визит клиента первый, даже если два визита завершили до обработки событий.
+  WELCOME и REFERRAL даются, только если при первой активации покупки программа была включена (`rewardType` снимка не
+  `null`); сумма - из текущей программы.
+- `PROGRAM_OFF` и `LIMIT_REACHED` возвращаются в `PENDING`, когда у клиента не осталось завершённых визитов; `GRANTED` -
+  когда визит, давший награду, перестал быть завершённым. Награда при этом снимается со счёта того, кому начислена (смена
+  рекомендателя её не переносит).
+- Лимит рекомендаций: награды рекомендателя, начисленные в этом календарном месяце бренда и не снятые.
+- Снимок правила берётся при создании покупки (первая активация) и при смене клиента у активной покупки. Покупка,
+  у которой клиента сменили, пока визит не завершён, сохраняет прежний снимок.
+- Откат уровня (`ROLLBACK`) - только при переходе покупки из активной в неактивную в этой синхронизации: повтор события
+  уровень не трогает. Откат до первого уровня обнуляет даты, на другой уровень - даты сохраняются.
+- `occurredAt` строк: у первых строк покупки - время покупки, у следующих - момент синхронизации. `createdByName` -
+  автор события.
+- Блокировки `syncPurchase`: advisory `('loyalty-purchase', bookingId | orderId)`, затем разделяемая advisory программы
+  `('bonus-program', brandId)` (пересчёт уровней и сохранение берут её исключительно), затем бонусные счета клиента,
+  прежнего клиента, рекомендателя и счетов строк покупки в порядке id (`BonusLedgerFacade.lockBonusAccounts`).
+- Строки и счета для покупок пишет `BonusLedgerFacade` модуля `loyalty` (`writeBonusLines`, `purchaseBonusTotals`,
+  `referralRewardsIn`, `setLastBonusActivity`); уровни - прежние `LoyaltyFacade.setBonusLevel`, `bonusLevelsOf`.
+- Удалённый навсегда источник (черновик продажи удалили) - покупка становится неактивной со снятием.
+- `loyalty.abonement-refunded` уже был в модуле абонементов; возврат денег берётся из `refundAmount` строки `VOID`
+  абонемента, как у сертификата (`LoyaltyFacade.refundedByOrderItems`).
+- `Booking.referredById` добавлен (миграция `20261213130000_booking_referred_by`), только в `ManualCreateBookingDto`
+  (правка записи поле не меняет). Проекция `ClientAcquisitionSubscriber` переносит его клиенту, только если у клиента
+  ещё нет рекомендателя и его источник после синхронизации `REFERRAL`: заполняет, но не заменяет и не очищает.
+- `ClientResponseDto.referredBy` и `referralReward` есть в карточке (`GET clients/:id`, `lookup`); в строках списка
+  клиентов (`GET clients`) они `null`. `referralReward.amount` у `PENDING` - `null`, если программа выключена или награда
+  0.
+
+
+**Скидка уровня и оплата бонусами (шаги 3, 4, 4b)**
+
+- Скидка уровня - источник `CLIENT_DISCOUNT`: `QuoteClient` получил `servicesDiscountSource`, `productsDiscountSource`
+  (`PERSONAL` | `LEVEL`, при равенстве `PERSONAL`) и `levelName`. Цены берут скидку через
+  `LoyaltyFacade.levelDiscountFor` в `PricingContextService`.
+- Условия оплаты бонусами и уровень читает `BonusTermsService` модуля `loyalty` (через `BonusProgramFacade`).
+  `LoyaltyFacade`: `levelDiscountFor`, `bonusPaymentTerms`, `bonusPaymentInfo`, `bonusLineShares`;
+  `LoyaltyLedgerFacade`: `bonusAccountId`, `bonusPaymentTerms`.
+- `accountParts` не появился: запрос оплаты остаётся `certificates` + `bonus`, `PaymentPartsPlan` получил `bonus`.
+  Тип счёта по способу - `ACCOUNT_TYPE_BY_METHOD` (`payments/constants/payment-account-methods.constants.ts`).
+- Политика `BONUS` с `alwaysActive: true`: у бонусного счёта нет статуса и срока, `redeemIneligibility` проверяет
+  программу, клиента, остаток и лимит (порядок раздела 6).
+- `payment-state`: `certificateNetAmount` переименован в `accountNetAmount` (сертификаты и бонусы).
+- Возврат бонусов, как и возврат сертификата, не отменяется: `CERTIFICATE_REFUND_NOT_VOIDABLE` и для `BONUS`.
+- `GET locations/:locationId/loyalty/bonus-payment` живёт в `CertificateLookupModule` рядом с поиском сертификата;
+  без `bookingId` и `orderId` - 400.
+- Доля бонусов по строкам не хранится: её считают из активных оплат `BONUS` заказа с текущим `bonusSpendScope`.
+  Смена охвата программы после оплаты меняет долю при следующем пересчёте зарплаты.
+- Зарплата: `payroll.earnings` слушает и `payment.recorded`, `replaced`, `voided`, `refunded`; строки начислений
+  пишутся с `changeReason = BONUS_PART_CHANGED`.
+- `bonusMaxAmount` в публичных ценах: 0 - бонусы не могут оплатить строки; `null` - кабинет, нет токена телефона,
+  программа выключена или на счёте нет бонусов.
+- `returns/preview` с `bonus: { remove, removable }` не сделан: формула начисления за покупку живёт в
+  `loyalty-bonuses`, а `orders` его не импортирует. Нужен отдельный шаг.

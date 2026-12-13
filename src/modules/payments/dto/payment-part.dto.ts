@@ -8,14 +8,15 @@ export class PaymentPartDto {
   @ApiProperty({ enum: PaymentMethod, enumName: 'PaymentMethod' })
   method: PaymentMethod;
 
-  @ApiPrice({ description: 'Positive amount of this record.' })
+  @ApiPrice({ description: 'Positive amount of this record; whole for BONUS (bonuses).' })
   amount: string;
 
   @ApiProperty({
     type: String,
     format: 'uuid',
     nullable: true,
-    description: 'The certificate of a CERTIFICATE record; null for cash and card.',
+    description:
+      'The loyalty account of a CERTIFICATE (the certificate) or BONUS (the bonus account of the client) record; null for cash and card.',
   })
   accountId: string | null;
 
@@ -23,7 +24,7 @@ export class PaymentPartDto {
     type: String,
     nullable: true,
     example: 'K7M-4QX2',
-    description: 'Code of the certificate with the hyphen; null for cash and card.',
+    description: 'Code of the certificate with the hyphen; null for bonuses, cash and card.',
   })
   certificateCode: string | null;
 

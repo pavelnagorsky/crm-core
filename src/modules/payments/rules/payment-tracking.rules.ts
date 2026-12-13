@@ -19,20 +19,20 @@ export function isMoneyTracked(tracking: PaymentTracking): boolean {
 }
 
 /**
- * Payment tracking off turns off the money, not the certificates (docs/loyalty-stage1-api.md,
- * «Учёт оплат выключен»): a payment with certificates passes and writes only them; method,
- * cashAmount, cardAmount and expectedAmount are 400 PAYMENT_SPLIT_INVALID. A payment without
- * certificates: 409 PAYMENT_TRACKING_DISABLED.
+ * Payment tracking off turns off the money, not the loyalty accounts (docs/loyalty-stage1-api.md,
+ * «Учёт оплат выключен»; docs/loyalty-stage2-api.md, section 6): a payment with certificates or
+ * bonuses passes and writes only them; method, cashAmount, cardAmount and expectedAmount are 400
+ * PAYMENT_SPLIT_INVALID. A payment without them: 409 PAYMENT_TRACKING_DISABLED.
  */
 export function assertPaymentAllowedByTracking(
   tracking: PaymentTracking,
   request: Pick<
     PaymentRequest,
-    'method' | 'cashAmount' | 'cardAmount' | 'expectedAmount' | 'certificates'
+    'method' | 'cashAmount' | 'cardAmount' | 'expectedAmount' | 'certificates' | 'bonus'
   >,
 ): void {
   if (isMoneyTracked(tracking)) return;
-  if (request.certificates.length === 0)
+  if (request.certificates.length === 0 && request.bonus === null)
     throw new AppException(
       ErrorCode.PAYMENT_TRACKING_DISABLED,
       HttpStatus.CONFLICT,

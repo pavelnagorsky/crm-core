@@ -24,8 +24,9 @@ export function paymentIntent(details: PaymentIntentInput | null | undefined) {
     occurredAt: details.occurredAt ?? null,
     expectedAmount: amountOrNull(details.expectedAmount),
     expectNoPayment: details.expectNoPayment === true ? true : null,
-    // Only when present, so payments without certificates keep their earlier hash.
+    // Only when present, so payments without certificates or bonuses keep their earlier hash.
     ...(certificates.length > 0 && { certificates }),
+    ...(details.bonus != null && { bonus: details.bonus }),
   };
 }
 

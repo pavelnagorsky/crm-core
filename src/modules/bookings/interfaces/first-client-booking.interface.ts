@@ -6,4 +6,6 @@ export interface FirstClientBooking {
   createdAt: Date;
   trafficSource: TrafficSource | null;
   trafficSourceDetail: string | null;
+  /** «Кто порекомендовал» picked with the booking. */
+  referredById: string | null;
 }

@@ -1,4 +1,5 @@
 import { DiscountChoiceMode } from './enums/discount-choice-mode.enum.js';
+import { ClientDiscountSource } from './enums/client-discount-source.enum.js';
 import { PriceAdjustmentKind } from './enums/price-adjustment-kind.enum.js';
 import { PriceRuleKind } from './enums/price-rule-kind.enum.js';
 import { PriceRuleSkipReason } from './enums/price-rule-skip-reason.enum.js';
@@ -49,6 +50,9 @@ const knownClient = (overrides: Partial<QuoteClient> = {}): QuoteClient => ({
   birthday: null,
   servicesDiscountBp: null,
   productsDiscountBp: null,
+  servicesDiscountSource: null,
+  productsDiscountSource: null,
+  levelName: null,
   ...overrides,
 });
 
@@ -661,6 +665,24 @@ describe('PriceBook: promotions and the client discount (docs/pricing-stage4-api
               minVisitTotal: reason === R.BELOW_MIN_TOTAL ? 1_000_000 : null,
             },
       );
+    });
+
+    it('a code that loses to the level discount: BETTER_APPLIED, the line titled by the level', () => {
+      const quoted = quote([coded], ['cut'], {
+        promoCode: 'AUTUMN',
+        client: knownClient({
+          servicesDiscountBp: 1500,
+          servicesDiscountSource: ClientDiscountSource.LEVEL,
+          levelName: 'VIP',
+        }),
+      });
+      expect(quoted.promoCode?.status).toBe(BETTER_APPLIED);
+      expect(quoted.lines[0].discount).toMatchObject({
+        kind: PriceAdjustmentKind.CLIENT_DISCOUNT,
+        title: 'Уровень «VIP»',
+        publicTitle: 'Скидка уровня «VIP»',
+        amount: -900,
+      });
     });
 
     it('APPLIED when the code reaches at least one line', () => {

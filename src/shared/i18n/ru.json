@@ -1254,7 +1254,8 @@
       "acquisitionSource": "Источник привлечения",
       "acquisitionSourceDetail": "Уточнение источника",
       "servicesDiscountPercent": "Скидка клиента на услуги, %",
-      "productsDiscountPercent": "Скидка клиента на товары, %"
+      "productsDiscountPercent": "Скидка клиента на товары, %",
+      "referredById": "Кто порекомендовал"
     },
     "STAFF": {
       "name": "Имя",

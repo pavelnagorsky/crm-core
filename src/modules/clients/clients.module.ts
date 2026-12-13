@@ -3,6 +3,8 @@ import { ExportModule } from '../../shared/export/export.module.js';
 import { I18nModule } from '../../shared/i18n/i18n.module.js';
 import { BookingsAggregatesModule } from '../bookings/aggregates/bookings-aggregates.module.js';
 import { LocationModule } from '../location/location.module.js';
+import { BonusProgramModule } from '../loyalty-bonuses/program/bonus-program.module.js';
+import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { OrdersAggregatesModule } from '../orders/aggregates/orders-aggregates.module.js';
 import { ClientsExportService } from './export/services/clients-export.service.js';
 import { ClientsController } from './controllers/clients.controller.js';
@@ -12,6 +14,7 @@ import { ClientActivityReconcileCron } from './jobs/client-activity-reconcile.cr
 import { ClientActivityService } from './services/client-activity.service.js';
 import { ClientListService } from './services/client-list.service.js';
 import { ClientsService } from './services/clients.service.js';
+import { ClientReferralViewService } from './services/client-referral-view.service.js';
 import { ClientAcquisitionSubscriber } from './subscribers/client-acquisition.subscriber.js';
 import { ClientActivitySubscriber } from './subscribers/client-activity.subscriber.js';
 
@@ -20,6 +23,8 @@ import { ClientActivitySubscriber } from './subscribers/client-activity.subscrib
     BookingsAggregatesModule,
     OrdersAggregatesModule,
     LocationModule,
+    BonusProgramModule,
+    LoyaltyModule,
     ExportModule,
     I18nModule,
   ],
@@ -27,6 +32,7 @@ import { ClientActivitySubscriber } from './subscribers/client-activity.subscrib
   providers: [
     ClientsService,
     ClientListService,
+    ClientReferralViewService,
     ClientAcquisitionSubscriber,
     ClientActivitySubscriber,
     ClientActivityService,

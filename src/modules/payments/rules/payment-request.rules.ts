@@ -1,4 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -16,8 +17,8 @@ function splitInvalid(): AppException {
 }
 
 /**
- * Certificates of a request: each account once, amounts above 0. Neither a method nor a
- * certificate, or a one-click `expectedAmount` with certificates: 400 PAYMENT_SPLIT_INVALID.
+ * Certificates of a request: each account once, amounts above 0. Neither a method nor an
+ * account part, or a one-click `expectedAmount` with one: 400 PAYMENT_SPLIT_INVALID.
  */
 function requestCertificates(input: PaymentIntentInput): CertificatePart[] {
   const certificates = (input.certificates ?? []).map((part) => ({
@@ -28,11 +29,22 @@ function requestCertificates(input: PaymentIntentInput): CertificatePart[] {
   if (
     ids.size !== certificates.length ||
     certificates.some((part) => part.amount.lte(0)) ||
-    (input.method == null && certificates.length === 0) ||
+    (input.method == null && certificates.length === 0 && input.bonus == null) ||
     (certificates.length > 0 && input.expectedAmount != null)
   )
     throw splitInvalid();
   return certificates;
+}
+
+/**
+ * Bonuses of a request (docs/loyalty-stage2-api.md, section 6): whole, at least 1; with a
+ * one-click `expectedAmount`: 400 PAYMENT_SPLIT_INVALID.
+ */
+function requestBonus(input: PaymentIntentInput): Prisma.Decimal | null {
+  if (input.bonus == null) return null;
+  if (!Number.isInteger(input.bonus) || input.bonus < 1 || input.expectedAmount != null)
+    throw splitInvalid();
+  return MoneyUtils.decimal(input.bonus);
 }
 
 /**
@@ -50,6 +62,7 @@ export function paymentRequest(
     cashAmount: input.cashAmount ?? null,
     cardAmount: input.cardAmount ?? null,
     certificates,
+    bonus: requestBonus(input),
     occurredAt,
     ...paymentExpectations(input),
   };

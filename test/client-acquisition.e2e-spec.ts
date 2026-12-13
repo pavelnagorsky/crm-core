@@ -81,7 +81,7 @@ describe.skipIf(!url)('Client acquisition projection on PostgreSQL', () => {
     const publisher = new DomainEventPublisher({} as never);
     const subscriber = new ClientAcquisitionSubscriber(
       inTx,
-      new ClientsService(inTx, publisher),
+      new ClientsService(inTx, publisher, new ClientAcquisitionReadService(inTx)),
       new ClientAcquisitionReadService(inTx),
     );
     const bus = new DomainEventTestBus(tx, [subscriber]);
@@ -132,6 +132,7 @@ describe.skipIf(!url)('Client acquisition projection on PostgreSQL', () => {
       clientId: string,
       createdAt: string,
       trafficSource: TrafficSource | null,
+      referredById: string | null = null,
     ) => {
       const created = await tx.booking.create({
         data: {
@@ -143,6 +144,7 @@ describe.skipIf(!url)('Client acquisition projection on PostgreSQL', () => {
           status: BookingStatus.CONFIRMED,
           channel: BookingChannel.MANUAL,
           trafficSource,
+          referredById,
           clientFirstName: 'Maria',
           clientLastName: 'Test',
           createdAt: new Date(createdAt),
@@ -364,6 +366,28 @@ describe.skipIf(!url)('Client acquisition projection on PostgreSQL', () => {
         acquisitionSourceDetail: 'вывеска',
         acquisitionSourceFromBooking: false,
       });
+    });
+  });
+
+  it('the referrer of the first booking goes to a client without one, never replacing it', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const { bus, client, booking } = await world(tx);
+      const anna = await client();
+      const olga = await client();
+      const maria = await client();
+      await booking(maria.id, '2026-11-01T09:00:00Z', TrafficSource.REFERRAL, anna.id);
+      await bus.drain();
+      expect(
+        await tx.client.findUniqueOrThrow({
+          where: { id: maria.id },
+          select: { referredById: true, referralRewardState: true },
+        }),
+      ).toEqual({ referredById: anna.id, referralRewardState: 'PENDING' });
+
+      // A later booking with another referrer does not move it.
+      await booking(maria.id, '2026-11-05T09:00:00Z', TrafficSource.REFERRAL, olga.id);
+      await bus.drain();
+      expect((await tx.client.findUniqueOrThrow({ where: { id: maria.id } })).referredById).toBe(anna.id);
     });
   });
 });
