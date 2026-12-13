@@ -641,4 +641,81 @@ describe('EmailRenderer', () => {
       expect(email.html).toContain('Сертификат действует до 24 мая 2027');
     });
   });
+
+  describe('bonus emails', () => {
+    const base = {
+      brandName: 'Салон',
+      recipientFirstName: 'Ольга',
+      link: 'https://klendo.by/b/salon',
+    };
+
+    it('earned: the amount, the balance and its money value', () => {
+      const email = renderer.render(EmailTemplate.BONUS_EARNED, {
+        ...base,
+        amount: '45 бонусов',
+        balance: '320 бонусов',
+        balanceMoney: '3,20 BYN',
+      });
+      expect(email.subject).toBe('Салон - Вам начислено 45 бонусов');
+      expect(email.html).toContain('320 бонусов');
+      expect(email.html).toContain('3,20 BYN');
+      expect(email.html).toContain('href="https://klendo.by/b/salon"');
+      expect(email.html).toContain('>Ольга</strong>');
+    });
+
+    it('earned without a money value and a booking page shows neither', () => {
+      const email = renderer.render(EmailTemplate.BONUS_EARNED, {
+        ...base,
+        link: null,
+        amount: '45 бонусов',
+        balance: '320 бонусов',
+        balanceMoney: null,
+      });
+      expect(email.html).not.toContain('Это примерно');
+      expect(email.html).not.toContain('Записаться');
+    });
+
+    it('referral names the friend', () => {
+      const email = renderer.render(EmailTemplate.BONUS_REFERRAL, {
+        ...base,
+        amount: '100 бонусов',
+        friend: 'Мария',
+        balance: '420 бонусов',
+        balanceMoney: '4,20 BYN',
+      });
+      expect(email.subject).toBe('Салон - Дарим вам 100 бонусов за рекомендацию');
+      expect(email.html).toContain('Мария');
+    });
+
+    it('expiring shows the balance and the burn day', () => {
+      const email = renderer.render(EmailTemplate.BONUS_EXPIRING, {
+        ...base,
+        balance: '320 бонусов',
+        balanceMoney: '3,20 BYN',
+        date: '18 декабря 2026',
+      });
+      expect(email.subject).toBe('Салон - У вас 320 бонусов до 18 декабря 2026');
+      expect(email.html).toContain('Успейте до 18 декабря 2026');
+    });
+
+    it('level up and level expiring show the level, the reward and the date', () => {
+      const up = renderer.render(EmailTemplate.LEVEL_UP, {
+        ...base,
+        level: 'Золото',
+        reward: 'скидка 5% на услуги',
+        date: '18 декабря 2027',
+      });
+      expect(up.subject).toBe('Салон - Ваш новый уровень - Золото');
+      expect(up.html).toContain('скидка 5% на услуги');
+      const expiring = renderer.render(EmailTemplate.LEVEL_EXPIRING, {
+        ...base,
+        level: 'Золото',
+        reward: 'скидка 5% на услуги',
+        remaining: '120 BYN',
+        date: '18 декабря 2027',
+      });
+      expect(expiring.subject).toBe('Салон - Сохраните уровень Золото до 18 декабря 2027');
+      expect(expiring.html).toContain('120 BYN');
+    });
+  });
 });

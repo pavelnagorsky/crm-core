@@ -47,4 +47,34 @@ export class SmsEventNotificationsDto {
       'The abonement expires in 14 days with visits left, to the client of the abonement; off by default',
   })
   abonementExpiring: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description: 'Bonuses for a purchase or the first visit; off by default (SMS cost money)',
+  })
+  bonusEarned: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description: 'The referrer got bonuses for the first visit of a new client; off by default',
+  })
+  bonusReferral: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description: 'Bonuses burn in 14 days without visits; off by default',
+  })
+  bonusExpiring: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description: 'The client reached a higher level; off by default',
+  })
+  levelUp: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description: 'The level is reviewed in 14 days and the client still has to buy to keep it; off by default',
+  })
+  levelExpiring: SmsEventNotificationDto;
 }

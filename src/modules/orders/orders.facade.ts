@@ -13,6 +13,8 @@ import { OrderProductItemDto } from './dto/order-product-item.dto.js';
 import { OrderItemsConfirmed } from './events/order.events.js';
 import { BookingOrderProducts } from './interfaces/booking-order-products.interface.js';
 import { DraftProductsAdded } from './interfaces/draft-products-added.interface.js';
+import { OrderLineTitles } from './interfaces/order-line-titles.interface.js';
+import { OrderLineTitlesRefs } from './interfaces/order-line-titles-refs.interface.js';
 import { OrderPurchaseLines } from './interfaces/order-purchase-lines.interface.js';
 import { OrderSoldLines } from './interfaces/order-sold-lines.interface.js';
 import { OrderTransition } from './interfaces/order-transition.interface.js';
@@ -89,6 +91,11 @@ export class OrdersFacade {
   ): Promise<OrderPurchaseLines | null> {
     const order = await this.persistence.findAnyInTransaction(tx, ref);
     return order ? orderPurchaseLines(order) : null;
+  }
+
+  /** Titles of the confirmed lines of visit orders and sales: the bonus journal shows what was bought. */
+  lineTitles(refs: OrderLineTitlesRefs): Promise<OrderLineTitles> {
+    return this.persistence.lineTitles(refs);
   }
 
   addDraftProductsToBookingOrder(

@@ -95,6 +95,20 @@ export interface DocumentMessages {
     clientName: string;
     clientPhone: string;
   };
+  bonusAccounts: {
+    sheet: string;
+    clientName: string;
+    clientPhone: string;
+    level: string;
+    levelReviewOn: string;
+    balance: string;
+    burnOn: string;
+    spend12m: string;
+    nextLevel: string;
+    nextLevelRemaining: string;
+    lastVisitDay: string;
+    lastVisitLocation: string;
+  };
   clients: {
     sheet: string;
     firstName: string;

@@ -31,6 +31,16 @@ export class BonusProgramFacade {
     });
   }
 
+  /** Brands whose program is on: the daily bonus job walks them. */
+  async enabledBrandIds(): Promise<string[]> {
+    const rows = await this.db.loyaltyBonusProgram.findMany({
+      where: { enabled: true },
+      select: { brandId: true },
+      orderBy: { brandId: 'asc' },
+    });
+    return rows.map((row) => row.brandId);
+  }
+
   /**
    * Writes the whole program: the columns, the levels of the plan at their places, the dropped
    * levels deleted. The caller holds the program lock and has moved accounts off the dropped

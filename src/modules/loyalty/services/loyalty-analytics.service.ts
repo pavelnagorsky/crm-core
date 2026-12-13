@@ -182,6 +182,7 @@ export class LoyaltyAnalyticsService {
   async redeemedHere(
     range: CertificateLedgerRange,
     client: Prisma.TransactionClient = this.db,
+    type: typeof LoyaltyAccountType.CERTIFICATE | typeof LoyaltyAccountType.BONUS = LoyaltyAccountType.CERTIFICATE,
   ): Promise<CertificateRedeemedHere> {
     const rows = await client.$queryRaw<
       Array<{ amount: string; paymentsCount: bigint }>
@@ -199,7 +200,7 @@ export class LoyaltyAnalyticsService {
       JOIN "LoyaltyAccount" a ON a."id" = e."accountId"
       WHERE e."locationId" = ${range.locationId}
         AND ${activeLocationSql(Prisma.sql`e."locationId"`)}
-        AND a."type"::text = ${LoyaltyAccountType.CERTIFICATE}
+        AND a."type"::text = ${type}
         AND e."kind"::text IN (${Prisma.join([
           LoyaltyEntryKind.REDEEM,
           LoyaltyEntryKind.REDEEM_REVERSAL,
@@ -212,6 +213,27 @@ export class LoyaltyAnalyticsService {
       amount: MoneyUtils.decimal(rows[0]?.amount),
       paymentsCount: Number(rows[0]?.paymentsCount ?? 0),
     };
+  }
+
+  /**
+   * Bonuses earned for the purchases of the location in the period: EARN lines net, by the
+   * moment of each line (docs/loyalty-stage2-api.md, section 13).
+   */
+  async bonusEarnedHere(
+    range: CertificateLedgerRange,
+    client: Prisma.TransactionClient = this.db,
+  ): Promise<number> {
+    const rows = await client.$queryRaw<Array<{ amount: string }>>(Prisma.sql`
+      SELECT COALESCE(SUM(e."amount"), 0)::text AS amount
+      FROM "LoyaltyEntry" e
+      JOIN "LoyaltyPurchase" p ON p."id" = e."purchaseId"
+      WHERE p."locationId" = ${range.locationId}
+        AND ${activeLocationSql(Prisma.sql`p."locationId"`)}
+        AND e."kind"::text = ${LoyaltyEntryKind.EARN}
+        AND e."occurredAt" >= ${utc(range.from)}
+        AND e."occurredAt" < ${utc(range.to)}
+    `);
+    return Number(rows[0]?.amount ?? 0);
   }
 
   /**
@@ -244,7 +266,7 @@ export class LoyaltyAnalyticsService {
 
   /**
    * The loyalty adjustment of the dashboard revenue of the location in the period: certificate
-   * and abonement sales - certificate redemptions - money paid back at a void. Negative when more
+   * and abonement sales - certificate and bonus payments - money paid back at a void. Negative when more
    * was redeemed than sold. A visit paid by an abonement is no revenue: the sale was.
    */
   async revenue(
@@ -324,8 +346,9 @@ export class LoyaltyAnalyticsService {
    * Unsigned rows `(part, type, at, amount)` of the three parts of the adjustment, by the moment
    * each    * happened (`occurredAt`):
    *  - SALE: ISSUE lines of the location; a sale voided as a whole (its order VOIDED) is not revenue.
-   *  - REDEEMED: active CERTIFICATE payment records minus active refunds to certificates (the
+   *  - REDEEMED: active CERTIFICATE and BONUS payment records minus their active refunds (the
    *    journal records, so a replaced or cancelled payment is gone from the period it was in).
+   *    Bonuses are no revenue (docs/loyalty-stage2-api.md, section 13), like certificate redemptions.
    *  - SALE also: CONFIRMED ABONEMENT lines of the sales of the location, by the `occurredAt` of the line.
    *  - VOID_REFUND: `refundAmount` of the VOID lines of certificates and abonements sold at the location, by
    *    the line date: money paid back at a void, the same with payment tracking on or off. REFUND
@@ -369,7 +392,7 @@ export class LoyaltyAnalyticsService {
       FROM "Payment" p
       WHERE p."locationId" = ${range.locationId}
         AND ${activeLocationSql(Prisma.sql`p."locationId"`)}
-        AND p."method"::text = 'CERTIFICATE'
+        AND p."method"::text IN ('CERTIFICATE', 'BONUS')
         AND p."voidedAt" IS NULL
         AND p."occurredAt" >= ${utc(range.from)}
         AND p."occurredAt" < ${utc(range.to)}

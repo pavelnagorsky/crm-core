@@ -48,3 +48,28 @@ export function levelForSpend<T extends Pick<LoyaltyLevel, 'threshold'>>(
   for (const level of levels) if (level.threshold.lte(spend)) found = level;
   return found;
 }
+
+/**
+ * Purchases that will still count on the review day if the client buys nothing more
+ * (docs/loyalty-stage2-api.md, section 4, `keepRemaining`): days in (reviewOn - 12 months, today].
+ */
+export function keepWindow(
+  reviewOn: string,
+  today: string,
+  countPurchasesFrom: Date,
+  timezone: string,
+): BonusLevelWindow {
+  return {
+    from: levelWindow(reviewOn, countPurchasesFrom, timezone).from,
+    to: levelWindow(today, countPurchasesFrom, timezone).to,
+  };
+}
+
+/** What is left to keep a level: its threshold minus the sum that stays to the review day, not below 0. */
+export function keepRemaining(
+  threshold: Prisma.Decimal,
+  spend: Prisma.Decimal,
+): Prisma.Decimal {
+  const left = threshold.minus(spend);
+  return left.gt(0) ? left : new Prisma.Decimal(0);
+}

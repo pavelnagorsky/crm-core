@@ -5,6 +5,7 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
 import {
   SMS_ABONEMENT_KINDS,
+  SMS_BONUS_KINDS,
   SMS_CERTIFICATE_KINDS,
   SMS_DEFAULT_TEXTS,
   SmsTextKind,
@@ -94,6 +95,21 @@ export class ClientNotificationsService {
       smsAbonementExpiring: false,
       emailAbonementExpiring: dto.email.abonementExpiring,
       textAbonementExpiring: null,
+      smsBonusEarned: false,
+      smsBonusReferral: false,
+      smsBonusExpiring: false,
+      smsLevelUp: false,
+      smsLevelExpiring: false,
+      emailBonusEarned: dto.email.bonusEarned,
+      emailBonusReferral: dto.email.bonusReferral,
+      emailBonusExpiring: dto.email.bonusExpiring,
+      emailLevelUp: dto.email.levelUp,
+      emailLevelExpiring: dto.email.levelExpiring,
+      textBonusEarned: null,
+      textBonusReferral: null,
+      textBonusExpiring: null,
+      textLevelUp: null,
+      textLevelExpiring: null,
       textReminder: storedText(
         dto.reminderText,
         SmsMessageKind.REMINDER,
@@ -153,5 +169,6 @@ function storedText(
 function textFamily(kind: SmsTextKind): SmsTextFamily {
   if (SMS_CERTIFICATE_KINDS.includes(kind)) return SmsTextFamily.CERTIFICATE;
   if (SMS_ABONEMENT_KINDS.includes(kind)) return SmsTextFamily.ABONEMENT;
+  if (SMS_BONUS_KINDS.includes(kind)) return SmsTextFamily.BONUS;
   return SmsTextFamily.BOOKING;
 }

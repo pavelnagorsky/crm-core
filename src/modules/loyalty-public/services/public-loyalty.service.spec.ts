@@ -41,6 +41,8 @@ function location(id: string, overrides: Record<string, unknown> = {}) {
     addressLine: 'пр. Независимости, 1',
     phone: '+375291112233',
     bookingVisibility: 'PUBLIC',
+    timezone: 'Europe/Minsk',
+    currency: 'BYN',
     ...overrides,
   };
 }
@@ -77,6 +79,8 @@ function setup() {
   const clients = { findByPhoneForBooking: vi.fn() };
   const phoneTokens = { resolve: vi.fn().mockResolvedValue('+375291112233') };
   const abonements = { usableForClient: vi.fn().mockResolvedValue([]) };
+  const bonusProgram = { find: vi.fn().mockResolvedValue(null) };
+  const bonusLedger = { bonusTimelineOf: vi.fn().mockResolvedValue(null) };
   const service = new PublicLoyaltyService(
     loyalty as unknown as LoyaltyFacade,
     abonements as never,
@@ -85,6 +89,8 @@ function setup() {
     bookingPages as never,
     clients as never,
     phoneTokens as never,
+    bonusProgram as never,
+    bonusLedger as never,
   );
   return {
     service,
@@ -95,6 +101,8 @@ function setup() {
     bookingPages,
     clients,
     phoneTokens,
+    bonusProgram,
+    bonusLedger,
   };
 }
 
@@ -141,6 +149,8 @@ describe('PublicLoyaltyService.me', () => {
         },
       ],
       abonements: [],
+      bonus: null,
+      level: null,
     });
   });
 
@@ -183,6 +193,8 @@ describe('PublicLoyaltyService.me', () => {
     await expect(service.me('l1', 'token')).resolves.toEqual({
       certificates: [],
       abonements: [],
+      bonus: null,
+      level: null,
     });
     expect(loyalty.findUsableForClient).not.toHaveBeenCalled();
   });
@@ -194,6 +206,45 @@ describe('PublicLoyaltyService.me', () => {
     await expect(service.me('l1', 'token')).resolves.toEqual({
       certificates: [],
       abonements: [],
+      bonus: null,
+      level: null,
+    });
+  });
+
+  it('shows the bonuses and the level of an enabled program', async () => {
+    const { service, clients, bonusProgram, bonusLedger } = setup();
+    clients.findByPhoneForBooking.mockResolvedValue({ id: 'client-1' });
+    const level = (id: string, sortOrder: number) => ({
+      id,
+      sortOrder,
+      name: id === 'gold' ? 'Золото' : 'Базовый',
+      rewardType: 'DISCOUNT',
+      servicesPercent: new Prisma.Decimal(id === 'gold' ? 10 : 0),
+      productsPercent: new Prisma.Decimal(0),
+    });
+    bonusProgram.find.mockResolvedValue({
+      enabled: true,
+      enabledAt: new Date('2026-01-01T00:00:00.000Z'),
+      expiryDays: 180,
+      levels: [level('base', 0), level('gold', 1)],
+    });
+    bonusLedger.bonusTimelineOf.mockResolvedValue({
+      balance: 120,
+      levelId: 'gold',
+      levelReviewOn: new Date('2027-03-14T00:00:00.000Z'),
+      lastActivityOn: new Date('2026-12-01T00:00:00.000Z'),
+      createdAt: new Date('2026-02-01T09:00:00.000Z'),
+    });
+
+    const me = await service.me('l1', 'token');
+
+    expect(me.bonus).toEqual({ balance: 120, burnOn: '2027-05-30' });
+    expect(me.level).toEqual({
+      name: 'Золото',
+      rewardType: 'DISCOUNT',
+      servicesPercent: '10.00',
+      productsPercent: '0.00',
+      reviewOn: '2027-03-14',
     });
   });
 

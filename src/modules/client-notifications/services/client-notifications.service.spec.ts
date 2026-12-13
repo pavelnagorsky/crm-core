@@ -22,6 +22,11 @@ function dto(
       certificateRedeemed: true,
       certificateExpiring: true,
       abonementExpiring: true,
+      bonusEarned: false,
+      bonusReferral: true,
+      bonusExpiring: true,
+      levelUp: true,
+      levelExpiring: true,
     },
     sms: {
       selfBooked: event(null, true),
@@ -34,6 +39,11 @@ function dto(
       certificateRedeemed: event(),
       certificateExpiring: event(),
       abonementExpiring: event(),
+      bonusEarned: event(),
+      bonusReferral: event(),
+      bonusExpiring: event(),
+      levelUp: event(),
+      levelExpiring: event(),
     },
     reminders: [
       { enabled: true, kind: SmsReminderKind.DAYS_AT_TIME, days: 1, time: '12:00', hours: 5 },

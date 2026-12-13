@@ -21,7 +21,7 @@ import { BonusProgramUpdated, LevelChanged } from '../events/bonus.events.js';
 import { BonusProgramData } from '../interfaces/bonus-program-data.interface.js';
 import { BonusProgramView } from '../interfaces/bonus-program-view.interface.js';
 import { BonusProgramWithLevels } from '../interfaces/bonus-program-with-levels.interface.js';
-import { BrandBonusLocale } from '../interfaces/brand-bonus-locale.interface.js';
+import { BrandBonusLocale } from '../program/interfaces/brand-bonus-locale.interface.js';
 import { BonusProgramFacade } from '../program/bonus-program.facade.js';
 import { addMonthsToDay, levelWindow } from '../rules/bonus-level.rules.js';
 import {
@@ -30,7 +30,7 @@ import {
   planLevels,
   programAuditSnapshot,
 } from '../rules/bonus-program.rules.js';
-import { brandBonusLocale } from '../rules/brand-bonus-locale.rules.js';
+import { brandBonusLocale } from '../program/rules/brand-bonus-locale.rules.js';
 import { LoyaltyPurchasesService } from './loyalty-purchases.service.js';
 
 /** Advisory lock scope of a program save and of each batch of its level recount. */

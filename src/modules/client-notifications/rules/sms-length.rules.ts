@@ -2,9 +2,11 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import {
   SMS_ABONEMENT_NAME_RESERVE,
   SMS_ABONEMENT_TEXT_VARIABLES,
+  SMS_BONUS_TEXT_VARIABLES,
   SMS_BOOKING_TEXT_VARIABLES,
   SMS_CERTIFICATE_TEXT_VARIABLES,
   SMS_CLIENT_NAME_RESERVE,
+  SMS_LEVEL_NAME_RESERVE,
   SMS_MAX_GSM,
   SMS_MAX_UCS2,
 } from '../constants/sms-text.constants.js';
@@ -114,10 +116,35 @@ export function worstCaseAbonementText(
   });
 }
 
+/**
+ * The text about bonuses with the longest values it may get: the longest of a bonus count with its
+ * noun and a money label for {amount}, a seven-digit balance, a level name of the reserve length, a
+ * fractional discount, a first name of the client name reserve, a full date, the real link.
+ */
+export function worstCaseBonusText(
+  template: string,
+  context: SmsLengthContext,
+): string {
+  const bonuses = '100 000 бонусов';
+  const money = MoneyUtils.formatCurrencyShort(CERTIFICATE_AMOUNT_WORST, context.currency);
+  return renderSmsText(template, {
+    salon: context.salon,
+    amount: money.length > bonuses.length ? money : bonuses,
+    balance: '9 999 999',
+    balanceText: '9 999 999 бонусов',
+    date: '00.00.0000',
+    level: 'Ж'.repeat(SMS_LEVEL_NAME_RESERVE),
+    reward: 'скидка 99,99% на услуги',
+    friend: CLIENT_NAME_WORST,
+    link: context.link,
+  });
+}
+
 const KNOWN_VARIABLES: Record<SmsTextFamily, readonly string[]> = {
   [SmsTextFamily.BOOKING]: SMS_BOOKING_TEXT_VARIABLES,
   [SmsTextFamily.CERTIFICATE]: SMS_CERTIFICATE_TEXT_VARIABLES,
   [SmsTextFamily.ABONEMENT]: SMS_ABONEMENT_TEXT_VARIABLES,
+  [SmsTextFamily.BONUS]: SMS_BONUS_TEXT_VARIABLES,
 };
 
 const WORST_CASE: Record<
@@ -127,6 +154,7 @@ const WORST_CASE: Record<
   [SmsTextFamily.BOOKING]: worstCaseText,
   [SmsTextFamily.CERTIFICATE]: worstCaseCertificateText,
   [SmsTextFamily.ABONEMENT]: worstCaseAbonementText,
+  [SmsTextFamily.BONUS]: worstCaseBonusText,
 };
 
 /** Why the template cannot be saved, or null. */

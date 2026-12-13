@@ -11,6 +11,7 @@ import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { Permissions } from '../../auth/decorators/permissions.decorator.js';
 import { DashboardRangeDto } from '../dto/dashboard-range.dto.js';
+import { BonusAnalyticsDto } from '../dto/bonus-analytics.dto.js';
 import { LoyaltyAnalyticsDto } from '../dto/loyalty-analytics.dto.js';
 import { LocationLoyaltyAnalyticsService } from '../services/loyalty-analytics.service.js';
 
@@ -39,5 +40,24 @@ export class LoyaltyAnalyticsController {
         await this.analytics.read(locationId, dto),
       ),
     );
+  }
+
+  @ApiOperation({
+    summary: 'Bonuses of the location over a period',
+    description:
+      'earned: EARN net for the purchases of this location; spent: paid with bonuses at this location, net of reversals and refunds. compareWithPrevious is ignored.',
+  })
+  @ApiOkResponse({ type: ApiResponse(BonusAnalyticsDto) })
+  @ApiBadRequestResponse({
+    description: 'DASHBOARD_CUSTOM_RANGE_REQUIRED or _INVALID',
+  })
+  @Permissions(Read(Claim.ANALYTICS_LOCATION))
+  @Get('bonuses')
+  async bonuses(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Query() dto: DashboardRangeDto,
+  ): Promise<BaseResponseDto<BonusAnalyticsDto>> {
+    const { range, movement } = await this.analytics.bonuses(locationId, dto);
+    return BaseResponseDto.success(BonusAnalyticsDto.from(range, movement));
   }
 }

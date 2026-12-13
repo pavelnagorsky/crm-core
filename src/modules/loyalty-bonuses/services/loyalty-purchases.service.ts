@@ -89,6 +89,16 @@ export class LoyaltyPurchasesService {
     return row._sum.spendAmount ?? new Prisma.Decimal(0);
   }
 
+  /** Clients of the brand with active purchases in the window: the reach of the bonus notices. */
+  async activeClientIds(brandId: string, window: BonusLevelWindow): Promise<string[]> {
+    const rows = await this.db.loyaltyPurchase.findMany({
+      where: activeIn(brandId, window),
+      distinct: ['clientId'],
+      select: { clientId: true },
+    });
+    return rows.map((row) => row.clientId);
+  }
+
   /** occurredAt of the client's last active purchase in the brand; null without one. */
   async lastActiveAt(tx: Tx, brandId: string, clientId: string): Promise<Date | null> {
     const row = await tx.loyaltyPurchase.aggregate({
@@ -96,6 +106,16 @@ export class LoyaltyPurchasesService {
       _max: { occurredAt: true },
     });
     return row._max.occurredAt;
+  }
+
+  /** The location of the client's last active purchase in the brand; null without one. */
+  async lastActiveLocationId(tx: Tx, brandId: string, clientId: string): Promise<string | null> {
+    const row = await tx.loyaltyPurchase.findFirst({
+      where: { brandId, clientId, active: true },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      select: { locationId: true },
+    });
+    return row?.locationId ?? null;
   }
 
   /** Clients with an active purchase in the window. */

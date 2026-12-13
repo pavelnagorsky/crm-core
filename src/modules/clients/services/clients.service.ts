@@ -254,6 +254,27 @@ export class ClientsService {
     return new Map(rows.map((row) => [row.id, row]));
   }
 
+  /** Clients of the brand among these ids with their names and contacts, by id; others are absent. */
+  async contactsInBrand(
+    brandId: string,
+    clientIds: readonly string[],
+  ): Promise<Map<string, Pick<Client, 'id' | 'firstName' | 'lastName' | 'phone' | 'email'>>> {
+    if (!clientIds.length) return new Map();
+    const rows = await this.db.client.findMany({
+      where: { brand: ACTIVE_BRAND_WHERE, brandId, id: { in: [...new Set(clientIds)] } },
+      select: { id: true, firstName: true, lastName: true, phone: true, email: true },
+    });
+    return new Map(rows.map((row) => [row.id, row]));
+  }
+
+  /** How many of these clients of the brand have an email. */
+  countWithEmail(brandId: string, clientIds: readonly string[]): Promise<number> {
+    if (!clientIds.length) return Promise.resolve(0);
+    return this.db.client.count({
+      where: { brandId, id: { in: [...new Set(clientIds)] }, email: { not: null } },
+    });
+  }
+
   async findById(clientId: string): Promise<Client> {
     const client = await this.db.client.findUnique({
       where: { brand: ACTIVE_BRAND_WHERE, id: clientId },

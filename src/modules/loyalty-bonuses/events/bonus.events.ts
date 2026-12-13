@@ -1,4 +1,5 @@
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
+import type { BonusAdjustmentKind } from '../enums/bonus-adjustment-kind.enum.js';
 import type { LevelChangeReason } from '../enums/level-change-reason.enum.js';
 
 /**
@@ -38,7 +39,7 @@ export const ReferralRewarded = defineDomainEvent<{
 /** Granted or deducted by hand; `amount` is what was taken in fact for a deduction. */
 export const BonusesAdjusted = defineDomainEvent<{
   accountId: string;
-  kind: 'GRANT' | 'DEDUCT';
+  kind: BonusAdjustmentKind;
   amount: number;
   balance: number;
   notify: boolean;

@@ -63,4 +63,34 @@ export class UpdateSmsEventNotificationsDto {
   @ValidateNested()
   @Type(() => UpdateSmsEventNotificationDto)
   abonementExpiring: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  bonusEarned: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  bonusReferral: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  bonusExpiring: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  levelUp: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  levelExpiring: UpdateSmsEventNotificationDto;
 }

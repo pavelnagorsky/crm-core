@@ -97,10 +97,9 @@ describe('smsTextProblem', () => {
       SmsMessageKind.REVIEW_REQUEST,
     ];
     for (const [kind, text] of Object.entries(SMS_DEFAULT_TEXTS)) {
-      // Bonus texts get their variables and check with the bonus notices (step 5).
-      if (SMS_BONUS_KINDS.some((item) => item === kind)) continue;
       const certificate = SMS_CERTIFICATE_KINDS.some((item) => item === kind);
       const abonement = SMS_ABONEMENT_KINDS.some((item) => item === kind);
+      const bonus = SMS_BONUS_KINDS.some((item) => item === kind);
       expect(
         smsTextProblem(
           text,
@@ -109,10 +108,12 @@ describe('smsTextProblem', () => {
             ? SmsTextFamily.CERTIFICATE
             : abonement
               ? SmsTextFamily.ABONEMENT
-              : SmsTextFamily.BOOKING,
+              : bonus
+                ? SmsTextFamily.BONUS
+                : SmsTextFamily.BOOKING,
         ),
       ).toBeNull();
-      if (!withLink.includes(kind) && !certificate && !abonement)
+      if (!withLink.includes(kind) && !certificate && !abonement && !bonus)
         expect(smsLength(worstCaseText(text, context)).segments).toBe(1);
     }
     const reminder = SMS_DEFAULT_TEXTS[SmsMessageKind.REMINDER];

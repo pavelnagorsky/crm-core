@@ -20,6 +20,8 @@ import { orderInclude } from '../constants/order-include.constant.js';
 import { OrderSearchRequestDto } from '../dto/order-search-request.dto.js';
 import { OrderStatusCountsRequestDto } from '../dto/order-status-counts-request.dto.js';
 import { OrderSearchOrderBy } from '../enums/order-search-order-by.enum.js';
+import { OrderLineTitles } from '../interfaces/order-line-titles.interface.js';
+import { OrderLineTitlesRefs } from '../interfaces/order-line-titles-refs.interface.js';
 import { OrderStatusCount } from '../interfaces/order-status-count.interface.js';
 import { BookingOrderProducts } from '../interfaces/booking-order-products.interface.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
@@ -380,6 +382,40 @@ export class OrderPersistenceService {
       }
     }
     return where;
+  }
+
+  /**
+   * Titles of the confirmed lines of visit orders (by booking id) and sales (by order id), in line
+   * order; an order without such lines is absent.
+   */
+  async lineTitles(refs: OrderLineTitlesRefs): Promise<OrderLineTitles> {
+    const byBooking = new Map<string, string[]>();
+    const byOrder = new Map<string, string[]>();
+    if (!refs.bookingIds.length && !refs.orderIds.length) return { byBooking, byOrder };
+    const orders = await this.db.order.findMany({
+      where: {
+        OR: [
+          ...(refs.bookingIds.length ? [{ bookingId: { in: [...refs.bookingIds] } }] : []),
+          ...(refs.orderIds.length ? [{ id: { in: [...refs.orderIds] } }] : []),
+        ],
+      },
+      select: {
+        id: true,
+        bookingId: true,
+        items: {
+          where: { status: OrderItemStatus.CONFIRMED },
+          select: { title: true },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+    for (const order of orders) {
+      const titles = order.items.map((item) => item.title);
+      if (!titles.length) continue;
+      if (order.bookingId) byBooking.set(order.bookingId, titles);
+      byOrder.set(order.id, titles);
+    }
+    return { byBooking, byOrder };
   }
 
   private async findExisting(

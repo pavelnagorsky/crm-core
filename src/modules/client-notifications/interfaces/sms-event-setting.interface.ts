@@ -13,7 +13,12 @@ export interface SmsEventSetting {
     | 'reviewRequest'
     | 'certificateRedeemed'
     | 'certificateExpiring'
-    | 'abonementExpiring';
+    | 'abonementExpiring'
+    | 'bonusEarned'
+    | 'bonusReferral'
+    | 'bonusExpiring'
+    | 'levelUp'
+    | 'levelExpiring';
   kind: SmsTextKind;
   toggle: keyof ClientNotificationsFormRow & `sms${string}`;
   text: keyof ClientNotificationsFormRow & `text${string}`;

@@ -1,7 +1,7 @@
 import { SmsMessageKind } from '@prisma/client';
 import { SmsEventSetting } from '../interfaces/sms-event-setting.interface.js';
 
-/** The event rows of the «Клиентам» table, in screen order; the review request, certificate and abonement rows are last. */
+/** The event rows of the «Клиентам» table, in screen order; the review request, certificate, abonement, bonus and level rows are last. */
 export const SMS_EVENT_SETTINGS: readonly SmsEventSetting[] = [
   {
     key: 'selfBooked',
@@ -62,6 +62,36 @@ export const SMS_EVENT_SETTINGS: readonly SmsEventSetting[] = [
     kind: SmsMessageKind.ABONEMENT_EXPIRING,
     toggle: 'smsAbonementExpiring',
     text: 'textAbonementExpiring',
+  },
+  {
+    key: 'bonusEarned',
+    kind: SmsMessageKind.BONUS_EARNED,
+    toggle: 'smsBonusEarned',
+    text: 'textBonusEarned',
+  },
+  {
+    key: 'bonusReferral',
+    kind: SmsMessageKind.BONUS_REFERRAL,
+    toggle: 'smsBonusReferral',
+    text: 'textBonusReferral',
+  },
+  {
+    key: 'bonusExpiring',
+    kind: SmsMessageKind.BONUS_EXPIRING,
+    toggle: 'smsBonusExpiring',
+    text: 'textBonusExpiring',
+  },
+  {
+    key: 'levelUp',
+    kind: SmsMessageKind.LEVEL_UP,
+    toggle: 'smsLevelUp',
+    text: 'textLevelUp',
+  },
+  {
+    key: 'levelExpiring',
+    kind: SmsMessageKind.LEVEL_EXPIRING,
+    toggle: 'smsLevelExpiring',
+    text: 'textLevelExpiring',
   },
 ];
 

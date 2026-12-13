@@ -3,6 +3,10 @@ import { LoyaltyAccountType, LoyaltyEntryKind, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BonusAccountState } from '../interfaces/bonus-account-state.interface.js';
+import { BonusAccountTimeline } from '../interfaces/bonus-account-timeline.interface.js';
+import { BonusKeyedEntry } from '../interfaces/bonus-keyed-entry.interface.js';
+import { BonusNoticeAccount } from '../interfaces/bonus-notice-account.interface.js';
+import { BonusNoticeMarks } from '../interfaces/bonus-notice-marks.interface.js';
 import { BonusLinesResult } from '../interfaces/bonus-lines-result.interface.js';
 import { EntryLine } from '../interfaces/ledger-entry-line.interface.js';
 import { PurchaseBonusTotal } from '../interfaces/purchase-bonus-total.interface.js';
@@ -12,6 +16,20 @@ import { BonusAccountsService } from './bonus-accounts.service.js';
 import { LoyaltyJournalService } from './loyalty-journal.service.js';
 
 type Tx = Prisma.TransactionClient;
+
+const TIMELINE_SELECT = {
+  id: true,
+  brandId: true,
+  clientId: true,
+  balance: true,
+  levelId: true,
+  levelReachedOn: true,
+  levelReviewOn: true,
+  lastActivityOn: true,
+  expiringNoticeFor: true,
+  levelNoticeFor: true,
+  createdAt: true,
+} as const satisfies Prisma.LoyaltyAccountSelect;
 
 /**
  * Bonus lines of purchases (docs/loyalty-stage2-api.md, sections 3 and 7): EARN, WELCOME and
@@ -100,8 +118,9 @@ export class BonusLedgerService {
         kind: line.kind,
         amount: new Prisma.Decimal(amount),
         balanceAfter: new Prisma.Decimal(balance),
-        purchaseId: line.purchaseId,
+        purchaseId: line.purchaseId ?? null,
         referredClientId: line.referredClientId ?? null,
+        idempotencyKey: line.idempotencyKey ?? null,
         requestedAmount: amount === line.amount ? null : new Prisma.Decimal(line.amount),
       });
     }
@@ -202,4 +221,84 @@ export class BonusLedgerService {
       data: { lastActivityOn: day && TimeUtils.dateOnly(day) },
     });
   }
+
+  /** The bonus account of the client with its day columns; null without one. */
+  async timelineOf(
+    brandId: string,
+    clientId: string,
+    tx: Tx = this.db,
+  ): Promise<BonusAccountTimeline | null> {
+    const row = await tx.loyaltyAccount.findFirst({
+      where: { brandId, clientId, type: LoyaltyAccountType.BONUS },
+      select: TIMELINE_SELECT,
+    });
+    return row && timeline(row);
+  }
+
+  /** A bonus account with its client, for a notice; null when it is gone or not a bonus account. */
+  async noticeAccount(accountId: string, tx: Tx = this.db): Promise<BonusNoticeAccount | null> {
+    const row = await tx.loyaltyAccount.findFirst({
+      where: { id: accountId, type: LoyaltyAccountType.BONUS },
+      select: {
+        ...TIMELINE_SELECT,
+        client: { select: { firstName: true, lastName: true, phone: true, email: true } },
+      },
+    });
+    if (!row?.client) return null;
+    return { ...timeline(row), client: row.client };
+  }
+
+  /** Sets the notice marks: the client was told about this burn day or review day. */
+  async markNotices(tx: Tx, accountId: string, marks: BonusNoticeMarks): Promise<void> {
+    await tx.loyaltyAccount.update({
+      where: { id: accountId },
+      data: {
+        ...(marks.expiringNoticeFor
+          ? { expiringNoticeFor: TimeUtils.dateOnly(marks.expiringNoticeFor) }
+          : {}),
+        ...(marks.levelNoticeFor
+          ? { levelNoticeFor: TimeUtils.dateOnly(marks.levelNoticeFor) }
+          : {}),
+      },
+    });
+  }
+
+  /** GRANT and DEDUCT lines written with this request key on the brand's bonus accounts. */
+  async keyedEntries(tx: Tx, brandId: string, idempotencyKey: string): Promise<BonusKeyedEntry[]> {
+    const rows = await tx.loyaltyEntry.findMany({
+      where: {
+        idempotencyKey,
+        kind: { in: [LoyaltyEntryKind.GRANT, LoyaltyEntryKind.DEDUCT] },
+        account: { brandId, type: LoyaltyAccountType.BONUS },
+      },
+      select: {
+        accountId: true,
+        amount: true,
+        balanceAfter: true,
+        account: { select: { clientId: true } },
+      },
+    });
+    return rows.map((row) => ({
+      clientId: row.account.clientId!,
+      accountId: row.accountId,
+      amount: row.amount.toNumber(),
+      balanceAfter: row.balanceAfter.toNumber(),
+    }));
+  }
+}
+
+function timeline(row: {
+  id: string;
+  brandId: string;
+  clientId: string | null;
+  balance: Prisma.Decimal;
+  levelId: string | null;
+  levelReachedOn: Date | null;
+  levelReviewOn: Date | null;
+  lastActivityOn: Date | null;
+  expiringNoticeFor: Date | null;
+  levelNoticeFor: Date | null;
+  createdAt: Date;
+}): BonusAccountTimeline {
+  return { ...row, clientId: row.clientId!, balance: row.balance.toNumber() };
 }

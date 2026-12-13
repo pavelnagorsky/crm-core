@@ -37,4 +37,19 @@ export class SmsDefaultTextsDto {
 
   @ApiProperty({ type: String })
   ABONEMENT_EXPIRING: string;
+
+  @ApiProperty({ type: String })
+  BONUS_EARNED: string;
+
+  @ApiProperty({ type: String })
+  BONUS_REFERRAL: string;
+
+  @ApiProperty({ type: String })
+  BONUS_EXPIRING: string;
+
+  @ApiProperty({ type: String })
+  LEVEL_UP: string;
+
+  @ApiProperty({ type: String })
+  LEVEL_EXPIRING: string;
 }

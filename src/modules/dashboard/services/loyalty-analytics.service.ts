@@ -4,6 +4,7 @@ import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { CertificateMovement } from '../../loyalty/interfaces/certificate-movement.interface.js';
 import { totalMovement } from '../../loyalty/rules/certificate-movement.rules.js';
 import { DashboardRangeDto } from '../dto/dashboard-range.dto.js';
+import { LocationBonusAnalytics } from '../interfaces/location-bonus-analytics.interface.js';
 import { LoyaltyAnalytics } from '../interfaces/loyalty-analytics.interface.js';
 import { LoyaltyReportFactory } from '../factories/loyalty-report.factory.js';
 import { DashboardRangeService } from './dashboard-range.service.js';
@@ -16,6 +17,17 @@ export class LocationLoyaltyAnalyticsService {
     private readonly loyalty: LoyaltyFacade,
     private readonly reports: LoyaltyReportFactory,
   ) {}
+
+  /** The «Бонусы» block (docs/loyalty-stage2-api.md, section 13): the period and its movement. */
+  async bonuses(locationId: string, dto: DashboardRangeDto): Promise<LocationBonusAnalytics> {
+    const range = await this.ranges.resolve(locationId, dto);
+    const movement = await this.loyalty.bonusMovementHere({
+      locationId,
+      from: range.from,
+      to: range.to,
+    });
+    return { range, movement };
+  }
 
   async read(
     locationId: string,

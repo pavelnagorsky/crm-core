@@ -11,6 +11,7 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import { BonusSpendScope } from '../src/modules/loyalty-bonuses/enums/bonus-spend-scope.enum.js';
 import { SeriesGranularity } from '../src/modules/dashboard/enums/series-granularity.enum.js';
 import { CertificateMovement } from '../src/modules/loyalty/interfaces/certificate-movement.interface.js';
 import { LoyaltyAnalyticsService } from '../src/modules/loyalty/services/loyalty-analytics.service.js';
@@ -188,7 +189,7 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
       method: PaymentMethod,
       amount: number,
       when: Date,
-      extra: { accountId?: string; voidedAt?: Date } = {},
+      extra: { accountId?: string; voidedAt?: Date; bonusSpendScope?: BonusSpendScope } = {},
     ) => {
       operations += 1;
       const operation = await tx.paymentOperation.create({
@@ -213,6 +214,7 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
           occurredAt: when,
           accountId: extra.accountId ?? null,
           voidedAt: extra.voidedAt ?? null,
+          bonusSpendScope: extra.bonusSpendScope ?? null,
           createdByName: 'e2e',
         },
       });
@@ -359,7 +361,7 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
 
     const service = new LoyaltyAnalyticsService(tx as never);
     const range = (loc: { id: string }) => ({ locationId: loc.id, from: FROM, to: TO });
-    return { a, b, service, range, account, entry };
+    return { a, b, brand, client, service, range, account, entry, payment };
   }
 
   /** Movement columns as plain two-digit strings. */
@@ -481,6 +483,48 @@ describe.skipIf(!url)('loyalty analytics on PostgreSQL', () => {
       expect((await w.service.revenue(w.range(w.a), tx)).toFixed(2)).toBe('25.00');
       // B: sales 300 + 80, payment 15.
       expect((await w.service.revenue(w.range(w.b), tx)).toFixed(2)).toBe('365.00');
+    });
+  });
+
+  it('bonus payments are no revenue, like certificate payments; their block counts them apart', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const w = await world(tx);
+      const bonus = await tx.loyaltyAccount.create({
+        data: {
+          brandId: w.brand.id,
+          type: LoyaltyAccountType.BONUS,
+          status: LoyaltyAccountStatus.ACTIVE,
+          clientId: w.client.id,
+          balance: 0,
+          currency: 'BYN',
+        },
+      });
+      const order = await tx.order.create({
+        data: {
+          number: Math.floor(Math.random() * 1000000000) + 1,
+          locationId: w.a.id,
+          clientId: w.client.id,
+          currency: 'BYN',
+          occurredAt: at('02-20T10:00'),
+          createdByName: 'e2e',
+        },
+      });
+      const paid = await w.payment(order.id, w.a, PaymentType.PAYMENT, PaymentMethod.BONUS, 12, at('02-20T10:00'), {
+        accountId: bonus.id,
+        bonusSpendScope: BonusSpendScope.SERVICES,
+      });
+      const refund = await w.payment(order.id, w.a, PaymentType.REFUND, PaymentMethod.BONUS, 2, at('02-21T10:00'), {
+        accountId: bonus.id,
+      });
+      await w.entry(bonus.id, LoyaltyEntryKind.REDEEM, at('02-20T10:00'), { amount: -12, loc: w.a, paymentId: paid.id });
+      await w.entry(bonus.id, LoyaltyEntryKind.REFUND, at('02-21T10:00'), { amount: 2, loc: w.a, paymentId: refund.id });
+
+      // 25 of the certificate case minus bonuses 12 - 2.
+      expect((await w.service.revenue(w.range(w.a), tx)).toFixed(2)).toBe('15.00');
+      const spent = await w.service.redeemedHere(w.range(w.a), tx, LoyaltyAccountType.BONUS);
+      expect([spent.amount.toFixed(2), spent.paymentsCount]).toEqual(['10.00', 1]);
+      // The certificate figure does not count bonuses.
+      expect((await w.service.redeemedHere(w.range(w.a), tx)).amount.toFixed(2)).toBe('85.00');
     });
   });
 

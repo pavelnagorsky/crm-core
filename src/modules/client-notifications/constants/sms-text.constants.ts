@@ -36,6 +36,25 @@ export const SMS_ABONEMENT_TEXT_VARIABLES = [
   'link',
 ] as const;
 
+/**
+ * Variables of the SMS about bonuses and levels: {amount} is bonuses with the noun ("3 бонуса"),
+ * for LEVEL_EXPIRING the money left to keep the level ("600 BYN"); {balance} the balance as a
+ * number; {balanceText} the balance with the noun ("120 бонусов"); {date} is "ДД.ММ.ГГГГ";
+ * {level} the level name; {reward} what the level gives ("скидка 10% на услуги"); {friend} the
+ * first name of the referred client; {link} the booking page.
+ */
+export const SMS_BONUS_TEXT_VARIABLES = [
+  'salon',
+  'amount',
+  'balance',
+  'balanceText',
+  'date',
+  'level',
+  'reward',
+  'friend',
+  'link',
+] as const;
+
 /** Variables a stored SMS text may hold. */
 export const SMS_TEXT_VARIABLES = [
   ...SMS_BOOKING_TEXT_VARIABLES,
@@ -45,12 +64,19 @@ export const SMS_TEXT_VARIABLES = [
   'code',
   'name',
   'visits',
+  'balanceText',
+  'level',
+  'reward',
+  'friend',
 ] as const;
 
 export type SmsTextVariable = (typeof SMS_TEXT_VARIABLES)[number];
 
 /** Worst case of the name of an abonement when the length is checked; a longer name only makes a longer SMS. */
 export const SMS_ABONEMENT_NAME_RESERVE = 20;
+
+/** Worst case of a level name when the length is checked; a longer name only makes a longer SMS. */
+export const SMS_LEVEL_NAME_RESERVE = 15;
 
 /** Worst case of the client name when the length is checked. */
 export const SMS_CLIENT_NAME_RESERVE = 20;
