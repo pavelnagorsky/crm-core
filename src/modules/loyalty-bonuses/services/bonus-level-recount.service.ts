@@ -16,6 +16,7 @@ import {
   levelReviewDay,
   levelWindow,
 } from '../rules/bonus-level.rules.js';
+import { BonusNoticeLocationService } from './bonus-notice-location.service.js';
 import { BONUS_PROGRAM_LOCK, BonusProgramService } from './bonus-program.service.js';
 import { LoyaltyPurchasesService } from './loyalty-purchases.service.js';
 
@@ -34,6 +35,7 @@ export class BonusLevelRecountService {
     private readonly loyalty: LoyaltyFacade,
     private readonly purchases: LoyaltyPurchasesService,
     private readonly publisher: DomainEventPublisher,
+    private readonly noticeLocations: BonusNoticeLocationService,
   ) {}
 
   async recount(input: BonusLevelRecountInput): Promise<void> {
@@ -81,6 +83,13 @@ export class BonusLevelRecountService {
             });
             await this.publisher.publish(tx, LevelChanged, {
               brandId: input.brandId,
+              // The notice goes from this location, as the daily review sends it.
+              locationId: await this.noticeLocations.locationFor(
+                tx,
+                input.brandId,
+                clientId,
+                locale,
+              ),
               actor: input.actor,
               subject: { type: AuditEntity.LOYALTY_ACCOUNT, id: before.accountId },
               data: {

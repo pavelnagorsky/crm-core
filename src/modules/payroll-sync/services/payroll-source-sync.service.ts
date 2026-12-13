@@ -13,6 +13,7 @@ import { CommissionSyncTrigger } from '../../payroll/earnings/interfaces/commiss
 import { PayrollFacade } from '../../payroll/payroll.facade.js';
 import { PayrollNoteData } from '../interfaces/payroll-note-data.interface.js';
 import { PaymentMethod } from '../../payments/enums/payment-method.enum.js';
+import { PaymentEventData } from '../../payments/interfaces/payment-event-data.interface.js';
 import { PaymentsFacade } from '../../payments/payments.facade.js';
 import { bonusShareLines } from '../rules/bonus-share-lines.rules.js';
 import { orderCommissionLines } from '../rules/order-commission-lines.rules.js';
@@ -68,13 +69,35 @@ export class PayrollSourceSyncService {
 
   /**
    * A payment of the order changed: the bonus share of its lines may have moved
-   * (docs/loyalty-stage2-api.md, section 13). Corrections say BONUS_PART_CHANGED.
+   * (docs/loyalty-stage2-api.md, section 13). Corrections say BONUS_PART_CHANGED when the operation
+   * (or the one it replaces) has a BONUS record; otherwise they keep the usual reason.
    */
-  syncPayment(
+  async syncPayment(
     orderId: string,
-    event: DomainEventMessage<PayrollNoteData>,
+    event: DomainEventMessage<PayrollNoteData & PaymentEventData>,
   ): Promise<void> {
-    return this.syncOrder(orderId, event, EarningChangeReason.BONUS_PART_CHANGED);
+    const bonus = await this.db.$transaction((tx) => this.touchesBonus(tx, event));
+    return this.syncOrder(
+      orderId,
+      event,
+      bonus ? EarningChangeReason.BONUS_PART_CHANGED : undefined,
+    );
+  }
+
+  private async touchesBonus(
+    tx: Prisma.TransactionClient,
+    event: DomainEventMessage<PaymentEventData>,
+  ): Promise<boolean> {
+    const { locationId } = event;
+    const { orderId, operationId } = event.data;
+    if (!locationId) return false;
+    const operation = await this.payments.findOperation(tx, locationId, orderId, operationId);
+    const replaced = operation?.replacesOperationId
+      ? await this.payments.findOperation(tx, locationId, orderId, operation.replacesOperationId)
+      : null;
+    return [operation, replaced].some((candidate) =>
+      candidate?.payments.some((record) => record.method === PaymentMethod.BONUS),
+    );
   }
 
   /** A certificate or abonement changed after the sale: sync the order that sold it. */

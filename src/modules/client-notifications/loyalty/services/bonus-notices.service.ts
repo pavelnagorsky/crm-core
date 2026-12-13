@@ -219,14 +219,19 @@ export class BonusNoticesService {
     build: (account: BonusNoticeAccount, currency: string, tx: Tx) => Promise<BonusNoticeContent | null>,
   ): Promise<void> {
     const { accountId } = message.data;
+    const locationId = message.locationId;
+    const locale = locationId
+      ? (await this.locations.getLocalesByIds([locationId])).get(locationId)
+      : undefined;
+    if (!locationId || !locale) {
+      // Every bonus event names an active location; without one the claim stays free.
+      this.logger.warn(`bonus notice without a location: accountId=${accountId} eventId=${message.id}`);
+      return;
+    }
     const sent = await this.db.$transaction(async (tx) => {
       if (!(await this.inbox.claim(tx, message, BONUS_NOTICES_QUEUE))) return null;
-      const locationId = message.locationId;
-      const locale = locationId
-        ? (await this.locations.getLocalesByIds([locationId])).get(locationId)
-        : undefined;
       const account = await this.ledger.bonusNoticeAccount(accountId, tx);
-      if (!locationId || !locale || !account) return { sms: false, email: false };
+      if (!account) return { sms: false, email: false };
       const content = await build(account, locale.currency, tx);
       if (!content) return { sms: false, email: false };
       return this.send(tx, locationId, account, content);

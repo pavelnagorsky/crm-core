@@ -40,9 +40,17 @@ export class BonusLedgerFacade {
     return this.ledger.purchaseTotals(tx, purchaseId);
   }
 
-  /** Net of what the lines of this kind asked for on the account. */
-  intendedBonusNet(tx: Tx, accountId: string, kind: LoyaltyEntryKind): Promise<number> {
-    return this.ledger.intendedNet(tx, accountId, kind);
+  /**
+   * One reward on the account (WELCOME; REFERRAL for one referred client): the net its lines asked
+   * for and what the client kept beyond it (forgiven).
+   */
+  bonusRewardNet(
+    tx: Tx,
+    accountId: string,
+    kind: LoyaltyEntryKind,
+    referredClientId: string | null = null,
+  ): Promise<{ intended: number; forgiven: number }> {
+    return this.ledger.rewardNet(tx, accountId, kind, referredClientId);
   }
 
   /** Referral rewards of the account granted in [from, to) that still stand. */

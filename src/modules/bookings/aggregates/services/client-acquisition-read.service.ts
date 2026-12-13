@@ -71,11 +71,19 @@ export class ClientAcquisitionReadService {
     bookingId: string,
     tx: Prisma.TransactionClient = this.db,
   ): Promise<boolean> {
+    return (await this.firstCompletedVisitId(clientId, tx)) === bookingId;
+  }
+
+  /** The client's first completed visit that is not deleted (by start, then id); null - none. */
+  async firstCompletedVisitId(
+    clientId: string,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<string | null> {
     const first = await tx.booking.findFirst({
       where: { clientId, status: BookingStatus.COMPLETED, deletedAt: null },
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
       select: { id: true },
     });
-    return first?.id === bookingId;
+    return first?.id ?? null;
   }
 }

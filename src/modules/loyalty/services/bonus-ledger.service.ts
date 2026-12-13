@@ -17,6 +17,12 @@ import { LoyaltyJournalService } from './loyalty-journal.service.js';
 
 type Tx = Prisma.TransactionClient;
 
+/** Rewards that keep a line even when nothing moves: the forgiven part is on record. */
+const REWARD_KINDS: ReadonlySet<LoyaltyEntryKind> = new Set([
+  LoyaltyEntryKind.WELCOME,
+  LoyaltyEntryKind.REFERRAL,
+]);
+
 const TIMELINE_SELECT = {
   id: true,
   brandId: true,
@@ -77,8 +83,9 @@ export class BonusLedgerService {
   }
 
   /**
-   * Signed bonus lines of one client: a plus as asked, a take-off cut to the balance; zero lines
-   * are not written. The account is created for a plus; without one a take-off writes nothing.
+   * Signed bonus lines of one client: a plus as asked less `repay`, a take-off cut to the balance.
+   * A line that moves nothing is written only for WELCOME and REFERRAL (their forgiven part lives in
+   * `requestedAmount`). The account is created for a plus; without one a take-off writes nothing.
    */
   async writeLines(tx: Tx, input: WriteBonusLinesInput): Promise<BonusLinesResult> {
     const existing = await tx.loyaltyAccount.findFirst({
@@ -109,10 +116,11 @@ export class BonusLedgerService {
         accountId === null
           ? 0
           : line.amount >= 0
-            ? line.amount
+            ? line.amount - Math.min(Math.max(line.repay ?? 0, 0), line.amount)
             : -Math.min(-line.amount, balance);
       written.push({ kind: line.kind, amount, requested: line.amount });
-      if (amount === 0) continue;
+      if (accountId === null || line.amount === 0) continue;
+      if (amount === 0 && !REWARD_KINDS.has(line.kind)) continue;
       balance += amount;
       entries.push({
         kind: line.kind,
@@ -162,16 +170,27 @@ export class BonusLedgerService {
     return [...totals.values()];
   }
 
-  /** Net of what the lines of this kind asked for on the account (a cut take-off in full). */
-  async intendedNet(tx: Tx, accountId: string, kind: LoyaltyEntryKind): Promise<number> {
+  /**
+   * One reward on the account (WELCOME; REFERRAL for one referred client) over all purchases:
+   * `intended` - the net the lines asked for, `forgiven` - what the client kept beyond it.
+   */
+  async rewardNet(
+    tx: Tx,
+    accountId: string,
+    kind: LoyaltyEntryKind,
+    referredClientId: string | null = null,
+  ): Promise<{ intended: number; forgiven: number }> {
     const lines = await tx.loyaltyEntry.findMany({
-      where: { accountId, kind },
+      where: { accountId, kind, ...(referredClientId ? { referredClientId } : {}) },
       select: { amount: true, requestedAmount: true },
     });
-    return lines.reduce(
-      (total, line) => total + (line.requestedAmount ?? line.amount).toNumber(),
-      0,
-    );
+    let amount = 0;
+    let intended = 0;
+    for (const line of lines) {
+      amount += line.amount.toNumber();
+      intended += (line.requestedAmount ?? line.amount).toNumber();
+    }
+    return { intended, forgiven: Math.max(0, amount - intended) };
   }
 
   /**
@@ -187,8 +206,9 @@ export class BonusLedgerService {
     const byClient = new Map<string, { net: number; grantedAt: Date | null }>();
     for (const line of lines) {
       const row = byClient.get(line.referredClientId!) ?? { net: 0, grantedAt: null };
-      row.net += (line.requestedAmount ?? line.amount).toNumber();
-      if (line.amount.gt(0)) row.grantedAt = line.occurredAt;
+      const asked = (line.requestedAmount ?? line.amount).toNumber();
+      row.net += asked;
+      if (asked > 0) row.grantedAt = line.occurredAt;
       byClient.set(line.referredClientId!, row);
     }
     return [...byClient.values()].filter(
@@ -196,22 +216,26 @@ export class BonusLedgerService {
     ).length;
   }
 
-  /** The bonuses each of these referred clients brought their referrer, net; absent - none. */
+  /**
+   * The reward each of these referred clients brought their referrer while it stands (the net the
+   * REFERRAL lines asked for); absent - none.
+   */
   async referralRewardAmounts(referredClientIds: readonly string[]): Promise<Map<string, number>> {
     if (!referredClientIds.length) return new Map();
-    const rows = await this.db.loyaltyEntry.groupBy({
-      by: ['referredClientId'],
+    const lines = await this.db.loyaltyEntry.findMany({
       where: {
         kind: LoyaltyEntryKind.REFERRAL,
         referredClientId: { in: [...referredClientIds] },
       },
-      _sum: { amount: true },
+      select: { referredClientId: true, amount: true, requestedAmount: true },
     });
-    return new Map(
-      rows
-        .filter((row) => row._sum.amount?.gt(0))
-        .map((row) => [row.referredClientId!, row._sum.amount!.toNumber()]),
-    );
+    const net = new Map<string, number>();
+    for (const line of lines)
+      net.set(
+        line.referredClientId!,
+        (net.get(line.referredClientId!) ?? 0) + (line.requestedAmount ?? line.amount).toNumber(),
+      );
+    return new Map([...net].filter(([, amount]) => amount > 0));
   }
 
   /** The day of the last active purchase of the client: bonuses burn `expiryDays` after it. */

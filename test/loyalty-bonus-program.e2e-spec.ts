@@ -17,6 +17,7 @@ import {
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../src/modules/audit/enums/audit-event.enum.js';
 import { AuditActor } from '../src/modules/audit/interfaces/audit-actor.interface.js';
+import { ClientAcquisitionReadService } from '../src/modules/bookings/aggregates/services/client-acquisition-read.service.js';
 import { ClientReportAggregatesService } from '../src/modules/bookings/aggregates/services/client-report-aggregates.service.js';
 import { BookingReadService } from '../src/modules/bookings/services/read/booking-read.service.js';
 import { DomainEventPublisher } from '../src/modules/domain-events/services/domain-event-publisher.service.js';
@@ -32,6 +33,8 @@ import { BonusLevelData } from '../src/modules/loyalty-bonuses/interfaces/bonus-
 import { BonusProgramData } from '../src/modules/loyalty-bonuses/interfaces/bonus-program-data.interface.js';
 import { BonusProgramFacade } from '../src/modules/loyalty-bonuses/program/bonus-program.facade.js';
 import { BonusLevelRecountService } from '../src/modules/loyalty-bonuses/services/bonus-level-recount.service.js';
+import { BonusNoticeLocationService } from '../src/modules/loyalty-bonuses/services/bonus-notice-location.service.js';
+import { ClientsService } from '../src/modules/clients/services/clients.service.js';
 import { BonusPreviewStatsService } from '../src/modules/loyalty-bonuses/services/bonus-preview-stats.service.js';
 import { BonusProgramService } from '../src/modules/loyalty-bonuses/services/bonus-program.service.js';
 import { LoyaltyPurchasesService } from '../src/modules/loyalty-bonuses/services/loyalty-purchases.service.js';
@@ -130,6 +133,11 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
       purchases,
       publisher,
     );
+    const clients = new ClientsService(inTx, publisher, new ClientAcquisitionReadService(inTx));
+    const noticeLocations = new BonusNoticeLocationService(purchases, clients, {
+      findIncludingDeleted: (t: Prisma.TransactionClient, id: string) =>
+        new BookingReadService(inTx).findIncludingDeleted(t, id),
+    } as never);
     const recount = new BonusLevelRecountService(
       inTx,
       programs,
@@ -137,6 +145,7 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
       loyalty,
       purchases,
       publisher,
+      noticeLocations,
     );
     const bookingReads = new BookingReadService(inTx);
     const orderReads = new OrderPersistenceService(inTx, {} as never);
@@ -330,6 +339,8 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
       await deliver(tx, brand.id, subscriber);
       const silver = saved.program!.levels[1];
       const raised = await levelEvents(tx, brand.id);
+      // The notice of a raise goes from the location of the client's last purchase.
+      expect(raised.map((event) => event.locationId)).toEqual([location.id]);
       expect(raised.map((event) => event.data)).toEqual([
         expect.objectContaining({
           fromLevelId: null,

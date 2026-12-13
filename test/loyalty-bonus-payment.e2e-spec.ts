@@ -427,7 +427,7 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
         locationId: current.locationId,
         actor,
         subject: null,
-        data: {},
+        data: { orderId, operationId },
       } as never);
     const earned = async () => {
       const earnings = await db.staffEarning.findMany({

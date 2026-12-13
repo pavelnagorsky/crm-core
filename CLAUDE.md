@@ -105,8 +105,9 @@ that publishes the event; `audit` keeps only the generic types and the renderer.
 
 Every write transaction takes its locks in this order. It may skip a step, never go back to an earlier one.
 
-1. Request keys (advisory, one per request): booking create, payment operation, order operation. The payment key
-   nested in a sale or a confirmation belongs to that request alone, so it may come later.
+1. Request keys (advisory, one per request): booking create, payment operation, order operation, manual bonus
+   adjustment (`bonus-adjustment`). The payment key nested in a sale or a confirmation belongs to that request alone,
+   so it may come later.
 2. Limited promotions of the location (`PricingFacade.lockLimits`, `PriceRule` FOR UPDATE).
 3. Abonement accounts of a booking (`LoyaltyFacade.lockAbonementAccounts`, id order).
 4. The booking row (FOR UPDATE; FOR SHARE in order money operations).
@@ -116,7 +117,14 @@ Every write transaction takes its locks in this order. It may skip a step, never
    booking writes never lock a sale order.
 8. The inventory document, then inventory balances (`InventoryBalanceLockService`, id order).
 9. A brand counter (`BrandService.nextCertificateNumber` / `nextAbonementNumber`, own `BrandCounter` row).
-10. Certificate accounts a payment, refund or void touches (`LoyaltyFacade.lockAccounts`, id order).
+10. Certificate accounts a payment, refund or void touches (`LoyaltyFacade.lockAccounts`, id order). A payment with
+    bonuses locks its bonus account here too and takes no bonus program lock.
+11. A loyalty purchase (advisory `loyalty-purchase`, booking or sale order id) in the bonus purchase sync. A purchase
+    holding a first-visit reward then takes the purchase of the visit the reward would move to.
+12. The bonus program of the brand (advisory `bonus-program`, brand id): exclusive in a program save and the level
+    recount, shared (`AdvisoryLock.xactShared`) in the purchase sync, manual adjustments and the daily bonus job.
+13. Bonus accounts (`BonusLedgerFacade.lockBonusAccounts`, FOR UPDATE in id order). An account created after this
+    step is new and held by nobody; a bulk adjustment creates them in client id order.
 
 - The active brand and location (`acquireActiveOperationLock`, FOR SHARE) are shared locks: they block only an
   edit of that brand or location, which takes no other lock. Never write to the `Brand` or `Location` row inside

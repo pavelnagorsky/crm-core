@@ -1,7 +1,13 @@
-import { BadRequestException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpStatus,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { LoyaltyEntryKind, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
+import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -18,7 +24,10 @@ import { BonusAdjustmentInput } from '../interfaces/bonus-adjustment-input.inter
 import { BonusAdjustmentResult } from '../interfaces/bonus-adjustment-result.interface.js';
 import { BonusProgramFacade } from '../program/bonus-program.facade.js';
 import { bonusAdjustedPayload } from '../rules/bonus-audit.rules.js';
-import { BONUS_PROGRAM_LOCK, BonusProgramService } from './bonus-program.service.js';
+import {
+  BONUS_PROGRAM_LOCK,
+  BonusProgramService,
+} from './bonus-program.service.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -53,38 +62,90 @@ export class BonusAdjustmentService {
     const locale = await this.programService.locale(brandId);
     if (!locale.locationIds.includes(input.locationId))
       throw new BadRequestException('Select an active location of this brand');
-    const contacts = await this.clients.contactsInBrand(brandId, input.clientIds);
+    const contacts = await this.clients.contactsInBrand(
+      brandId,
+      input.clientIds,
+    );
     if (contacts.size !== new Set(input.clientIds).size)
       throw new NotFoundException('Client not found');
-    const smsReady = input.notify && (await this.clientNotifications.smsReady(input.locationId));
-    const items = await this.db.$transaction(
-      async (tx) => {
-        await AdvisoryLock.xact(tx, BONUS_ADJUSTMENT_LOCK, `${brandId}:${input.idempotencyKey}`);
-        await AdvisoryLock.xactShared(tx, BONUS_PROGRAM_LOCK, brandId);
-        const program = await this.programs.find(brandId, tx);
-        if (!program?.enabled)
-          throw new AppException(ErrorCode.BONUS_PROGRAM_DISABLED, HttpStatus.CONFLICT);
-        const locked = await this.ledger.lockBonusAccounts(tx, brandId, input.clientIds);
-        const replay = await this.ledger.keyedBonusEntries(tx, brandId, input.idempotencyKey);
-        if (replay.length) {
-          const byClient = new Map(replay.map((entry) => [entry.clientId, entry]));
-          return input.clientIds.map((clientId) => {
-            const entry = byClient.get(clientId);
+    const smsReady =
+      input.notify &&
+      (await this.clientNotifications.smsReady(input.locationId));
+    // Accounts are created in client id order, so two bulk requests never wait on each other.
+    const ordered = [...new Set(input.clientIds)].sort();
+    const { items, replayed } = await withTransactionRetry(
+      'bonus-adjustment',
+      () =>
+        this.db.$transaction(
+          async (tx) => {
+            await AdvisoryLock.xact(
+              tx,
+              BONUS_ADJUSTMENT_LOCK,
+              `${brandId}:${input.idempotencyKey}`,
+            );
+            await AdvisoryLock.xactShared(tx, BONUS_PROGRAM_LOCK, brandId);
+            const program = await this.programs.find(brandId, tx);
+            if (!program?.enabled)
+              throw new AppException(
+                ErrorCode.BONUS_PROGRAM_DISABLED,
+                HttpStatus.CONFLICT,
+              );
+            const locked = await this.ledger.lockBonusAccounts(
+              tx,
+              brandId,
+              input.clientIds,
+            );
+            const replay = await this.ledger.keyedBonusEntries(
+              tx,
+              brandId,
+              input.idempotencyKey,
+            );
+            if (replay.length) {
+              const byClient = new Map(
+                replay.map((entry) => [entry.clientId, entry]),
+              );
+              const items = input.clientIds.map((clientId) => {
+                const entry = byClient.get(clientId);
+                return {
+                  clientId,
+                  amount: Math.abs(entry?.amount ?? 0),
+                  balance:
+                    entry?.balanceAfter ?? locked.get(clientId)?.balance ?? 0,
+                };
+              });
+              return { items, replayed: true };
+            }
+            const byClient = new Map<
+              string,
+              BonusAdjustmentResult['items'][number]
+            >();
+            for (const clientId of ordered)
+              byClient.set(
+                clientId,
+                await this.adjustOne(
+                  tx,
+                  brandId,
+                  clientId,
+                  input,
+                  actor,
+                  locale.currency,
+                  now,
+                  contacts,
+                ),
+              );
             return {
-              clientId,
-              amount: Math.abs(entry?.amount ?? 0),
-              balance: entry?.balanceAfter ?? locked.get(clientId)?.balance ?? 0,
+              items: input.clientIds.map((clientId) => byClient.get(clientId)!),
+              replayed: false,
             };
-          });
-        }
-        const written: BonusAdjustmentResult['items'] = [];
-        for (const clientId of input.clientIds)
-          written.push(await this.adjustOne(tx, brandId, clientId, input, actor, locale.currency, now, contacts));
-        return written;
-      },
-      { timeout: 60_000 },
+          },
+          { timeout: 60_000 },
+        ),
     );
-    const withPhone = input.clientIds.filter((id) => contacts.get(id)?.phone?.trim()).length;
+    // A repeat of the key sent nothing: the first request queued its messages.
+    if (replayed) return { items, smsQueued: 0, smsSkipped: 0 };
+    const withPhone = input.clientIds.filter((id) =>
+      contacts.get(id)?.phone?.trim(),
+    ).length;
     const smsQueued = smsReady ? withPhone : 0;
     return {
       items,
@@ -115,7 +176,12 @@ export class BonusAdjustmentService {
           idempotencyKey: input.idempotencyKey,
         },
       ],
-      meta: { occurredAt: now, actor, locationId: input.locationId, reason: input.reason },
+      meta: {
+        occurredAt: now,
+        actor,
+        locationId: input.locationId,
+        reason: input.reason,
+      },
     });
     const amount = result.lines[0]?.amount ?? 0;
     if (result.accountId && amount !== 0)

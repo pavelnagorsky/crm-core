@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { LoyaltyEntryKind, LoyaltyPurchase, Prisma } from '@prisma/client';
+import { PurchaseBonusTotal } from '../../loyalty/interfaces/purchase-bonus-total.interface.js';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
@@ -78,7 +79,18 @@ export class PurchaseSyncService {
     if (account?.orderId) await this.sync({ orderId: account.orderId }, context);
   }
 
-  async syncPurchase(tx: Tx, ref: PurchaseRef, context: PurchaseSyncContext): Promise<void> {
+  /**
+   * `resync`: a first-visit reward taken back here goes to the client's first completed visit now,
+   * synced in this transaction without a resync of its own. Its purchase lock is taken right after
+   * this one, before the program lock: only a purchase holding a reward does that, and a client has
+   * one such purchase, so two syncs never wait on each other's purchase.
+   */
+  async syncPurchase(
+    tx: Tx,
+    ref: PurchaseRef,
+    context: PurchaseSyncContext,
+    resync = true,
+  ): Promise<void> {
     const target = await this.resolve(tx, ref);
     await AdvisoryLock.xact(tx, LOYALTY_PURCHASE_LOCK, target.bookingId ?? target.orderId!);
     const existing = await tx.loyaltyPurchase.findUnique({
@@ -92,11 +104,13 @@ export class PurchaseSyncService {
     if (!source || !clientId) return;
     const amounts = purchaseAmounts(source);
     if (!existing && !amounts.active) return;
+    const totals = existing ? await this.ledger.purchaseBonusTotals(tx, existing.id) : [];
+    const heir = resync && existing ? await this.rewardHeir(tx, existing, totals) : null;
+    if (heir) await AdvisoryLock.xact(tx, LOYALTY_PURCHASE_LOCK, heir);
 
     await AdvisoryLock.xactShared(tx, BONUS_PROGRAM_LOCK, context.brandId);
     const program = await this.programs.find(context.brandId, tx);
     const locale = await this.programService.locale(context.brandId);
-    const totals = existing ? await this.ledger.purchaseBonusTotals(tx, existing.id) : [];
     const formerClientId = existing && existing.clientId !== clientId ? existing.clientId : null;
     const referrerId = (await this.clients.referralOf(tx, clientId))?.referredById ?? null;
     await this.ledger.lockBonusAccounts(tx, context.brandId, [
@@ -114,8 +128,11 @@ export class PurchaseSyncService {
       entryAt: totals.length ? context.now : source.occurredAt,
     };
 
-    if (existing && formerClientId)
-      await this.leave(tx, { ...base, purchase: existing }, formerClientId);
+    // A first-visit reward this purchase took back (from its client before this sync).
+    let revoked =
+      existing !== null &&
+      formerClientId !== null &&
+      (await this.leave(tx, { ...base, purchase: existing }, formerClientId));
     const rule =
       amounts.active && (!existing || formerClientId)
         ? await this.snapshot(tx, base, clientId)
@@ -128,8 +145,8 @@ export class PurchaseSyncService {
       ...(formerClientId ? { bonusForgiven: 0, earnedEventAt: null } : {}),
     });
     const scope: BonusSyncScope = { ...base, purchase };
-    await this.accrue(tx, scope, clientId);
-    await this.rewards.syncReferral(tx, scope, clientId, purchase.active);
+    if (await this.accrue(tx, scope, clientId)) revoked = true;
+    if (await this.rewards.syncReferral(tx, scope, clientId, purchase.active)) revoked = true;
     if (purchase.active) await this.levels.raise(tx, scope, clientId);
     else if (existing?.active && !formerClientId)
       await this.levels.rollback(tx, scope, clientId, purchase.occurredAt);
@@ -139,6 +156,30 @@ export class PurchaseSyncService {
         await this.levels.rollback(tx, scope, formerClientId, existing.occurredAt);
       await this.touchActivity(tx, scope, formerClientId);
     }
+    // A visit that became the first one after the read is synced by its own event.
+    if (
+      heir &&
+      revoked &&
+      (await this.rewards.otherFirstVisit(tx, existing!.clientId, purchase.bookingId)) === heir
+    )
+      await this.syncPurchase(tx, { bookingId: heir }, context, false);
+  }
+
+  /**
+   * The visit a first-visit reward of this purchase would go to if taken back: the client's first
+   * completed visit other than this one. Null when the purchase holds no reward.
+   */
+  private async rewardHeir(
+    tx: Tx,
+    existing: LoyaltyPurchase,
+    totals: readonly PurchaseBonusTotal[],
+  ): Promise<string | null> {
+    const holds = totals.some(
+      (total) =>
+        total.intended > 0 &&
+        (total.kind === LoyaltyEntryKind.WELCOME || total.kind === LoyaltyEntryKind.REFERRAL),
+    );
+    return holds ? this.rewards.otherFirstVisit(tx, existing.clientId, existing.bookingId) : null;
   }
 
   /** An order of a visit leads to its visit; an unknown order stays a sale (it may be gone). */
@@ -191,9 +232,9 @@ export class PurchaseSyncService {
   /**
    * EARN and WELCOME of the client of the purchase: the EARN difference to the target, the
    * welcome reward, forgiveness of what the balance could not cover, and `loyalty.bonuses-earned`
-   * at the first plus of the purchase.
+   * at the first plus of the purchase. True when the welcome reward was taken back.
    */
-  private async accrue(tx: Tx, scope: BonusSyncScope, clientId: string): Promise<void> {
+  private async accrue(tx: Tx, scope: BonusSyncScope, clientId: string): Promise<boolean> {
     const { purchase } = scope;
     const target = bonusTarget(purchase, purchase);
     const earned = purchaseLineTotal(scope.totals, clientId, LoyaltyEntryKind.EARN, 'amount');
@@ -239,14 +280,16 @@ export class PurchaseSyncService {
         ...(announce ? { earnedEventAt: scope.now } : {}),
       },
     });
+    return (welcome?.amount ?? 0) < 0;
   }
 
   /**
    * The purchase moved to another client: the former one gives back what it brought them (EARN,
    * WELCOME, the referral reward of their first visit) by «сколько есть». What their balance cannot
-   * cover is forgotten: the purchase starts over for the new client.
+   * cover is forgotten: the purchase starts over for the new client. True when a first-visit reward
+   * was taken back.
    */
-  private async leave(tx: Tx, scope: BonusSyncScope, clientId: string): Promise<void> {
+  private async leave(tx: Tx, scope: BonusSyncScope, clientId: string): Promise<boolean> {
     const { purchase } = scope;
     const earned = purchaseLineTotal(scope.totals, clientId, LoyaltyEntryKind.EARN, 'amount');
     const delta = earnDelta(0, earned, purchase.bonusForgiven);
@@ -267,7 +310,7 @@ export class PurchaseSyncService {
         lines,
         meta: purchaseEntryMeta(purchase, scope.actor, scope.now),
       });
-    await this.rewards.syncReferral(tx, scope, clientId, false);
+    return (await this.rewards.syncReferral(tx, scope, clientId, false)) || welcome > 0;
   }
 
   /** The day of the client's last active purchase on their bonus account, when they have one. */

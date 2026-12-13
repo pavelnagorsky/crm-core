@@ -49,7 +49,7 @@ export class PayrollEarningsSubscriber {
   /** Bonus parts of the lines follow the payments of the order (docs/loyalty-stage2-api.md, section 13). */
   @OnDomainEvent(PaymentRecorded, PaymentReplaced, PaymentVoided, PaymentRefunded)
   onPayment(
-    event: DomainEventMessage<PayrollNoteData & { orderId: string }>,
+    event: DomainEventMessage<PayrollNoteData & { orderId: string; operationId: string }>,
   ): Promise<void> {
     return this.sync.syncPayment(event.data.orderId, event);
   }

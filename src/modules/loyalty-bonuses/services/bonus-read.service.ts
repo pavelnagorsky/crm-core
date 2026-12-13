@@ -179,7 +179,8 @@ export class BonusReadService {
     await this.clients.findInBrand(brandId, clientId);
     const account = await this.ledger.bonusTimelineOf(brandId, clientId);
     if (!account) return { items: [], totalItems: 0 };
-    const where = { accountId: account.id };
+    // A reward line that moved nothing only records its forgiven part: not shown.
+    const where = { accountId: account.id, amount: { not: 0 } };
     const [rows, totalItems] = await Promise.all([
       this.db.loyaltyEntry.findMany({
         where,

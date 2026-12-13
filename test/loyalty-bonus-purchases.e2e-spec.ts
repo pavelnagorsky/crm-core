@@ -172,7 +172,7 @@ describe.skipIf(!url)('loyalty bonus purchases on PostgreSQL', () => {
       levels,
       publisher,
     );
-    return { program, syncService: sync, clients };
+    return { program, syncService: sync, clients, ledger };
   }
 
   const level = (overrides: Partial<BonusLevelData>): BonusLevelData => ({
@@ -586,20 +586,145 @@ describe.skipIf(!url)('loyalty bonus purchases on PostgreSQL', () => {
       );
       expect(await s.balance(anna.id)).toBe(15);
 
-      // Maria's first visit was a mistake: welcome and referral go back, the reward is pending.
+      // Maria's first visit was a mistake: welcome and referral go back by «сколько есть» and move
+      // to her first completed visit now, the second one. Anna's forgiven 10 are repaid first.
       await s.spend(anna.id, 10);
       await tx.booking.update({ where: { id: booking.id }, data: { status: BookingStatus.NO_SHOW } });
       await s.sync({ bookingId: booking.id });
-      expect((await s.lines(anna.id)).at(-1)).toEqual([LoyaltyEntryKind.REFERRAL, -5, -15]);
-      expect((await s.lines(maria.id)).slice(-2)).toEqual([
+      expect((await s.lines(anna.id)).slice(-2)).toEqual([
+        [LoyaltyEntryKind.REFERRAL, -5, -15],
+        [LoyaltyEntryKind.REFERRAL, 5, 15],
+      ]);
+      expect((await s.lines(maria.id)).slice(-3)).toEqual([
         [LoyaltyEntryKind.EARN, -5, null],
         [LoyaltyEntryKind.WELCOME, -3, null],
+        [LoyaltyEntryKind.WELCOME, 3, null],
       ]);
+      expect((await tx.client.findUniqueOrThrow({ where: { id: maria.id } })).referralRewardState).toBe(
+        ReferralRewardState.GRANTED,
+      );
+      await s.sync({ bookingId: booking.id });
+      await s.sync({ bookingId: second.booking.id });
+      expect(await s.balance(anna.id)).toBe(5);
+      expect(await s.balance(maria.id)).toBe(4);
+    });
+  });
+
+  it('a take-back the balance cannot cover is forgiven on record; completed again nets the reward', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const s = await seed(tx, programData({ welcomeBonus: 50, referralBonus: 30 }));
+      const anna = await s.client();
+      const maria = await s.client({
+        acquisitionSource: 'REFERRAL',
+        referredById: anna.id,
+        referredAt: NOW,
+        referralRewardState: ReferralRewardState.PENDING,
+      });
+      const { booking } = await s.visit(maria.id, [[OrderItemType.SERVICE, 100]]);
+      await s.sync({ bookingId: booking.id });
+      expect(await s.balance(maria.id)).toBe(55);
+      await s.spend(maria.id, 55);
+      await s.spend(anna.id, 30);
+
+      // Nothing left to take: the take-back is still written, all of it forgiven.
+      await tx.booking.update({ where: { id: booking.id }, data: { status: BookingStatus.CONFIRMED } });
+      await s.sync({ bookingId: booking.id });
+      expect((await s.lines(maria.id)).at(-1)).toEqual([LoyaltyEntryKind.WELCOME, 0, -50]);
+      expect((await s.lines(anna.id)).at(-1)).toEqual([LoyaltyEntryKind.REFERRAL, 0, -30]);
       expect((await tx.client.findUniqueOrThrow({ where: { id: maria.id } })).referralRewardState).toBe(
         ReferralRewardState.PENDING,
       );
+      expect(await s.ledger.referralRewardAmounts([maria.id])).toEqual(new Map());
+
+      // Bonuses the client gets later are never taken for the old reward.
+      await s.spend(maria.id, -20);
+      await s.spend(anna.id, -20);
       await s.sync({ bookingId: booking.id });
-      expect(await s.balance(anna.id)).toBe(0);
+      expect([await s.balance(maria.id), await s.balance(anna.id)]).toEqual([20, 20]);
+
+      // Completed again: the forgiven bonuses are repaid, nothing is added twice.
+      await tx.booking.update({ where: { id: booking.id }, data: { status: BookingStatus.COMPLETED } });
+      await s.sync({ bookingId: booking.id });
+      expect([await s.balance(maria.id), await s.balance(anna.id)]).toEqual([20, 20]);
+      expect((await s.lines(maria.id)).at(-1)).toEqual([LoyaltyEntryKind.WELCOME, 0, 50]);
+      expect((await s.lines(anna.id)).at(-1)).toEqual([LoyaltyEntryKind.REFERRAL, 0, 30]);
+      expect((await tx.client.findUniqueOrThrow({ where: { id: maria.id } })).referralRewardState).toBe(
+        ReferralRewardState.GRANTED,
+      );
+      expect(await s.ledger.referralRewardAmounts([maria.id])).toEqual(new Map([[maria.id, 30]]));
+      expect(await s.events(ReferralRewarded)).toHaveLength(1);
+
+      // Partly covered: 20 on the balance, EARN takes 5, WELCOME 15 of 50, 35 forgiven.
+      const olga = await s.client();
+      const olgaVisit = await s.visit(olga.id, [[OrderItemType.SERVICE, 100]]);
+      await s.sync({ bookingId: olgaVisit.booking.id });
+      await s.spend(olga.id, 35);
+      await tx.booking.update({ where: { id: olgaVisit.booking.id }, data: { status: BookingStatus.CONFIRMED } });
+      await s.sync({ bookingId: olgaVisit.booking.id });
+      expect((await s.lines(olga.id)).at(-1)).toEqual([LoyaltyEntryKind.WELCOME, -15, -50]);
+      expect(await s.balance(olga.id)).toBe(0);
+      await tx.booking.update({ where: { id: olgaVisit.booking.id }, data: { status: BookingStatus.COMPLETED } });
+      await s.sync({ bookingId: olgaVisit.booking.id });
+      await s.sync({ bookingId: olgaVisit.booking.id });
+      expect((await s.lines(olga.id)).at(-1)).toEqual([LoyaltyEntryKind.WELCOME, 15, 50]);
+      const welcome = (await s.lines(olga.id))
+        .filter(([kind]) => kind === LoyaltyEntryKind.WELCOME)
+        .reduce((sum, [, amount]) => sum + (amount as number), 0);
+      expect([welcome, await s.balance(olga.id)]).toEqual([50, 20]);
+    });
+  });
+
+  it('a reward taken back from a later visit moves to the first completed visit now', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const s = await seed(tx, programData({ welcomeBonus: 3, referralBonus: 15 }));
+      const anna = await s.client();
+      const maria = await s.client({
+        acquisitionSource: 'REFERRAL',
+        referredById: anna.id,
+        referredAt: NOW,
+        referralRewardState: ReferralRewardState.PENDING,
+      });
+      const early = await s.visit(
+        maria.id,
+        [[OrderItemType.SERVICE, 100]],
+        new Date('2026-12-08T10:00:00Z'),
+        BookingStatus.CONFIRMED,
+      );
+      const late = await s.visit(maria.id, [[OrderItemType.SERVICE, 100]]);
+      await s.sync({ bookingId: late.booking.id });
+      // The earlier visit is completed after: the rewards stay with the later one while it stands.
+      await tx.booking.update({ where: { id: early.booking.id }, data: { status: BookingStatus.COMPLETED } });
+      await s.sync({ bookingId: early.booking.id });
+      const rewards = async (kind: LoyaltyEntryKind, clientId: string) =>
+        (
+          await tx.loyaltyEntry.findMany({
+            where: { kind, account: { clientId } },
+            orderBy: { createdAt: 'asc' },
+            select: { amount: true, purchase: { select: { bookingId: true } } },
+          })
+        ).map((line) => [line.amount.toNumber(), line.purchase?.bookingId]);
+      expect(await rewards(LoyaltyEntryKind.WELCOME, maria.id)).toEqual([[3, late.booking.id]]);
+
+      // The later visit is cancelled: both rewards go to the earlier visit in the same sync.
+      await tx.booking.update({ where: { id: late.booking.id }, data: { status: BookingStatus.CANCELLED } });
+      await s.sync({ bookingId: late.booking.id });
+      expect(await rewards(LoyaltyEntryKind.WELCOME, maria.id)).toEqual([
+        [3, late.booking.id],
+        [-3, late.booking.id],
+        [3, early.booking.id],
+      ]);
+      expect(await rewards(LoyaltyEntryKind.REFERRAL, anna.id)).toEqual([
+        [15, late.booking.id],
+        [-15, late.booking.id],
+        [15, early.booking.id],
+      ]);
+      expect((await tx.client.findUniqueOrThrow({ where: { id: maria.id } })).referralRewardState).toBe(
+        ReferralRewardState.GRANTED,
+      );
+      // Repeats in any order change nothing.
+      await s.sync({ bookingId: early.booking.id });
+      await s.sync({ bookingId: late.booking.id });
+      expect([await s.balance(maria.id), await s.balance(anna.id)]).toEqual([8, 15]);
     });
   });
 
