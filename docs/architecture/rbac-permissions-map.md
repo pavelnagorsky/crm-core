@@ -2,9 +2,9 @@
 
 В обозначениях ниже `claim:read` / `claim:write` двоеточие отделяет действие от ключа. В API это отдельные поля `claim` и `access`; в JWT — карта `claim → read | write | readWrite`. Точки группируют имена, но не выдают дочерние права.
 
-Сопоставление маршрутов с проверками backend на 2026-10-19. [Модель ролей и defaults](./rbac.md), [контракты управления доступом](./rbac-contracts.md). Permissions `*.export` закрывают только скачивание XLSX. Параметр списка `isExport=true` отключает пагинацию и доступен при том же праве чтения, что и обычный список.
+Сопоставление маршрутов с проверками backend на 2026-12-14. [Модель ролей и defaults](./rbac.md), [контракты управления доступом](./rbac-contracts.md). Permissions `*.export` закрывают только скачивание XLSX. Параметр списка `isExport=true` отключает пагинацию и доступен при том же праве чтения, что и обычный список.
 
-Составные действия проверяют все перечисленные permissions и состояние документа. Аналитические endpoints ниже не проверяют permissions по содержимому выбранных показателей; дополнительное `inventory:read` явно требуется только у складского KPI.
+Составные действия проверяют все перечисленные permissions и состояние документа. Аналитические endpoints ниже не проверяют permissions по содержимому выбранных показателей.
 
 Маршруты управления доступом описаны отдельно в контрактах. Эта карта дополняет OpenAPI условиями авторизации и не заменяет DTO из кода.
 
@@ -36,6 +36,7 @@
 | `POST /auth/login` | `login` | P: `existing-auth` | — |
 | `POST /auth/logout` | `logout` | P: `existing-auth` | — |
 | `POST /auth/refresh` | `refresh` | P: `existing-auth` | — |
+| `POST /auth/resend-confirmation-email` | `resendConfirmationEmail` | P: `existing-auth` | Повторная ссылка подтверждения; ничего не шлёт, если email неизвестен или уже подтверждён. Rate limit. |
 | `POST /auth/confirm-email` | `confirmEmail` | P: `existing-auth` | — |
 | `POST /auth/reset-password-request` | `resetPasswordRequest` | P: `existing-auth` | — |
 | `POST /auth/reset-password` | `resetPassword` | P: `existing-auth` | — |
@@ -124,6 +125,10 @@
 | --- | --- | --- | --- |
 | `GET /public/booking-pages/:slug` | `getPage` | P: `public` | — |
 | `GET /public/booking-widgets/:widgetId` | `getWidget` | P: `public` | — |
+| `GET /public/booking-pages` | `listPages` | P: `public` | Опубликованные страницы для sitemap. |
+| `POST /public/booking-pages/:pageId/events` | `recordPage` | P: `public` | Счётчик просмотров и открытий формы опубликованной страницы. Лимит по IP. |
+| `POST /public/booking-widgets/:widgetId/events` | `recordWidget` | P: `public` | То же для опубликованного виджета. |
+| `GET /booking-channels/palettes` | `palettes` | U: вход | Общий каталог палитр формы записи. |
 
 ## reviews
 
@@ -156,21 +161,22 @@
 | --- | --- | --- | --- |
 | `GET /public/locations/:locationId/reviews` | `list` | P: `public` | Только опубликованные отзывы; 404, если отзывы выключены у филиала. |
 
+## phone-verification
+
+[Исходник](../../src/modules/phone-verification/controllers/public-phone-verification.controller.ts). Контракт: [phone-verification-api](../phone-verification-api.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `POST /public/locations/:locationId/phone-verifications` | `start` | P: `public` | SMS с кодом для подтверждения телефона онлайн-записи. |
+| `POST /public/locations/:locationId/phone-verifications/:verificationId/confirm` | `confirm` | P: `public` | Ответ содержит `phoneToken`. |
+
 ## public-booking-create
 
 [Исходник](../../src/modules/booking-channels/controllers/public-booking-create.controller.ts)
 
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
-| `POST /public/locations/:locationId/bookings` | `createPublic` | P: `public` | — |
-
-## bookings-analytics
-
-[Исходник](../../src/modules/bookings/analytics/controllers/bookings-analytics.controller.ts)
-
-| API | Метод | Проверка | Уточнение |
-| --- | --- | --- | --- |
-| `POST /locations/:locationId/bookings/analytics` | `analytics` | L: `analytics.location:read` или `booking.own:read` | При own-чтении сервер принудительно выбирает собственного исполнителя; общий booking:read это ограничение не снимает. |
+| `POST /public/locations/:locationId/bookings` | `createPublic` | P: `public` | - |
 
 ## bookings
 
@@ -181,13 +187,19 @@
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
 | `GET /public/locations/:locationId/booking-setup` | `getBookingSetup` | P: `public` | — |
+| `GET /locations/:locationId/booking-setup` | `getCabinetBookingSetup` | L: `booking:read` или `booking.own:read` | Как публичная настройка записи, плюс диапазон цен прайса по филиалу. |
 | `POST /public/locations/:locationId/booking-resolve` | `resolveBooking` | P: `public` | — |
 | `POST /public/locations/:locationId/pricing` | `priceBooking` | P: `public` | — |
 | `GET /public/bookings/me` | `getByClientToken` | P: `booking-client-token` | Токен только этой записи; бизнес-роль не требуется. |
 | `GET /public/bookings/me/available-slots` | `getClientAvailableSlots` | P: `booking-client-token` | Слоты только для записи из токена, с сохранением услуг и сотрудников. |
 | `POST /public/bookings/me/reschedule` | `rescheduleByClientToken` | P: `booking-client-token` | Только предстоящая PENDING/CONFIRMED; повторная проверка слотов в транзакции. |
 | `POST /public/bookings/me/cancel` | `cancelByClientToken` | P: `booking-client-token` | Действующая клиентская политика отмены; не обход к возврату произвольного заказа. |
+| `PUT /public/bookings/me/review` | `submitReview` | P: `booking-client-token` | Один отзыв на визит, без удаления. `REVIEW_NOT_ALLOWED`: визит не завершён или отзывы выключены. |
+| `GET /public/booking-links/:code` | `resolve` | P: `public` | Короткая ссылка из SMS (`/v/<code>`): каждый вызов выдаёт новый токен записи. Rate limit. |
+| `GET /public/booking-links/:code/calendar.ics` | `calendar` | P: `public` | Запись короткой ссылки файлом iCalendar. Rate limit. |
 | `POST /locations/:locationId/bookings/manual` | `createManual` | L: `booking:write` или `booking.own:write` | При own-записи сотрудник должен выполнять хотя бы одну услугу (`403 BOOKING_OWN_STAFF_REQUIRED`). Произвольная цена: также sale.price.override:write. Товары: order:write. Клиент выбирается по `clientId` или находится/создаётся по телефону независимо от client:write. Создание в статусе COMPLETED (явном или по произвольному времени) не требует дополнительных прав, как и завершение через смену статуса; проводит услуги и начисления так же. |
+| `POST /locations/:locationId/bookings/confirm` | `confirmMany` | L: `booking:write` или `booking.own:write` | Каждая запись - отдельный шаг: отказ попадает в `skipped` с причиной и не мешает остальным. Уже подтверждённая считается выполненной. |
+| `POST /locations/:locationId/bookings/cancel` | `cancelMany` | L: `booking:write` или `booking.own:write` | Каждая запись - отдельный шаг: отказ попадает в `skipped` с причиной. |
 | `GET /locations/:locationId/bookings/popular-services` | `getPopularServices` | L: `booking:read` или `booking.own:read` | Агрегаты по всем сотрудникам филиала без данных клиентов. |
 | `GET /locations/:locationId/clients/:clientId/booking-summary` | `getClientBookingSummary` | L: `location:read`, плюс G: `client:read` или `booking:write` / `booking.own:write` в филиале бренда | Как карточка клиента (`BookingAccessService.assertClientRead`). История по всем активным филиалам и мастерам бренда; клиент должен принадлежать бренду филиала. |
 | `GET /locations/:locationId/bookings/status-counts` | `getStatusCounts` | L: `booking:read` или `booking.own:read` | При own-чтении обязательно участие в записи; списки и счётчики ограничены до пагинации. |
@@ -200,7 +212,6 @@
 | `POST /locations/:locationId/bookings/:id/payment/undo` | `undoPayment` | L: `booking:write` или `booking.own:write` | Как оплата: мастер - только свой визит. Плюс правило автора: отменить может только тот, кто записал оплату, не позже 10 минут (409). `order:write` не нужен. |
 | `PUT /locations/:locationId/bookings/:id/payment` | `pay` | L: `booking:write` или `booking.own:write` | Как завершение: при own-праве достаточно участия в одной услуге, первая оплата своего визита без order:write. Замена активной оплаты и `confirmProductItemIds` требуют order:write. Повтор с тем же ключом возвращает результат до проверки права на замену. |
 | `PATCH /locations/:locationId/bookings/:id/status` | `updateStatus` | L: `booking:write` или `booking.own:write` | При own-праве достаточно участия в одной услуге. Завершение проводит услуги/начисления без order:write; отмена или откат завершённого требуют order.return:write. |
-| `POST /locations/:locationId/bookings/:id/products` | `addProduct` | L: `booking:read` + `order:write` | Произвольная цена: также sale.price.override:write. Клиента не создаёт. |
 | `POST /locations/:locationId/bookings/:id/items` | `addItems` | L: `booking:read` + `order:write` | Произвольная цена: также sale.price.override:write. Клиента не создаёт. |
 | `POST /locations/:locationId/bookings/:id/client-token` | `generateClientToken` | L: `booking.clientToken:write` | — |
 | `POST /locations/:locationId/bookings/:id/cancel` | `cancel` | L: `booking:write` или `booking.own:write` | При own-праве достаточно участия в одной услуге. Завершение проводит услуги/начисления без order:write; отмена или откат завершённого требуют order.return:write. |
@@ -230,6 +241,7 @@
 | `GET /locations/:locationId/calendar/available-slots` | `getManualAvailableSlots` | L: `booking:read` или `booking.own:read` | При own-чтении свой календарь и общие блокировки; чужой блок по ID закрыт. Исключение позиций визита при переносе требует участия в редактируемой записи. |
 | `GET /locations/:locationId/calendar/slot-check` | `checkManualSlot` | L: `booking:read` или `booking.own:read` | Показывает только интервал препятствия, без данных чужой записи. |
 | `GET /locations/:locationId/calendar` | `getCalendar` | L: `booking:read` или `booking.own:read` | При own-чтении свой календарь и общие блокировки; чужой блок по ID закрыт. Исключение событий при переносе требует участия в редактируемой записи. |
+| `GET /locations/:locationId/calendar/load` | `getLoad` | L: `booking:read` или `booking.own:read` | Загрузка по дням без повторяющихся блокировок; период до 62 дней. |
 | `GET /locations/:locationId/calendar/:eventId` | `getEvent` | L: `booking:read` или `booking.own:read` | При own-чтении свой календарь и общие блокировки; чужой блок по ID закрыт. Исключение событий при переносе требует участия в редактируемой записи. |
 | `GET /locations/:locationId/calendar/block-conflicts` | `getBlockConflicts` | L: `calendar.blocks:write` | Записи, которые пересекает блокировка до сохранения: до 20 строк и общее число. |
 | `POST /locations/:locationId/calendar` | `create` | L: `calendar.blocks:write` | — |
@@ -261,13 +273,53 @@
 | `GET /brands/:brandId/clients/segment-counts` | `segmentCounts` | G: `client:read` | Счётчики вкладок списка под теми же фильтрами; `today` обязателен. |
 | `GET /brands/:brandId/clients` | `search` | G: `client:read` | Колонки активности, сегменты, сортировки и фильтры: [clients-list-api](../clients-list-api.md). |
 
+## analytics-location
+
+Исходники: [dashboard](../../src/modules/dashboard/controllers/), [bookings](../../src/modules/bookings/analytics/controllers/), [clients](../../src/modules/clients/analytics/controllers/clients-report.controller.ts), [services](../../src/modules/services/analytics/controllers/services-report.controller.ts), [products](../../src/modules/products/analytics/controllers/products-report.controller.ts), [staff](../../src/modules/staff-insights/controllers/staff-report.controller.ts), [loyalty](../../src/modules/loyalty-cabinet/controllers/).
+
+Все отчёты филиала читаются одним правом `analytics.location:read`. Дополнительных проверок payroll:read и inventory:read по показателям нет.
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /locations/:locationId/analytics/data-since` | `readDataSince` | L: `analytics.location:read` | Первый день с данными филиала: отчёты начинаются с него. |
+| `GET /locations/:locationId/analytics/week` | `readWeek` | L: `analytics.location:read` | Неделя по дням: выручка до сегодня, записи после, обычная неделя. |
+| `GET /locations/:locationId/analytics/overview` | `read` | L: `analytics.location:read` | Обзор за период: показатели, записи, выручка по видам, загрузка. |
+| `GET /locations/:locationId/analytics/overview/export` | `export` | L: `analytics.location:read` | XLSX с блоками экрана. |
+| `GET /locations/:locationId/analytics/bookings` | `read` | L: `analytics.location:read` | Отчёт по записям. |
+| `GET /locations/:locationId/analytics/bookings/export` | `export` | L: `analytics.location:read` | XLSX с блоками экрана. |
+| `GET /locations/:locationId/analytics/sources` | `read` | L: `analytics.location:read` | Отчёт по источникам записей. |
+| `GET /locations/:locationId/analytics/sources/export` | `export` | L: `analytics.location:read` | XLSX с блоками экрана. |
+| `GET /locations/:locationId/analytics/clients` | `read` | L: `analytics.location:read` | Отчёт по клиентам. |
+| `GET /locations/:locationId/analytics/clients/export` | `export` | L: `analytics.location:read` | XLSX с блоками экрана. |
+| `GET /locations/:locationId/analytics/services` | `read` | L: `analytics.location:read` | Отчёт по услугам. |
+| `GET /locations/:locationId/analytics/catalog/export` | `export` | L: `analytics.location:read` | XLSX вкладки «Услуги и товары». |
+| `GET /locations/:locationId/analytics/products` | `read` | L: `analytics.location:read` | Проданные товары за период, без сравнения. |
+| `GET /locations/:locationId/analytics/staff` | `read` | L: `analytics.location:read` | Отчёт по сотрудникам. |
+| `GET /locations/:locationId/analytics/staff/export` | `export` | L: `analytics.location:read` | XLSX с блоками экрана. |
+| `GET /locations/:locationId/analytics/loyalty` | `loyalty` | L: `analytics.location:read` | Сертификаты и абонементы филиала за период. |
+| `GET /locations/:locationId/analytics/loyalty/expiring` | `expiring` | L: `analytics.location:read` | Сертификаты и абонементы филиала, срок которых скоро кончается. |
+| `GET /locations/:locationId/analytics/loyalty/export` | `export` | L: `analytics.location:read` | XLSX с блоками экрана. |
+| `GET /locations/:locationId/analytics/bonuses` | `bonuses` | L: `analytics.location:read` | Бонусы филиала за период. |
+
+## client-card
+
+[Статистика](../../src/modules/client-card/stats/controllers/client-stats.controller.ts), [история](../../src/modules/client-card/history/controllers/client-history.controller.ts). Контракт: [client-card-api](../client-card-api.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /brands/:brandId/clients/:clientId/stats` | `getStats` | G: `client:read`, или `booking:write` / `booking.own:write` в филиале бренда | Проверка в `ClientReadGuard`. Без `client:read` деньги, помесячные данные и топы пусты (`null`), как и `nextBooking.total`. |
+| `GET /brands/:brandId/clients/:clientId/history/summary` | `summary` | G: `client:read` | Число строк в четырёх списках и филиалы, где они есть. |
+| `GET /brands/:brandId/clients/:clientId/history/bookings` | `bookings` | G: `client:read` | Записи клиента во всех активных филиалах бренда. |
+| `GET /brands/:brandId/clients/:clientId/history/sales` | `sales` | G: `client:read` | Заказы клиента без завершённого визита. |
+| `GET /brands/:brandId/clients/:clientId/history/products` | `products` | G: `client:read` | Товары клиента по строкам заказов. |
+| `GET /brands/:brandId/clients/:clientId/history/payments` | `payments` | G: `client:read` | Оплаты и возвраты клиента. |
+
 ## dashboard
 
 [Исходник](../../src/modules/dashboard/controllers/dashboard.controller.ts)
 
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
-| `POST /locations/:locationId/dashboard/widgets` | `getWidgets` | L: `analytics.location:read` | Дополнительных проверок payroll:read/inventory:read по показателям нет. |
 | `GET /locations/:locationId/dashboard/finance-summary` | `getFinanceSummary` | L: `analytics.location:read` | Деньги филиала по способам; фильтра по сотрудникам нет. |
 
 ## overview
@@ -277,7 +329,6 @@
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
 | `GET /locations/:locationId/overview/attention` | `attention` | L: `booking:read` | Ответ содержит только пункты, доступные по дополнительным правам филиала или бренда. |
-| `GET /locations/:locationId/overview/setup` | `setup` | L: `booking:read` | `smsConnected` равен `null` без `location.settings:write`. |
 
 ## files
 
@@ -300,14 +351,6 @@
 | --- | --- | --- | --- |
 | `GET /health` | `check` | P: `health` | — |
 
-## inventory-analytics
-
-[Исходник](../../src/modules/inventory/analytics/controllers/inventory-analytics.controller.ts)
-
-| API | Метод | Проверка | Уточнение |
-| --- | --- | --- | --- |
-| `GET /locations/:locationId/inventory/kpi` | `getKpi` | L: `analytics.location:read` + `inventory:read` | — |
-
 ## inventory
 
 [Исходник](../../src/modules/inventory/controllers/inventory.controller.ts)
@@ -329,6 +372,16 @@
 | `GET /locations/:locationId/inventory/documents/:documentId` | `findDocument` | L: `inventory:read` | — |
 | `PUT /locations/:locationId/inventory/documents/:documentId` | `updateDocument` | L: `inventory:write` | Также inventory:write прежнего и нового получателя, если они заданы. |
 | `PATCH /locations/:locationId/inventory/documents/:documentId/status` | `changeDocumentStatus` | L: `inventory:write` | Также inventory:write сохранённого получателя, если задан. |
+
+## location-setup
+
+[Исходник](../../src/modules/location-setup/controllers/location-setup.controller.ts)
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /locations/:locationId/setup` | `read` | L: `booking:read` | Шаги запуска, готовность страницы записи и рекомендации. |
+| `POST /locations/:locationId/setup/dismissals/:recommendation` | `dismiss` | L: `location.settings:write` | Скрыть рекомендацию; рекомендация бренда скрывается во всех филиалах. |
+| `DELETE /locations/:locationId/setup/dismissals/:recommendation` | `restore` | L: `location.settings:write` | Вернуть скрытую рекомендацию. |
 
 ## location
 
@@ -357,6 +410,146 @@
 | `DELETE /brands/:brandId/certificate-templates/:templateId` | `delete` | G: `loyalty.settings:write` | - |
 | `GET /locations/:locationId/certificate-templates` | `listForSale` | L: `order:write` | Шаблоны, которые продаются в филиале. |
 
+## loyalty-templates
+
+[Исходники](../../src/modules/loyalty/controllers/). Контракт: [абонементы, этап 2](../loyalty-stage2-api.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /brands/:brandId/abonement-templates` | `list` | G: `loyalty:read` | - |
+| `POST /brands/:brandId/abonement-templates` | `create` | G: `loyalty.settings:write` | - |
+| `PUT /brands/:brandId/abonement-templates/:templateId` | `update` | G: `loyalty.settings:write` | Проданные абонементы сохраняют цену, визиты и срок. |
+| `POST /brands/:brandId/abonement-templates/:templateId/impact` | `impact` | G: `loyalty.settings:write` | Проверяет тело как PUT, ничего не сохраняет. |
+| `GET /brands/:brandId/abonement-templates/service-matches` | `serviceMatches` | G: `loyalty.settings:write` | Подсказка для «Добавить филиал»: услуги с теми же названиями. |
+| `DELETE /brands/:brandId/abonement-templates/:templateId` | `delete` | G: `loyalty.settings:write` | - |
+| `GET /brands/:brandId/abonement-settings` | `get` | G: `loyalty:read` | - |
+| `PUT /brands/:brandId/abonement-settings` | `update` | G: `loyalty.settings:write` | - |
+| `GET /locations/:locationId/abonement-templates` | `listForSale` | L: `order:write` | Шаблоны, которые продаются в филиале. |
+| `GET /locations/:locationId/certificates/lookup` | `lookup` | L: `order:write` или `booking:write` или `booking.own:write` | Поиск сертификата по коду для оплаты. Rate limit. |
+| `GET /locations/:locationId/loyalty/bonus-payment` | `info` | L: `order:write` или `booking:write` или `booking.own:write` | Баланс клиента и сколько бонусов можно потратить в окне оплаты. |
+
+## loyalty-abonements
+
+[Исходники](../../src/modules/loyalty-abonements/controllers/). Контракт: [абонементы, этап 2](../loyalty-stage2-api.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /brands/:brandId/abonements` | `list` | G: `loyalty:read` | Поиск по номеру, названию, имени или телефону клиента. |
+| `GET /brands/:brandId/abonements/export` | `export` | G: `loyalty:read` | XLSX списка. |
+| `GET /brands/:brandId/abonements/summary` | `summary` | G: `loyalty:read` | Четыре карточки вкладки «Абонементы». |
+| `GET /brands/:brandId/abonements/:id` | `findById` | G: `loyalty:read` | - |
+| `GET /brands/:brandId/abonements/:id/entries` | `entries` | G: `loyalty:read` | Журнал абонемента. |
+| `GET /brands/:brandId/abonements/:id/release-preview` | `releasePreview` | G: `loyalty:read` | Будущие записи, которые операция снимет с абонемента. |
+| `POST /brands/:brandId/abonements/:id/freezes` | `freeze` | G: `loyalty:write` | Заморозка двигает последний день; записи на дни заморозки покидают абонемент. |
+| `POST /brands/:brandId/abonements/:id/freezes/:freezeId/end` | `endFreeze` | G: `loyalty:write` | Досрочное завершение или отмена ещё не начатой заморозки. |
+| `PATCH /brands/:brandId/abonements/:id/client` | `changeClient` | G: `loyalty:write` | Передача другому клиенту бренда. |
+| `POST /brands/:brandId/abonements/:id/extend` | `extend` | G: `loyalty.manage:write` | Продление срока. |
+| `POST /brands/:brandId/abonements/:id/write-off` | `writeOff` | G: `loyalty.manage:write` | Ручное списание визитов; повтор с тем же `idempotencyKey` ничего не пишет. |
+| `GET /brands/:brandId/abonements/:id/refund-preview` | `refundPreview` | G: `loyalty.manage:write` | Что предложит «Вернуть». |
+| `GET /brands/:brandId/abonements/:id/refund-split` | `refundSplit` | G: `loyalty.manage:write` | Как вернутся деньги по способам оплаты продажи. |
+| `POST /brands/:brandId/abonements/:id/refund` | `refund` | G: `loyalty.manage:write` | «Вернуть»: закрытие абонемента с возвратом денег или без. |
+| `GET /brands/:brandId/clients/:clientId/abonements` | `list` | G: `client:read` | Для карточки клиента и окна записи. |
+
+## loyalty-certificates
+
+[Исходники](../../src/modules/loyalty-certificates/controllers/). Контракт: [сертификаты, этап 1](../loyalty-stage1-api.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /brands/:brandId/certificates` | `list` | G: `loyalty:read` | Поиск по коду, номеру, имени или телефону клиента. |
+| `GET /brands/:brandId/certificates/export` | `export` | G: `loyalty:read` | XLSX списка. |
+| `GET /brands/:brandId/certificates/summary` | `summary` | G: `loyalty:read` | Четыре карточки вкладки «Сертификаты». |
+| `GET /brands/:brandId/certificates/:id` | `findById` | G: `loyalty:read` | - |
+| `GET /brands/:brandId/certificates/:id/entries` | `entries` | G: `loyalty:read` | Журнал баланса. |
+| `PATCH /brands/:brandId/certificates/:id/client` | `changeClient` | G: `loyalty:write` | Привязка к другому клиенту бренда или снятие привязки. |
+| `POST /brands/:brandId/certificates/:id/extend` | `extend` | G: `loyalty.manage:write` | Продление срока. |
+| `GET /brands/:brandId/certificates/:id/refund-split` | `refundSplit` | G: `loyalty.manage:write` | Как вернутся деньги при аннулировании. |
+| `POST /brands/:brandId/certificates/:id/void` | `void` | G: `loyalty.manage:write` | Аннулирование с возвратом денег или без; отменить нельзя. |
+| `GET /brands/:brandId/clients/:clientId/certificates` | `list` | G: `client:read` | Для карточки клиента, окон записи и оплаты. |
+| `GET /locations/:locationId/certificates/send-channels` | `channels` | L: `loyalty:write` или `order:write` | Каналы отправки ссылки с филиала. |
+| `POST /locations/:locationId/certificates/:id/send` | `send` | L: `loyalty:write` или `order:write` | Ссылка уходит SMS и письмом; номер и адрес не сохраняются. |
+
+## loyalty-bonuses
+
+[Исходники](../../src/modules/loyalty-bonuses/controllers/), [напоминания](../../src/modules/loyalty-cabinet/controllers/loyalty-expiry-reminders.controller.ts). Контракт: [бонусы, этап 3](../loyalty-stage3-api.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /brands/:brandId/loyalty/bonus-program` | `get` | G: `loyalty:read` | - |
+| `PUT /brands/:brandId/loyalty/bonus-program` | `save` | G: `loyalty.settings:write` | Сохраняет программу целиком вместе с уровнями. |
+| `GET /brands/:brandId/loyalty/bonus-program/preview-stats` | `getPreviewStats` | G: `loyalty.settings:write` | Числа для подсказок настройки. |
+| `GET /brands/:brandId/loyalty/bonuses/summary` | `summary` | G: `loyalty:read` | Четыре карточки вкладки «Бонусы». |
+| `GET /brands/:brandId/loyalty/bonuses/accounts` | `accounts` | G: `loyalty:read` | - |
+| `GET /brands/:brandId/loyalty/bonuses/accounts/export` | `export` | G: `loyalty:read` | XLSX списка. |
+| `GET /brands/:brandId/loyalty/bonuses/reach` | `reach` | G: `loyalty:read` | Кого достигнут уведомления о бонусах. |
+| `POST /brands/:brandId/loyalty/bonus-adjustments` | `adjust` | G: `loyalty.manage:write` | Начисление или списание клиентам бренда; повтор с тем же `idempotencyKey` ничего не пишет. |
+| `GET /brands/:brandId/clients/:clientId/bonus` | `get` | G: `client:read` | - |
+| `GET /brands/:brandId/clients/:clientId/bonus/entries` | `entries` | G: `client:read` | Журнал бонусов клиента. |
+| `POST /brands/:brandId/loyalty/expiry-reminders` | `remind` | G: `loyalty:write` | Ручное напоминание о скором сгорании SMS: от 1 до 200 счетов. |
+
+## loyalty-public
+
+[Исходник](../../src/modules/loyalty-public/controllers/public-loyalty.controller.ts)
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /public/locations/:locationId/certificates/:code` | `check` | P: `public` | Проверка кода в форме записи: статус, остаток и последний день. |
+| `GET /public/locations/:locationId/loyalty/me` | `me` | P: `phone-token` | Сертификаты по подтверждённому телефону (`phoneToken`). |
+| `GET /public/certificates/:token` | `page` | P: `public` | Страница сертификата по токену ссылки. |
+
+## mailings
+
+[Исходники](../../src/modules/mailings/controllers/). Контракт: [mailings-api](../mailings-api.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /brands/:brandId/mailings/overview` | `overview` | G: `mailing:read` | Экран рассылок: настройки, сценарии с отчётом за 30 дней, филиалы, предупреждения, тексты. |
+| `PUT /brands/:brandId/mailings/settings` | `updateSettings` | G: `mailing:write` | Ограничение частоты рассылок бренда. |
+| `PUT /brands/:brandId/mailings/scenarios/:type` | `updateScenario` | G: `mailing:write` | Сохранение сценария. |
+| `GET /brands/:brandId/mailings/promotions` | `promotions` | G: `mailing:read` | Акции, на которые может вести ссылка рассылки. |
+| `POST /brands/:brandId/mailings/test` | `test` | G: `mailing:write` | SMS себе на телефон из профиля. |
+| `GET /brands/:brandId/mailings/service-intervals` | `list` | G: `mailing:read` | Услуги филиала с «Напомнить о повторе». |
+| `PUT /brands/:brandId/mailings/service-intervals` | `update` | G: `mailing:write` | До 500 услуг филиала за одну транзакцию. |
+| `GET /brands/:brandId/mailings/sends` | `list` | G: `mailing:read` | Журнал рассылок. |
+| `GET /brands/:brandId/mailings/campaigns` | `list` | G: `mailing:read` | Разовые рассылки. |
+| `GET /brands/:brandId/mailings/campaigns/:id` | `get` | G: `mailing:read` | - |
+| `POST /brands/:brandId/mailings/campaigns/preview` | `preview` | G: `mailing:write` | Сколько клиентов получат рассылку и почему остальные пропущены. |
+| `POST /brands/:brandId/mailings/campaigns` | `create` | G: `mailing:write` | Отправка сейчас или по расписанию; повтор с тем же `Idempotency-Key` ничего не шлёт. |
+| `PUT /brands/:brandId/mailings/campaigns/:id` | `update` | G: `mailing:write` | Только запланированная рассылка. |
+| `POST /brands/:brandId/mailings/campaigns/:id/cancel` | `cancel` | G: `mailing:write` | Только запланированная рассылка. |
+| `PATCH /brands/:brandId/clients/:id/mailings-opt-out` | `setMailingsOptOut` | G: `client:write` | Отказ клиента от рассылок бренда и возврат. Проверка `client:write`, не `mailing:write`. |
+| `GET /public/mailing-links/:code` | `resolve` | P: `public` | Ссылка из SMS рассылки (`/r/<code>`): ведёт на страницу записи. Rate limit. |
+| `POST /public/bookings/me/mailings-opt-out` | `optOutOfMailings` | P: `booking-client-token` | Отказ от рассылок по ссылке записи. |
+| `DELETE /public/bookings/me/mailings-opt-out` | `optInToMailings` | P: `booking-client-token` | Возврат к рассылкам. |
+
+## sms-connection и client-notifications
+
+[SMS](../../src/modules/sms-connection/controllers/sms-connection.controller.ts), [уведомления клиентов](../../src/modules/client-notifications/controllers/client-notifications.controller.ts). Контракт: [client-notifications-api](../client-notifications-api.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /sms-providers` | `providers` | U: вход | Сервисы SMS, которые можно подключить. |
+| `POST /locations/:locationId/sms-connection/check` | `check` | L: `location.settings:write` | Вход в сервис и список имён отправителя; ничего не сохраняет. Rate limit. |
+| `PUT /locations/:locationId/sms-connection` | `connect` | L: `location.settings:write` | Подключение или замена сервиса; вход проверяется снова. Rate limit. |
+| `DELETE /locations/:locationId/sms-connection` | `disconnect` | L: `location.settings:write` | Отключение; настройки и журнал остаются. |
+| `POST /locations/:locationId/sms-connection/test` | `test` | L: `location.settings:write` | Тестовое SMS сразу, в любой час. |
+| `GET /locations/:locationId/client-notifications` | `get` | L: `location.settings:write` | Настройки уведомлений клиентов филиала. |
+| `PUT /locations/:locationId/client-notifications` | `update` | L: `location.settings:write` | - |
+| `GET /locations/:locationId/sms-messages` | `search` | L: `location.settings:write` | Журнал SMS филиала, новые сверху. |
+
+## staff-notifications
+
+[Исходник](../../src/modules/staff-notifications/controllers/staff-notifications.controller.ts). Контракт: [staff-notifications-api](../staff-notifications-api.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /locations/:locationId/staff-notifications` | `list` | U: доступ к филиалу из токена | Уведомления текущего пользователя в филиале, новые сверху. |
+| `GET /staff-notifications/unread` | `unread` | U: вход | Непрочитанные по филиалам, где у пользователя есть доступ. |
+| `POST /locations/:locationId/staff-notifications/:id/read` | `read` | U: доступ к филиалу из токена | Повтор допустим. |
+| `POST /locations/:locationId/staff-notifications/read-all` | `readAll` | U: доступ к филиалу из токена | Прочитанными становятся все уведомления до `before`. |
+| `GET /locations/:locationId/staff-notification-settings` | `getSettings` | U: доступ к филиалу из токена | Свои настройки в филиале. |
+| `PUT /locations/:locationId/staff-notification-settings` | `saveSettings` | U: доступ к филиалу из токена | Охват `ALL` требует чтения записей (`STAFF_NOTIFICATION_SCOPE_FORBIDDEN`). |
+
 ## orders
 
 [Исходник](../../src/modules/orders/controllers/orders.controller.ts)
@@ -368,6 +561,7 @@
 | `GET /locations/:locationId/orders/status-counts` | `getStatusCounts` | L: `order:read` | — |
 | `POST /locations/:locationId/orders/pricing` | `pricing` | L: `order:read` | Предпросмотр цен товаров, ничего не пишет. Выбор скидки не AUTO и своя цена: также sale.price.override:write. Последняя закупочная цена числом - только с inventory:read. |
 | `GET /locations/:locationId/orders/:orderId` | `findById` | L: `order:read` | — |
+| `GET /locations/:locationId/orders/:orderId/refund-split` | `refundSplit` | L: `order:write` | Как вернутся деньги по способам оплаты заказа: сертификаты, затем карта, затем наличные. |
 | `PUT /locations/:locationId/orders/:orderId` | `update` | L: `order:write` | Изменение/сброс произвольной цены: также sale.price.override:write. Клиента не создаёт. |
 | `PATCH /locations/:locationId/orders/:orderId/status` | `changeStatus` | L: `order.void:write` | Текущий DTO допускает только VOIDED. Новые статусы потребуют явной проверки действия. |
 | `POST /locations/:locationId/orders/:orderId/items` | `addItems` | L: `order:write` | Произвольная цена: также sale.price.override:write. Клиента не создаёт. |
@@ -400,7 +594,6 @@
 | `GET /locations/:locationId/staff/:id/payroll-summary` | `summary` | L: `payroll:read` или `payroll.own:read` | Own: только свой id, чужой запрещён. Начислено за диапазон и последняя выплата. |
 | `GET /locations/:locationId/staff/:id/payroll-results` | `results` | L: `payroll:read` или `payroll.own:read` | Own: только свой id, чужой запрещён. Итоги мастера по периодам. |
 | `POST /locations/:locationId/staff/:id/earnings` | `createManual` | L: `payroll:write` | — |
-| `POST /locations/:locationId/payroll/product-sales` | `recordProductSale` | L: `payroll:write` | Создание комиссии без склада: payroll:write, а не право обычной продажи. |
 
 ## payroll
 
@@ -410,11 +603,13 @@
 | --- | --- | --- | --- |
 | `POST /locations/:locationId/payroll/periods` | `create` | L: `payroll:write` | — |
 | `GET /locations/:locationId/payroll/locked-ranges` | `lockedRanges` | L: `payroll:read` | В текущем API это периоды блокировки ручных начислений; STAFF закрыто. |
+| `GET /locations/:locationId/payroll/closed-ranges` | `closedRanges` | L: `payroll:read` или `booking:write` или `booking.own:write` или `order:write` или `order.return:write` или `order.void:write` или `loyalty.manage:write` | Утверждённые и выплаченные периоды, которых касается изменение визита или продажи: для предупреждения до изменения. |
 | `GET /locations/:locationId/payroll/periods` | `search` | L: `payroll:read` | — |
 | `GET /locations/:locationId/payroll/periods/status-counts` | `getStatusCounts` | L: `payroll:read` | — |
 | `GET /locations/:locationId/payroll/periods/:id` | `findById` | L: `payroll:read` | — |
 | `GET /locations/:locationId/payroll/periods/:id/report` | `report` | L: `payroll:read` | — |
 | `GET /locations/:locationId/payroll/periods/:id/earnings` | `listPeriodEarnings` | L: `payroll:read` | — |
+| `GET /locations/:locationId/payroll/periods/:id/uncounted-earnings` | `uncounted` | L: `payroll:read` | Начисления дней периода, записанные после расчёта. Пусто, если период не `CALCULATED`. |
 | `GET /locations/:locationId/payroll/periods/:id/export/vedomost` | `exportVedomost` | L: `payroll.export:read` | — |
 | `GET /locations/:locationId/payroll/periods/:id/export/payslips` | `exportPayslips` | L: `payroll.export:read` | Необязательный `staffId`: расчётный лист одного мастера. |
 | `POST /locations/:locationId/payroll/periods/:id/calculate` | `calculate` | L: `payroll:write` | — |
@@ -422,14 +617,19 @@
 | `POST /locations/:locationId/payroll/periods/:id/pay` | `pay` | L: `payroll:write` | — |
 | `DELETE /locations/:locationId/payroll/periods/:id` | `delete` | L: `payroll:write` | — |
 | `POST /locations/:locationId/payroll/results/:id/corrections` | `correct` | L: `payroll:write` | — |
+| `GET /locations/:locationId/payroll/sync-failures` | `list` | L: `payroll:read` | Визиты и продажи, комиссии которых не записались после всех повторов; повторяются сами. |
+| `POST /locations/:locationId/payroll/correction-preview` | `preview` | L: `booking:write` или `booking.own:write` или `booking.delete:write` | Какие корректировки в закрытых периодах сделает действие над записью. Только чтение; проверка по виду действия в теле. |
 
-## products-analytics
+## product-import
 
-[Исходник](../../src/modules/products/analytics/controllers/products-analytics.controller.ts)
+[Исходник](../../src/modules/product-import/controllers/product-import.controller.ts). Контракт: [product-import-api](../product-import-api.md).
 
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
-| `POST /brands/:brandId/products/analytics` | `analytics` | B: `analytics.brand:read` | Все активные локации бренда либо выбранные `locationIds`; принадлежность локаций бренду проверяется до расчёта. Включая валовую прибыль. |
+| `GET /locations/:locationId/product-import/template` | `template` | L: `product.location:write` | Шаблон файла. |
+| `POST /locations/:locationId/product-import/preview` | `preview` | L: `product.location:write` | Что добавится, что похоже, что пропущено и где ошибки. |
+| `POST /locations/:locationId/product-import/errors` | `errors` | L: `product.location:write` | Файл со строками с ошибками. |
+| `POST /locations/:locationId/product-import` | `import` | L: `product.location:write` | Товары, категории, настройки филиала и остатки. |
 
 ## product-packaging
 
@@ -459,14 +659,6 @@
 | `DELETE /brands/:brandId/products/:productId` | `delete` | G: `product.catalog:write` | — |
 | `PUT /locations/:locationId/products/:productId` | `upsertLocation` | L: `product.location:write` | — |
 | `GET /locations/:locationId/products` | `searchLocation` | L: `product.location:read` | — |
-
-## services-analytics
-
-[Исходник](../../src/modules/services/analytics/controllers/services-analytics.controller.ts)
-
-| API | Метод | Проверка | Уточнение |
-| --- | --- | --- | --- |
-| `POST /locations/:locationId/services/analytics` | `analytics` | L: `analytics.location:read` | Дополнительных проверок payroll:read/inventory:read по показателям нет. |
 
 ## services
 
@@ -508,13 +700,59 @@
 | `PUT /locations/:locationId/staff/:staffId/service-prices` | `setStaffServicePrices` | L: `pricing:write` | — |
 | `PUT /locations/:locationId/staff/:staffId/service-setup` | `setStaffServiceSetup` | L: `staff:write` | Поле `personalPrice` в любой услуге и смена `priceLevelId` на другой уровень требуют ещё `pricing:write`. Услуги без цен и тот же уровень - только `staff:write`. |
 
-## staff-analytics
+## pricing-rules
 
-[Исходник](../../src/modules/staff/analytics/controllers/staff-analytics.controller.ts)
+[Исходники](../../src/modules/pricing/controllers/). Контракты: [pricing-stage2-api](../pricing-stage2-api.md) - [pricing-stage8-api](../pricing-stage8-api.md).
 
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
-| `GET /locations/:locationId/staff/widgets` | `getWidgets` | L: `analytics.location:read` | Дополнительных проверок payroll:read/inventory:read по показателям нет. |
+| `GET /locations/:locationId/pricing/week-map` | `weekMap` | L: `pricing:read` | Цена услуги на 7 дней для сотрудника, уровня или базового уровня. |
+| `POST /locations/:locationId/pricing/explain` | `explain` | L: `pricing:read` | Из чего сложилась цена услуги, комплекса или товара на местное время. |
+| `POST /locations/:locationId/pricing/rounding-preview` | `previewRounding` | L: `pricing:read` | Пример округления на реальных услугах. |
+| `PUT /locations/:locationId/pricing/settings` | `update` | L: `pricing:write` | Шаг округления цен с наценками. |
+| `GET /locations/:locationId/price-levels/matrix` | `getMatrix` | L: `pricing:read` | Услуги по категориям с ценой на каждом уровне. |
+| `GET /locations/:locationId/price-levels/personal-prices` | `getPersonalPrices` | L: `pricing:read` | Личные цены активных сотрудников рядом с ценой их уровня. |
+| `POST /locations/:locationId/price-levels/:levelId/bulk-fill/preview` | `previewFill` | L: `pricing:read` | Новая цена каждой услуги от базовой. |
+| `POST /locations/:locationId/price-levels/:levelId/bulk-fill` | `applyFill` | L: `pricing:write` | Заполняет уровень для выбранных услуг. |
+| `GET /locations/:locationId/price-rules` | `list` | L: `pricing:read` | Правила одного вида (по умолчанию наценки); `archived=true` - архив. |
+| `GET /locations/:locationId/price-rules/summary` | `summary` | L: `pricing:read` | Карточки акций. |
+| `POST /locations/:locationId/price-rules/preview` | `previewRule` | L: `pricing:read` | Статус, ближайшая дата и примеры правила; ничего не сохраняет. |
+| `POST /locations/:locationId/price-rules/promo-code` | `promoCode` | L: `pricing:write` | Свободный случайный промокод; ничего не сохраняет. |
+| `GET /locations/:locationId/price-rules/analytics` | `priceAnalytics` | L: `analytics.location:read` | Скидки и наценки за период. |
+| `GET /locations/:locationId/price-rules/analytics/items` | `priceAnalyticsItems` | L: `analytics.location:read` | Позиции периода, цену которых изменила наценка, скидка или своя цена. |
+| `GET /locations/:locationId/price-rules/analytics/items/export` | `exportPriceAnalyticsItems` | L: `analytics.location:read` | XLSX позиций фильтра. |
+| `GET /locations/:locationId/price-rules/:ruleId` | `get` | L: `pricing:read` | - |
+| `GET /locations/:locationId/price-rules/:ruleId/report` | `report` | L: `pricing:read` | Страница акции: итоги, сотрудники, вернувшиеся и невернувшиеся клиенты. |
+| `GET /locations/:locationId/price-rules/:ruleId/not-returned/export` | `exportNotReturned` | L: `pricing:read` | XLSX клиентов, не записавшихся снова. |
+| `POST /locations/:locationId/price-rules` | `create` | L: `pricing:write` | Созданные записи сохраняют свои цены. |
+| `PUT /locations/:locationId/price-rules/:ruleId` | `update` | L: `pricing:write` | Заменяет содержимое правила; вид не меняется. |
+| `PATCH /locations/:locationId/price-rules/:ruleId/enabled` | `setEnabled` | L: `pricing:write` | - |
+| `POST /locations/:locationId/price-rules/:ruleId/archive` | `archive` | L: `pricing:write` | - |
+| `POST /locations/:locationId/price-rules/:ruleId/restore` | `restore` | L: `pricing:write` | - |
+| `POST /locations/:locationId/price-rules/:ruleId/duplicate` | `duplicate` | L: `pricing:write` | Копия выключена; у копии акции нет промокода. |
+| `POST /locations/:locationId/service-price-changes/preview` | `preview` | L: `pricing:read` | Цена каждой строки сейчас и после изменения. |
+| `POST /locations/:locationId/service-price-changes` | `create` | L: `pricing:write` | Применить сейчас или назначить с даты. |
+| `GET /locations/:locationId/service-price-changes/upcoming` | `upcoming` | L: `service:read` | Ближайшая дата и назначенные цены услуг и комплексов для подсказок. |
+| `GET /locations/:locationId/service-price-changes` | `list` | L: `pricing:read` | История изменений, назначенные сверху. |
+| `GET /locations/:locationId/service-price-changes/:changeId` | `get` | L: `pricing:read` | - |
+| `POST /locations/:locationId/service-price-changes/:changeId/cancel` | `cancel` | L: `pricing:write` | Только назначенное изменение. |
+| `POST /locations/:locationId/service-price-changes/:changeId/rollback` | `rollback` | L: `pricing:write` | Возвращает прежние цены там, где их не меняли после. |
+| `POST /locations/:locationId/product-price-changes/preview` | `preview` | L: `pricing:read` | Цена каждой строки сейчас и после изменения. |
+| `POST /locations/:locationId/product-price-changes` | `create` | L: `pricing:write` | Применить сейчас или назначить с даты. |
+| `GET /locations/:locationId/product-price-changes/upcoming` | `upcoming` | L: `product.catalog:read` или `product.location:read` | Ближайшая дата и назначенные цены товаров для подсказок. |
+| `GET /locations/:locationId/product-price-changes` | `list` | L: `pricing:read` | История изменений, назначенные сверху. |
+| `GET /locations/:locationId/product-price-changes/:changeId` | `get` | L: `pricing:read` | - |
+| `POST /locations/:locationId/product-price-changes/:changeId/cancel` | `cancel` | L: `pricing:write` | Только назначенное изменение. |
+| `POST /locations/:locationId/product-price-changes/:changeId/rollback` | `rollback` | L: `pricing:write` | Возвращает прежние цены там, где их не меняли после. |
+| `GET /locations/:locationId/service-prices/export` | `export` | L: `pricing:read` | XLSX цен услуг и комплексов. |
+| `GET /locations/:locationId/service-prices/template` | `template` | L: `pricing:read` | Шаблон файла. |
+| `POST /locations/:locationId/service-prices/import/preview` | `preview` | L: `pricing:write` | Проверка файла: изменения цен и ошибки строк. |
+| `POST /locations/:locationId/service-prices/import` | `import` | L: `pricing:write` | Применить сейчас или с даты. |
+| `GET /locations/:locationId/product-prices/export` | `export` | L: `pricing:read` | XLSX цен товаров. |
+| `GET /locations/:locationId/product-prices/template` | `template` | L: `pricing:read` | Шаблон файла. |
+| `POST /locations/:locationId/product-prices/import/preview` | `preview` | L: `pricing:write` | Проверка файла: изменения цен и ошибки строк. |
+| `POST /locations/:locationId/product-prices/import` | `import` | L: `pricing:write` | Применить сейчас или с даты. |
+| `GET /public/locations/:locationId/promotions/:promotionId` | `get` | P: `public` | Акция по общей ссылке: условия без промокода. |
 
 ## staff-insights
 
@@ -541,6 +779,7 @@
 | `PATCH /locations/:locationId/staff/:id/status` | `changeStatus` | L: `staff:write` | — |
 | `DELETE /locations/:locationId/staff/:id` | `delete` | L: `staff:write` | — |
 | `GET /locations/:locationId/staff/:id/shifts` | `getShifts` | L: `staff:read` или `staff.own:read` | Own: только собственный активный профиль или его смены. |
+| `PUT /locations/:locationId/staff-shifts` | `replaceStaffShifts` | L: `staff:write` | Смены нескольких сотрудников за период. |
 | `PUT /locations/:locationId/staff/:id/shifts` | `replaceShifts` | L: `staff:write` | — |
 
 ## support
@@ -556,6 +795,36 @@
 | `GET /admin/support-requests/:id` | `findById` | P: администратор платформы | Вложения с подписанными ссылками (`url`, `urlExpiresAt`). |
 | `PATCH /admin/support-requests/:id` | `update` | P: администратор платформы | — |
 | `DELETE /admin/support-requests/:id` | `delete` | P: администратор платформы | Удаляет и вложения. |
+
+## feedback
+
+[Исходники](../../src/modules/feedback/controllers/). Контракт: [feedback](../feedback.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `POST /public/feedback` | `create` | P: `public` | Без регистрации; нужны имя и хотя бы один контакт. Rate limit. |
+| `GET /admin/feedback` | `search` | P: администратор платформы | - |
+| `GET /admin/feedback/:id` | `findById` | P: администратор платформы | Обращение и внутренние заметки. |
+| `PATCH /admin/feedback/:id` | `update` | P: администратор платформы | Статус и заметки. |
+| `DELETE /admin/feedback/:id` | `delete` | P: администратор платформы | Удаляет навсегда. |
+
+## admin-emails
+
+[Исходник](../../src/modules/notifications/controllers/admin-emails.controller.ts). Описание: [frontend-email-notifications](../frontend-email-notifications.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /admin/notifications/emails/overview` | `overview` | P: администратор платформы | - |
+| `GET /admin/notifications/emails/settings` | `settings` | P: администратор платформы | - |
+| `GET /admin/notifications/emails/counts` | `counts` | P: администратор платформы | - |
+| `GET /admin/notifications/emails` | `search` | P: администратор платформы | Журнал писем. |
+| `POST /admin/notifications/emails/retry` | `retryMany` | P: администратор платформы | Массовый повтор. |
+| `POST /admin/notifications/emails/cancel` | `cancelMany` | P: администратор платформы | Массовая отмена. |
+| `POST /admin/notifications/emails/test` | `test` | P: администратор платформы | - |
+| `GET /admin/notifications/emails/:id` | `details` | P: администратор платформы | - |
+| `GET /admin/notifications/emails/:id/preview` | `preview` | P: администратор платформы | - |
+| `POST /admin/notifications/emails/:id/retry` | `retry` | P: администратор платформы | - |
+| `POST /admin/notifications/emails/:id/cancel` | `cancel` | P: администратор платформы | - |
 
 ## suppliers
 

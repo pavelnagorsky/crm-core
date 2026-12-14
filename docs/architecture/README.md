@@ -2,7 +2,7 @@
 
 Эта папка - визуальная карта текущей структуры NestJS-приложения.
 
-Структура и карта компонентов обновлены по коду 2026-12-08. Это живая документация: если у сервиса меняется зона ответственности, обновляй соответствующую строку и диаграмму в том же PR.
+Структура и карта компонентов обновлены по коду 2026-12-14. Это живая документация: если у сервиса меняется зона ответственности, обновляй соответствующую строку и диаграмму в том же PR.
 
 ## Документы
 
@@ -24,7 +24,9 @@
 ```mermaid
 flowchart LR
   AppModule --> AuthModule
-  AppModule --> BrandModule
+  AppModule --> BrandApiModule
+  BrandApiModule --> BrandModule
+  BrandApiModule --> BrandOnboardingModule
   AppModule --> LocationModule
   AppModule --> StaffModule
   AppModule --> StaffInsightsModule
@@ -47,6 +49,21 @@ flowchart LR
   AppModule --> OverviewModule
   AppModule --> AuditModule
   AppModule --> FilesModule
+  AppModule --> DomainEventsModule
+  AppModule --> PricingCabinetModule
+  AppModule --> LoyaltyModule
+  AppModule --> LoyaltyCabinetModule
+  AppModule --> LoyaltyBonusesModule
+  AppModule --> LoyaltyPublicModule
+  AppModule --> MailingsModule
+  AppModule --> LocationSetupModule
+  AppModule --> ClientHistoryModule
+  AppModule --> ClientStatsModule
+  AppModule --> ClientNotificationsModule
+  AppModule --> StaffNotificationsModule
+  AppModule --> SmsConnectionModule
+  AppModule --> PayrollSyncModule
+  AppModule --> ProductImportModule
 
   OverviewModule --> BookingsModule
   OverviewModule --> SmsConnectionModule
@@ -56,9 +73,6 @@ flowchart LR
   OverviewModule --> LoyaltyModule
   OverviewModule --> BillingCoreModule
   OverviewModule --> LocationModule
-  OverviewModule --> ClientsModule
-  OverviewModule --> BookingChannelsModule
-  OverviewModule --> ServiceCatalogModule
 
   LocationModule --> BrandModule
   StaffModule --> ServiceCatalogModule
@@ -74,10 +88,14 @@ flowchart LR
   BookingsModule --> CalendarModule
   BookingsModule --> ClientsModule
   BookingsModule --> StaffModule
-  BookingsModule --> PayrollModule
   BookingsModule --> ServiceCatalogModule
   BookingsModule --> PricingModule
   BookingsModule --> OrdersModule
+  BookingsModule --> PaymentsModule
+  BookingsModule --> LoyaltyModule
+  BookingsModule --> BrandCountersModule
+  BookingsModule --> PhoneVerificationModule
+  BookingsModule --> ClientNotificationsModule
 
   PricingModule --> ServiceCatalogModule
   PricingModule --> StaffModule
@@ -93,9 +111,12 @@ flowchart LR
   OrdersModule --> ProductsModule
   OrdersModule --> InventoryModule
   OrdersModule --> StaffModule
-  OrdersModule --> PayrollModule
   OrdersModule --> ClientsModule
   OrdersModule --> LocationModule
+  OrdersModule --> PaymentsModule
+  OrdersModule --> PricingModule
+  OrdersModule --> LoyaltyModule
+  OrdersModule --> BrandCountersModule
 
   ClientsModule --> BookingsAggregatesModule
   ClientsModule --> OrdersAggregatesModule
@@ -106,6 +127,7 @@ flowchart LR
   InventoryModule --> ProductsModule
   InventoryModule --> LocationModule
   InventoryModule --> OrderCaptionsModule
+  InventoryModule --> BrandCountersModule
   StaffInsightsModule --> StaffModule
   StaffInsightsModule --> PayrollModule
   StaffInsightsModule --> BookingsAggregatesModule
@@ -115,6 +137,40 @@ flowchart LR
   PayrollModule --> StaffModule
   PayrollModule --> LocationModule
   PayrollModule --> ServiceCatalogModule
+
+  LoyaltyModule --> BrandCountersModule
+  LoyaltyModule --> BonusProgramModule
+  LoyaltyModule --> LocationModule
+  LoyaltyCabinetModule --> LoyaltyModule
+  LoyaltyCabinetModule --> BookingsModule
+  LoyaltyCabinetModule --> OrdersModule
+  LoyaltyBonusesModule --> BonusProgramModule
+  LoyaltyBonusesModule --> LoyaltyModule
+  LoyaltyBonusesModule --> BookingsModule
+  LoyaltyBonusesModule --> OrdersModule
+  MailingsModule --> LoyaltyModule
+  MailingsModule --> PricingModule
+  MailingsModule --> ClientsModule
+  MailingsModule --> ClientNotificationsModule
+  MailingsModule --> BookingChannelsModule
+  LocationSetupModule --> LocationModule
+  LocationSetupModule --> BookingChannelsModule
+  LocationSetupModule --> SmsConnectionModule
+  LocationSetupModule --> LoyaltyModule
+  LocationSetupModule --> PayrollModule
+  PricingCabinetModule --> PricingModule
+  PricingCabinetModule --> BookingsModule
+  PricingCabinetModule --> OrdersModule
+  PayrollSyncModule --> BookingsModule
+  PayrollSyncModule --> OrdersModule
+  PayrollSyncModule --> PayrollModule
+  ClientHistoryModule --> BookingsModule
+  ClientHistoryModule --> OrdersModule
+  ClientHistoryModule --> PaymentsModule
+  ClientStatsModule --> BookingsAggregatesModule
+  ClientStatsModule --> OrdersAggregatesModule
+  ProductImportModule --> ProductsModule
+  ProductImportModule --> InventoryModule
 ```
 
 ## Слои
@@ -164,8 +220,8 @@ flowchart TB
 
 | Папка | Назначение |
 | --- | --- |
-| `analytics/` | Аналитика для экранов: метрики, KPI, виджеты и их API. Используется в bookings, clients, inventory, products, services и staff. |
-| `aggregates/` | Агрегирующие запросы и контракты данных для аналитики других модулей. Используется в bookings и orders. |
+| `analytics/` | Отчёты для экранов аналитики: метрики, KPI и их API. Используется в bookings, clients, products и services; отчёты обзора и лояльности лежат в dashboard, отчёт по сотрудникам - в staff-insights. |
+| `aggregates/` | Агрегирующие запросы и контракты данных для аналитики других модулей. Используется в bookings, orders и payments. |
 | `report/` | Подготовка предметных отчётов, ведомостей и их строк. Используется в inventory и payroll. |
 | `export/` | Выгрузка данных и экспортные DTO; внутри — `services/` и `dto/`. |
 | `import/` | Загрузка данных; внутри используются те же папки типов: `services/`, `dto/`, `interfaces/`, `constants/`, `interceptors/`, `decorators/`. |
@@ -177,9 +233,8 @@ flowchart TB
 ## Оставшийся технический долг
 
 1. **Надёжная доставка событий.** Письма идут через журнал `EmailMessage` и очередь pg-boss: ретраи, отмена неактуальных, видимость в админке. Кроны напоминаний, запросов отзыва и отложенных уведомлений, а также отмена писем при изменении брони работают в одной транзакции с бронью. Письма о бизнес-событиях (записи, лояльность, уведомления сотрудникам, биллинг) - подписчики доменных событий: письмо ставится в журнал одной транзакцией с отметкой события. Аудит пишется в транзакции изменения через `publish`. Письма команде платформы и алерты тоже идут через журнал и очередь. Мимо очереди - только письма со ссылкой-секретом (`NotificationsService.sendSecret`): их содержимое не хранится.
-2. **Граница закрытия зарплаты.** Изменения самого периода сериализованы, но проверка даты в StaffEarningWriterService и запись начисления не во всех сценариях составляют одну защищённую операцию с утверждением периода. Нужны согласованный протокол блокировок для всех писателей и интеграционные тесты approve/calculate одновременно с начислениями/возвратами.
-3. **Ограничение входа.** Лимит попыток кода сброса добавлен; общего распределённого лимита login/reset-request по IP и пользователю пока нет. Его следует вводить вместе с требованиями к общему хранилищу и развёртыванию.
-4. **Поиск клиентов по телефону.** Поиск по цифрам телефона (`contains` и префиксы) идёт по индексу бренда без индекса по подстроке. При больших базах клиентов понадобится pg_trgm-индекс по `Client.phone` или нормализованная колонка цифр.
+2. **Ограничение входа.** Лимит попыток кода сброса добавлен. Login и reset-request ограничены по IP и маршруту (10 запросов в минуту), счётчики общие для реплик при заданном `REDIS_URL` ([rate-limiting](../rate-limiting.md)). Лимита по пользователю нет.
+3. **Поиск клиентов по телефону.** Поиск по цифрам телефона (`contains` и префиксы) идёт по индексу бренда без индекса по подстроке. При больших базах клиентов понадобится pg_trgm-индекс по `Client.phone` или нормализованная колонка цифр.
 
 
 ## Чтение каталогов

@@ -25,12 +25,13 @@ services/
     controllers/
     services/
     dto/
-  analytics/                     # виджеты по агрегатам бронирований
+  analytics/                     # отчёт филиала по услугам и каталогу (GET .../analytics/services)
     controllers/
     services/
+    factories/
+    rules/
     dto/
     interfaces/
-    enums/
 ```
 
 Общие enums, константы, DTO смены статуса и расчёт метрик бандла находятся в корне домена. HTTP-маршруты и permissions сохранены. Чтение карточки по ID ограничено филиалом из URL.
@@ -46,6 +47,8 @@ flowchart TD
   ServiceBundleWriteModule --> ServiceCatalogModule
   ServicesAnalyticsModule --> BookingsAggregatesModule
   ServicesAnalyticsModule --> DashboardModule
+  ServicesAnalyticsModule --> OrdersAggregatesModule
+  ServicesAnalyticsModule --> ProductsAnalyticsModule
   OtherDomains[Bookings / Calendar / Staff / Payroll / BookingChannels] --> ServiceCatalogModule
 ```
 

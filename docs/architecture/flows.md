@@ -4,38 +4,38 @@
 
 ## Публичное Создание Брони
 
+Порядок блокировок транзакции - раздел «Lock order» в [CLAUDE.md](../../CLAUDE.md); шаги записи - в [booking-write-flows.md](./booking-write-flows.md).
+
 ```mermaid
 sequenceDiagram
   participant PublicController as PublicBookingCreateController
   participant Attribution as BookingChannelAttributionService
-  participant Create as BookingCreateFacade
+  participant Commands as BookingCommands
+  participant Store as BookingStore
+  participant Prep as BookingCreatePreparation
+  participant Guards as VisitGuards
   participant Selection as BookingSelectionService
   participant Scheduling as BookingSchedulingService
-  participant Reservation as BookingReservationService
-  participant Slots as BookingSlotLockService
-  participant Catalog as ServiceCatalogFacade
   participant Clients as ClientsService
-  participant Staff as StaffService
+  participant Slots as BookingSlotLockService
   participant Calendar as CalendarFacade
   participant Orders as OrdersFacade
-  participant Earnings as StaffEarningsService
   participant DB as DatabaseService
 
   PublicController->>Attribution: resolve(page/widget)
-  PublicController->>Create: createPublicBooking()
-  Create->>Selection: resolve()
-  Selection->>Catalog: resolveServicesForBooking() / resolveBundleForBooking()
-  Create->>Clients: resolveForBooking()
-  Create->>Scheduling: resolveForBooking()
-  Scheduling->>Staff: resolveStaffForService()
-  Scheduling->>Calendar: filterAvailableStaff()
-  Create->>Reservation: reserve()
-  Reservation->>Slots: lock staff days and recheck availability
-  Reservation->>Calendar: createBookingEvent() in transaction
-  Reservation->>DB: create booking and booking items
-  Note over Reservation,DB: Заказ и начисления синхронизируются только для соответствующего сценария создания
-  Reservation->>Orders: sync completed booking / add draft products when applicable
-  Reservation->>Earnings: record when booking work is completed
+  PublicController->>Commands: createPublic()
+  Commands->>Store: findReplay() по ключу запроса
+  Commands->>Prep: prepare() без транзакции
+  Prep->>Selection: resolve()
+  Prep->>Scheduling: resolveForBooking()
+  Prep->>Clients: findByPhoneForBooking()
+  Commands->>DB: короткая транзакция с повтором
+  Commands->>Guards: holdTeam() - лимиты, абонементы, слоты
+  Guards->>Slots: lock staff days
+  Guards->>Calendar: findUnavailableSlot()
+  Commands->>Guards: resolveClient()
+  Commands->>Store: insert()
+  Store->>Orders: продажа завершённого визита и черновые товары
 ```
 
 ## Ручное Управление Бронью
@@ -43,32 +43,45 @@ sequenceDiagram
 ```mermaid
 flowchart LR
   BookingsController --> BookingsFacade
+  BookingsController --> BookingCommands
+  BookingsController --> BookingsExportService
+  BookingPaymentController --> BookingsFacade
+
   BookingsFacade --> BookingReadService
   BookingsFacade --> BookingMutationService
+  BookingsFacade --> BookingLifecycleService
+  BookingsFacade --> BookingPaymentService
   BookingsFacade --> BookingSetupService
-  BookingsFacade --> BookingHistoryReadService
-  BookingHistoryReadService --> ClientsService
-  BookingHistoryReadService --> ServiceCatalogFacade
-  BookingsController --> BookingCreateFacade
-  BookingsController --> BookingsExportService
 
-  BookingMutationService --> BookingRescheduleService
-  BookingMutationService --> BookingLifecycleService
-  BookingMutationService --> OrdersFacade
-  BookingMutationService --> StaffEarningsService
-  BookingRescheduleService --> CalendarFacade
-  BookingLifecycleService --> CalendarFacade
-  BookingCreateFacade --> BookingSchedulingService
-  BookingCreateFacade --> BookingReservationService
-  BookingCreateFacade --> ClientsService
+  BookingCommands --> BookingCreatePreparation
+  BookingCommands --> VisitGuards
+  BookingCommands --> BookingStore
+  BookingCommands --> BookingPaymentService
+  BookingCreatePreparation --> BookingSelectionService
+  BookingCreatePreparation --> BookingSchedulingService
+  BookingCreatePreparation --> ClientsService
+  BookingSelectionService --> ServiceCatalogFacade
   BookingSchedulingService --> StaffService
   BookingSchedulingService --> CalendarFacade
-  BookingCreateFacade --> BookingSelectionService
-  BookingSelectionService --> ServiceCatalogFacade
+
+  BookingMutationService --> BookingRescheduleService
+  BookingMutationService --> BookingCompositionService
+  BookingMutationService --> BookingRepricingService
+  BookingMutationService --> BookingClientLinkService
+  BookingMutationService --> OrdersFacade
+  BookingLifecycleService --> OrdersFacade
+  BookingLifecycleService --> BookingStatusStepWriter
+  BookingRescheduleService --> BookingSlotLockService
   BookingMutationService --> BookingEventsService
 ```
 
+Начисления зарплаты записывает не бронирование: оно публикует событие, а `PayrollSyncModule`
+(`payroll-earnings.subscriber`) приводит начисления к текущему состоянию визита.
+
 ## Календарь И Доступность
+
+Визит держит время мастера через позиции записи, а не через календарные события: в `CalendarEvent`
+лежат только блокировки и события интеграций.
 
 ```mermaid
 flowchart TB
@@ -77,60 +90,62 @@ flowchart TB
   CalendarViewFacade --> BookingCalendarReadService
 
   CalendarFacade --> CalendarEventService
-  CalendarFacade --> BookingCalendarEventService
   CalendarFacade --> CalendarAvailabilityService
   CalendarFacade --> CalendarViewBuilderService
+  CalendarFacade --> BlockIntervalService
 
   CalendarAvailabilityService --> StaffService
-  CalendarAvailabilityService --> ServiceCatalogFacade
-  CalendarAvailabilityService --> CalendarCalculator
+  CalendarAvailabilityService --> AvailabilityLoader
+  CalendarAvailabilityService --> SlotEngine
+  AvailabilityLoader --> BookingOccupancyService
+  AvailabilityLoader --> CalendarCalculator
   CalendarViewBuilderService --> CalendarCalculator
 ```
 
 ## Заказ С Продажей Товара
 
+Заказ и склад меняются синхронно в одной транзакции. Начисления сотрудникам, бонусы и уведомления
+получают событие заказа и делают своё сами ([CLAUDE.md](../../CLAUDE.md), «Operations and reactions»).
+
 ```mermaid
 sequenceDiagram
   participant Controller as OrdersController
-  participant Orders as OrdersFacade
-  participant Draft as OrderDraftService
+  participant Creation as OrderCreationService
+  participant Mutations as OrderDraftMutationService
   participant Transition as OrderProductTransitionService
   participant Inventory as InventoryFacade
-  participant Earnings as StaffEarningsService
   participant Persistence as OrderPersistenceService
-  participant Audit as OrderAuditService
-  participant AuditStore as AuditService
+  participant Events as OrderEvents
+  participant Publisher as DomainEventPublisher
 
-  Controller->>Orders: create/update/confirm
-  Orders->>Draft: resolve draft lines and prices
-  Orders->>Persistence: create or update order
-  Orders->>Transition: confirm product items
+  Controller->>Creation: create / sale
+  Controller->>Mutations: update draft
+  Controller->>Transition: confirmItems()
   Transition->>Inventory: postSale()
-  Transition->>Earnings: recordForProductOrder()
   Transition->>Persistence: refresh totals/state
-  Transition->>Audit: write transition event
-  Audit->>AuditStore: writeInTransaction()
+  Transition->>Events: OrderItemsConfirmed
+  Events->>Publisher: publish(tx)
 ```
 
 ## Возврат По Заказу
 
 ```mermaid
 sequenceDiagram
-  participant Orders as OrdersFacade
+  participant Controller as OrdersController
   participant Return as OrderReturnService
   participant Inventory as InventoryFacade
-  participant Earnings as StaffEarningsService
   participant Persistence as OrderPersistenceService
-  participant Audit as OrderAuditService
-  participant AuditStore as AuditService
+  participant Payments as PaymentsFacade
+  participant Events as OrderEvents
+  participant Publisher as DomainEventPublisher
 
-  Orders->>Return: create()
+  Controller->>Return: create()
   Return->>Persistence: load and lock order
   Return->>Inventory: reverseSaleItem()/reverseSaleItemQuantity()
-  Return->>Earnings: reverseForProductOrderItem()
+  Return->>Payments: refund
   Return->>Persistence: refresh totals
-  Return->>Audit: write return event
-  Audit->>AuditStore: writeInTransaction()
+  Return->>Events: OrderItemsReturned
+  Events->>Publisher: publish(tx)
 ```
 
 ## Расчет Зарплаты
@@ -148,11 +163,16 @@ flowchart LR
   PayrollCalculationService --> StaffService
   PayrollPeriodService --> LocationService
 
-  StaffEarningsService --> StaffCompensationService
   StaffEarningsService --> EarningCalculator
   StaffEarningsService --> StaffEarningWriterService
+  StaffEarningsService --> EarningPlacementPolicy
   PayrollCalculator --> EarningCalculator
 ```
+
+Начисления за визиты и продажи пишет `PayrollSyncModule`: подписчик событий записи, заказа,
+оплаты и счёта лояльности (`PayrollEarningsSubscriber`) вызывает `PayrollSourceSyncService`, а тот
+приводит начисления источника к текущему состоянию через `PayrollFacade`. Закрытый период не
+отказывает: правка идёт корректировкой в открытый период (`EarningPlacementPolicy`).
 
 ## Активность Клиента
 
@@ -181,40 +201,35 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  DashboardController --> DashboardFacade
-  ServicesAnalyticsController --> ServicesAnalyticsService
-  BookingsAnalyticsController --> BookingsAnalyticsService
-  ClientsAnalyticsController --> ClientsAnalyticsService
-  ProductsAnalyticsController --> ProductsAnalyticsService
-  ProductsAnalyticsController --> ProductsAnalyticsWidgetFactory
-
-  DashboardFacade --> BookingsAggregatesService
-  DashboardFacade --> OrdersAggregatesService
-
-  ServicesAnalyticsService --> BookingsAggregatesService
-  BookingsAnalyticsService --> BookingsAggregatesService
-  ClientsAnalyticsService --> BookingsAggregatesService
-  ClientsAnalyticsService --> OrdersAggregatesService
-  ProductsAnalyticsService --> OrdersAggregatesService
-  ProductsAnalyticsService --> BookingsAggregatesService
+  ReportControllers[Контроллеры отчётов филиала\nGET /locations/:locationId/analytics/*] --> ReportServices[Report-сервисы домена]
+  ClientsAnalyticsController[POST /brands/:brandId/clients/analytics] --> ClientsAnalyticsService
   StaffPerformanceController --> StaffPerformanceService
+
+  ReportServices --> DashboardRangeService
+  ReportServices --> BookingsAggregatesService
+  ReportServices --> OrdersAggregatesService
+  ClientsAnalyticsService --> DashboardRangeService
+  ClientsAnalyticsService --> OrdersAggregatesService
   StaffPerformanceService --> BookingsAggregatesService
   StaffPerformanceService --> OrdersAggregatesService
-
-  DashboardFacade --> DashboardRangeService
-  ServicesAnalyticsService --> DashboardRangeService
-  BookingsAnalyticsService --> DashboardRangeService
-  ClientsAnalyticsService --> DashboardRangeService
-  ProductsAnalyticsService --> DashboardRangeService
 ```
 
-Аналитика товаров доступна через `POST /brands/:brandId/products/analytics` с правом
+Отчёты филиала читают `GET /locations/:locationId/analytics/*` с правом `analytics.location:read`
+(список в [rbac-permissions-map.md](./rbac-permissions-map.md#analytics-location)). Report-сервисы лежат
+у владельца темы: `BookingsReportService` и `SourcesReportService` (bookings/analytics),
+`ClientsReportService` (clients/analytics), `ServicesReportService`, `ProductsReportService`,
+`StaffReportService` (staff-insights), `AnalyticsOverviewService`, `AnalyticsWeekService`,
+`LocationLoyaltyAnalyticsService` (dashboard). Они берут данные из агрегатов `BookingsAggregatesService` и
+`OrdersAggregatesService` и из `DashboardRangeService`. Контроллер собирает DTO из фабрик отчёта;
+фабрики не обращаются к БД. Пересчёт виджетов по ключам (`POST .../widgets`, `.../analytics`)
+удалён 2026-12-10.
+
+Из брендовых аналитик остался `POST /brands/:brandId/clients/analytics` с правом
 `analytics.brand:read`. `DashboardRangeService` разрешает весь бренд или выбранные
 `locationIds`, проверяет их принадлежность бренду и совместимость валют/часовых
 поясов. Агрегаты бронирований и продаж принимают обязательный список `locationIds`;
 локальные отчёты передают список из одного элемента. Пустой список в агрегатах
 означает отсутствие данных, а не снятие фильтра.
 
-`ProductsAnalyticsService` возвращает агрегаты и разрешённый контекст отчёта.
-Контроллер преобразует их в DTO через приватную для модуля
-`ProductsAnalyticsWidgetFactory`; фабрика не обращается к БД.
+`GET .../analytics/data-since` отдаёт первый день с данными филиала (`AnalyticsDataSinceService`):
+каждый отчёт начинается с него и сравнивается только с прошлым периодом, который начинается не раньше.

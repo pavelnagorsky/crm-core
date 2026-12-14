@@ -114,9 +114,12 @@ Every write transaction takes its locks in this order. It may skip a step, never
 5. Staff-day slot locks (`BookingSlotLockService`).
 6. The phone of an online request (`phone-request-ip`, then `phone-request`).
 7. The order (FOR UPDATE). A sale order (no visit) comes before the loyalty accounts it sold or pays back;
-   booking writes never lock a sale order.
+   booking writes never lock a sale order. A new booking or order takes its number here, right before its insert:
+   the `BOOKING` counter, then `ORDER` (`BrandCounterService.nextForLocation`, one `BrandCounter` row per brand
+   and kind). A new row is held by nobody, so a path that creates one never locks an existing order before it.
 8. The inventory document, then inventory balances (`InventoryBalanceLockService`, id order).
-9. A brand counter (`BrandService.nextCertificateNumber` / `nextAbonementNumber`, own `BrandCounter` row).
+9. The other number counters, each right before its insert: `INVENTORY_DOCUMENT` (a posted document, the
+   shortfall receipt of a sale), then `CERTIFICATE` and `ABONEMENT` of the sold accounts (`BrandCounterService.next`).
 10. Certificate accounts a payment, refund or void touches (`LoyaltyFacade.lockAccounts`, id order). A payment with
     bonuses locks its bonus account here too and takes no bonus program lock.
 11. A loyalty purchase (advisory `loyalty-purchase`, booking or sale order id) in the bonus purchase sync. A purchase

@@ -7,13 +7,13 @@
 2. `BookingCreatePreparation` reads without a transaction: location, visibility, services,
    staff (`BookingSchedulingService`), prices (`PricingSession` STORE), the certificate code,
    products, and the client by phone (`findByPhoneForBooking`). Nothing is written.
-3. One short transaction, retried whole on a deadlock, in the CLAUDE.md lock order: the
-   advisory lock of the request key and its re-check, the payment key, the location (shared),
-   all limited promotions of the location and the limits of the team (`VisitGuards`), the
-   abonement accounts, the staff-day slots of the team and of every candidate of an "any
-   staff" item, the re-check of the slots, the phone of an online request, the client (found
-   or created by phone here, B18), then `BookingStore.insert`: booking, items, event, sale of
-   a completed visit, draft products, payment.
+3. One short transaction, retried whole on a deadlock (`withTransactionRetry`). It takes its locks in the
+   order of `CLAUDE.md`, section «Lock order» (the source of truth; this file does not restate it):
+   the request keys, the location (shared), the promotions, abonements and staff-day slots of the team
+   (`VisitGuards.holdTeam`, with the re-check of the slots), the phone of an online request, the client
+   (found or created by phone here, B18). Then `BookingStore.insert` takes the booking number
+   (`BrandCounterService.nextForLocation`, kind `BOOKING`) and writes the booking, items, the sale of a
+   completed visit (it takes its order number, kind `ORDER`), draft products and the payment.
 
 "Any staff": when the slot of the picked master was taken meanwhile, the rule picks again
 under the lock among the candidates free now (`BookingSchedulingService.scheduleUnderLock`)
@@ -102,9 +102,10 @@ channel, status or interval. Only `MANUAL` bookings can have `isCustomTime: true
 | `BookingRescheduleService`  | Prepare moved intervals and persist booking items through one transaction path.                                                                                                                                                                                                                                                      |
 | `BookingClientService`      | Client-token slot discovery, cancellation and rescheduling from the booking resolved by authentication. Preserves staff, services, durations and prices.                                                                                                                                                                             |
 | `BookingLifecycleService`   | Change status, complete elapsed bookings, cancel and soft-delete bookings with their order/payroll effects.                                                                                                                                                                                                                          |
+| `BookingBulkActionsService` | Confirm or cancel several bookings (`POST .../bookings/confirm`, `.../cancel`): each booking is its own step, a refused one goes to `skipped` with its reason. |
 | `BookingWriteLockService`   | Lock the booking row and reject the write (409 `BOOKING_CONCURRENT_UPDATE`) when its `version` is not the expected one: `expectedVersion` of a cabinet request (the version the screen showed), or the version read with the booking for the client link and bulk actions.                                                                                                                                                                                                                                       |
 | `BookingSlotLockService`    | Acquire deduplicated staff/day advisory locks in a stable order and recheck availability using the transaction.                                                                                                                                                                                                                      |
-| `BookingEventsService`      | Build booking audit payloads and send creation/status notifications.                                                                                                                                                                                                                                                                 |
+| `BookingEventsService`      | Publish the booking domain events with their audit entries, in the transaction of the change.                                                                                                                                                                                                                                                                 |
 | `BookingPaymentService`     | Pay a visit: complete a started visit, confirm product lines and record the payment through `PaymentsFacade` in the caller's transaction. Undo a payment just recorded through `OrderPaymentsFacade.undoVisitPayment`.                                                                                                               |
 | `BookingPaymentReadService` | Amount due, active journal, payment tracking (`tracked`, by `startAt`) and draft product count of visits for the booking card and the calendar, in batches.                                                                                                                                                                          |
 
@@ -121,11 +122,18 @@ booking edits. Future intervals also require an active location.
 All helpers are private providers of `BookingsModule`. Staff, calendar, client,
 location, catalog, order and payroll data is accessed through the owning services.
 
-`BookingClientController` owns `/public/bookings/me`. Its JWT strategy resolves
-the active booking once; `ClientBooking` passes that snapshot to domain operations.
-`BookingRescheduleService.rescheduleByClient` exposes only a new start time and
+`PublicClientBookingController` (booking-channels) owns `/public/bookings/me`. Its JWT guard
+(`JwtBookingClientGuard`) resolves the active booking once; `ClientBooking` passes that snapshot to domain
+operations. `BookingRescheduleService.rescheduleByClient` exposes only a new start time and
 rechecks staff eligibility, availability and time restrictions before writing.
 Slot discovery is separate from the transactional move and is not rerun on save.
+
+Guest changes follow the location policy (`clientChangesEnabled`, `clientChangeNoticeMinutes`;
+`ClientChangePolicy`, `rules/booking-client.rules.ts`). The guest moves or cancels online until
+`startAt` minus the notice; the response shows that moment as `changesUntil` (null when guest
+changes are off or the visit is not upcoming), with `canCancel` and `canReschedule`. A booking
+that is past or closed answers 403 `BOOKING_CLIENT_ACTION_UNAVAILABLE`; past the deadline, or with
+guest changes off, 409 `BOOKING_CLIENT_CHANGE_DEADLINE_PASSED`. Staff actions ignore the policy.
 
 A visit holds its staff member's time through its booking items, not through
 calendar events (refactoring plan, Ф8, В5 = b): availability and conflicts read the
@@ -138,8 +146,9 @@ by the staff-day advisory lock (`BookingSlotLockService`) and the re-check under
 which reads shifts, blocks and booking items inside the write transaction
 (`CalendarFacade.findUnavailableSlot`).
 
-Booking lifecycle audit is published after its transaction commits. Notification
-delivery still uses in-process events; see [known limitations](./README.md#оставшийся-технический-долг).
+Every booking write publishes its domain event in the transaction of the change, with its audit
+entry (`BookingEventsService`); reactions run as subscribers (see CLAUDE.md, «Operations and
+reactions»).
 
 Notices about staff changes wait out an undo window, and bookings know nothing of
 it: they only publish their events. Every booking event carries the version of the booking
@@ -155,9 +164,9 @@ expected to leave (`ClientNotificationsFacade.expectedNotice`). Cabinet requests
 booking carry `expectedVersion` (create, PUT, status, cancel, delete, payment, items); the bulk
 actions and the client link do not, they decide by the current state. Reminders follow
 `reminderDueAt` (`rules/booking-reminder.rules.ts`), recomputed whenever a booking
-becomes confirmed or moves. Client actions also reach staff:
-`BookingStaffNotificationService` emails the location's managers and the booking's
-staff accounts, with recipients resolved by `AccessService`.
+becomes confirmed or moves. Client actions also reach staff: `StaffNotificationsSubscriber` (staff-notifications) makes the bell
+and email notices from the booking events; its recipients are read through
+`BookingStaffNoticeReadService`.
 
 Only confirmed bookings complete automatically. An unconfirmed request is never
 completed, reminded or paid for by the cron; staff close it by hand.
@@ -247,9 +256,9 @@ member plus `total`. Saving the block is not blocked by conflicts.
 Any error rolls everything back. Replacing an active payment needs `order:write`; a
 master records the first payment of their own visit. `PATCH status` takes no payment;
 cron, status changes and creation never record money. Deleting a booking with a paid
-amount answers 409 `BOOKING_HAS_PAYMENTS`. The update hooks of
-`BookingRescheduleService` (`BookingWriteHooks`) let the key lock run first and
-the payment run after the completed-visit sync, in the reschedule transaction.
+amount answers 409 `BOOKING_HAS_PAYMENTS`. In the update of a booking
+(`BookingMutationService`) the payment key is locked first (`BookingPaymentService.lockForBooking`)
+and the payment runs after the completed-visit sync (`applyLocked`), in the same transaction.
 
 `POST /locations/:locationId/bookings/:id/payment/undo` undoes a first payment of the
 visit that the caller recorded less than 10 minutes ago (no active refunds; design:

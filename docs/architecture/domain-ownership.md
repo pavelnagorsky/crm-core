@@ -16,13 +16,13 @@
 | `ServiceCategory` | `ServiceCategoriesService` | `ServiceCatalogFacade` для каталога бронирования | Категории управляются в ServiceCategoriesModule. |
 | `Service` | `ServiceReadService`, `ServiceWriteService` | `ServiceCatalogFacade` | Чтение приватно для каталога; запись приватна для ServiceWriteModule. |
 | `ServiceBundle`, `ServiceBundleItem` | `ServiceBundleReadService`, `ServiceBundleWriteService` | `ServiceCatalogFacade` | Чтение приватно для каталога; запись и проверка состава находятся в ServiceBundleWriteModule. |
-| `Staff`, `StaffShift`, `StaffService`                              | `StaffService`                                               | `StaffService`                                                                             | KPI/export/cleanup helpers остаются внутри Staff module.                                  |
+| `Staff`, `StaffShift`, `StaffService`                              | `StaffService`                                               | `StaffService`                                                                             | Export-помощники остаются внутри Staff module.                                  |
 | `CalendarEvent`, `CalendarEventCancelledOccurrence`                                   | `CalendarFacade` facade, реализация в calendar sub-services | `CalendarFacade`                                                                          | `CalendarCalculator` приватный для Calendar и не экспортируется.                      |
-| `Booking`, `BookingItem`, `BookingItemPriceAdjustment`, `BookingTrafficTouch`, `BookingStatusStep`                                       | `BookingsFacade` facade, реализация в booking sub-services  | `BookingsFacade`, `BookingCreateFacade`, `BookingCalendarReadService` где экспортированы | Создание, мутации и чтение разделены внутри модуля.                                       |
+| `Booking`, `BookingItem`, `BookingItemPriceAdjustment`, `BookingTrafficTouch`, `BookingStatusStep`                                       | `BookingsFacade` facade, реализация в booking sub-services  | `BookingsFacade`, `BookingCommands`, `BookingCalendarReadService` где экспортированы | Создание, мутации и чтение разделены внутри модуля.                                       |
 | `Review`, `ReviewStaff` | `ReviewsService`, `ReviewModerationService`, `ReviewImportStoreService` | `ReviewsFacade` | Агрегаты рейтингов кэшируются в `ReviewAggregatesService`; booking flow создаёт отзыв через `ReviewsFacade`, не трогая таблицы. Импорт из xlsx (`ReviewImportModule`) пишет пачками через `ReviewsFacade.insertImportedBatch`, мастеров сопоставляет через `StaffService.matchActiveByNames`. |
 | `BookingPage`, `BookingWidget`                                                        | `BookingPagesService`, `BookingWidgetsService`               | Booking channel services/controllers                                                       | Проверка публикации живет в `BookingChannelPublishService`.                               |
 | `BookingTrafficStat` | `BookingTrafficService` (BookingTrafficModule) | `BookingTrafficService`: `classify`, `recordChannelEvent`, `trafficBySource` | Почасовые просмотры и открытия формы по источнику; классификатор касаний - в `src/shared/traffic`. |
-| `ProductCategory`, `Product`, `ProductLocation`                                       | `ProductsService`                                            | `ProductsService`                                                                          | Inventory и Orders резолвят товары через `ProductsService`. Исключение: SQL-отчёты склада (остатки, KPI, ведомость, фильтр документов) присоединяют `Product` для метаданных и фильтра назначения; условие фильтра берётся только из `products/utils/product-purpose.filter.ts`. |
+| `ProductCategory`, `Product`, `ProductLocation`                                       | `ProductsService`                                            | `ProductsService`                                                                          | Inventory и Orders резолвят товары через `ProductsService`. Исключение: SQL-отчёты склада (остатки, ведомость, фильтр документов) присоединяют `Product` для метаданных и фильтра назначения; условие фильтра берётся только из `products/utils/product-purpose.filter.ts`. |
 | `InventoryBalance`, `InventoryDocument`, `InventoryDocumentItem`, `InventoryMovement` | `InventoryFacade`                                           | `InventoryFacade`                                                                         | Низкоуровневая блокировка остатков изолирована в `InventoryBalanceLockService`. Подписи движений (номер, клиент и визит заказа) склад берёт у `OrderCaptionsService` (`OrderCaptionsModule`, orders): только чтение, модуль зависит лишь от БД, цикла со складом нет.           |
 | `Order`, `OrderItem`, `OrderItemPriceAdjustment`, `OrderOperation`, `OrderReturn`, `OrderReturnItem`              | `OrdersFacade` facade, реализация в order sub-services      | `OrdersFacade`               | Product transitions, persistence, booking sync и returns разделены на внутренние сервисы. |
 | `PaymentOperation`, `Payment` | `PaymentLedgerService` (запись), `PaymentReadService` (чтение) в PaymentsModule | `PaymentsFacade`, `PaymentsAggregatesService` | Журнал денег заказа. Payments не знает о записях и заказах: `orderId` - непрозрачная ссылка, валюту и сумму к оплате передаёт вызывающий. Запись только под блокировкой заказа, которую держит вызывающий. Сводка встраивает SQL-фрагмент `noActiveRecordsSql`. |
@@ -34,6 +34,32 @@
 | `File`                                                                                | `FilesService`                                               | `FilesService`                                                                             | Booking pages используют файлы для cover/media.                                           |
 | `BillingPlan`, `BillingPlanPrice`, `BillingSettings` | `BillingPlanService`, `BillingSettingsService` (BillingCoreModule) | `SubscriptionAccessService` (каталог), `BillingFacade` | Кэш `billingPlans()` / `billingSettings()`; изменения только из админки платформы. |
 | `Subscription`, `SubscriptionPayment`, `SubscriptionEvent`, `SubscriptionNotice` | `SubscriptionService`, `SubscriptionEventService`, `SubscriptionNoticeService`, `SubscriptionPaymentService` (BillingCoreModule); изменения — через `SubscriptionService.withLock` | `BillingFacade` для доменов CRM | Staff, Location, Brand и Bookings вызывают только `BillingFacade`: старт подписки, проверка лимита, онлайн-запись, отмена заявок при удалении бренда. Использование (сотрудники, филиалы) биллинг читает через `StaffService` и `LocationService` в `BillingUsageService`. |
+| `BrandCounter` | `BrandCounterService` (BrandCountersModule) | `BrandCounterService`: `next`, `nextForLocation` | Номера бренда по видам `BOOKING`, `ORDER`, `INVENTORY_DOCUMENT`, `CERTIFICATE`, `ABONEMENT`. Отдельная строка, чтобы продажа не блокировала `Brand`. Номер берётся в транзакции перед вставкой (CLAUDE.md, «Lock order»). |
+| `LocationLaunch`, `SetupDismissal` | `LocationSetupService` | HTTP `GET /locations/:id/setup` | Экран запуска филиала и скрытые рекомендации. |
+| `Supplier` | `SuppliersService` | `SuppliersService` | Inventory берёт поставщиков через него. |
+| `ProductPackaging` | `ProductPackagingService` | `ProductsService` | Упаковки товаров. |
+| `CertificateTemplate`, `CertificateTemplateLocation` | `CertificateTemplatesService` (LoyaltyModule) | `LoyaltyFacade`, `LoyaltyTemplatesFacade` | Шаблоны сертификатов. |
+| `AbonementTemplate`, `AbonementTemplateLine`, `AbonementTemplateLineService`, `AbonementTemplateLevel` | `AbonementTemplatesService` (LoyaltyModule) | `LoyaltyFacade`, `LoyaltyTemplatesFacade` | Шаблоны абонементов. |
+| `LoyaltyAccount`, `LoyaltyAccountLocation`, `AbonementDetails`, `AbonementCounter`, `AbonementFreeze` | Ledger-сервисы по типу счёта: `CertificateLedgerService`, `AbonementLedgerService`, `BonusAccountsService` (LoyaltyModule) | `LoyaltyFacade`, `LoyaltyLedgerFacade`, `BonusLedgerFacade` | Остальные модули не пишут счета. Операции кабинета идут через `AccountOperationsService` (LoyaltyCabinetModule). |
+| `LoyaltyEntry` | `LoyaltyJournalService` (LoyaltyModule) | `LoyaltyLedgerFacade`, `BonusLedgerFacade` | Журнал всех типов счетов. |
+| `AbonementNoShow` | `AbonementVisitsService` | События записи | Решение по неявке с абонементом. |
+| `LoyaltyBonusProgram`, `LoyaltyLevel` | `BonusProgramFacade` (BonusProgramModule) | `BonusProgramFacade` | Единственный владелец таблиц программы. Модуль без импортов, чтобы цены и лояльность читали программу без механики покупок. |
+| `LoyaltyPurchase` | `LoyaltyPurchasesService`, `PurchaseSyncService` (LoyaltyBonusesModule) | События визитов и продаж | Покупка и бонусы приводятся к текущему состоянию источника. |
+| `LoyaltyExpiryReminderRequest` | `LoyaltyExpiryRemindersService` (LoyaltyCabinetModule) | HTTP | Ручные напоминания о скором сгорании. |
+| `PriceRule`, `PriceRuleTarget`, `PriceRuleInterval`, `PriceRuleStaff`, `PriceRuleDate` | `PriceRulesService` (PricingModule) | `PricingFacade`, `PriceRulesService` | Наценки и акции. |
+| `PriceChange`, `PriceChangeItem` | `PriceChangeWriter`, `PriceChangeApplier`, `PriceChangeStore` (PricingModule) | HTTP | Изменения цен услуг и товаров, сразу или с даты. |
+| `PrivateFile` | `PrivateFilesService` (FilesModule) | HTTP `/private-files` | Приватные файлы с подписанными ссылками. |
+| `SmsConnection`, `SmsBalanceSnapshot` | `SmsConnectionService` | `SmsConnectionFacade` | Подключение SMS-сервиса филиала. |
+| `SmsMessage`, `LocationClientNotifications`, `LocationSmsReminder` | `SmsMessageService`, `ClientNotificationSettingsService` (ClientNotificationsModule) | `ClientNotificationsFacade` | Журнал SMS и настройки уведомлений клиентов филиала. |
+| `BookingClientNotice`, `BookingReminder`, `BookingShortLink` | `BookingNoticeService`, `BookingReminderService`, `BookingShortLinkService` (ClientNotificationsModule) | События записи | Что клиент знает о записи, напоминания и короткие ссылки. Записи не знают о них. |
+| `StaffNotification`, `StaffNotificationSettings` | `StaffNotificationService`, `StaffNotificationSettingsService` (StaffNotificationsModule) | HTTP | Колокол и доставка; создаются подписчиком событий. |
+| `DomainEvent`, `DomainEventInbox` | `DomainEventPublisher`, `DomainEventRelay`, `DomainEventInbox` (DomainEventsModule) | `DomainEventPublisher`, `DomainEventsFacade` | Другие модули публикуют событие в своей транзакции и не читают таблицы. |
+| `VerifiedPhone`, `PhoneVerification`, `PhoneCodeSms` | `VerifiedPhoneService`, `PhoneVerificationService` | `PhoneVerificationService`, `VerifiedPhoneService`, `PhoneTokenService` | Подтверждённый номер принадлежит платформе, не клиенту. |
+| `MailingSettings`, `MailingScenario`, `MailingCampaign`, `MailingSend`, `MailingLink`, `MailingPass` | Сервисы `MailingsModule` | HTTP | Рассылки: настройки, сценарии, разовые рассылки, журнал, ссылки и отметки ежедневного прохода. |
+| `BookingWidgetInitialization`, `BookingPageStats`, `BookingWidgetStats` | `BookingWidgetsService`, `BookingChannelStatsService` | Booking channel services | Начальные настройки виджета и счётчики просмотров. |
+| `AccessState`, `AccessAudit`, `BrandPermissionOverride`, `LocationPermissionOverride` | `AccessService`, `AccessAdministrationService` | `AccessManagementFacade` | Состояние доступа бренда и переопределения политик ролей. |
+| `Feedback`, `SupportRequest`, `SupportRequestAttachment` | `FeedbackService`, `SupportService` | HTTP | Обратная связь и обращения в поддержку. |
+
 
 | Представление | Владелец | Публичный API | Назначение |
 | --- | --- | --- | --- |
@@ -42,7 +68,7 @@
 
 ## Границы модулей
 
-- BookingCreateFacade делегирует выбор услуг BookingSelectionService, который использует ServiceCatalogFacade. Чужие таблицы из bookings не запрашиваются.
+- `BookingCommands` через `BookingCreatePreparation` делегирует выбор услуг `BookingSelectionService`, который использует `ServiceCatalogFacade`. Чужие таблицы из bookings не запрашиваются.
 - CalendarApiModule соединяет публичный API CalendarModule с BookingCalendarReadService. Внутренний CalendarCalculator не знает о бронированиях и не экспортируется.
 - Цена позиции считается только в PricingModule (сессия `PricingFacade.open(locationId, mode, subject, tx?)`): чистое ядро `pricing/engine` без Nest и Prisma, в целых копейках. Снимок цен (`PricingSnapshotService`) собирает каталог (`ServiceCatalogFacade.loadCatalogSnapshot`), уровни и цены уровней (свои таблицы `PriceLevel`, `ServiceLevelPrice`) и профили мастеров (`StaffService.listPricingProfiles`: уровень и личные цены). Показ цены (`PricingMode.PREVIEW`) читает через `PRICING_SNAPSHOT_CACHE`, создание записи (`STORE`) - свежие данные, потому что фиксирует цену. Личные цены (`StaffService.price`) пишет только `StaffService`. Исключение: `StaffService` проверяет уровень мастера чтением `priceLevel` внутри своей транзакции, потому что Pricing импортирует Staff и вызов фасада дал бы цикл модулей. Pricing не зависит от Bookings и Orders. [План](../pricing-plan.md).
 - Слои цены записи (`BookingItemPriceAdjustment`) принадлежат Bookings; синхронизация заказа читает их через `BookingVisitsService.priceAdjustmentsByItem` в своей транзакции и копирует в `OrderItemPriceAdjustment`.
@@ -50,7 +76,8 @@
 - UserService владеет `User.sessionsRevokedAt`: сброс пароля отзывает выданные access JWT. Права и членства живут в кэше доступа AccessService (`access.user`), его сбрасывают после коммита изменения доступа.
 - Членство, permissions, generic invitations и grants принадлежат AccessModule; привязка сотрудника остаётся операцией StaffService.
 - Биллинг: BillingCoreModule не зависит от доменов CRM, поэтому Staff, Location и Brand импортируют его без циклов. Подсчёт использования (`BillingUsageModule`), письма (`BillingMailModule`), кроны (`BillingJobsModule`), HTTP владельца (`BillingOwnerModule`) и админки (`BillingAdminModule`) — отдельные модули поверх ядра. Расчёты состояния, периодов, цен и лимитов — чистые калькуляторы в `billing/compute`, не экспортируются. [План](../subscriptions-plan.md).
-- Оплата: Bookings -> Orders -> Payments и Bookings -> Payments (пакетное чтение итогов). Payments не зависит от Orders: возврат товара вызывает Payments внутри своей транзакции. Payments -> Location: новая оплата проверяет учёт оплат филиала (`LocationService.getPaymentTracking`, 409 `PAYMENT_TRACKING_DISABLED`). Оркестрация визита (завершение, проведение товаров, оплата) - `BookingPaymentService`, продажи и возвраты - Orders. Сводка Dashboard -> Orders aggregates -> Bookings aggregates, Payments aggregates. Порядок блокировок: ключ оплаты (advisory) -> запись -> заказ -> журнал.
+- Оплата: Bookings -> Orders -> Payments и Bookings -> Payments (пакетное чтение итогов). Payments не зависит от Orders: возврат товара вызывает Payments внутри своей транзакции. Payments -> Location: новая оплата проверяет учёт оплат филиала (`LocationService.getPaymentTracking`, 409 `PAYMENT_TRACKING_DISABLED`). Оркестрация визита (завершение, проведение товаров, оплата) - `BookingPaymentService`, продажи и возвраты - Orders. Сводка Dashboard -> Orders aggregates -> Bookings aggregates, Payments aggregates. Порядок блокировок - CLAUDE.md, «Lock order».
+- Реакции других модулей (начисления зарплаты, бонусы, уведомления) идут подписчиками доменных событий: операция публикует событие в своей транзакции и не знает о подписчиках (CLAUDE.md, «Operations and reactions»).
 - Аудит редактирования/удаления заказа и отмены/удаления брони публикуется после успешного commit. Остальные события и надёжность доставки описаны в [ограничениях ревью](./README.md#оставшийся-технический-долг).
 
 ## Направление Зависимостей
@@ -62,27 +89,30 @@ flowchart LR
   CalendarFacade[CalendarFacade\ncalendar events and availability]
   ClientsService[ClientsService\nclients]
   BookingsFacade[BookingsFacade\nbooking facade]
-  BookingCreateFacade[BookingCreateFacade\nbooking creation]
+  BookingCommands[BookingCommands\nbooking creation]
   OrdersFacade[OrdersFacade\norders facade]
   InventoryFacade[InventoryFacade\nstock and movements]
-  StaffEarningsService[StaffEarningsService\nearnings]
+  PricingFacade[PricingFacade\nprices and promotions]
+  PaymentsFacade[PaymentsFacade\npayment journal]
+  DomainEventPublisher[DomainEventPublisher\ndomain events]
+  PayrollSync[PayrollSyncModule\nearnings by events]
 
-  BookingCreateFacade --> CalendarFacade
-  BookingCreateFacade --> ClientsService
-  BookingCreateFacade --> StaffService
-  BookingCreateFacade --> BookingSelectionService
+  BookingCommands --> CalendarFacade
+  BookingCommands --> ClientsService
+  BookingCommands --> StaffService
+  BookingCommands --> BookingSelectionService
   BookingSelectionService --> ServiceCatalogFacade
-  BookingCreateFacade --> OrdersFacade
-  BookingCreateFacade --> StaffEarningsService
+  BookingCommands --> PricingFacade
+  BookingCommands --> OrdersFacade
 
   CalendarFacade --> StaffService
   CalendarFacade --> ServiceCatalogFacade
 
-  PaymentsFacade[PaymentsFacade\npayment journal]
   BookingsFacade --> OrdersFacade
   BookingsFacade --> PaymentsFacade
+  BookingEventsService --> DomainEventPublisher
   OrdersFacade --> PaymentsFacade
   OrdersFacade --> InventoryFacade
-  OrdersFacade --> StaffEarningsService
-  OrdersFacade --> StaffService
+  OrderEvents --> DomainEventPublisher
+  DomainEventPublisher -.-> PayrollSync
 ```

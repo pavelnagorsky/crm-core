@@ -1,19 +1,22 @@
 # Карта компонентов
 
-Актуализировано 2026-10-17. Начинай с публичного API домена, затем переходи к исполнителю конкретной операции. Экспортируемые провайдеры перечислены в соответствующем NestJS-модуле; расположение файла само по себе не делает его публичным.
+Актуализировано 2026-12-14. Начинай с публичного API домена, затем переходи к исполнителю конкретной операции. Экспортируемые провайдеры перечислены в соответствующем NestJS-модуле; расположение файла само по себе не делает его публичным.
 
 ## Бронирования и календарь
 
 | Компонент | Ответственность |
 | --- | --- |
 | [BookingsFacade](../../src/modules/bookings/bookings.facade.ts) | Публичные операции чтения, настройки и изменения бронирований. |
-| [BookingCreateFacade](../../src/modules/bookings/booking-create.facade.ts) | Публичное и ручное создание: права, выбор услуг, расписание, резервирование и уведомления. |
+| [BookingCommands](../../src/modules/bookings/booking-commands.ts) | Публичное и ручное создание: поиск повтора по ключу запроса, подготовка и одна транзакция записи. |
 | BookingSelectionService | Выбор услуг/bundle через публичный API каталога; превью цены через `PricingFacade`. |
 | BookingSchedulingService | Интервалы услуг, подбор сотрудников и цена позиций через `PricingFacade` (слои цены в `ResolvedBookingItem`). |
-| BookingReservationService | Транзакция создания, блокировки слотов, календарь, заказ и начисления. |
+| BookingCreatePreparation / VisitGuards / BookingStore | Всё для новой записи без транзакции (услуги, мастера, цены, клиент по телефону); проверки под блокировками (лимиты акций, абонементы, слоты, клиент); запись брони с продажей, товарами и оплатой. Порядок блокировок - в CLAUDE.md, «Lock order». |
 | BookingMutationService | Редактирование клиента, заметок, цен и добавление товаров; перенос и жизненный цикл делегируются отдельным исполнителям. |
+| BookingCompositionService / BookingRepricingService | Состав существующей записи (добавить и убрать услуги) и пересчёт цен позиций. |
+| BookingBulkActionsService | Подтверждение и отмена нескольких записей: каждая отдельным шагом, отказ уходит в `skipped`. |
+| BookingPaymentService | Оплата визита: завершение начатого визита, проведение товаров и запись оплаты через `PaymentsFacade` в транзакции вызывающего. |
 | BookingRescheduleService | Перенос интервалов и восстановление календарных событий при повторном открытии брони. |
-| BookingClientController / BookingClientService | Просмотр, слоты, отмена и перенос по клиентской ссылке. Стратегия загружает запись один раз; при изменениях проверяется версия записи в транзакции. |
+| PublicClientBookingController / BookingClientService | Просмотр, слоты, отзыв, отмена и перенос по клиентской ссылке (контроллер в booking-channels). Изменения идут до срока филиала (`clientChangesEnabled`, `clientChangeNoticeMinutes`); при изменениях проверяется версия записи в транзакции. |
 | BookingLifecycleService | Статусы, завершение, отмена и удаление с финансовыми последствиями. |
 | BookingStatusStepWriter | Шаг истории статусов в транзакции операции: создание, смена статуса, завершение, отмена. |
 | BookingSummaryReadService | Сводка списка записей: счётчики статусов, суммы, выручка по дням, следующий день и загрузка. |
@@ -36,14 +39,14 @@
 | OrderDraftMutationService | Редактирование и удаление черновиков, добавление товаров, аудит после commit. |
 | OrderDraftService | Проверка каталога/продавцов/клиентов и подготовка строк заказа. |
 | OrderPersistenceService | Поиск, блокировки заказов и запросов, версии и пересчёт итогов. Приватен для OrdersModule. |
-| OrderProductTransitionService | Проведение, сторнирование и аннулирование с движениями склада и начислениями. |
+| OrderProductTransitionService | Проведение, сторнирование и аннулирование с движениями склада; начисления делает `payroll-sync` по событию. |
 | OrderBookingSyncService | Согласование заказа с завершением или отменой бронирования. |
-| OrderReturnService | Частичные возвраты товаров и соответствующие складские/зарплатные изменения. |
+| OrderReturnService | Частичные возвраты товаров: складские движения и возврат денег. |
 | OrderPricingCalculator / OrderStateRules | Чистые расчёты и проверки состояния; приватны для OrdersModule. Общая арифметика строк находится в shared/money/line-pricing.ts. |
-| OrderAuditService | Публикация событий аудита заказов. События в памяти процесса не являются durable outbox. |
+| OrderEvents | Публикация доменных событий заказа в транзакции операции вместе с аудитом. |
 | [InventoryFacade](../../src/modules/inventory/inventory.facade.ts) | Публичные операции склада. |
 | InventoryReadService | Поиск документов (по номеру, накладной, поставщику, причине, товару, штрихкоду) и движений с причиной строки (документ, заказ, второй филиал); делегирование чтения остатков. |
-| InventoryStockReadService | Страницы, счётчики и бланк остатков через InventoryStockView в БД; расход за 30 дней, прогноз «хватит на», мёртвый остаток (SQL расхода: `utils/inventory-usage.sql.ts`, его же берёт KPI). |
+| InventoryStockReadService | Страницы, счётчики и бланк остатков через InventoryStockView в БД; расход за 30 дней, прогноз «хватит на», мёртвый остаток (SQL расхода: `utils/inventory-usage.sql.ts`). |
 | OrderCaptionsService | Короткие подписи заказов для чужих списков (номер, клиент, визит), только чтение. |
 | InventoryDocumentService / InventoryDocumentMovementService | Черновики, проведение/аннулирование документов и формирование движений. Тело проведения одно (`postInTransaction`): его вызывают «Провести» и сохранение с `post: true`; автор проведения и отмены пишется в документ. |
 | InventorySalesService / InventorySaleReversalService | Движения продаж и возвратов. |
@@ -54,7 +57,8 @@
 | PayrollPeriodLockService | Защита пересекающихся периодов и проверка версии после получения блокировки. |
 | StaffEarningsService | Доменные операции начислений; публичный API PayrollModule. |
 | StaffEarningWriterService | Идемпотентная вставка начислений и проверка закрытых дат. |
-| ProductSaleEarningReversalService | Сторнирование комиссий с учётом частичных возвратов. |
+| PayrollSourceSyncService / PayrollEarningsSubscriber | `payroll-sync`: по событиям визита, заказа, оплаты и счёта лояльности приводит начисления источника к его текущему состоянию через `PayrollFacade`; повтор и порядок событий не важны. |
+| EarningPlacementPolicy / PayrollCorrectionPreviewService | Закрытый период не меняется: правка идёт корректировкой в открытый день. Предпросмотр корректировок до сохранения изменения (`POST .../payroll/correction-preview`). |
 | StaffCompensationService | Планы оплаты, ставки и история условий. |
 | PayrollCalculator / EarningCalculator | Чистые денежные расчёты, приватные для PayrollModule. |
 
@@ -73,7 +77,6 @@
 | StaffStatusImpactService | `staff-insights`: что сделают деактивация, удаление и активация сотрудника. Только чтение; историю каждого домена отдаёт его владелец: `StaffBookingHistoryService` (bookings), `PayrollFacade.staffHasHistory`, `StaffSalesHistoryService` (orders), `LoyaltySellerHistoryService`, `ReviewsFacade.staffHasReviews`. |
 | StaffPerformanceService | `staff-insights`: показатели мастера по R9 редизайна - выручка (его услуги в завершённых визитах + товары, где он продавец), визиты, клиенты, повторные клиенты, сравнение с прошлым периодом. Визиты считает `BookingsAggregatesService.staffPerformance`, товары - `OrdersAggregatesService.productSalesByStaff`; без фильтра мастеров отдаёт и выручку «Без мастера», вместе со строками она равна выручке `AnalyticsRevenueService`. Одно определение для карточек сотрудников и аналитики «Мастера». |
 | StaffPayrollSummaryService | Зарплата мастера для карточки: начислено за диапазон, последняя выплата, итоги по периодам (`payroll/periods`). |
-| StaffAnalyticsService | Метрики сотрудников и покрытия услуг; находится в `staff/analytics`, как аналитика остальных доменов. |
 | ClientsService | Клиенты, запреты публичной записи и разрешение клиента для бронирования. |
 | ClientListService | Список клиентов одним SQL: поиск, фильтры, вкладки-сегменты, сортировки, keyset-страницы экспорта, счётчики вкладок. Тот же поиск служит lookup в окне записи. |
 | ClientActivityService / ClientActivitySubscriber / ClientActivityReconcileCron | Read model `ClientActivity` + `ClientSpend`: пересчёт клиента по событиям визитов и заказов, ночная сверка прошедших «следующих записей» и брендов с удалёнными или восстановленными филиалами. |
@@ -82,11 +85,12 @@
 | ServiceReadService / ServiceBundleReadService | Приватное чтение услуг и бандлов в ServiceCatalogModule. |
 | ServiceCategoriesService | Чтение и изменение категорий, аудит; используется каталогом. |
 | ServiceWriteService / ServiceBundleWriteService | Запись услуг и бандлов, статусы, удаление и аудит; не экспортируются. |
-| ServicesAnalyticsService | Виджеты услуг через агрегаты бронирований; дочерний сценарий ServicesModule. |
+| BookingsReportService / SourcesReportService / ClientsReportService / ServicesReportService / ProductsReportService / StaffReportService | Отчёты филиала (`GET .../analytics/*`) у владельцев тем; данные из агрегатов и `DashboardRangeService`. |
 | ProductsService | Товары, категории и настройки товаров по филиалам. |
-| DashboardFacade / DashboardContextService | Координация виджетов и загрузка необходимых агрегатов. |
-| OverviewAttentionService | Сводит доступные пункты внимания и состояние настройки филиала через публичные API доменов. |
-| DashboardWidgetFactory / DashboardMetricFactory / DashboardSeriesFactory / DashboardBucketFactory | Построение представлений и календарных интервалов без обращений к БД. |
+| AnalyticsOverviewService / AnalyticsWeekService / AnalyticsDataSinceService / AnalyticsRevenueService / FinanceSummaryService / LocationLoyaltyAnalyticsService | `dashboard`: обзор, неделя, первый день с данными, выручка по видам, деньги по способам, сертификаты, абонементы и бонусы филиала. |
+| OverviewAttentionService | Сводит доступные пункты внимания через публичные API доменов. |
+| LocationSetupService | Экран запуска филиала: шаги до первой записи, страница записи и рекомендации с решениями. Выполненное берётся из данных. |
+| DashboardRangeService / DashboardMetricFactory / DashboardBucketFactory | Период и список филиалов отчёта (с первого дня данных), метрики с ростом и календарные интервалы без обращений к БД. |
 | BookingsAggregatesService / OrdersAggregatesService | Read models аналитики принадлежащих им доменов. |
 | AuditService / AuditRenderer | Хранение/чтение аудита и локализованное представление событий. |
 | NotificationsService / EmailChannel / EmailRenderer | Обработка событий уведомлений, доставка email и рендеринг шаблонов. |
@@ -104,5 +108,56 @@
 | PaymentMailService / SubscriptionNoticeMailService / BillingLinkService | Письма биллинга о платежах и окончании доступа, ссылки на экран оплаты (BillingMailModule). |
 | SubscriptionNoticesCron / SubscriptionPaymentsCron | Напоминания об окончании доступа и истечение заявок (BillingJobsModule). |
 | MoneyUtils / UnitCostUtils / QuantityUtils / TimeUtils / XlsxUtils | Статические утилиты, не DI-сервисы. |
+
+## Лояльность
+
+Сертификаты, абонементы и бонусы. Контракты: [этап 1](../loyalty-stage1-api.md), [этап 2](../loyalty-stage2-api.md), [этап 3](../loyalty-stage3-api.md). HTTP кабинета (папки `loyalty-abonements`, `loyalty-certificates`, `loyalty-cabinet`) собирает `LoyaltyCabinetModule`, публичные страницы - `LoyaltyPublicModule`.
+
+| Компонент | Ответственность |
+| --- | --- |
+| [LoyaltyFacade](../../src/modules/loyalty/loyalty.facade.ts) | Публичный API лояльности для других модулей: продажа счёта, чтение, шаблоны и правила. |
+| LoyaltyLedgerFacade | Записи журнала, общие для всех типов счетов: оплаты, сторно продажи, сгорание, продление, смена клиента, аннулирование с возвратом. Работает в транзакции вызывающего и блокирует счета. |
+| BonusLedgerFacade | Бонусные счета и строки журнала для `loyalty-bonuses` и уведомлений: блокировки счетов, строки покупок, ручные и сгорания, отметки уведомлений. |
+| LoyaltyTemplatesFacade / LoyaltyAudienceFacade | Чтение шаблонов сертификатов и абонементов; факты лояльности для аудитории разовой рассылки (только чтение). |
+| BonusProgramFacade | Бонусная программа бренда и её уровни; единственный владелец их таблиц. Модуль без импортов: цены и лояльность читают программу без механики покупок. |
+| PurchaseSyncService | Покупка визита или продажи и её бонусы: приводит покупку и строки к текущему состоянию источника (начисление, приветственные и реферальные, повышение и откат уровня). |
+| BonusDailyService / BonusLevelRecountService | Ежедневная работа программы (сгорание, пересмотр уровней, уведомления за 14 дней) и пересчёт уровней после сохранения программы. |
+| AbonementOperationsService / AbonementVisitsService | Ручные операции над абонементом (заморозка, передача, продление, списание, «Вернуть») и списание визитов по состоянию записи. |
+| AccountOperationsService / CertificateOperationsService | Операции кабинета, общие для всех типов счетов (клиент, срок, аннулирование с возвратом), и их сертификатная часть. |
+| PublicLoyaltyService | Сертификаты глазами гостя: по ссылке и по подтверждённому телефону. |
+
+## Рассылки
+
+`MailingsModule`. Контракт: [mailings-api](../mailings-api.md).
+
+| Компонент | Ответственность |
+| --- | --- |
+| MailingOverviewService / MailingStatsService | Экран «Рассылки» и отчёт сценария или разовой рассылки: отправлено, доставлено, пропущено, записи по последнему касанию. |
+| MailingScenarioPassService | Ежедневный проход сценариев по филиалу: поводы решаются по одному, каждый в своей короткой транзакции. |
+| MailingDispatchService | Одно сообщение в транзакции вызывающего: клиент блокируется (`mailing-client`), затем сообщение ставится в очередь со ссылкой или фиксируется пропуск с причиной. |
+| MailingAudienceService / MailingCampaignSenderService | Кому уходит разовая рассылка сейчас и отправка пачками по 500 клиентов. |
+| MailingLinksService | Ссылка `/r/<code>` сообщения рассылки. |
+
+## Цены, акции и уведомления
+
+| Компонент | Ответственность |
+| --- | --- |
+| [PricingFacade](../../src/modules/pricing/pricing.facade.ts) | Единственное место, где считается цена строки продажи: цены, наценки и акции. |
+| PricingSnapshotService / PricingContextService | Загрузка данных филиала для движка цен и факты для акций и скидок клиента на сессию. |
+| PriceRulesService | Операции кабинета над правилами цен (наценки и акции); таблица принадлежит pricing. |
+| PriceChangeApplier / PriceChangeCron | Применение изменений цен по расписанию; движок читает назначенные цены по дате, поэтому сроки крона на цены не влияют. |
+| [ClientNotificationsFacade](../../src/modules/client-notifications/client-notifications.facade.ts) | Что другие модули просят у клиентских уведомлений: настройки, ссылки, журнал SMS, SMS сертификата, ожидающее уведомление об изменении мастера. |
+| SmsOutboxService / SmsConnectionFacade | SMS ставится в очередь вместе со строкой журнала; подключение SMS-сервиса филиала. |
+| StaffNotificationsSubscriber / StaffNotificationService | Уведомления сотрудникам (колокол и письмо) из доменных событий; получатели - по аудитории, доступу и настройкам. Контракт: [staff-notifications-api](../staff-notifications-api.md). |
+| PhoneVerificationService / VerifiedPhoneService | Подтверждение телефона онлайн-записи по SMS; подтверждённый номер принадлежит платформе, не клиенту. Контракт: [phone-verification-api](../phone-verification-api.md). |
+| DomainEventPublisher / DomainEventRelay / DomainEventsFacade | Публикация события в транзакции, передача подписчикам и чтение состояния доставки. Правила - в CLAUDE.md, «Operations and reactions». |
+
+## Номера, карточка клиента и импорт
+
+| Компонент | Ответственность |
+| --- | --- |
+| BrandCounterService | Номера бренда: по одной строке `BrandCounter` на вид (`BOOKING`, `ORDER`, `INVENTORY_DOCUMENT`, `CERTIFICATE`, `ABONEMENT`), в отдельной строке, чтобы продажа не блокировала `Brand`. `next` и `nextForLocation` берутся в транзакции перед вставкой записи (место в порядке блокировок - CLAUDE.md, «Lock order»). |
+| ClientStatsService / ClientHistoryService | `client-card`: статистика и история клиента по всем активным филиалам бренда. Каждый домен читает свои таблицы, эти сервисы только собирают ответ. Контракт: [client-card-api](../client-card-api.md). |
+| ProductImportService | Товары из файла Excel: предпросмотр без записи и импорт того, что показал предпросмотр. Контракт: [product-import-api](../product-import-api.md). |
 
 Иерархия модулей и восстановление SQL view: [services-catalog.md](./services-catalog.md).
