@@ -18,6 +18,12 @@ export class AnalyticsWeekDayDto {
     description: 'Services of pending and confirmed visits; 0 for the days that passed',
   })
   booked: number;
+
+  @ApiProperty({
+    type: Number,
+    description: 'Free minutes of the masters that day from now on; 0 for the days that passed',
+  })
+  freeMinutes: number;
 }
 
 /** How the current week goes: earned so far, booked ahead, the usual week, free time left. */
@@ -39,9 +45,6 @@ export class AnalyticsWeekDto {
   @ApiProperty({ type: Number, description: 'Full weeks in `usual`, 0-4' })
   usualWeeks: number;
 
-  @ApiProperty({ type: Number, description: 'Free minutes of the masters from now to Sunday' })
-  freeMinutes: number;
-
   static fromWeek(week: AnalyticsWeek): AnalyticsWeekDto {
     return {
       currency: week.currency,
@@ -49,10 +52,10 @@ export class AnalyticsWeekDto {
         date: day.date,
         earned: money(day.earned),
         booked: money(day.booked),
+        freeMinutes: day.freeMinutes,
       })),
       usual: week.usual ? money(week.usual.amount) : null,
       usualWeeks: week.usual?.weeks ?? 0,
-      freeMinutes: week.freeMinutes,
     };
   }
 }

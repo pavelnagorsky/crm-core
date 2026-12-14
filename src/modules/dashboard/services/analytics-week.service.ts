@@ -23,11 +23,10 @@ const WEEK_QUERY_CONCURRENCY = 4;
 
 export interface AnalyticsWeek {
   currency: string;
-  days: WeekDayMoney[];
+  /** `freeMinutes`: free time of the masters that day from now on; 0 for the days that passed. */
+  days: (WeekDayMoney & { freeMinutes: number })[];
   /** The usual week and how many full weeks it averages; null before the first full week. */
   usual: { amount: Prisma.Decimal; weeks: number } | null;
-  /** Free time of the masters from now to the end of the week. */
-  freeMinutes: number;
 }
 
 /**
@@ -95,15 +94,18 @@ export class AnalyticsWeekService {
       return sums;
     };
     const earned = byDay([completed, products, loyalty]);
+    const free = new Map(load.days.map((day) => [day.date, day.freeMinutesFromNow]));
     return {
       currency,
-      days: weekDays(monday, today, earned, byDay([booked])),
+      days: weekDays(monday, today, earned, byDay([booked])).map((day) => ({
+        ...day,
+        freeMinutes: free.get(day.date) ?? 0,
+      })),
       usual: usualWeek(
         monday,
         earned,
         first ? TimeUtils.zonedDateStr(first, timezone) : null,
       ),
-      freeMinutes: load.days.reduce((sum, day) => sum + day.freeMinutesFromNow, 0),
     };
   }
 }
