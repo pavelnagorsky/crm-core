@@ -517,7 +517,7 @@
       "heading": "Заявка на оплату создана",
       "body": "Мы получили вашу заявку на оплату подписки и свяжемся с вами. Сумма зафиксирована до окончания срока заявки.",
       "action": "Открыть заявку",
-      "hint": "Вопросы по оплате: support@klendo.by. Тариф «Сеть» и договоры: sales@klendo.by."
+      "hint": "Вопросы по оплате: support@klendo.by."
     },
     "subscription-payment-received": {
       "subject": "Оплата получена, Klendo работает до {{formatDayMonth lastDay}}",

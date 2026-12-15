@@ -521,7 +521,7 @@ describe('EmailRenderer', () => {
       expect(email.html).toContain('Год');
       expect(email.html).toContain('20 ноября');
       expect(email.html).toContain('Реквизиты:\nр/с 123');
-      expect(email.html).toContain('sales@klendo.by');
+      expect(email.html).not.toContain('sales@klendo.by');
     });
 
     it('leaves out instructions and empty rows', () => {
