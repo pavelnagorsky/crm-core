@@ -2,8 +2,8 @@
 
 План: `crm-frontend/docs/verticals-plan/01-terminologiya.md`, `02-resursy-i-arenda.md`, `00-obzor.md`.
 Опирается на этап 2 (`03-pary-i-gruppy.md`): `Booking.partySize`, `BookingItem.people`, `BookingItem.stage`,
-настройка услуги «Можно записать несколько человек сразу». Техпроекта этапа 2 пока нет: имена его полей ниже взяты
-из плана 03. Этап 2 выходит раньше и меняет `executionMode` на этапы визита, поэтому перед реализацией этот документ
+настройка услуги «Можно записать несколько человек сразу». Имена полей этапа 2 сверены с `docs/companies-groups-tech.md`
+(`partySize`, `BookingItem.people`/`clientShare`/`stage`, `Service.maxPartySize`, `seatPricing`). Этап 2 выходит раньше и меняет `executionMode` на этапы визита, поэтому перед реализацией этот документ
 сверяется с его техпроектом: ссылки на строки кода (`slot-engine`, `booking-reschedule`, состав записи) и правило
 «этап начинается после самой длинной строки» - длина строки там считается без обрезанной уборки.
 
@@ -681,22 +681,24 @@ interface QuoteLineRequest {
 ## 6. Гости на ресурсе
 
 Опирается на этап 2: `Booking.partySize`, `BookingItem.people`, «Можно записать несколько человек сразу»
-(`Service.partyMax`, имя по техпроекту этапа 2).
+(`Service.maxPartySize` из `docs/companies-groups-tech.md`, 2.2).
 
 Две разные настройки услуги ресурса, взаимоисключающие (409 `SERVICE_PARTY_MODE_CONFLICT`):
 
 | Настройка | Пример | Строки | Счётчик гостя |
 | --- | --- | --- | --- |
 | **Гости на одном ресурсе:** `peopleMax > 1` | сауна до 8, 4 включено, +15,00 BYN | одна строка, `people = N` | «Сколько вас: [−] 6 [+]» |
-| **Несколько ресурсов сразу:** `partyMax > 1` (этап 2) | «Столов: 2» | N строк одного этапа, `people = 1` | «Столов: [−] 2 [+]» (слово из словаря) |
+| **Несколько ресурсов сразу:** `maxPartySize > 1` (этап 2) | «Столов: 2» | N строк одного этапа, `people = 1` | «Столов: [−] 2 [+]» (слово из словаря) |
 
 - `people` у строки ресурса: от 1 до `peopleMax`, иначе 400 `BOOKING_PEOPLE_INVALID`. Онлайн не больше `peopleMax`,
   кабинет так же: вместимость - физика сауны.
 - **Онлайн гость задаёт только `partySize`** (поле этапа 2). Сервер сам ставит `people = partySize` строке ресурса с
   `peopleMax > 1`, остальным строкам `people = 1`. `partySize` больше `peopleMax` - 400 `BOOKING_PEOPLE_INVALID`.
   Кабинет задаёт `people` по строке.
-- **Цена:** доплата за гостей сверх `peopleIncluded` входит в цену часа (раздел 5.2, шаг 2), поэтому вечерняя
-  наценка и акции действуют и на неё. У `FIXED` - доплата за гостя на визит.
+- **Цена:** это политика `INCLUDED_PLUS_EXTRA`, которую этап 2 заложил в `QuoteLineRequest.seatPricing`
+  (`companies-groups-tech.md`, 7.1). Доплата за гостей сверх `peopleIncluded` входит в цену часа (раздел 5.2,
+  шаг 2), поэтому процентная вечерняя наценка и акции действуют и на неё. Строка ресурса не делится на места:
+  `PER_SEAT` с округлением места к ней не применяется. У `FIXED` - доплата за гостя на визит.
 - Доступность не зависит от `people`: ресурс один.
 - **SMS и письма:** «Сауна · 2 ч · 6 гостей · 120 BYN». Склейка строк этапа 2 («Стол · 2 стола») - его правило.
 - **Личное на долю клиента** (этап 2) у ресурса не нужно: абонементов на `RANGE` нет.
@@ -770,7 +772,7 @@ interface QuoteLineRequest {
 - 400 `SERVICE_DURATION_MODE_LOCKED` - `durationMode` в `UpdateServiceDto`;
 - 409 `SERVICE_BUNDLE_HOURLY` - `RANGE` в комплексе;
 - 409 `ABONEMENT_HOURLY_SERVICE` - `RANGE` в шаблоне абонемента;
-- 409 `SERVICE_PARTY_MODE_CONFLICT` - `peopleMax > 1` вместе с `partyMax > 1`.
+- 409 `SERVICE_PARTY_MODE_CONFLICT` - `peopleMax > 1` вместе с `maxPartySize > 1`.
 
 Права прежние: `Write(SERVICE)`, цена - `Write(PRICING)` по текущим правилам формы услуги.
 
