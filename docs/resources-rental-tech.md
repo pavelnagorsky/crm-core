@@ -1,0 +1,889 @@
+# Термины, ресурсы и почасовая аренда: техпроект
+
+План: `crm-frontend/docs/verticals-plan/01-terminologiya.md`, `02-resursy-i-arenda.md`, `00-obzor.md`.
+Опирается на этап 2 (`03-pary-i-gruppy.md`): `Booking.partySize`, `BookingItem.people`, `BookingItem.stage`,
+настройка услуги «Можно записать несколько человек сразу». Техпроекта этапа 2 пока нет: имена его полей ниже взяты
+из плана 03 и сверяются, когда он появится.
+
+Дата: 2026-12-15. Статус: проект, ревью 1 и 2 учтены. Кода нет.
+
+## 0. Коротко
+
+- **Ресурс** (стол, корт, сауна, бокс) - это `Staff` с `kind = RESOURCE`. Движок слотов, блокировки, календарь,
+  уровни цены и подбор «любого» работают без второго пути.
+- **Люди по умолчанию.** Чтения «про людей» (зарплата, продавцы, рассылки, отчёты, тариф, приглашения) берут только
+  `PERSON` через один фильтр в `StaffService` и снимок `BookingItem.staffKind` в SQL-отчётах.
+- **Часы филиала** (`LocationHoursVersion` + `LocationHoursDay`) и **закрытия** (`LocationClosure`). Ресурс работает в часы филиала без своих
+  смен. Все потребители смен читают одну функцию «действующие смены» (`WorkShift`).
+- **Почасовая услуга** (`Service.durationMode = RANGE`): цена часа, длительность от-до с шагом, цена строки
+  считается по отрезкам времени, а не по минуте начала.
+- **Гости с доплатой** у ресурса: «до 8 гостей, 4 включено, +15,00 BYN за каждого».
+- **Термины**: словарь форм слова на бэкенде, `personTerm` и `resourceTerm` у филиала.
+- Основа под ночные часы: границы в минутах от полуночи даты до 2880, цена по моментам UTC, без «сутки = 1440» в
+  новом коде (раздел 10).
+
+## 1. Словарь терминов
+
+### 1.1 Слова проекта
+
+| Термин | Что значит | В коде |
+| --- | --- | --- |
+| Исполнитель | тот, кто занят строкой записи: человек или ресурс | `Staff` |
+| Человек | исполнитель с зарплатой, входом и графиком | `StaffKind.PERSON` |
+| Ресурс | стол, корт, сауна, бокс; без зарплаты, входа и отзывов | `StaffKind.RESOURCE` |
+| Вид исполнителей услуги | кто делает услугу: люди или ресурсы, не смешиваются | `Service.performerKind` |
+| Часы филиала | когда работают ресурсы, по дням недели | `LocationHoursVersion`, `LocationHoursDay` |
+| Закрытие | филиал закрыт на даты, ресурсы не работают | `LocationClosure` |
+| Своя смена ресурса | часы ресурса на одну дату вместо часов филиала | `StaffShift` ресурса |
+| Действующая смена | смена исполнителя на дату после всех правил | `WorkShift` |
+| Почасовая услуга | цена часа, длительность выбирает гость | `DurationMode.RANGE` |
+| Отрезок | часть строки между границами правил цены | `PriceSegment` (движок) |
+| Гости на ресурсе | сколько человек на одной строке | `BookingItem.people` (этап 2) |
+| Слово | как называть людей и ресурсы клиенту | `PersonTerm`, `ResourceTerm` |
+
+В тексте для людей: кабинет говорит «сотрудник» во внутреннем функционале, «ресурсы» - в общих местах (вкладка в
+смешанном филиале), а где вид известен, берёт слово из словаря («Столы», «Добавить стол»). Клиент всегда видит слово
+из словаря.
+
+### 1.2 Формы слова
+
+Словарь живёт в `crm-core` (`location/terms/term-forms.constants.ts`), одна запись на значение enum. Формы со
+строчной буквы, заглавную ставит текст.
+
+| Поле | Падеж | Пример фразы |
+| --- | --- | --- |
+| `nom` | именительный ед. | «Стол: Стол 3», «Мастер: Анна» |
+| `acc` | винительный ед. | «Выберите стол», «Добавить мастера» |
+| `gen` | родительный ед. | «2 стола» (счёт 2-4) |
+| `plural` | именительный мн. | «Наши столы», вкладка «Столы» |
+| `accPlural` | винительный мн. | «Подобрать мастеров», «Подобрать столы» |
+| `pluralGen` | родительный мн. | «5 столов», «Показывать выбор столов» |
+| `gender` | `m`, `f`, `n` | род для готовых фраз |
+| `any` | готовая фраза | «Любой стол», «Любая комната», «Любое поле» |
+| `noFree` | готовая фраза | «Нет свободного стола», «Нет свободной комнаты» |
+
+Люди (одушевлённые, `acc = gen`, `accPlural = pluralGen`):
+
+| Значение | nom | acc | gen | plural | accPlural | pluralGen | род | any | noFree |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `MASTER` | мастер | мастера | мастера | мастера | мастеров | мастеров | m | Любой мастер | Нет свободного мастера |
+| `BARBER` | барбер | барбера | барбера | барберы | барберов | барберов | m | Любой барбер | Нет свободного барбера |
+| `SPECIALIST` | специалист | специалиста | специалиста | специалисты | специалистов | специалистов | m | Любой специалист | Нет свободного специалиста |
+| `TRAINER` | тренер | тренера | тренера | тренеры | тренеров | тренеров | m | Любой тренер | Нет свободного тренера |
+| `INSTRUCTOR` | инструктор | инструктора | инструктора | инструкторы | инструкторов | инструкторов | m | Любой инструктор | Нет свободного инструктора |
+| `TEACHER` | преподаватель | преподавателя | преподавателя | преподаватели | преподавателей | преподавателей | m | Любой преподаватель | Нет свободного преподавателя |
+| `DOCTOR` | врач | врача | врача | врачи | врачей | врачей | m | Любой врач | Нет свободного врача |
+| `PHOTOGRAPHER` | фотограф | фотографа | фотографа | фотографы | фотографов | фотографов | m | Любой фотограф | Нет свободного фотографа |
+
+Ресурсы (неодушевлённые, `accPlural = plural`; у мужского и среднего рода `acc = nom`):
+
+| Значение | nom | acc | gen | plural | accPlural | pluralGen | род | any | noFree |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `CABINET` | кабинет | кабинет | кабинета | кабинеты | кабинеты | кабинетов | m | Любой кабинет | Нет свободного кабинета |
+| `TABLE` | стол | стол | стола | столы | столы | столов | m | Любой стол | Нет свободного стола |
+| `ROOM` | комната | комнату | комнаты | комнаты | комнаты | комнат | f | Любая комната | Нет свободной комнаты |
+| `HALL` | зал | зал | зала | залы | залы | залов | m | Любой зал | Нет свободного зала |
+| `CABIN` | кабина | кабину | кабины | кабины | кабины | кабин | f | Любая кабина | Нет свободной кабины |
+| `COURT` | корт | корт | корта | корты | корты | кортов | m | Любой корт | Нет свободного корта |
+| `FIELD` | поле | поле | поля | поля | поля | полей | n | Любое поле | Нет свободного поля |
+| `LANE` | дорожка | дорожку | дорожки | дорожки | дорожки | дорожек | f | Любая дорожка | Нет свободной дорожки |
+| `BOX` | бокс | бокс | бокса | боксы | боксы | боксов | m | Любой бокс | Нет свободного бокса |
+| `POST` | пост | пост | поста | посты | посты | постов | m | Любой пост | Нет свободного поста |
+| `SAUNA` | сауна | сауну | сауны | сауны | сауны | саун | f | Любая сауна | Нет свободной сауны |
+| `SEAT` | место | место | места | места | места | мест | n | Любое место | Нет свободного места |
+
+- Род `n` добавлен к плану 01 (там были только `m` и `f`): «поле», «место».
+- Счёт: `1` и `21` - `nom`, `2-4` и `22-24` - `gen`, остальное и `11-14` - `pluralGen`. Один помощник
+  `pluralizeTerm(count, forms)` в бэкенде и та же функция в обоих фронтах (`shared/lib`), формы приходят из API.
+- Тест словаря проверяет, что у каждого значения заполнены все поля, `any` и `noFree` согласованы с `gender`, и
+  снимок фраз «Выберите {acc}», «Наши {plural}», «2 {gen}», «5 {pluralGen}», «Подобрать {accPlural}» для всех 20 слов.
+- Новое слово - одна строка в константах и строка в тесте.
+
+### 1.3 Слово по типу бизнеса
+
+| `BusinessType` | `personTerm` | `resourceTerm` |
+| --- | --- | --- |
+| `HAIR_SALON`, `NAIL_SALON`, `BEAUTY_SALON`, `BROWS_LASHES`, `TATTOO_PIERCING`, `PET_GROOMING` | `MASTER` | `CABINET` |
+| `BARBERSHOP` | `BARBER` | `CABINET` |
+| `SPA`, `MASSAGE`, `COSMETOLOGY` | `SPECIALIST` | `CABINET` |
+| `MEDICAL_CLINIC` | `DOCTOR` | `CABINET` |
+| `FITNESS`, `YOGA_STUDIO`, `DANCE_STUDIO` | `TRAINER` | `HALL` |
+| `EDUCATION` | `TEACHER` | `CABINET` |
+| `PHOTO_STUDIO` | `PHOTOGRAPHER` | `HALL` |
+| `AUTO_SERVICE` | `MASTER` | `POST` |
+| `BILLIARDS` | `TRAINER` | `TABLE` |
+| `KARAOKE` | `MASTER` | `ROOM` |
+| `SAUNA` | `MASTER` | `SAUNA` |
+| `SPORTS_COURTS` | `TRAINER` | `COURT` |
+| `GAMING_CLUB` | `MASTER` | `SEAT` |
+| `CAR_WASH` | `MASTER` | `BOX` |
+| `null` (тип не задан) | `MASTER` | `CABINET` |
+
+- Новые значения `BusinessType`: `BILLIARDS`, `KARAOKE`, `SAUNA`, `SPORTS_COURTS`, `GAMING_CLUB`, `CAR_WASH`,
+  `DANCE_STUDIO`.
+- Слово людей у арендных типов нужно на случай, когда клуб заведёт человека (тренер на корте, банщик). Поле «Людей» в
+  кабинете видно, только когда в филиале есть человек с онлайн-записью.
+- **Арендный тип** (`isRentalBusiness(type)`, правило в `location/rules`): `BILLIARDS`, `KARAOKE`, `SAUNA`,
+  `SPORTS_COURTS`, `GAMING_CLUB`, `CAR_WASH`. Он решает только значения по умолчанию: вкладку ресурсов сразу, шаг
+  «Добавьте {plural}» в запуске, стартовый каталог. Поведение записи решает вид исполнителей услуги.
+
+## 2. Модель данных
+
+```prisma
+enum StaffKind    { PERSON RESOURCE }
+enum DurationMode { FIXED RANGE }
+enum PersonTerm   { MASTER BARBER SPECIALIST TRAINER INSTRUCTOR TEACHER DOCTOR PHOTOGRAPHER }
+enum ResourceTerm { CABINET TABLE ROOM HALL CABIN COURT FIELD LANE BOX POST SAUNA SEAT }
+
+model Staff {
+  kind StaffKind                                // без значения по умолчанию, не меняется
+  @@unique([id, kind])                          // цель составного внешнего ключа BookingItem
+  @@index([locationId, kind, status])
+}
+
+model Service {
+  performerKind       StaffKind                 // без значения по умолчанию; не меняется после создания
+  durationMode        DurationMode              // без значения по умолчанию; не меняется после создания
+  @@unique([id, performerKind])                 // цель составного внешнего ключа StaffService
+  durationMinMinutes  Int?         @db.SmallInt      // RANGE: от, кратно 5
+  durationMaxMinutes  Int?         @db.SmallInt      // RANGE: до, не больше 1440
+  durationStepMinutes Int?         @db.SmallInt      // RANGE: шаг: 15, 30 или 60
+  // durationMinutes у RANGE - длительность по умолчанию, лежит на сетке от-до-шаг
+  // price у RANGE - цена часа
+  peopleMax           Int?         @db.SmallInt      // ресурс: гостей на одном ресурсе; null - один гость
+  peopleIncluded      Int?         @db.SmallInt      // входит в цену; null - все до peopleMax
+  extraPersonPrice    Decimal?     @db.Decimal(10, 2) // обязательна при peopleIncluded < peopleMax;
+                                                    // RANGE - за гостя в час, FIXED - за гостя
+}
+
+model StaffService {
+  kind    StaffKind                             // вид исполнителя и услуги, один на обе стороны
+  staff   Staff   @relation(fields: [staffId, kind], references: [id, kind], onUpdate: Restrict)
+  service Service @relation(fields: [serviceId, kind], references: [id, performerKind], onUpdate: Restrict)
+}
+
+model BookingItem {
+  staffKind     StaffKind                       // снимок вида исполнителя, без значения по умолчанию
+  staff         Staff @relation(fields: [staffId, staffKind], references: [id, kind], onUpdate: Restrict)
+  // serviceDuration теперь выбранная длительность строки без перерыва (у FIXED - каталожная)
+  bufferMinutes Int   @db.SmallInt              // снимок перерыва после строки, обрезанного концом смены (5.1)
+  @@index([locationId, staffKind, startAt])     // заменяет индекс (locationId, startAt), если тот больше не нужен
+}
+
+model Location {
+  personTerm   PersonTerm?                      // null - по типу бизнеса
+  resourceTerm ResourceTerm?                    // null - по типу бизнеса
+}
+
+model LocationHoursVersion {
+  id            String   @id @default(uuid())
+  locationId    String
+  effectiveFrom DateTime @db.Date              // версия действует с этой даты до следующей версии
+  createdAt     DateTime @default(now())
+  location      Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  days          LocationHoursDay[]             // нет строки дня - закрыто; версия без дней - закрыто всю неделю
+  @@unique([locationId, effectiveFrom])
+}
+
+model LocationHoursDay {
+  versionId   String
+  weekday     Int      @db.SmallInt            // 1 - понедельник, 7 - воскресенье (ISO)
+  openMinute  Int      @db.SmallInt            // минуты от полуночи, 0..1439
+  closeMinute Int      @db.SmallInt            // openMinute < closeMinute <= 1440; позже до openMinute + 1440
+  version     LocationHoursVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  @@id([versionId, weekday])
+}
+
+model LocationClosure {
+  id         String   @id @default(uuid())
+  locationId String
+  dateFrom   DateTime @db.Date
+  dateTo     DateTime @db.Date                 // включительно, dateFrom <= dateTo, не длиннее 366 дней
+  reason     String?  @db.VarChar(120)
+  createdAt  DateTime @default(now())
+  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  @@index([locationId, dateTo])
+}
+// Закрытия могут пересекаться: действует их объединение, проверка пересечения не нужна.
+
+model PriceRule {
+  minDurationMinutes Int? @db.SmallInt         // только акции: строка не короче N минут
+}
+
+model BookingPage   { showResources Boolean @default(false) }
+model BookingWidget { showResources Boolean @default(false) }
+```
+
+Проверки на уровне базы (raw SQL в миграции, как у `PriceRule`):
+
+- `Service`: `durationMode = 'FIXED'` - поля `durationMin/Max/Step` пустые; `RANGE` - все три заданы,
+  `min <= durationMinutes <= max`, `(durationMinutes - min) % step = 0`, `(max - min) % step = 0`.
+- `Service`: `peopleIncluded <= peopleMax`, `extraPersonPrice >= 0`, поля гостей только при
+  `performerKind = 'RESOURCE'`.
+- `LocationHoursDay`: `weekday BETWEEN 1 AND 7`, `0 <= openMinute < closeMinute <= 1440`. Ограничение на 1440
+  снимается миграцией этапа ночных часов.
+- `LocationClosure`: `dateFrom <= dateTo`, `dateTo - dateFrom <= 365`.
+- `BookingItem`: `bufferMinutes >= 0`.
+- `PriceRule`: `minDurationMinutes` только у `kind = 'PROMOTION'`, больше 0.
+- `Staff`: `kind = 'PERSON' OR (userId IS NULL AND phone IS NULL AND email IS NULL AND roleTitle IS NULL AND
+  employmentType IS NULL AND taxId IS NULL AND employeeNumber IS NULL AND payoutMethod IS NULL AND
+  payoutNote IS NULL)`. Все чтения по `userId` (`isMaster`, получатели уведомлений, `accessProfilesForUser`,
+  `findLinkedUserIds`) верны по построению, без фильтра вида.
+- `BookingItem (staffId, staffKind) → Staff (id, kind)` и `StaffService (staffId, kind) → Staff`,
+  `StaffService (serviceId, kind) → Service (id, performerKind)`, все `ON UPDATE RESTRICT`: снимок вида не
+  расходится с исполнителем, а исполнитель услуги всегда того же вида, что услуга. Гонки «сменили вид, пока
+  назначали» нет: вид не меняется, а назначение другого вида отвергает база.
+- `Staff.kind`, `Service.performerKind`, `Service.durationMode` не меняются после вставки (триггеры
+  `BEFORE UPDATE`). Так у `price`, цен уровней, личных цен и плановых изменений цены всегда одна единица: «за визит»
+  или «за час». Другой режим или вид - новая услуга.
+
+Миграция данных:
+
+1. Все `Staff`, `StaffService` и `BookingItem` получают `PERSON`, все `Service` - `FIXED` и `PERSON`.
+   `BookingItem.bufferMinutes` = `round(extract(epoch from endAt - startAt) / 60) - serviceDuration` с нижней
+   границей 0 (сегодня перерыв входит в `endAt`). Затем значения по умолчанию снимаются: тип создания Prisma требует
+   поле, и путь вставки, который его забыл, не скомпилируется.
+2. `StaffShift`: `startMinute = extract(hour) * 60 + extract(minute)` от `startTime`; `endMinute` так же, а `00:00` и
+   `23:59` у конца дают 1440 (сегодня `23:59` - обходной способ записать «до конца дня»).
+3. Внешние ключи на `BookingItem` и индекс по большой таблице: `ADD CONSTRAINT ... NOT VALID`, затем
+   `VALIDATE CONSTRAINT` отдельной миграцией; индекс - `CREATE INDEX CONCURRENTLY` вне транзакции Prisma.
+4. Тест миграции на копии стенда: число строк, сумма длительностей смен до и после, смены с концом `00:00` и `23:59`.
+
+Старых веток нет.
+
+### 2.1 Почему так
+
+- **Вид на услуге, а не по исполнителям.** Слово шага, переключатель «Показывать выбор {pluralGen}», поля гостей и
+  проверка назначения известны до загрузки исполнителей. Инвариант держит база (`StaffService.kind` с двумя
+  составными ключами), код только переводит нарушение в 409 `SERVICE_PERFORMER_KIND_MISMATCH` заранее, без
+  блокировок чужих строк.
+- **Снимок `BookingItem.staffKind`.** SQL-отчёты группируют по `bi."staffId"` и не присоединяют `Staff` (правило
+  владения доменами). Вид исполнителя не меняется, снимок не устаревает, составной внешний ключ это доказывает.
+  Фильтр людей в отчёте - одно условие без чужой таблицы, из одного помощника (раздел 3.2).
+- **Режим длительности не меняется.** Иначе плановое изменение «55,00 с 1 января», заданное за визит, стало бы
+  ценой часа, а пересчёт старой записи прочитал бы цену визита как цену часа.
+- **Минуты, а не `@db.Time`.** `00:00` как «до конца дня» - особый случай, который каждый потребитель читает
+  по-своему (сейчас слоты, календарь, карта цен и зарплата расходятся). `closeMinute = 1440` однозначен, а для ночи
+  станет `openMinute + N`.
+- **Закрытие диапазоном.** «Отпуск клуба 1-7 января» - одна строка, а не семь.
+
+## 3. Ресурс: вид исполнителя и фильтр людей
+
+### 3.1 Создание и правка
+
+- `CreateStaffDto.kind?: StaffKind` (по умолчанию `PERSON`). В `UpdateStaffDto` поля нет: вид не меняется.
+- У ресурса запрещены `phone`, `email`, `employmentType`, `taxId`, `employeeNumber`, `payoutMethod`, `payoutNote`,
+  `roleTitle`: 400 `STAFF_RESOURCE_FIELDS`. Остаются `name`, `description` («8 футов, у окна»), `avatarFileId`,
+  `serviceIds`, `priceLevelId`, `onlineBooking`, `status`.
+- `serviceIds` ресурса - только услуги с `performerKind = RESOURCE`, у человека - только `PERSON`: 409
+  `SERVICE_PERFORMER_KIND_MISMATCH`. То же правило при назначении исполнителей из формы услуги.
+- **Новый ресурс сразу получает все активные услуги филиала с `performerKind = RESOURCE`**, если `serviceIds` не
+  передан. Новая услуга с `performerKind = RESOURCE`, созданная без исполнителей, получает все активные ресурсы:
+  `ServiceWriteService` вызывает `StaffService.assignAllResources(serviceId, tx)` в транзакции создания услуги.
+  Строки `StaffService` пишет только их владелец. После коммита сбрасываются `staffDirectory` и `pricing`.
+- Ресурсу нельзя выдать вход: `AccessManagementFacade` при приглашении на `staffId` ресурса - 409
+  `STAFF_RESOURCE_NO_ACCESS`. Проверка в `StaffService.resolveInvitationProfile` и `bindAccessProfile`; база
+  держит то же правило CHECK-ом.
+- **Тариф.** Создание и восстановление ресурса не вызывают `assertSeatAvailable` (`staff.service.ts:617,1350`):
+  иначе `used + 1 > limit` (`billing.facade.ts:84`) не даст завести стол, когда люди уже на лимите.
+- Деактивация, удаление, восстановление работают как у людей. `StaffStatusImpact` ресурса не считает места тарифа.
+- `Service.performerKind` задаётся при создании и не меняется: «Пул» у людей и «Пул» у столов - разные услуги.
+  Поле в `UpdateServiceDto` - 400 `SERVICE_PERFORMER_KIND_LOCKED`. Блокировок и правил в «Lock order» не нужно.
+- Назначение услуг (`service-prices.service.ts:203-212` → `staff.service.ts:751 setServiceSetup`) проверяет вид
+  услуг заранее ради понятной ошибки, а гонку закрывает внешний ключ: нарушение FK переводится в тот же 409.
+
+### 3.2 Один фильтр в `StaffService`
+
+Сейчас `status: ACTIVE` повторён в каждом запросе (около 20 мест). Вводим один помощник и один параметр:
+
+```ts
+// staff/enums/staff-scope.enum.ts
+enum StaffScope { PEOPLE = 'PEOPLE', RESOURCES = 'RESOURCES', PERFORMERS = 'PERFORMERS' }
+
+// staff/rules/staff-scope.rules.ts
+function staffScopeWhere(scope: StaffScope): Prisma.StaffWhereInput
+```
+
+Каждый публичный метод `StaffService` попадает ровно в одну группу. Спек `staff-scope.spec.ts` перечисляет
+публичные методы класса и падает, если метод не отнесён к группе: новый метод не пройдёт незамеченным.
+
+- **«Про людей», `PEOPLE` внутри, параметра нет:** `countActiveSeats`, `countActiveSeatsByBrands`,
+  `resolveForProductSale`, `matchActiveByNames`, `findActiveProfile`, `endingSchedules`, `listScheduleFlags`,
+  `namesInLocations` (фильтр рассылок), `listPeopleShifts` (зарплата, раздел 4.2).
+- **По `userId`, вид не нужен** (CHECK раздела 2 гарантирует, что у ресурса `userId` пуст): `accessProfilesForUser`,
+  `resolveOwnProfile`, `resolveInvitationProfile`, `bindAccessProfile`, `releaseAccessProfile`,
+  `findLinkedUserIds`, `createInitialOwner`.
+- **Смешанные потребители, `scope` обязателен, значения по умолчанию нет:** `listInLocation`, `search`,
+  `exportPage`, `getStatusCounts`, `setupFacts`, `countByPriceLevel`. Компилятор не даст забыть.
+- **По id, вид в ответе:** `findById`, `findWithServiceCount`, `findWithServiceCountInLocation`, `namesByIds`
+  (подписи), `listActiveAssignments`. Вызывающий видит `kind` и решает сам.
+- **Запись по id, вид проверяется по строке:** `create`, `update`, `changeStatus`, `delete`, `setServiceSetup`,
+  `assignAllResources`, `listServicePriceRows`, `listPersonalPriceRows`, `readServicePrices`, `setServicePrices`,
+  `setPricesForService`, `resetPriceLevel`, `getShifts`, `replaceShifts`, `replaceStaffShifts` (последний отвергает
+  ресурсы, раздел 8.1).
+- **Запись и движок, `PERFORMERS`:** `listActiveWithServices`, `listOnlineWithServices`, `resolveStaffForService`,
+  `resolveStaffingForServices`, `servicesPerformableBy`, `listPricingProfiles`, `effectiveShifts`.
+- Прямые чтения `prisma.staff` вне `StaffService`: `staff-schedule-ending.cron.ts:37` переходит на
+  `endingSchedules`. `access.service.ts:383` (`isMaster`) и `staff-notice-reader.service.ts:51` остаются как есть:
+  они читают по `userId`, ресурс туда не попадёт. Вызов `StaffService` из Access дал бы цикл модулей (Staff
+  импортирует Access).
+
+**SQL-отчёты.** Один помощник `bookingItemKindSql(alias, kind)` в `bookings/aggregates/rules` и спек
+`raw-sql-staff-kind.spec.ts`, который читает исходники (как `permission-registry.spec.ts`): любой `$queryRaw`,
+где есть `"BookingItem"` и `"staffId"`, обязан вызвать помощник или стоять в списке исключений с причиной. Спек -
+подсказка линтера, не гарантия: чтения через ORM (`bookingItem.findMany/groupBy` в
+`booking-price-analytics.service.ts`, `staff-booking-history.service.ts`, `booking-occupancy.service.ts`) и SQL из
+чужого файла он не видит. Гарантия - табличный e2e «ресурс невидим» (раздел 9).
+
+**HTTP.** `GET /staff`, `/staff/directory`, `/staff/status-counts`, `/staff/export` требуют `kind` (400 без него).
+Выбор продавца, сотрудника в зарплате и в рассылках во фронтах не покажет столы случайно.
+
+### 3.3 Решение по модулям
+
+| Модуль | Ресурс | Как |
+| --- | --- | --- |
+| Тариф, места сотрудников | не считается | `countActiveSeats*` берут `PEOPLE` |
+| Доступ, приглашение, «Мои записи» | нет | методы доступа берут `PEOPLE`, 409 `STAFF_RESOURCE_NO_ACCESS` |
+| Зарплата: расчёт периода | нет строки | `payroll-calculation.service.ts:61` - `listInLocation(PEOPLE)` |
+| Зарплата: начисления по визиту | нет | схему оплаты ресурсу создать нельзя (409 `STAFF_RESOURCE_NO_PAYROLL`), без схемы ничего не начисляется; отдельный пропуск в синхронизации не нужен |
+| Зарплата: начисление вручную | нет | `staff-earnings.service.ts:58` `createManual` - тот же 409 |
+| Почасовая оплата по сменам | нет | `materializeHourly` читает сырые смены людей через `listPeopleShifts` |
+| Продавец товаров, сертификатов, абонементов | нет | `resolveForProductSale` - `PEOPLE` |
+| Продавец строки визита в заказе | нет | `order-booking-sync.service.ts:389` пишет `sellerStaffId = null` для строк `staffKind = RESOURCE`. Аналитика цен по продавцу (`order-price-analytics.service.ts:133,171`) их не покажет по столам - это верно: стол не продавец; цены по столам видны в аналитике ресурсов (8.7) |
+| Рассылки: фильтр «Сотрудник» | нет в списке | `namesInLocations` - `PEOPLE`; аудитория по помощнику вида |
+| Рассылки: `{staff}` и ссылка повтора | пустая, без мастера в ссылке | `client-visit-read.service.ts:36-70` `repeatOccasions` и путь `withVisitNames` (`mailing-scenario-pass.service.ts:119,146-156`) берут первую строку человека, иначе пусто; `mailing-test.service.ts:90` берёт пример среди людей; шаблоны переживают пустое значение (`mailing-campaign-sender.service.ts:85`) |
+| SMS записи: `{staff}` | только люди | `sms-compose.rules.ts:20` склеивает имена строк людей; у записи только на ресурс значение пустое, шаблон SMS по умолчанию его не содержит |
+| Последний мастер клиента (список клиентов, экспорт) | нет | `client-booking-stats.service.ts:49-58,88-89` `lastStaffId` берётся отдельным запросом по строкам: последняя завершённая строка человека по `startAt`, а не строка 0 последней записи. Иначе визит только на стол дал бы пустого мастера вместо прошлого; `ClientActivity` пересчитывается сверкой |
+| Мастера клиента в карточке | нет | `client-booking-stats.service.ts:268` `topStaff` - помощник вида |
+| Загрузка филиала (дашборд, неделя, занятость) | по видам | `OccupancyModule` принимает `scope`: дашборд показывает «Загрузку» людей и, если есть ресурсы, «Загрузку {pluralGen}» отдельно; 12 столов не смешиваются с мастерами |
+| Акции «только у сотрудников» | **да** | `PriceRuleStaff` с ресурсом разрешён: «скидка на стол 3»; выбор в форме акции - `listInLocation(PERFORMERS)` с группировкой по виду |
+| Уровни цены, личные цены | да | ресурс как исполнитель в прайсе |
+| Отзывы | не связываются | `reviews.service.ts:114` строит `ReviewStaff` только из строк `staffKind = PERSON`; отзыв о визите остаётся |
+| Публичные отзывы по исполнителю | нет | `public-reviews.controller.ts` отвечает 404 на `staffId` ресурса |
+| Любимый мастер в карточке клиента | нет | `client-booking-stats.service.ts:116` - `AND bi."staffKind" = 'PERSON'` |
+| Фильтр клиентов «Обслуживал» | нет | `clientIdsServedBySql` - то же условие |
+| Аналитика сотрудников, экспорт | нет | `staffPerformance`, `countByStaff`, `serviceRevenueByStaff`, новые клиенты по сотруднику, `booking-history-read` - условие `PERSON`; имена - `listInLocation(PEOPLE)` |
+| Аналитика ресурсов | **новая** | раздел 8.7: загрузка из `OccupancyModule` с `RESOURCES` и выручка |
+| Тексты всей записи (письмо, просьба об отзыве) | смешанная запись | подпись строки берётся по её виду: «Мастер: Анна», «Сауна: Сауна 1»; просьба об отзыве называет только людей |
+| Подбор «любого» (`booking-staff-load`) | да | без изменений: ресурсы подбираются среди ресурсов услуги |
+| Уведомления сотрудникам | нет | получателей по `userId` у ресурса нет; «график заканчивается» берёт `PEOPLE` |
+| Онбординг «Запуск салона» | шаг для арендных | раздел 3.4 |
+| Напоминание «график заканчивается» | нет | `endingSchedules`, cron и `listScheduleFlags` - `PEOPLE` |
+| Календарь | колонки | `calendar-view-builder` - `PERFORMERS`, у колонки `kind` |
+| Самозапись «кто записал» (`createdByStaffId`) | нет | записывает только человек с входом |
+| Аудит | да | `STAFF_CREATED` и остальные с полем `kind` в `STAFF_AUDIT_FIELDS` |
+
+### 3.4 Запуск филиала
+
+`StaffService.setupFacts(locationId)` отдаёт факты по видам:
+
+```ts
+interface StaffSetupFacts {
+  people:    { count; withServices; withPhoto; lastShiftDate: string | null };
+  resources: { count; withServices };
+}
+```
+
+- `isLaunchReady`: есть услуга и хотя бы один исполнитель с услугой, и есть работа: у людей - `lastShiftDate`, у
+  ресурсов - часы филиала (`LocationService.hasHours`). Арендный филиал без людей запускается без смен.
+- Пункт «Фото сотрудников» считает только людей. У ресурсов фото не требуем.
+- Арендный тип получает шаг «Добавьте {plural}» вместо «Добавьте сотрудников» и шаг «Часы работы».
+
+## 4. Часы филиала и действующие смены
+
+### 4.1 Правило
+
+Действующая смена исполнителя на дату `d`:
+
+Часы филиала версионные: на дату `d` действует набор с наибольшим `effectiveFrom <= d`. Новые часы «с 1 января» не
+меняют декабрь.
+
+1. **Человек:** его `StaffShift` на `d`, иначе нет смены. Часы филиала и закрытия людей не трогают.
+2. **Ресурс:**
+   - есть своя `StaffShift` на `d` - она (турнир до 23:00, короткий день стола);
+   - иначе `d` внутри закрытия филиала - нет смены;
+   - иначе часы филиала на день недели `d` - смена `[openMinute, closeMinute)`;
+   - иначе нет смены.
+
+Ремонт стола на вечер - обычная блокировка календаря, как сейчас. Короткий день всего филиала (31 декабря до 18:00) -
+блокировка филиала (`CalendarEvent` без `staffId`), она уже действует на всех.
+
+### 4.2 Тип и функция
+
+```ts
+// staff/interfaces/work-shift.interface.ts
+interface WorkShift {
+  staffId: string;
+  date: string;        // YYYY-MM-DD, рабочий день филиала
+  startMinute: number; // от полуночи date
+  endMinute: number;   // от полуночи date; сейчас <= 1440, после ночного этапа <= startMinute + 1440
+  source: 'SHIFT' | 'HOURS';
+}
+
+// StaffService
+effectiveShifts(locationId, staffIds, from, to, opts?: { tx?; fresh? }): Promise<WorkShift[]>
+```
+
+- Владелец - `StaffService` (смены его). Часы и закрытия он берёт у `LocationService.workingHours(locationId, tx?)`:
+  `StaffModule` уже импортирует `LocationModule`, цикла нет.
+- **Все потребители смен переходят на `WorkShift`** и перестают читать `StaffShift` с датой эпохи `1970-01-01`:
+  `listShiftsForAvailability`, `listShiftsInRange`, `listShiftsForStaff`, `findShiftForDate` удаляются вместе с
+  адаптерами. Остаются `getShifts` (сырые смены для редактора) и `listPeopleShifts` для зарплаты: он заменяет
+  `listShiftsInRange` в `payroll-calculation.service.ts:63` и отдаёт минуты.
+- **Чистое правило.** `resolveWorkShifts({ shifts, hours, closures, staff: { id, kind, status }[], from, to })` в
+  `staff/rules` строит `WorkShift[]` без базы. `effectiveShifts` читает сырьё и вызывает его. Проверка конфликтов
+  часов (4.3) вызывает `StaffService.previewWorkShifts(locationId, draft, from, to)`: то же правило, но часы или
+  закрытие из черновика вместо базы.
+
+| Потребитель | Сейчас | Станет |
+| --- | --- | --- |
+| `AvailabilityLoader` (слоты, `window.dates`) | `listShiftsForStaff` / кэш | `effectiveShifts`; даты окна - даты с `WorkShift` |
+| `CalendarAvailabilityService.findUnavailableSlot` (проверка под блокировкой) | свежие смены в транзакции | `effectiveShifts({ tx, fresh: true })` |
+| `WorkingTimeService` → занятость, дашборд, неделя, отчёт сотрудников, аналитика цен | смены по датам | `WorkShift` минус блокировки |
+| `calendar-view-builder` + `CalendarCalculator.computeViewAndClosedTime` | `StaffShift[]` | `WorkShift[]`; закрытое время ресурса - вне часов |
+| `BookingChannelPublishService` | `hasShiftsFrom` | `StaffService.hasWorkFrom(locationId, today)`: смена человека или (ресурс с услугой и часы филиала) |
+| `location-setup` | `lastShiftDate` | `setupFacts` (раздел 3.4) |
+| `price-week-map.service.ts` | минимум и максимум смен | `WorkShift`; `endMinute` без `|| 1440` |
+| `staff-schedule-ending.cron`, `endingSchedules`, `listScheduleFlags` | смены людей | без изменений, `PEOPLE` |
+| `payroll` почасовая | сырые смены | без изменений, только люди |
+
+- **Кэш.** `STAFF_SCHEDULE_CACHE` хранит сырьё: смены, версии часов, закрытия. Вид и статус исполнителей
+  `WorkShift` берёт из кэша справочника записи (`staffDirectory`, его уже читает `AvailabilityLoader`), без
+  лишнего запроса на каждый слот. Архив исполнителя сбрасывает справочник, поэтому устаревшей смены не будет. Свежий
+  путь (`fresh: true`) берёт только `ACTIVE` из базы.
+- **Сброс кэшей после правки часов и закрытий:** `CacheDependency.staffSchedule(locationId)` и публичные кэши, где
+  теперь лежат часы: `public-booking-page-list.cache.ts` и публичный DTO филиала.
+- **`WorkShift.date`** - рабочий день филиала. Сегодня он совпадает с календарной датой, поэтому
+  `AvailabilityLoader` группирует по нему без изменений. Разделение рабочего дня и календарной даты - работа ночного
+  этапа (раздел 10).
+- **`StaffShift` переходит на минуты** (`startMinute`, `endMinute SmallInt`, `0 <= start < end <= 1440`) в этой же
+  миграции, `@db.Time` удаляется. Так «до 24:00» у своей смены ресурса и у смены человека значит одно и то же, без
+  особого `00:00`. Чтения идут через `WorkShift`, редактор смен получает `HH:mm` с концом до `24:00`.
+  `ShiftTimesValid` сравнивает минуты, а не строки. Смена колонок задевает (каждое место - в той же задаче):
+  - `staff-earnings.service.ts:132-140` (`timeToMinutes(shift.startTime)`), `payroll-calculation.service.ts:63`,
+    `payroll-calculation-context.interface.ts:8`;
+  - `staff-schedule-snapshot.interface.ts`, `staff-shift-audit-item.interface.ts`, аудит `publishShifts`
+    (`staff.service.ts:1587-1591`), `parseTime` в `writeShifts` (`:1560`);
+  - `calendar.calculator.ts` (16 мест), `price-week-map.service.ts:121`, `working-time.service.ts:37`;
+  - `ShiftInputDto`: формат `HH:mm` с `24:00` как концом.
+
+### 4.3 Изменение часов и записи
+
+- Новые часы и закрытия не трогают существующие записи. Запись вне новых часов остаётся и видна в календаре на
+  закрытом фоне, как сейчас запись вне смены.
+- Перед сохранением кабинет спрашивает конфликты: `POST /locations/:id/hours/conflicts` (раздел 8.2) отдаёт число
+  будущих записей ресурсов, которые окажутся вне часов или в закрытии. Экран показывает «3 записи вне новых часов.
+  Они останутся, перенесите их в календаре». Отмены нет: часы не повод отменять гостей.
+- Проверка конфликтов читает и записи, и смены, поэтому живёт выше обоих модулей: `HoursConflictService` в
+  `OccupancyModule`, который получает импорт `StaffModule` (цикла нет: Staff не знает про Occupancy). Он берёт
+  `StaffService.previewWorkShifts` по черновику и будущие строки ресурсов из `BookingOccupancyModule`.
+  `LocationModule` о записях не знает.
+- **Сохранение часов.** `PUT /hours` берёт `Location` `FOR UPDATE` (в «Lock order» - перед строками записей, как
+  остальные правки филиала), затем пишет версию. Две одновременные правки идут по очереди, без 500 на ключе.
+  Если после новой даты уже есть запланированная версия, ответ 409 `LOCATION_HOURS_LATER_VERSION` с её датой;
+  повтор с `replaceLater: true` её удаляет. Тихо удалять запланированные часы нельзя.
+
+### 4.4 Публичная часть
+
+- Часы филиала отдаются в контактах страницы записи и виджета (`LocationPublicResponseDto.hours`).
+- Человек с онлайн-записью и пустыми часами филиала ничего не теряет: его слоты по сменам.
+
+## 5. Почасовая цена
+
+### 5.1 Длительность строки
+
+- `serviceDuration` становится выбранной длительностью строки без перерыва. У `FIXED` - каталожная, у `RANGE` -
+  выбранная. Интервал строки - `serviceDuration + bufferMinutes`, как сейчас.
+- **Одна функция длительности.** `lineDuration(service, requested, channel)` в `booking-composition`: `FIXED` -
+  каталожная (запрос с другой длительностью - 400), `RANGE` онлайн - на сетке `min..max` с шагом `step`, кабинет -
+  кратно 5 от 5 до 1440, без запроса - `Service.durationMinutes`. Ошибка - 400 `BOOKING_DURATION_INVALID`. Её
+  вызывают создание, правка состава, добавление строки (`booking-composition.service.ts:76`), предпросмотр цены и
+  подбора (`booking-setup.controller.ts:148`, `booking-staffing-preview.service.ts:98`), выбор слота
+  (`booking-selection.service.ts:213,286`). Каталожную `service.durationMinutes` сейчас читают ещё
+  `slot-selection.service.ts:125,158`, `booking-scheduling.service.ts:116,460,486`,
+  `booking-composition.rules.ts:140,211`, `calendar-availability.service.ts:190`: все они переходят на длительность
+  строки из `lineDuration`. Своей проверки длительности нигде больше нет.
+- **Кабинет** задаёт любую длительность кратную 5: администратор продлевает игру на 20 минут, сетка гостя ему не
+  мешает.
+- **Граница смены и перерыв.** В смену (часы клуба) должна поместиться только услуга: `[start, start + serviceDuration)`.
+  Перерыв после неё обрезается концом смены и проверяется против занятых интервалов. Иначе игра 22:00-24:00 с
+  уборкой 10 минут не встанет в клуб до 24:00.
+  - Элемент слота несёт две величины: `{ serviceMinutes, bufferMinutes }` вместо одной суммы
+    (`slot-selection.service.ts:125,158`). Движок слотов (`slot-engine.ts:155-161`) проверяет смену по
+    `serviceMinutes`, а занятость - по `serviceMinutes + обрезанный перерыв`.
+  - Строка хранит обрезанный перерыв снимком `BookingItem.bufferMinutes`, и `endAt = startAt + serviceDuration +
+    bufferMinutes` (`booking-composition.rules.ts:140`, `booking-scheduling.service.ts:460,486`,
+    `booking-reschedule.service.ts:351`, `calendar.calculator.ts`). Так `endAt` игры 22:00-24:00 - 24:00, а не
+    00:10 следующего дня, и ночной случай не возникает.
+  - Правило общее для людей и ресурсов: последний клиент мастера до конца смены тоже перестаёт терять слот из-за
+    перерыва. Это изменение поведения для салонов, оно в заметке к выпуску.
+  - Правило одно для списка слотов и проверки под блокировкой (`CalendarAvailabilityService`), его держит
+    `slot-parity.e2e-spec.ts`.
+- **Продление в кабинете** - смена `durationMinutes` строки (раздел 8.6). Перетаскивание конца почасовой строки в
+  календаре тоже меняет её длительность, а не ставит `isCustomTime`. Своё время записи (`isCustomTime` + `endAt`) с
+  почасовой строкой запрещено: 400 `BOOKING_CUSTOM_TIME_HOURLY`. Для `FIXED` своё время работает как сейчас и цену
+  не меняет. Интервал цены почасовой строки - `[startAt, startAt + serviceDuration)`.
+- **Пересчёт.** Смена длительности или гостей всегда пересчитывает цену строки и сверяется с `expectedTotal`, как
+  правка состава сейчас. Своя цена строки (`customPrice`) при этом сбрасывается, ответ несёт предупреждение
+  `CUSTOM_PRICE_RESET`, кабинет показывает его в окне.
+- Перенос (`booking-reschedule`) сохраняет длительность строки и пересчитывает цену по новому времени, если
+  включён пересчёт (как сейчас у правил по времени).
+- **Перевод часов.** Длительность - реальные прошедшие минуты. Игра 02:00-04:00 в ночь перевода не бывает (клуб
+  закрыт до 24:00), но правило задано: интервал строки - моменты UTC, конец = начало + длительность.
+
+### 5.2 Цена строки по отрезкам
+
+Движок (`pricing/engine`) получает у строки интервал:
+
+```ts
+interface QuoteLineRequest {
+  serviceId; staffId; customPrice?; outsideBundle?;
+  span?: { startMs: number; endMs: number };   // RANGE: момент начала и конца строки без перерыва, UTC
+  people?: number;                              // гости на строке, по умолчанию 1
+}
+```
+
+Для строки `RANGE`:
+
+1. **Отрезки.** Интервал `[startMs, endMs)` переводится в местное время филиала и режется на отрезки по границам:
+   полночь каждой местной даты и границы интервалов всех правил со временем, которые могут сработать
+   (`CompiledRule.breakpoints`, уже есть для `priceRange`). Отрезок знает свою местную дату и минуты.
+2. **Цена часа исполнителя** - как `staffLayer` сейчас: базовая на дату, личная цена, цена уровня. Плюс гости:
+   `hourPrice = staffPrice + extraPersonPrice * max(0, people - peopleIncluded)`.
+3. **Наценки на отрезке** - правила, активные на дате и минуте отрезка (день недели, сезон, праздник, эксклюзивный
+   праздник - по дате отрезка). Процент - от `hourPrice`, сумма - за час.
+4. **Сумма** = Σ по отрезкам `(hourPrice + наценки отрезка) × минуты / 60`, считается в долях копейки и
+   **округляется один раз** до копейки (половина вверх).
+5. **Слои строки** (`BookingItem` и `BookingItemPriceAdjustment`) в копейках. Счёт ведётся в целых
+   «копейко-минутах» (`BigInt`, копейки × минуты, общий знаменатель 60; процент правила - в базисных пунктах,
+   знаменатель 60 × 10000), без `float`. Три опорные суммы округляются по одному разу, половиной вверх:
+   - `basePrice` = базовая цена часа × часы;
+   - `staffPrice` = цена часа исполнителя × часы (`STAFF`/`LEVEL` = `staffPrice - basePrice`);
+   - `listPrice` до шага = вся сумма шага 4.
+   Разница `listPrice - staffPrice` делится между `PEOPLE` (новый вид `PriceAdjustmentKind`, доплата за гостей) и
+   каждым `SURCHARGE` (по правилу, сумма его отрезков) методом наибольшего остатка. Слои всегда дают ровно
+   `listPrice`;
+   - `ROUNDING` - только шаг округления филиала. Шагом (`NEAREST`) строка округляется, только если цену изменили
+     правило или гости, как `listPrice` сейчас. Игра 50 минут без правил стоит до копейки: 25,00 × 50/60 = 20,83.
+   - `PEOPLE` получают все читатели слоёв: копия в заказ, «Проверка цены», аналитика цен.
+6. **Покрытие правилом.** Одна функция движка `coverage(rule, line)` отдаёт покрытые правилом отрезки строки и их
+   сумму. Ей пользуются все места, где сейчас стоит проверка «правило по минуте начала визита»: наценки, кандидаты
+   акций (`price-book.ts:949`), «Проверка цены» (`price-book.ts:347`), `promotionReason` (`:1045`),
+   `promoCodeResult` (`:1105`), `priceRange`/`daySegments`, `candidatePrice`, проверка минимальной суммы,
+   предпросмотр влияния акции (`promotion-matches.rules.ts:132` `coversMoment` → `price-rule-preview.service.ts:296`).
+   `PricingContext`/`pricing-session.ts` несут у строки `span`, а не только `visitStartAt`. Проверка по началу визита
+   (`timeReason`) остаётся только для `FIXED`.
+7. **Акции.** Кандидат считается по отрезкам из `coverage`. **База скидки** - цена покрытых отрезков со всеми
+   наценками и доплатой за гостей, то есть доля `listPrice` до шага, приходящаяся на покрытые минуты. Процент - от
+   этой базы, сумма - за час × покрытые часы. Условия визита (канал, период записи, срок до визита, клиент,
+   промокод, лимиты) проверяются как сейчас, по началу визита. Выбор лучшей скидки и округление вниз `chargedPrice` -
+   без изменений.
+8. **Условие «от N минут»** (`minDurationMinutes`) проверяется в `CompiledPromotion.conditionReason` по
+   `serviceDuration` строки. Причина отказа `PriceRuleSkipReason.DURATION_TOO_SHORT` для «Проверки цены».
+
+Пример: «Пул», 25,00 BYN/час, правило «пн-пт после 18:00 +30%», игра в среду 17:00-19:00. Отрезки 17:00-18:00
+(25,00) и 18:00-19:00 (32,50). До шага 57,50 BYN, слой `SURCHARGE` 7,50. Правило изменило цену, поэтому с шагом
+филиала 1,00 строка стоит 58,00 BYN, слой `ROUNDING` 0,50. На экранах гостя - «58 BYN».
+
+- Время берётся из моментов UTC, а не минут суток: игра 23:00-01:00 после ночного этапа посчитается по двум датам,
+  каждая со своим днём недели.
+- У `FIXED` всё как сейчас: правило по минуте начала визита. Отрезки только у `RANGE`.
+
+### 5.3 Где цена считается
+
+Длительность и гости доходят до движка во всех местах цены услуги:
+
+| Место | Что меняется |
+| --- | --- |
+| `booking-scheduling.service.ts` `priceItems` | `span` и `people` строки |
+| `booking-repricing.service.ts` `reprice` | то же; повод пересчёта - смена длительности или гостей |
+| `public-slot-pricing.service.ts` | цена слота для выбранной длительности и гостей: «18:00 · 65 BYN» |
+| `booking-setup-prices.rules.ts` | «от» у `RANGE` - минимальная цена часа в окне записи |
+| `booking-staff-price.rules.ts` | цена у исполнителя на шаге выбора ресурса - за выбранную длительность |
+| `price-week-map.service.ts` | у `RANGE` отрезки показывают цену часа |
+| `price-explain.service.ts` («Проверка цены») | длительность и гости во входе, отрезки в ответе |
+| `price-rule-preview.service.ts` (влияние акции) | по `coverage` и с `minDurationMinutes`, иначе предпросмотр разойдётся с ценой |
+| `bundle-metrics.ts` | не меняется: `RANGE` не входит в комплекс |
+| `order-pricing-preview.service.ts` | не меняется: в заказе только товары |
+
+### 5.4 Ограничения первой версии
+
+- **Комплекс.** Почасовая услуга не входит в комплекс: 409 `SERVICE_BUNDLE_HOURLY`. Длительность комплекса и
+  фиксированная цена за часы - отдельный вопрос, когда попросят.
+- **Абонемент на услугу.** Строка шаблона абонемента не берёт `RANGE`: 409 `ABONEMENT_HOURLY_SERVICE`.
+  `AbonementMatcher` пропускает строки `RANGE`. Абонемент в часах - позже.
+- **Сертификат на сумму** работает как обычно: он платёж, а не цена строки.
+- **Бонусы** считаются от итоговой цены строки, без изменений.
+- **Своя цена строки** (`customPrice`) у `RANGE` - за всю строку, как у обычных; продление её сбрасывает (5.1).
+- **Режим услуги не меняется** после создания (раздел 2.1): почасовая услуга - новая услуга. Поэтому комплексы,
+  абонементы и записи не ловят смену смысла поля `price`.
+- **Доплата за гостей** (`extraPersonPrice`) живёт в карточке услуги, вне плановых изменений цены, уровней и
+  импорта. Правка действует сразу на новые расчёты, записи хранят свою цену. Плановая доплата - когда попросят.
+
+### 5.5 Каталог, импорт, стартовые услуги
+
+- `ServiceResponseDto`, позиции каталога и `booking-setup` получают `durationMode`, `durationMinMinutes`,
+  `durationMaxMinutes`, `durationStepMinutes`, `performerKind`, `peopleMax`, `peopleIncluded`, `extraPersonPrice`.
+  `priceFrom`/`priceTo` у `RANGE` - цена часа, `priceUnit: 'HOUR' | 'VISIT'`.
+- **Импорт и экспорт цен.** Новые колонки «Почасовая» («да»/пусто), «От (мин)», «До (мин)», «Шаг (мин)». Колонка
+  «Базовая цена» у почасовой - цена часа. Импорт задаёт режим только новой услуге; у существующей колонка сверяется,
+  расхождение - ошибка строки «Почасовая услуга - отдельная услуга, создайте новую». `SERVICE_PRICE_DURATION_MAX`
+  остаётся 1440.
+- **Стартовый каталог** арендных типов: `StarterServiceTemplate` получает `hourly?: { min; max; step }` и
+  `performerKind`. Пример `BILLIARDS`: «Русский бильярд», «Пул» - 60-240 мин, шаг 30, по умолчанию 120. Вместе
+  с каталогом создаётся правило «Вечер» `SURCHARGE` пн-пт 18:00-24:00 +20% на эти услуги, выключенное, чтобы
+  владелец включил его одной кнопкой в форме услуги.
+
+## 6. Гости на ресурсе
+
+Опирается на этап 2: `Booking.partySize`, `BookingItem.people`, «Можно записать несколько человек сразу»
+(`Service.partyMax`, имя по техпроекту этапа 2).
+
+Две разные настройки услуги ресурса, взаимоисключающие (409 `SERVICE_PARTY_MODE_CONFLICT`):
+
+| Настройка | Пример | Строки | Счётчик гостя |
+| --- | --- | --- | --- |
+| **Гости на одном ресурсе:** `peopleMax > 1` | сауна до 8, 4 включено, +15,00 BYN | одна строка, `people = N` | «Сколько вас: [−] 6 [+]» |
+| **Несколько ресурсов сразу:** `partyMax > 1` (этап 2) | «Столов: 2» | N строк одного этапа, `people = 1` | «Столов: [−] 2 [+]» (слово из словаря) |
+
+- `people` у строки ресурса: от 1 до `peopleMax`, иначе 400 `BOOKING_PEOPLE_INVALID`. Онлайн не больше `peopleMax`,
+  кабинет так же: вместимость - физика сауны.
+- **Онлайн гость задаёт только `partySize`** (поле этапа 2). Сервер сам ставит `people = partySize` строке ресурса с
+  `peopleMax > 1`, остальным строкам `people = 1`. `partySize` больше `peopleMax` - 400 `BOOKING_PEOPLE_INVALID`.
+  Кабинет задаёт `people` по строке.
+- **Цена:** доплата за гостей сверх `peopleIncluded` входит в цену часа (раздел 5.2, шаг 2), поэтому вечерняя
+  наценка и акции действуют и на неё. У `FIXED` - доплата за гостя на визит.
+- Доступность не зависит от `people`: ресурс один.
+- **SMS и письма:** «Сауна · 2 ч · 6 гостей · 120 BYN». Склейка строк этапа 2 («Стол · 2 стола») - его правило.
+- **Личное на долю клиента** (этап 2) у ресурса не нужно: абонементов на `RANGE` нет.
+
+## 7. Термины в API и текстах
+
+- `LocationResponseDto`, `UpdateLocationDto`: `personTerm`, `resourceTerm` (`null` - по типу). Ответ отдаёт и
+  итоговые формы: `terms: { person: TermFormsDto; resource: TermFormsDto }`.
+- `booking-setup` (кабинет и публичный), ответы страницы и виджета: тот же `terms`.
+- `TermFormsDto`: `nom, acc, gen, plural, accPlural, pluralGen, gender, any, noFree`.
+- **Шаблоны бэкенда.** `booking-details.hbs:30` «Специалист» → `{{terms.<вид строки>.nom}}` с заглавной;
+  `review-request.hbs:5` `{service} · {staffName}` - имя только у людей, у ресурса «{service} · {nom}: {staffName}»
+  не нужен: просьба об отзыве у ресурса без имени исполнителя («Пул, 17 декабря»); черновик страницы
+  (`booking-page-draft.constants.ts:7`, `booking-page-seo.ts:34`) - «Выберите услугу, {acc} и удобное время», у
+  арендного без людей - «Выберите услугу и удобное время». Перед реализацией - `grep -ri "мастер\|специалист"` по
+  `src` с решением по каждому месту.
+- Ошибки записи (`BOOKING_*STAFF*`) не меняют коды; тексты для клиента берёт фронт по словарю.
+- `i18n/ru.json` бэкенда не получает форм: они в одном словаре.
+
+## 8. API
+
+Все ответы - `BaseResponseDto`, ошибки - `AppException` + `ErrorCode`.
+
+### 8.1 Сотрудники и ресурсы `locations/:locationId/staff`
+
+| Что | Изменение | Право |
+| --- | --- | --- |
+| `GET /staff` (список) | `StaffFilterDto.kind: StaffKind` обязателен, без него 400; ответ `kind` | `Read(STAFF)` |
+| `GET /staff/status-counts` | `kind` обязателен | `Read(STAFF)` |
+| `GET /staff/directory` | `kind` обязателен; ответ `kind` | как сейчас |
+| `GET /staff/export` | `kind` обязателен; у ресурсов свой набор колонок (без контактов и выплат) | `Read(STAFF_EXPORT)` |
+| `POST /staff` | `kind` обязателен | `Write(STAFF)` |
+| `PUT /staff/:id` | поля по виду; `kind` нельзя | `Write(STAFF)` |
+| `GET/PUT /staff/:id/shifts` | время `HH:mm`, конец до `24:00`; у ресурса - «свои часы на дату» | `Write(STAFF)` |
+| `PUT /staff-shifts` (многим) | только люди: ресурс в списке - 400 `STAFF_SHIFTS_RESOURCE` | `Write(STAFF)` |
+
+### 8.2 Часы и закрытия `locations/:locationId`
+
+| Метод | Тело / ответ | Право |
+| --- | --- | --- |
+| `GET /hours` | `{ current: { effectiveFrom, days: [{ weekday: 1..7, open: "12:00", close: "24:00" }] }, next: { effectiveFrom, days } \| null }`; дня нет - закрыто | `Read(LOCATION)` |
+| `PUT /hours` | `{ effectiveFrom?: "YYYY-MM-DD", days, replaceLater?: boolean }`, весь список целиком (пустой - закрыто всю неделю); без даты - с сегодня по часам филиала; дата в прошлом - 400; есть более поздняя версия и нет `replaceLater` - 409 `LOCATION_HOURS_LATER_VERSION` | `Write(LOCATION_SETTINGS)` |
+| `POST /hours/conflicts` | тело: `{ effectiveFrom?, days }` или `{ closure: { dateFrom, dateTo } }`; ответ `{ bookings: number, firstDate: string \| null }`. POST, потому что тело - черновик часов, а не фильтр | `Write(LOCATION_SETTINGS)` |
+| `GET /closures` | будущие и текущие закрытия, по `dateFrom`; не больше 100, без страниц | `Read(LOCATION)` |
+| `POST /closures` | `{ dateFrom, dateTo, reason? }` | `Write(LOCATION_SETTINGS)` |
+| `DELETE /closures/:id` | 204 | `Write(LOCATION_SETTINGS)` |
+
+Ошибки:
+
+- 400 `LOCATION_HOURS_INVALID` - формат, повтор дня недели, `close <= open`, `close > 24:00`. Формат `HH:mm`
+  окончательный: после ночного этапа `close <= open` будет значить «до следующего дня» без смены API, сегодня такой
+  ответ - 400;
+- 400 `LOCATION_CLOSURE_INVALID` - `dateFrom > dateTo`, дольше 366 дней, `dateTo` в прошлом.
+
+Закрытия могут пересекаться: действует их объединение, ошибки пересечения нет. Ещё одно закрытие на ту же дату
+безвредно, а запрет заставил бы администратора править чужое.
+
+Правки пишут аудит `LOCATION_HOURS_UPDATED`, `LOCATION_CLOSURE_CREATED`, `LOCATION_CLOSURE_DELETED` и сбрасывают
+кэш расписания. Публичный `LocationPublicResponseDto` получает `hours` и ближайшее закрытие в окне записи
+(`closures: [{ dateFrom, dateTo }]`), чтобы страница написала «31 декабря закрыто».
+
+### 8.3 Услуги `locations/:locationId/services`
+
+`CreateServiceDto`, `UpdateServiceDto`, ответы: поля раздела 2. Ошибки:
+
+- 400 `SERVICE_DURATION_RANGE_INVALID` - нарушены правила `min/max/step/default`;
+- 400 `SERVICE_PEOPLE_INVALID` - `peopleIncluded > peopleMax`, гости у услуги людей;
+- 400 `SERVICE_PERFORMER_KIND_LOCKED` - `performerKind` в `UpdateServiceDto`;
+- 409 `SERVICE_PERFORMER_KIND_MISMATCH` - исполнитель другого вида;
+- 400 `SERVICE_DURATION_MODE_LOCKED` - `durationMode` в `UpdateServiceDto`;
+- 409 `SERVICE_BUNDLE_HOURLY` - `RANGE` в комплексе;
+- 409 `ABONEMENT_HOURLY_SERVICE` - `RANGE` в шаблоне абонемента;
+- 409 `SERVICE_PARTY_MODE_CONFLICT` - `peopleMax > 1` вместе с `partyMax > 1`.
+
+Права прежние: `Write(SERVICE)`, цена - `Write(PRICING)` по текущим правилам формы услуги.
+
+### 8.4 Акции
+
+`PriceRule` DTO: `minDurationMinutes?: number` (только `PROMOTION`, иначе 400 `PRICE_RULE_INVALID`). Ответ «Проверки
+цены» объясняет отказ `DURATION_TOO_SHORT`.
+
+### 8.5 Каналы записи
+
+`BookingPage`, `BookingWidget`: `showResources: boolean` в сохранении и ответе. Форма записи (`BookingFormConfigDto`)
+отдаёт `showResources`. Шаг выбора исполнителя показывается для услуги людей по `showStaff`, для услуги ресурсов -
+по `showResources`.
+
+### 8.6 Запись: слоты, цена, создание
+
+В запросах онлайн длительность адресуется по услуге, в кабинете - по строке записи.
+
+| Где | Новое поле | Смысл |
+| --- | --- | --- |
+| `GET .../calendar/public/available-slots`, `available-days` | `durations` | `serviceId:minutes` через запятую, только для почасовых: `durations=abc:120`; у остальных длительность каталожная |
+| `GET .../calendar/available-slots`, `slot-check` (кабинет) | `durations` | то же |
+| `POST public/locations/:id/pricing` | `durations: [{ serviceId, minutes }]` | цена с длительностью; гости - из `partySize` |
+| `POST` публичное создание (`CreateBookingDto`) | `durations: [{ serviceId, minutes }]` | гости - `partySize` этапа 2 (раздел 6) |
+| `BookingPricingRequestDto` (кабинет, `booking-setup.controller.ts:148`) | `lines[].durationMinutes?`, `lines[].people?` | предпросмотр цены в окне записи |
+| `ManualBookingItemDto` (кабинет) | `durationMinutes?`, `people?` | длительность строки и гости |
+| `AddBookingItemDto` (кабинет) | `durationMinutes?`, `people?` | добавление строки в запись |
+| `UpdateBookingDto` / правка состава | `items[].durationMinutes?`, `items[].people?` | продление и гости; `expectedVersion` как сейчас |
+
+- Длительность адресуется по `serviceId`, а не по номеру строки: все строки одной услуги в записи (два стола
+  этапа 2) идут одну длительность, игра у компании общая. Повтор `serviceId` в `durations` - 400
+  `BOOKING_DURATION_INVALID`. Строка `durations` в GET разбирается `@Transform` в массив пар, так один элемент
+  не ломает разбор; DTO-тест на один элемент. Длительность для услуги не из `serviceIds` или для `FIXED` - 400.
+  Значение проверяет `lineDuration` (раздел 5.1). Пустого «0 для фиксированной» нет.
+- Ответ записи с продлением несёт `warnings: ['CUSTOM_PRICE_RESET']`, если своя цена строки сброшена.
+
+- Ответ слотов не меняется: цена слота уже есть (`price`), она считается за выбранную длительность.
+- `BookingItemResponseDto`: `serviceDuration` (выбранная), `people`, `staffKind`.
+- Ошибки: 400 `BOOKING_DURATION_INVALID`, 400 `BOOKING_PEOPLE_INVALID`, 400 `BOOKING_CUSTOM_TIME_HOURLY`. Время,
+  после которого строка не помещается до конца смены, движок не предлагает: подписи «только до 23:00» нет.
+- Конфликт под блокировкой проверяет интервал строки по правилу раздела 5.1: услуга внутри смены, перерыв только
+  против занятых интервалов. `lockSlots` берёт блокировку
+  на каждую местную дату, которую строка задевает (сейчас только дату начала): основа под ночь, а сегодня строка
+  до `24:00` задевает одну дату.
+
+### 8.7 Аналитика ресурсов
+
+`GET locations/:locationId/staff-insights/resources?from&to` - `Read(ANALYTICS_LOCATION)`:
+
+```ts
+{ items: [{ staffId, name, bookedMinutes, openMinutes, load: number /* 0..100, округлено */, revenue: string, visits }] }
+```
+
+- Загрузка берётся из `OccupancyReadService` со `scope: RESOURCES`: тот же расчёт, что у дашборда, без второй
+  формулы. `openMinutes` - `WorkShift` минус блокировки, `bookedMinutes` - строки `staffKind = RESOURCE`.
+- Выручка группирует строки по `bi."staffId"` через `bookingItemKindSql`, без соединения со `Staff`.
+- Экспорт - тем же `ExportService.table`, лист «Ресурсы».
+
+## 9. Тесты
+
+Юнит (чистые правила и движок):
+
+1. Словарь: все поля, род, счёт `1/2/5/11/21/22`, снимок фраз для 20 слов.
+2. `effectiveShifts`: человек (смена или ничего), ресурс (своя смена > закрытие > часы > ничего), день без часов,
+   закрытие диапазоном, `close = 24:00`, переход на летнее время в дне (часы - местные).
+3. Цена по отрезкам: без правил; наценка процентом через границу (17-19, вечер с 18 - 57,50); наценка суммой за
+   час; две наценки; эксклюзивный праздник на дате отрезка; акция «до 16:00 -20%» на части строки; акция
+   «от 180 минут»; гости сверх включённых с вечерней наценкой; округление один раз на строке (три отрезка по 20
+   минут не дают лишнюю копейку); уровень и личная цена ресурса; `FIXED` не изменился (снимок прежних цен).
+4. Отрезки по моментам UTC: строка в день перевода часов (длительность - реальные минуты); строка 23:00-24:00 с
+   правилом по дню недели.
+5. `lineDuration`: сетка онлайн, кабинет кратно 5, по умолчанию, `FIXED` с чужой длительностью - 400.
+6. Слои: сумма слоёв равна `listPrice` до шага на 1000 случайных строк (наибольший остаток); 50 минут без правил -
+   20,83 без шага; пример 17-19 - 57,50 и `ROUNDING` 0,50 при шаге 1,00.
+7. `coverage`: правило покрывает часть строки - наценка, акция, «Проверка цены», промокод и минимальная сумма
+   видят одни и те же отрезки.
+8. Слоты у закрытия: игра 22:00-24:00 с уборкой 10 минут предлагается и проходит под блокировкой; 22:30-24:30 нет.
+9. Часы с `effectiveFrom`: до даты действуют старые, с даты новые; кэш собирает смену по текущему виду и статусу.
+10. Спеки-сторожа: `staff-scope.spec.ts` (каждый публичный метод `StaffService` в группе) и
+    `raw-sql-staff-kind.spec.ts` (каждый SQL по строкам записи с помощником вида).
+
+e2e (`TEST_DATABASE_URL`):
+
+11. **Ресурс невидим в отчётах о людях:** общий набор данных (человек и ресурс с завершёнными записями и
+    продажами) и табличный тест: один случай на каждое место раздела 3.3 (места тарифа, зарплата периода, ручное
+    начисление, продавцы, фильтр рассылки, `{staff}` в рассылке и SMS, ссылка повтора, последний и любимый мастер,
+    «Обслуживал», аналитика сотрудников и экспорт, загрузка дашборда, отзывы, «график заканчивается»). Упавший
+    случай называет место; новый отчёт добавляется строкой таблицы.
+12. Публикация страницы клуба из одних ресурсов с часами и без смен; запуск филиала без людей; создание ресурса при
+    исчерпанном тарифе мест проходит.
+13. Слоты ресурса по часам филиала, закрытие убирает дни, пересекающиеся закрытия, своя смена ресурса перекрывает
+    часы, блокировка филиала.
+14. `slot-parity.e2e-spec.ts` расширяется ресурсами, длительностями и перерывом у закрытия: список слотов и проверка
+    под блокировкой согласны.
+15. Создание онлайн с длительностью и `partySize`; гонка двух броней одного стола (`lock-order.e2e-spec.ts`); гонка
+    смены `performerKind` и назначения исполнителя.
+16. Продление в кабинете пересчитывает цену, сбрасывает `customPrice` с предупреждением; `isCustomTime` с
+    почасовой строкой - 400; перенос сохраняет длительность.
+17. Ошибки разделов 8.1-8.6, `kind` обязателен в списках, права (`Write(LOCATION_SETTINGS)` на часы,
+    `Write(STAFF)` на ресурс).
+18. Кэш: правка часов сразу меняет слоты и публичные часы страницы записи.
+19. Миграция: перенос смен в минуты (концы `00:00` и `23:59` дают 1440), `bufferMinutes` старых строк.
+20. Инварианты базы: смена `Staff.kind`, `performerKind`, `durationMode` - ошибка триггера; назначение услуги
+    другого вида - ошибка внешнего ключа, сервис переводит её в 409; CHECK-и часов, закрытий и полей ресурса.
+21. Две одновременные `PUT /hours` - обе проходят по очереди; запланированная версия без `replaceLater` - 409.
+22. Предпросмотр влияния акции на почасовой строке совпадает с ценой записи.
+
+Новых доменных событий нет: ресурс, часы и закрытия меняются синхронно, подписчиков у них нет. Поэтому проверка
+независимости от порядка событий (`expectOrderIndependent`) этому этапу не нужна.
+
+## 10. Основа под ночные часы
+
+Ночь не делаем (решение 2026-12-15). Чтобы потом не переписывать:
+
+1. **Цена** считается по моментам UTC и местной дате каждого отрезка (раздел 5.2).
+2. **Границы** - минуты от полуночи рабочего дня (`WorkShift.endMinute`, `LocationHoursDay.closeMinute`), тип
+   допускает больше 1440. Сегодня их ограничивает только проверка `<= 1440`.
+3. **Блокировки слотов** берутся по каждой задетой дате (раздел 8.6).
+4. Новый код не пишет `1440` как «конец суток»: константа `MINUTES_PER_DAY` только в `WorkShift`-адаптерах и
+   `DayBounds`.
+
+Что останется ночному этапу: `slot-engine.ts` (`isFree` отказывает визиту через полночь, цикл `starts` до конца смены
+одной даты), `calendar.calculator.ts` (обрезка визита в 23:59), сетка календаря, `ShiftTimesValid`, зарплата по
+сменам людей, «рабочий день» в SMS и `.ics`.
+
+## 11. Порядок
+
+1. **Термины:** enum и словарь, `personTerm`/`resourceTerm`, `terms` в ответах, шаблоны писем и SMS, новые
+   `BusinessType`. Отдельный проход «мастер» → «сотрудник» в кабинете - во фронте.
+2. **Вид исполнителя:** `Staff.kind`, `Service.performerKind`, `BookingItem.staffKind`, `StaffScope` и фильтр людей
+   во всех модулях раздела 3.3, тест «ресурс невидим», запрет входа, зарплаты и продавца.
+3. **Часы:** версии часов, `LocationClosure`, `StaffShift` на минутах, `WorkShift` и `effectiveShifts`, перевод
+   всех потребителей, публикация и запуск, кэш, конфликты.
+4. **Почасовая цена:** поля услуги, длительность в API, отрезки в движке, `minDurationMinutes`, запреты комплекса и
+   абонемента, импорт, стартовый каталог.
+5. **Гости на ресурсе:** после этапа 2 (`BookingItem.people`).
+6. **Кабинет, страница записи, виджет:** по макетам раздела «Ресурсы и аренда».
+
+Каждый шаг: миграция, бэкенд с тестами, затем фронты. Шаги 2-4 независимы по данным, но фронт удобнее делать после 4.
+
+## 12. Вопросы владельцу продукта
+
+1. **Лимит ресурсов в тарифе.** Сейчас ресурсы не занимают места сотрудников и лимита нет. Пример: тариф на 5
+   сотрудников, у клуба 12 столов. Варианты: без лимита; без лимита только у арендных типов (мастер-одиночка
+   иначе заведёт коллег «кабинетами», но у них не будет входа и зарплаты); свой лимит ресурсов в тарифе.
+2. **Наценка и акция суммой у почасовой услуги** считаются за час: «+5,00 BYN вечером» к игре на 2 часа даёт
+   +10,00 BYN. Альтернатива - на всю бронь.
+3. **Доплата за гостей сверх включённых** растёт вечером вместе с ценой часа. Альтернатива - фиксированная доплата
+   без наценки.
+
+## 13. Решения проекта
+
+- Ресурс без лимита в тарифе до ответа владельца.
+- Сумма наценки и акции у почасовой услуги - за час.
+- Доплата за гостей - в цене часа, на неё действуют наценки и акции.
+- Почасовая услуга вне комплексов и абонементов на услугу.
+- Кабинет задаёт любую длительность кратную 5, гость - по сетке.
+- Закрытие не отменяет записи, кабинет показывает конфликты. Закрытия могут пересекаться.
+- Режим длительности услуги задаётся при создании и не меняется.
+- Продление почасовой строки сбрасывает её свою цену с предупреждением.
+- Часы филиала меняются с выбранной даты.
