@@ -13,6 +13,7 @@ import { SubscriptionPaymentService } from './payments/services/subscription-pay
 import { BillingPlanService } from './plans/services/billing-plan.service.js';
 import { BillingSettingsService } from './settings/services/billing-settings.service.js';
 import { SubscriptionAccessService } from './subscriptions/services/subscription-access.service.js';
+import { SubscriptionCustomPlanService } from './subscriptions/services/subscription-custom-plan.service.js';
 import { SubscriptionEventService } from './subscriptions/services/subscription-event.service.js';
 import { SubscriptionNoticeService } from './subscriptions/services/subscription-notice.service.js';
 import { SubscriptionPeriodService } from './subscriptions/services/subscription-period.service.js';
@@ -49,6 +50,7 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     SubscriptionPeriodService,
     SubscriptionPlanService,
     SubscriptionTermsService,
+    SubscriptionCustomPlanService,
     SubscriptionAccessService,
     SubscriptionPaymentService,
     PaymentApplicationService,
@@ -68,6 +70,7 @@ import { SubscriptionService } from './subscriptions/services/subscription.servi
     SubscriptionStartService,
     SubscriptionPlanService,
     SubscriptionTermsService,
+    SubscriptionCustomPlanService,
     SubscriptionAccessService,
     SubscriptionPaymentService,
     PaymentRequestService,

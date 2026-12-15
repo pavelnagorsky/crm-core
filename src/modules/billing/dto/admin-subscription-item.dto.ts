@@ -105,6 +105,15 @@ export class AdminSubscriptionItemDto {
   @ApiProperty()
   hasPendingPayment: boolean;
 
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'Open owner request for the «Сеть» plan; closed by assigning a CUSTOM plan',
+  })
+  customPlanRequestedAt: Date | null;
+
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt: Date;
 
@@ -151,6 +160,7 @@ export class AdminSubscriptionItemDto {
       overLimit: item.overLimit,
       needsCustomPlan: item.needsCustomPlan,
       hasPendingPayment: item.hasPendingPayment,
+      customPlanRequestedAt: s.customPlanRequestedAt ?? null,
       createdAt: s.createdAt,
     });
   }

@@ -17,6 +17,20 @@ export class BillingLinkService {
     return new URL(`/app/brands/${brandId}/billing`, this.domain).toString();
   }
 
+  /** The billing page that sends the «Сеть» request when it opens. */
+  customPlanRequest(brandId: string): string {
+    const url = new URL(this.billing(brandId));
+    url.searchParams.set('request', 'custom-plan');
+    return url.toString();
+  }
+
+  adminSubscription(brandId: string): string {
+    return new URL(
+      `/admin/billing/subscriptions/${brandId}`,
+      this.domain,
+    ).toString();
+  }
+
   adminPayment(payment: Pick<SubscriptionPayment, 'number'>): string {
     const url = new URL('/admin/billing/payments', this.domain);
     url.searchParams.set('search', PaymentReference.format(payment.number));

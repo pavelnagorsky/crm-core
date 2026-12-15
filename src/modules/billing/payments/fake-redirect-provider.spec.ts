@@ -141,6 +141,8 @@ function initialSubscription(
     customYearlyPrice: null,
     suspendedAt: null,
     suspendReason: null,
+    customPlanRequestedAt: null,
+    customPlanRequestComment: null,
     createdAt: minsk('2026-10-01'),
     updatedAt: minsk('2026-10-01'),
     ...overrides,

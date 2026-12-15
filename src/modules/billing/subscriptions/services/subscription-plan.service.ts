@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   BillingPlan,
+  BillingPlanPricingMode,
   Prisma,
   Subscription,
   SubscriptionEventType,
@@ -114,9 +115,14 @@ export class SubscriptionPlanService {
             now,
           )
         : null;
+    // A CUSTOM plan answers the owner request for «Сеть».
+    const closeRequest =
+      input.plan.pricingMode === BillingPlanPricingMode.CUSTOM
+        ? { customPlanRequestedAt: null, customPlanRequestComment: null }
+        : {};
     return this.write(
       subscription,
-      { ...terms, paidUntil },
+      { ...terms, ...closeRequest, paidUntil },
       actor,
       tx,
       {

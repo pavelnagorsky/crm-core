@@ -1,0 +1,19 @@
+{{> greeting name=recipientFirstName body=(tv "body")}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 28px;">
+  <tr>
+    <td class="panel" bgcolor="#F4F6F8" style="background: #F4F6F8; border-radius: 12px; padding: 16px 24px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        {{> billingRow label=(t "email" "billing" "brand") value=brandName}}
+        {{#if ownerName}}{{> billingRow label=(t "email" "billing" "owner") value=ownerName}}{{/if}}
+        {{#if ownerEmail}}{{> billingRow label=(t "email" "billing" "email") value=ownerEmail}}{{/if}}
+        {{#if ownerPhone}}{{> billingRow label=(t "email" "billing" "phone") value=ownerPhone}}{{/if}}
+        {{> billingRow label=(t "email" "billing" "staff") value=staffCount}}
+        {{> billingRow label=(t "email" "billing" "locations") value=locationCount}}
+        {{#if lastDay}}{{> billingRow label=(t "email" "billing" "accessUntil") value=(formatDayMonth lastDay)}}{{/if}}
+        {{#if comment}}{{> billingRow label=(t "email" "billing" "comment") value=comment multiline=true}}{{/if}}
+      </table>
+    </td>
+  </tr>
+</table>
+{{> button href=actionLink label=(tv "action")}}
+{{> linkFallback href=actionLink}}

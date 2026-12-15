@@ -137,6 +137,26 @@ describe('AdminSubscriptionsQueryService', () => {
       });
     });
 
+    it.each([
+      [true, { customPlanRequestedAt: { not: null } }],
+      [false, { customPlanRequestedAt: null }],
+    ])(
+      'filters by an open «Сеть» request in SQL: customPlanRequested=%s',
+      async (customPlanRequested, where) => {
+        const ctx = setup([subscription('brand-1')]);
+
+        await ctx.service.search(request({ customPlanRequested }), NOW);
+
+        expect(ctx.subscriptions.search.mock.calls[0][0]).toEqual({
+          AND: [where],
+        });
+        expect(ctx.subscriptions.search.mock.calls[0][3]).toEqual({
+          skip: 0,
+          take: 25,
+        });
+      },
+    );
+
     it('pages in SQL when no computed filter is set', async () => {
       const ctx = setup([subscription('brand-1')]);
 

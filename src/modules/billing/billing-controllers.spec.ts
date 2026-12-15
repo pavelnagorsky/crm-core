@@ -88,6 +88,7 @@ describe('Billing controllers', () => {
           'details',
           'paymentQuote',
           'requestPayment',
+          'requestCustomPlan',
           'payments',
           'findPayment',
           'cancelPayment',

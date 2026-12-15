@@ -43,6 +43,9 @@ function setup(claimed = true) {
     requested: vi.fn().mockResolvedValue(['requested']),
     received: vi.fn().mockResolvedValue(['received']),
   };
+  const customPlanMail = {
+    requested: vi.fn().mockResolvedValue(['custom-plan']),
+  };
   const subscriber = new BillingMailSubscriber(
     db as never,
     inbox as never,
@@ -51,6 +54,7 @@ function setup(claimed = true) {
     payments as never,
     noticeMail as never,
     paymentMail as never,
+    customPlanMail as never,
   );
   return {
     subscriber,
@@ -59,6 +63,7 @@ function setup(claimed = true) {
     subscription,
     noticeMail,
     paymentMail,
+    customPlanMail,
   };
 }
 
@@ -122,6 +127,39 @@ describe('BillingMailSubscriber', () => {
 
     expect(ctx.paymentMail.requested).toHaveBeenCalledWith(PAYMENT, 'user-1');
     expect(ctx.notifications.enqueue).toHaveBeenCalledWith('requested', TX);
+  });
+
+  it('sends a «Сеть» request to the admin address with the requesting owner', async () => {
+    const ctx = setup();
+
+    await ctx.subscriber.onCustomPlanRequested(
+      message(
+        'billing.custom-plan-requested',
+        { subscriptionId: 'sub-1', comment: '12 мастеров' },
+        'user-1',
+      ),
+    );
+
+    expect(ctx.customPlanMail.requested).toHaveBeenCalledWith(
+      ctx.subscription,
+      'user-1',
+      '12 мастеров',
+    );
+    expect(ctx.notifications.enqueue.mock.calls).toEqual([['custom-plan', TX]]);
+  });
+
+  it('a redelivered «Сеть» request queues nothing', async () => {
+    const ctx = setup(false);
+
+    await ctx.subscriber.onCustomPlanRequested(
+      message(
+        'billing.custom-plan-requested',
+        { subscriptionId: 'sub-1', comment: null },
+        'user-1',
+      ),
+    );
+
+    expect(ctx.notifications.enqueue).not.toHaveBeenCalled();
   });
 
   it('a complimentary extension sends no receipt', async () => {

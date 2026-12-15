@@ -6,6 +6,7 @@ import { BillingUsageModule } from '../usage/billing-usage.module.js';
 import { BrandSubscriptionController } from './controllers/brand-subscription.controller.js';
 import { PublicBillingPlansController } from './controllers/public-billing-plans.controller.js';
 import { UserSubscriptionStatesController } from './controllers/user-subscription-states.controller.js';
+import { BrandCustomPlanRequestService } from './services/brand-custom-plan-request.service.js';
 import { BrandPaymentRequestService } from './services/brand-payment-request.service.js';
 import { BrandPlanChangeService } from './services/brand-plan-change.service.js';
 import { BrandQuoteContextService } from './services/brand-quote-context.service.js';
@@ -31,6 +32,7 @@ import { UserSubscriptionStatesService } from './services/user-subscription-stat
     UserSubscriptionStatesService,
     BrandPaymentRequestService,
     BrandPlanChangeService,
+    BrandCustomPlanRequestService,
   ],
 })
 export class BillingOwnerModule {}

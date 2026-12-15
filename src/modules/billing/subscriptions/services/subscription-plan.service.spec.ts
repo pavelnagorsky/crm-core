@@ -1,3 +1,4 @@
+import { BillingPlanPricingMode, Prisma } from '@prisma/client';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import {
@@ -46,6 +47,59 @@ describe('SubscriptionPlanService', () => {
       ).rejects.toMatchObject({
         errorCode: ErrorCode.SUBSCRIPTION_NO_PAID_PERIOD.code,
       });
+    });
+  });
+
+  describe('assignPlan', () => {
+    const NETWORK = {
+      ...withoutPrices(PRO),
+      id: 'network',
+      code: 'network',
+      pricingMode: BillingPlanPricingMode.CUSTOM,
+    };
+    const requested = subscription({
+      customPlanRequestedAt: minsk('2026-11-10'),
+      customPlanRequestComment: '12 мастеров',
+    });
+    const input = {
+      convertRemaining: false,
+      reason: 'contract',
+    };
+
+    it('a CUSTOM plan closes the open «Сеть» request in the same write', async () => {
+      await service.assignPlan(
+        requested,
+        {
+          ...input,
+          plan: NETWORK,
+          customCurrency: 'BYN',
+          customYearlyPrice: new Prisma.Decimal('1200'),
+        },
+        BillingActors.admin('admin-1'),
+        tx as never,
+        minsk('2026-11-20'),
+      );
+
+      expect(tx.subscription.update).toHaveBeenCalledTimes(1);
+      expect(tx.subscription.update.mock.calls[0][0].data).toMatchObject({
+        planId: 'network',
+        customPlanRequestedAt: null,
+        customPlanRequestComment: null,
+      });
+    });
+
+    it('a standard plan keeps the request open', async () => {
+      await service.assignPlan(
+        requested,
+        { ...input, plan: withoutPrices(PRO) },
+        BillingActors.admin('admin-1'),
+        tx as never,
+        minsk('2026-11-20'),
+      );
+
+      expect(tx.subscription.update.mock.calls[0][0].data).not.toHaveProperty(
+        'customPlanRequestedAt',
+      );
     });
   });
 });

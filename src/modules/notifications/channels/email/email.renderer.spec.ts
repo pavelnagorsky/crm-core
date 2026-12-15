@@ -461,14 +461,28 @@ describe('EmailRenderer', () => {
       expect(email.html).toContain('support@klendo.by');
     });
 
-    it('offers to discuss terms when no standard plan fits', () => {
+    it('no standard plan fits: the manager writes first, the owner may leave a request', () => {
       const email = renderer.render(EmailTemplate.SUBSCRIPTION_TRIAL_ENDING, {
         ...billing,
         variant: 'DISCUSS',
         daysLeft: 3,
+        actionLink: `${billing.actionLink}?request=custom-plan`,
       });
-      expect(email.html).toContain('sales@klendo.by');
-      expect(email.html).toContain('>Обсудить условия</a>');
+      expect(email.html).toContain('Менеджер подберёт условия тарифа «Сеть»');
+      expect(email.html).toContain('>Оставить заявку</a>');
+      expect(email.html).toContain('request&#x3D;custom-plan');
+      expect(email.html).not.toContain('sales@klendo.by');
+      expect(email.html).not.toContain('mailto:');
+    });
+
+    it('an open «Сеть» request: the invoice comes to this email', () => {
+      const email = renderer.render(EmailTemplate.SUBSCRIPTION_TRIAL_ENDING, {
+        ...billing,
+        variant: 'REQUESTED',
+        daysLeft: 3,
+      });
+      expect(email.html).toContain('Ваша заявка на тариф «Сеть» уже у нас');
+      expect(email.html).toContain('>Открыть подписку</a>');
     });
 
     it.each([
@@ -556,6 +570,49 @@ describe('EmailRenderer', () => {
       expect(email.html).toContain('owner@example.test');
       expect(email.html).toContain('Позвоните после 18:00');
       expect(email.html).toContain('search&#x3D;KL-000123');
+    });
+
+    const customPlan = {
+      ...billing,
+      recipientFirstName: null,
+      actionLink: 'https://klendo.by/admin/billing/subscriptions/b1',
+      ownerName: 'Анна Петрова',
+      ownerEmail: 'anna@example.test',
+      ownerPhone: '+375291234567',
+      staffCount: 7,
+      locationCount: 2,
+      lastDay: new Date('2026-12-13T12:00:00Z'),
+    };
+
+    it('shows the owner and the team to the admin of a «Сеть» request', () => {
+      const email = renderer.render(EmailTemplate.ADMIN_CUSTOM_PLAN_REQUESTED, {
+        ...customPlan,
+        comment: '12 мастеров к весне',
+      });
+      expect(email.subject).toBe('Klendo - Заявка на «Сеть»: Салон <Лето>');
+      expect(email.html).toContain('Владелец бренда оставил заявку');
+      for (const text of [
+        'Анна Петрова',
+        'anna@example.test',
+        '+375291234567',
+        '>7</td>',
+        '>2</td>',
+        '13 декабря',
+        '12 мастеров к весне',
+        '>Открыть подписку</a>',
+      ])
+        expect(email.html).toContain(text);
+    });
+
+    it('asks the admin to write first when the brand needs «Сеть»', () => {
+      const email = renderer.render(EmailTemplate.ADMIN_CUSTOM_PLAN_REQUESTED, {
+        ...customPlan,
+        variant: 'NEEDED',
+      });
+      expect(email.subject).toBe('Klendo - Салон <Лето> нужна «Сеть»');
+      expect(email.html).toContain('Бренду нужна «Сеть»');
+      expect(email.html).toContain('Напишите владельцу и пришлите счёт');
+      expect(email.html).not.toContain('>Комментарий</td>');
     });
   });
 

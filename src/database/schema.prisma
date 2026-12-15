@@ -3688,6 +3688,7 @@ enum SubscriptionEventType {
   COUNTRY_CHANGED
   SUSPENDED
   RESUMED
+  CUSTOM_PLAN_REQUESTED
 }
 
 enum SubscriptionNoticeKind {
@@ -3785,6 +3786,10 @@ model Subscription {
 
   suspendedAt   DateTime?
   suspendReason String?   @db.VarChar(500)
+
+  /// Open owner request for the «Сеть» plan; cleared when the admin assigns a CUSTOM plan.
+  customPlanRequestedAt    DateTime?
+  customPlanRequestComment String?   @db.VarChar(1000)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -27,4 +27,10 @@ export interface SubscriptionEmailData {
   instructions?: string | null;
   comment?: string | null;
   ownerEmail?: string | null;
+  /** «Анна Петрова»; admin emails about the «Сеть» plan. */
+  ownerName?: string | null;
+  ownerPhone?: string | null;
+  /** Active staff and open locations of the brand; admin emails about the «Сеть» plan. */
+  staffCount?: number;
+  locationCount?: number;
 }

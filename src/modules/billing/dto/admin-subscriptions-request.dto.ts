@@ -88,6 +88,16 @@ export class AdminSubscriptionsRequestDto extends PaginationRequestDto<AdminSubs
   needsCustomPlan?: boolean;
 
   @ApiPropertyOptional({
+    type: Boolean,
+    description:
+      'true: only subscriptions with an open owner request for the «Сеть» plan',
+  })
+  @IsOptional()
+  @ParseBoolean()
+  @IsBoolean()
+  customPlanRequested?: boolean;
+
+  @ApiPropertyOptional({
     maxLength: 100,
     description: 'Brand name or owner email, partial match',
   })

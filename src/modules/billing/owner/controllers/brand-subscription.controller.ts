@@ -24,6 +24,7 @@ import { Permissions } from '../../../auth/decorators/permissions.decorator.js';
 import { TokenPayload } from '../../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../../auth/dto/token-payload.dto.js';
 import { BrandSubscriptionResponseDto } from '../../dto/brand-subscription-response.dto.js';
+import { CustomPlanRequestDto } from '../../dto/custom-plan-request.dto.js';
 import { CreateSubscriptionPaymentDto } from '../../dto/create-subscription-payment.dto.js';
 import { PaymentQuoteRequestDto } from '../../dto/payment-quote-request.dto.js';
 import { PaymentQuoteResponseDto } from '../../dto/payment-quote-response.dto.js';
@@ -36,6 +37,7 @@ import { SubscriptionPaymentWithNextActionResponseDto } from '../../dto/subscrip
 import { SubscriptionPaymentDto } from '../../dto/subscription-payment.dto.js';
 import { SubscriptionPaymentsRequestDto } from '../../dto/subscription-payments-request.dto.js';
 import { SubscriptionPaymentsResponseDto } from '../../dto/subscription-payments-response.dto.js';
+import { BrandCustomPlanRequestService } from '../services/brand-custom-plan-request.service.js';
 import { BrandPaymentRequestService } from '../services/brand-payment-request.service.js';
 import { BrandPlanChangeService } from '../services/brand-plan-change.service.js';
 import { BrandSubscriptionQueryService } from '../services/brand-subscription-query.service.js';
@@ -48,6 +50,7 @@ export class BrandSubscriptionController {
     private readonly query: BrandSubscriptionQueryService,
     private readonly paymentRequests: BrandPaymentRequestService,
     private readonly planChanges: BrandPlanChangeService,
+    private readonly customPlanRequests: BrandCustomPlanRequestService,
   ) {}
 
   @Get()
@@ -111,6 +114,26 @@ export class BrandSubscriptionController {
     return BaseResponseDto.success(
       SubscriptionPaymentWithNextActionResponseDto.fromEntity(
         await this.paymentRequests.request(brandId, dto, payload.sub),
+      ),
+    );
+  }
+
+  @Post('custom-plan-request')
+  @Permissions(Write(Claim.BILLING))
+  @ApiOperation({
+    summary:
+      'Ask for the «Сеть» plan: the platform picks the terms and sends an invoice. A repeat while a request is open changes nothing',
+  })
+  @ApiOkResponse({ type: ApiResponse(BrandSubscriptionResponseDto) })
+  @ApiConflictResponse({ description: 'SUBSCRIPTION_NOT_STARTED' })
+  async requestCustomPlan(
+    @Param('brandId', ParseUUIDPipe) brandId: string,
+    @Body() dto: CustomPlanRequestDto,
+    @TokenPayload() payload: TokenPayloadDto,
+  ): Promise<BaseResponseDto<BrandSubscriptionResponseDto>> {
+    return BaseResponseDto.success(
+      BrandSubscriptionResponseDto.fromEntity(
+        await this.customPlanRequests.request(brandId, dto, payload.sub),
       ),
     );
   }

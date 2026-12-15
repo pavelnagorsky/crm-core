@@ -39,6 +39,10 @@ export class AdminSubscriptionFilter {
         payments: dto.hasPendingPayment ? { some: pending } : { none: pending },
       });
     }
+    if (dto.customPlanRequested !== undefined)
+      and.push({
+        customPlanRequestedAt: dto.customPlanRequested ? { not: null } : null,
+      });
     if (dto.search) {
       const brandIds = await this.searchBrandIds(dto.search);
       if (!brandIds.length) return null;

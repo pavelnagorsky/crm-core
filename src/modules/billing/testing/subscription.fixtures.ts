@@ -97,6 +97,8 @@ export function subscription(
     customYearlyPrice: null,
     suspendedAt: null,
     suspendReason: null,
+    customPlanRequestedAt: null,
+    customPlanRequestComment: null,
     createdAt: minsk('2026-11-01'),
     updatedAt: minsk('2026-11-01'),
     plan: null,

@@ -70,6 +70,7 @@ export const EMAIL_SENDER_RULES: Record<EmailTemplate, EmailSenderRule> = {
   [EmailTemplate.SUBSCRIPTION_PAYMENT_REQUESTED]: SALES,
   [EmailTemplate.SUBSCRIPTION_PAYMENT_RECEIVED]: SALES,
   [EmailTemplate.ADMIN_SUBSCRIPTION_PAYMENT_REQUESTED]: NOREPLY,
+  [EmailTemplate.ADMIN_CUSTOM_PLAN_REQUESTED]: NOREPLY,
   [EmailTemplate.SMTP_TEST]: NOREPLY,
   [EmailTemplate.PHONE_SMS_ALERT]: NOREPLY,
   /** Sent by support, as helpdesks do: the reply joins the request. */

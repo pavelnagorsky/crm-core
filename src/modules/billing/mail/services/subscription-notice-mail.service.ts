@@ -12,7 +12,6 @@ import { SubscriptionPeriodEndingNotification } from '../../../notifications/mes
 import { SubscriptionTrialEndingNotification } from '../../../notifications/messages/subscription-trial-ending.notification.js';
 import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
 import { SubscriptionStateCalculator } from '../../compute/subscription-state.calculator.js';
-import { BILLING_CONTACTS } from '../../constants/billing-contacts.js';
 import { BillingEmail } from '../../interfaces/billing-email.type.js';
 import { SubscriptionNoticeDue } from '../../interfaces/subscription-notice-due.interface.js';
 import { SubscriptionNotificationFactory } from '../../interfaces/subscription-notification-factory.type.js';
@@ -24,10 +23,13 @@ import { BillingUsageService } from '../../usage/services/billing-usage.service.
 import { BillingEmailFormat } from '../billing-email-format.js';
 import { BillingLinkService } from './billing-link.service.js';
 import { BillingMailSender } from './billing-mail-sender.service.js';
+import { CustomPlanMailService } from './custom-plan-mail.service.js';
 
 /** Text variant of a notice when a payment request is already open. */
 const PENDING_VARIANT = 'PENDING';
-/** Trial-ending variant when no standard plan fits the brand. */
+/** Trial-ending variant when the owner has an open request for «Сеть». */
+const REQUESTED_VARIANT = 'REQUESTED';
+/** Trial-ending variant when no standard plan fits the brand: the manager writes first. */
 const DISCUSS_VARIANT = 'DISCUSS';
 
 /** TRIAL_ENDING, PERIOD_ENDING, ACCESS_ENDED, ACCESS_LIMITED (plan section 9.1). */
@@ -43,9 +45,13 @@ export class SubscriptionNoticeMailService {
     private readonly settings: BillingSettingsService,
     private readonly plans: BillingPlanService,
     private readonly payments: SubscriptionPaymentService,
+    private readonly customPlanMail: CustomPlanMailService,
   ) {}
 
-  /** The emails of a due notice to the owners; none when no owner has an email. */
+  /**
+   * The emails of a due notice to the owners; none when no owner has an email. A trial-ending
+   * notice that tells the owners no standard plan fits also asks the platform to write first.
+   */
   async build(
     subscription: SubscriptionWithPlan,
     due: SubscriptionNoticeDue,
@@ -90,7 +96,12 @@ export class SubscriptionNoticeMailService {
         create = (to, d) => new SubscriptionTrialEndingNotification(to, d);
         data.daysLeft = due.daysBefore;
         data.lastDay = lastDay;
-        if (!pending) await this.addSuggestion(subscription, data, now);
+        if (pending) break;
+        if (subscription.customPlanRequestedAt) {
+          data.variant = REQUESTED_VARIANT;
+          break;
+        }
+        await this.addSuggestion(subscription, data, now);
         break;
       case SubscriptionNoticeKind.PERIOD_ENDING:
         create = (to, d) => new SubscriptionPeriodEndingNotification(to, d);
@@ -113,10 +124,13 @@ export class SubscriptionNoticeMailService {
         create = (to, d) => new SubscriptionAccessLimitedNotification(to, d);
         break;
     }
-    return this.sender.build(recipients, data, create);
+    const emails = this.sender.build(recipients, data, create);
+    if (data.variant === DISCUSS_VARIANT)
+      emails.push(...(await this.customPlanMail.needed(subscription)));
+    return emails;
   }
 
-  /** Trial end: the first standard plan that fits, or «Обсудить условия». */
+  /** Trial end: the first standard plan that fits, or a link that leaves a «Сеть» request. */
   private async addSuggestion(
     subscription: SubscriptionWithPlan,
     data: SubscriptionEmailData,
@@ -130,7 +144,7 @@ export class SubscriptionNoticeMailService {
     );
     if (!plan) {
       data.variant = DISCUSS_VARIANT;
-      data.actionLink = `mailto:${BILLING_CONTACTS.sales}`;
+      data.actionLink = this.links.customPlanRequest(subscription.brandId);
       return;
     }
     data.planName = plan.name;

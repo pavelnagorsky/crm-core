@@ -78,6 +78,7 @@ describe('resolveEmailSender', () => {
     EmailTemplate.BOOKING_STATUS_CHANGED,
     EmailTemplate.REVIEW_REQUEST,
     EmailTemplate.ADMIN_SUBSCRIPTION_PAYMENT_REQUESTED,
+    EmailTemplate.ADMIN_CUSTOM_PLAN_REQUESTED,
     EmailTemplate.SMTP_TEST,
   ])('sends %s from noreply without Reply-To', (template) => {
     expect(

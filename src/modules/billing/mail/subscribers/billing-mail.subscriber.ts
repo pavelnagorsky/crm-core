@@ -10,6 +10,7 @@ import { DomainEventInbox } from '../../../domain-events/services/domain-event-i
 import { NotificationsService } from '../../../notifications/services/notifications.service.js';
 import { BILLING_MAIL_QUEUE } from '../../constants/billing-mail.constants.js';
 import {
+  SubscriptionCustomPlanRequested,
   SubscriptionNoticeDue,
   SubscriptionPaymentReceived,
   SubscriptionPaymentRequested,
@@ -17,12 +18,16 @@ import {
 import { BillingEmail } from '../../interfaces/billing-email.type.js';
 import { SubscriptionPaymentService } from '../../payments/services/subscription-payment.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
+import { CustomPlanMailService } from '../services/custom-plan-mail.service.js';
 import { PaymentMailService } from '../services/payment-mail.service.js';
 import { SubscriptionNoticeMailService } from '../services/subscription-notice-mail.service.js';
 
 type NoticeDue = DomainEventData<typeof SubscriptionNoticeDue>;
 type PaymentRequested = DomainEventData<typeof SubscriptionPaymentRequested>;
 type PaymentReceived = DomainEventData<typeof SubscriptionPaymentReceived>;
+type CustomPlanRequested = DomainEventData<
+  typeof SubscriptionCustomPlanRequested
+>;
 
 /**
  * Billing emails to the owners and the platform admin address. The emails are built from the
@@ -42,6 +47,7 @@ export class BillingMailSubscriber {
     private readonly payments: SubscriptionPaymentService,
     private readonly noticeMail: SubscriptionNoticeMailService,
     private readonly paymentMail: PaymentMailService,
+    private readonly customPlanMail: CustomPlanMailService,
   ) {}
 
   /** The trial or the period is ending, access got limited or ended. */
@@ -88,6 +94,24 @@ export class BillingMailSubscriber {
     const payment = await this.payments.findById(message.data.paymentId);
     const emails = await this.paymentMail.received(payment);
     await this.queue(message, emails, `payment ${payment.id} received`);
+  }
+
+  /** The owner asked for «Сеть»: the request to the admin address. */
+  @OnDomainEvent(SubscriptionCustomPlanRequested)
+  async onCustomPlanRequested(
+    message: DomainEventMessage<CustomPlanRequested>,
+  ): Promise<void> {
+    const subscription = message.brandId
+      ? await this.subscriptions.findByBrand(message.brandId)
+      : null;
+    const emails = subscription
+      ? await this.customPlanMail.requested(
+          subscription,
+          message.actor.id ?? null,
+          message.data.comment,
+        )
+      : [];
+    await this.queue(message, emails, 'custom plan requested');
   }
 
   private async queue(

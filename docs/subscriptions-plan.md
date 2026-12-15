@@ -11,7 +11,7 @@
 - **`payment-quote` и `applyPayment` считают период одной функцией** `PaymentProjectionCalculator.project` (пересчёт остатка + период 4.3), поэтому сумма и даты в предпросмотре совпадают с применённой оплатой. `nextAction` строит `PaymentNextActionService` через `PaymentProviderRegistry.nextAction` по провайдеру платежа.
 - Владелец и админ получают разные DTO одного платежа: у владельца нет `adminNote`, `providerData`, `actorId`.
 - **Ссылки в письмах**: владельцу — `{FRONTEND}/app/brands/:brandId/billing`, админу — `{FRONTEND}/admin/billing/payments?search=KL-…`.
-- **Вопрос 16.1 закрыт:** контакты — `support@klendo.by` (оплата, приостановка) и `sales@klendo.by` (тариф «Сеть»), константа `BILLING_CONTACTS`. Реквизиты после юрлица — в `BillingSettings.offlinePaymentInstructions`.
+- **Вопрос 16.1 закрыт:** контакт по оплате и приостановке - `support@klendo.by` (в текстах писем). Для «Сети» клиент никому не пишет: заявка в один клик (5.2.1), константа `BILLING_CONTACTS` удалена 2026-12-15. Реквизиты после юрлица — в `BillingSettings.offlinePaymentInstructions`.
 
 
 Модуль биллинга целиком: тарифы и цены по странам с кэшем, публичный API цен, подписка бренда с пробным месяцем, офлайн-оплата с подтверждением админом, платёжный слой под будущий bePaid, смена тарифа, лимиты, блокировка после просрочки, напоминания, админка платформы.
@@ -657,7 +657,26 @@ staffLimit =
 null — без ограничения. Для филиалов так же.
 ```
 
-К концу триала бренд может не помещаться ни в один стандартный тариф. Тогда раздел «Подписка», баннер и письмо `TRIAL_ENDING` предлагают «Обсудить условия», а в админке он виден по фильтру `needsCustomPlan`.
+К концу триала бренд может не помещаться ни в один стандартный тариф. Тогда раздел «Подписка», баннер и письмо `TRIAL_ENDING` предлагают «Сеть», а в админке он виден по фильтру `needsCustomPlan`.
+
+#### 5.2.1 Заявка на «Сеть» (2026-12-15)
+
+Клиент ничего не пишет: менеджер платформы пишет первым, а владелец может оставить заявку в один клик
+(crm-frontend `docs/custom-plan-request-plan.md`).
+
+- `POST /brands/:brandId/subscription/custom-plan-request { comment? }` (до 1000 символов), `Write(BILLING)`.
+  Открывает заявку: `Subscription.customPlanRequestedAt`, `customPlanRequestComment`, событие подписки
+  `CUSTOM_PLAN_REQUESTED`, доменное событие `billing.custom-plan-requested`. Пока заявка открыта, повтор ничего
+  не меняет и писем не шлёт. Разрешена в любом состоянии с подпиской, в том числе на «Сети» (нужно больше мест);
+  FREE - `SUBSCRIPTION_NOT_STARTED`. Ответ - `BrandSubscriptionResponseDto` с `customPlanRequestedAt`.
+- `PUT /admin/billing/subscriptions/:brandId/plan` с CUSTOM-тарифом закрывает заявку в той же транзакции.
+- Админка: `customPlanRequestedAt` в строке и карточке, `customPlanRequestComment` в карточке, фильтр
+  `customPlanRequested=true`.
+- Письма на `adminNotifyEmail` (`admin-custom-plan-requested`): заявка владельца и вариант `NEEDED`, когда
+  `TRIAL_ENDING` ушло с вариантом `DISCUSS` (заявки нет): сигнал написать первыми. В письме бренд, владелец, почта,
+  телефон, сотрудники, филиалы, последний день, комментарий и ссылка на карточку подписки.
+- `TRIAL_ENDING` владельцу: `PENDING` (открытая оплата) > `REQUESTED` (открытая заявка, «Открыть подписку») >
+  `DISCUSS` (стандартный тариф не подходит, «Оставить заявку» ведёт на `/billing?request=custom-plan`).
 
 ### 5.3 Где проверяется
 
@@ -846,6 +865,7 @@ type PaymentNextAction =
   usage: { staff: number, locations: number },
   overLimit: boolean,
   needsCustomPlan: boolean,
+  customPlanRequestedAt: string | null,  // открытая заявка на «Сеть» (5.2.1)
   pendingPayment: PaymentDto | null,
   customPrices: { currency: string, MONTH: string | null, YEAR: string | null } | null,
 }
@@ -882,7 +902,7 @@ type PaymentNextAction =
 
 | Метод | Путь | Описание |
 | --- | --- | --- |
-| GET | `/admin/billing/subscriptions` | Фильтры `state[]`, `planCode[]`, `countryCode[]`, `accessEndsBefore`, `accessEndsAfter`, `hasPendingPayment`, `overLimit`, `needsCustomPlan`, `search` (бренд, email владельца). Сортировка `accessEndsAt`, `createdAt` |
+| GET | `/admin/billing/subscriptions` | Фильтры `state[]`, `planCode[]`, `countryCode[]`, `accessEndsBefore`, `accessEndsAfter`, `hasPendingPayment`, `overLimit`, `needsCustomPlan`, `customPlanRequested`, `search` (бренд, email владельца). Сортировка `accessEndsAt`, `createdAt` |
 | GET | `/admin/billing/subscriptions/:brandId` | Подписка, использование, платежи, события |
 | POST | `…/:brandId/start` | `{ trialEndsOn }` — бренду без подписки (4.1) |
 | POST | `/admin/billing/subscriptions/extend-trials` | `{ until, reason, dryRun? }`: подпискам без оплат (`paidUntil = null`) в `TRIAL`, `PAST_DUE`, `EXPIRED` — `trialEndsAt = max(trialEndsAt, until)`. `TRIAL_EXTENDED` с `bulk = true`. `dryRun` возвращает число брендов |
@@ -984,6 +1004,7 @@ type PaymentNextAction =
 | `billing.subscription-notice-due` | `SubscriptionNoticeService.record` (крон) | 4 напоминания владельцам |
 | `billing.payment-requested` | `PaymentRequestService.create` | инструкция владельцам, заявка на адрес админа |
 | `billing.payment-received` | `PaymentApplicationService.apply` | «Оплата получена» владельцам; при `complimentary` писем нет |
+| `billing.custom-plan-requested` | `SubscriptionCustomPlanService.request` | заявка на «Сеть» на адрес админа |
 
 ### 9.3 Получатели
 
@@ -995,13 +1016,14 @@ type PaymentNextAction =
 
 | Шаблон | Тема | Содержание | Кнопка |
 | --- | --- | --- | --- |
-| `subscription-trial-ending` | «Пробный период {brand} закончится через {N} дн.» | Последний день, подходящий тариф с ценой, «Ничего не спишется автоматически» | «Выбрать тариф» / «Обсудить условия» |
+| `subscription-trial-ending` | «Пробный период {brand} закончится через {N} дн.» | Последний день, подходящий тариф с ценой, «Ничего не спишется автоматически» | «Выбрать тариф» / «Оставить заявку» (`DISCUSS`) / «Открыть подписку» (`REQUESTED`) |
 | `subscription-period-ending` | «Подписка {brand} закончится через {N} дн.» | Тариф, дата, сумма | «Продлить» |
 | `subscription-access-ended` | «Подписка {brand} закончилась» | Льготный период до даты | «Оплатить» |
 | `subscription-access-limited` | «Работа в {brand} приостановлена» | Данные на месте и выгружаются, онлайн-запись закрыта | «Продлить» |
 | `subscription-payment-requested` | «Заявка KL-{number} на оплату Klendo» | Тариф, период, сумма, срок, инструкция | «Открыть заявку» |
 | `subscription-payment-received` | «Оплата получена, Klendo работает до {date}» | Тариф, период, сумма | «Открыть кабинет» |
 | `admin-subscription-payment-requested` | «Новая заявка KL-{number}: {brand}» | Бренд, тариф, сумма, комментарий | «Открыть заявку» |
+| `admin-custom-plan-requested` | «Заявка на «Сеть»: {brand}» / `NEEDED` «{brand} нужна «Сеть»» | Бренд, владелец, контакты, сотрудники, филиалы, последний день, комментарий | «Открыть подписку» |
 
 - `subscription-payment-requested` — только при `nextAction.type = INSTRUCTIONS`.
 - Ссылки — `{frontend.domain}/app/brands/:brandId/billing`.
@@ -1269,5 +1291,5 @@ interface PaymentProvider {
 
 | # | Вопрос | Предложение |
 | --- | --- | --- |
-| 1 | ~~Контакты в тексте «Мы свяжемся с вами»~~ | Решено: `support@klendo.by`, `sales@klendo.by` |
+| 1 | ~~Контакты в тексте «Мы свяжемся с вами»~~ | Решено: `support@klendo.by`; для «Сети» - заявка в один клик (5.2.1) |
 | 2 | Промокоды и скидки | Не в этом плане. Пока — индивидуальная цена, зачёт другой суммы или продление без оплаты админом |

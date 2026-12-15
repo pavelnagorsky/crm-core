@@ -97,6 +97,15 @@ export class BrandSubscriptionResponseDto {
   })
   needsCustomPlan: boolean;
 
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'When the owner asked for the «Сеть» plan; null when no request is open',
+  })
+  customPlanRequestedAt: Date | null;
+
   @ApiProperty({ type: () => SubscriptionPaymentDto, nullable: true })
   pendingPayment: SubscriptionPaymentDto | null;
 
@@ -136,6 +145,7 @@ export class BrandSubscriptionResponseDto {
       usage: BillingUsageDto.fromEntity(details.usage),
       overLimit: details.overLimit,
       needsCustomPlan: details.needsCustomPlan,
+      customPlanRequestedAt: subscription?.customPlanRequestedAt ?? null,
       pendingPayment: pendingPayment
         ? SubscriptionPaymentDto.fromEntity(pendingPayment)
         : null,

@@ -18,6 +18,13 @@ export class AdminSubscriptionDetailsResponseDto extends AdminSubscriptionItemDt
   graceExtendedUntil: Date | null;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Owner comment of the open «Сеть» request',
+  })
+  customPlanRequestComment: string | null;
+
+  @ApiProperty({
     type: () => AdminSubscriptionPaymentDto,
     isArray: true,
     description:
@@ -45,6 +52,8 @@ export class AdminSubscriptionDetailsResponseDto extends AdminSubscriptionItemDt
         currency: details.currency,
         trialUserId: details.subscription.trialUserId,
         graceExtendedUntil: details.subscription.graceExtendedUntil,
+        customPlanRequestComment:
+          details.subscription.customPlanRequestComment ?? null,
         payments: details.payments.map((p) =>
           AdminSubscriptionPaymentDto.fromAdmin(p, details.brandName),
         ),

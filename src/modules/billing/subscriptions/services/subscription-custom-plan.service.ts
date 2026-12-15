@@ -1,0 +1,55 @@
+import { Injectable } from '@nestjs/common';
+import { SubscriptionEventType } from '@prisma/client';
+import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
+import { BillingActors } from '../../constants/billing-actors.js';
+import { SUBSCRIPTION_SUBJECT } from '../../constants/subscription-subject.js';
+import { SubscriptionCustomPlanRequested } from '../../events/billing.events.js';
+import { BillingActor } from '../../interfaces/billing-actor.interface.js';
+import { SubscriptionEventService } from './subscription-event.service.js';
+import { SubscriptionService } from './subscription.service.js';
+
+/**
+ * Owner request for the «Сеть» plan: the platform picks the terms and sends an invoice. One open
+ * request per subscription; the admin closes it by assigning a CUSTOM plan.
+ */
+@Injectable()
+export class SubscriptionCustomPlanService {
+  constructor(
+    private readonly subscriptions: SubscriptionService,
+    private readonly events: SubscriptionEventService,
+    private readonly publisher: DomainEventPublisher,
+  ) {}
+
+  /** Opens the request; an open one stays as it is. False when nothing changed. */
+  request(
+    brandId: string,
+    comment: string | null,
+    actor: BillingActor,
+    now = new Date(),
+  ): Promise<boolean> {
+    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+      if (subscription.customPlanRequestedAt) return false;
+      await tx.subscription.update({
+        where: { id: subscription.id },
+        data: {
+          customPlanRequestedAt: now,
+          customPlanRequestComment: comment,
+        },
+      });
+      await this.events.record(
+        subscription,
+        SubscriptionEventType.CUSTOM_PLAN_REQUESTED,
+        actor,
+        comment ? { comment } : {},
+        tx,
+      );
+      await this.publisher.publish(tx, SubscriptionCustomPlanRequested, {
+        brandId: subscription.brandId,
+        actor: BillingActors.audit(actor),
+        subject: { type: SUBSCRIPTION_SUBJECT, id: subscription.id },
+        data: { subscriptionId: subscription.id, comment },
+      });
+      return true;
+    });
+  }
+}

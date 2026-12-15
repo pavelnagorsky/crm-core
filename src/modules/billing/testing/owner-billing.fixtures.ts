@@ -138,6 +138,8 @@ export function subscription(
     customYearlyPrice: null,
     suspendedAt: null,
     suspendReason: null,
+    customPlanRequestedAt: null,
+    customPlanRequestComment: null,
     createdAt: NOW,
     updatedAt: NOW,
     plan: SOLO,
