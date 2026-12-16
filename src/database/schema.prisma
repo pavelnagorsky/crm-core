@@ -990,6 +990,7 @@ model Location {
   bookingWidgets             BookingWidget[]
   bookingPageMemberships     BookingPageLocation[]
   bookingWidgetMemberships   BookingWidgetLocation[]
+  bookingSlugRedirects       LocationBookingSlugRedirect[]
   serviceBundles             ServiceBundle[]
   bookingItems               BookingItem[]
   productLocations           ProductLocation[]
@@ -1025,6 +1026,21 @@ model Location {
 
   @@unique([brandId, bookingSlug])
   @@index([brandId, deletedAt])
+}
+
+/// A former branch address of a location in its brand (`/b/{network}/{oldSlug}`, widget `location=`) that leads
+/// to the location's current one. Removed when a location of the brand takes the slug again
+/// (docs/booking-network-api.md, 4.6).
+model LocationBookingSlugRedirect {
+  brandId    String
+  oldSlug    String   @db.VarChar(48)
+  locationId String
+  createdAt  DateTime @default(now())
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([brandId, oldSlug])
+  @@index([locationId])
 }
 
 /// The first time services, staff and a schedule were all in place (crm-frontend docs/onboarding-plan.md).
@@ -3295,8 +3311,21 @@ model BookingPage {
   stats     BookingPageStats?
   mailingLinks MailingLink[]
   locations BookingPageLocation[]
+  slugRedirects BookingPageSlugRedirect[]
 
   @@index([locationId, updatedAt])
+}
+
+/// A former address of a page (`/b/{oldSlug}`) that leads to the page's current one. Written when the slug
+/// changes, removed when any page takes the slug again (docs/booking-network-api.md, 4.6).
+model BookingPageSlugRedirect {
+  oldSlug       String   @id @db.VarChar(48)
+  bookingPageId String
+  createdAt     DateTime @default(now())
+
+  page BookingPage @relation(fields: [bookingPageId], references: [id], onDelete: Cascade)
+
+  @@index([bookingPageId])
 }
 
 /// The locations of a network page in their order; the anchor is one of them.

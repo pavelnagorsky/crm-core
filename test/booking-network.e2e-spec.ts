@@ -355,17 +355,17 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
         actor,
       );
       await pages().changeStatus(open.id, network.id, BookingChannelStatus.PUBLISHED, owner, actor);
-      const page = await pages().getPublishedBySlug(network.slug);
+      const match = await pages().findPublishedBySlug(network.slug);
       const responses = h.get(PublicChannelResponseService);
 
-      const root = await responses.page(page);
+      const root = await responses.page(match.page);
       expect(root.setup).toBeNull();
       expect(root.locations?.map((item) => item.location.id)).toEqual([open.id]);
 
-      expect((await responses.pageLocation(page, open.bookingSlug)).location.id).toBe(open.id);
+      expect((await responses.pageLocation(match, open.bookingSlug)).location.id).toBe(open.id);
       // A closed member opens its address with its own (empty) setup.
-      expect((await responses.pageLocation(page, closed.bookingSlug)).location.id).toBe(closed.id);
-      await expect(responses.pageLocation(page, outside.bookingSlug)).rejects.toMatchObject({ status: 404 });
+      expect((await responses.pageLocation(match, closed.bookingSlug)).location.id).toBe(closed.id);
+      await expect(responses.pageLocation(match, outside.bookingSlug)).rejects.toMatchObject({ status: 404 });
 
       // A location page of a member links to the network.
       const own = await pages().create(open.id, pageDto(slug()), owner, actor);
@@ -373,7 +373,7 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
       const ownView = await responses.page(await pages().getPublishedBySlug(own.slug));
       expect(ownView.network).toMatchObject({ slug: network.slug });
       await expect(
-        responses.pageLocation(await pages().getPublishedBySlug(own.slug), open.bookingSlug),
+        responses.pageLocation(await pages().findPublishedBySlug(own.slug), open.bookingSlug),
       ).rejects.toMatchObject({ status: 404 });
     });
   });

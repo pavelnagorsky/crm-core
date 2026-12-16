@@ -13,11 +13,15 @@ import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingPageScope } from '../enums/booking-page-scope.enum.js';
 import { BookingPageWithLocations } from '../interfaces/booking-page-with-locations.interface.js';
 import { BookingWidgetWithLocations } from '../interfaces/booking-widget-with-locations.interface.js';
+import { ChannelMemberMatch } from '../interfaces/channel-member-match.interface.js';
 import { ChannelWithLocations } from '../interfaces/channel-with-locations.interface.js';
 import { PublicChannelLocationView } from '../interfaces/public-channel-location-view.interface.js';
 import { PublicChannelView } from '../interfaces/public-channel-view.interface.js';
+import { PublishedBookingPageMatch } from '../interfaces/published-booking-page-match.interface.js';
 import { channelLocationIds, channelLocations } from '../rules/channel-locations.js';
+import { bookingPagePath } from '../rules/booking-page-path.js';
 import { nextAnchor } from '../rules/channel-members.js';
+import { bookingPageMoved } from '../utils/booking-page-moved.js';
 import { BookingPageLinksService } from './booking-page-links.service.js';
 import { BookingPagesService } from './booking-pages.service.js';
 import { LocationOpennessService } from './location-openness.service.js';
@@ -74,16 +78,21 @@ export class PublicChannelResponseService {
     };
   }
 
-  /** The address of a location of a network page; 404 for a location page or a non-member. */
+  /**
+   * The address of a location of a network page; 404 for a location page or a non-member. A former
+   * page or location address answers 404 BOOKING_PAGE_MOVED with the current path.
+   */
   async pageLocation(
-    page: BookingPageWithLocations,
+    { page, moved }: PublishedBookingPageMatch,
     bookingSlug: string,
   ): Promise<PublicChannelView> {
     if (page.scope !== BookingPageScope.NETWORK)
       throw new AppException(ErrorCode.BOOKING_PAGE_NOT_FOUND, HttpStatus.NOT_FOUND);
-    const memberId = this.memberBySlug(page, bookingSlug, ErrorCode.BOOKING_PAGE_NOT_FOUND);
+    const member = await this.memberBySlug(page, bookingSlug, ErrorCode.BOOKING_PAGE_NOT_FOUND);
+    if (moved || member.moved)
+      throw bookingPageMoved(bookingPagePath(page.slug, member.location.bookingSlug));
     const [view, locations] = await Promise.all([
-      this.formOf(memberId),
+      this.formOf(member.location.id),
       this.openLocations(channelLocationIds(page)),
     ]);
     return { ...view, locations, network: null };
@@ -98,14 +107,18 @@ export class PublicChannelResponseService {
     return { ...view, locations, network: null };
   }
 
-  /** The address of a location of a widget (its own included); 404 for a location outside it. */
+  /**
+   * The address of a location of a widget (its own included); 404 for a location outside it. A
+   * former address answers as the current one: the `location` attribute and «#klendo-<branch>»
+   * links on the salon's site keep working.
+   */
   async widgetLocation(
     widget: BookingWidgetWithLocations,
     bookingSlug: string,
   ): Promise<PublicWidgetView> {
-    const memberId = this.memberBySlug(widget, bookingSlug, ErrorCode.BOOKING_WIDGET_NOT_FOUND);
+    const member = await this.memberBySlug(widget, bookingSlug, ErrorCode.BOOKING_WIDGET_NOT_FOUND);
     const [view, locations] = await Promise.all([
-      this.formOf(memberId),
+      this.formOf(member.location.id),
       this.widgetLocations(widget),
     ]);
     return { ...view, locations, network: null };
@@ -119,19 +132,25 @@ export class PublicChannelResponseService {
       : null;
   }
 
-  /** The member with this address; the parameter is checked before any query. */
-  private memberBySlug(
+  /**
+   * The member with this address, else the member that left it (docs/booking-network-api.md, 4.6);
+   * the parameter is checked before any query.
+   */
+  private async memberBySlug(
     channel: ChannelWithLocations,
     bookingSlug: string,
     notFound: ErrorCodeEntry,
-  ): string {
+  ): Promise<ChannelMemberMatch> {
     const slug = bookingSlug.trim().toLowerCase();
-    const member =
-      slug.length <= BOOKING_SLUG_MAX_LENGTH && regularExpressions.bookingPageSlug.test(slug)
-        ? channelLocations(channel).find((location) => location.bookingSlug === slug)
-        : undefined;
-    if (!member) throw new AppException(notFound, HttpStatus.NOT_FOUND);
-    return member.id;
+    if (slug.length > BOOKING_SLUG_MAX_LENGTH || !regularExpressions.bookingPageSlug.test(slug))
+      throw new AppException(notFound, HttpStatus.NOT_FOUND);
+    const members = channelLocations(channel);
+    const current = members.find((location) => location.bookingSlug === slug);
+    if (current) return { location: current, moved: false };
+    const formerId = await this.locations.findIdByFormerBookingSlug(channel.location.brandId, slug);
+    const former = members.find((location) => location.id === formerId);
+    if (!former) throw new AppException(notFound, HttpStatus.NOT_FOUND);
+    return { location: former, moved: true };
   }
 
   /** Open locations among the members, in the members' order. */

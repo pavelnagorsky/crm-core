@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import cors from 'cors';
 import request from 'supertest';
 import { corsOptionsDelegate } from '../../../config/public-cors.js';
+import { GlobalExceptionFilter } from '../../../shared/filters/exception.filter.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { BonusProgramFacade } from '../../loyalty-bonuses/program/bonus-program.facade.js';
@@ -12,6 +13,7 @@ import { BookingWidgetsService } from '../services/booking-widgets.service.js';
 import { BookingPageLinksService } from '../services/booking-page-links.service.js';
 import { LocationOpennessService } from '../services/location-openness.service.js';
 import { PublicChannelResponseService } from '../services/public-channel-response.service.js';
+import { bookingPageMoved } from '../utils/booking-page-moved.js';
 import { PublicBookingChannelsController } from './public-booking-channels.controller.js';
 
 describe('Widget initialization headers (HTTP)', () => {
@@ -22,33 +24,31 @@ describe('Widget initialization headers (HTTP)', () => {
     recordInitialization: vi.fn(),
   };
   const bookings = { getBookingSetup: vi.fn() };
-  const locations = { findPublicProfile: vi.fn() };
+  const pages = { getPublishedBySlug: vi.fn(), findPublishedBySlug: vi.fn() };
+  const locations = { findPublicProfile: vi.fn(), findIdByFormerBookingSlug: vi.fn() };
   const reviews = { getLocationOverview: vi.fn(), getStaffSummaries: vi.fn() };
   const bonusProgram = { isEnabled: vi.fn() };
+  const openness = { openLocationIds: vi.fn() };
+  const links = { ownPagePaths: vi.fn() };
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [PublicBookingChannelsController],
       providers: [
-        { provide: BookingPagesService, useValue: {} },
+        { provide: BookingPagesService, useValue: pages },
         { provide: BookingWidgetsService, useValue: widgets },
         { provide: LocationService, useValue: locations },
         { provide: BookingsFacade, useValue: bookings },
         { provide: ReviewsFacade, useValue: reviews },
         { provide: BonusProgramFacade, useValue: bonusProgram },
         PublicChannelResponseService,
-        {
-          provide: LocationOpennessService,
-          useValue: { openLocationIds: vi.fn().mockResolvedValue(new Set()) },
-        },
-        {
-          provide: BookingPageLinksService,
-          useValue: { ownPagePaths: vi.fn().mockResolvedValue(new Map()) },
-        },
+        { provide: LocationOpennessService, useValue: openness },
+        { provide: BookingPageLinksService, useValue: links },
       ],
     }).compile();
     app = module.createNestApplication();
     app.use(cors(corsOptionsDelegate));
+    app.useGlobalFilters(new GlobalExceptionFilter());
     app.useGlobalPipes(
       new ValidationPipe({ transform: true, whitelist: true }),
     );
@@ -87,6 +87,8 @@ describe('Widget initialization headers (HTTP)', () => {
     });
     reviews.getStaffSummaries.mockResolvedValue(new Map());
     bonusProgram.isEnabled.mockResolvedValue(false);
+    openness.openLocationIds.mockResolvedValue(new Set());
+    links.ownPagePaths.mockResolvedValue(new Map());
   });
 
   it('allows the page URL header in cross-origin preflights', async () => {
@@ -163,6 +165,79 @@ describe('Widget initialization headers (HTTP)', () => {
       expect(bonusProgram.isEnabled).toHaveBeenCalledWith('brand-1');
     },
   );
+
+  describe('former addresses', () => {
+    const network = {
+      id: 'page-1',
+      slug: 'lokon-set',
+      scope: 'NETWORK',
+      location: { id: 'location', brandId: 'brand-1', bookingSlug: 'centr' },
+      locations: [
+        { location: { id: 'location', brandId: 'brand-1', bookingSlug: 'centr' } },
+        { location: { id: 'nemiga', brandId: 'brand-1', bookingSlug: 'nemiga' } },
+      ],
+    };
+
+    it('answers a former page slug with 404 BOOKING_PAGE_MOVED and the current path', async () => {
+      pages.getPublishedBySlug.mockRejectedValue(bookingPageMoved('lokon'));
+      const { body } = await request(app.getHttpServer())
+        .get('/public/booking-pages/lokon-old')
+        .expect(404);
+      expect(body).toMatchObject({
+        isSuccess: false,
+        responseCode: 'BOOKING_PAGE_MOVED',
+        responseValue: { path: 'lokon' },
+      });
+    });
+
+    it.each([
+      ['a former page slug', true, 'nemiga'],
+      ['a former location slug', false, 'nemiga-old'],
+    ])('leads %s of a network address to the current one', async (_name, moved, slug) => {
+      pages.findPublishedBySlug.mockResolvedValue({ page: network, moved });
+      locations.findIdByFormerBookingSlug.mockResolvedValue('nemiga');
+      const { body } = await request(app.getHttpServer())
+        .get(`/public/booking-pages/lokon-set-old/locations/${slug}`)
+        .expect(404);
+      expect(body).toMatchObject({
+        responseCode: 'BOOKING_PAGE_MOVED',
+        responseValue: { path: 'lokon-set/nemiga' },
+      });
+    });
+
+    it('answers 404 BOOKING_PAGE_NOT_FOUND for a former address of a location outside the page', async () => {
+      pages.findPublishedBySlug.mockResolvedValue({ page: network, moved: false });
+      locations.findIdByFormerBookingSlug.mockResolvedValue('zapad');
+      const { body } = await request(app.getHttpServer())
+        .get('/public/booking-pages/lokon-set/locations/zapad-old')
+        .expect(404);
+      expect(body.responseCode).toBe('BOOKING_PAGE_NOT_FOUND');
+      expect(body.responseValue).toBeNull();
+    });
+
+    it('serves a widget at a former location address as at the current one', async () => {
+      widgets.getPublished.mockResolvedValue({
+        ...network,
+        id,
+        locationId: 'location',
+        palette: 'INK',
+      });
+      locations.findIdByFormerBookingSlug.mockResolvedValue('nemiga');
+      locations.findPublicProfile.mockImplementation(async (locationId: string) => ({
+        id: locationId,
+        brandId: 'brand-1',
+        reviewsEnabled: false,
+        brand: { name: 'Brand', logoFile: null },
+      }));
+      const { body } = await request(app.getHttpServer())
+        .get(`/public/booking-widgets/${id}/locations/nemiga-old`)
+        .expect(200);
+      expect(locations.findIdByFormerBookingSlug).toHaveBeenCalledWith('brand-1', 'nemiga-old');
+      expect(locations.findPublicProfile).toHaveBeenCalledWith('nemiga');
+      expect(widgets.recordInitialization).toHaveBeenCalledOnce();
+      expect(body.isSuccess).toBe(true);
+    });
+  });
 
   describe('reviews in the widget response', () => {
     const staffMember = {

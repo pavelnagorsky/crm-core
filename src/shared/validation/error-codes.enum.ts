@@ -324,6 +324,10 @@ export const ErrorCode = {
     code: 'BOOKING_PAGE_NOT_FOUND',
     message: 'Booking page not found',
   },
+  BOOKING_PAGE_MOVED: {
+    code: 'BOOKING_PAGE_MOVED',
+    message: 'The booking page moved to another address',
+  },
   BOOKING_PAGE_SLUG_TAKEN: {
     code: 'BOOKING_PAGE_SLUG_TAKEN',
     message: 'This slug is already used',

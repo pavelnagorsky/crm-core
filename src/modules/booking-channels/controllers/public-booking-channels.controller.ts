@@ -20,6 +20,7 @@ import { PUBLIC_BOOKING_PAGE_LIST_TTL_SECONDS } from '../constants/public-bookin
 import { PublicBookingPageListItemDto } from '../dto/public-booking-page-list-item.dto.js';
 import { PublicBookingPageListRequestDto } from '../dto/public-booking-page-list-request.dto.js';
 import { PublicBookingPageListResponseDto } from '../dto/public-booking-page-list-response.dto.js';
+import { PublicBookingPageMovedDto } from '../dto/public-booking-page-moved.dto.js';
 import { PublicBookingPageResponseDto } from '../dto/public-booking-page-response.dto.js';
 import { PublicBookingWidgetResponseDto } from '../dto/public-booking-widget-response.dto.js';
 import { BookingPagesService } from '../services/booking-pages.service.js';
@@ -71,7 +72,11 @@ export class PublicBookingChannelsController {
       'A network page answers with its open locations (locations) and the anchor as location, without setup and reviews. A location page carries network: the published network page of its brand with it.',
   })
   @ApiOkResponse({ type: ApiResponse(PublicBookingPageResponseDto) })
-  @ApiNotFoundResponse({ description: 'Published booking page not found' })
+  @ApiNotFoundResponse({
+    type: ApiResponse(PublicBookingPageMovedDto),
+    description:
+      'BOOKING_PAGE_NOT_FOUND: no published page with this slug. BOOKING_PAGE_MOVED: a former slug of a published page; responseValue.path is the current address, the site redirects there permanently.',
+  })
   @Get('booking-pages/:slug')
   @Header('Cache-Control', 'no-store')
   async getPage(
@@ -90,7 +95,9 @@ export class PublicBookingChannelsController {
   })
   @ApiOkResponse({ type: ApiResponse(PublicBookingPageResponseDto) })
   @ApiNotFoundResponse({
-    description: 'BOOKING_PAGE_NOT_FOUND: no published network page, or the location is not one of its locations',
+    type: ApiResponse(PublicBookingPageMovedDto),
+    description:
+      'BOOKING_PAGE_NOT_FOUND: no published network page, or the location is not one of its locations. BOOKING_PAGE_MOVED: a former slug of the page or of the location; responseValue.path is the current address (slug/bookingSlug).',
   })
   @Get('booking-pages/:slug/locations/:bookingSlug')
   @Header('Cache-Control', 'no-store')
@@ -98,11 +105,11 @@ export class PublicBookingChannelsController {
     @Param('slug') slug: string,
     @Param('bookingSlug') bookingSlug: string,
   ): Promise<BaseResponseDto<PublicBookingPageResponseDto>> {
-    const page = await this.pages.getPublishedBySlug(slug);
+    const match = await this.pages.findPublishedBySlug(slug);
     return BaseResponseDto.success(
       PublicBookingPageResponseDto.from(
-        page,
-        await this.responses.pageLocation(page, bookingSlug),
+        match.page,
+        await this.responses.pageLocation(match, bookingSlug),
       ),
     );
   }
@@ -136,7 +143,7 @@ export class PublicBookingChannelsController {
   @ApiOperation({
     summary: 'Get a published booking widget at one of its locations',
     description:
-      'The answer of the root with location, setup and reviews of this location (its own included). The widget loads it for an explicit or remembered location and falls back to the root on 404. Each load adds one initialization.',
+      'The answer of the root with location, setup and reviews of this location (its own included). A former address of a location answers as its current one. The widget loads it for an explicit or remembered location and falls back to the root on 404. Each load adds one initialization.',
   })
   @ApiOkResponse({ type: ApiResponse(PublicBookingWidgetResponseDto) })
   @ApiHeader({

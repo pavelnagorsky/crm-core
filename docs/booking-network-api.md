@@ -87,8 +87,8 @@ enum BookingWidgetTrigger { INLINE_BUTTON FLOATING_BUTTON NONE }
   `coordinatesPending: boolean` (адрес сменился, координаты ещё считаются). `mapWidgetUrl` удалён.
 - `PATCH /locations/{id}`: `bookingSlug?` - латиница, цифры, дефис, до 48. Занят в бренде -
   `409 LOCATION_BOOKING_SLUG_TAKEN`; зарезервирован (`opengraph-image`, `twitter-image`, `icon`, `apple-icon`,
-  `sitemap`, `manifest`) - `400 LOCATION_BOOKING_SLUG_RESERVED`. Старые ссылки на филиал после смены перестают
-  работать, как у адреса страницы.
+  `sitemap`, `manifest`) - `400 LOCATION_BOOKING_SLUG_RESERVED`. Старые ссылки на филиал после смены ведут на новый
+  адрес (4.6).
 - Новый филиал бренда с сетевой страницей сам добавляется в её конец. Удалённый филиал уходит из всех каналов;
   восстановление его не возвращает.
 
@@ -163,11 +163,40 @@ enum BookingWidgetTrigger { INLINE_BUTTON FLOATING_BUTTON NONE }
   (`klendo.by/b/lokon` или `klendo.by/b/lokon-set/nemiga`; без страницы - образец короткой ссылки). Им считается
   `{link}` текстов абонементов и бонусов вместо `link`.
 
+### 4.6 Старые адреса
+
+Смена адреса страницы (`BookingPage.slug`) или адреса филиала (`Location.bookingSlug`) не ломает старые ссылки и
+QR-коды: старый адрес ведёт на текущий.
+
+- Модель: `BookingPageSlugRedirect { oldSlug @id, bookingPageId }` и
+  `LocationBookingSlugRedirect { brandId, oldSlug, locationId; @@id([brandId, oldSlug]) }`. Строка указывает на
+  страницу или филиал, а не на новый слаг: после A → B → C адреса A и B ведут на C без цепочек.
+- Строка пишется в той же транзакции, где меняется адрес. Вернули прежний адрес - его строка удаляется, адрес снова
+  живой.
+- Старые адреса не занимают слаг: проверка доступности их не видит. Другая страница (другой филиал бренда) берёт
+  такой адрес - строка удаляется в той же транзакции, новый владелец побеждает.
+- Удаление страницы или филиала удаляет его строки (каскад). Мягкое удаление филиала строки не трогает: филиал
+  уходит из каналов, и его старые адреса никуда не ведут.
+- Текущий адрес всегда важнее старого. Старые адреса не попадают в sitemap (`GET /public/booking-pages`).
+
+Публичные ответы:
+
+- `GET /public/booking-pages/{slug}` по старому адресу опубликованной страницы:
+  `404 BOOKING_PAGE_MOVED`, `responseValue: { path }` - текущий путь без `/b/` (`lokon`). Неопубликованная страница -
+  обычный `404 BOOKING_PAGE_NOT_FOUND`. Клиент, который не знает о переездах, видит просто `404`.
+- `GET /public/booking-pages/{slug}/locations/{bookingSlug}`: старый адрес страницы, филиала или оба сразу -
+  `404 BOOKING_PAGE_MOVED` с текущей парой (`lokon-set/nemiga`) за один ответ. Старый адрес филиала ищется в бренде
+  страницы и только среди её участников.
+- Сайт отвечает на `BOOKING_PAGE_MOVED` постоянным редиректом `308` на `/b/{path}`, query (utm-метки) сохраняется.
+- `GET /public/booking-widgets/{widgetId}/locations/{bookingSlug}`: старый адрес участника отвечает как текущий,
+  без переезда. Атрибут `location` и ссылки `#klendo-<филиал>` на сайте салона работают без правок.
+
 ## 5. Коды ошибок
 
 | Код | HTTP |
 | --- | --- |
 | `BOOKING_CHANNEL_LOCATIONS_INVALID` | 400 |
+| `BOOKING_PAGE_MOVED` | 404, `responseValue: { path }` |
 | `BOOKING_NETWORK_PAGE_EXISTS` | 409 |
 | `LOCATION_BOOKING_SLUG_TAKEN` | 409 |
 | `LOCATION_BOOKING_SLUG_RESERVED` | 400 |

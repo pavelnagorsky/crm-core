@@ -23,6 +23,7 @@ describe('LocationService locale and business type', () => {
     currency: 'BYN',
     timezone: 'Europe/Minsk',
     businessType: BusinessType.BEAUTY_SALON,
+    bookingSlug: 'centr',
   };
   const db = {
     $transaction: vi.fn(),
@@ -35,6 +36,11 @@ describe('LocationService locale and business type', () => {
       updateMany: vi.fn(),
       delete: vi.fn(),
       findUniqueOrThrow: vi.fn().mockResolvedValue(location),
+    },
+    locationBookingSlugRedirect: {
+      deleteMany: vi.fn(),
+      upsert: vi.fn(),
+      findUnique: vi.fn(),
     },
   };
   const brands = {
@@ -333,6 +339,39 @@ describe('LocationService locale and business type', () => {
       expect(db.location.update.mock.calls[0][0].data.bookingSlug).toBe(
         'north',
       );
+    });
+
+    it('takes the address over from a former owner and leads the old one to the location', async () => {
+      await service.update('location-1', { bookingSlug: 'north' }, {}, actor);
+      expect(db.locationBookingSlugRedirect.deleteMany).toHaveBeenCalledWith({
+        where: { brandId: 'brand-1', oldSlug: 'north' },
+      });
+      expect(db.locationBookingSlugRedirect.upsert).toHaveBeenCalledWith({
+        where: { brandId_oldSlug: { brandId: 'brand-1', oldSlug: 'centr' } },
+        create: { brandId: 'brand-1', oldSlug: 'centr', locationId: 'location-1' },
+        update: { locationId: 'location-1', createdAt: expect.any(Date) },
+      });
+    });
+
+    it('writes no former address when the address stays', async () => {
+      await service.update('location-1', { bookingSlug: 'centr' }, {}, actor);
+      await service.update('location-1', { name: 'Центр' }, {}, actor);
+      expect(db.locationBookingSlugRedirect.upsert).not.toHaveBeenCalled();
+    });
+
+    it('a new location takes a former address of the brand', async () => {
+      db.location.create.mockImplementationOnce(async ({ data }) => ({ ...location, ...data }));
+      await create('Центральный');
+      expect(db.locationBookingSlugRedirect.deleteMany).toHaveBeenCalledWith({
+        where: { brandId: 'brand-1', oldSlug: 'tsentralnyy' },
+      });
+      expect(db.locationBookingSlugRedirect.upsert).not.toHaveBeenCalled();
+    });
+
+    it('finds the location a former address leads to', async () => {
+      db.locationBookingSlugRedirect.findUnique.mockResolvedValueOnce({ locationId: 'location-1' });
+      expect(await service.findIdByFormerBookingSlug('brand-1', 'old')).toBe('location-1');
+      expect(await service.findIdByFormerBookingSlug('brand-1', 'never')).toBeNull();
     });
   });
 

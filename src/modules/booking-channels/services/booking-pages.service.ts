@@ -44,6 +44,7 @@ import { BookingNetworkPageSummary } from '../interfaces/booking-network-page-su
 import { BookingPageWithLocations } from '../interfaces/booking-page-with-locations.interface.js';
 import { PublicBookingPageListEntry } from '../interfaces/public-booking-page-list-entry.interface.js';
 import { PublicBookingPageListResult } from '../interfaces/public-booking-page-list-result.interface.js';
+import { PublishedBookingPageMatch } from '../interfaces/published-booking-page-match.interface.js';
 import { SetupBookingPageRef } from '../interfaces/setup-booking-page-ref.interface.js';
 import { SlugAvailability } from '../interfaces/slug-availability.interface.js';
 import { toBookingFormColumns } from '../rendering/booking-form.js';
@@ -56,6 +57,7 @@ import { draftSlugCandidates } from '../rules/booking-page-draft-slug.js';
 import { classifySlug } from '../rules/booking-page-slug.js';
 import { channelLocationIds } from '../rules/channel-locations.js';
 import { nextAnchor } from '../rules/channel-members.js';
+import { bookingPageMoved } from '../utils/booking-page-moved.js';
 import { rethrowPrisma } from '../utils/rethrow-prisma.js';
 import {
   BookingChannelPublishService,
@@ -185,6 +187,7 @@ export class BookingPagesService {
               showBranding: lockedShowBranding(actor, dto.form.showBranding, null),
             },
           });
+          await this.claimSlug(tx, created, null);
           await this.members.replacePageMembers(tx, created.id, memberIds);
           const saved = await this.reload(tx, created.id);
           await this.record(
@@ -248,6 +251,7 @@ export class BookingPagesService {
           showBranding: true,
         },
       });
+      await this.claimSlug(tx, created, null);
       await this.record(
         tx,
         BookingPageCreated,
@@ -292,7 +296,7 @@ export class BookingPagesService {
             ...(network ? memberIds : []),
           ]);
           await this.assertSlugAvailable(tx, dto.slug, pageId);
-          await tx.bookingPage.update({
+          const updated = await tx.bookingPage.update({
             where: { id: pageId },
             data: {
               ...content,
@@ -300,6 +304,7 @@ export class BookingPagesService {
               showBranding: lockedShowBranding(actor, dto.form.showBranding, old.showBranding),
             },
           });
+          await this.claimSlug(tx, updated, old.slug);
           if (network) await this.members.replacePageMembers(tx, pageId, memberIds);
           const saved = await this.reload(tx, pageId);
           await this.record(
@@ -467,10 +472,20 @@ export class BookingPagesService {
   }
 
   /**
-   * A published page by slug: a location page of an active location, a network page with an
-   * active member.
+   * The root of a published page by its current slug; a former slug answers 404 BOOKING_PAGE_MOVED
+   * with the current one (docs/booking-network-api.md, 4.6).
    */
   async getPublishedBySlug(slug: string): Promise<BookingPageWithLocations> {
+    const { page, moved } = await this.findPublishedBySlug(slug);
+    if (moved) throw bookingPageMoved(bookingPagePath(page.slug));
+    return page;
+  }
+
+  /**
+   * A published page by its slug or a former one: a location page of an active location, a network
+   * page with an active member. The current slug wins over a former one; 404 otherwise.
+   */
+  async findPublishedBySlug(slug: string): Promise<PublishedBookingPageMatch> {
     const normalized = slug.trim().toLowerCase();
     if (slug.length > SLUG_LOOKUP_MAX_LENGTH || classifySlug(normalized) !== 'OK')
       throw this.notFound();
@@ -478,8 +493,13 @@ export class BookingPagesService {
       where: { slug: normalized, ...this.publishedWhere() },
       include: BOOKING_PAGE_INCLUDE,
     });
-    if (!page) throw this.notFound();
-    return page;
+    if (page) return { page, moved: false };
+    const moved = await this.db.bookingPage.findFirst({
+      where: { slugRedirects: { some: { oldSlug: normalized } }, ...this.publishedWhere() },
+      include: BOOKING_PAGE_INCLUDE,
+    });
+    if (!moved) throw this.notFound();
+    return { page: moved, moved: true };
   }
 
   /** A published page by id for its public events; 404 otherwise. */
@@ -757,6 +777,26 @@ export class BookingPagesService {
     return tx.bookingPage.findUniqueOrThrow({
       where: { id: pageId },
       include: BOOKING_PAGE_INCLUDE,
+    });
+  }
+
+  /**
+   * Called once the row holds its slug (after the write, so a page renamed away from this slug
+   * meanwhile has committed its row): a former address with this slug is dropped, the new owner
+   * wins, also when the page takes its own former slug back; the slug it left leads to it. Rows
+   * point at the page, so renames never chain. Availability ignores former addresses.
+   */
+  private async claimSlug(
+    tx: Tx,
+    page: Pick<BookingPage, 'id' | 'slug'>,
+    left: string | null,
+  ): Promise<void> {
+    await tx.bookingPageSlugRedirect.deleteMany({ where: { oldSlug: page.slug } });
+    if (left === null || left === page.slug) return;
+    await tx.bookingPageSlugRedirect.upsert({
+      where: { oldSlug: left },
+      create: { oldSlug: left, bookingPageId: page.id },
+      update: { bookingPageId: page.id, createdAt: new Date() },
     });
   }
 

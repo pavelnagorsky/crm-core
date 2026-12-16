@@ -73,6 +73,7 @@ export class LocationService {
       const created = await tx.location.create({
         data: { ...dto, ...locale, brandId, bookingSlug },
       });
+      await this.claimBookingSlug(tx, created, null);
       await this.publisher.publish(tx, LocationCreated, {
         brandId,
         locationId: created.id,
@@ -122,6 +123,43 @@ export class LocationService {
       new Set(rows.map((row) => row.bookingSlug)),
       () => randomBytes(3).toString('hex'),
     );
+  }
+
+  /**
+   * The location a former branch address of the brand leads to (docs/booking-network-api.md, 4.6);
+   * null when no location left this address or another one took it again.
+   */
+  async findIdByFormerBookingSlug(
+    brandId: string,
+    slug: string,
+  ): Promise<string | null> {
+    const row = await this.db.locationBookingSlugRedirect.findUnique({
+      where: { brandId_oldSlug: { brandId, oldSlug: slug } },
+      select: { locationId: true },
+    });
+    return row?.locationId ?? null;
+  }
+
+  /**
+   * Called once the row holds its address: a former address of another location that is now this
+   * one's is dropped (the new owner wins, also when the location takes its own former address back),
+   * and the address it left leads to it. Rows point at the location, so renames never chain.
+   */
+  private async claimBookingSlug(
+    tx: Prisma.TransactionClient,
+    location: Pick<Location, 'id' | 'brandId' | 'bookingSlug'>,
+    left: string | null,
+  ): Promise<void> {
+    const { id, brandId, bookingSlug } = location;
+    await tx.locationBookingSlugRedirect.deleteMany({
+      where: { brandId, oldSlug: bookingSlug },
+    });
+    if (left === null || left === bookingSlug) return;
+    await tx.locationBookingSlugRedirect.upsert({
+      where: { brandId_oldSlug: { brandId, oldSlug: left } },
+      create: { brandId, oldSlug: left, locationId: id },
+      update: { locationId: id, createdAt: new Date() },
+    });
   }
 
   /** Billing usage: non-deleted locations of the brand. */
@@ -320,6 +358,7 @@ export class LocationService {
             ),
           },
         });
+        await this.claimBookingSlug(tx, saved, old.bookingSlug);
         await this.publishUpdated(tx, locationId, old, saved, actor);
         return saved;
       });
