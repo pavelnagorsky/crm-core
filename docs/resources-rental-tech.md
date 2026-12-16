@@ -15,7 +15,8 @@
   уровни цены и подбор «любого» работают без второго пути.
 - **Люди по умолчанию.** Чтения «про людей» (зарплата, продавцы, рассылки, отчёты, тариф, приглашения) берут только
   `PERSON` через один фильтр в `StaffService` и снимок `BookingItem.staffKind` в SQL-отчётах.
-- **Часы филиала** (`LocationHoursVersion` + `LocationHoursDay`) и **закрытия** (`LocationClosure`). Ресурс работает в часы филиала без своих
+- **Часы филиала**: обычная неделя (`LocationHoursDay`) и особые часы на даты (`LocationHoursOverride`, без дней -
+  закрыто). Решение владельца 2026-12-16 вместо версий часов и отдельных закрытий. Ресурс работает в часы филиала без своих
   смен. Все потребители смен читают одну функцию «действующие смены» (`WorkShift`).
 - **Почасовая услуга** (`Service.durationMode = RANGE`): цена часа, длительность от-до с шагом, цена строки
   считается по отрезкам времени, а не по минуте начала.
@@ -34,8 +35,9 @@
 | Человек | исполнитель с зарплатой, входом и графиком | `StaffKind.PERSON` |
 | Ресурс | стол, корт, сауна, бокс; без зарплаты, входа и отзывов | `StaffKind.RESOURCE` |
 | Вид исполнителей услуги | кто делает услугу: люди или ресурсы, не смешиваются | `Service.performerKind` |
-| Часы филиала | когда работают ресурсы, по дням недели | `LocationHoursVersion`, `LocationHoursDay` |
-| Закрытие | филиал закрыт на даты, ресурсы не работают | `LocationClosure` |
+| Часы филиала | обычная неделя: когда работают ресурсы | `LocationHoursDay` |
+| Особые часы | своя неделя на даты «с … по …», конец необязателен; без дней - закрыто | `LocationHoursOverride`, `LocationHoursOverrideDay` |
+| Закрытие | особые часы без рабочих дней: филиал закрыт для всех | `LocationHoursOverride` без дней |
 | Своя смена ресурса | часы ресурса на одну дату вместо часов филиала | `StaffShift` ресурса |
 | Действующая смена | смена исполнителя на дату после всех правил | `WorkShift` |
 | Почасовая услуга | цена часа, длительность выбирает гость | `DurationMode.RANGE` |
@@ -179,36 +181,36 @@ model Location {
   resourceTerm ResourceTerm?                    // null - по типу бизнеса
 }
 
-model LocationHoursVersion {
-  id            String   @id @default(uuid())
-  locationId    String
-  effectiveFrom DateTime @db.Date              // версия действует с этой даты до следующей версии
-  createdAt     DateTime @default(now())
-  location      Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  days          LocationHoursDay[]             // нет строки дня - закрыто; версия без дней - закрыто всю неделю
-  @@unique([locationId, effectiveFrom])
-}
-
-model LocationHoursDay {
-  versionId   String
+model LocationHoursDay {                       // обычная неделя; нет строки дня - закрыто
+  locationId  String
   weekday     Int      @db.SmallInt            // 1 - понедельник, 7 - воскресенье (ISO)
   openMinute  Int      @db.SmallInt            // минуты от полуночи, 0..1439
   closeMinute Int      @db.SmallInt            // openMinute < closeMinute <= 1440; позже до openMinute + 1440
-  version     LocationHoursVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
-  @@id([versionId, weekday])
+  location    Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  @@id([locationId, weekday])
 }
 
-model LocationClosure {
-  id         String   @id @default(uuid())
+model LocationHoursOverride {                  // особые часы на даты
+  id         String    @id @default(uuid())
   locationId String
-  dateFrom   DateTime @db.Date
-  dateTo     DateTime @db.Date                 // включительно, dateFrom <= dateTo, не длиннее 366 дней
-  reason     String?  @db.VarChar(120)
-  createdAt  DateTime @default(now())
-  location   Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  @@index([locationId, dateTo])
+  dateFrom   DateTime  @db.Date
+  dateTo     DateTime? @db.Date                // включительно; пусто - бессрочно («новые часы с 12 января»)
+  label      String?   @db.VarChar(120)        // «Новый год», «Зимние часы»
+  createdAt  DateTime  @default(now())
+  location   Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  days       LocationHoursOverrideDay[]        // нет строки дня - в этот день закрыто; без дней - закрыто всё время
+  @@index([locationId, dateFrom])
 }
-// Закрытия могут пересекаться: действует их объединение, проверка пересечения не нужна.
+
+model LocationHoursOverrideDay {
+  overrideId  String
+  weekday     Int      @db.SmallInt
+  openMinute  Int      @db.SmallInt
+  closeMinute Int      @db.SmallInt
+  override    LocationHoursOverride @relation(fields: [overrideId], references: [id], onDelete: Cascade)
+  @@id([overrideId, weekday])
+}
+// Особые часы могут пересекаться: на дату действует одно правило выбора (4.1), ошибки пересечения нет.
 
 model PriceRule {
   minDurationMinutes Int? @db.SmallInt         // только акции: строка не короче N минут
@@ -224,9 +226,9 @@ model BookingWidget { showResources Boolean @default(false) }
   `min <= durationMinutes <= max`, `(durationMinutes - min) % step = 0`, `(max - min) % step = 0`.
 - `Service`: `peopleIncluded <= peopleMax`, `extraPersonPrice >= 0`, поля гостей только при
   `performerKind = 'RESOURCE'`.
-- `LocationHoursDay`: `weekday BETWEEN 1 AND 7`, `0 <= openMinute < closeMinute <= 1440`. Ограничение на 1440
-  снимается миграцией этапа ночных часов.
-- `LocationClosure`: `dateFrom <= dateTo`, `dateTo - dateFrom <= 365`.
+- `LocationHoursDay`, `LocationHoursOverrideDay`: `weekday BETWEEN 1 AND 7`, `0 <= openMinute < closeMinute <= 1440`.
+  Ограничение на 1440 снимается миграцией этапа ночных часов.
+- `LocationHoursOverride`: `dateTo IS NULL OR dateFrom <= dateTo`; не больше 50 будущих и текущих на филиал (сервис).
 - `Service`: `durationMaxMinutes <= 1440`, `durationStepMinutes IN (15, 30, 60)`, `durationMinMinutes % 5 = 0`.
 - `PriceRule`: `minDurationMinutes` только у `kind = 'PROMOTION'`, больше 0.
 - `Staff`: `kind = 'PERSON' OR (userId IS NULL AND phone IS NULL AND email IS NULL AND roleTitle IS NULL AND
@@ -413,14 +415,18 @@ interface StaffSetupFacts {
 
 Действующая смена исполнителя на дату `d`:
 
-Часы филиала версионные: на дату `d` действует набор с наибольшим `effectiveFrom <= d`. Новые часы «с 1 января» не
-меняют декабрь.
+**Часы филиала на дату `d`:** из особых часов, которые покрывают `d` (`dateFrom <= d` и `dateTo` пусто или
+`>= d`), берутся те, у которых самая поздняя `dateFrom`; при равенстве - с датой окончания, затем более новые по
+`createdAt`. Нет таких - обычная неделя. Новые часы «с 12 января» - особые часы без даты окончания, декабрь они не
+меняют. Праздник внутри них - особые часы с более поздней `dateFrom`, он перекрывает.
 
-1. **Человек:** его `StaffShift` на `d`, иначе нет смены. Часы филиала и закрытия людей не трогают.
+**Закрыто в `d`** - у выбранных особых часов нет строки дня недели `d`.
+
+1. **Человек:** его `StaffShift` на `d`, иначе нет смены. Если филиал в `d` закрыт особыми часами - нет смены и
+   у человека: закрытый филиал закрыт для всех (план 07, раздел 6). Остальные часы филиала людей не трогают.
 2. **Ресурс:**
    - есть своя `StaffShift` на `d` - она (турнир до 23:00, короткий день стола);
-   - иначе `d` внутри закрытия филиала - нет смены;
-   - иначе часы филиала на день недели `d` - смена `[openMinute, closeMinute)`;
+   - иначе часы филиала на `d` - смена `[openMinute, closeMinute)`;
    - иначе нет смены.
 
 Ремонт стола на вечер - обычная блокировка календаря, как сейчас. Короткий день всего филиала (31 декабря до 18:00) -
@@ -442,16 +448,16 @@ interface WorkShift {
 effectiveShifts(locationId, staffIds, from, to, opts?: { tx?; fresh? }): Promise<WorkShift[]>
 ```
 
-- Владелец - `StaffService` (смены его). Часы и закрытия он берёт у `LocationService.workingHours(locationId, tx?)`:
+- Владелец - `StaffService` (смены его). Неделю и особые часы он берёт у `LocationService.workingHours(locationId, tx?)`:
   `StaffModule` уже импортирует `LocationModule`, цикла нет.
 - **Все потребители смен переходят на `WorkShift`** и перестают читать `StaffShift` с датой эпохи `1970-01-01`:
   `listShiftsForAvailability`, `listShiftsInRange`, `listShiftsForStaff`, `findShiftForDate` удаляются вместе с
   адаптерами. Остаются `getShifts` (сырые смены для редактора) и `listPeopleShifts` для зарплаты: он заменяет
   `listShiftsInRange` в `payroll-calculation.service.ts:63` и отдаёт минуты.
-- **Чистое правило.** `resolveWorkShifts({ shifts, hours, closures, staff: { id, kind, status }[], from, to })` в
+- **Чистое правило.** `resolveWorkShifts({ shifts, week, overrides, staff: { id, kind, status }[], from, to })` в
   `staff/rules` строит `WorkShift[]` без базы. `effectiveShifts` читает сырьё и вызывает его. Проверка конфликтов
   часов (4.3) вызывает `StaffService.previewWorkShifts(locationId, draft, from, to)`: то же правило, но часы или
-  закрытие из черновика вместо базы.
+  особые часы из черновика вместо базы.
 
 | Потребитель | Сейчас | Станет |
 | --- | --- | --- |
@@ -465,7 +471,7 @@ effectiveShifts(locationId, staffIds, from, to, opts?: { tx?; fresh? }): Promise
 | `staff-schedule-ending.cron`, `endingSchedules`, `listScheduleFlags` | смены людей, cron читает `prisma.staff` сам | cron переходит на `endingSchedules`; все три - `PEOPLE` |
 | `payroll` почасовая | сырые смены | без изменений, только люди |
 
-- **Кэш.** `STAFF_SCHEDULE_CACHE` хранит сырьё: смены, версии часов, закрытия. Вид и статус исполнителей
+- **Кэш.** `STAFF_SCHEDULE_CACHE` хранит сырьё: смены, неделю и особые часы. Вид и статус исполнителей
   `WorkShift` берёт из кэша справочника записи (`staffDirectory`, его уже читает `AvailabilityLoader`), без
   лишнего запроса на каждый слот. Архив исполнителя сбрасывает справочник, поэтому устаревшей смены не будет. Свежий
   путь (`fresh: true`) берёт только `ACTIVE` из базы.
@@ -490,16 +496,17 @@ effectiveShifts(locationId, staffIds, from, to, opts?: { tx?; fresh? }): Promise
 - Новые часы и закрытия не трогают существующие записи. Запись вне новых часов остаётся и видна в календаре на
   закрытом фоне, как сейчас запись вне смены.
 - Перед сохранением кабинет спрашивает конфликты: `POST /locations/:id/hours/conflicts` (раздел 8.2) отдаёт число
-  будущих записей ресурсов, которые окажутся вне часов или в закрытии. Экран показывает «3 записи вне новых часов.
-  Они останутся, перенесите их в календаре». Отмены нет: часы не повод отменять гостей.
+  будущих записей, которые окажутся вне часов или в закрытии, и первые 20 из них. Окно показывает «3 записи окажутся
+  вне часов работы», список и «Записи останутся. Перенесите их в календаре.» Отмены нет: часы не повод отменять
+  гостей.
 - Проверка конфликтов читает и записи, и смены, поэтому живёт выше обоих модулей: `HoursConflictService` в
   `OccupancyModule`, который получает импорт `StaffModule` (цикла нет: Staff не знает про Occupancy). Он берёт
   `StaffService.previewWorkShifts` по черновику и будущие строки ресурсов из `BookingOccupancyModule`.
   `LocationModule` о записях не знает.
-- **Сохранение часов.** `PUT /hours` берёт `Location` `FOR UPDATE` (в «Lock order» - перед строками записей, как
-  остальные правки филиала), затем пишет версию. Две одновременные правки идут по очереди, без 500 на ключе.
-  Более поздние запланированные версии заменяются новой (часы задаются целиком), ответ перечисляет их даты в
-  `replaced`, кабинет пишет «Часы с 1 февраля заменены». Отдельного 409 и повторного запроса нет.
+- **Сохранение часов.** Неделя и особые часы правятся одной формой и сохраняются одним `PUT /hours` целиком: берёт
+  `Location` `FOR UPDATE` (в «Lock order» - перед строками записей, как остальные правки филиала), заменяет неделю и
+  будущие и текущие особые часы. Прошедшие особые часы не трогает и не отдаёт. Две одновременные правки идут по
+  очереди, без 500 на ключе.
 
 ### 4.4 Публичная часть
 
@@ -736,30 +743,23 @@ interface QuoteLineRequest {
 | `PUT /staff/:id/shifts` | то же; у ресурса - «свои часы на дату» | `Write(STAFF)` |
 | `PUT /staff-shifts` (многим) | только люди: ресурс в списке - 400 `STAFF_SHIFTS_RESOURCE` | `Write(STAFF)` |
 
-### 8.2 Часы и закрытия `locations/:locationId`
+### 8.2 Часы филиала `locations/:locationId`
 
 | Метод | Тело / ответ | Право |
 | --- | --- | --- |
-| `GET /hours` | `{ current: { effectiveFrom, days: [{ weekday: 1..7, open: "12:00", close: "24:00" }] }, next: { effectiveFrom, days } \| null }`; дня нет - закрыто | `Read(LOCATION)` |
-| `PUT /hours` | `{ effectiveFrom?: "YYYY-MM-DD", days }`, весь список целиком (пустой - закрыто всю неделю); без даты - с сегодня по часам филиала; дата в прошлом - 400; ответ `{ replaced: string[] }` - даты заменённых поздних версий | `Write(LOCATION_SETTINGS)` |
-| `POST /hours/conflicts` | тело: `{ effectiveFrom?, days }` или `{ closure: { dateFrom, dateTo } }`; ответ `{ bookings: number, firstDate: string \| null }`. POST, потому что тело - черновик часов, а не фильтр | `Write(LOCATION_SETTINGS)` |
-| `GET /closures` | будущие и текущие закрытия, по `dateFrom`; не больше 100, без страниц | `Read(LOCATION)` |
-| `POST /closures` | `{ dateFrom, dateTo, reason? }` | `Write(LOCATION_SETTINGS)` |
-| `DELETE /closures/:id` | 204; удаляет по `{ id, locationId }`, чужое закрытие - 404 | `Write(LOCATION_SETTINGS)` |
+| `GET /hours` | `{ week: [{ weekday: 1..7, open: "12:00", close: "24:00" }], overrides: [{ id, dateFrom, dateTo \| null, label \| null, days }] }`; дня нет - закрыто; особые часы - текущие и будущие, по `dateFrom` | `Read(LOCATION)` |
+| `PUT /hours` | `{ week, overrides: [{ id?, dateFrom, dateTo?, label?, days }] }`, всё целиком: особые часы без `id` создаются, отсутствующие удаляются | `Write(LOCATION_SETTINGS)` |
+| `POST /hours/conflicts` | тело как у `PUT /hours` (черновик); ответ `{ total: number, bookings: [{ id, date, start, end, resourceName, clientName }] }`, первые 20 по времени; окно подтверждения показывает их списком. POST, потому что тело - черновик, а не фильтр | `Write(LOCATION_SETTINGS)` |
 
 Ошибки:
 
-- 400 `LOCATION_HOURS_INVALID` - формат, повтор дня недели, `close <= open`, `close > 24:00`. Формат `HH:mm`
-  окончательный: после ночного этапа `close <= open` будет значить «до следующего дня» без смены API, сегодня такой
-  ответ - 400;
-- 400 `LOCATION_CLOSURE_INVALID` - `dateFrom > dateTo`, дольше 366 дней, `dateTo` в прошлом.
+- 400 `LOCATION_HOURS_INVALID` - формат, повтор дня недели, `close <= open`, `close > 24:00`, `dateTo < dateFrom`,
+  `dateTo` в прошлом, больше 50 особых часов. Формат `HH:mm` окончательный: после ночного этапа `close <= open`
+  будет значить «до следующего дня» без смены API, сегодня такой ответ - 400.
 
-Закрытия могут пересекаться: действует их объединение, ошибки пересечения нет. Ещё одно закрытие на ту же дату
-безвредно, а запрет заставил бы администратора править чужое.
-
-Правки пишут аудит `LOCATION_HOURS_UPDATED`, `LOCATION_CLOSURE_CREATED`, `LOCATION_CLOSURE_DELETED` и сбрасывают
-кэш расписания. Публичный `LocationPublicResponseDto` получает `hours` и ближайшее закрытие в окне записи
-(`closures: [{ dateFrom, dateTo }]`), чтобы страница написала «31 декабря закрыто».
+Правки пишут аудит `LOCATION_HOURS_UPDATED` (до и после) и сбрасывают кэш расписания. Публичный
+`LocationPublicResponseDto` получает `hours` (неделя) и особые часы в окне записи
+(`overrides: [{ dateFrom, dateTo, closed }]`), чтобы страница написала «31 декабря - 1 января закрыто».
 
 ### 8.3 Услуги `locations/:locationId/services`
 
@@ -840,8 +840,8 @@ interface QuoteLineRequest {
 Юнит (чистые правила и движок):
 
 1. Словарь: все поля, род, счёт `1/2/5/11/21/22`, снимок фраз для 20 слов.
-2. `effectiveShifts`: человек (смена или ничего), ресурс (своя смена > закрытие > часы > ничего), день без часов,
-   закрытие диапазоном, `close = 24:00`, переход на летнее время в дне (часы - местные).
+2. `effectiveShifts`: человек (смена или ничего; закрытый филиал - ничего), ресурс (своя смена > особые часы > неделя >
+   ничего), день без часов, закрытие диапазоном, `close = 24:00`, переход на летнее время в дне (часы - местные).
 3. Цена по отрезкам: без правил; наценка процентом через границу (17-19, вечер с 18 - 57,50); наценка суммой за
    час; две наценки; эксклюзивный праздник на дате отрезка; акция «до 16:00 -20%» на части строки; акция
    «от 180 минут»; гости сверх включённых с вечерней наценкой; округление один раз на строке (три отрезка по 20
@@ -854,7 +854,7 @@ interface QuoteLineRequest {
 7. `coverage`: правило покрывает часть строки - наценка, акция, «Проверка цены», промокод и минимальная сумма
    видят одни и те же отрезки.
 8. Слоты у закрытия: игра 22:00-24:00 с уборкой 10 минут предлагается и проходит под блокировкой; 22:30-24:30 нет.
-9. Часы с `effectiveFrom`: до даты действуют старые, с даты новые; кэш собирает смену по текущему виду и статусу.
+9. Выбор особых часов: бессрочные «с 12 января» действуют с даты; праздник с поздней `dateFrom` внутри них перекрывает; при равной `dateFrom` побеждают ограниченные; кэш собирает смену по текущему виду и статусу.
 10. Спеки-сторожа: `staff-scope.spec.ts` (каждый публичный метод `StaffService` в группе) и
     табличный e2e 11.
 
@@ -893,7 +893,7 @@ e2e (`TEST_DATABASE_URL`):
 
 ### 9.1 Права и наблюдаемость
 
-- Новые маршруты (`/hours`, `/hours/conflicts`, `/closures`, `/staff-insights/resources`) вносятся в
+- Новые маршруты (`/hours`, `/hours/conflicts`, `/staff-insights/resources`) вносятся в
   `permission-registry` и в `docs/architecture/rbac-permissions-map.md` (рядом со `staff-insights`, `:757-764`);
   спек реестра падает без них.
 - Публичные ответы не отдают у ресурса ничего, кроме `id`, имени, описания и фото: полей людей у ресурса нет по
@@ -925,7 +925,7 @@ e2e (`TEST_DATABASE_URL`):
    `BusinessType`. Отдельный проход «мастер» → «сотрудник» в кабинете - во фронте.
 2. **Вид исполнителя:** `Staff.kind`, `Service.performerKind`, `BookingItem.staffKind`, `StaffScope` и фильтр людей
    во всех модулях раздела 3.3, тест «ресурс невидим», запрет входа, зарплаты и продавца.
-3. **Часы:** версии часов, `LocationClosure`, `StaffShift` на минутах, `WorkShift` и `effectiveShifts`, перевод
+3. **Часы:** неделя и особые часы, `StaffShift` на минутах, `WorkShift` и `effectiveShifts`, перевод
    всех потребителей, публикация и запуск, кэш, конфликты.
 4. **Почасовая цена:** поля услуги, длительность в API, отрезки в движке, `minDurationMinutes`, запреты комплекса и
    абонемента, импорт, стартовый каталог.
