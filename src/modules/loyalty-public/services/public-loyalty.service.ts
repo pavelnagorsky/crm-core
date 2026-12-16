@@ -9,7 +9,7 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { BookingPagesService } from '../../booking-channels/services/booking-pages.service.js';
+import { BookingPageLinksService } from '../../booking-channels/services/booking-page-links.service.js';
 import { BrandService } from '../../brand/services/brand.service.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
 import { LocationService } from '../../location/services/location.service.js';
@@ -37,7 +37,7 @@ export class PublicLoyaltyService {
     private readonly abonements: AbonementPublicReadsService,
     private readonly locations: LocationService,
     private readonly brands: BrandService,
-    private readonly bookingPages: BookingPagesService,
+    private readonly bookingLinks: BookingPageLinksService,
     private readonly clients: ClientsService,
     private readonly phoneTokens: PhoneTokenService,
     private readonly bonusProgram: BonusProgramFacade,
@@ -172,7 +172,7 @@ export class PublicLoyaltyService {
     ).filter((location) =>
       this.loyalty.isValidAtLocation(account, location.id),
     );
-    const slugs = await this.bookingPages.publishedSlugsByLocation(
+    const links = await this.bookingLinks.pathsByLocation(
       brandLocations
         .filter(
           (location) => location.bookingVisibility === BookingVisibility.PUBLIC,
@@ -185,7 +185,7 @@ export class PublicLoyaltyService {
       city: location.city,
       addressLine: location.addressLine,
       phone: location.phone,
-      bookingPageSlug: slugs.get(location.id) ?? null,
+      bookingPagePath: links.get(location.id)?.path ?? null,
     }));
   }
 }

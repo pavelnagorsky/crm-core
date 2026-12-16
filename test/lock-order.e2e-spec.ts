@@ -29,6 +29,10 @@ import { InventoryFacade } from '../src/modules/inventory/inventory.facade.js';
 import { OrderCreationService } from '../src/modules/orders/services/order-creation.service.js';
 import { OrderPricingPreviewService } from '../src/modules/orders/services/order-pricing-preview.service.js';
 import { TimeUtils } from '../src/shared/time/time.utils.js';
+import { authorizeTestToken } from '../src/modules/auth/testing/factories/token-payload.factory.js';
+import { SaveBookingPageDto } from '../src/modules/booking-channels/dto/save-booking-page.dto.js';
+import { BookingPagesService } from '../src/modules/booking-channels/services/booking-pages.service.js';
+import { plainToInstance } from 'class-transformer';
 
 /**
  * The lock order (CLAUDE.md, «Lock order») against a real PostgreSQL: writes that used to
@@ -40,6 +44,8 @@ import { TimeUtils } from '../src/shared/time/time.utils.js';
  *   it wrote the number to the Brand row.
  * - A booking edit locked the abonements and then the limits, a create the other way round.
  * - Adding and removing a service (P2) takes the same order as any edit.
+ * - A booking page write takes the brand page limits and then the page row; the draft page of a
+ *   location takes the location subject lock and then the same limits (docs/booking-network-tech.md).
  * The spec makes its own brand and removes it in afterAll; the app runs as API only.
  */
 const url = process.env.TEST_DATABASE_URL;
@@ -543,5 +549,47 @@ describe.skipIf(!url)('Lock order on PostgreSQL', () => {
     );
     expect(failures).toEqual([]);
     expect(retries).toEqual([]);
+  }, 120_000);
+
+  it('edits a booking page while the draft page of its location is checked, without a deadlock', async () => {
+    const pages = app.get(BookingPagesService);
+    const token = authorizeTestToken({
+      sub: 'user-1',
+      role: 'USER',
+      brandMemberships: [],
+      locationMemberships: [
+        { locationId: world.locationId, brandId: world.brandId, role: 'OWNER' },
+      ],
+    } as never);
+    const dto = (title: string) =>
+      plainToInstance(SaveBookingPageDto, {
+        title,
+        heading: null,
+        slug: `${MARK}-page`,
+        tagline: '',
+        html: '',
+        metaTitle: '',
+        metaDescription: '',
+        coverFileId: null,
+        form: {
+          paletteId: 'INK',
+          customPalette: null,
+          headline: 'Запись',
+          caption: '',
+          showStaff: true,
+          showBranding: true,
+        },
+      });
+    const page = await pages.create(world.locationId, dto('page'), token, actor);
+    const failures = await settle(
+      Array.from({ length: ROUNDS }, (_, round) => () => [
+        pages.update(world.locationId, page.id, dto(`page ${round}`), token, actor),
+        pages.createDraft(world.locationId, actor),
+        pages.update(world.locationId, page.id, dto(`page ${round} b`), token, actor),
+      ]),
+    );
+    expect(failures).toEqual([]);
+    expect(retries).toEqual([]);
+    expect(await db.bookingPage.count({ where: { locationId: world.locationId } })).toBe(1);
   }, 120_000);
 });

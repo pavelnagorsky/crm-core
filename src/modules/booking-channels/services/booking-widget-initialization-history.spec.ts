@@ -1,3 +1,4 @@
+import { tokenPayload } from '../../auth/testing/factories/token-payload.factory.js';
 import { BookingWidgetsController } from '../controllers/booking-widgets.controller.js';
 import { BookingWidgetsService } from './booking-widgets.service.js';
 
@@ -24,6 +25,8 @@ function fixture() {
   };
   const service = new BookingWidgetsService(
     db as never,
+    {} as never,
+    {} as never,
     {} as never,
     {} as never,
   );
@@ -70,20 +73,23 @@ describe('Widget initialization history', () => {
     expect(history.deleteMany).not.toHaveBeenCalled();
   });
 
-  it('loads history in the location-scoped list query without per-widget reads', async () => {
+  it('loads history in the list query of widgets reachable from the location without per-widget reads', async () => {
     const { service, db, history } = fixture();
     await service.list('location');
     expect(db.bookingWidget.findMany).toHaveBeenCalledExactlyOnceWith({
       where: expect.objectContaining({
-        locationId: 'location',
         location: expect.any(Object),
+        OR: [
+          { locationId: 'location' },
+          { locations: { some: expect.objectContaining({ locationId: 'location' }) } },
+        ],
       }),
       orderBy: { updatedAt: 'desc' },
-      include: {
+      include: expect.objectContaining({
         initializationHistory: {
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         },
-      },
+      }),
     });
     expect(history.findMany).not.toHaveBeenCalled();
   });
@@ -95,34 +101,35 @@ describe('Widget initialization history', () => {
       id: 'widget',
       locationId: 'location',
       palette: 'INK',
+      location: { id: 'location', name: 'Центр', bookingSlug: 'centr', city: null, addressLine: null },
+      locations: [],
       initializationHistory: [
         { id: 1, widgetId: 'widget', createdAt, url: 'https://site.example/' },
       ],
     };
     db.bookingWidget.findMany.mockResolvedValue([record] as never);
     db.bookingWidget.findFirst.mockResolvedValue(record);
+    const context = { pagePaths: new Map(), readable: new Set() };
     const controller = new BookingWidgetsController(service, {
-      forWidgets: vi.fn().mockResolvedValue(new Map()),
+      forWidgets: vi.fn().mockResolvedValue(new Map([['widget', context]])),
     } as never);
-    const response = await controller.list('location');
+    const token = tokenPayload();
+    const response = await controller.list('location', token);
     expect(response.responseValue?.[0].initializationHistory).toEqual([
       { createdAt, url: 'https://site.example/' },
     ]);
-    const detail = await controller.findById('location', 'widget');
+    const detail = await controller.findById('location', 'widget', token);
     expect(detail.responseValue?.initializationHistory).toEqual([
       { createdAt, url: 'https://site.example/' },
     ]);
     expect(db.bookingWidget.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
-          locationId: 'location',
-          id: 'widget',
-        }),
-        include: {
+        where: expect.objectContaining({ id: 'widget' }),
+        include: expect.objectContaining({
           initializationHistory: {
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           },
-        },
+        }),
       }),
     );
     expect(BookingWidgetsController.prototype).not.toHaveProperty(

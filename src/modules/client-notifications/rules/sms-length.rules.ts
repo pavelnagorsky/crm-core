@@ -103,8 +103,8 @@ export function worstCaseCertificateText(
 
 /**
  * The text about an abonement with the longest values it may get: a name of the reserve length,
- * the longest count of visits ("200 визитов"), a full date and a link of the real length (the
- * link goes to the booking page, which is no longer than a short link plus its address).
+ * the longest count of visits ("200 визитов"), a full date and the real booking link of the
+ * location (a network page address is longer than a short link).
  */
 export function worstCaseAbonementText(
   template: string,
@@ -115,14 +115,15 @@ export function worstCaseAbonementText(
     name: 'Ж'.repeat(SMS_ABONEMENT_NAME_RESERVE),
     visits: '200 визитов',
     validUntil: '00.00.0000',
-    link: context.link,
+    link: context.bookingPageLink,
   });
 }
 
 /**
  * The text about bonuses with the longest values it may get: the longest of a bonus count with its
  * noun and a money label for {amount}, a seven-digit balance, a level name of the reserve length, a
- * fractional discount, a first name of the client name reserve, a full date, the real link.
+ * fractional discount, a first name of the client name reserve, a full date, the real booking link
+ * of the location.
  */
 export function worstCaseBonusText(
   template: string,
@@ -139,7 +140,7 @@ export function worstCaseBonusText(
     level: 'Ж'.repeat(SMS_LEVEL_NAME_RESERVE),
     reward: 'скидка 99,99% на услуги',
     friend: CLIENT_NAME_WORST,
-    link: context.link,
+    link: context.bookingPageLink,
   });
 }
 

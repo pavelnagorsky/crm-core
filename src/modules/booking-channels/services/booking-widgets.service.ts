@@ -31,7 +31,27 @@ import {
   publishedAtFor,
 } from './booking-channel-publish.service.js';
 import { rethrowPrisma } from '../utils/rethrow-prisma.js';
+import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
+import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
+import { withSubjectLock } from '../../domain-events/with-subject-lock.js';
+import { LocationService } from '../../location/services/location.service.js';
+import {
+  BOOKING_WIDGET_INCLUDE,
+  BOOKING_WIDGET_WITH_HISTORY_INCLUDE,
+} from '../constants/booking-channel-includes.js';
+import { BOOKING_WIDGET_TITLE_INDEX } from '../constants/channel-unique-indexes.js';
+import { BookingWidgetWithLocations } from '../interfaces/booking-widget-with-locations.interface.js';
+import { ChannelMembersService } from './channel-members.service.js';
+import { BookingWidgetAuditSnapshot } from '../interfaces/booking-widget-audit-snapshot.interface.js';
 
+type Tx = Prisma.TransactionClient;
+
+type BookingWidgetWithBrand = BookingWidget & { location: { brandId: string } };
+
+/**
+ * Booking widgets: a widget belongs to its own location; «Филиалы» adds other locations of the
+ * brand (docs/booking-network-api.md, 3.3). The location of the cabinet route only finds it.
+ */
 @Injectable()
 export class BookingWidgetsService {
   private readonly logger = new Logger(BookingWidgetsService.name);
@@ -40,34 +60,31 @@ export class BookingWidgetsService {
     private readonly db: DatabaseService,
     private readonly publishService: BookingChannelPublishService,
     private readonly publisher: DomainEventPublisher,
+    private readonly locations: LocationService,
+    private readonly members: ChannelMembersService,
   ) {}
 
+  /** Widgets of the location and widgets with it among their locations. */
   async list(
     locationId: string,
   ): Promise<BookingWidgetWithInitializationHistory[]> {
     return this.db.bookingWidget.findMany({
-      where: { location: ACTIVE_LOCATION_WHERE, locationId },
+      where: this.reachableFrom(locationId),
       orderBy: { updatedAt: 'desc' },
-      include: {
-        initializationHistory: {
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        },
-      },
+      include: BOOKING_WIDGET_WITH_HISTORY_INCLUDE,
     });
   }
 
+  /** A widget of the location or with it among its locations; 404 otherwise. */
   async findInLocation(
     locationId: string,
     widgetId: string,
-  ): Promise<BookingWidget> {
+  ): Promise<BookingWidgetWithLocations> {
     const widget = await this.db.bookingWidget.findFirst({
-      where: { location: ACTIVE_LOCATION_WHERE, id: widgetId, locationId },
+      where: { id: widgetId, ...this.reachableFrom(locationId) },
+      include: BOOKING_WIDGET_INCLUDE,
     });
-    if (!widget)
-      throw new AppException(
-        ErrorCode.BOOKING_WIDGET_NOT_FOUND,
-        HttpStatus.NOT_FOUND,
-      );
+    if (!widget) throw this.notFound();
     return widget;
   }
 
@@ -77,69 +94,61 @@ export class BookingWidgetsService {
     widgetId: string,
   ): Promise<BookingWidgetWithInitializationHistory> {
     const widget = await this.db.bookingWidget.findFirst({
-      where: { location: ACTIVE_LOCATION_WHERE, id: widgetId, locationId },
-      include: {
-        initializationHistory: {
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        },
-      },
+      where: { id: widgetId, ...this.reachableFrom(locationId) },
+      include: BOOKING_WIDGET_WITH_HISTORY_INCLUDE,
     });
-    if (!widget)
-      throw new AppException(
-        ErrorCode.BOOKING_WIDGET_NOT_FOUND,
-        HttpStatus.NOT_FOUND,
-      );
+    if (!widget) throw this.notFound();
     return widget;
   }
 
   async create(
     locationId: string,
     dto: SaveBookingWidgetDto,
+    token: TokenPayloadDto,
     actor: AuditActor,
-  ): Promise<BookingWidget> {
-    if (dto.status === BookingChannelStatus.PUBLISHED) {
+  ): Promise<BookingWidgetWithLocations> {
+    if (dto.status === BookingChannelStatus.PUBLISHED)
       await this.publishService.assertTransition(
         locationId,
         BookingChannelStatus.DRAFT,
         dto.status,
       );
-    }
-    await this.assertTitleAvailable(locationId, dto.title);
     try {
-      const widget = await this.db.$transaction(async (tx) => {
-        const created = await tx.bookingWidget.create({
-          data: {
-            locationId,
-            ...this.content(dto),
-            showBranding: lockedShowBranding(
-              actor,
-              dto.form.showBranding,
-              null,
-            ),
-            publishedAt: publishedAtFor(dto.status),
-          },
-        });
-        await this.record(
-          tx,
-          BookingWidgetCreated,
-          { widgetId: created.id },
-          AuditEvent.BOOKING_WIDGET_CREATED,
-          null,
-          created,
-          actor,
-        );
-        return created;
-      });
+      const widget = await withTransactionRetry('booking-widget.create', () =>
+        this.db.$transaction(async (tx) => {
+          const { brandId } = await this.locations.findById(locationId, tx);
+          const names = await this.members.activeBrandLocations(brandId);
+          const memberIds = this.requestedMembers(locationId, dto.locationIds ?? [locationId], names);
+          this.members.assertCanManage(token, memberIds);
+          await this.assertTitleAvailable(tx, locationId, dto.title);
+          const created = await tx.bookingWidget.create({
+            data: {
+              locationId,
+              ...this.content(dto),
+              showBranding: lockedShowBranding(actor, dto.form.showBranding, null),
+              publishedAt: publishedAtFor(dto.status),
+            },
+          });
+          await this.members.replaceWidgetMembers(tx, created.id, memberIds);
+          const saved = await this.reload(tx, created.id);
+          await this.record(
+            tx,
+            BookingWidgetCreated,
+            { widgetId: created.id },
+            AuditEvent.BOOKING_WIDGET_CREATED,
+            null,
+            { widget: saved, locationNames: this.namesOrNull(memberIds, names) },
+            actor,
+          );
+          return saved;
+        }),
+      );
       this.logger.log(
         `booking widget created: id=${widget.id} locationId=${locationId}`,
       );
       return widget;
     } catch (error: unknown) {
-      rethrowPrisma(
-        error,
-        ErrorCode.BOOKING_WIDGET_TITLE_EXISTS,
-        ErrorCode.BOOKING_WIDGET_NOT_FOUND,
-      );
+      rethrowPrisma(error, BOOKING_WIDGET_TITLE_INDEX, ErrorCode.BOOKING_WIDGET_NOT_FOUND);
     }
   }
 
@@ -147,54 +156,56 @@ export class BookingWidgetsService {
     locationId: string,
     widgetId: string,
     dto: SaveBookingWidgetDto,
+    token: TokenPayloadDto,
     actor: AuditActor,
-  ): Promise<BookingWidget> {
-    const old = await this.findInLocation(locationId, widgetId);
-    if (old.status !== dto.status) {
-      await this.publishService.assertTransition(
-        locationId,
-        old.status,
-        dto.status,
-      );
-    }
-    await this.assertTitleAvailable(locationId, dto.title, widgetId);
+  ): Promise<BookingWidgetWithLocations> {
+    const found = await this.findInLocation(locationId, widgetId);
+    const ownerId = found.locationId;
+    if (found.status !== dto.status)
+      await this.publishService.assertTransition(ownerId, found.status, dto.status);
     try {
-      const widget = await this.db.$transaction(async (tx) => {
-        const saved = await tx.bookingWidget.update({
-          where: { id: widgetId },
-          data: {
-            ...this.content(dto),
-            showBranding: lockedShowBranding(
-              actor,
-              dto.form.showBranding,
-              old.showBranding,
-            ),
-            ...(old.status !== dto.status
-              ? { publishedAt: publishedAtFor(dto.status) }
-              : {}),
-          },
-        });
-        await this.record(
-          tx,
-          BookingWidgetUpdated,
-          { widgetId },
-          AuditEvent.BOOKING_WIDGET_UPDATED,
-          old,
-          saved,
-          actor,
-        );
-        return saved;
-      });
+      const widget = await withTransactionRetry('booking-widget.update', () =>
+        this.db.$transaction(async (tx) => {
+          const old = await this.lockWidget(tx, widgetId);
+          const oldMembers = await this.currentMembers(tx, old);
+          const names = await this.members.activeBrandLocations(found.location.brandId);
+          const memberIds =
+            dto.locationIds === undefined
+              ? oldMembers
+              : this.requestedMembers(ownerId, dto.locationIds, names);
+          this.members.assertCanManage(token, [...oldMembers, ...memberIds]);
+          await this.assertTitleAvailable(tx, ownerId, dto.title, widgetId);
+          await tx.bookingWidget.update({
+            where: { id: widgetId },
+            data: {
+              ...this.content(dto),
+              showBranding: lockedShowBranding(actor, dto.form.showBranding, old.showBranding),
+              ...(old.status !== dto.status
+                ? { publishedAt: publishedAtFor(dto.status) }
+                : {}),
+            },
+          });
+          if (dto.locationIds !== undefined)
+            await this.members.replaceWidgetMembers(tx, widgetId, memberIds);
+          const saved = await this.reload(tx, widgetId);
+          await this.record(
+            tx,
+            BookingWidgetUpdated,
+            { widgetId },
+            AuditEvent.BOOKING_WIDGET_UPDATED,
+            { widget: old, locationNames: this.namesOrNull(oldMembers, names) },
+            { widget: saved, locationNames: this.namesOrNull(memberIds, names) },
+            actor,
+          );
+          return saved;
+        }),
+      );
       this.logger.log(
         `booking widget updated: id=${widgetId} locationId=${locationId}`,
       );
       return widget;
     } catch (error: unknown) {
-      rethrowPrisma(
-        error,
-        ErrorCode.BOOKING_WIDGET_TITLE_EXISTS,
-        ErrorCode.BOOKING_WIDGET_NOT_FOUND,
-      );
+      rethrowPrisma(error, BOOKING_WIDGET_TITLE_INDEX, ErrorCode.BOOKING_WIDGET_NOT_FOUND);
     }
   }
 
@@ -202,30 +213,32 @@ export class BookingWidgetsService {
     locationId: string,
     widgetId: string,
     status: BookingChannelStatus,
+    token: TokenPayloadDto,
     actor: AuditActor,
-  ): Promise<BookingWidget> {
-    const widget = await this.findInLocation(locationId, widgetId);
-    await this.publishService.assertTransition(
-      locationId,
-      widget.status,
-      status,
+  ): Promise<BookingWidgetWithLocations> {
+    const found = await this.findInLocation(locationId, widgetId);
+    await this.publishService.assertTransition(found.locationId, found.status, status);
+    const updated = await withTransactionRetry('booking-widget.status', () =>
+      this.db.$transaction(async (tx) => {
+        const old = await this.lockWidget(tx, widgetId);
+        this.members.assertCanManage(token, await this.currentMembers(tx, old));
+        await tx.bookingWidget.update({
+          where: { id: widgetId },
+          data: { status, publishedAt: publishedAtFor(status) },
+        });
+        const saved = await this.reload(tx, widgetId);
+        await this.record(
+          tx,
+          BookingWidgetStatusChanged,
+          { widgetId, status },
+          AuditEvent.BOOKING_WIDGET_STATUS_CHANGED,
+          { widget: old, locationNames: null },
+          { widget: saved, locationNames: null },
+          actor,
+        );
+        return saved;
+      }),
     );
-    const updated = await this.db.$transaction(async (tx) => {
-      const saved = await tx.bookingWidget.update({
-        where: { id: widgetId },
-        data: { status, publishedAt: publishedAtFor(status) },
-      });
-      await this.record(
-        tx,
-        BookingWidgetStatusChanged,
-        { widgetId, status },
-        AuditEvent.BOOKING_WIDGET_STATUS_CHANGED,
-        widget,
-        saved,
-        actor,
-      );
-      return saved;
-    });
     this.logger.log(
       `booking widget status: id=${widgetId} locationId=${locationId} status=${status}`,
     );
@@ -235,39 +248,84 @@ export class BookingWidgetsService {
   async delete(
     locationId: string,
     widgetId: string,
+    token: TokenPayloadDto,
     actor: AuditActor,
   ): Promise<void> {
-    const old = await this.findInLocation(locationId, widgetId);
-    await this.db.$transaction(async (tx) => {
-      await tx.bookingWidget.delete({ where: { id: widgetId } });
-      await this.record(
-        tx,
-        BookingWidgetDeleted,
-        { widgetId },
-        AuditEvent.BOOKING_WIDGET_DELETED,
-        old,
-        null,
-        actor,
-      );
-    });
+    await this.findInLocation(locationId, widgetId);
+    await withTransactionRetry('booking-widget.delete', () =>
+      this.db.$transaction(async (tx) => {
+        const old = await this.lockWidget(tx, widgetId);
+        this.members.assertCanManage(token, await this.currentMembers(tx, old));
+        await tx.bookingWidget.delete({ where: { id: widgetId } });
+        await this.record(
+          tx,
+          BookingWidgetDeleted,
+          { widgetId },
+          AuditEvent.BOOKING_WIDGET_DELETED,
+          { widget: old, locationNames: null },
+          null,
+          actor,
+        );
+      }),
+    );
     this.logger.log(
       `booking widget deleted: id=${widgetId} locationId=${locationId}`,
     );
   }
 
-  async getPublished(widgetId: string): Promise<BookingWidget> {
+  /**
+   * A deleted location leaves the locations of every widget. A widget of the deleted location
+   * stays hidden with it, its locations untouched: the owner stays one of them. Synced to the
+   * current state, so a repeat changes nothing.
+   */
+  async removeDeletedLocation(tx: Tx, locationId: string, actor: AuditActor): Promise<void> {
+    const widgets = await tx.bookingWidget.findMany({
+      where: { locations: { some: { locationId } }, NOT: { locationId } },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+    for (const { id } of widgets) {
+      await withSubjectLock(tx, { type: AuditEntity.BOOKING_WIDGET, id });
+      const old = await this.lockWidget(tx, id, false);
+      if (!old) continue;
+      const rows = await tx.bookingWidgetLocation.findMany({
+        where: { widgetId: id },
+        orderBy: { sortOrder: 'asc' },
+        select: { locationId: true },
+      });
+      const allNames = await this.locations.findNames(rows.map((row) => row.locationId));
+      const active = await this.members.activeBrandLocations(old.location.brandId);
+      const before = rows
+        .map((row) => row.locationId)
+        .filter((memberId) => memberId === locationId || active.has(memberId));
+      await tx.bookingWidgetLocation.deleteMany({ where: { widgetId: id, locationId } });
+      const after = await this.members.widgetMemberIds(tx, id);
+      if (after.length < 2) await tx.bookingWidgetLocation.deleteMany({ where: { widgetId: id } });
+      await tx.bookingWidget.update({ where: { id }, data: { updatedAt: new Date() } });
+      const saved = await this.reload(tx, id);
+      await this.record(
+        tx,
+        BookingWidgetUpdated,
+        { widgetId: id },
+        AuditEvent.BOOKING_WIDGET_UPDATED,
+        { widget: old, locationNames: this.members.namesOf(before, allNames) },
+        { widget: saved, locationNames: this.members.namesOf(after, allNames) },
+        actor,
+      );
+    }
+  }
+
+  /** A published widget of an active location with its active members; 404 otherwise. */
+  async getPublished(widgetId: string): Promise<BookingWidgetWithLocations> {
     const widget = await this.db.bookingWidget.findFirst({
       where: {
         id: widgetId,
         status: BookingChannelStatus.PUBLISHED,
         location: ACTIVE_LOCATION_WHERE,
       },
+      include: BOOKING_WIDGET_INCLUDE,
     });
-    if (!widget)
-      throw new AppException(
-        ErrorCode.BOOKING_WIDGET_NOT_FOUND,
-        HttpStatus.NOT_FOUND,
-      );
+    if (!widget) throw this.notFound();
     return widget;
   }
 
@@ -296,15 +354,74 @@ export class BookingWidgetsService {
     });
   }
 
+  /** Widgets the cabinet of a location reaches: its own and those listing it, owner active. */
+  private reachableFrom(locationId: string): Prisma.BookingWidgetWhereInput {
+    return {
+      location: ACTIVE_LOCATION_WHERE,
+      OR: [
+        { locationId },
+        { locations: { some: { locationId, location: ACTIVE_LOCATION_WHERE } } },
+      ],
+    };
+  }
+
+  /** The checked list of a widget: its own location and other active locations of the brand. */
+  private requestedMembers(
+    ownerId: string,
+    requested: readonly string[],
+    names: ReadonlyMap<string, string>,
+  ): string[] {
+    return this.members.normalize({
+      ownerId,
+      requested,
+      activeBrandIds: new Set(names.keys()),
+      minimum: 1,
+    });
+  }
+
+  /** Active members of a widget with locations, its own location otherwise. */
+  private async currentMembers(tx: Tx, widget: BookingWidget): Promise<string[]> {
+    const members = await this.members.widgetMemberIds(tx, widget.id);
+    return members.length > 0 ? members : [widget.locationId];
+  }
+
+  private namesOrNull(ids: readonly string[], names: ReadonlyMap<string, string>): string | null {
+    return ids.length > 1 ? this.members.namesOf(ids, names) : null;
+  }
+
+  /** The widget row FOR UPDATE, read again in the transaction; 404 when it is gone (`required`). */
+  private async lockWidget(tx: Tx, widgetId: string): Promise<BookingWidgetWithBrand>;
+  private async lockWidget(tx: Tx, widgetId: string, required: false): Promise<BookingWidgetWithBrand | null>;
+  private async lockWidget(tx: Tx, widgetId: string, required = true): Promise<BookingWidgetWithBrand | null> {
+    await tx.$queryRaw`SELECT "id" FROM "BookingWidget" WHERE "id" = ${widgetId} FOR UPDATE`;
+    const widget = await tx.bookingWidget.findUnique({
+      where: { id: widgetId },
+      include: { location: { select: { brandId: true } } },
+    });
+    if (!widget && required) throw this.notFound();
+    return widget;
+  }
+
+  private reload(tx: Tx, widgetId: string): Promise<BookingWidgetWithLocations> {
+    return tx.bookingWidget.findUniqueOrThrow({
+      where: { id: widgetId },
+      include: BOOKING_WIDGET_INCLUDE,
+    });
+  }
+
+  private notFound(): AppException {
+    return new AppException(ErrorCode.BOOKING_WIDGET_NOT_FOUND, HttpStatus.NOT_FOUND);
+  }
+
   private async assertTitleAvailable(
-    locationId: string,
+    tx: Tx,
+    ownerId: string,
     title: string,
     widgetId?: string,
   ): Promise<void> {
-    const existing = await this.db.bookingWidget.findFirst({
+    const existing = await tx.bookingWidget.findFirst({
       where: {
-        location: ACTIVE_LOCATION_WHERE,
-        locationId,
+        locationId: ownerId,
         titleKey: title.trim().toLowerCase(),
         ...(widgetId ? { NOT: { id: widgetId } } : {}),
       },
@@ -341,11 +458,11 @@ export class BookingWidgetsService {
     event: DomainEventType<TData>,
     data: TData,
     eventType: AuditEvent,
-    before: BookingWidget | null,
-    after: BookingWidget | null,
+    before: BookingWidgetAuditSnapshot | null,
+    after: BookingWidgetAuditSnapshot | null,
     actor: AuditActor,
   ): Promise<void> {
-    const entity = after ?? before!;
+    const entity = (after ?? before!).widget;
     const fields = [
       'title',
       'status',
@@ -367,12 +484,14 @@ export class BookingWidgetsService {
       'buttonPosition',
       'buttonAppearance',
     ] as const satisfies readonly (keyof BookingWidget)[];
+    const snapshot = (item: BookingWidgetAuditSnapshot) => ({
+      ...auditSnapshot(item.widget, fields),
+      // Synthetic: the locations of a widget with two or more by name, «Филиалы» in the journal.
+      locationIds: item.locationNames,
+    });
     const changes =
       before && after
-        ? auditSnapshotChanges(
-            auditSnapshot(before, fields),
-            auditSnapshot(after, fields),
-          )
+        ? auditSnapshotChanges(snapshot(before), snapshot(after))
         : undefined;
     if (before && after && changes?.length === 0) return;
     await this.publisher.publish(tx, event, {

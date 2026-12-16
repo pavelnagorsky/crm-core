@@ -31,15 +31,17 @@ export class PublicBookingChannelEventsController {
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'Count a view or form open for a published booking page',
+    summary: 'Count an event of a published booking page',
+    description:
+      'VIEW and FORM_OPEN of a network root count only in the page totals; BRANCH_SELECT counts as a view of the picked location in its traffic stats (docs/booking-network-api.md, 4.4).',
   })
   @ApiOkResponse({ type: BaseResponseDto })
-  @ApiNotFoundResponse({ description: 'Published booking page not found' })
+  @ApiNotFoundResponse({ description: 'Published booking page not found, or the location is not one of its locations' })
   async recordPage(
     @Param('pageId', ParseUUIDPipe) pageId: string,
     @Body() dto: RecordBookingChannelEventDto,
   ): Promise<BaseResponseDto<null>> {
-    await this.stats.recordPage(pageId, dto.event, dto.traffic);
+    await this.stats.recordPage(pageId, dto.event, dto.locationId, dto.traffic);
     return BaseResponseDto.success(null);
   }
 
@@ -47,15 +49,17 @@ export class PublicBookingChannelEventsController {
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'Count a view or form open for a published booking widget',
+    summary: 'Count an event of a published booking widget',
+    description:
+      'VIEW and FORM_OPEN at the root of a widget with locations count only in the widget totals; BRANCH_SELECT counts as a view of the picked location in its traffic stats.',
   })
   @ApiOkResponse({ type: BaseResponseDto })
-  @ApiNotFoundResponse({ description: 'Published booking widget not found' })
+  @ApiNotFoundResponse({ description: 'Published booking widget not found, or the location is not one of its locations' })
   async recordWidget(
     @Param('widgetId', ParseUUIDPipe) widgetId: string,
     @Body() dto: RecordBookingChannelEventDto,
   ): Promise<BaseResponseDto<null>> {
-    await this.stats.recordWidget(widgetId, dto.event, dto.traffic);
+    await this.stats.recordWidget(widgetId, dto.event, dto.locationId, dto.traffic);
     return BaseResponseDto.success(null);
   }
 }

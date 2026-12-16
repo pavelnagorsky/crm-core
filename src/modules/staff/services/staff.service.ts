@@ -252,17 +252,28 @@ export class StaffService {
     };
   }
 
-  async hasShiftsFrom(locationId: string, today: string): Promise<boolean> {
-    return (await this.db.staffShift.count({
+  /**
+   * The locations with an active staff member's shift on or after the location's own today
+   * (`todayByLocation`: location id -> its date string).
+   */
+  async locationIdsWithShiftsFrom(
+    todayByLocation: ReadonlyMap<string, string>,
+  ): Promise<Set<string>> {
+    if (todayByLocation.size === 0) return new Set();
+    const rows = await this.db.staff.findMany({
       where: {
-        staff: {
+        locationId: { in: [...todayByLocation.keys()] },
+        location: ACTIVE_LOCATION_WHERE,
+        status: StaffStatus.ACTIVE,
+        OR: [...todayByLocation].map(([locationId, today]) => ({
           locationId,
-          location: ACTIVE_LOCATION_WHERE,
-          status: StaffStatus.ACTIVE,
-        },
-        date: { gte: TimeUtils.dateOnly(today) },
+          shifts: { some: { date: { gte: TimeUtils.dateOnly(today) } } },
+        })),
       },
-    })) > 0;
+      distinct: ['locationId'],
+      select: { locationId: true },
+    });
+    return new Set(rows.map((row) => row.locationId));
   }
 
   async endingSchedules(

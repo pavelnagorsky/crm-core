@@ -21,7 +21,6 @@ const regularExpressions = {
   // Characters LIKE treats as special: %, _ and the escape backslash
   likeSpecialChars: /[\\%_]/g,
   contactScheme: /^(?:https?:[\s\S]*|(?![a-z][a-z\d+.-]*:)[\s\S]*)$/i,
-  iframeStart: /^<iframe\b/i,
   time: /^([01]\d|2[0-3]):[0-5]\d$/,
   // Time of day, or 24:00 as the end of an interval
   timeOrDayEnd: /^(?:([01]\d|2[0-3]):[0-5]\d|24:00)$/,

@@ -364,7 +364,7 @@ describe.skipIf(!url)('mailing reports on PostgreSQL', () => {
 
       const live = await link();
       expect(await links.resolve(live.code)).toEqual({
-        slug: w.main.page!.slug,
+        path: w.main.page!.slug,
         serviceId: w.manicure.id,
         staffId: w.main.staff.id,
         promotion: { id: promo.id, code: 'VESNA' },
@@ -373,7 +373,7 @@ describe.skipIf(!url)('mailing reports on PostgreSQL', () => {
 
       const expired = await link({ expiresAt: new Date(NOW.getTime() - 1000) });
       expect(await links.resolve(expired.code)).toEqual({
-        slug: w.main.page!.slug,
+        path: w.main.page!.slug,
         serviceId: null,
         staffId: null,
         promotion: null,
@@ -386,11 +386,11 @@ describe.skipIf(!url)('mailing reports on PostgreSQL', () => {
       // The page of the link is no longer published: another published page of the location.
       const other = await seedPage(tx, w.main.location.id, BookingChannelStatus.PUBLISHED);
       await tx.bookingPage.update({ where: { id: w.main.page!.id }, data: { status: BookingChannelStatus.DRAFT } });
-      expect((await links.resolve(live.code)).slug).toBe(other.slug);
+      expect((await links.resolve(live.code)).path).toBe(other.slug);
       // The page was deleted: the link keeps its location.
       await tx.bookingPage.delete({ where: { id: w.main.page!.id } });
       expect((await tx.mailingLink.findUniqueOrThrow({ where: { code: live.code } })).bookingPageId).toBeNull();
-      expect((await links.resolve(live.code)).slug).toBe(other.slug);
+      expect((await links.resolve(live.code)).path).toBe(other.slug);
 
       await tx.bookingPage.update({ where: { id: other.id }, data: { status: BookingChannelStatus.DRAFT } });
       await expect(links.resolve(live.code)).rejects.toMatchObject({ errorCode: 'MAILING_LINK_NOT_FOUND' });

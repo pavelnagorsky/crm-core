@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BookingPageLinksModule } from '../booking-channels/booking-page-links.module.js';
 import { BookingClientTokenModule } from '../bookings/booking-client-token.module.js';
 import { JobQueueModule } from '../../shared/queue/job-queue.module.js';
 import { LocationModule } from '../location/location.module.js';
@@ -50,6 +51,7 @@ import { BookingReminderSender } from './subscribers/booking-reminder-sender.sub
     NotificationsModule,
     BookingClientTokenModule,
     JobQueueModule,
+    BookingPageLinksModule,
   ],
   controllers: [ClientNotificationsController],
   providers: [

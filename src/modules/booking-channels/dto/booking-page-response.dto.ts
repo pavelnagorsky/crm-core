@@ -1,8 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { FileResponseDto } from '../../../shared/dto/file-response.dto.js';
 import { BookingChannelStatus } from '../enums/booking-channel-status.enum.js';
-import { BookingChannelStats } from '../interfaces/booking-channel-stats.interface.js';
-import { BookingPageWithCover } from '../interfaces/booking-page-with-cover.interface.js';
+import { BookingPageScope } from '../enums/booking-page-scope.enum.js';
+import { BookingPageWithLocations } from '../interfaces/booking-page-with-locations.interface.js';
+import { ChannelResponseContext } from '../interfaces/channel-response-context.interface.js';
+import { channelLocations } from '../rules/channel-locations.js';
+import { ChannelLocationLabelDto } from './channel-location-label.dto.js';
 import {
   resolveBookingFormTheme,
   toBookingFormConfig,
@@ -18,8 +21,21 @@ export class BookingPageResponseDto {
   @ApiProperty({ type: () => BookingChannelStatsDto })
   stats: BookingChannelStatsDto;
 
-  @ApiProperty({ type: String })
+  @ApiProperty({
+    type: String,
+    description: 'The anchor: the location of a location page; one of the locations of a network page',
+  })
   locationId: string;
+
+  @ApiProperty({ enum: BookingPageScope, enumName: 'BookingPageScope' })
+  scope: BookingPageScope;
+
+  @ApiProperty({
+    type: () => ChannelLocationLabelDto,
+    isArray: true,
+    description: 'Active locations of the page in order; a location page has its own alone',
+  })
+  locations: ChannelLocationLabelDto[];
 
   @ApiProperty({ type: String })
   title: string;
@@ -70,13 +86,20 @@ export class BookingPageResponseDto {
   publishedAt: Date | null;
 
   static fromEntity(
-    page: BookingPageWithCover,
-    stats?: BookingChannelStats,
+    page: BookingPageWithLocations,
+    context: ChannelResponseContext,
   ): BookingPageResponseDto {
     const dto = new BookingPageResponseDto();
     dto.id = page.id;
-    dto.stats = new BookingChannelStatsDto(stats);
+    dto.stats = new BookingChannelStatsDto(
+      context.stats,
+      page.scope === BookingPageScope.NETWORK ? context.readable : null,
+    );
     dto.locationId = page.locationId;
+    dto.scope = page.scope;
+    dto.locations = channelLocations(page).map((location) =>
+      ChannelLocationLabelDto.from(location, context.pagePaths),
+    );
     dto.title = page.title;
     dto.heading = page.heading;
     dto.slug = page.slug;

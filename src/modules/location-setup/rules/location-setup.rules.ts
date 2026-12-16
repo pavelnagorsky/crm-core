@@ -1,4 +1,3 @@
-import { BookingPublishBlocker } from '../enums/booking-publish-blocker.enum.js';
 import { PageReadinessKey } from '../enums/page-readiness-key.enum.js';
 import { PageReadinessStatus } from '../enums/page-readiness-status.enum.js';
 import { SetupRecommendationLevel } from '../enums/setup-recommendation-level.enum.js';
@@ -38,19 +37,6 @@ export function recommendationStatus(
   if (done) return SetupRecommendationStatus.DONE;
   if (dismissed) return SetupRecommendationStatus.DISMISSED;
   return SetupRecommendationStatus.OPEN;
-}
-
-/** The first reason the publish check would refuse, the same order as `assertCanPublish`. */
-export function publishBlocker(facts: {
-  closed: boolean;
-  bookableServicesCount: number;
-  hasSchedule: boolean;
-}): BookingPublishBlocker | null {
-  if (facts.closed) return BookingPublishBlocker.CLOSED;
-  if (facts.bookableServicesCount === 0)
-    return BookingPublishBlocker.NO_SERVICES;
-  if (!facts.hasSchedule) return BookingPublishBlocker.NO_SCHEDULE;
-  return null;
 }
 
 export function pageReadiness(facts: PageReadinessFacts): PageReadinessItem[] {

@@ -1,27 +1,27 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { ErrorCodeEntry } from '../../../shared/interfaces/error-code-entry.interface.js';
 import { BookingsAggregatesService } from '../../bookings/aggregates/services/bookings-aggregates.service.js';
-import { BookingChannelEvent } from '../enums/booking-channel-event.enum.js';
 import { BookingChannel } from '../../bookings/enums/booking-channel.enum.js';
 import { BookingTrafficService } from '../../booking-traffic/services/booking-traffic.service.js';
 import { TrafficTouch } from '../../booking-traffic/interfaces/traffic-touch.interface.js';
+import { BookingChannelEvent } from '../enums/booking-channel-event.enum.js';
+import { BookingPageScope } from '../enums/booking-page-scope.enum.js';
 import { BookingChannelStats } from '../interfaces/booking-channel-stats.interface.js';
+import { ChannelEventTarget } from '../interfaces/channel-event-target.interface.js';
+import { ChannelWithLocations } from '../interfaces/channel-with-locations.interface.js';
+import { channelEventTarget } from '../rules/channel-event-target.js';
+import { channelLocationIds } from '../rules/channel-locations.js';
 import { BookingPagesService } from './booking-pages.service.js';
 import { BookingWidgetsService } from './booking-widgets.service.js';
 
-/** Page and widget totals keep views and form opens; the funnel steps are in the traffic stats only. */
-const CHANNEL_TOTAL_FIELD: Partial<
-  Record<BookingChannelEvent, 'views' | 'formOpens'>
-> = {
-  [BookingChannelEvent.VIEW]: 'views',
-  [BookingChannelEvent.FORM_OPEN]: 'formOpens',
-};
-
+/**
+ * Totals of pages and widgets and their public events (docs/booking-network-tech.md, 2.7). Totals
+ * are of the whole channel, whatever location of the cabinet reads them.
+ */
 @Injectable()
 export class BookingChannelStatsService {
   constructor(
@@ -32,77 +32,46 @@ export class BookingChannelStatsService {
     private readonly traffic: BookingTrafficService,
   ) {}
 
-  async forPages(
-    locationId: string,
-    ids: string[],
-  ): Promise<Map<string, BookingChannelStats>> {
+  async forPages(ids: string[]): Promise<Map<string, BookingChannelStats>> {
     if (!ids.length) return new Map();
     const [counters, counts] = await Promise.all([
-      this.db.bookingPageStats.findMany({
-        where: {
-          pageId: { in: ids },
-          page: { locationId, location: ACTIVE_LOCATION_WHERE },
-        },
-      }),
-      this.bookings.countCreatedByChannels(locationId, ids, []),
+      this.db.bookingPageStats.findMany({ where: { pageId: { in: ids } } }),
+      this.bookings.countCreatedByChannelLocations(ids, []),
     ]);
     const result = this.emptyStats(ids);
-    for (const row of counters) {
-      result.set(row.pageId, {
-        views: row.views,
-        formOpens: row.formOpens,
-        bookings: 0,
-      });
-    }
-    for (const row of counts) {
-      const stats = row.bookingPageId
-        ? result.get(row.bookingPageId)
-        : undefined;
-      if (stats) stats.bookings += row._count._all;
-    }
+    for (const row of counters) Object.assign(result.get(row.pageId)!, this.totals(row));
+    for (const row of counts)
+      if (row.bookingPageId)
+        this.addBookings(result.get(row.bookingPageId), row.locationId, row._count._all);
     return result;
   }
 
-  async forWidgets(
-    locationId: string,
-    ids: string[],
-  ): Promise<Map<string, BookingChannelStats>> {
+  async forWidgets(ids: string[]): Promise<Map<string, BookingChannelStats>> {
     if (!ids.length) return new Map();
     const [counters, counts] = await Promise.all([
-      this.db.bookingWidgetStats.findMany({
-        where: {
-          widgetId: { in: ids },
-          widget: { locationId, location: ACTIVE_LOCATION_WHERE },
-        },
-      }),
-      this.bookings.countCreatedByChannels(locationId, [], ids),
+      this.db.bookingWidgetStats.findMany({ where: { widgetId: { in: ids } } }),
+      this.bookings.countCreatedByChannelLocations([], ids),
     ]);
     const result = this.emptyStats(ids);
-    for (const row of counters) {
-      result.set(row.widgetId, {
-        views: row.views,
-        formOpens: row.formOpens,
-        bookings: 0,
-      });
-    }
-    for (const row of counts) {
-      const stats = row.bookingWidgetId
-        ? result.get(row.bookingWidgetId)
-        : undefined;
-      if (stats) stats.bookings += row._count._all;
-    }
+    for (const row of counters) Object.assign(result.get(row.widgetId)!, this.totals(row));
+    for (const row of counts)
+      if (row.bookingWidgetId)
+        this.addBookings(result.get(row.bookingWidgetId), row.locationId, row._count._all);
     return result;
   }
 
-  /** Counts the event on the page and, by the visit's source, in the hourly traffic stats. */
+  /** Counts an event of a published page; `locationId` must be one of its locations (404 otherwise). */
   async recordPage(
     pageId: string,
     event: BookingChannelEvent,
+    locationId: string | undefined,
     traffic?: TrafficTouch,
   ): Promise<void> {
-    const locationId = await this.pages.getPublishedLocationId(pageId);
-    const field = CHANNEL_TOTAL_FIELD[event];
-    if (field) {
+    const page = await this.pages.getPublished(pageId);
+    const network = page.scope === BookingPageScope.NETWORK;
+    const target = this.target(page, network, event, locationId, ErrorCode.BOOKING_PAGE_NOT_FOUND);
+    if (target.total) {
+      const field = target.total;
       try {
         await this.db.bookingPageStats.upsert({
           where: { pageId },
@@ -113,24 +82,21 @@ export class BookingChannelStatsService {
         this.rethrowDeletedChannel(error, ErrorCode.BOOKING_PAGE_NOT_FOUND);
       }
     }
-    await this.traffic.recordChannelEvent({
-      locationId,
-      channel: BookingChannel.PUBLIC_PAGE,
-      channelId: pageId,
-      event,
-      source: this.traffic.classify(traffic).source,
-    });
+    await this.recordTraffic(BookingChannel.PUBLIC_PAGE, pageId, target, traffic);
   }
 
-  /** Counts the event on the widget and, by the visit's source, in the hourly traffic stats. */
+  /** Counts an event of a published widget; `locationId` must be one of its locations (404 otherwise). */
   async recordWidget(
     widgetId: string,
     event: BookingChannelEvent,
+    locationId: string | undefined,
     traffic?: TrafficTouch,
   ): Promise<void> {
-    const { locationId } = await this.widgets.getPublished(widgetId);
-    const field = CHANNEL_TOTAL_FIELD[event];
-    if (field) {
+    const widget = await this.widgets.getPublished(widgetId);
+    const network = widget.locations.length > 1;
+    const target = this.target(widget, network, event, locationId, ErrorCode.BOOKING_WIDGET_NOT_FOUND);
+    if (target.total) {
+      const field = target.total;
       try {
         await this.db.bookingWidgetStats.upsert({
           where: { widgetId },
@@ -141,18 +107,58 @@ export class BookingChannelStatsService {
         this.rethrowDeletedChannel(error, ErrorCode.BOOKING_WIDGET_NOT_FOUND);
       }
     }
+    await this.recordTraffic(BookingChannel.WIDGET, widgetId, target, traffic);
+  }
+
+  private target(
+    channel: ChannelWithLocations & { locationId: string },
+    network: boolean,
+    event: BookingChannelEvent,
+    locationId: string | undefined,
+    notMember: ErrorCodeEntry,
+  ): ChannelEventTarget {
+    // A location outside the channel: the channel is not found there.
+    if (locationId !== undefined && !channelLocationIds(channel).includes(locationId))
+      throw new AppException(notMember, HttpStatus.NOT_FOUND);
+    return channelEventTarget({ event, locationId, network, anchorId: channel.locationId });
+  }
+
+  private async recordTraffic(
+    channel: BookingChannel,
+    channelId: string,
+    target: ChannelEventTarget,
+    traffic: TrafficTouch | undefined,
+  ): Promise<void> {
+    if (!target.traffic) return;
     await this.traffic.recordChannelEvent({
-      locationId,
-      channel: BookingChannel.WIDGET,
-      channelId: widgetId,
-      event,
+      locationId: target.traffic.locationId,
+      channel,
+      channelId,
+      event: target.traffic.event,
       source: this.traffic.classify(traffic).source,
     });
   }
 
+  private totals(row: { views: number; formOpens: number; branchSelects: number }) {
+    return { views: row.views, formOpens: row.formOpens, branchSelects: row.branchSelects };
+  }
+
+  private addBookings(
+    stats: BookingChannelStats | undefined,
+    locationId: string,
+    count: number,
+  ): void {
+    if (!stats) return;
+    stats.bookings += count;
+    stats.byLocation.push({ locationId, bookings: count });
+  }
+
   private emptyStats(ids: string[]): Map<string, BookingChannelStats> {
     return new Map(
-      ids.map((id) => [id, { views: 0, formOpens: 0, bookings: 0 }]),
+      ids.map((id) => [
+        id,
+        { views: 0, formOpens: 0, branchSelects: 0, bookings: 0, byLocation: [] },
+      ]),
     );
   }
 

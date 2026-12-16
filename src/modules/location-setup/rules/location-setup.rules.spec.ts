@@ -1,11 +1,9 @@
-import { BookingPublishBlocker } from '../enums/booking-publish-blocker.enum.js';
 import { PageReadinessKey } from '../enums/page-readiness-key.enum.js';
 import { PageReadinessStatus } from '../enums/page-readiness-status.enum.js';
 import { SetupRecommendationStatus } from '../enums/setup-recommendation-status.enum.js';
 import {
   isLaunchReady,
   pageReadiness,
-  publishBlocker,
   recommendationStatus,
 } from './location-setup.rules.js';
 
@@ -46,20 +44,6 @@ describe('location setup rules', () => {
     expect(recommendationStatus(false, false)).toBe(
       SetupRecommendationStatus.OPEN,
     );
-  });
-
-  it('names the first publish blocker', () => {
-    const open = { closed: false, bookableServicesCount: 3, hasSchedule: true };
-    expect(publishBlocker(open)).toBeNull();
-    expect(publishBlocker({ ...open, hasSchedule: false })).toBe(
-      BookingPublishBlocker.NO_SCHEDULE,
-    );
-    expect(
-      publishBlocker({ ...open, bookableServicesCount: 0, hasSchedule: false }),
-    ).toBe(BookingPublishBlocker.NO_SERVICES);
-    expect(
-      publishBlocker({ ...open, closed: true, bookableServicesCount: 0 }),
-    ).toBe(BookingPublishBlocker.CLOSED);
   });
 
   it('counts the readiness tiles', () => {

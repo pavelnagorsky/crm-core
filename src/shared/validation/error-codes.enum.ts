@@ -361,6 +361,23 @@ export const ErrorCode = {
     code: 'BOOKING_CHANNEL_NO_SCHEDULE',
     message: 'Publish requires staff shifts from today on',
   },
+  BOOKING_CHANNEL_LOCATIONS_INVALID: {
+    code: 'BOOKING_CHANNEL_LOCATIONS_INVALID',
+    message:
+      'Locations must be unique active locations of this brand; a network page needs two or more, a widget keeps its own location',
+  },
+  BOOKING_NETWORK_PAGE_EXISTS: {
+    code: 'BOOKING_NETWORK_PAGE_EXISTS',
+    message: 'The brand already has a network booking page',
+  },
+  LOCATION_BOOKING_SLUG_TAKEN: {
+    code: 'LOCATION_BOOKING_SLUG_TAKEN',
+    message: 'Another location of this brand uses this booking address',
+  },
+  LOCATION_BOOKING_SLUG_RESERVED: {
+    code: 'LOCATION_BOOKING_SLUG_RESERVED',
+    message: 'This booking address is reserved',
+  },
   STAFF_HAS_EARNINGS: {
     code: 'STAFF_HAS_EARNINGS',
     message:

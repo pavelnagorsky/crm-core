@@ -1,9 +1,9 @@
+import { isUniqueViolationOf } from '../../../shared/database/unique-violation.js';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -319,43 +319,8 @@ async function lockLevels(
   await AdvisoryLock.xact(tx, 'price-levels', locationId);
 }
 
-interface UniqueViolation {
-  code?: string;
-  message?: string;
-  meta?: {
-    target?: string[] | string;
-    driverAdapterError?: {
-      cause?: {
-        originalMessage?: string;
-        constraint?: { fields?: string[]; index?: string };
-      };
-    };
-  };
-}
-
-/**
- * True for the unique (locationId, name) index only. The one-default-per-location index is
- * another violation and must not read as a taken name.
- */
-function isNameViolation(error: UniqueViolation): boolean {
-  const cause = error.meta?.driverAdapterError?.cause;
-  const target =
-    error.meta?.target ?? cause?.constraint?.fields ?? cause?.constraint?.index;
-  if (target)
-    return (Array.isArray(target) ? target : [target]).some((part) =>
-      part.includes('name'),
-    );
-  return [cause?.originalMessage, error.message].some((text) =>
-    text?.includes('PriceLevel_locationId_name_key'),
-  );
-}
-
 function rethrowNameExists(error: unknown): never {
-  const prismaError = error as UniqueViolation | null;
-  if (
-    prismaError?.code === PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION &&
-    isNameViolation(prismaError)
-  )
+  if (isUniqueViolationOf(error, 'name', 'PriceLevel_locationId_name_key'))
     throw new AppException(
       ErrorCode.PRICE_LEVEL_NAME_EXISTS,
       HttpStatus.CONFLICT,

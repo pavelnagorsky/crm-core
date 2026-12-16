@@ -2,7 +2,8 @@ import { BookingFormThemeDto } from '../dto/booking-form-theme.dto.js';
 
 /** How the guest booking screen looks and where «Записаться снова» leads. */
 export interface ClientBookingChannel {
-  bookingPageSlug: string | null;
+  /** After /b/: `slug`, or `slug/bookingSlug` in a network page. */
+  bookingPagePath: string | null;
   theme: BookingFormThemeDto;
   showStaff: boolean;
 }

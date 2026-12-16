@@ -27,6 +27,7 @@
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
     "template:reviews-import": "tsx scripts/build-reviews-import-template.ts",
+    "locations:geocode": "tsx scripts/locations-geocode.ts",
     "events:replay": "tsx scripts/replay-domain-event.ts",
     "payroll:convergence": "tsx scripts/payroll-convergence.ts",
     "ledger:convergence": "tsx scripts/ledger-convergence.ts",

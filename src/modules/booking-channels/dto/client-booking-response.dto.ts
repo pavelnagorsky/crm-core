@@ -63,9 +63,9 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
     type: String,
     nullable: true,
     description:
-      'Slug of the booking page the guest booked through while it is published, else of the earliest published page of the location; null without one or when the location is closed for online booking. «Записаться снова» leads there',
+      'Path after /b/ of the location in the page the guest booked through while it is published and the location is in it, else the link of the location: its own earliest published page (`slug`), else its address in the published network page (`slug/bookingSlug`); null without one or when the location is closed for online booking. «Записаться снова» leads there',
   })
-  bookingPageSlug: string | null;
+  bookingPagePath: string | null;
 
   @ApiProperty({
     type: () => BookingFormThemeDto,

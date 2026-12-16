@@ -1,19 +1,9 @@
 import { applyDecorators } from '@nestjs/common';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import {
-  IsOptional,
-  IsString,
-  IsUrl,
-  Matches,
-  MaxLength,
-  ValidateBy,
-} from 'class-validator';
+import { IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import regularExpressions from '../../../shared/regular-expressions.js';
-import {
-  normalizeMapWidgetUrl,
-  trimContact,
-} from '../rules/location-contacts.js';
+import { trimContact } from '../rules/location-contacts.js';
 
 export const OptionalLocationPhone = () =>
   applyDecorators(
@@ -50,39 +40,5 @@ export const OptionalContact = () =>
     MaxLength(255),
     Matches(regularExpressions.contactScheme, {
       message: '$property only allows http and https URL schemes',
-    }),
-  );
-
-export const OptionalMapWidgetUrl = () =>
-  applyDecorators(
-    ApiProperty({
-      type: String,
-      required: false,
-      nullable: true,
-      maxLength: 2048,
-      example:
-        'https://yandex.ru/map-widget/v1/?um=constructor%3Aexample&source=constructor',
-      description:
-        'HTTPS URL containing /map-widget/ in its path, or an iframe embed whose src is extracted. Blank becomes null.',
-    }),
-    Transform(({ value }) => normalizeMapWidgetUrl(value)),
-    IsOptional(),
-    IsString(),
-    MaxLength(2048),
-    IsUrl({ protocols: ['https'], require_protocol: true }),
-    ValidateBy({
-      name: 'mapWidgetPath',
-      validator: {
-        validate: (value: unknown) => {
-          if (typeof value !== 'string') return false;
-          try {
-            return new URL(value).pathname.includes('/map-widget/');
-          } catch {
-            return false;
-          }
-        },
-        defaultMessage: () =>
-          'mapWidgetUrl must contain /map-widget/ in its path',
-      },
     }),
   );

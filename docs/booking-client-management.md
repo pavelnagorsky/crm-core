@@ -59,7 +59,7 @@ API принимает диапазон слотов строго в форма�
 В `ClientBookingResponseDto`:
 
 - `changesUntil` - последний момент для переноса и отмены онлайн; `null`, если изменения выключены или визит не впереди. После него `canCancel` и `canReschedule` ложны;
-- `cancelledBy` (`CLIENT` / `STAFF`), `bookingPageSlug` (куда ведёт «Записаться снова»), `theme` и `showStaff` канала записи;
+- `cancelledBy` (`CLIENT` / `STAFF`), `bookingPagePath` (путь после `/b/`, куда ведёт «Записаться снова»), `theme` и `showStaff` канала записи;
 - `nextSmsReminderAt` - ближайшее SMS-напоминание, которое правда уйдёт, иначе `null`; `confirmationSms` - уйдёт ли SMS о подтверждении ожидающей записи;
 - `shortUrl` - короткая ссылка, как в SMS. Её код отдаёт файл календаря: `GET /public/booking-links/{code}/calendar.ics` (UID - id записи, SEQUENCE следует за изменениями, отменённая запись - `STATUS:CANCELLED`).
 

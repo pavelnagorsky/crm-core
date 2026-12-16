@@ -162,7 +162,7 @@ describe.skipIf(!url)('loyalty bonus daily job, adjustments, notices and reads o
       clientNotifications as never,
       notifications as never,
       locations,
-      { publishedSlugsByLocation: async () => new Map() } as never,
+      { pathsByLocation: async () => new Map() } as never,
       new DomainEventInbox(),
       { get: () => ({ domain: 'klendo.test' }) } as never,
     );

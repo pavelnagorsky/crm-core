@@ -20,7 +20,7 @@ describe('mailingUtmCampaign', () => {
 describe('resolveMailingLink', () => {
   it('opens the page with the service, staff and live promotion', () => {
     expect(resolveMailingLink(link, 'lokon', { id: 'p1', code: 'BDAY' }, NOW)).toEqual({
-      slug: 'lokon',
+      path: 'lokon',
       serviceId: 'svc',
       staffId: 'st',
       promotion: { id: 'p1', code: 'BDAY' },
@@ -31,7 +31,7 @@ describe('resolveMailingLink', () => {
   it('opens an expired link without a choice', () => {
     expect(
       resolveMailingLink({ ...link, expiresAt: NOW }, 'lokon', { id: 'p1', code: null }, NOW),
-    ).toEqual({ slug: 'lokon', serviceId: null, staffId: null, promotion: null, utm });
+    ).toEqual({ path: 'lokon', serviceId: null, staffId: null, promotion: null, utm });
   });
 
   it('drops a promotion that is no longer live', () => {

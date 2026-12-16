@@ -176,14 +176,21 @@ export class ServiceReadService {
     return { activeCount, withMediaCount };
   }
 
-  async countBookable(locationId: string): Promise<number> {
-    return this.db.service.count({
+  /**
+   * The locations among `locationIds` with a bookable service: an active service with an active
+   * staff member.
+   */
+  async bookableLocationIds(locationIds: readonly string[]): Promise<Set<string>> {
+    if (locationIds.length === 0) return new Set();
+    const rows = await this.db.service.groupBy({
+      by: ['locationId'],
       where: {
         location: ACTIVE_LOCATION_WHERE,
-        locationId,
+        locationId: { in: [...locationIds] },
         status: ServiceStatus.ACTIVE,
         staffServices: { some: { staff: { status: StaffStatus.ACTIVE } } },
       },
     });
+    return new Set(rows.map((row) => row.locationId));
   }
 }

@@ -329,6 +329,14 @@ enum BookingWidgetPlacement {
 enum BookingWidgetTrigger {
   INLINE_BUTTON
   FLOATING_BUTTON
+  /// No button of ours: the site opens the form with a `#klendo` link (DIALOG and SIDEBAR only).
+  NONE
+}
+
+/// A booking page of one location or the network page of the brand (docs/booking-network-api.md). Set on create.
+enum BookingPageScope {
+  LOCATION
+  NETWORK
 }
 
 enum BookingWidgetButtonPosition {
@@ -937,7 +945,12 @@ model Location {
   telegram                      String?                      @db.VarChar(255)
   whatsapp                      String?                      @db.VarChar(255)
   website                       String?                      @db.VarChar(255)
-  mapWidgetUrl                  String?                      @map("map_widget_url") @db.VarChar(2048)
+  /// The location part of a network page address (`/b/{network}/{bookingSlug}`), unique in the brand.
+  bookingSlug                   String                       @default(dbgenerated("('f-'::text || substr(md5((random())::text), 1, 10))")) @db.VarChar(48)
+  latitude                      Decimal?                     @db.Decimal(9, 6)
+  longitude                     Decimal?                     @db.Decimal(9, 6)
+  /// «country, city, address» the coordinates were found for; another current address means a new lookup.
+  geocodedQuery                 String?                      @db.VarChar(400)
   advanceBookingWindowDays      Int                          @default(90)
   slotIntervalMinutes           Int                          @default(30)
   minimumBookingNoticeMinutes   Int                          @default(0)
@@ -975,6 +988,8 @@ model Location {
   payrollResults             PayrollResult[]
   bookingPages               BookingPage[]
   bookingWidgets             BookingWidget[]
+  bookingPageMemberships     BookingPageLocation[]
+  bookingWidgetMemberships   BookingWidgetLocation[]
   serviceBundles             ServiceBundle[]
   bookingItems               BookingItem[]
   productLocations           ProductLocation[]
@@ -1008,6 +1023,7 @@ model Location {
   launch                     LocationLaunch?
   setupDismissals            SetupDismissal[]
 
+  @@unique([brandId, bookingSlug])
   @@index([brandId, deletedAt])
 }
 
@@ -3242,7 +3258,9 @@ model ReviewStaff {
 
 model BookingPage {
   id                String               @id @default(uuid())
+  /// The anchor: the location of a location page; of a network page, one of its locations.
   locationId        String
+  scope             BookingPageScope     @default(LOCATION)
   title             String               @db.VarChar(80)
   heading           String?              @db.VarChar(120)
   slug              String               @unique @db.VarChar(48)
@@ -3276,8 +3294,22 @@ model BookingPage {
   bookings  Booking[]
   stats     BookingPageStats?
   mailingLinks MailingLink[]
+  locations BookingPageLocation[]
 
   @@index([locationId, updatedAt])
+}
+
+/// The locations of a network page in their order; the anchor is one of them.
+model BookingPageLocation {
+  pageId     String
+  locationId String
+  sortOrder  Int
+
+  page     BookingPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  location Location    @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([pageId, locationId])
+  @@index([locationId])
 }
 
 model BookingWidget {
@@ -3314,9 +3346,23 @@ model BookingWidget {
 
   stats                 BookingWidgetStats?
   initializationHistory BookingWidgetInitialization[]
+  locations             BookingWidgetLocation[]
 
   @@unique([locationId, titleKey])
   @@index([locationId, updatedAt])
+}
+
+/// The locations of a widget with two or more, in their order; the owner is one of them.
+model BookingWidgetLocation {
+  widgetId   String
+  locationId String
+  sortOrder  Int
+
+  widget   BookingWidget @relation(fields: [widgetId], references: [id], onDelete: Cascade)
+  location Location      @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([widgetId, locationId])
+  @@index([locationId])
 }
 
 model BookingWidgetInitialization {
@@ -3331,17 +3377,19 @@ model BookingWidgetInitialization {
 }
 
 model BookingPageStats {
-  pageId    String @id
-  views     Int    @default(0)
-  formOpens Int    @default(0)
+  pageId        String @id
+  views         Int    @default(0)
+  formOpens     Int    @default(0)
+  branchSelects Int    @default(0)
 
   page BookingPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
 }
 
 model BookingWidgetStats {
-  widgetId  String @id
-  views     Int    @default(0)
-  formOpens Int    @default(0)
+  widgetId      String @id
+  views         Int    @default(0)
+  formOpens     Int    @default(0)
+  branchSelects Int    @default(0)
 
   widget BookingWidget @relation(fields: [widgetId], references: [id], onDelete: Cascade)
 }

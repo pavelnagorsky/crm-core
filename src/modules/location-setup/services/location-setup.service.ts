@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { BookingVisibility, SmsConnectionStatus } from '@prisma/client';
+import { SmsConnectionStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AccessService } from '../../access/services/access.service.js';
+import { BookingPublishBlocker } from '../../booking-channels/enums/booking-publish-blocker.enum.js';
 import { BookingPagesService } from '../../booking-channels/services/booking-pages.service.js';
+import { LocationOpennessService } from '../../booking-channels/services/location-openness.service.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyTemplatesFacade } from '../../loyalty/loyalty-templates.facade.js';
@@ -20,7 +22,6 @@ import { SetupDismissalKey } from '../interfaces/setup-dismissal-key.interface.j
 import {
   isLaunchReady,
   pageReadiness,
-  publishBlocker,
   RECOMMENDATION_LEVEL,
   recommendationStatus,
 } from '../rules/location-setup.rules.js';
@@ -38,6 +39,7 @@ export class LocationSetupService {
     private readonly staff: StaffService,
     private readonly catalog: ServiceCatalogFacade,
     private readonly bookingPages: BookingPagesService,
+    private readonly openness: LocationOpennessService,
     private readonly clients: ClientsService,
     private readonly products: ProductsService,
     private readonly loyaltyTemplates: LoyaltyTemplatesFacade,
@@ -57,8 +59,8 @@ export class LocationSetupService {
     const [
       staff,
       services,
-      bookableServicesCount,
-      [page],
+      setupPage,
+      blockers,
       dismissed,
       clientsImport,
       teamAccess,
@@ -69,8 +71,8 @@ export class LocationSetupService {
     ] = await Promise.all([
       this.staff.setupFacts(locationId, today),
       this.catalog.mediaCounts(locationId),
-      this.catalog.countBookableServices(locationId),
-      this.bookingPages.list(locationId),
+      this.bookingPages.forSetup(locationId),
+      this.openness.publishBlockers([locationId]),
       this.dismissedRecommendations(brandId, locationId),
       this.clients.importSummary(brandId),
       this.access.hasAcceptedInvitation(brandId),
@@ -79,6 +81,7 @@ export class LocationSetupService {
       this.payroll.hasCompensationPlans(locationId),
       includeSms ? this.sms.health(locationId) : Promise.resolve(null),
     ]);
+    const page = setupPage?.page ?? null;
     const steps = {
       servicesCount: services.activeCount,
       staffCount: staff.activeCount,
@@ -119,18 +122,19 @@ export class LocationSetupService {
           await this.launchedAt(locationId, isLaunchReady(steps))
         )?.toISOString() ?? null,
       steps,
-      bookingPage: page
-        ? {
-            id: page.id,
-            slug: page.slug,
-            status: page.status,
-            publishBlocker: publishBlocker({
-              closed: location.bookingVisibility === BookingVisibility.PRIVATE,
-              bookableServicesCount,
-              hasSchedule: staff.lastShiftDate !== null,
-            }),
-          }
-        : null,
+      bookingPage:
+        setupPage && page
+          ? {
+              id: page.id,
+              slug: page.slug,
+              scope: page.scope,
+              path: setupPage.path,
+              status: page.status,
+              publishBlocker: blockers.has(locationId)
+                ? blockers.get(locationId)!
+                : BookingPublishBlocker.CLOSED,
+            }
+          : null,
       readiness: pageReadiness({
         hasLogo: location.brand.logoFile !== null,
         hasPhone: Boolean(location.phone),
@@ -141,7 +145,7 @@ export class LocationSetupService {
           location.website,
         ),
         hasAddress: Boolean(location.addressLine),
-        hasMap: Boolean(location.mapWidgetUrl),
+        hasMap: location.latitude !== null,
         hasCover: Boolean(page?.coverFileId),
         hasDescription: Boolean(page && (page.tagline || page.html)),
         staffCount: staff.activeCount,

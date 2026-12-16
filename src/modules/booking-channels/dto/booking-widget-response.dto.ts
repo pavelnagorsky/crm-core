@@ -1,11 +1,13 @@
 import { normalizeBookingWidgetTrigger } from '../rules/booking-widget-trigger.js';
 import { ApiProperty } from '@nestjs/swagger';
-import { BookingWidget } from '@prisma/client';
 import { BookingChannelStatus } from '../enums/booking-channel-status.enum.js';
 import { BookingWidgetButtonPosition } from '../enums/booking-widget-button-position.enum.js';
 import { BookingWidgetPlacement } from '../enums/booking-widget-placement.enum.js';
 import { BookingWidgetTrigger } from '../enums/booking-widget-trigger.enum.js';
-import { BookingChannelStats } from '../interfaces/booking-channel-stats.interface.js';
+import { BookingWidgetWithLocations } from '../interfaces/booking-widget-with-locations.interface.js';
+import { ChannelResponseContext } from '../interfaces/channel-response-context.interface.js';
+import { channelLocations } from '../rules/channel-locations.js';
+import { ChannelLocationLabelDto } from './channel-location-label.dto.js';
 import {
   resolveBookingFormTheme,
   toBookingFormConfig,
@@ -28,8 +30,15 @@ export class BookingWidgetResponseDto {
   @ApiProperty({ type: String, nullable: true, example: '12345678' })
   yandexMetrikaId: string | null;
 
-  @ApiProperty({ type: String })
+  @ApiProperty({ type: String, description: "The widget's own location" })
   locationId: string;
+
+  @ApiProperty({
+    type: () => ChannelLocationLabelDto,
+    isArray: true,
+    description: 'Active locations of the widget in order; a widget of one location has its own alone',
+  })
+  locations: ChannelLocationLabelDto[];
 
   @ApiProperty({ type: String })
   title: string;
@@ -71,12 +80,18 @@ export class BookingWidgetResponseDto {
   publishedAt: Date | null;
 
   static fromEntity(
-    widget: BookingWidget,
-    stats?: BookingChannelStats,
+    widget: BookingWidgetWithLocations,
+    context: ChannelResponseContext,
   ): BookingWidgetResponseDto {
     const dto = new BookingWidgetResponseDto();
     dto.id = widget.id;
-    dto.stats = new BookingChannelStatsDto(stats);
+    dto.stats = new BookingChannelStatsDto(
+      context.stats,
+      widget.locations.length > 1 ? context.readable : null,
+    );
+    dto.locations = channelLocations(widget).map((location) =>
+      ChannelLocationLabelDto.from(location, context.pagePaths),
+    );
     dto.googleAnalyticsId = widget.googleAnalyticsId;
     dto.yandexMetrikaId = widget.yandexMetrikaId;
     dto.locationId = widget.locationId;

@@ -9,6 +9,9 @@ import { BonusProgramFacade } from '../../loyalty-bonuses/program/bonus-program.
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingPagesService } from '../services/booking-pages.service.js';
 import { BookingWidgetsService } from '../services/booking-widgets.service.js';
+import { BookingPageLinksService } from '../services/booking-page-links.service.js';
+import { LocationOpennessService } from '../services/location-openness.service.js';
+import { PublicChannelResponseService } from '../services/public-channel-response.service.js';
 import { PublicBookingChannelsController } from './public-booking-channels.controller.js';
 
 describe('Widget initialization headers (HTTP)', () => {
@@ -33,6 +36,15 @@ describe('Widget initialization headers (HTTP)', () => {
         { provide: BookingsFacade, useValue: bookings },
         { provide: ReviewsFacade, useValue: reviews },
         { provide: BonusProgramFacade, useValue: bonusProgram },
+        PublicChannelResponseService,
+        {
+          provide: LocationOpennessService,
+          useValue: { openLocationIds: vi.fn().mockResolvedValue(new Set()) },
+        },
+        {
+          provide: BookingPageLinksService,
+          useValue: { ownPagePaths: vi.fn().mockResolvedValue(new Map()) },
+        },
       ],
     }).compile();
     app = module.createNestApplication();
@@ -54,6 +66,8 @@ describe('Widget initialization headers (HTTP)', () => {
       id,
       locationId: 'location',
       palette: 'INK',
+      location: { id: 'location', bookingSlug: 'centr' },
+      locations: [],
     });
     bookings.getBookingSetup.mockResolvedValue({
       catalog: { services: [], bundles: [], categories: [] },

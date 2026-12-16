@@ -47,6 +47,7 @@ describe('BrandOnboardingService', () => {
     staff,
     publisher as never,
     access as never,
+    { firstBookingSlug: () => 'salon' } as never,
   );
   const actor = { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER };
   const location = {
@@ -101,7 +102,7 @@ describe('BrandOnboardingService', () => {
 
     expect(brand.id).toBe('brand-1');
     expect(db.$transaction).toHaveBeenCalledOnce();
-    expect(brands.create).toHaveBeenCalledWith(actor.id, dto, tx);
+    expect(brands.create).toHaveBeenCalledWith(actor.id, dto, tx, 'salon');
     expect(brands.publishCreated).toHaveBeenCalledWith(tx, brand, actor);
     const data = tx.service.createManyAndReturn.mock.calls[0][0].data;
     expect(data).toEqual([

@@ -13,6 +13,8 @@ import { SmsLengthContext } from '../interfaces/sms-length-context.interface.js'
 import {
   smsLength,
   smsTextProblem,
+  worstCaseAbonementText,
+  worstCaseBonusText,
   worstCaseCertificateText,
   worstCaseMailingText,
   worstCaseText,
@@ -24,9 +26,13 @@ const CONTEXT: SmsLengthContext = {
   locationPhone: '+375291112233',
   longestStaff: 'Анна Иванова',
   link: 'klendo.by/v/Ab3dE7k',
+  bookingPageLink: 'klendo.by/b/salon',
   certificateLink: 'https://klendo.by/c/Ab3dE7kLm2',
   currency: 'BYN',
 };
+
+/** The longest network address: a page slug and a location address of 48 characters each. */
+const NETWORK_LINK = `klendo.by/b/${'s'.repeat(48)}/${'f'.repeat(48)}`;
 
 describe('smsLength', () => {
   it('GSM-7: 160 in one SMS, then parts of 153', () => {
@@ -271,5 +277,23 @@ describe('smsTextProblem for a mailing text', () => {
   it('a text over two SMS is too long', () => {
     expect(campaign('{clientName}' + 'я'.repeat(134))).toBe(SmsTextProblem.TOO_LONG);
     expect(campaign('   ')).toBe(SmsTextProblem.EMPTY);
+  });
+});
+
+describe('abonement and bonus texts with the booking link of the location', () => {
+  const template = '{salon}: осталось {visits} до {validUntil}. Запись: {link}';
+
+  it('measures the real network address, not the short link', () => {
+    const context = { ...CONTEXT, bookingPageLink: NETWORK_LINK };
+    expect(worstCaseAbonementText(template, context)).toContain(NETWORK_LINK);
+    expect(worstCaseBonusText('{salon}: {balanceText}. {link}', context)).toContain(NETWORK_LINK);
+  });
+
+  it('refuses a text that fits with a short link but not with the network address', () => {
+    const long = `${'Ж'.repeat(30)} {visits} до {validUntil}. {link}`;
+    expect(smsTextProblem(long, CONTEXT, SmsTextFamily.ABONEMENT)).toBeNull();
+    expect(
+      smsTextProblem(long, { ...CONTEXT, bookingPageLink: NETWORK_LINK }, SmsTextFamily.ABONEMENT),
+    ).toBe(SmsTextProblem.TOO_LONG);
   });
 });

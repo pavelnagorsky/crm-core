@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { BookingChannelsModule } from '../../booking-channels/booking-channels.module.js';
+import { BookingPageLinksModule } from '../../booking-channels/booking-page-links.module.js';
 import { LocationModule } from '../../location/location.module.js';
 import { ClientsModule } from '../../clients/clients.module.js';
 import { LoyaltyModule } from '../../loyalty/loyalty.module.js';
@@ -14,12 +14,12 @@ import { CertificateNoticesService } from './services/certificate-notices.servic
  * SMS and emails to the client about a certificate, an abonement and bonuses (docs/loyalty-stage1-api.md,
  * section 9; docs/loyalty-stage3-api.md, section 11; docs/loyalty-stage2-api.md, section 12): the link an administrator sends, and the
  * notices loyalty events trigger. A module of its own inside client notifications: it needs the
- * booking pages, and their module imports bookings, which import client notifications.
+ * loyalty and bonus modules, which client notifications must not import.
  */
 @Module({
   imports: [
     BonusProgramModule,
-    BookingChannelsModule,
+    BookingPageLinksModule,
     ClientNotificationsModule,
     ClientsModule,
     LocationModule,

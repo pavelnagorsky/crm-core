@@ -25,6 +25,13 @@ import { BookingChannelStatsService } from './services/booking-channel-stats.ser
 import { BookingPagesService } from './services/booking-pages.service.js';
 import { BookingWidgetsService } from './services/booking-widgets.service.js';
 import { BookingPageDraftSubscriber } from './subscribers/booking-page-draft.subscriber.js';
+import { ChannelMembershipSubscriber } from './subscribers/channel-membership.subscriber.js';
+import { PublicPageListCacheSubscriber } from './subscribers/public-page-list-cache.subscriber.js';
+import { BookingPageLinksModule } from './booking-page-links.module.js';
+import { ChannelMembersService } from './services/channel-members.service.js';
+import { ChannelResponseContextService } from './services/channel-response-context.service.js';
+import { LocationOpennessService } from './services/location-openness.service.js';
+import { PublicChannelResponseService } from './services/public-channel-response.service.js';
 import { StaffModule } from '../staff/staff.module.js';
 import { ClientsModule } from '../clients/clients.module.js';
 import { MailingAvailabilityModule } from '../mailings/availability/mailing-availability.module.js';
@@ -45,6 +52,7 @@ import { MailingAvailabilityModule } from '../mailings/availability/mailing-avai
     ClientNotificationsModule,
     ClientsModule,
     MailingAvailabilityModule,
+    BookingPageLinksModule,
   ],
   controllers: [
     PublicBookingChannelEventsController,
@@ -62,9 +70,15 @@ import { MailingAvailabilityModule } from '../mailings/availability/mailing-avai
     BookingChannelPublishService,
     BookingChannelAttributionService,
     BookingPageDraftSubscriber,
+    ChannelMembershipSubscriber,
+    PublicPageListCacheSubscriber,
+    ChannelMembersService,
+    LocationOpennessService,
+    ChannelResponseContextService,
+    PublicChannelResponseService,
     ClientBookingChannelService,
     ClientBookingViewService,
   ],
-  exports: [BookingPagesService],
+  exports: [BookingPagesService, LocationOpennessService],
 })
 export class BookingChannelsModule {}

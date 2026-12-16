@@ -20,7 +20,7 @@ export class PublicCertificateLocationDto {
     type: String,
     nullable: true,
     description:
-      'Slug of a published booking page of the location, for the "Записаться" button; null when there is none or the location takes no public bookings',
+      'Path of the booking of the location after /b/: the slug of its own published page, else `networkSlug/bookingSlug` in the published network page; null when there is none or the location takes no public bookings',
   })
-  bookingPageSlug: string | null;
+  bookingPagePath: string | null;
 }

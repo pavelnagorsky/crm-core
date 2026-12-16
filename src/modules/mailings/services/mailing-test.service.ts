@@ -85,7 +85,7 @@ export class MailingTestService {
       data: {
         code,
         locationId: location.id,
-        bookingPageId: location.page.id,
+        bookingPageId: location.page.pageId,
         serviceId: repeat ? (service?.id ?? null) : null,
         staffId: repeat ? (staff?.id ?? null) : null,
         priceRuleId: promotionForLocation(dto.promotions, location.id, live),

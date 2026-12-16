@@ -92,7 +92,7 @@ injects it. Slot/availability logic is exposed through `CalendarFacade` as the p
 calls. They are private to their module and never exported.
 
 **Domain code lives in its module, not in `src/shared`.** `src/shared` keeps infrastructure only (database, queue,
-cron, xlsx, export, money, time, i18n, validation). Traffic sources live in `booking-traffic`, staff assignment rules
+cron, xlsx, export, money, time, i18n with transliteration, validation). Traffic sources live in `booking-traffic`, staff assignment rules
 in `calendar`, the booking client token in `bookings`. Audit payload interfaces and field lists live in the module
 that publishes the event; `audit` keeps only the generic types and the renderer.
 
@@ -132,6 +132,13 @@ Every write transaction takes its locks in this order. It may skip a step, never
 - Mailings take only their own advisory locks, after any of the steps above: `mailing-settings` (brand id) in a
   scenario or settings save, `mailing-client` (client id) per message. A campaign batch locks its clients in client
   id order; a scenario occasion is one client per transaction.
+- Booking channels take only their own locks, after any of the steps above: a page write takes
+  `booking-page-limits` (brand id), then the page row (FOR UPDATE); a widget write takes only the widget row. A channel
+  write takes no other lock. The draft page of a new location takes `booking-page-limits` after its location subject
+  lock. The channel membership subscriber takes the location subject lock, then each channel's subject lock and row
+  in id order (pages, then widgets), and no limits.
+- Creating a location locks the brand subscription (billing usage), then `location-booking-slug` (brand id) to pick
+  a free booking address.
 - The active brand and location (`acquireActiveOperationLock`, FOR SHARE) are shared locks: they block only an
   edit of that brand or location, which takes no other lock. Never write to the `Brand` or `Location` row inside
   a booking, sale or stock transaction; a hot value of the brand gets its own row (as `BrandCounter`).

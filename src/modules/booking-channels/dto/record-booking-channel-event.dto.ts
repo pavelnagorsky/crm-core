@@ -1,6 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsEnum, IsOptional, ValidateNested } from 'class-validator';
+import {
+  IsEnum,
+  IsOptional,
+  IsUUID,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
 import { TrafficTouchDto } from '../../booking-traffic/dto/traffic-touch.dto.js';
 import { PlainObjectOrUndefined } from '../../../shared/transforms/plain-object-or-undefined.transform.js';
 import { BookingChannelEvent } from '../enums/booking-channel-event.enum.js';
@@ -9,6 +15,20 @@ export class RecordBookingChannelEventDto {
   @ApiProperty({ enum: BookingChannelEvent, enumName: 'BookingChannelEvent' })
   @IsEnum(BookingChannelEvent)
   event: BookingChannelEvent;
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    required: false,
+    description:
+      'The location the guest is at: one of the channel locations (a channel of one location may send its own). Required for BRANCH_SELECT; 404 for a location outside the channel.',
+  })
+  @ValidateIf(
+    (dto: RecordBookingChannelEventDto) =>
+      dto.event === BookingChannelEvent.BRANCH_SELECT || dto.locationId !== undefined,
+  )
+  @IsUUID()
+  locationId?: string;
 
   @ApiProperty({
     type: () => TrafficTouchDto,

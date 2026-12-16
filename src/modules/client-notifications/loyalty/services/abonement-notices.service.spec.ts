@@ -53,7 +53,9 @@ function setup(account: ReturnType<typeof row> | null = row()) {
     findNames: vi.fn().mockResolvedValue(new Map([['l1', 'Центр']])),
   };
   const bookingPages = {
-    publishedSlugsByLocation: vi.fn().mockResolvedValue(new Map([['l1', 'salon']])),
+    pathsByLocation: vi
+      .fn()
+      .mockResolvedValue(new Map([['l1', { pageId: 'p1', path: 'salon' }]])),
   };
   const handled = new Set<string>();
   const inbox = {
@@ -139,7 +141,7 @@ describe('AbonementNoticesService', () => {
 
   it('sends no link when the location has no booking page', async () => {
     const { service, clientNotifications, notifications, bookingPages } = setup();
-    bookingPages.publishedSlugsByLocation.mockResolvedValue(new Map());
+    bookingPages.pathsByLocation.mockResolvedValue(new Map());
     await service.onExpiring(message());
     expect(
       clientNotifications.queueAbonementSms.mock.calls[0][0].values.link,

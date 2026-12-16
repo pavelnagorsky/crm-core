@@ -16,7 +16,9 @@ import {
   Query,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiForbiddenResponse,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
@@ -36,8 +38,9 @@ import { SaveBookingPageDto } from '../dto/save-booking-page.dto.js';
 import { SlugAvailabilityQueryDto } from '../dto/slug-availability-query.dto.js';
 import { SlugAvailabilityResponseDto } from '../dto/slug-availability-response.dto.js';
 import { UpdateBookingChannelStatusDto } from '../dto/update-booking-channel-status.dto.js';
-import { BookingPageWithCover } from '../interfaces/booking-page-with-cover.interface.js';
-import { BookingChannelStatsService } from '../services/booking-channel-stats.service.js';
+import { BookingNetworkPageSummaryDto } from '../dto/booking-network-page-summary.dto.js';
+import { BookingPageWithLocations } from '../interfaces/booking-page-with-locations.interface.js';
+import { ChannelResponseContextService } from '../services/channel-response-context.service.js';
 import { BookingPagesService } from '../services/booking-pages.service.js';
 
 @ApiTags('Booking pages')
@@ -45,7 +48,7 @@ import { BookingPagesService } from '../services/booking-pages.service.js';
 export class BookingPagesController {
   constructor(
     private readonly pages: BookingPagesService,
-    private readonly stats: BookingChannelStatsService,
+    private readonly context: ChannelResponseContextService,
   ) {}
 
   @ApiOperation({ summary: 'Check whether a booking page slug can be used' })
@@ -56,41 +59,56 @@ export class BookingPagesController {
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Query() query: SlugAvailabilityQueryDto,
   ): Promise<BaseResponseDto<SlugAvailabilityResponseDto>> {
-    const result = await this.pages.checkSlug(
-      locationId,
-      query.slug,
-      query.pageId,
-    );
+    const result = await this.pages.checkSlug(query.slug, query.pageId);
     return BaseResponseDto.success(SlugAvailabilityResponseDto.from(result));
   }
 
-  @ApiOperation({ summary: 'List booking pages' })
+  @ApiOperation({
+    summary: 'The network page of the brand of this location',
+    description: 'Null when the brand has none. The cabinet offers to create one only then.',
+  })
+  @ApiOkResponse({ type: ApiResponse(BookingNetworkPageSummaryDto) })
+  @Permissions(Read(Claim.BOOKING_CHANNEL))
+  @Get('network')
+  async findNetwork(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+  ): Promise<BaseResponseDto<BookingNetworkPageSummaryDto | null>> {
+    const summary = await this.pages.findNetwork(locationId);
+    return BaseResponseDto.success(
+      summary ? BookingNetworkPageSummaryDto.from(summary) : null,
+    );
+  }
+
+  @ApiOperation({
+    summary: 'List booking pages: the page of this location and the network page it is in',
+  })
   @ApiOkResponse({ type: ApiResponseArray(BookingPageResponseDto) })
   @Permissions(Read(Claim.BOOKING_CHANNEL))
   @Get()
   async list(
     @Param('locationId', ParseUUIDPipe) locationId: string,
+    @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<BookingPageResponseDto[]>> {
     const pages = await this.pages.list(locationId);
-    const stats = await this.stats.forPages(
-      locationId,
-      pages.map((item) => item.id),
-    );
+    const contexts = await this.context.forPages(pages, token);
     return BaseResponseDto.success(
       pages.map((item) =>
-        BookingPageResponseDto.fromEntity(item, stats.get(item.id)),
+        BookingPageResponseDto.fromEntity(item, contexts.get(item.id)!),
       ),
     );
   }
 
   @ApiOperation({
     summary:
-      'Create the only booking page for a location. It starts as a draft.',
+      'Create the page of this location or the network page of the brand. It starts as a draft.',
+    description:
+      'NETWORK needs locationIds and Write(BOOKING_CHANNEL) at each of them (403 otherwise).',
   })
   @ApiCreatedResponse({ type: ApiResponse(BookingPageResponseDto) })
+  @ApiBadRequestResponse({ description: 'BOOKING_CHANNEL_LOCATIONS_INVALID' })
   @ApiConflictResponse({
     description:
-      'A booking page already exists for this location or slug is already used',
+      'BOOKING_PAGE_ALREADY_EXISTS (the location has its own page), BOOKING_NETWORK_PAGE_EXISTS (the brand has a network page) or the slug is already used',
   })
   @ApiUnprocessableEntityResponse({
     description: 'Cover is not an image from this business',
@@ -105,9 +123,10 @@ export class BookingPagesController {
     const page = await this.pages.create(
       locationId,
       dto,
+      token,
       auditActorFromToken(token, locationId),
     );
-    return BaseResponseDto.success(BookingPageResponseDto.fromEntity(page));
+    return this.toResponse(page, token);
   }
 
   @ApiOperation({ summary: 'Get a booking page' })
@@ -118,9 +137,10 @@ export class BookingPagesController {
   async findById(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Param('pageId', ParseUUIDPipe) pageId: string,
+    @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<BookingPageResponseDto>> {
     const page = await this.pages.findInLocation(locationId, pageId);
-    return this.toResponse(page);
+    return this.toResponse(page, token);
   }
 
   @ApiOperation({
@@ -128,6 +148,10 @@ export class BookingPagesController {
   })
   @ApiOkResponse({ type: ApiResponse(BookingPageResponseDto) })
   @ApiNotFoundResponse({ description: 'Booking page not found' })
+  @ApiBadRequestResponse({ description: 'BOOKING_CHANNEL_LOCATIONS_INVALID' })
+  @ApiForbiddenResponse({
+    description: 'No Write(BOOKING_CHANNEL) at one of the old or new locations of a network page',
+  })
   @ApiConflictResponse({ description: 'Slug is already used' })
   @ApiUnprocessableEntityResponse({
     description: 'Cover is not an image from this business',
@@ -144,9 +168,10 @@ export class BookingPagesController {
       locationId,
       pageId,
       dto,
+      token,
       auditActorFromToken(token, locationId),
     );
-    return this.toResponse(page);
+    return this.toResponse(page, token);
   }
 
   @ApiOperation({ summary: 'Publish or unpublish a booking page' })
@@ -168,9 +193,10 @@ export class BookingPagesController {
       locationId,
       pageId,
       dto.status,
+      token,
       auditActorFromToken(token, locationId),
     );
-    return this.toResponse(page);
+    return this.toResponse(page, token);
   }
 
   @ApiOperation({ summary: 'Delete a booking page' })
@@ -187,16 +213,18 @@ export class BookingPagesController {
     await this.pages.delete(
       locationId,
       pageId,
+      token,
       auditActorFromToken(token, locationId),
     );
   }
 
   private async toResponse(
-    page: BookingPageWithCover,
+    page: BookingPageWithLocations,
+    token: TokenPayloadDto,
   ): Promise<BaseResponseDto<BookingPageResponseDto>> {
-    const stats = await this.stats.forPages(page.locationId, [page.id]);
+    const contexts = await this.context.forPages([page], token);
     return BaseResponseDto.success(
-      BookingPageResponseDto.fromEntity(page, stats.get(page.id)),
+      BookingPageResponseDto.fromEntity(page, contexts.get(page.id)!),
     );
   }
 }

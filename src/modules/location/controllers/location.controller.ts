@@ -40,12 +40,16 @@ import { LocationOptionsResponseDto } from '../dto/location-options-response.dto
 import { LocationPublicResponseDto } from '../dto/location-public-response.dto.js';
 import { LocationResponseDto } from '../dto/location-response.dto.js';
 import { UpdateLocationDto } from '../dto/update-location.dto.js';
+import { LocationGeocodingService } from '../services/location-geocoding.service.js';
 import { LocationService } from '../services/location.service.js';
 
 @ApiTags('Locations')
 @Controller()
 export class LocationController {
-  constructor(private readonly locationService: LocationService) {}
+  constructor(
+    private readonly locationService: LocationService,
+    private readonly geocoding: LocationGeocodingService,
+  ) {}
 
   @ApiOperation({
     summary: 'List supported location countries and locale options',
@@ -107,7 +111,9 @@ export class LocationController {
         .filter((location) =>
           hasPermission(token, Read(Claim.LOCATION), location.id),
         )
-        .map(LocationResponseDto.fromEntity),
+        .map((location) =>
+          LocationResponseDto.fromEntity(location, this.geocoding.enabled),
+        ),
     );
   }
 
@@ -121,6 +127,7 @@ export class LocationController {
     return BaseResponseDto.success(
       LocationResponseDto.fromEntity(
         await this.locationService.findById(locationId),
+        this.geocoding.enabled,
       ),
     );
   }

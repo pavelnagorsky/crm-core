@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { BookingPagesService } from '../../booking-channels/services/booking-pages.service.js';
+import { BookingPageLinksService } from '../../booking-channels/services/booking-page-links.service.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { MAILING_FREQUENCY_DEFAULT } from '../constants/mailing.constants.js';
@@ -17,7 +17,7 @@ export class MailingBrandService {
     private readonly db: DatabaseService,
     private readonly locations: LocationService,
     private readonly notifications: ClientNotificationsFacade,
-    private readonly pages: BookingPagesService,
+    private readonly links: BookingPageLinksService,
   ) {}
 
   async context(brandId: string): Promise<MailingBrandContext> {
@@ -25,7 +25,7 @@ export class MailingBrandService {
     const ids = rows.map((row) => row.id);
     const [ready, pages] = await Promise.all([
       Promise.all(ids.map((id) => this.notifications.smsReady(id))),
-      this.pages.publishedPagesByLocation(ids),
+      this.links.pathsByLocation(ids),
     ]);
     const locations = rows.map((row, index) => ({
       id: row.id,

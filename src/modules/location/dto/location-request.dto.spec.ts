@@ -90,7 +90,6 @@ describe('Location request contracts', () => {
         'telegram',
         'whatsapp',
         'website',
-        'mapWidgetUrl',
         'googleReviewUrl',
         'yandexReviewUrl',
       ];
@@ -169,55 +168,6 @@ describe('Location request contracts', () => {
           });
         },
       );
-
-      it('extracts the iframe URL and decodes HTML attributes', async () => {
-        await expect(
-          transform({
-            mapWidgetUrl:
-              '<iframe width="560" src="https://yandex.ru/map-widget/v1/?um=constructor%3Aid&amp;source=constructor"></iframe>',
-          }),
-        ).resolves.toMatchObject({
-          mapWidgetUrl:
-            'https://yandex.ru/map-widget/v1/?um=constructor%3Aid&source=constructor',
-        });
-        await expect(
-          transform({
-            mapWidgetUrl:
-              "<IFRAME src='https://yandex.by/map-widget/v1/'></IFRAME>",
-          }),
-        ).resolves.toMatchObject({
-          mapWidgetUrl: 'https://yandex.by/map-widget/v1/',
-        });
-      });
-
-      it('accepts a trimmed map URL up to 2048 characters', async () => {
-        const prefix = 'https://yandex.ru/map-widget/v1/?id=';
-        const mapWidgetUrl = prefix + 'a'.repeat(2048 - prefix.length);
-        await expect(
-          transform({ mapWidgetUrl: '  ' + mapWidgetUrl + ' ' }),
-        ).resolves.toMatchObject({ mapWidgetUrl });
-        await expect(
-          transform({ mapWidgetUrl: mapWidgetUrl + 'a' }),
-        ).rejects.toThrow();
-      });
-
-      it.each([
-        'http://yandex.ru/map-widget/v1/',
-        '//yandex.ru/map-widget/v1/',
-        'javascript:alert(1)',
-        'https://yandex.ru/maps/',
-        'https://yandex.ru/?next=/map-widget/',
-        'https://yandex.ru/#/map-widget/',
-        'https://yandex.ru/map-widget',
-        '<iframe src="http://yandex.ru/map-widget/v1/"></iframe>',
-        '<iframe src="javascript:alert(1)"></iframe>',
-        '<iframe src=""></iframe>',
-        '<iframe data-src="https://yandex.ru/map-widget/v1/"></iframe>',
-        '<iframe title="src=hello"></iframe>',
-        '<iframe src="https://yandex.ru/map-widget/v1/"></iframe><iframe src="https://yandex.ru/map-widget/v1/"></iframe>',
-      ])('rejects invalid map input: %s', async (mapWidgetUrl) => {
-        await expect(transform({ mapWidgetUrl })).rejects.toThrow();
-      });
 
       describe.each([
         {
@@ -312,4 +262,54 @@ describe('Location request contracts', () => {
       );
     },
   );
+});
+
+describe('bookingSlug', () => {
+  const pipe = new ValidationPipe({ transform: true, whitelist: true });
+  const transform = (value: unknown, metatype: unknown) =>
+    pipe.transform(
+      { name: 'Location', bookingSlug: value },
+      { type: 'body', metatype: metatype as never },
+    );
+
+  it('trims and lowercases the address on update', async () => {
+    await expect(
+      transform('  North-Salon ', UpdateLocationDto),
+    ).resolves.toMatchObject({ bookingSlug: 'north-salon' });
+  });
+
+  it('leaves an omitted address undefined', async () => {
+    const dto = await pipe.transform(
+      { name: 'Location' },
+      { type: 'body', metatype: UpdateLocationDto },
+    );
+    expect(dto.bookingSlug).toBeUndefined();
+  });
+
+  it.each(['', 'a b', 'a--b', '-a', 'a-', 'салон', 'a_b', 'a'.repeat(49), 42, null])(
+    'rejects an invalid address: %j',
+    async (value) => {
+      await expect(transform(value, UpdateLocationDto)).rejects.toThrow();
+    },
+  );
+
+  it('accepts 48 characters', async () => {
+    await expect(
+      transform('a'.repeat(48), UpdateLocationDto),
+    ).resolves.toMatchObject({ bookingSlug: 'a'.repeat(48) });
+  });
+
+  it('is not a field of creation', async () => {
+    const dto = await pipe.transform(
+      {
+        name: 'Location',
+        countryCode: 'BY',
+        currency: 'BYN',
+        timezone: 'Europe/Minsk',
+        bookingSlug: 'north-salon',
+      },
+      { type: 'body', metatype: CreateLocationDto },
+    );
+    expect(dto).not.toHaveProperty('bookingSlug');
+  });
 });

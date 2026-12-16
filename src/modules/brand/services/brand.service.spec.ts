@@ -102,7 +102,7 @@ describe('BrandService first location', () => {
   });
 
   it('creates the first location with normalized locale, business type and owner access', async () => {
-    const brand = await service.create('user-1', dto, db as never);
+    const brand = await service.create('user-1', dto, db as never, 'salon');
     expect(events.publish).not.toHaveBeenCalled();
     await service.publishCreated(db as never, brand, actor);
 
@@ -115,6 +115,7 @@ describe('BrandService first location', () => {
               currency: 'BYN',
               timezone: 'Europe/Minsk',
               businessType: BusinessType.BEAUTY_SALON,
+              bookingSlug: 'salon',
             }),
           },
         }),
@@ -180,6 +181,7 @@ describe('BrandService first location', () => {
             location: { ...dto.location, ...overrides },
           },
           db as never,
+          'salon',
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
 

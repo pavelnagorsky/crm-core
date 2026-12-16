@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
 import { certificatePublicUrl } from '../../loyalty/rules/certificate-code.rules.js';
+import { BookingPageLinksService } from '../../booking-channels/services/booking-page-links.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { SmsLengthContext } from '../interfaces/sms-length-context.interface.js';
@@ -12,6 +13,8 @@ import {
   shortLinkHost,
 } from '../rules/sms-link.rules.js';
 import { smsAddress } from '../rules/sms-text.rules.js';
+import { BOOKING_PAGE_PATH } from '../loyalty/constants/loyalty-notices.constants.js';
+import { bookingPageLink } from '../loyalty/rules/abonement-notice.rules.js';
 import { BookingShortLinkService } from './booking-short-link.service.js';
 
 /** A public token of the real length (10 characters), for the worst-case length of `{link}` of a certificate. */
@@ -28,6 +31,7 @@ export class SmsLocationService {
     private readonly locations: LocationService,
     private readonly staff: StaffService,
     private readonly shortLinks: BookingShortLinkService,
+    private readonly bookingLinks: BookingPageLinksService,
     config: ConfigService,
   ) {
     this.frontendDomain = config.get<IFrontendConfig>('frontend')!.domain;
@@ -51,16 +55,20 @@ export class SmsLocationService {
   }
 
   async lengthContext(locationId: string): Promise<SmsLengthContext> {
-    const [profile, longestStaff] = await Promise.all([
+    const [profile, longestStaff, links] = await Promise.all([
       this.profile(locationId),
       this.longestStaffName([locationId]),
+      this.bookingLinks.pathsByLocation([locationId]),
     ]);
+    const link = this.shortLinks.sample();
     return {
       salon: profile.salon,
       address: profile.address || null,
       locationPhone: profile.locationPhone || null,
       longestStaff,
-      link: this.shortLinks.sample(),
+      link,
+      bookingPageLink:
+        bookingPageLink(this.host, BOOKING_PAGE_PATH, links.get(locationId)?.path) ?? link,
       certificateLink: certificatePublicUrl(
         this.frontendDomain,
         CERTIFICATE_LINK_SAMPLE_TOKEN,
@@ -94,6 +102,7 @@ export class SmsLocationService {
       locationPhone: null,
       longestStaff,
       link: mailingLinkSample(this.host),
+      bookingPageLink: mailingLinkSample(this.host),
       certificateLink: certificatePublicUrl(
         this.frontendDomain,
         CERTIFICATE_LINK_SAMPLE_TOKEN,

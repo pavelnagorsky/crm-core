@@ -12,7 +12,7 @@ export const LOCATION_AUDIT_FIELDS: FieldDescriptor<Location>[] = [
   { key: 'telegram' },
   { key: 'whatsapp' },
   { key: 'website' },
-  { key: 'mapWidgetUrl' },
+  { key: 'bookingSlug' },
   { key: 'googleReviewUrl' },
   { key: 'yandexReviewUrl' },
   { key: 'reviewsEnabled', i18n: 'booleanValue' },

@@ -7,11 +7,14 @@ export function abonementVisitsLabel(visits: number): string {
   return `${visits} ${noun}`;
 }
 
-/** `klendo.by/b/salon` for an SMS (no scheme, phones make it a link) or `https://klendo.by/b/salon` for an email; null without a page. */
+/**
+ * `klendo.by/b/salon` (or `klendo.by/b/salon/centr` in a network page) for an SMS (no scheme, phones
+ * make it a link) or `https://klendo.by/b/salon` for an email; null without a page.
+ */
 export function bookingPageLink(
   base: string,
-  path: string,
-  slug: string | undefined,
+  prefix: string,
+  pagePath: string | undefined,
 ): string | null {
-  return slug ? `${base}${path}${slug}` : null;
+  return pagePath ? `${base}${prefix}${pagePath}` : null;
 }

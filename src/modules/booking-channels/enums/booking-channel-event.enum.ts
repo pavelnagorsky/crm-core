@@ -5,4 +5,9 @@ export enum BookingChannelEvent {
   SERVICE_SELECT = 'SERVICE_SELECT',
   /** The guest picked a time, once per page load. Counted only in the traffic stats. */
   SLOT_SELECT = 'SLOT_SELECT',
+  /**
+   * The guest picked a location on the location step of a network channel. Counted in the channel
+   * totals and as a view of the picked location in the traffic stats: its form opens.
+   */
+  BRANCH_SELECT = 'BRANCH_SELECT',
 }

@@ -8,6 +8,7 @@ import {
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { CLIENT_CHANGE_NOTICE_OPTIONS } from '../constants/booking-window.constants.js';
+import { locationCoordinatesPending } from '../rules/location-geocode-query.js';
 import { PaymentTrackingMode } from '../enums/payment-tracking-mode.enum.js';
 
 export class LocationResponseDto {
@@ -53,8 +54,24 @@ export class LocationResponseDto {
   @ApiProperty({ type: String, nullable: true })
   website: string | null;
 
-  @ApiProperty({ type: String, nullable: true })
-  mapWidgetUrl: string | null;
+  @ApiProperty({
+    type: String,
+    description: 'Address of the branch booking page inside the brand',
+  })
+  bookingSlug: string;
+
+  @ApiProperty({ type: Number, nullable: true })
+  latitude: number | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  longitude: number | null;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'The branch has an address and its coordinates are not looked up yet (or for another address): the map shows the branch a little later',
+  })
+  coordinatesPending: boolean;
 
   @ApiProperty({ type: String, nullable: true })
   googleReviewUrl: string | null;
@@ -127,7 +144,10 @@ export class LocationResponseDto {
   @ApiProperty({ type: Date })
   updatedAt: Date;
 
-  static fromEntity(location: Location): LocationResponseDto {
+  static fromEntity(
+    location: Location,
+    geocoderEnabled: boolean,
+  ): LocationResponseDto {
     const dto = new LocationResponseDto();
     dto.id = location.id;
     dto.brandId = location.brandId;
@@ -143,7 +163,11 @@ export class LocationResponseDto {
     dto.telegram = location.telegram;
     dto.whatsapp = location.whatsapp;
     dto.website = location.website;
-    dto.mapWidgetUrl = location.mapWidgetUrl;
+    dto.bookingSlug = location.bookingSlug;
+    dto.latitude = location.latitude?.toNumber() ?? null;
+    dto.longitude = location.longitude?.toNumber() ?? null;
+    dto.coordinatesPending =
+      geocoderEnabled && locationCoordinatesPending(location);
     dto.googleReviewUrl = location.googleReviewUrl;
     dto.yandexReviewUrl = location.yandexReviewUrl;
     dto.reviewsEnabled = location.reviewsEnabled;

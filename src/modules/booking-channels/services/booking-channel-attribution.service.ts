@@ -7,9 +7,23 @@ import { BookingChannel } from '../../bookings/enums/booking-channel.enum.js';
 import { ResolvedBookingChannel } from '../../bookings/interfaces/resolved-booking-channel.interface.js';
 import { BookingChannelStatus } from '../enums/booking-channel-status.enum.js';
 
+/**
+ * The channel of a guest booking: a published page or widget with the booking location among its
+ * locations (the anchor of a channel of one location). Whether booking is open there, the booking
+ * itself checks.
+ */
 @Injectable()
 export class BookingChannelAttributionService {
   constructor(private readonly db: DatabaseService) {}
+
+  private memberWhere(locationId: string) {
+    return {
+      OR: [
+        { locationId, location: ACTIVE_LOCATION_WHERE },
+        { locations: { some: { locationId, location: ACTIVE_LOCATION_WHERE } } },
+      ],
+    };
+  }
 
   async resolve(
     locationId: string,
@@ -26,9 +40,8 @@ export class BookingChannelAttributionService {
       const page = await this.db.bookingPage.findFirst({
         where: {
           id: pageId,
-          locationId,
           status: BookingChannelStatus.PUBLISHED,
-          location: ACTIVE_LOCATION_WHERE,
+          ...this.memberWhere(locationId),
         },
         select: { id: true },
       });
@@ -47,9 +60,8 @@ export class BookingChannelAttributionService {
       const widget = await this.db.bookingWidget.findFirst({
         where: {
           id: widgetId,
-          locationId,
           status: BookingChannelStatus.PUBLISHED,
-          location: ACTIVE_LOCATION_WHERE,
+          ...this.memberWhere(locationId),
         },
         select: { id: true },
       });

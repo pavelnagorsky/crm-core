@@ -3,7 +3,7 @@ import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { BookingPagesService } from '../../booking-channels/services/booking-pages.service.js';
+import { BookingPageLinksService } from '../../booking-channels/services/booking-page-links.service.js';
 import { isShortLinkCode } from '../../client-notifications/rules/sms-link.rules.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { PromotionPublicService } from '../../pricing/services/promotion-public.service.js';
@@ -15,7 +15,7 @@ import { resolveMailingLink } from '../rules/mailing-link.rules.js';
 export class MailingLinksService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly pages: BookingPagesService,
+    private readonly links: BookingPageLinksService,
     private readonly locations: LocationService,
     private readonly promotions: PromotionPublicService,
   ) {}
@@ -33,9 +33,9 @@ export class MailingLinksService {
     const locale = (await this.locations.getLocalesByIds([link.locationId])).get(link.locationId);
     if (!locale) throw this.notFound();
     const now = new Date();
-    const slug =
-      (link.bookingPageId ? await this.pages.publishedSlug(link.bookingPageId) : null) ??
-      (await this.pages.publishedPagesByLocation([link.locationId])).get(link.locationId)?.slug ??
+    const path =
+      (link.bookingPageId ? await this.links.pathFor(link.bookingPageId, link.locationId) : null) ??
+      (await this.links.pathsByLocation([link.locationId])).get(link.locationId)?.path ??
       null;
     const promotion =
       link.priceRuleId && link.expiresAt > now
@@ -48,7 +48,7 @@ export class MailingLinksService {
         : undefined;
     const resolved = resolveMailingLink(
       link,
-      slug,
+      path,
       promotion ? { id: promotion.id, code: promotion.promoCode } : null,
       now,
     );

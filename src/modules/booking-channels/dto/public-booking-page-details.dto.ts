@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { FileResponseDto } from '../../../shared/dto/file-response.dto.js';
-import { BookingPageWithCover } from '../interfaces/booking-page-with-cover.interface.js';
+import { BookingPageWithLocations } from '../interfaces/booking-page-with-locations.interface.js';
 import { sanitizeBookingHtml } from '../rendering/booking-html.js';
 
 export class PublicBookingPageDetailsDto {
@@ -37,7 +37,7 @@ export class PublicBookingPageDetailsDto {
   @ApiProperty({ type: () => FileResponseDto, nullable: true })
   cover: FileResponseDto | null;
 
-  static from(page: BookingPageWithCover): PublicBookingPageDetailsDto {
+  static from(page: BookingPageWithLocations): PublicBookingPageDetailsDto {
     const dto = new PublicBookingPageDetailsDto();
     dto.id = page.id;
     dto.title = page.title;

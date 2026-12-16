@@ -32,16 +32,15 @@ import { priorCompletedVisitWithStaffSql } from '../rules/staff-performance.rule
 export class BookingsAggregatesService {
   constructor(private readonly db: DatabaseService) {}
 
-  async countCreatedByChannels(
-    locationId: string,
-    pageIds: string[],
-    widgetIds: string[],
-  ) {
+  /**
+   * Created bookings of pages and widgets by channel and the location they were made at, at every
+   * active location: a network channel counts across its locations.
+   */
+  async countCreatedByChannelLocations(pageIds: string[], widgetIds: string[]) {
     if (!pageIds.length && !widgetIds.length) return [];
     return this.db.booking.groupBy({
-      by: ['bookingPageId', 'bookingWidgetId'],
+      by: ['bookingPageId', 'bookingWidgetId', 'locationId'],
       where: {
-        locationId,
         location: ACTIVE_LOCATION_WHERE,
         OR: [
           { bookingPageId: { in: pageIds } },

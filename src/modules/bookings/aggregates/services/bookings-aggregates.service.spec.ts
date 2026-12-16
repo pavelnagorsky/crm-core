@@ -45,12 +45,11 @@ describe('BookingsAggregatesService location scope', () => {
     );
   });
 
-  it('counts channel bookings once each, across all dates, statuses and soft deletions', async () => {
-    await service.countCreatedByChannels('location-1', ['page'], ['widget']);
+  it('counts channel bookings by location once each, across all dates, statuses and soft deletions', async () => {
+    await service.countCreatedByChannelLocations(['page'], ['widget']);
     expect(db.booking.groupBy).toHaveBeenCalledWith({
-      by: ['bookingPageId', 'bookingWidgetId'],
+      by: ['bookingPageId', 'bookingWidgetId', 'locationId'],
       where: {
-        locationId: 'location-1',
         location: expect.any(Object),
         OR: [
           { bookingPageId: { in: ['page'] } },
@@ -62,9 +61,7 @@ describe('BookingsAggregatesService location scope', () => {
   });
 
   it('skips empty channel selections', async () => {
-    expect(await service.countCreatedByChannels('location-1', [], [])).toEqual(
-      [],
-    );
+    expect(await service.countCreatedByChannelLocations([], [])).toEqual([]);
     expect(db.booking.groupBy).not.toHaveBeenCalled();
   });
 

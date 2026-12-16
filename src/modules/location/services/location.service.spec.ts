@@ -11,6 +11,7 @@ import { LocationService } from './location.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
+import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 
 describe('LocationService locale and business type', () => {
@@ -25,7 +26,9 @@ describe('LocationService locale and business type', () => {
   };
   const db = {
     $transaction: vi.fn(),
+    $executeRaw: vi.fn().mockResolvedValue(1),
     location: {
+      findMany: vi.fn().mockResolvedValue([]),
       create: vi.fn().mockResolvedValue(location),
       findUnique: vi.fn().mockResolvedValue(location),
       update: vi.fn(),
@@ -68,7 +71,6 @@ describe('LocationService locale and business type', () => {
       telegram: 'studio',
       whatsapp: '+375292332000',
       website: 'https://example.com',
-      mapWidgetUrl: 'https://yandex.ru/map-widget/v1/',
       googleReviewUrl: 'https://g.page/r/CexampleId/review',
       yandexReviewUrl: 'https://yandex.ru/maps/org/studio/1234567890/',
     };
@@ -99,7 +101,6 @@ describe('LocationService locale and business type', () => {
       'telegram',
       'whatsapp',
       'website',
-      'mapWidgetUrl',
       'googleReviewUrl',
       'yandexReviewUrl',
       'reviewsEnabled',
@@ -117,7 +118,6 @@ describe('LocationService locale and business type', () => {
         'telegram',
         'whatsapp',
         'website',
-        'mapWidgetUrl',
         'googleReviewUrl',
         'yandexReviewUrl',
       ];
@@ -227,6 +227,115 @@ describe('LocationService locale and business type', () => {
     });
   });
 
+  describe('booking address', () => {
+    const create = (name: string) =>
+      service.create(
+        'brand-1',
+        {
+          name,
+          countryCode: 'BY',
+          currency: 'BYN',
+          timezone: 'Europe/Minsk',
+        } as never,
+        actor,
+      );
+
+    it('takes the brand lock and writes the first free candidate', async () => {
+      db.location.findMany.mockResolvedValueOnce([
+        { bookingSlug: 'filial' },
+        { bookingSlug: 'filial-2' },
+      ]);
+      await create('Филиал');
+      expect(db.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(db.location.findMany).toHaveBeenCalledWith({
+        where: {
+          brandId: 'brand-1',
+          bookingSlug: { in: expect.arrayContaining(['filial', 'filial-30']) },
+        },
+        select: { bookingSlug: true },
+      });
+      expect(db.location.create.mock.calls[0][0].data.bookingSlug).toBe(
+        'filial-3',
+      );
+    });
+
+    it('writes the base when nothing is taken', async () => {
+      await create('Центральный');
+      expect(db.location.create.mock.calls[0][0].data.bookingSlug).toBe(
+        'tsentralnyy',
+      );
+    });
+
+    it('writes base and random part when all 30 are taken', async () => {
+      db.location.findMany.mockImplementationOnce(async ({ where }) =>
+        where.bookingSlug.in.map((bookingSlug: string) => ({ bookingSlug })),
+      );
+      await create('Филиал');
+      expect(db.location.create.mock.calls[0][0].data.bookingSlug).toMatch(
+        /^filial-[0-9a-f]{6}$/,
+      );
+    });
+
+    const violation = (target: unknown) =>
+      Object.assign(new Error('Unique constraint failed'), {
+        code: 'P2002',
+        meta: { target },
+      });
+
+    it('answers 400 for a reserved address without touching the database', async () => {
+      await expect(
+        service.update('location-1', { bookingSlug: 'sitemap' }, {}, actor),
+      ).rejects.toMatchObject({
+        errorCode: ErrorCode.LOCATION_BOOKING_SLUG_RESERVED.code,
+      });
+      expect(db.location.update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [['brandId', 'bookingSlug']],
+      ['Location_brandId_bookingSlug_key'],
+    ])('answers 409 for a taken address: %j', async (target) => {
+      db.location.update.mockRejectedValueOnce(violation(target));
+      await expect(
+        service.update('location-1', { bookingSlug: 'north' }, {}, actor),
+      ).rejects.toMatchObject({
+        errorCode: ErrorCode.LOCATION_BOOKING_SLUG_TAKEN.code,
+      });
+      expect(cache.invalidate).not.toHaveBeenCalled();
+    });
+
+    it('reads the violated index from the driver adapter error', async () => {
+      db.location.update.mockRejectedValueOnce({
+        code: 'P2002',
+        meta: {
+          driverAdapterError: {
+            cause: { constraint: { fields: ['brandId', 'bookingSlug'] } },
+          },
+        },
+      });
+      await expect(
+        service.update('location-1', { bookingSlug: 'north' }, {}, actor),
+      ).rejects.toMatchObject({
+        errorCode: ErrorCode.LOCATION_BOOKING_SLUG_TAKEN.code,
+      });
+    });
+
+    it('rethrows another unique violation', async () => {
+      const other = violation(['somethingElse']);
+      db.location.update.mockRejectedValueOnce(other);
+      await expect(
+        service.update('location-1', { bookingSlug: 'north' }, {}, actor),
+      ).rejects.toBe(other);
+    });
+
+    it('saves a free address and audits it', async () => {
+      await service.update('location-1', { bookingSlug: 'north' }, {}, actor);
+      expect(db.location.update.mock.calls[0][0].data.bookingSlug).toBe(
+        'north',
+      );
+    });
+  });
+
   it('persists normalized contacts during creation', async () => {
     const dto = await new ValidationPipe({
       transform: true,
@@ -239,8 +348,6 @@ describe('LocationService locale and business type', () => {
         telegram: 'studio',
         whatsapp: '',
         website: ' https://example.com ',
-        mapWidgetUrl:
-          '<iframe src="https://yandex.ru/map-widget/v1/"></iframe>',
       },
       { type: 'body', metatype: CreateLocationDto },
     );
@@ -252,7 +359,6 @@ describe('LocationService locale and business type', () => {
         telegram: 'studio',
         whatsapp: null,
         website: 'https://example.com',
-        mapWidgetUrl: 'https://yandex.ru/map-widget/v1/',
       }),
     });
   });
@@ -310,6 +416,7 @@ describe('LocationService locale and business type', () => {
 
     expect(db.location.create).toHaveBeenCalledWith({
       data: {
+        bookingSlug: 'second-location',
         brandId: 'brand-1',
         name: 'Second location',
         countryCode: 'BY',

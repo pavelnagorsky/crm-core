@@ -32,6 +32,14 @@ export class SmsLengthContextDto {
 
   @ApiProperty({
     type: String,
+    example: 'klendo.by/b/salon/centr',
+    description:
+      'The booking link of the location of the real length, for {link} of the abonement and bonus texts: its own page or its address in the network page; the short link sample without a page',
+  })
+  bookingPageLink: string;
+
+  @ApiProperty({
+    type: String,
     example: 'https://klendo.by/c/Ab3dE7kLmN',
     description:
       'A link to the public page of a certificate of the real length, for {link} of the certificate texts',
@@ -62,6 +70,7 @@ export class SmsLengthContextDto {
       locationPhone: context.locationPhone,
       longestStaff: context.longestStaff,
       link: context.link,
+      bookingPageLink: context.bookingPageLink,
       certificateLink: context.certificateLink,
       currency: context.currency,
       clientNameReserve: SMS_CLIENT_NAME_RESERVE,

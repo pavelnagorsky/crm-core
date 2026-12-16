@@ -15,7 +15,9 @@ import {
   Put,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiForbiddenResponse,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
@@ -23,7 +25,6 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { BookingWidget } from '@prisma/client';
 import { ApiResponseArray } from '../../../shared/dto/api-response-array.dto.js';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
@@ -34,7 +35,8 @@ import { BookingWidgetResponseDto } from '../dto/booking-widget-response.dto.js'
 import { BookingWidgetListItemResponseDto } from '../dto/booking-widget-list-item-response.dto.js';
 import { SaveBookingWidgetDto } from '../dto/save-booking-widget.dto.js';
 import { UpdateBookingChannelStatusDto } from '../dto/update-booking-channel-status.dto.js';
-import { BookingChannelStatsService } from '../services/booking-channel-stats.service.js';
+import { BookingWidgetWithLocations } from '../interfaces/booking-widget-with-locations.interface.js';
+import { ChannelResponseContextService } from '../services/channel-response-context.service.js';
 import { BookingWidgetsService } from '../services/booking-widgets.service.js';
 
 @ApiTags('Booking widgets')
@@ -42,27 +44,24 @@ import { BookingWidgetsService } from '../services/booking-widgets.service.js';
 export class BookingWidgetsController {
   constructor(
     private readonly widgets: BookingWidgetsService,
-    private readonly stats: BookingChannelStatsService,
+    private readonly context: ChannelResponseContextService,
   ) {}
 
-  @ApiOperation({ summary: 'List booking widgets' })
+  @ApiOperation({
+    summary: 'List booking widgets: widgets of this location and widgets with it among their locations',
+  })
   @ApiOkResponse({ type: ApiResponseArray(BookingWidgetListItemResponseDto) })
   @Permissions(Read(Claim.BOOKING_CHANNEL))
   @Get()
   async list(
     @Param('locationId', ParseUUIDPipe) locationId: string,
+    @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<BookingWidgetListItemResponseDto[]>> {
     const widgets = await this.widgets.list(locationId);
-    const stats = await this.stats.forWidgets(
-      locationId,
-      widgets.map((item) => item.id),
-    );
+    const contexts = await this.context.forWidgets(widgets, token);
     return BaseResponseDto.success(
       widgets.map((item) =>
-        BookingWidgetListItemResponseDto.fromListEntity(
-          item,
-          stats.get(item.id),
-        ),
+        BookingWidgetListItemResponseDto.fromListEntity(item, contexts.get(item.id)!),
       ),
     );
   }
@@ -72,8 +71,10 @@ export class BookingWidgetsController {
   })
   @ApiCreatedResponse({ type: ApiResponse(BookingWidgetResponseDto) })
   @ApiConflictResponse({
-    description: 'Widget title already exists in this business',
+    description: 'Widget title already exists in its location',
   })
+  @ApiBadRequestResponse({ description: 'BOOKING_CHANNEL_LOCATIONS_INVALID' })
+  @ApiForbiddenResponse({ description: 'No Write(BOOKING_CHANNEL) at one of the widget locations' })
   @Permissions(Write(Claim.BOOKING_CHANNEL))
   @Post()
   async create(
@@ -84,9 +85,10 @@ export class BookingWidgetsController {
     const widget = await this.widgets.create(
       locationId,
       dto,
+      token,
       auditActorFromToken(token, locationId),
     );
-    return BaseResponseDto.success(BookingWidgetResponseDto.fromEntity(widget));
+    return this.toResponse(widget, token);
   }
 
   @ApiOperation({
@@ -100,17 +102,15 @@ export class BookingWidgetsController {
   async findById(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Param('widgetId', ParseUUIDPipe) widgetId: string,
+    @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<BookingWidgetListItemResponseDto>> {
     const widget = await this.widgets.findInLocationWithHistory(
       locationId,
       widgetId,
     );
-    const stats = await this.stats.forWidgets(locationId, [widget.id]);
+    const contexts = await this.context.forWidgets([widget], token);
     return BaseResponseDto.success(
-      BookingWidgetListItemResponseDto.fromListEntity(
-        widget,
-        stats.get(widget.id),
-      ),
+      BookingWidgetListItemResponseDto.fromListEntity(widget, contexts.get(widget.id)!),
     );
   }
 
@@ -134,9 +134,10 @@ export class BookingWidgetsController {
       locationId,
       widgetId,
       dto,
+      token,
       auditActorFromToken(token, locationId),
     );
-    return this.toResponse(widget);
+    return this.toResponse(widget, token);
   }
 
   @ApiOperation({ summary: 'Publish or unpublish a booking widget' })
@@ -158,9 +159,10 @@ export class BookingWidgetsController {
       locationId,
       widgetId,
       dto.status,
+      token,
       auditActorFromToken(token, locationId),
     );
-    return this.toResponse(widget);
+    return this.toResponse(widget, token);
   }
 
   @ApiOperation({ summary: 'Delete a booking widget' })
@@ -177,16 +179,18 @@ export class BookingWidgetsController {
     await this.widgets.delete(
       locationId,
       widgetId,
+      token,
       auditActorFromToken(token, locationId),
     );
   }
 
   private async toResponse(
-    widget: BookingWidget,
+    widget: BookingWidgetWithLocations,
+    token: TokenPayloadDto,
   ): Promise<BaseResponseDto<BookingWidgetResponseDto>> {
-    const stats = await this.stats.forWidgets(widget.locationId, [widget.id]);
+    const contexts = await this.context.forWidgets([widget], token);
     return BaseResponseDto.success(
-      BookingWidgetResponseDto.fromEntity(widget, stats.get(widget.id)),
+      BookingWidgetResponseDto.fromEntity(widget, contexts.get(widget.id)!),
     );
   }
 }

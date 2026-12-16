@@ -1,5 +1,6 @@
-import { BookingWidget, BookingWidgetInitialization } from '@prisma/client';
+import { BookingWidgetInitialization } from '@prisma/client';
+import { BookingWidgetWithLocations } from './booking-widget-with-locations.interface.js';
 
-export interface BookingWidgetWithInitializationHistory extends BookingWidget {
+export interface BookingWidgetWithInitializationHistory extends BookingWidgetWithLocations {
   initializationHistory: BookingWidgetInitialization[];
 }

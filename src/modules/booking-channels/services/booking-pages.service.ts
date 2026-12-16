@@ -12,11 +12,16 @@ import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
+import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
+import { withSubjectLock } from '../../domain-events/with-subject-lock.js';
 import { FilesService } from '../../files/services/files.service.js';
+import { LocationService } from '../../location/services/location.service.js';
 import {
   BookingPageCreated,
   BookingPageDeleted,
@@ -24,30 +29,40 @@ import {
   BookingPageUpdated,
 } from '../events/booking-channel.events.js';
 import { PUBLIC_BOOKING_PAGE_LIST_CACHE } from '../cache/public-booking-page-list.cache.js';
+import { BOOKING_PAGE_INCLUDE } from '../constants/booking-channel-includes.js';
+import {
+  DRAFT_BOOKING_FORM_CAPTION,
+  DRAFT_BOOKING_FORM_HEADLINE,
+} from '../constants/booking-page-draft.constants.js';
+import { BOOKING_PAGE_SLUG_INDEX } from '../constants/channel-unique-indexes.js';
 import { SaveBookingPageDto } from '../dto/save-booking-page.dto.js';
 import { BookingChannelStatus } from '../enums/booking-channel-status.enum.js';
+import { BookingPageScope } from '../enums/booking-page-scope.enum.js';
 import { SlugAvailabilityReason } from '../enums/slug-availability-reason.enum.js';
-import { BookingPageWithCover } from '../interfaces/booking-page-with-cover.interface.js';
+import { BookingPageAuditSnapshot } from '../interfaces/booking-page-audit-snapshot.interface.js';
+import { BookingNetworkPageSummary } from '../interfaces/booking-network-page-summary.interface.js';
+import { BookingPageWithLocations } from '../interfaces/booking-page-with-locations.interface.js';
+import { PublicBookingPageListEntry } from '../interfaces/public-booking-page-list-entry.interface.js';
 import { PublicBookingPageListResult } from '../interfaces/public-booking-page-list-result.interface.js';
+import { SetupBookingPageRef } from '../interfaces/setup-booking-page-ref.interface.js';
 import { SlugAvailability } from '../interfaces/slug-availability.interface.js';
 import { toBookingFormColumns } from '../rendering/booking-form.js';
-import { lockedShowBranding } from '../rules/booking-branding.js';
+import { DEFAULT_BOOKING_PALETTE_ID } from '../rendering/booking-palette.presets.js';
 import { sanitizeBookingHtml } from '../rendering/booking-html.js';
+import { lockedShowBranding } from '../rules/booking-branding.js';
+import { pageLimitViolation } from '../rules/booking-page-limits.js';
+import { bookingPagePath } from '../rules/booking-page-path.js';
+import { draftSlugCandidates } from '../rules/booking-page-draft-slug.js';
 import { classifySlug } from '../rules/booking-page-slug.js';
+import { channelLocationIds } from '../rules/channel-locations.js';
+import { nextAnchor } from '../rules/channel-members.js';
 import { rethrowPrisma } from '../utils/rethrow-prisma.js';
 import {
   BookingChannelPublishService,
   publishedAtFor,
 } from './booking-channel-publish.service.js';
-import { withSubjectLock } from '../../domain-events/with-subject-lock.js';
-import { LocationService } from '../../location/services/location.service.js';
-import {
-  DRAFT_BOOKING_FORM_CAPTION,
-  DRAFT_BOOKING_FORM_HEADLINE,
-} from '../constants/booking-page-draft.constants.js';
-import { DEFAULT_BOOKING_PALETTE_ID } from '../rendering/booking-palette.presets.js';
-import { draftSlugCandidates } from '../rules/booking-page-draft-slug.js';
-import { PublishedPageRef } from '../interfaces/published-page-ref.interface.js';
+import { BookingPageLinksService } from './booking-page-links.service.js';
+import { ChannelMembersService } from './channel-members.service.js';
 
 const COVER_MIME_TYPES = new Set([
   'image/jpeg',
@@ -58,8 +73,13 @@ const COVER_MIME_TYPES = new Set([
 const HTML_MAX_LENGTH = 20_000;
 const SLUG_LOOKUP_MAX_LENGTH = 80;
 
-const pageInclude = { coverFile: true } satisfies Prisma.BookingPageInclude;
+type Tx = Prisma.TransactionClient;
 
+/**
+ * Booking pages: a page of one location or the network page of the brand (docs/booking-network-api.md).
+ * The location of the cabinet route only finds the page; the anchor and the members decide the
+ * rest (address, publishing, statistics).
+ */
 @Injectable()
 export class BookingPagesService {
   private readonly logger = new Logger(BookingPagesService.name);
@@ -71,23 +91,48 @@ export class BookingPagesService {
     private readonly publisher: DomainEventPublisher,
     private readonly cache: AppCacheService,
     private readonly locations: LocationService,
+    private readonly members: ChannelMembersService,
+    private readonly links: BookingPageLinksService,
   ) {}
 
-  async list(locationId: string): Promise<BookingPageWithCover[]> {
+  /** The page of the location and the network page it is a member of. */
+  async list(locationId: string): Promise<BookingPageWithLocations[]> {
     return this.db.bookingPage.findMany({
-      where: { location: ACTIVE_LOCATION_WHERE, locationId },
-      include: pageInclude,
+      where: this.reachableFrom(locationId),
+      include: BOOKING_PAGE_INCLUDE,
       orderBy: { updatedAt: 'desc' },
     });
   }
 
+  /** The network page of the location's brand with its active members; null without one. */
+  async findNetwork(locationId: string): Promise<BookingNetworkPageSummary | null> {
+    const { brandId } = await this.locations.findById(locationId);
+    const page = await this.db.bookingPage.findFirst({
+      where: this.networkOf(brandId),
+      include: {
+        locations: {
+          where: { location: ACTIVE_LOCATION_WHERE },
+          select: { locationId: true },
+        },
+      },
+    });
+    if (!page) return null;
+    const { locations, ...rest } = page;
+    return {
+      page: rest,
+      locationCount: locations.length,
+      includesLocation: locations.some((member) => member.locationId === locationId),
+    };
+  }
+
+  /** A page whose anchor or member is the location; 404 otherwise. */
   async findInLocation(
     locationId: string,
     pageId: string,
-  ): Promise<BookingPageWithCover> {
+  ): Promise<BookingPageWithLocations> {
     const page = await this.db.bookingPage.findFirst({
-      where: { location: ACTIVE_LOCATION_WHERE, id: pageId, locationId },
-      include: pageInclude,
+      where: { id: pageId, ...this.reachableFrom(locationId) },
+      include: BOOKING_PAGE_INCLUDE,
     });
     if (!page)
       throw new AppException(
@@ -97,91 +142,78 @@ export class BookingPagesService {
     return page;
   }
 
-  async checkSlug(
-    locationId: string,
-    rawSlug: string,
-    pageId?: string,
-  ): Promise<SlugAvailability> {
-    const slug = rawSlug.trim().toLowerCase();
-    const kind = classifySlug(slug);
-    if (kind === SlugAvailabilityReason.INVALID)
-      return { isAvailable: false, reason: SlugAvailabilityReason.INVALID };
-    if (kind === SlugAvailabilityReason.RESERVED)
-      return { isAvailable: false, reason: SlugAvailabilityReason.RESERVED };
-    const existing = await this.db.bookingPage.findUnique({
-      // Soft deletion retains the row and its globally unique slug.
-      where: { slug },
-      select: { id: true, locationId: true },
-    });
-    if (
-      !existing ||
-      (existing.id === pageId && existing.locationId === locationId)
-    ) {
-      return { isAvailable: true, reason: null };
-    }
-    return { isAvailable: false, reason: SlugAvailabilityReason.TAKEN };
+  /** Whether the slug is free; the page being edited keeps its own slug. */
+  checkSlug(rawSlug: string, pageId?: string): Promise<SlugAvailability> {
+    return this.slugAvailability(this.db, rawSlug, pageId);
   }
 
   async create(
     locationId: string,
     dto: SaveBookingPageDto,
+    token: TokenPayloadDto,
     actor: AuditActor,
-  ): Promise<BookingPageWithCover> {
-    const existing = await this.db.bookingPage.findFirst({
-      where: { locationId },
-      select: { id: true },
-    });
-    if (existing) {
-      throw new AppException(
-        ErrorCode.BOOKING_PAGE_ALREADY_EXISTS,
-        HttpStatus.CONFLICT,
-      );
-    }
-    await this.assertSlugAvailable(locationId, dto.slug);
-    const coverFileId = await this.resolveCover(locationId, dto.coverFileId);
+  ): Promise<BookingPageWithLocations> {
+    const scope = dto.scope ?? BookingPageScope.LOCATION;
+    const coverFileId = await this.resolveCover(dto.coverFileId);
+    const content = this.content(dto, coverFileId);
     try {
-      const page = await this.db.$transaction(async (tx) => {
-        const created = await tx.bookingPage.create({
-          data: {
-            locationId,
-            ...this.content(dto, coverFileId),
-            showBranding: lockedShowBranding(
-              actor,
-              dto.form.showBranding,
-              null,
-            ),
-          },
-          include: pageInclude,
-        });
-        await this.record(
-          tx,
-          BookingPageCreated,
-          { pageId: created.id },
-          AuditEvent.BOOKING_PAGE_CREATED,
-          null,
-          created,
-          actor,
-        );
-        return created;
-      });
+      const page = await withTransactionRetry('booking-page.create', () =>
+        this.db.$transaction(async (tx) => {
+          const { brandId } = await this.locations.findById(locationId, tx);
+          await AdvisoryLock.xact(tx, 'booking-page-limits', brandId);
+          const names = await this.members.activeBrandLocations(brandId);
+          const memberIds = this.requestedMembers(scope, dto, names);
+          this.members.assertCanManage(
+            token,
+            scope === BookingPageScope.NETWORK ? memberIds : [locationId],
+          );
+          const violation = pageLimitViolation(scope, {
+            ownPageExists:
+              scope === BookingPageScope.LOCATION &&
+              (await this.ownPageExists(tx, locationId)),
+            networkPageExists:
+              scope === BookingPageScope.NETWORK &&
+              (await this.networkPageExists(tx, brandId)),
+          });
+          if (violation) throw new AppException(violation, HttpStatus.CONFLICT);
+          await this.assertSlugAvailable(tx, dto.slug);
+          const created = await tx.bookingPage.create({
+            data: {
+              locationId: nextAnchor(memberIds, locationId),
+              scope,
+              ...content,
+              showBranding: lockedShowBranding(actor, dto.form.showBranding, null),
+            },
+          });
+          await this.members.replacePageMembers(tx, created.id, memberIds);
+          const saved = await this.reload(tx, created.id);
+          await this.record(
+            tx,
+            BookingPageCreated,
+            { pageId: created.id },
+            AuditEvent.BOOKING_PAGE_CREATED,
+            null,
+            { page: saved, locationNames: this.namesOrNull(memberIds, names) },
+            actor,
+          );
+          return saved;
+        }),
+      );
       await this.invalidatePublicList();
       this.logger.log(
-        `booking page created: id=${page.id} locationId=${locationId} slug=${page.slug}`,
+        `booking page created: id=${page.id} locationId=${page.locationId} scope=${scope} slug=${page.slug}`,
       );
       return page;
     } catch (error: unknown) {
-      rethrowPrisma(
-        error,
-        ErrorCode.BOOKING_PAGE_SLUG_TAKEN,
-        ErrorCode.BOOKING_PAGE_NOT_FOUND,
-      );
+      rethrowPrisma(error, BOOKING_PAGE_SLUG_INDEX, ErrorCode.BOOKING_PAGE_NOT_FOUND);
     }
   }
 
   /**
    * The draft page of a new location (docs/onboarding-plan.md): the address from the brand name,
    * default texts and palette. Only the owner publishes it. Nothing happens when the location
-   * already has a page; a slug taken meanwhile fails the call, and the retry picks the next one.
+   * already has a page of its own; a slug taken meanwhile fails the call, and the retry picks the
+   * next one.
    */
   async createDraft(locationId: string, actor: AuditActor): Promise<void> {
     const location = await this.locations.findPublicProfile(locationId);
@@ -201,11 +233,8 @@ export class BookingPagesService {
     }
     const page = await this.db.$transaction(async (tx) => {
       await withSubjectLock(tx, { type: AuditEntity.LOCATION, id: locationId });
-      const existing = await tx.bookingPage.findFirst({
-        where: { locationId },
-        select: { id: true },
-      });
-      if (existing) return null;
+      await AdvisoryLock.xact(tx, 'booking-page-limits', location.brandId);
+      if (await this.ownPageExists(tx, locationId)) return null;
       const created = await tx.bookingPage.create({
         data: {
           locationId,
@@ -225,7 +254,7 @@ export class BookingPagesService {
         { pageId: created.id },
         AuditEvent.BOOKING_PAGE_CREATED,
         null,
-        created,
+        { page: created, locationNames: null },
         actor,
       );
       return created;
@@ -240,47 +269,58 @@ export class BookingPagesService {
     locationId: string,
     pageId: string,
     dto: SaveBookingPageDto,
+    token: TokenPayloadDto,
     actor: AuditActor,
-  ): Promise<BookingPageWithCover> {
-    const old = await this.findInLocation(locationId, pageId);
-    await this.assertSlugAvailable(locationId, dto.slug, pageId);
-    const coverFileId = await this.resolveCover(locationId, dto.coverFileId);
+  ): Promise<BookingPageWithLocations> {
+    const found = await this.findInLocation(locationId, pageId);
+    const coverFileId = await this.resolveCover(dto.coverFileId);
+    const content = this.content(dto, coverFileId);
     try {
-      const page = await this.db.$transaction(async (tx) => {
-        const saved = await tx.bookingPage.update({
-          where: { id: pageId },
-          data: {
-            ...this.content(dto, coverFileId),
-            showBranding: lockedShowBranding(
-              actor,
-              dto.form.showBranding,
-              old.showBranding,
-            ),
-          },
-          include: pageInclude,
-        });
-        await this.record(
-          tx,
-          BookingPageUpdated,
-          { pageId },
-          AuditEvent.BOOKING_PAGE_UPDATED,
-          old,
-          saved,
-          actor,
-        );
-        return saved;
-      });
+      const page = await withTransactionRetry('booking-page.update', () =>
+        this.db.$transaction(async (tx) => {
+          const brandId = found.location.brandId;
+          await AdvisoryLock.xact(tx, 'booking-page-limits', brandId);
+          const old = await this.lockPage(tx, pageId, found);
+          const network = old.scope === BookingPageScope.NETWORK;
+          const oldMembers = network
+            ? await this.members.pageMemberIds(tx, pageId)
+            : [old.locationId];
+          const names = await this.members.activeBrandLocations(brandId);
+          const memberIds = this.requestedMembers(old.scope, dto, names);
+          this.members.assertCanManage(token, [
+            ...oldMembers,
+            ...(network ? memberIds : []),
+          ]);
+          await this.assertSlugAvailable(tx, dto.slug, pageId);
+          await tx.bookingPage.update({
+            where: { id: pageId },
+            data: {
+              ...content,
+              ...(network ? { locationId: nextAnchor(memberIds, old.locationId) } : {}),
+              showBranding: lockedShowBranding(actor, dto.form.showBranding, old.showBranding),
+            },
+          });
+          if (network) await this.members.replacePageMembers(tx, pageId, memberIds);
+          const saved = await this.reload(tx, pageId);
+          await this.record(
+            tx,
+            BookingPageUpdated,
+            { pageId },
+            AuditEvent.BOOKING_PAGE_UPDATED,
+            { page: old, locationNames: network ? this.members.namesOf(oldMembers, names) : null },
+            { page: saved, locationNames: network ? this.members.namesOf(memberIds, names) : null },
+            actor,
+          );
+          return saved;
+        }),
+      );
       await this.invalidatePublicList();
       this.logger.log(
         `booking page updated: id=${pageId} locationId=${locationId}`,
       );
       return page;
     } catch (error: unknown) {
-      rethrowPrisma(
-        error,
-        ErrorCode.BOOKING_PAGE_SLUG_TAKEN,
-        ErrorCode.BOOKING_PAGE_NOT_FOUND,
-      );
+      rethrowPrisma(error, BOOKING_PAGE_SLUG_INDEX, ErrorCode.BOOKING_PAGE_NOT_FOUND);
     }
   }
 
@@ -288,27 +328,37 @@ export class BookingPagesService {
     locationId: string,
     pageId: string,
     status: BookingChannelStatus,
+    token: TokenPayloadDto,
     actor: AuditActor,
-  ): Promise<BookingPageWithCover> {
-    const page = await this.findInLocation(locationId, pageId);
-    await this.publishService.assertTransition(locationId, page.status, status);
-    const updated = await this.db.$transaction(async (tx) => {
-      const saved = await tx.bookingPage.update({
-        where: { id: pageId },
-        data: { status, publishedAt: publishedAtFor(status) },
-        include: pageInclude,
-      });
-      await this.record(
-        tx,
-        BookingPageStatusChanged,
-        { pageId, status },
-        AuditEvent.BOOKING_PAGE_STATUS_CHANGED,
-        page,
-        saved,
-        actor,
-      );
-      return saved;
-    });
+  ): Promise<BookingPageWithLocations> {
+    const found = await this.findInLocation(locationId, pageId);
+    const updated = await withTransactionRetry('booking-page.status', () =>
+      this.db.$transaction(async (tx) => {
+        await AdvisoryLock.xact(tx, 'booking-page-limits', found.location.brandId);
+        const old = await this.lockPage(tx, pageId, found);
+        const memberIds = await this.currentMembers(tx, old);
+        this.members.assertCanManage(token, memberIds);
+        if (old.scope === BookingPageScope.NETWORK)
+          await this.publishService.assertNetworkTransition(memberIds, old.status, status);
+        else
+          await this.publishService.assertTransition(old.locationId, old.status, status);
+        await tx.bookingPage.update({
+          where: { id: pageId },
+          data: { status, publishedAt: publishedAtFor(status) },
+        });
+        const saved = await this.reload(tx, pageId);
+        await this.record(
+          tx,
+          BookingPageStatusChanged,
+          { pageId, status },
+          AuditEvent.BOOKING_PAGE_STATUS_CHANGED,
+          { page: old, locationNames: null },
+          { page: saved, locationNames: null },
+          actor,
+        );
+        return saved;
+      }),
+    );
     await this.invalidatePublicList();
     this.logger.log(
       `booking page status: id=${pageId} locationId=${locationId} status=${status}`,
@@ -319,57 +369,148 @@ export class BookingPagesService {
   async delete(
     locationId: string,
     pageId: string,
+    token: TokenPayloadDto,
     actor: AuditActor,
   ): Promise<void> {
-    const old = await this.findInLocation(locationId, pageId);
-    await this.db.$transaction(async (tx) => {
-      await tx.bookingPage.delete({ where: { id: pageId } });
-      await this.record(
-        tx,
-        BookingPageDeleted,
-        { pageId },
-        AuditEvent.BOOKING_PAGE_DELETED,
-        old,
-        null,
-        actor,
-      );
-    });
+    const found = await this.findInLocation(locationId, pageId);
+    await withTransactionRetry('booking-page.delete', () =>
+      this.db.$transaction(async (tx) => {
+        await AdvisoryLock.xact(tx, 'booking-page-limits', found.location.brandId);
+        const old = await this.lockPage(tx, pageId, found);
+        this.members.assertCanManage(token, await this.currentMembers(tx, old));
+        await tx.bookingPage.delete({ where: { id: pageId } });
+        await this.record(
+          tx,
+          BookingPageDeleted,
+          { pageId },
+          AuditEvent.BOOKING_PAGE_DELETED,
+          { page: old, locationNames: null },
+          null,
+          actor,
+        );
+      }),
+    );
     await this.invalidatePublicList();
     this.logger.log(
       `booking page deleted: id=${pageId} locationId=${locationId}`,
     );
   }
 
-  async getPublishedBySlug(slug: string): Promise<BookingPageWithCover> {
-    if (slug.length > SLUG_LOOKUP_MAX_LENGTH) {
-      throw new AppException(
-        ErrorCode.BOOKING_PAGE_NOT_FOUND,
-        HttpStatus.NOT_FOUND,
-      );
-    }
-    const normalized = slug.trim().toLowerCase();
-    if (classifySlug(normalized) !== 'OK') {
-      throw new AppException(
-        ErrorCode.BOOKING_PAGE_NOT_FOUND,
-        HttpStatus.NOT_FOUND,
-      );
-    }
-    const page = await this.db.bookingPage.findFirst({
-      where: {
-        slug: normalized,
-        status: BookingChannelStatus.PUBLISHED,
-        location: ACTIVE_LOCATION_WHERE,
-      },
-      include: pageInclude,
+  /**
+   * A deleted location leaves every network page; a page whose anchor it was gets the first
+   * member as its anchor. Synced to the current state, so a repeat changes nothing.
+   */
+  async removeDeletedLocation(tx: Tx, locationId: string, actor: AuditActor): Promise<void> {
+    const pages = await tx.bookingPage.findMany({
+      where: { locations: { some: { locationId } } },
+      select: { id: true },
+      orderBy: { id: 'asc' },
     });
-    if (!page)
-      throw new AppException(
-        ErrorCode.BOOKING_PAGE_NOT_FOUND,
-        HttpStatus.NOT_FOUND,
+    for (const { id } of pages) {
+      await withSubjectLock(tx, { type: AuditEntity.BOOKING_PAGE, id });
+      const old = await this.lockPage(tx, id);
+      if (!old) continue;
+      const before = await this.memberNames(tx, id, old.location.brandId, [locationId]);
+      await tx.bookingPageLocation.deleteMany({ where: { pageId: id, locationId } });
+      const memberIds = await this.members.pageMemberIds(tx, id);
+      await tx.bookingPage.update({
+        where: { id },
+        data: { locationId: nextAnchor(memberIds, old.locationId) },
+      });
+      const saved = await this.reload(tx, id);
+      const names = await this.members.activeBrandLocations(old.location.brandId);
+      await this.record(
+        tx,
+        BookingPageUpdated,
+        { pageId: id },
+        AuditEvent.BOOKING_PAGE_UPDATED,
+        { page: old, locationNames: before },
+        { page: saved, locationNames: this.members.namesOf(memberIds, names) },
+        actor,
       );
+    }
+  }
+
+  /** A new location of a brand with a network page joins it at the end. A deleted one does not. */
+  async addCreatedLocation(tx: Tx, locationId: string, brandId: string, actor: AuditActor): Promise<void> {
+    const network = await tx.bookingPage.findFirst({
+      where: this.networkOf(brandId),
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!network) return;
+    await withSubjectLock(tx, { type: AuditEntity.BOOKING_PAGE, id: network.id });
+    const old = await this.lockPage(tx, network.id);
+    if (!old) return;
+    const names = await this.members.activeBrandLocations(brandId);
+    if (!names.has(locationId)) return;
+    const oldMembers = await this.members.pageMemberIds(tx, network.id);
+    if (oldMembers.includes(locationId)) return;
+    const last = await tx.bookingPageLocation.aggregate({
+      where: { pageId: network.id },
+      _max: { sortOrder: true },
+    });
+    await tx.bookingPageLocation.create({
+      data: { pageId: network.id, locationId, sortOrder: (last._max.sortOrder ?? -1) + 1 },
+    });
+    await tx.bookingPage.update({ where: { id: network.id }, data: { updatedAt: new Date() } });
+    const saved = await this.reload(tx, network.id);
+    await this.record(
+      tx,
+      BookingPageUpdated,
+      { pageId: network.id },
+      AuditEvent.BOOKING_PAGE_UPDATED,
+      { page: old, locationNames: this.members.namesOf(oldMembers, names) },
+      { page: saved, locationNames: this.members.namesOf([...oldMembers, locationId], names) },
+      actor,
+    );
+  }
+
+  /**
+   * A published page by slug: a location page of an active location, a network page with an
+   * active member.
+   */
+  async getPublishedBySlug(slug: string): Promise<BookingPageWithLocations> {
+    const normalized = slug.trim().toLowerCase();
+    if (slug.length > SLUG_LOOKUP_MAX_LENGTH || classifySlug(normalized) !== 'OK')
+      throw this.notFound();
+    const page = await this.db.bookingPage.findFirst({
+      where: { slug: normalized, ...this.publishedWhere() },
+      include: BOOKING_PAGE_INCLUDE,
+    });
+    if (!page) throw this.notFound();
     return page;
   }
 
+  /** A published page by id for its public events; 404 otherwise. */
+  async getPublished(pageId: string): Promise<BookingPageWithLocations> {
+    const page = await this.db.bookingPage.findFirst({
+      where: { id: pageId, ...this.publishedWhere() },
+      include: BOOKING_PAGE_INCLUDE,
+    });
+    if (!page) throw this.notFound();
+    return page;
+  }
+
+  /**
+   * The published network page of the brand where the location is a member; null without one.
+   * Read for the «Ещё филиалы» of a location page.
+   */
+  async findPublishedNetworkOf(locationId: string): Promise<BookingPageWithLocations | null> {
+    return this.db.bookingPage.findFirst({
+      where: {
+        scope: BookingPageScope.NETWORK,
+        status: BookingChannelStatus.PUBLISHED,
+        locations: { some: { locationId, location: ACTIVE_LOCATION_WHERE } },
+      },
+      include: BOOKING_PAGE_INCLUDE,
+    });
+  }
+
+  /**
+   * Pages for the sitemap (docs/booking-network-tech.md, 2.9): location pages of PUBLIC locations,
+   * network roots with a PUBLIC member, and addresses of PUBLIC members without a page of their own.
+   */
   async listPublished(
     page: number,
     pageSize: number,
@@ -377,19 +518,7 @@ export class BookingPagesService {
     const all = await this.cache.getOrLoad(
       PUBLIC_BOOKING_PAGE_LIST_CACHE,
       {},
-      () =>
-        this.db.bookingPage.findMany({
-          where: {
-            status: BookingChannelStatus.PUBLISHED,
-            // PRIVATE locations do not accept public bookings, so their pages are not indexable.
-            location: {
-              ...ACTIVE_LOCATION_WHERE,
-              bookingVisibility: BookingVisibility.PUBLIC,
-            },
-          },
-          select: { slug: true, updatedAt: true },
-          orderBy: { slug: 'asc' },
-        }),
+      () => this.loadPublicList(),
     );
     const offset = (page - 1) * pageSize;
     return {
@@ -399,102 +528,280 @@ export class BookingPagesService {
   }
 
   /**
-   * The slug of the earliest published page of each location that has one (a location may
-   * have several), by location id. Locations without a published page are absent.
+   * The page the launch screen of a location shows: its own published page, else the published
+   * network page it is a member of, else its own draft; with its path.
    */
-  async publishedSlugsByLocation(
-    locationIds: readonly string[],
-  ): Promise<Map<string, string>> {
-    const pages = await this.publishedPagesByLocation(locationIds);
-    return new Map([...pages].map(([locationId, page]) => [locationId, page.slug]));
-  }
-
-  /** The earliest published page of each location that has one, with its id, by location id. */
-  async publishedPagesByLocation(
-    locationIds: readonly string[],
-  ): Promise<Map<string, PublishedPageRef>> {
-    if (locationIds.length === 0) return new Map();
+  async forSetup(locationId: string): Promise<SetupBookingPageRef | null> {
     const pages = await this.db.bookingPage.findMany({
       where: {
-        locationId: { in: [...locationIds] },
-        status: BookingChannelStatus.PUBLISHED,
+        OR: [
+          { locationId, scope: BookingPageScope.LOCATION },
+          {
+            scope: BookingPageScope.NETWORK,
+            status: BookingChannelStatus.PUBLISHED,
+            locations: { some: { locationId } },
+          },
+        ],
       },
-      select: { id: true, locationId: true, slug: true },
+      include: { locations: { where: { locationId }, include: { location: { select: { bookingSlug: true } } } } },
       orderBy: [{ publishedAt: 'asc' }, { createdAt: 'asc' }],
     });
-    const result = new Map<string, PublishedPageRef>();
-    for (const page of pages)
-      if (!result.has(page.locationId))
-        result.set(page.locationId, { id: page.id, slug: page.slug });
-    return result;
-  }
-
-  /** The slug of the page while it is published at an active location; null otherwise. */
-  async publishedSlug(pageId: string): Promise<string | null> {
-    const page = await this.db.bookingPage.findFirst({
-      where: {
-        id: pageId,
-        status: BookingChannelStatus.PUBLISHED,
-        location: ACTIVE_LOCATION_WHERE,
-      },
-      select: { slug: true },
-    });
-    return page?.slug ?? null;
-  }
-
-  /** The location of a published page of an active location; 404 otherwise. */
-  async getPublishedLocationId(pageId: string): Promise<string> {
-    const page = await this.db.bookingPage.findFirst({
-      where: {
-        id: pageId,
-        status: BookingChannelStatus.PUBLISHED,
-        location: ACTIVE_LOCATION_WHERE,
-      },
-      select: { locationId: true },
-    });
-    if (!page) {
-      throw new AppException(
-        ErrorCode.BOOKING_PAGE_NOT_FOUND,
-        HttpStatus.NOT_FOUND,
+    const published = (scope: BookingPageScope) =>
+      pages.find(
+        (page) => page.scope === scope && page.status === BookingChannelStatus.PUBLISHED,
       );
-    }
-    return page.locationId;
+    const chosen =
+      published(BookingPageScope.LOCATION) ??
+      published(BookingPageScope.NETWORK) ??
+      pages.find((page) => page.scope === BookingPageScope.LOCATION);
+    if (!chosen) return null;
+    const { locations, ...page } = chosen;
+    return {
+      page,
+      path: bookingPagePath(
+        page.slug,
+        page.scope === BookingPageScope.NETWORK ? locations[0]?.location.bookingSlug : null,
+      ),
+    };
   }
 
-  private invalidatePublicList(): Promise<void> {
+  invalidatePublicList(): Promise<void> {
     return this.cache.invalidate(CacheDependency.publicBookingPages());
   }
 
+  private async loadPublicList(): Promise<PublicBookingPageListEntry[]> {
+    const publicLocation = {
+      ...ACTIVE_LOCATION_WHERE,
+      bookingVisibility: BookingVisibility.PUBLIC,
+    };
+    const [ownPages, networks] = await Promise.all([
+      this.db.bookingPage.findMany({
+        where: {
+          scope: BookingPageScope.LOCATION,
+          status: BookingChannelStatus.PUBLISHED,
+          location: publicLocation,
+        },
+        select: { slug: true, updatedAt: true },
+      }),
+      this.db.bookingPage.findMany({
+        where: {
+          scope: BookingPageScope.NETWORK,
+          status: BookingChannelStatus.PUBLISHED,
+          locations: { some: { location: publicLocation } },
+        },
+        select: {
+          slug: true,
+          updatedAt: true,
+          locations: {
+            where: { location: publicLocation },
+            select: {
+              locationId: true,
+              location: { select: { bookingSlug: true, updatedAt: true } },
+            },
+          },
+        },
+      }),
+    ]);
+    const withOwnPage = await this.links.ownPagePaths(
+      networks.flatMap((page) => page.locations.map((member) => member.locationId)),
+    );
+    const entries: PublicBookingPageListEntry[] = [
+      ...ownPages.map((page) => ({ slug: page.slug, locationSlug: null, updatedAt: page.updatedAt })),
+      ...networks.flatMap((page) => [
+        { slug: page.slug, locationSlug: null, updatedAt: page.updatedAt },
+        ...page.locations
+          .filter((member) => !withOwnPage.has(member.locationId))
+          .map((member) => ({
+            slug: page.slug,
+            locationSlug: member.location.bookingSlug,
+            updatedAt:
+              member.location.updatedAt > page.updatedAt ? member.location.updatedAt : page.updatedAt,
+          })),
+      ]),
+    ];
+    return entries.sort(
+      (a, b) =>
+        a.slug.localeCompare(b.slug) ||
+        (a.locationSlug ?? '').localeCompare(b.locationSlug ?? ''),
+    );
+  }
+
+  /** Pages the cabinet of a location reaches: its own and network pages with it, anchor active. */
+  private reachableFrom(locationId: string): Prisma.BookingPageWhereInput {
+    return {
+      location: ACTIVE_LOCATION_WHERE,
+      OR: [
+        { locationId },
+        { locations: { some: { locationId, location: ACTIVE_LOCATION_WHERE } } },
+      ],
+    };
+  }
+
+  /**
+   * The network page of the brand: one with an active member. Its anchor may be a deleted location
+   * the membership subscriber has not synced yet.
+   */
+  private networkOf(brandId: string): Prisma.BookingPageWhereInput {
+    return {
+      scope: BookingPageScope.NETWORK,
+      location: { brandId },
+      locations: { some: { location: ACTIVE_LOCATION_WHERE } },
+    };
+  }
+
+    private publishedWhere(): Prisma.BookingPageWhereInput {
+    return {
+      status: BookingChannelStatus.PUBLISHED,
+      OR: [
+        { scope: BookingPageScope.LOCATION, location: ACTIVE_LOCATION_WHERE },
+        {
+          scope: BookingPageScope.NETWORK,
+          locations: { some: { location: ACTIVE_LOCATION_WHERE } },
+        },
+      ],
+    };
+  }
+
+  /** The members a save asks for: the checked list of a network page, none for a location page. */
+  private requestedMembers(
+    scope: BookingPageScope,
+    dto: SaveBookingPageDto,
+    names: ReadonlyMap<string, string>,
+  ): string[] {
+    if (scope === BookingPageScope.LOCATION) {
+      if (dto.locationIds !== undefined)
+        throw new AppException(
+          ErrorCode.BOOKING_CHANNEL_LOCATIONS_INVALID,
+          HttpStatus.BAD_REQUEST,
+        );
+      return [];
+    }
+    return this.members.normalize({
+      requested: dto.locationIds ?? [],
+      activeBrandIds: new Set(names.keys()),
+      minimum: 2,
+    });
+  }
+
+  /** Active members of a network page, the anchor of a location page. */
+  private async currentMembers(tx: Tx, page: BookingPage): Promise<string[]> {
+    return page.scope === BookingPageScope.NETWORK
+      ? this.members.pageMemberIds(tx, page.id)
+      : [page.locationId];
+  }
+
+  private async memberNames(
+    tx: Tx,
+    pageId: string,
+    brandId: string,
+    extraIds: readonly string[],
+  ): Promise<string> {
+    const rows = await tx.bookingPageLocation.findMany({
+      where: { pageId },
+      orderBy: { sortOrder: 'asc' },
+      select: { locationId: true },
+    });
+    const names = await this.locations.findNames(rows.map((row) => row.locationId));
+    const active = await this.members.activeBrandLocations(brandId);
+    return rows
+      .map((row) => row.locationId)
+      .filter((id) => active.has(id) || extraIds.includes(id))
+      .map((id) => names.get(id) ?? id)
+      .join(', ');
+  }
+
+  private namesOrNull(ids: readonly string[], names: ReadonlyMap<string, string>): string | null {
+    return ids.length > 0 ? this.members.namesOf(ids, names) : null;
+  }
+
+  private async ownPageExists(tx: Tx, locationId: string): Promise<boolean> {
+    return (
+      (await tx.bookingPage.findFirst({
+        where: { locationId, scope: BookingPageScope.LOCATION },
+        select: { id: true },
+      })) !== null
+    );
+  }
+
+  private async networkPageExists(tx: Tx, brandId: string): Promise<boolean> {
+    return (
+      (await tx.bookingPage.findFirst({
+        where: this.networkOf(brandId),
+        select: { id: true },
+      })) !== null
+    );
+  }
+
+  /** The page row FOR UPDATE, read again in the transaction; 404 when it is gone. */
+  private async lockPage(tx: Tx, pageId: string): Promise<(BookingPage & { location: { brandId: string } }) | null>;
+  private async lockPage(
+    tx: Tx,
+    pageId: string,
+    found: BookingPageWithLocations,
+  ): Promise<BookingPage & { location: { brandId: string } }>;
+  private async lockPage(
+    tx: Tx,
+    pageId: string,
+    found?: BookingPageWithLocations,
+  ): Promise<(BookingPage & { location: { brandId: string } }) | null> {
+    await tx.$queryRaw`SELECT "id" FROM "BookingPage" WHERE "id" = ${pageId} FOR UPDATE`;
+    const page = await tx.bookingPage.findUnique({
+      where: { id: pageId },
+      include: { location: { select: { brandId: true } } },
+    });
+    if (!page && found) throw this.notFound();
+    return page;
+  }
+
+  private reload(tx: Tx, pageId: string): Promise<BookingPageWithLocations> {
+    return tx.bookingPage.findUniqueOrThrow({
+      where: { id: pageId },
+      include: BOOKING_PAGE_INCLUDE,
+    });
+  }
+
+  private async slugAvailability(
+    db: Tx,
+    rawSlug: string,
+    pageId?: string,
+  ): Promise<SlugAvailability> {
+    const slug = rawSlug.trim().toLowerCase();
+    const kind = classifySlug(slug);
+    if (kind === SlugAvailabilityReason.INVALID)
+      return { isAvailable: false, reason: SlugAvailabilityReason.INVALID };
+    if (kind === SlugAvailabilityReason.RESERVED)
+      return { isAvailable: false, reason: SlugAvailabilityReason.RESERVED };
+    const existing = await db.bookingPage.findUnique({
+      // Soft deletion retains the row and its globally unique slug.
+      where: { slug },
+      select: { id: true },
+    });
+    if (!existing || existing.id === pageId)
+      return { isAvailable: true, reason: null };
+    return { isAvailable: false, reason: SlugAvailabilityReason.TAKEN };
+  }
+
   private async assertSlugAvailable(
-    locationId: string,
+    tx: Tx,
     slug: string,
     pageId?: string,
   ): Promise<void> {
-    const availability = await this.checkSlug(locationId, slug, pageId);
-    if (availability.reason === SlugAvailabilityReason.INVALID) {
-      throw new AppException(
-        ErrorCode.VALIDATION_ERROR,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    if (availability.reason === SlugAvailabilityReason.RESERVED) {
+    const availability = await this.slugAvailability(tx, slug, pageId);
+    if (availability.reason === SlugAvailabilityReason.INVALID)
+      throw new AppException(ErrorCode.VALIDATION_ERROR, HttpStatus.BAD_REQUEST);
+    if (availability.reason === SlugAvailabilityReason.RESERVED)
       throw new AppException(
         ErrorCode.BOOKING_PAGE_SLUG_RESERVED,
         HttpStatus.BAD_REQUEST,
       );
-    }
-    if (!availability.isAvailable) {
+    if (!availability.isAvailable)
       throw new AppException(
         ErrorCode.BOOKING_PAGE_SLUG_TAKEN,
         HttpStatus.CONFLICT,
       );
-    }
   }
 
-  private async resolveCover(
-    locationId: string,
-    fileId: string | null,
-  ): Promise<string | null> {
+  private async resolveCover(fileId: string | null): Promise<string | null> {
     if (!fileId) return null;
     const file = await this.filesService.findById(fileId);
     if (!COVER_MIME_TYPES.has(file.mimeType)) {
@@ -532,16 +839,21 @@ export class BookingPagesService {
       ...toBookingFormColumns(dto.form),
     };
   }
+
+  private notFound(): AppException {
+    return new AppException(ErrorCode.BOOKING_PAGE_NOT_FOUND, HttpStatus.NOT_FOUND);
+  }
+
   private async record<TData>(
-    tx: Prisma.TransactionClient,
+    tx: Tx,
     event: DomainEventType<TData>,
     data: TData,
     eventType: AuditEvent,
-    before: BookingPage | null,
-    after: BookingPage | null,
+    before: BookingPageAuditSnapshot | null,
+    after: BookingPageAuditSnapshot | null,
     actor: AuditActor,
   ): Promise<void> {
-    const entity = after ?? before!;
+    const entity = (after ?? before!).page;
     const fields = [
       'title',
       'status',
@@ -566,12 +878,14 @@ export class BookingPagesService {
       'metaDescription',
       'coverFileId',
     ] as const satisfies readonly (keyof BookingPage)[];
+    const snapshot = (item: BookingPageAuditSnapshot) => ({
+      ...auditSnapshot(item.page, fields),
+      // Synthetic: the locations of a network page by name, «Филиалы» in the journal.
+      locationIds: item.locationNames,
+    });
     const changes =
       before && after
-        ? auditSnapshotChanges(
-            auditSnapshot(before, fields),
-            auditSnapshot(after, fields),
-          )
+        ? auditSnapshotChanges(snapshot(before), snapshot(after))
         : undefined;
     if (before && after && changes?.length === 0) return;
     await this.publisher.publish(tx, event, {

@@ -16,13 +16,6 @@ import {
 } from '@nestjs/swagger';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
-import { BookingsFacade } from '../../bookings/bookings.facade.js';
-import { BookingSetupResponseDto } from '../../bookings/dto/booking-setup-response.dto.js';
-import { BonusProgramFacade } from '../../loyalty-bonuses/program/bonus-program.facade.js';
-import { LocationPublicProfile } from '../../location/interfaces/location-public-profile.interface.js';
-import { LocationService } from '../../location/services/location.service.js';
-import { LocationReviewsOverviewDto } from '../../reviews/dto/location-reviews-overview.dto.js';
-import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { PUBLIC_BOOKING_PAGE_LIST_TTL_SECONDS } from '../constants/public-booking-page-list.constants.js';
 import { PublicBookingPageListItemDto } from '../dto/public-booking-page-list-item.dto.js';
 import { PublicBookingPageListRequestDto } from '../dto/public-booking-page-list-request.dto.js';
@@ -31,6 +24,7 @@ import { PublicBookingPageResponseDto } from '../dto/public-booking-page-respons
 import { PublicBookingWidgetResponseDto } from '../dto/public-booking-widget-response.dto.js';
 import { BookingPagesService } from '../services/booking-pages.service.js';
 import { BookingWidgetsService } from '../services/booking-widgets.service.js';
+import { PublicChannelResponseService } from '../services/public-channel-response.service.js';
 import { WidgetPageUrlPipe } from '../pipes/widget-page-url.pipe.js';
 import { WidgetPageUrlHeader } from '../decorators/widget-page-url-header.decorator.js';
 
@@ -40,14 +34,13 @@ export class PublicBookingChannelsController {
   constructor(
     private readonly pages: BookingPagesService,
     private readonly widgets: BookingWidgetsService,
-    private readonly locationService: LocationService,
-    private readonly bookings: BookingsFacade,
-    private readonly reviews: ReviewsFacade,
-    private readonly bonusProgram: BonusProgramFacade,
+    private readonly responses: PublicChannelResponseService,
   ) {}
 
   @ApiOperation({
     summary: 'List published, indexable booking pages for the sitemap',
+    description:
+      'Location pages, network roots and addresses of network locations without a page of their own (locationSlug)',
   })
   @ApiOkResponse({ type: ApiResponse(PublicBookingPageListResponseDto) })
   @Get('booking-pages')
@@ -72,7 +65,11 @@ export class PublicBookingChannelsController {
     );
   }
 
-  @ApiOperation({ summary: 'Get a published booking page by slug' })
+  @ApiOperation({
+    summary: 'Get a published booking page by slug',
+    description:
+      'A network page answers with its open locations (locations) and the anchor as location, without setup and reviews. A location page carries network: the published network page of its brand with it.',
+  })
   @ApiOkResponse({ type: ApiResponse(PublicBookingPageResponseDto) })
   @ApiNotFoundResponse({ description: 'Published booking page not found' })
   @Get('booking-pages/:slug')
@@ -81,26 +78,39 @@ export class PublicBookingChannelsController {
     @Param('slug') slug: string,
   ): Promise<BaseResponseDto<PublicBookingPageResponseDto>> {
     const page = await this.pages.getPublishedBySlug(slug);
-    const location = await this.locationService.findPublicProfile(
-      page.locationId,
+    return BaseResponseDto.success(
+      PublicBookingPageResponseDto.from(page, await this.responses.page(page)),
     );
-    const { setup, reviews } = await this.loadSetup(location);
-    const bonusProgramEnabled = await this.bonusProgram.isEnabled(
-      location.brandId,
-    );
+  }
+
+  @ApiOperation({
+    summary: 'Get the address of a location of a published network page',
+    description:
+      'The same answer as the root with location, setup and reviews of this location; locations as at the root. A location whose booking is closed answers too: the form shows it closed.',
+  })
+  @ApiOkResponse({ type: ApiResponse(PublicBookingPageResponseDto) })
+  @ApiNotFoundResponse({
+    description: 'BOOKING_PAGE_NOT_FOUND: no published network page, or the location is not one of its locations',
+  })
+  @Get('booking-pages/:slug/locations/:bookingSlug')
+  @Header('Cache-Control', 'no-store')
+  async getPageLocation(
+    @Param('slug') slug: string,
+    @Param('bookingSlug') bookingSlug: string,
+  ): Promise<BaseResponseDto<PublicBookingPageResponseDto>> {
+    const page = await this.pages.getPublishedBySlug(slug);
     return BaseResponseDto.success(
       PublicBookingPageResponseDto.from(
         page,
-        location,
-        setup,
-        reviews,
-        bonusProgramEnabled,
+        await this.responses.pageLocation(page, bookingSlug),
       ),
     );
   }
 
   @ApiOperation({
     summary: 'Get a published booking widget for the embed runtime',
+    description:
+      "Setup and reviews of the widget's own location; locations: open locations of a widget with locations. Each load adds one initialization.",
   })
   @ApiOkResponse({ type: ApiResponse(PublicBookingWidgetResponseDto) })
   @ApiHeader({
@@ -118,47 +128,37 @@ export class PublicBookingChannelsController {
     @WidgetPageUrlHeader(WidgetPageUrlPipe) pageUrl: string | null = null,
   ): Promise<BaseResponseDto<PublicBookingWidgetResponseDto>> {
     const widget = await this.widgets.getPublished(widgetId);
-    const location = await this.locationService.findPublicProfile(
-      widget.locationId,
-    );
-    const { setup, reviews } = await this.loadSetup(location);
-    const bonusProgramEnabled = await this.bonusProgram.isEnabled(
-      location.brandId,
-    );
+    const view = await this.responses.widget(widget);
     await this.widgets.recordInitialization(widgetId, pageUrl);
-    return BaseResponseDto.success(
-      PublicBookingWidgetResponseDto.from(
-        widget,
-        location,
-        setup,
-        reviews,
-        bonusProgramEnabled,
-      ),
-    );
+    return BaseResponseDto.success(PublicBookingWidgetResponseDto.from(widget, view));
   }
 
-  /** Setup plus review data; both stay empty when the location turned reviews off. */
-  private async loadSetup(location: LocationPublicProfile): Promise<{
-    setup: BookingSetupResponseDto;
-    reviews: LocationReviewsOverviewDto | null;
-  }> {
-    const [setup, overview] = await Promise.all([
-      this.bookings.getBookingSetup(location.id),
-      location.reviewsEnabled
-        ? this.reviews.getLocationOverview(location.id)
-        : null,
-    ]);
-    const staffSummaries = location.reviewsEnabled
-      ? await this.reviews.getStaffSummaries(
-          location.id,
-          setup.staff.map((staff) => staff.id),
-        )
-      : undefined;
-    return {
-      setup: BookingSetupResponseDto.fromEntity(setup, staffSummaries),
-      reviews: overview
-        ? LocationReviewsOverviewDto.fromOverview(overview)
-        : null,
-    };
+  @ApiOperation({
+    summary: 'Get a published booking widget at one of its locations',
+    description:
+      'The answer of the root with location, setup and reviews of this location (its own included). The widget loads it for an explicit or remembered location and falls back to the root on 404. Each load adds one initialization.',
+  })
+  @ApiOkResponse({ type: ApiResponse(PublicBookingWidgetResponseDto) })
+  @ApiHeader({
+    name: 'X-Widget-Page-Url',
+    required: false,
+    description:
+      'Full HTTP(S) URL of the embedding page, up to 4096 characters',
+  })
+  @ApiBadRequestResponse({ description: 'Invalid embedding page URL' })
+  @ApiNotFoundResponse({
+    description: 'BOOKING_WIDGET_NOT_FOUND: no published widget, or the location is not one of its locations',
+  })
+  @Get('booking-widgets/:widgetId/locations/:bookingSlug')
+  @Header('Cache-Control', 'no-store')
+  async getWidgetLocation(
+    @Param('widgetId', ParseUUIDPipe) widgetId: string,
+    @Param('bookingSlug') bookingSlug: string,
+    @WidgetPageUrlHeader(WidgetPageUrlPipe) pageUrl: string | null = null,
+  ): Promise<BaseResponseDto<PublicBookingWidgetResponseDto>> {
+    const widget = await this.widgets.getPublished(widgetId);
+    const view = await this.responses.widgetLocation(widget, bookingSlug);
+    await this.widgets.recordInitialization(widgetId, pageUrl);
+    return BaseResponseDto.success(PublicBookingWidgetResponseDto.from(widget, view));
   }
 }

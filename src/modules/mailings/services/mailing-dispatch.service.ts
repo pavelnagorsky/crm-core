@@ -87,7 +87,7 @@ export class MailingDispatchService {
       data: {
         code,
         locationId: location.id,
-        bookingPageId: location.page.id,
+        bookingPageId: location.page.pageId,
         serviceId: input.serviceId,
         staffId: input.staffId,
         priceRuleId: input.priceRuleId,

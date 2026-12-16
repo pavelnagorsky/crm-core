@@ -43,11 +43,13 @@ describe('Public booking channel events (HTTP)', () => {
           id,
           'VIEW',
           undefined,
+          undefined,
         );
       else
         expect(stats.recordWidget).toHaveBeenCalledExactlyOnceWith(
           id,
           'VIEW',
+          undefined,
           undefined,
         );
     },
@@ -81,6 +83,7 @@ describe('Public booking channel events (HTTP)', () => {
       id,
       'FORM_OPEN',
       undefined,
+      undefined,
     );
   });
 
@@ -102,7 +105,7 @@ describe('Public booking channel events (HTTP)', () => {
         })
         .expect(200);
       const recorded = kind === 'pages' ? stats.recordPage : stats.recordWidget;
-      const traffic = recorded.mock.calls[0][2] as Record<string, unknown>;
+      const traffic = recorded.mock.calls[0][3] as Record<string, unknown>;
       expect(traffic).toEqual({
         utmSource: 'instagram',
         referrerHost: 'l.instagram.com',
@@ -124,6 +127,7 @@ describe('Public booking channel events (HTTP)', () => {
     expect(stats.recordPage).toHaveBeenCalledExactlyOnceWith(
       id,
       'VIEW',
+      undefined,
       undefined,
     );
   });

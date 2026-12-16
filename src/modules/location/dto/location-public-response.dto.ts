@@ -43,8 +43,11 @@ export class LocationPublicResponseDto {
   @ApiProperty({ type: String, nullable: true })
   website: string | null;
 
-  @ApiProperty({ type: String, nullable: true })
-  mapWidgetUrl: string | null;
+  @ApiProperty({ type: Number, nullable: true })
+  latitude: number | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  longitude: number | null;
 
   @ApiProperty({ type: () => FileResponseDto, nullable: true })
   logo: FileResponseDto | null;
@@ -88,7 +91,8 @@ export class LocationPublicResponseDto {
     dto.telegram = location.telegram;
     dto.whatsapp = location.whatsapp;
     dto.website = location.website;
-    dto.mapWidgetUrl = location.mapWidgetUrl;
+    dto.latitude = location.latitude?.toNumber() ?? null;
+    dto.longitude = location.longitude?.toNumber() ?? null;
     dto.logo = location.brand.logoFile
       ? FileResponseDto.fromEntity(location.brand.logoFile)
       : null;

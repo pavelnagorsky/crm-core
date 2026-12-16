@@ -72,9 +72,9 @@ function setup() {
     }),
   };
   const bookingPages = {
-    publishedSlugsByLocation: vi
+    pathsByLocation: vi
       .fn()
-      .mockResolvedValue(new Map([['l1', 'salon']])),
+      .mockResolvedValue(new Map([['l1', { pageId: 'p1', path: 'salon' }]])),
   };
   const clients = { findByPhoneForBooking: vi.fn() };
   const phoneTokens = { resolve: vi.fn().mockResolvedValue('+375291112233') };
@@ -305,8 +305,8 @@ describe('PublicLoyaltyService.page', () => {
       },
     });
     expect(page.locations).toEqual([
-      expect.objectContaining({ id: 'l1', bookingPageSlug: 'salon' }),
-      expect.objectContaining({ id: 'l2', bookingPageSlug: null }),
+      expect.objectContaining({ id: 'l1', bookingPagePath: 'salon' }),
+      expect.objectContaining({ id: 'l2', bookingPagePath: null }),
     ]);
   });
 
@@ -320,7 +320,7 @@ describe('PublicLoyaltyService.page', () => {
     const page = await service.page('Ab3dE7kQ9z', now);
 
     expect(page.locations.map((item) => item.id)).toEqual(['l2']);
-    expect(bookingPages.publishedSlugsByLocation).toHaveBeenCalledWith(['l2']);
+    expect(bookingPages.pathsByLocation).toHaveBeenCalledWith(['l2']);
   });
 
   it('gives no booking page to a location that takes no public bookings', async () => {
@@ -329,12 +329,12 @@ describe('PublicLoyaltyService.page', () => {
     locations.listByBrand.mockResolvedValue([
       location('l1', { bookingVisibility: 'PRIVATE' }),
     ]);
-    bookingPages.publishedSlugsByLocation.mockResolvedValue(new Map());
+    bookingPages.pathsByLocation.mockResolvedValue(new Map());
 
     const page = await service.page('Ab3dE7kQ9z', now);
 
-    expect(bookingPages.publishedSlugsByLocation).toHaveBeenCalledWith([]);
-    expect(page.locations[0].bookingPageSlug).toBeNull();
+    expect(bookingPages.pathsByLocation).toHaveBeenCalledWith([]);
+    expect(page.locations[0].bookingPagePath).toBeNull();
   });
 
   it('shows EXPIRED once the last day has passed, before the hourly job runs', async () => {

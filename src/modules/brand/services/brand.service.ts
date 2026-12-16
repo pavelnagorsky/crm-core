@@ -49,11 +49,16 @@ export class BrandService {
     private readonly billing: BillingFacade,
   ) {}
 
-  /** Creates the brand with its first location inside the caller's transaction; call `publishCreated` in the same transaction. */
+  /**
+   * Creates the brand with its first location inside the caller's transaction; call `publishCreated`
+   * in the same transaction. `bookingSlug` is the booking address of the location
+   * (`LocationService.firstBookingSlug`).
+   */
   async create(
     userId: string,
     dto: CreateBrandDto,
     tx: Prisma.TransactionClient,
+    bookingSlug: string,
   ): Promise<BrandWithLocations> {
     const brand = await tx.brand.create({
       data: {
@@ -63,6 +68,7 @@ export class BrandService {
           create: {
             ...dto.location,
             ...resolveLocationLocale(dto.location),
+            bookingSlug,
           },
         },
       },

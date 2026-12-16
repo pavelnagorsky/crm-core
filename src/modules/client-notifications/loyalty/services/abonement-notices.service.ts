@@ -4,7 +4,7 @@ import { LoyaltyAccountStatus, Prisma, SmsMessage } from '@prisma/client';
 import { IFrontendConfig } from '../../../../config/interfaces/frontend-config.interface.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
-import { BookingPagesService } from '../../../booking-channels/services/booking-pages.service.js';
+import { BookingPageLinksService } from '../../../booking-channels/services/booking-page-links.service.js';
 import {
   DomainEventSubscriber,
   OnDomainEvent,
@@ -55,7 +55,7 @@ export class AbonementNoticesService {
     private readonly clientNotifications: ClientNotificationsFacade,
     private readonly notifications: NotificationsService,
     private readonly locations: LocationService,
-    private readonly bookingPages: BookingPagesService,
+    private readonly bookingLinks: BookingPageLinksService,
     private readonly inbox: DomainEventInbox,
     config: ConfigService,
   ) {
@@ -103,9 +103,7 @@ export class AbonementNoticesService {
       return none;
     const { client } = row;
     const locationId = row.soldLocationId;
-    const slug = (
-      await this.bookingPages.publishedSlugsByLocation([locationId])
-    ).get(locationId);
+    const path = (await this.bookingLinks.pathsByLocation([locationId])).get(locationId)?.path;
     const sms: SmsMessage | null = client.phone
       ? await this.clientNotifications.queueAbonementSms(
           {
@@ -117,7 +115,7 @@ export class AbonementNoticesService {
               name: row.name,
               visits: abonementVisitsLabel(event.visits),
               validUntil: certificateDayLabel(event.validUntil),
-              link: bookingPageLink(this.host, BOOKING_PAGE_PATH, slug) ?? '',
+              link: bookingPageLink(this.host, BOOKING_PAGE_PATH, path) ?? '',
             },
           },
           tx,
@@ -137,7 +135,7 @@ export class AbonementNoticesService {
           remaining: abonementVisitsLabel(event.visits),
           validUntil: certificateEmailDayLabel(event.validUntil),
           validAtLocations: await this.locationNames(row),
-          link: bookingPageLink(this.origin, BOOKING_PAGE_PATH, slug),
+          link: bookingPageLink(this.origin, BOOKING_PAGE_PATH, path),
         }),
         tx,
       );

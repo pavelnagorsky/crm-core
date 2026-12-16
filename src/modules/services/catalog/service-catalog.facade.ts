@@ -238,8 +238,9 @@ export class ServiceCatalogFacade {
     return this.services.mediaCounts(locationId);
   }
 
-  countBookableServices(locationId: string): Promise<number> {
-    return this.services.countBookable(locationId);
+  /** The locations among `locationIds` that have a service open for online booking. */
+  bookableLocationIds(locationIds: readonly string[]): Promise<Set<string>> {
+    return this.services.bookableLocationIds(locationIds);
   }
 
   /** «Напомнить о повторе» of the location: categories and services in catalog order. */

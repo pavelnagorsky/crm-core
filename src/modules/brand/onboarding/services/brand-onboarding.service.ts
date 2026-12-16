@@ -8,6 +8,7 @@ import { AuditEntity } from '../../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
+import { LocationService } from '../../../location/services/location.service.js';
 import { ServiceCategoryCreated } from '../../../services/events/service-category.events.js';
 import { ServiceCreated } from '../../../services/events/service.events.js';
 import { StaffCreated } from '../../../staff/events/staff.events.js';
@@ -30,6 +31,7 @@ export class BrandOnboardingService {
     private readonly staff: StaffService,
     private readonly publisher: DomainEventPublisher,
     private readonly access: AccessService,
+    private readonly locations: LocationService,
   ) {}
 
   /**
@@ -42,7 +44,12 @@ export class BrandOnboardingService {
     actor: AuditActor,
   ): Promise<BrandWithLocations> {
     const brand = await this.db.$transaction(async (tx) => {
-      const brand = await this.brands.create(userId, dto, tx);
+      const brand = await this.brands.create(
+        userId,
+        dto,
+        tx,
+        this.locations.firstBookingSlug(dto.location.name),
+      );
       const starter = await this.createStarterData(
         brand.locations[0],
         userId,

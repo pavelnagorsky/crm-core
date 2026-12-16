@@ -5,7 +5,7 @@ import { IFrontendConfig } from '../../../../config/interfaces/frontend-config.i
 import { DatabaseService } from '../../../../database/database.service.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
-import { BookingPagesService } from '../../../booking-channels/services/booking-pages.service.js';
+import { BookingPageLinksService } from '../../../booking-channels/services/booking-page-links.service.js';
 import { ClientsService } from '../../../clients/services/clients.service.js';
 import {
   DomainEventSubscriber,
@@ -80,7 +80,7 @@ export class BonusNoticesService {
     private readonly clientNotifications: ClientNotificationsFacade,
     private readonly notifications: NotificationsService,
     private readonly locations: LocationService,
-    private readonly bookingPages: BookingPagesService,
+    private readonly bookingLinks: BookingPageLinksService,
     private readonly inbox: DomainEventInbox,
     config: ConfigService,
   ) {
@@ -252,7 +252,7 @@ export class BonusNoticesService {
     content: BonusNoticeContent,
   ): Promise<{ sms: boolean; email: boolean }> {
     const { client } = account;
-    const slug = (await this.bookingPages.publishedSlugsByLocation([locationId])).get(locationId);
+    const path = (await this.bookingLinks.pathsByLocation([locationId])).get(locationId)?.path;
     const sms = client.phone
       ? await this.clientNotifications.queueBonusSms(
           {
@@ -263,7 +263,7 @@ export class BonusNoticesService {
             clientName: `${client.firstName} ${client.lastName}`.trim(),
             values: {
               ...content.sms,
-              link: bookingPageLink(this.host, BOOKING_PAGE_PATH, slug) ?? '',
+              link: bookingPageLink(this.host, BOOKING_PAGE_PATH, path) ?? '',
             },
             ignoreSwitch: content.manual,
           },
@@ -282,7 +282,7 @@ export class BonusNoticesService {
           locationId,
           accountId: account.id,
           recipientFirstName: client.firstName,
-          link: bookingPageLink(this.origin, BOOKING_PAGE_PATH, slug),
+          link: bookingPageLink(this.origin, BOOKING_PAGE_PATH, path),
         }),
         tx,
       );

@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { BookingChannelsModule } from '../booking-channels/booking-channels.module.js';
+import { BookingPageLinksModule } from '../booking-channels/booking-page-links.module.js';
 import { BookingsAggregatesModule } from '../bookings/aggregates/bookings-aggregates.module.js';
 import { ClientNotificationsModule } from '../client-notifications/client-notifications.module.js';
 import { ClientsModule } from '../clients/clients.module.js';
@@ -45,7 +45,7 @@ import { MailingTestService } from './services/mailing-test.service.js';
  */
 @Module({
   imports: [
-    BookingChannelsModule,
+    BookingPageLinksModule,
     BookingsAggregatesModule,
     BonusProgramModule,
     ClientNotificationsModule,

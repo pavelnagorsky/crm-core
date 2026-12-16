@@ -1,9 +1,12 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { Location, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
+import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { isUniqueViolationOf } from '../../../shared/database/unique-violation.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { resolveLocationLocale } from '../../../shared/geo/resolve-location-locale.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -32,6 +35,11 @@ import { CreateLocationDto } from '../dto/create-location.dto.js';
 import { UpdateLocationDto } from '../dto/update-location.dto.js';
 import { LocationPublicProfile } from '../interfaces/location-public-profile.interface.js';
 import { PaymentTracking } from '../interfaces/payment-tracking.interface.js';
+import {
+  isReservedLocationBookingSlug,
+  locationBookingSlugCandidates,
+  pickLocationBookingSlug,
+} from '../rules/location-booking-slug.js';
 import { paymentTrackingPatch } from '../rules/payment-tracking-switch.js';
 
 type LocationOrigin = Pick<Location, 'countryCode' | 'timezone'>;
@@ -61,8 +69,9 @@ export class LocationService {
         () => this.countActive(brandId, tx),
         tx,
       );
+      const bookingSlug = await this.freeBookingSlug(tx, brandId, dto.name);
       const created = await tx.location.create({
-        data: { ...dto, ...locale, brandId },
+        data: { ...dto, ...locale, brandId, bookingSlug },
       });
       await this.publisher.publish(tx, LocationCreated, {
         brandId,
@@ -82,6 +91,37 @@ export class LocationService {
     });
     await this.cache.invalidate(CacheDependency.brandAccess(brandId));
     return location;
+  }
+
+  /** The booking address of the first location of a new brand: no address of the brand is taken yet. */
+  firstBookingSlug(name: string): string {
+    return pickLocationBookingSlug(name, new Set(), () =>
+      randomBytes(3).toString('hex'),
+    );
+  }
+
+  /**
+   * The first free address of the brand for a branch named `name`. The lock holds the brand's
+   * addresses still while the branch is written; deleted branches keep theirs.
+   */
+  private async freeBookingSlug(
+    tx: Prisma.TransactionClient,
+    brandId: string,
+    name: string,
+  ): Promise<string> {
+    await AdvisoryLock.xact(tx, 'location-booking-slug', brandId);
+    const rows = await tx.location.findMany({
+      where: {
+        brandId,
+        bookingSlug: { in: locationBookingSlugCandidates(name) },
+      },
+      select: { bookingSlug: true },
+    });
+    return pickLocationBookingSlug(
+      name,
+      new Set(rows.map((row) => row.bookingSlug)),
+      () => randomBytes(3).toString('hex'),
+    );
   }
 
   /** Billing usage: non-deleted locations of the brand. */
@@ -134,6 +174,14 @@ export class LocationService {
     return origins;
   }
 
+  /** The active locations among `locationIds`; unknown and deleted ones are absent. */
+  async findActiveByIds(locationIds: readonly string[]): Promise<Location[]> {
+    if (locationIds.length === 0) return [];
+    return this.db.location.findMany({
+      where: { id: { in: [...new Set(locationIds)] }, ...ACTIVE_LOCATION_WHERE },
+    });
+  }
+
   async listByBrand(brandId: string): Promise<Location[]> {
     return this.db.location.findMany({
       where: { brandId, ...ACTIVE_LOCATION_WHERE },
@@ -168,7 +216,10 @@ export class LocationService {
   ): Promise<Map<string, string>> {
     if (locationIds.length === 0) return new Map();
     const rows = await tx.location.findMany({
-      where: { id: { in: [...new Set(locationIds)] }, ...ACTIVE_LOCATION_WHERE },
+      where: {
+        id: { in: [...new Set(locationIds)] },
+        ...ACTIVE_LOCATION_WHERE,
+      },
       select: { id: true, currency: true },
     });
     return new Map(rows.map((row) => [row.id, row.currency]));
@@ -231,24 +282,57 @@ export class LocationService {
     this.assertAnchorsUntouched(rawBody);
     const old = await this.findById(locationId);
     const { paymentTrackingMode, ...fields } = dto;
-    const updated = await this.db.$transaction(async (tx) => {
-      const saved = await tx.location.update({
-        where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
-        data: {
-          ...fields,
-          ...paymentTrackingPatch(
-            old.paymentTrackingMode,
-            paymentTrackingMode,
-            new Date(),
-          ),
-        },
-      });
-      await this.publishUpdated(tx, locationId, old, saved, actor);
-      return saved;
-    });
+    if (fields.bookingSlug && isReservedLocationBookingSlug(fields.bookingSlug))
+      throw new AppException(
+        ErrorCode.LOCATION_BOOKING_SLUG_RESERVED,
+        HttpStatus.BAD_REQUEST,
+      );
+    const updated = await this.saveUpdate(
+      locationId,
+      fields,
+      old,
+      paymentTrackingMode,
+      actor,
+    );
     await this.cache.invalidate(CacheDependency.locationSettings(locationId));
     await this.cache.invalidate(CacheDependency.staffSchedule(locationId));
     return updated;
+  }
+
+  /** The update and LOCATION_UPDATED in one transaction; 409 LOCATION_BOOKING_SLUG_TAKEN on a taken address. */
+  private async saveUpdate(
+    locationId: string,
+    fields: Omit<UpdateLocationDto, 'paymentTrackingMode'>,
+    old: Location,
+    paymentTrackingMode: UpdateLocationDto['paymentTrackingMode'],
+    actor: AuditActor,
+  ): Promise<Location> {
+    try {
+      return await this.db.$transaction(async (tx) => {
+        const saved = await tx.location.update({
+          where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
+          data: {
+            ...fields,
+            ...paymentTrackingPatch(
+              old.paymentTrackingMode,
+              paymentTrackingMode,
+              new Date(),
+            ),
+          },
+        });
+        await this.publishUpdated(tx, locationId, old, saved, actor);
+        return saved;
+      });
+    } catch (error) {
+      if (
+        isUniqueViolationOf(error, 'bookingSlug', 'Location_brandId_bookingSlug_key')
+      )
+        throw new AppException(
+          ErrorCode.LOCATION_BOOKING_SLUG_TAKEN,
+          HttpStatus.CONFLICT,
+        );
+      throw error;
+    }
   }
 
   /**

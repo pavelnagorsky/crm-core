@@ -1,4 +1,4 @@
-import { PublishedPageRef } from '../../booking-channels/interfaces/published-page-ref.interface.js';
+import { BookingPageLink } from '../../booking-channels/interfaces/booking-page-link.interface.js';
 
 /** An active location of the brand as mailings see it. */
 export interface MailingLocation {
@@ -8,6 +8,6 @@ export interface MailingLocation {
   currency: string;
   /** SMS can go out: an ACTIVE connection with a sender name. */
   smsReady: boolean;
-  /** The published booking page links lead to; null without one. */
-  page: PublishedPageRef | null;
+  /** The published page links lead to (its own, else the network page) and the path; null without one. */
+  page: BookingPageLink | null;
 }

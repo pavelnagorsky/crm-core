@@ -4,7 +4,7 @@ import { BookingWithItems } from '../../bookings/interfaces/booking-with-items.i
 import { ClientBookingViewService } from './client-booking-view.service.js';
 
 const NOW = new Date('2026-09-23T10:00:00Z');
-const channel = { bookingPageSlug: 'lokon', theme: {}, showStaff: true };
+const channel = { bookingPagePath: 'lokon', theme: {}, showStaff: true };
 
 function setup(settings: Record<string, unknown> = {}) {
   const locations = {

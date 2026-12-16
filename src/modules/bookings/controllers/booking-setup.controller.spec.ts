@@ -15,6 +15,9 @@ import { BonusProgramFacade } from '../../loyalty-bonuses/program/bonus-program.
 import { PublicBookingChannelsController } from '../../booking-channels/controllers/public-booking-channels.controller.js';
 import { BookingPagesService } from '../../booking-channels/services/booking-pages.service.js';
 import { BookingWidgetsService } from '../../booking-channels/services/booking-widgets.service.js';
+import { BookingPageLinksService } from '../../booking-channels/services/booking-page-links.service.js';
+import { LocationOpennessService } from '../../booking-channels/services/location-openness.service.js';
+import { PublicChannelResponseService } from '../../booking-channels/services/public-channel-response.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { ProductsService } from '../../products/services/products.service.js';
@@ -76,6 +79,9 @@ describe('Public booking setup products (HTTP)', () => {
     showBranding: false,
     html: '',
     coverFile: null,
+    scope: 'LOCATION',
+    location: { id: locationId, bookingSlug: 'centr' },
+    locations: [],
   };
   const product = {
     productId: 'product-1',
@@ -172,7 +178,10 @@ describe('Public booking setup products (HTTP)', () => {
         { provide: BookingReviewRequestReadService, useValue: {} },
         {
           provide: BookingPagesService,
-          useValue: { getPublishedBySlug: vi.fn().mockResolvedValue(channel) },
+          useValue: {
+            getPublishedBySlug: vi.fn().mockResolvedValue(channel),
+            findPublishedNetworkOf: vi.fn().mockResolvedValue(null),
+          },
         },
         {
           provide: BookingWidgetsService,
@@ -180,6 +189,15 @@ describe('Public booking setup products (HTTP)', () => {
             getPublished: vi.fn().mockResolvedValue(channel),
             recordInitialization: vi.fn(),
           },
+        },
+        PublicChannelResponseService,
+        {
+          provide: LocationOpennessService,
+          useValue: { openLocationIds: vi.fn().mockResolvedValue(new Set()) },
+        },
+        {
+          provide: BookingPageLinksService,
+          useValue: { ownPagePaths: vi.fn().mockResolvedValue(new Map()) },
         },
         { provide: ReviewsFacade, useValue: reviews },
         {

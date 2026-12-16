@@ -197,7 +197,7 @@ export async function seed(prisma) {
   const { coordinates, ...locationFields } = LOCATION;
   const location = {
     id: locationId, brandId, ...locationFields,
-    mapWidgetUrl: `https://yandex.ru/map-widget/v1/?ll=${coordinates.lon}%2C${coordinates.lat}&z=17&pt=${coordinates.lon}%2C${coordinates.lat}%2Cpm2blm`,
+    latitude: coordinates.lat, longitude: coordinates.lon, bookingSlug: 'centralniy',
     bookingVisibility: 'PUBLIC', isBookingConfirmationRequired: false, reviewsEnabled: true, notifyClientOnStaffChanges: true,
     createdAt: plus(BRAND_AT, 2 * MIN), updatedAt: plus(BRAND_AT, 2 * MIN),
   };

@@ -62,7 +62,7 @@ describe('Client booking API (HTTP)', () => {
   const settings = { getBookingSettings: vi.fn() };
   const reviews = { getBookingReviewState: vi.fn() };
   const channel = {
-    bookingPageSlug: 'lokon',
+    bookingPagePath: 'lokon',
     theme: { background: '#FFFFFF' },
     showStaff: true,
   };

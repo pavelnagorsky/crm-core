@@ -10,8 +10,9 @@ export function mailingUtmCampaign(
 }
 
 /**
- * Where a mailing link leads (docs/mailings-api.md, section 6). `slug` is the published booking
- * page of the link, or another published page of its location; null when there is none (404).
+ * Where a mailing link leads (docs/mailings-api.md, section 6). `path` leads to the location in the
+ * published page of the link, or in another published page of the location; null when there is
+ * none (404).
  * An expired link opens the page without a choice; a promotion that is no longer live is
  * dropped.
  */
@@ -22,13 +23,13 @@ export function resolveMailingLink(
     utmCampaign: string;
     expiresAt: Date;
   },
-  slug: string | null,
+  path: string | null,
   promotion: { id: string; code: string | null } | null,
   now: Date,
 ): MailingResolvedLink | null {
-  if (slug === null) return null;
+  if (path === null) return null;
   const utm = { source: MAILING_UTM_SOURCE, medium: MAILING_UTM_MEDIUM, campaign: link.utmCampaign };
   if (link.expiresAt <= now)
-    return { slug, serviceId: null, staffId: null, promotion: null, utm };
-  return { slug, serviceId: link.serviceId, staffId: link.staffId, promotion, utm };
+    return { path, serviceId: null, staffId: null, promotion: null, utm };
+  return { path, serviceId: link.serviceId, staffId: link.staffId, promotion, utm };
 }

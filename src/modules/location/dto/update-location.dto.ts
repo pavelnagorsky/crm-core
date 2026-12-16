@@ -2,8 +2,8 @@ import { ApiProperty } from '@nestjs/swagger';
 import {
   OptionalContact,
   OptionalLocationPhone,
-  OptionalMapWidgetUrl,
 } from '../decorators/contact-field.decorator.js';
+import { OptionalLocationBookingSlug } from '../decorators/optional-booking-slug.decorator.js';
 import { OptionalGoogleReviewUrl } from '../decorators/optional-google-review-url.decorator.js';
 import { OptionalYandexReviewUrl } from '../decorators/optional-yandex-review-url.decorator.js';
 import { AnyStaffRule, BookingVisibility, BusinessType } from '@prisma/client';
@@ -63,8 +63,8 @@ export class UpdateLocationDto {
   @OptionalContact()
   website?: string | null;
 
-  @OptionalMapWidgetUrl()
-  mapWidgetUrl?: string | null;
+  @OptionalLocationBookingSlug()
+  bookingSlug?: string;
 
   @OptionalGoogleReviewUrl()
   googleReviewUrl?: string | null;

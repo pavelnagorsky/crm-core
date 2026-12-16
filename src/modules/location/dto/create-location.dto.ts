@@ -2,7 +2,6 @@ import { ApiProperty } from '@nestjs/swagger';
 import {
   OptionalContact,
   OptionalLocationPhone,
-  OptionalMapWidgetUrl,
 } from '../decorators/contact-field.decorator.js';
 import { OptionalGoogleReviewUrl } from '../decorators/optional-google-review-url.decorator.js';
 import { OptionalYandexReviewUrl } from '../decorators/optional-yandex-review-url.decorator.js';
@@ -72,9 +71,6 @@ export class CreateLocationDto {
 
   @OptionalContact()
   website?: string | null;
-
-  @OptionalMapWidgetUrl()
-  mapWidgetUrl?: string | null;
 
   @OptionalGoogleReviewUrl()
   googleReviewUrl?: string | null;

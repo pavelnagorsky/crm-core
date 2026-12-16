@@ -2,11 +2,12 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
-import { BusinessType, UserRole } from '@prisma/client';
+import { BusinessType, Prisma, UserRole } from '@prisma/client';
 import request from 'supertest';
 import { AccessService } from '../../access/services/access.service.js';
 import { SessionGuard } from '../../auth/guards/session.guard.js';
 import { JwtAccessStrategy } from '../../auth/strategies/jwt-access.strategy.js';
+import { LocationGeocodingService } from '../services/location-geocoding.service.js';
 import { LocationService } from '../services/location.service.js';
 import { LocationController } from './location.controller.js';
 
@@ -38,6 +39,7 @@ describe('Location reference endpoints (HTTP)', () => {
       controllers: [LocationController],
       providers: [
         { provide: LocationService, useValue: locations },
+        { provide: LocationGeocodingService, useValue: { enabled: true } },
         {
           provide: JwtAccessStrategy,
           useValue: new JwtAccessStrategy({
@@ -77,7 +79,8 @@ describe('Location reference endpoints (HTTP)', () => {
               telegram: null,
               whatsapp: null,
               website: null,
-              mapWidgetUrl: null,
+              latitude: null,
+              longitude: null,
             }
           : {
               phone: '+375292332000',
@@ -85,7 +88,8 @@ describe('Location reference endpoints (HTTP)', () => {
               telegram: 'studio',
               whatsapp: '+375292332000',
               website: 'https://example.com',
-              mapWidgetUrl: 'https://yandex.ru/map-widget/v1/',
+              latitude: new Prisma.Decimal('53.9'),
+              longitude: new Prisma.Decimal('27.56'),
             };
       locations.findPublicProfile.mockResolvedValueOnce({
         id: '11111111-1111-4111-8111-111111111111',
@@ -108,6 +112,7 @@ describe('Location reference endpoints (HTTP)', () => {
         brandName: 'Brand',
         logo: null,
         ...contacts,
+        ...(state === null ? {} : { latitude: 53.9, longitude: 27.56 }),
       });
       expect(locations.findPublicProfile).toHaveBeenCalledWith(
         '11111111-1111-4111-8111-111111111111',

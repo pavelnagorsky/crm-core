@@ -1,21 +1,4 @@
-import { draftSlugCandidates, slugifyName } from './booking-page-draft-slug.js';
-
-describe('slugifyName', () => {
-  it('writes Cyrillic in Latin letters and joins words with hyphens', () => {
-    expect(slugifyName('Студия Люмьер')).toBe('studiya-lyumer');
-    expect(slugifyName('  Салон «Локон» №1 ')).toBe('salon-lokon-1');
-    expect(slugifyName('Ўсход і краса')).toBe('ushod-i-krasa');
-  });
-
-  it('returns an empty string when nothing is left', () => {
-    expect(slugifyName('«»!!')).toBe('');
-  });
-
-  it('keeps 48 characters without a trailing hyphen', () => {
-    const slug = slugifyName(`${'a'.repeat(47)} b`);
-    expect(slug).toBe('a'.repeat(47));
-  });
-});
+import { draftSlugCandidates } from './booking-page-draft-slug.js';
 
 describe('draftSlugCandidates', () => {
   it('tries the brand, the brand with the location, then numbers', () => {

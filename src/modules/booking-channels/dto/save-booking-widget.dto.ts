@@ -1,7 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsDefined,
+  IsOptional,
+  IsUUID,
   IsEnum,
   IsNotEmpty,
   IsObject,
@@ -10,6 +14,7 @@ import {
   Validate,
   ValidateNested,
 } from 'class-validator';
+import { MAX_CHANNEL_LOCATIONS } from '../constants/channel-locations.constants.js';
 import { BookingWidgetButtonPosition } from '../enums/booking-widget-button-position.enum.js';
 import { BookingWidgetPlacement } from '../enums/booking-widget-placement.enum.js';
 import { BookingWidgetTrigger } from '../enums/booking-widget-trigger.enum.js';
@@ -28,6 +33,20 @@ export class SaveBookingWidgetDto extends BookingChannelAnalyticsDto {
   @MaxLength(80)
   title: string;
 
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    isArray: true,
+    required: false,
+    description:
+      "Locations of the widget in their order: its own location and other active locations of the brand. Absent: unchanged (POST: its own location alone).",
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_CHANNEL_LOCATIONS)
+  @IsUUID('all', { each: true })
+  locationIds?: string[];
+
   @ApiProperty({ type: () => BookingFormConfigDto })
   @IsDefined()
   @IsObject()
@@ -44,7 +63,12 @@ export class SaveBookingWidgetDto extends BookingChannelAnalyticsDto {
   @IsEnum(BookingWidgetPlacement)
   placement: BookingWidgetPlacement;
 
-  @ApiProperty({ enum: BookingWidgetTrigger, enumName: 'BookingWidgetTrigger' })
+  @ApiProperty({
+    enum: BookingWidgetTrigger,
+    enumName: 'BookingWidgetTrigger',
+    description:
+      'NONE: no button of ours, the site opens the form with a #klendo link (DIALOG and SIDEBAR only; INLINE becomes INLINE_BUTTON).',
+  })
   @IsEnum(BookingWidgetTrigger)
   trigger: BookingWidgetTrigger;
 
