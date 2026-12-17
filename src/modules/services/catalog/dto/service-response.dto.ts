@@ -49,6 +49,13 @@ export class ServiceResponseDto {
   })
   repeatIntervalDays: number | null;
 
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: '«Сколько человек, до» (2-20); null - one person only.',
+  })
+  maxPartySize: number | null;
+
   @ApiProperty({ type: Date })
   createdAt: Date;
 
@@ -72,6 +79,7 @@ export class ServiceResponseDto {
     dto.hasNoStaff = service._count.staffServices === 0;
     dto.sortOrder = service.sortOrder;
     dto.repeatIntervalDays = service.repeatIntervalDays;
+    dto.maxPartySize = service.maxPartySize;
     dto.createdAt = service.createdAt;
     dto.updatedAt = service.updatedAt;
     return dto;

@@ -245,6 +245,7 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
               sortOrder: 0,
               startAt,
               endAt,
+              stage: 0,
               serviceTitle: 'Service',
               serviceDuration: 60,
               basePrice: 40,

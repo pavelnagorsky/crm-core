@@ -155,6 +155,7 @@ export async function seedBooking(
           staffId: input.staffId,
           startAt: input.startAt,
           endAt,
+          stage: 0,
           serviceTitle: input.serviceTitle,
           serviceDuration: 60,
           basePrice: price,

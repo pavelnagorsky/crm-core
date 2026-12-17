@@ -56,6 +56,7 @@ import { PricingServiceEntry } from './interfaces/pricing-service-entry.interfac
 import { PricingSnapshot } from './interfaces/pricing-snapshot.interface.js';
 import { PricingStaffEntry } from './interfaces/pricing-staff-entry.interface.js';
 import { PromoCodeResult } from './interfaces/promo-code-result.interface.js';
+import { PromotionCheck } from './interfaces/promotion-check.interface.js';
 import { PromotionSkip } from './interfaces/promotion-skip.interface.js';
 import { QuoteContext } from './interfaces/quote-context.interface.js';
 import { QuoteExplanation } from './interfaces/quote-explanation.interface.js';
@@ -630,6 +631,7 @@ export class PriceBook {
               date,
               choice,
               hasCustomPrice: item.line.customPrice !== null,
+              clientShare: item.line.clientShare !== false,
             });
       if (match.abonement !== null)
         return this.abonementLineQuote(item, match);
@@ -656,6 +658,7 @@ export class PriceBook {
           ? null
           : { bp: context.client.servicesDiscountBp, source: context.client.servicesDiscountSource },
         (value, listPrice) => listPrice - value,
+        { clientShare: item.line.clientShare !== false },
       );
       const chosen = this.choose(options.eligible, context.choice?.[index]);
       return this.lineQuote(
@@ -835,6 +838,8 @@ export class PriceBook {
           ? null
           : { bp: context.client.servicesDiscountBp, source: context.client.servicesDiscountSource },
       (value, listPrice) => listPrice - value,
+      // The package discount is shared by every line: promotions by client need all of them own.
+      { clientShare: request.lines.every((line) => line.clientShare !== false) },
     );
     const choice = request.lines
       .map((_, index) => context.choice?.[index])
@@ -918,12 +923,18 @@ export class PriceBook {
     context: QuoteContext,
     clientDiscount: { bp: number; source: ClientDiscountSource | null } | null,
     amountPrice: (value: number, listPrice: number) => number,
-    noVisit = false,
+    facts: Pick<PromotionCheck, 'noVisit' | 'clientShare'> = {},
   ): LineDiscountOptions {
     const eligible: DiscountCandidate[] = [];
     const ineligible: PromotionSkip[] = [];
     const { client } = context;
-    if (client.known && clientDiscount !== null && clientDiscount.bp > 0) {
+    // A personal discount is the client's own: a guest's line goes without it.
+    if (
+      client.known &&
+      facts.clientShare !== false &&
+      clientDiscount !== null &&
+      clientDiscount.bp > 0
+    ) {
       const titles = clientDiscountTitles(clientDiscount.source, client.levelName);
       eligible.push(
         this.candidate(
@@ -940,7 +951,13 @@ export class PriceBook {
     }
     if (visit !== null && !this.promotions.isEmpty) {
       const { day } = this.promotions.onDate(visit.date);
-      const check = { context, day, staffIds, visitListTotal, noVisit };
+      const check: PromotionCheck = {
+        context,
+        day,
+        staffIds,
+        visitListTotal,
+        ...facts,
+      };
       for (const rule of this.promotions.rules) {
         const promotion = rule.promotion;
         if (!rule.enabled || promotion === null) continue;
@@ -1031,8 +1048,8 @@ export class PriceBook {
 
   /**
    * First reason a promotion does not reach a visit: schedule, then targets (EXCLUDED wins
-   * over NOT_TARGETED), then its conditions on the first targeted line. Null: it holds
-   * (the line may still carry a custom price).
+   * over NOT_TARGETED), then its conditions on the first targeted line, the contact's own one
+   * first. Null: it holds (the line may still carry a custom price).
    */
   private promotionReason(
     rule: CompiledRule,
@@ -1050,15 +1067,19 @@ export class PriceBook {
       targets.map((target) => target.context),
     );
     if (targetReason !== null) return targetReason;
+    // The contact's own line first: promotions by client hold only there.
+    const targeted = targets.filter(
+      (item) => rule.targetReason(item.context) === null,
+    );
     const target =
-      targets.find((item) => rule.targetReason(item.context) === null) ??
-      targets[0];
+      targeted.find((item) => item.clientShare) ?? targeted[0] ?? targets[0];
     return (
       rule.promotion?.conditionReason({
         context,
         day,
         staffIds: target.staffIds,
         visitListTotal: quote.listTotal,
+        clientShare: target.clientShare,
       }) ?? null
     );
   }
@@ -1184,7 +1205,11 @@ export class PriceBook {
    */
   private targets(
     request: QuoteRequest,
-  ): { context: RuleTargetContext; staffIds: (string | null)[] }[] {
+  ): {
+    context: RuleTargetContext;
+    staffIds: (string | null)[];
+    clientShare: boolean;
+  }[] {
     const fixed = this.isFixedBundle(request.bundleId);
     const lineTarget = (line: QuoteLineRequest) => ({
       context: serviceTargetContext(
@@ -1193,6 +1218,7 @@ export class PriceBook {
         this.lineBundleId(request, line),
       ),
       staffIds: [line.staffId],
+      clientShare: line.clientShare !== false,
     });
     if (!fixed) return request.lines.map(lineTarget);
     const bundleLines = request.lines.filter((line) => !line.outsideBundle);
@@ -1200,6 +1226,7 @@ export class PriceBook {
       {
         context: serviceTargetContext(null, null, request.bundleId),
         staffIds: bundleLines.map((line) => line.staffId),
+        clientShare: bundleLines.every((line) => line.clientShare !== false),
       },
       ...request.lines.filter((line) => line.outsideBundle).map(lineTarget),
     ];
@@ -1281,7 +1308,7 @@ export class PriceBook {
       (value, listPrice) =>
         listPrice -
         (perPiece ? PriceBook.lineAmount(line.quantityMilli, value) : value),
-      context.visitStartMs === null,
+      { noVisit: context.visitStartMs === null },
     );
     const chosen = this.choose(options.eligible, context.choice?.[index]);
     const discountTotal =

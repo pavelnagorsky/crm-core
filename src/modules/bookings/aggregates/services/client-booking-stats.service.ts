@@ -254,13 +254,13 @@ export class ClientBookingStatsService {
     }));
   }
 
-  /** Services of the completed visits per service and location: times taken and money. */
+  /** Services of the completed visits per service and location: visits with it (a company counts once) and money. */
   topServices(clientId: string): Promise<ClientTopRow[]> {
     return this.topRows(
       clientId,
       Prisma.sql`bi."serviceId"`,
       Prisma.sql`bi."serviceTitle"`,
-      Prisma.sql`COUNT(*)::int`,
+      Prisma.sql`COUNT(DISTINCT b."id")::int`,
     );
   }
 

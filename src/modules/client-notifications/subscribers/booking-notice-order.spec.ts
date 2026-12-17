@@ -84,6 +84,7 @@ function booking(
     items: [
       {
         serviceTitle: 'Стрижка',
+        stage: 0,
         staffName: 'Ольга',
         customPrice: null,
         chargedPrice: new Prisma.Decimal('45.00'),

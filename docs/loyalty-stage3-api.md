@@ -426,7 +426,7 @@ abonement: { accountId: string; counterId: string; name: string; visitPrice: str
              remaining: number; total: number; validUntil: string | null } | null;   // remaining - после этой записи
 abonementOptions: { accountId: string; name: string; remaining: number; total: number;
                     validUntil: string | null; usable: boolean;
-                    reason: 'NO_FREE_VISITS' | 'LEVEL' | 'FROZEN' | 'ENDS_BEFORE' | null;
+                    reason: 'NOT_CLIENT_SHARE' | 'NO_FREE_VISITS' | 'LEVEL' | 'FROZEN' | 'ENDS_BEFORE' | null;
                     levelNames: string[];            // LEVEL: «Абонемент у уровня «Мастер»»
                     frozenUntil: string | null }[];  // все абонементы клиента, где есть эта услуга
 abonementChoice: AbonementChoiceMode;
@@ -821,6 +821,9 @@ LoyaltyMovementDto { opening: string; sold: string; redeemed: string; expired: s
   `VISIT`. `NO_SHOW` без строки решения следует настройке бренда (решение пишет подписчик шага 5 при первой синхронизации).
 - **409 `ABONEMENT_NOT_APPLICABLE`** - `{ lineIndex, accountId, reason }`, `reason` += `NOT_COVERED` (абонемента нет у
   клиента, в нём нет этой услуги, комплекс с фиксированной ценой). Отвечает и pricing, и создание, и правка.
+- **Запись компанией.** Абонемент платит только за строку контакта (`clientShare`). Строка гостя абонемент не берёт:
+  в вариантах он с причиной `NOT_CLIENT_SHARE`, выбор `ACCOUNT` на ней - 409 `ABONEMENT_NOT_APPLICABLE`
+  (`NOT_CLIENT_SHARE`). Проверяется первой (docs/companies-groups-tech.md, 7.2).
 - **`customPrice`.** `AUTO` позицию со своей ценой не берёт. `ACCOUNT` свою цену снимает. Позиция по абонементу
   хранит `customPrice = null`. Та же `customPrice`, присланная в правке без изменений, не считается правкой цены.
 - **Правка.** Выбор позиции хранится в `abonementChoice` (null = `AUTO`). Без поля `abonement` в правке - прежний
@@ -846,7 +849,8 @@ LoyaltyMovementDto { opening: string; sold: string; redeemed: string; expired: s
 abonement: { accountId: string; counterId: string; name: string; visitPrice: string;
              remaining: number; total: number; validUntil: string | null } | null;
 abonementOptions: { accountId: string; name: string; remaining: number; total: number; validUntil: string | null;
-                    usable: boolean; reason: 'NO_FREE_VISITS' | 'LEVEL' | 'FROZEN' | 'ENDS_BEFORE' | null;
+                    usable: boolean;
+                    reason: 'NOT_CLIENT_SHARE' | 'NO_FREE_VISITS' | 'LEVEL' | 'FROZEN' | 'ENDS_BEFORE' | null;
                     levelNames: string[]; frozenUntil: string | null }[];   // только в pricing
 abonementChoice: 'AUTO' | 'NONE' | 'ACCOUNT';
 ```

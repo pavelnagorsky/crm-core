@@ -1,4 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { BOOKING_MAX_LINES } from '../../calendar/constants/party.constants.js';
+import { PartySize } from '../../calendar/decorators/party-size.decorator.js';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -54,7 +56,7 @@ export class PublicCreateBookingDto extends CreateBookingDto {
   })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ArrayMaxSize(BOOKING_MAX_LINES)
   @IsUUID(undefined, { each: true })
   preferredStaffIds?: string[];
 
@@ -101,4 +103,7 @@ export class PublicCreateBookingDto extends CreateBookingDto {
   @ValidateNested()
   @Type(() => TrafficTouchDto)
   traffic?: TrafficTouchDto;
+
+  @PartySize()
+  partySize?: number;
 }

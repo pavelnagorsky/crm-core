@@ -98,6 +98,7 @@ export class BookingStaffingPreviewService {
     const services = found.map((service, index) => ({
       ...service,
       stage: stages[index],
+      clientShare: true,
     }));
     return {
       services,

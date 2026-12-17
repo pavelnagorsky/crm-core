@@ -118,9 +118,11 @@ QuoteRequest + context?: {
   `publicTitle` (`publicName`, null при `showAsPromotion = false`), `valueType`, `value`, `amount` (минус).
 - `VisitQuote` + `promoCode: { code, status, reason?, minVisitTotal? } | null`.
 - `explain` + причины: `WRONG_CHANNEL`, `WRONG_STAFF`, `OUT_OF_BOOKING_PERIOD`, `LEAD_TIME_TOO_SHORT`,
-  `LEAD_TIME_TOO_LONG`, `CLIENT_UNKNOWN`, `NOT_NEW_CLIENT`, `NO_BIRTH_DATE`, `NOT_BIRTHDAY`,
+  `LEAD_TIME_TOO_LONG`, `NOT_CLIENT_SHARE`, `CLIENT_UNKNOWN`, `NOT_NEW_CLIENT`, `NO_BIRTH_DATE`, `NOT_BIRTHDAY`,
   `PROMO_CODE_REQUIRED`, `BELOW_MIN_TOTAL`, `LIMIT_REACHED`, `CLIENT_LIMIT_REACHED`, `LESS_BENEFICIAL`
   (подошла, но выиграла другая скидка). Порядок проверки: этап 3, затем в порядке списка.
+  `NOT_CLIENT_SHARE` - акция по клиенту (новый клиент, день рождения, лимит на клиента) на строке гостя записи
+  компанией (`clientShare = false`): она действует только на строку контакта (docs/companies-groups-tech.md, 7.2).
 - `priceRange` и «Любой мастер» в слотах учитывают скидку: цена кандидата - цена со скидкой.
 
 ## Кабинет

@@ -28,6 +28,7 @@ function item(
     staffId: 'anna',
     sortOrder: from,
     stage: 0,
+    clientShare: true,
     startAt: at(from),
     endAt: at(to),
     serviceTitle: id,
@@ -217,5 +218,49 @@ describe('booking composition (R13)', () => {
     expect(addedItemStaffId(old, ['color'], undefined)).toBe('anna');
     expect(addedItemStaffId(old, ['cut', 'color'], undefined)).toBe('boris');
     expect(addedItemStaffId(old, [], 'vera')).toBe('vera');
+  });
+});
+
+describe('the contact keeps a line of a service while guests have one (BOOKING_CLIENT_SHARE_REQUIRED)', () => {
+  const company = () =>
+    visit(
+      [
+        item('cut', 0, 60),
+        item('cut-guest', 0, 60, {
+          serviceId: 'cut',
+          clientShare: false,
+          staffId: 'boris',
+        }),
+      ],
+      {},
+      [0, 0],
+    );
+
+  it('refuses to remove the contact line while the guest line stays', () => {
+    expect(code(() => composeBookingItems(company(), ['cut'], [wash]))).toBe(
+      ErrorCode.BOOKING_CLIENT_SHARE_REQUIRED.code,
+    );
+  });
+
+  it('removes the guest line', () => {
+    const result = composeBookingItems(company(), ['cut-guest'], []);
+    expect(result.items.map((kept) => kept.id)).toEqual(['cut']);
+  });
+
+  it('removes both lines of the service', () => {
+    const result = composeBookingItems(
+      visit(
+        [
+          item('cut', 0, 60),
+          item('cut-guest', 0, 60, { serviceId: 'cut', clientShare: false }),
+          item('color', 60, 120),
+        ],
+        {},
+        [0, 0, 1],
+      ),
+      ['cut', 'cut-guest'],
+      [],
+    );
+    expect(result.items.map((kept) => kept.id)).toEqual(['color']);
   });
 });

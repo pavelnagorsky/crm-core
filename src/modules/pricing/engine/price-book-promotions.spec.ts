@@ -694,6 +694,95 @@ describe('PriceBook: promotions and the client discount (docs/pricing-stage4-api
     });
   });
 
+  describe('a company booking: promotions by client only on the contact line', () => {
+    const guest = (serviceId: string) => ({ ...quoteLine(serviceId), clientShare: false });
+    const birthdayClient = knownClient({ birthday: '11-23' });
+    const company = (
+      rules: PricingRuleEntry[],
+      context: Partial<QuoteContext> = {},
+    ): VisitQuote =>
+      book(rules).quote({
+        bundleId: null,
+        lines: [quoteLine('cut'), guest('cut')],
+        visit: noon,
+        context: quoteContext({ client: birthdayClient, ...context }),
+      });
+    const skipOf = (quoted: LineQuote, ruleId: string) =>
+      quoted.ineligible.find((skip) => skip.ruleId === ruleId)?.reason ?? null;
+
+    it('a birthday promotion goes only to the contact line', () => {
+      const birthday = promotionRule(
+        'birthday',
+        {},
+        { clientFilter: PromotionClientFilter.BIRTHDAY, birthdayWindowDays: 7 },
+      );
+      const [own, other] = company([birthday]).lines;
+      expect(own.discount?.ruleId).toBe('birthday');
+      expect(own.chargedPrice).toBe(5400);
+      expect(other.discount).toBeNull();
+      expect(other.chargedPrice).toBe(6000);
+      expect(skipOf(other, 'birthday')).toBe(R.NOT_CLIENT_SHARE);
+    });
+
+    it('a new client promotion and a limit per client skip the guest line', () => {
+      const fresh = promotionRule('fresh', {}, { clientFilter: PromotionClientFilter.NEW });
+      const once = promotionRule('once', { value: 500 }, { usageLimitPerClient: 1 });
+      const [own, other] = company([fresh, once], {
+        client: knownClient({ isNew: true }),
+      }).lines;
+      expect(own.discount?.ruleId).toBe('fresh');
+      expect(own.eligible.map((candidate) => candidate.ruleId)).toEqual(['fresh', 'once']);
+      expect(other.discount).toBeNull();
+      expect(skipOf(other, 'fresh')).toBe(R.NOT_CLIENT_SHARE);
+      expect(skipOf(other, 'once')).toBe(R.NOT_CLIENT_SHARE);
+    });
+
+    it('a time promotion and a promo code go to both lines', () => {
+      const lunch = promotionRule('lunch', { intervals: [{ start: 720, end: 780 }] });
+      const coded = promotionRule('coded', { value: 2000 }, { promoCode: 'FRIENDS' });
+      const [own, other] = company([lunch]).lines;
+      expect(own.discount?.ruleId).toBe('lunch');
+      expect(other.discount?.ruleId).toBe('lunch');
+      const withCode = company([coded], { promoCode: 'friends' });
+      expect(withCode.lines.map((item) => item.discount?.ruleId)).toEqual(['coded', 'coded']);
+      expect(withCode.promoCode?.status).toBe(APPLIED);
+    });
+
+    it('a guest-only visit reports NOT_CLIENT_SHARE for a client promo code', () => {
+      const coded = promotionRule(
+        'coded',
+        {},
+        { promoCode: 'BDAY', clientFilter: PromotionClientFilter.BIRTHDAY, birthdayWindowDays: 7 },
+      );
+      const quoted = book([coded]).quote({
+        bundleId: null,
+        lines: [guest('cut')],
+        visit: noon,
+        context: quoteContext({ client: birthdayClient, promoCode: 'BDAY' }),
+      });
+      expect(quoted.promoCode).toMatchObject({
+        status: NOT_APPLICABLE,
+        reason: R.NOT_CLIENT_SHARE,
+      });
+    });
+
+    it('a FIXED bundle with a guest line gets no promotion by client', () => {
+      const birthday = promotionRule(
+        'birthday',
+        {},
+        { clientFilter: PromotionClientFilter.BIRTHDAY, birthdayWindowDays: 7 },
+      );
+      const quoted = book([birthday]).quote({
+        bundleId: 'fixed-bundle',
+        lines: [quoteLine('cut'), guest('color')],
+        visit: noon,
+        context: quoteContext({ client: birthdayClient }),
+      });
+      expect(quoted.lines.every((item) => item.discount === null)).toBe(true);
+      expect(skipOf(quoted.lines[0], 'birthday')).toBe(R.NOT_CLIENT_SHARE);
+    });
+  });
+
   describe('explain', () => {
     it('lists promotions with their kind and reason; a lost one is LESS_BENEFICIAL', () => {
       const plus = surchargeRule('plus', { weekdaysMask: weekdays(6) });

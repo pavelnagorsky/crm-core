@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { partySizeOf } from '../../../calendar/rules/booking-lines.js';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import {
@@ -142,6 +143,7 @@ export class BookingMutationService {
           : undefined,
       ...trafficWrite,
       ...priceWrite,
+      ...(composition && { partySize: partySizeOf(composition.items) }),
     } satisfies Prisma.BookingUpdateInput;
 
     // Lock order (CLAUDE.md): payment key, limited promotions and abonements, the booking, the

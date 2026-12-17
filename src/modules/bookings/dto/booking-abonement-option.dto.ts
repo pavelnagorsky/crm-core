@@ -28,6 +28,7 @@ export class BookingAbonementOptionDto {
   @ApiProperty({
     enum: [
       AbonementUnusableReason.NO_FREE_VISITS,
+      AbonementUnusableReason.NOT_CLIENT_SHARE,
       AbonementUnusableReason.LEVEL,
       AbonementUnusableReason.FROZEN,
       AbonementUnusableReason.ENDS_BEFORE,
@@ -35,7 +36,7 @@ export class BookingAbonementOptionDto {
     enumName: 'AbonementOptionReason',
     nullable: true,
     description:
-      'Why it does not fit: NO_FREE_VISITS «Абонемент занят», LEVEL «Абонемент у уровня «Мастер»», FROZEN «Абонемент заморожен до 12 дек», ENDS_BEFORE - the visit is after its last day',
+      'Why it does not fit: NO_FREE_VISITS «Абонемент занят», NOT_CLIENT_SHARE - a guest line of a company booking, LEVEL «Абонемент у уровня «Мастер»», FROZEN «Абонемент заморожен до 12 дек», ENDS_BEFORE - the visit is after its last day',
   })
   reason: AbonementUnusableReason | null;
 

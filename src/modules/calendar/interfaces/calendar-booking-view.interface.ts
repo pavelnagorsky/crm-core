@@ -22,6 +22,8 @@ export interface CalendarBookingView {
   serviceTitles: string[];
   /** An item of the card goes by an abonement. */
   hasAbonement: boolean;
+  /** People of the booking (docs/booking-party-api.md); the card stands in each master's column. */
+  partySize: number;
   price: string;
   startAt: Date;
   endAt: Date;

@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { PartySize } from '../../calendar/decorators/party-size.decorator.js';
 import { StaffAssignments } from '../../calendar/decorators/staff-assignments.decorator.js';
 import { StaffAssignmentDto } from '../../calendar/dto/staff-assignment.dto.js';
 import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
@@ -80,4 +81,7 @@ export class BookingResolveRequestDto {
    */
   @IsOptionalPhone()
   clientPhone?: string;
+
+  @PartySize()
+  partySize?: number;
 }

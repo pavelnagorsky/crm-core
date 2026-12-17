@@ -188,6 +188,7 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
                 staffId: staff.id,
                 startAt,
                 endAt: new Date(startAt.getTime() + 3_600_000),
+                stage: 0,
                 serviceTitle: 'Haircut',
                 serviceDuration: 60,
                 basePrice: price,

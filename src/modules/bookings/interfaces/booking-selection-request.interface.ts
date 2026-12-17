@@ -5,4 +5,6 @@ export interface BookingSelectionRequest {
   serviceIds?: string[];
   bundleId?: string | null;
   items?: ManualBookingItemDto[];
+  /** People of an online selection or a bundle (docs/booking-party-api.md); 1 when missing. */
+  partySize?: number;
 }

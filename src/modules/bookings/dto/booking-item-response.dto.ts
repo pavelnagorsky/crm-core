@@ -26,6 +26,13 @@ export class BookingItemResponseDto {
   })
   stage: number;
 
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'The contact\'s own line (docs/booking-party-api.md); false - a guest of the company, without abonement and client promotions',
+  })
+  clientShare: boolean;
+
   @ApiProperty({ type: Number })
   serviceDuration: number;
 
@@ -115,6 +122,7 @@ export class BookingItemResponseDto {
     dto.serviceId = item.serviceId;
     dto.serviceTitle = item.serviceTitle;
     dto.stage = item.stage;
+    dto.clientShare = item.clientShare;
     dto.serviceDuration = item.serviceDuration;
     dto.outsideBundle = item.outsideBundle;
     dto.basePrice = MoneyUtils.format(item.basePrice);

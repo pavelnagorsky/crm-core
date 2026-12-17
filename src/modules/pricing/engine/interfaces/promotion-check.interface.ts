@@ -12,4 +12,9 @@ export interface PromotionCheck {
   visitListTotal: number;
   /** A sale without a visit: lead time conditions never hold (NO_VISIT). */
   noVisit?: boolean;
+  /**
+   * False: a guest's line of a company booking (or a FIXED bundle with one), where promotions
+   * by client never hold (NOT_CLIENT_SHARE). Missing: the contact's own line.
+   */
+  clientShare?: boolean;
 }

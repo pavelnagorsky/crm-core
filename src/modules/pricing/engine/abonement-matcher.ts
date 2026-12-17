@@ -124,7 +124,7 @@ export class AbonementMatcher {
     );
   }
 
-  /** Checks in the order of the contract: level, last day, freeze, free visits. */
+  /** Checks in the order of the contract: client share, level, last day, freeze, free visits. */
   private option(
     { entry, counter }: Covering,
     line: AbonementLineRequest,
@@ -148,7 +148,10 @@ export class AbonementMatcher {
     const levelFits =
       locationLevels.length === 0 ||
       (levelId !== null && locationLevels.includes(levelId));
-    const reason = !levelFits
+    // A guest's line of a company booking: the abonement belongs to the contact alone.
+    const reason = !line.clientShare
+      ? AbonementUnusableReason.NOT_CLIENT_SHARE
+      : !levelFits
         ? AbonementUnusableReason.LEVEL
         : line.date > entry.lastDay
           ? AbonementUnusableReason.ENDS_BEFORE

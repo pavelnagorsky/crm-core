@@ -74,6 +74,14 @@ export class BookingSetupBundleDto {
   serviceIds: string[];
 
   @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'A bundle for exactly this many people (docs/booking-party-api.md); null - one person',
+  })
+  people: number | null;
+
+  @ApiProperty({
     type: () => BookingPromotionLabelDto,
     nullable: true,
     description:
@@ -109,6 +117,7 @@ export class BookingSetupBundleDto {
     dto.durationMinutes = BundleMetrics.clientDurationMinutes(bundle);
     dto.executionMode = bundle.executionMode as BookingExecutionMode;
     dto.serviceIds = bundle.items.map((item) => item.serviceId);
+    dto.people = bundle.people;
     return dto;
   }
 }

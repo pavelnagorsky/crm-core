@@ -13,6 +13,7 @@ export interface ResolvedBookingItem
   staffId: string;
   sortOrder: number;
   stage: number;
+  clientShare: boolean;
   startAt: Date;
   endAt: Date;
   serviceTitle: string;

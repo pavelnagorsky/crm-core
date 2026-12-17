@@ -103,6 +103,7 @@ describe.skipIf(!url)('Bookings list reads on PostgreSQL', () => {
           sortOrder: 0,
           startAt,
           endAt,
+          stage: 0,
           serviceTitle: 'Haircut',
           serviceDuration: 60,
           basePrice: price,

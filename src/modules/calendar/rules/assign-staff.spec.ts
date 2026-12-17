@@ -1,5 +1,4 @@
 import { assignStaff } from './assign-staff.js';
-import { normalizeStaffAssignments } from './normalize-staff-assignments.js';
 
 describe('Complete staff assignment', () => {
   it('reassigns along an augmenting path when the first choices exhaust a constrained service', () => {
@@ -37,26 +36,5 @@ describe('Complete staff assignment', () => {
         ],
       )!.values(),
     ]).toEqual(['x', 'x']);
-  });
-
-  it('rejects ambiguous global and per-service choices, keeping legacy item overrides', () => {
-    expect(() =>
-      normalizeStaffAssignments(['a'], [0], 'x', [
-        { serviceId: 'a', staffId: 'y' },
-      ]),
-    ).toThrow(
-      expect.objectContaining({
-        errorCode: 'BOOKING_STAFF_ASSIGNMENT_CONFLICT',
-      }),
-    );
-    expect(() =>
-      normalizeStaffAssignments(
-        ['a'],
-        [0],
-        'x',
-        [],
-        [{ serviceId: 'a', staffId: 'y' }],
-      ),
-    ).not.toThrow();
   });
 });

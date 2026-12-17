@@ -6,11 +6,20 @@ import {
   BookingExecutionMode as PrismaBookingExecutionMode,
 } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
-import { normalizeStaffAssignments } from '../../calendar/rules/normalize-staff-assignments.js';
+import { lineStaffRequest } from '../../calendar/rules/line-staff-request.js';
+import { assertDenseStages } from '../../calendar/rules/stage-layout.js';
 import {
-  assertDenseStages,
-  modeStages,
-} from '../../calendar/rules/stage-layout.js';
+  BOOKING_MAX_LINES,
+  PUBLIC_MAX_LINES,
+  PUBLIC_PARTY_MAX,
+} from '../../calendar/constants/party.constants.js';
+import {
+  assertLineCount,
+  assertPartyAllowed,
+  buildLines,
+  bundlePartySize,
+  clientShares,
+} from '../../calendar/rules/booking-lines.js';
 import { priceLine, sumPrices } from '../../../shared/money/line-pricing.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -192,9 +201,15 @@ export class BookingSelectionService {
       : null;
   }
 
+  /**
+   * The lines of a selection (docs/booking-party-api.md). A bundle and online services are laid
+   * out by `buildLines` for `partySize`; the cabinet sends its lines with their stages, the
+   * first line of a service in a stage is the contact's. `cabinet`: no online party limit.
+   */
   async resolveForBooking(
     locationId: string,
     dto: BookingSelectionRequest,
+    cabinet: boolean,
   ): Promise<ResolvedBookingSelection> {
     assertSingleSelectionKind(dto);
     if (dto.bundleId) {
@@ -207,20 +222,26 @@ export class BookingSelectionService {
           ErrorCode.BOOKING_SERVICE_NOT_FOUND,
           HttpStatus.NOT_FOUND,
         );
-      const stages = modeStages(
+      const lines = buildLines(
         bundle.items.length,
         bundle.executionMode === PrismaBookingExecutionMode.PARALLEL,
+        bundlePartySize(bundle.people, dto.partySize),
       );
+      assertLineCount(lines.length, cabinet ? BOOKING_MAX_LINES : PUBLIC_MAX_LINES);
       return {
         bundleId: bundle.id,
         bundleTitle: bundle.title,
-        services: bundle.items.map(({ service }, index) => ({
-          id: service.id,
-          title: service.title,
-          durationMinutes: service.durationMinutes,
-          bufferMinutes: service.bufferMinutes,
-          stage: stages[index],
-        })),
+        services: lines.map((line) => {
+          const { service } = bundle.items[line.service];
+          return {
+            id: service.id,
+            title: service.title,
+            durationMinutes: service.durationMinutes,
+            bufferMinutes: service.bufferMinutes,
+            stage: line.stage,
+            clientShare: line.clientShare,
+          };
+        }),
       };
     }
 
@@ -242,19 +263,39 @@ export class BookingSelectionService {
       locationId,
       serviceIds,
     );
-    // Lines the cabinet sends name their stages; separate services follow each other.
-    const stages = manualItems.length
-      ? manualItems.map((item, index) => item.stage ?? index)
-      : serviceIds.map((_, index) => index);
-    assertDenseStages(stages);
+    const lines = manualItems.length
+      ? this.manualLines(manualItems)
+      : buildLines(services.length, false, dto.partySize ?? 1).map((line) => ({
+          ...line,
+          serviceId: services[line.service].id,
+        }));
+    assertDenseStages(lines.map((line) => line.stage));
+    assertLineCount(lines.length, cabinet ? BOOKING_MAX_LINES : PUBLIC_MAX_LINES);
+    assertPartyAllowed(
+      lines,
+      new Map(services.map((service) => [service.id, service.maxPartySize])),
+      cabinet ? null : PUBLIC_PARTY_MAX,
+    );
     return {
       bundleId: null,
       bundleTitle: null,
-      services: services.map((service, index) => ({
-        ...service,
-        stage: stages[index],
+      services: lines.map((line) => ({
+        ...services[line.service],
+        stage: line.stage,
+        clientShare: line.clientShare,
       })),
     };
+  }
+
+  /** The cabinet's lines in their order: a stage each when not named, whose by `clientShares`. */
+  private manualLines(items: readonly ManualBookingItemDto[]) {
+    const lines = items.map((item, index) => ({
+      service: index,
+      serviceId: item.serviceId,
+      stage: item.stage ?? index,
+    }));
+    const shares = clientShares(lines);
+    return lines.map((line, index) => ({ ...line, clientShare: shares[index] }));
   }
 
   /**
@@ -267,15 +308,17 @@ export class BookingSelectionService {
     access: BookingPricingAccess,
   ): Promise<ResolvedBookingSelection> {
     if (!dto.bundleId || !dto.items?.length)
-      return this.resolveForBooking(locationId, dto);
+      return this.resolveForBooking(locationId, dto, access.cabinet);
     if (!access.cabinet || !dto.bookingId || dto.serviceIds?.length || dto.serviceId)
       throw new AppException(
         ErrorCode.BOOKING_SELECTION_CONFLICT,
         HttpStatus.BAD_REQUEST,
       );
-    const bundle = await this.resolveForBooking(locationId, {
-      bundleId: dto.bundleId,
-    });
+    const bundle = await this.resolveForBooking(
+      locationId,
+      { bundleId: dto.bundleId },
+      true,
+    );
     const outside = await this.serviceCatalog.resolveServicesForBooking(
       locationId,
       dto.items.map((item) => item.serviceId),
@@ -302,6 +345,7 @@ export class BookingSelectionService {
             bufferMinutes: service.bufferMinutes,
             outsideBundle: true,
             stage: nextStage + index,
+            clientShare: true,
           };
         }),
       ],
@@ -355,6 +399,7 @@ export class BookingSelectionService {
           customPrice:
             customPrice == null ? null : new Prisma.Decimal(customPrice),
           ...(service.outsideBundle && { outsideBundle: true }),
+          ...(!service.clientShare && { clientShare: false }),
         };
       }),
       visit,
@@ -430,18 +475,15 @@ export class BookingSelectionService {
     staffIds: (string | null)[];
     source: BookingLineStaffSource[];
   }> {
-    const requested = normalizeStaffAssignments(
-      selection.services.map((service) => service.id),
-      selection.services.map((service) => service.stage),
+    const named = lineStaffRequest(
+      selection.services.map((service) => ({
+        serviceId: service.id,
+        stage: service.stage,
+        clientShare: service.clientShare,
+      })),
       dto.staffId,
       dto.staffAssignments,
-      selection.services.map(
-        (service, index) => manualItems[index] ?? { serviceId: service.id },
-      ),
-    );
-    const named = selection.services.map(
-      (service, index) =>
-        manualItems[index]?.staffId ?? requested.get(service.id) ?? null,
+      manualItems,
     );
     const sourced = (other: BookingLineStaffSource) =>
       named.map((id) => (id ? BookingLineStaffSource.REQUESTED : other));

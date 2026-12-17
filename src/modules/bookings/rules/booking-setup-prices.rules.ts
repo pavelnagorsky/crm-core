@@ -130,12 +130,15 @@ export function buildBookingSetupPrices(
         const price = MoneyUtils.toMinor(bundle.fixedPrice!);
         range = { min: price, max: price };
       } else
-        range = serviceIds.reduce(
-          (sum, serviceId) => {
-            const item = performedRange(priced ? bundle.id : null, serviceId);
-            return { min: sum.min + item.min, max: sum.max + item.max };
-          },
-          { min: 0, max: 0 },
+        range = timesPeople(
+          serviceIds.reduce(
+            (sum, serviceId) => {
+              const item = performedRange(priced ? bundle.id : null, serviceId);
+              return { min: sum.min + item.min, max: sum.max + item.max };
+            },
+            { min: 0, max: 0 },
+          ),
+          bundle.people,
         );
       // Catalog price today: the package price, or the sum of the service prices of today.
       const listPrice =
@@ -144,7 +147,7 @@ export function buildBookingSetupPrices(
             serviceIds.reduce(
               (sum, serviceId) => sum + book.basePriceAt(serviceId, listDate),
               0,
-            ))
+            ) * (bundle.people ?? 1))
           : null;
       return [
         bundle.id,
@@ -220,17 +223,26 @@ export function buildCatalogListPrices(
             : null) ?? MoneyUtils.toMinor(bundle.fixedPrice);
         range = { min: price, max: price };
       } else
-        range = serviceIds.reduce(
-          (sum, serviceId) => {
-            const item = serviceRange(serviceId);
-            return { min: sum.min + item.min, max: sum.max + item.max };
-          },
-          { min: 0, max: 0 },
+        range = timesPeople(
+          serviceIds.reduce(
+            (sum, serviceId) => {
+              const item = serviceRange(serviceId);
+              return { min: sum.min + item.min, max: sum.max + item.max };
+            },
+            { min: 0, max: 0 },
+          ),
+          bundle.people,
         );
       return [bundle.id, range] as const;
     }),
   );
   return { services, bundles };
+}
+
+/** A SUM bundle for N people: every person gets every service. */
+function timesPeople(range: PriceRange, people: number | null): PriceRange {
+  const count = people ?? 1;
+  return { min: range.min * count, max: range.max * count };
 }
 
 /** Ids of the staff who perform each service, by service id. */

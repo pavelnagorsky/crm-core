@@ -118,6 +118,7 @@ export function composeBookingItems(
       ErrorCode.BOOKING_ITEMS_REQUIRED,
       HttpStatus.BAD_REQUEST,
     );
+  assertClientShareKept(kept);
 
   const bundleRemoved = old.items.some(
     (item) => removed.has(item.id) && !item.outsideBundle,
@@ -146,6 +147,7 @@ export function composeBookingItems(
       id: `${NEW_ITEM_ID_PREFIX}${index}`,
       sortOrder: lastOrder + 1 + index,
       stage: lastStage + 1 + index,
+      clientShare: true,
       startAt,
       endAt,
       outsideBundle: bundleId !== null,
@@ -213,7 +215,13 @@ function newItem(
   addition: ComposedAddition,
   place: Pick<
     Item,
-    'id' | 'sortOrder' | 'stage' | 'startAt' | 'endAt' | 'outsideBundle'
+    | 'id'
+    | 'sortOrder'
+    | 'stage'
+    | 'clientShare'
+    | 'startAt'
+    | 'endAt'
+    | 'outsideBundle'
   >,
 ): Item {
   const zero = new Prisma.Decimal(0);
@@ -239,4 +247,23 @@ function newItem(
     abonementCounterId: null,
     abonementVisitPrice: null,
   };
+}
+
+/**
+ * A guest's line stays only next to the client's own line of the same service in its stage: the
+ * contact's share goes last (docs/booking-party-api.md).
+ */
+function assertClientShareKept(
+  kept: readonly Pick<Item, 'serviceId' | 'stage' | 'clientShare'>[],
+): void {
+  const key = (item: Pick<Item, 'serviceId' | 'stage'>) =>
+    `${item.stage}:${item.serviceId}`;
+  const owned = new Set(
+    kept.filter((item) => item.clientShare).map(key),
+  );
+  if (kept.some((item) => !item.clientShare && !owned.has(key(item))))
+    throw new AppException(
+      ErrorCode.BOOKING_CLIENT_SHARE_REQUIRED,
+      HttpStatus.CONFLICT,
+    );
 }

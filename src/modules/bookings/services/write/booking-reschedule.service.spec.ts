@@ -1,4 +1,3 @@
-import { BookingExecutionMode } from '@prisma/client';
 import { booking } from '../../testing/factories/booking.factory.js';
 import { BookingSlotLockService } from '../booking-slot-lock.service.js';
 import { UpdateBookingDto } from '../../dto/update-booking.dto.js';
@@ -18,7 +17,7 @@ function setup() {
     },
   });
   const old = booking({
-    executionMode: BookingExecutionMode.PARALLEL,
+    partySize: 1,
     bundleId: 'bundle',
     items: [first.items[0], second.items[0]],
     endAt: second.items[0].endAt,
@@ -135,7 +134,7 @@ describe('Parallel booking rescheduling', () => {
   });
 
   it.each([
-    [{ staffId: 'anna' }, 'BOOKING_PARALLEL_STAFF_REQUIRED'],
+    [{ staffId: 'anna' }, 'BOOKING_STAFF_ASSIGNMENT_INVALID'],
     [
       { staffAssignments: [{ bookingItemId: 'other', staffId: 'carol' }] },
       'BOOKING_STAFF_ASSIGNMENT_INVALID',

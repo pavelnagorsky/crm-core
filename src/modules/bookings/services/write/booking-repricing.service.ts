@@ -295,6 +295,7 @@ export class BookingRepricingService {
         staffId: item.staffId,
         sortOrder: item.sortOrder,
         stage: item.stage,
+        clientShare: item.clientShare,
         startAt: item.startAt,
         endAt: item.endAt,
         serviceTitle: item.serviceTitle,
@@ -382,6 +383,7 @@ export class BookingRepricingService {
         staffId: item.staffId,
         customPrice: customPrices[index],
         ...(outside(item) && { outsideBundle: true }),
+        ...(!item.clientShare && { clientShare: false }),
       })),
       visit: visitTimeAt(visitStartAt, location.timezone),
     });

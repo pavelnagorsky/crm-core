@@ -343,6 +343,7 @@ describe.skipIf(!url)('Booking creation on PostgreSQL', () => {
                   staffId: item.staffId,
                   startAt: item.startAt,
                   endAt: item.endAt,
+                  stage: 0,
                   serviceTitle: 'haircut',
                   serviceDuration: 60,
                   basePrice: 40,

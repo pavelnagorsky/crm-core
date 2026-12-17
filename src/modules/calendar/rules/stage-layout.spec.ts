@@ -85,11 +85,49 @@ describe('Staff by stage', () => {
         { serviceId: 'manicure', stage: 0, durationMinutes: 60 },
         { serviceId: 'manicure', stage: 0, durationMinutes: 60 },
       ],
-      candidatesByService: new Map([['manicure', [{ id: 'anna' }]]]),
+      candidatesByLine: [[{ id: 'anna' }], [{ id: 'anna' }]],
       earliestMinute: 0,
       interval: 30,
     });
     expect(starts).toEqual([]);
+  });
+
+  it('company of two on one service with one free master: no slots', () => {
+    const starts = new SlotEngine().starts(window({ anna: [] }), DATE, {
+      items: [
+        { serviceId: 'manicure', stage: 0, durationMinutes: 60 },
+        { serviceId: 'manicure', stage: 0, durationMinutes: 60 },
+      ],
+      candidatesByLine: [[{ id: 'anna' }], [{ id: 'anna' }]],
+      earliestMinute: 0,
+      interval: 30,
+    });
+    expect(starts).toEqual([]);
+  });
+
+  it('company of two on one service with two masters: slots exist and the people get different staff', () => {
+    const both = [{ id: 'anna' }, { id: 'olga' }];
+    const starts = new SlotEngine().starts(window({ anna: [], olga: [] }), DATE, {
+      items: [
+        { serviceId: 'manicure', stage: 0, durationMinutes: 60 },
+        { serviceId: 'manicure', stage: 0, durationMinutes: 60 },
+      ],
+      candidatesByLine: [both, both],
+      earliestMinute: 0,
+      interval: 30,
+    });
+    expect(starts.length).toBeGreaterThan(0);
+    for (const start of starts) {
+      const team = assignStaff(
+        start.freeStaffIds.map((staffIds, line) => ({
+          itemId: String(line),
+          stage: 0,
+          staffIds,
+        })),
+      )!;
+      expect(team).not.toBeNull();
+      expect(new Set(team.values()).size).toBe(2);
+    }
   });
 
   it('lets a master go on to the next stage: massage then sauna by the same masseur', () => {
@@ -108,10 +146,10 @@ describe('Staff by stage', () => {
 
 describe('Order of lines inside a stage', () => {
   const lines: BookingLineSnapshot[] = [
-    { id: 'a', title: 'A', durationMinutes: 60, bufferMinutes: 0, stage: 0 },
-    { id: 'b', title: 'B', durationMinutes: 30, bufferMinutes: 10, stage: 0 },
-    { id: 'c', title: 'C', durationMinutes: 45, bufferMinutes: 0, stage: 0 },
-    { id: 'd', title: 'D', durationMinutes: 30, bufferMinutes: 0, stage: 1 },
+    { id: 'a', title: 'A', durationMinutes: 60, bufferMinutes: 0, stage: 0, clientShare: true },
+    { id: 'b', title: 'B', durationMinutes: 30, bufferMinutes: 10, stage: 0, clientShare: true },
+    { id: 'c', title: 'C', durationMinutes: 45, bufferMinutes: 0, stage: 0, clientShare: true },
+    { id: 'd', title: 'D', durationMinutes: 30, bufferMinutes: 0, stage: 1, clientShare: true },
   ];
   const startAt = new Date('2026-12-21T07:00:00.000Z');
   const scheduling = new BookingSchedulingService(null!, null!, null!, null!, null!);
@@ -143,7 +181,7 @@ describe('Order of lines inside a stage', () => {
           stage: 0,
           durationMinutes: 60,
         })),
-        candidatesByService: candidates,
+        candidatesByLine: order.map((serviceId) => candidates.get(serviceId)!),
         earliestMinute: 0,
         interval: 30,
       });

@@ -121,6 +121,13 @@ export class CompiledPromotion {
   }
 
   private clientReason(check: PromotionCheck): PriceRuleSkipReason | null {
+    const byClient =
+      this.clientFilter !== PromotionClientFilter.ANY ||
+      this.usageLimitPerClient !== null;
+    // A guest of a company booking is not the client the promotion knows
+    // (docs/companies-groups-tech.md, 7.2).
+    if (byClient && check.clientShare === false)
+      return PriceRuleSkipReason.NOT_CLIENT_SHARE;
     if (this.clientFilter === PromotionClientFilter.ANY) return null;
     const { client } = check.context;
     if (!client.known) return PriceRuleSkipReason.CLIENT_UNKNOWN;

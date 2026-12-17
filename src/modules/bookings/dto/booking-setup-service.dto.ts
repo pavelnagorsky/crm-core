@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { PUBLIC_PARTY_MAX } from '../../calendar/constants/party.constants.js';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { FileResponseDto } from '../../../shared/dto/file-response.dto.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -59,6 +60,14 @@ export class BookingSetupServiceDto {
   durationMinutes: number;
 
   @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'How many people may book it together (docs/booking-party-api.md), online at most 6; null - one person',
+  })
+  maxPartySize: number | null;
+
+  @ApiProperty({
     type: () => BookingPromotionLabelDto,
     nullable: true,
     description:
@@ -90,6 +99,10 @@ export class BookingSetupServiceDto {
       : null;
     dto.promotion = BookingPromotionLabelDto.fromLabel(range.promotion);
     dto.durationMinutes = service.durationMinutes;
+    dto.maxPartySize =
+      service.maxPartySize === null
+        ? null
+        : Math.min(service.maxPartySize, PUBLIC_PARTY_MAX);
     return dto;
   }
 }

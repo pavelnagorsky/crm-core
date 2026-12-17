@@ -216,6 +216,7 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
               sortOrder: index,
               startAt,
               endAt,
+              stage: 0,
               serviceTitle: 'Service',
               serviceDuration: 60,
               basePrice: 40,

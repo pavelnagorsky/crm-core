@@ -1,5 +1,4 @@
 import {
-  BookingExecutionMode,
   BookingChannel,
   BookingItem,
   BookingStatus,
@@ -44,6 +43,7 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
     abonementVisitPrice: null,
     outsideBundle: false,
     stage: item?.sortOrder ?? 0,
+    clientShare: true,
     ...item,
   };
   const items = overrides.items ?? [defaultItem];
@@ -61,7 +61,7 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
     trafficSourceDetail: null,
     referredById: null,
     isCustomTime: false,
-    executionMode: BookingExecutionMode.SEQUENTIAL,
+    partySize: 1,
     bundleId: null,
     clientFirstName: 'A',
     clientLastName: 'B',

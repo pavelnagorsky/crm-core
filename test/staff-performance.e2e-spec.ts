@@ -116,6 +116,7 @@ describe.skipIf(!url)('staff performance on PostgreSQL', () => {
             sortOrder: index,
             startAt,
             endAt,
+            stage: 0,
             serviceTitle: 'Стрижка',
             serviceDuration: 60,
             basePrice: item.price,

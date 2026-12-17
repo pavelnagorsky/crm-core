@@ -20,6 +20,13 @@ export class ServiceCatalogServiceItemDto extends ServiceCatalogItemBaseDto {
   })
   repeatIntervalDays: number | null;
 
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: '«Сколько человек, до» (2-20); null - one person only.',
+  })
+  maxPartySize: number | null;
+
   static fromEntity(
     item: ServiceCatalogServiceItem,
   ): ServiceCatalogServiceItemDto {
@@ -28,6 +35,7 @@ export class ServiceCatalogServiceItemDto extends ServiceCatalogItemBaseDto {
     dto.bufferMinutes = item.bufferMinutes;
     dto.hasNoStaff = item.hasNoStaff;
     dto.repeatIntervalDays = item.repeatIntervalDays;
+    dto.maxPartySize = item.maxPartySize;
     return dto;
   }
 }

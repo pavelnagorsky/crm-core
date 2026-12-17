@@ -128,7 +128,7 @@ export class BookingSetupController {
   })
   @ApiConflictResponse({
     description:
-      'PROMOTION_NOT_APPLICABLE { lineIndex, ruleId, reason }: the discount picked for a line does not apply to it. ABONEMENT_NOT_APPLICABLE { lineIndex, accountId, reason }: the abonement picked for a line (ACCOUNT) does not fit it; reason NO_FREE_VISITS, LEVEL, FROZEN, ENDS_BEFORE or NOT_COVERED (not in the abonement, a fixed-price bundle, no such active abonement of the client)',
+      'PROMOTION_NOT_APPLICABLE { lineIndex, ruleId, reason }: the discount picked for a line does not apply to it. ABONEMENT_NOT_APPLICABLE { lineIndex, accountId, reason }: the abonement picked for a line (ACCOUNT) does not fit it; reason NO_FREE_VISITS, NOT_CLIENT_SHARE, LEVEL, FROZEN, ENDS_BEFORE or NOT_COVERED (not in the abonement, a fixed-price bundle, no such active abonement of the client)',
   })
   @ApiForbiddenResponse({
     description:

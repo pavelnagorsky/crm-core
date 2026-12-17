@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingNotificationData } from '../../notifications/interfaces/booking-notification-data.interface.js';
 import { BookingPriceChange } from '../../notifications/interfaces/booking-price-change.interface.js';
+import { groupLinesForText } from './booking-lines-text.rules.js';
 import { NoticeBookingItem } from '../interfaces/notice-booking-item.interface.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 
@@ -17,7 +18,7 @@ export function bookingEmailData(
     clientEmail,
     clientFirstName: booking.clientFirstName,
     clientLastName: booking.clientLastName,
-    serviceTitle: booking.items.map((item) => item.serviceTitle).join(', '),
+    serviceTitle: groupLinesForText(booking.items).join(', '),
     staffName: [...new Set(booking.items.map((item) => item.staffName))].join(
       ', ',
     ),

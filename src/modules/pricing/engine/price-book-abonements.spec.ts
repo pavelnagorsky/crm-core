@@ -71,7 +71,12 @@ function abonement(
 
 function quote(
   abonements: PricingAbonementEntry[],
-  lines: { serviceId: string; staffId?: string; customPrice?: number }[],
+  lines: {
+    serviceId: string;
+    staffId?: string;
+    customPrice?: number;
+    clientShare?: boolean;
+  }[],
   options: {
     choice?: Record<number, AbonementLineChoice>;
     bundleId?: string | null;
@@ -81,9 +86,10 @@ function quote(
 ): VisitQuote {
   return book.quote({
     bundleId: options.bundleId ?? null,
-    lines: lines.map((line) =>
-      quoteLine(line.serviceId, line.customPrice ?? null, line.staffId ?? 'anna'),
-    ),
+    lines: lines.map((line) => ({
+      ...quoteLine(line.serviceId, line.customPrice ?? null, line.staffId ?? 'anna'),
+      ...(line.clientShare !== undefined && { clientShare: line.clientShare }),
+    })),
     visit: visitAt(options.date ?? VISIT_DATE, '12:00'),
     context: quoteContext({
       abonements,
@@ -356,6 +362,51 @@ describe('PriceBook: abonements', () => {
         accountId: 'account-1',
         reason: AbonementUnusableReason.NOT_COVERED,
       });
+    });
+  });
+
+  describe('a company booking (clientShare)', () => {
+    it('only the contact line goes by the abonement, the guest line pays with NOT_CLIENT_SHARE', () => {
+      const lines = quote(
+        [abonement()],
+        [
+          { serviceId: 'cut', clientShare: false },
+          { serviceId: 'cut' },
+        ],
+      ).lines;
+      expect(lines[0].abonement).toBeNull();
+      expect(lines[0].abonementOptions).toEqual([
+        expect.objectContaining({
+          accountId: 'account-1',
+          usable: false,
+          reason: AbonementUnusableReason.NOT_CLIENT_SHARE,
+          remaining: 10,
+        }),
+      ]);
+      expect(lines[1].abonement).toMatchObject({ accountId: 'account-1', remaining: 9 });
+      expect(lines[1].total).toBe(0);
+    });
+
+    it('an ACCOUNT pick on a guest line is rejected with NOT_CLIENT_SHARE', () => {
+      const [line] = quote([abonement()], [{ serviceId: 'cut', clientShare: false }], {
+        choice: { 0: { mode: AbonementChoiceMode.ACCOUNT, accountId: 'account-1' } },
+      }).lines;
+      expect(line.abonement).toBeNull();
+      expect(line.abonementRejected).toEqual({
+        accountId: 'account-1',
+        reason: AbonementUnusableReason.NOT_CLIENT_SHARE,
+      });
+    });
+
+    it('a stored ACCOUNT pick on a guest line falls back to AUTO and stays at its price', () => {
+      const [line] = quote([abonement()], [{ serviceId: 'cut', clientShare: false }], {
+        choice: {
+          0: { mode: AbonementChoiceMode.ACCOUNT, accountId: 'account-1', fallbackToAuto: true },
+        },
+      }).lines;
+      expect(line.abonement).toBeNull();
+      expect(line.abonementRejected).toBeNull();
+      expect(line.abonementChoice).toBe(AbonementChoiceMode.AUTO);
     });
   });
 

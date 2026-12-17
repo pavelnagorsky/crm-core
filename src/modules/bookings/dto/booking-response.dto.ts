@@ -3,7 +3,6 @@ import { Prisma } from '@prisma/client';
 import { PendingNotice } from '../../client-notifications/interfaces/pending-notice.interface.js';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
-import { BookingExecutionMode } from '../enums/booking-execution-mode.enum.js';
 import { BookingChannel } from '../enums/booking-channel.enum.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
@@ -11,7 +10,6 @@ import { formatCertificateCode } from '../../loyalty/rules/certificate-code.rule
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { BookingClientNoticeDto } from './booking-client-notice.dto.js';
 import { BookingItemResponseDto } from './booking-item-response.dto.js';
-import { storedExecutionMode } from '../rules/booking-stages.rules.js';
 
 export class BookingResponseDto {
   @ApiProperty({ type: String })
@@ -32,8 +30,12 @@ export class BookingResponseDto {
   @ApiProperty({ type: Date })
   endAt: Date;
 
-  @ApiProperty({ enum: BookingExecutionMode })
-  executionMode: BookingExecutionMode;
+  @ApiProperty({
+    type: Number,
+    description:
+      'How many people come (docs/booking-party-api.md): a line per person and service',
+  })
+  partySize: number;
 
   @ApiProperty({ type: String, nullable: true })
   bundleId: string | null;
@@ -187,9 +189,7 @@ export class BookingResponseDto {
     dto.clientId = booking.clientId;
     dto.startAt = booking.startAt;
     dto.endAt = booking.endAt;
-    dto.executionMode = storedExecutionMode(
-      booking.items.map((item) => item.stage),
-    ) as BookingExecutionMode;
+    dto.partySize = booking.partySize;
     dto.bundleId = booking.bundleId;
     dto.status = booking.status as BookingStatus;
     dto.channel = booking.channel as BookingChannel;

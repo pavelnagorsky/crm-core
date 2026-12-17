@@ -149,6 +149,13 @@ export class CalendarEventItemDto {
   })
   hasAbonement: boolean;
 
+  @ApiProperty({
+    type: Number,
+    description:
+      'People of the booking (docs/booking-party-api.md): «Макарова Е. · 2 чел.» in every master column. 1 for blocks and integration events.',
+  })
+  partySize: number;
+
   @ApiProperty({ type: Boolean })
   editable: boolean;
 
@@ -230,6 +237,7 @@ export class CalendarEventItemDto {
     dto.subtitle = serviceSubtitle(booking.serviceTitles);
     dto.price = booking.price;
     dto.hasAbonement = booking.hasAbonement;
+    dto.partySize = booking.partySize;
     dto.date = TimeUtils.zonedDateStr(booking.startAt, timezone);
     dto.startTime = TimeUtils.minutesToHHmm(start.hour * 60 + start.minute);
     dto.endTime = TimeUtils.minutesToHHmm(end.hour * 60 + end.minute);
@@ -270,6 +278,7 @@ export class CalendarEventItemDto {
     dto.subtitle = null;
     dto.price = null;
     dto.hasAbonement = false;
+    dto.partySize = 1;
     dto.date = date;
     dto.startTime = startTime;
     dto.endTime = endTime;

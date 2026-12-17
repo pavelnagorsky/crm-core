@@ -137,7 +137,10 @@ describe('CalendarViewFacade', () => {
       change: { staffAssignments: [{ serviceId: 'a', staffId: 'x' }] },
       errorCode: 'BOOKING_STAFF_ASSIGNMENT_CONFLICT',
     },
-    { change: { staffId: 'x' }, errorCode: 'BOOKING_PARALLEL_STAFF_REQUIRED' },
+    {
+      change: { staffId: 'x', itemStaffAssignments: undefined },
+      errorCode: 'BOOKING_STAFF_ASSIGNMENT_INVALID',
+    },
     {
       change: {
         itemStaffAssignments: [{ bookingItemId: 'foreign', staffId: 'x' }],
@@ -157,10 +160,9 @@ describe('CalendarViewFacade', () => {
     'rejects invalid item constraints before slot calculation: %j',
     async ({ change, errorCode }) => {
       bookings.resolveForReschedule.mockResolvedValue({
-        executionMode: 'PARALLEL',
         items: [
-          { id: 'first', serviceId: 'a' },
-          { id: 'second', serviceId: 'b' },
+          { id: 'first', serviceId: 'a', stage: 0, clientShare: true },
+          { id: 'second', serviceId: 'b', stage: 0, clientShare: true },
         ],
       });
       await expect(

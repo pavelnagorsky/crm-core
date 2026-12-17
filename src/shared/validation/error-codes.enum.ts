@@ -196,10 +196,17 @@ export const ErrorCode = {
     code: 'BOOKING_STAFF_CHANGED',
     message: 'The staff member shown is no longer free, confirm the new one',
   },
-  BOOKING_PARALLEL_STAFF_REQUIRED: {
-    code: 'BOOKING_PARALLEL_STAFF_REQUIRED',
-    message:
-      'Lines of one stage need separate staff, not a shared staff member',
+  BOOKING_PARTY_NOT_ALLOWED: {
+    code: 'BOOKING_PARTY_NOT_ALLOWED',
+    message: 'The service does not take that many people in one booking',
+  },
+  BOOKING_TOO_MANY_LINES: {
+    code: 'BOOKING_TOO_MANY_LINES',
+    message: 'Too many services and people in one booking',
+  },
+  BOOKING_CLIENT_SHARE_REQUIRED: {
+    code: 'BOOKING_CLIENT_SHARE_REQUIRED',
+    message: 'The client keeps a service while guests have it: remove a guest line instead',
   },
   BOOKING_STAGES_INVALID: {
     code: 'BOOKING_STAGES_INVALID',
@@ -212,7 +219,7 @@ export const ErrorCode = {
   BOOKING_STAFF_ASSIGNMENT_INVALID: {
     code: 'BOOKING_STAFF_ASSIGNMENT_INVALID',
     message:
-      'Staff assignments must reference unique services or items in the booking selection',
+      'Staff assignments must reference unique services or items in the booking selection, and one staff member cannot take every line of a stage',
   },
   BOOKING_STAFF_ASSIGNMENT_OVERLAP: {
     code: 'BOOKING_STAFF_ASSIGNMENT_OVERLAP',

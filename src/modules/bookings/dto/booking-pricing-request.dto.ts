@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { PartySize } from '../../calendar/decorators/party-size.decorator.js';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -158,4 +159,7 @@ export class BookingPricingRequestDto {
   @IsOptional()
   @IsUUID()
   bookingId?: string | null;
+
+  @PartySize()
+  partySize?: number;
 }

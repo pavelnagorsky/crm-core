@@ -313,7 +313,11 @@ function setup() {
   const request = {
     locationId: 'location',
     bundleId: 'bundle',
-    services: services.map((service) => ({ ...service, stage: 0 })),
+    services: services.map((service) => ({
+      ...service,
+      stage: 0,
+      clientShare: true,
+    })),
     // A new session per read: the book is loaded when the request is priced.
     get pricing() {
       return pricing.open('location', PricingMode.STORE);
@@ -399,7 +403,7 @@ describe('Parallel bundle booking', () => {
   );
 
   it.each([
-    [{ requestedStaffId: 'x' }, 'BOOKING_PARALLEL_STAFF_REQUIRED'],
+    [{ requestedStaffId: 'x' }, 'BOOKING_STAFF_ASSIGNMENT_INVALID'],
     [
       { staffAssignments: [{ serviceId: 'other', staffId: 'x' }] },
       'BOOKING_STAFF_ASSIGNMENT_INVALID',
@@ -479,7 +483,8 @@ describe('Parallel bundle booking', () => {
     expect(calendar.findUnavailableSlot).toHaveBeenCalledTimes(1);
     expect(db.calendarEvent.create).not.toHaveBeenCalled();
     expect(result.bundleId).toBe('bundle');
-    expect(result.executionMode).toBe(BookingExecutionMode.PARALLEL);
+    expect(result.partySize).toBe(1);
+    expect(result.items.map((item) => item.stage)).toEqual([0, 0]);
     expect(result.items.map((item) => item.chargedPrice.toString())).toEqual([
       '48',
       '72',
@@ -730,7 +735,7 @@ describe('Parallel bundle booking', () => {
       selection.resolveForBooking('location', {
         bundleId: 'bundle',
         items: [{ serviceId: 'a', customPrice: '1' }],
-      }),
+      }, true),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_SELECTION_CONFLICT' });
     const items = await teamOf(scheduling, {
       ...request,

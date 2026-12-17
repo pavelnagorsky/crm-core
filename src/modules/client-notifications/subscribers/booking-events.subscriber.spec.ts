@@ -55,6 +55,7 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     items: [
       {
         serviceTitle: 'Стрижка',
+        stage: 0,
         staffName: 'Ольга',
         customPrice: null,
         chargedPrice: new Prisma.Decimal(40),

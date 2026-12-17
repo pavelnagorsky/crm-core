@@ -32,6 +32,7 @@ const NOTICE_BOOKING_SELECT = {
     select: {
       staffName: true,
       serviceTitle: true,
+      stage: true,
       customPrice: true,
       chargedPrice: true,
       startAt: true,
@@ -81,6 +82,7 @@ export class SmsBookingReader {
       items: row.items.map((item) => ({
         staffName: item.staffName,
         serviceTitle: item.serviceTitle,
+        stage: item.stage,
         customPrice: item.customPrice,
         chargedPrice: item.chargedPrice,
       })),

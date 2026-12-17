@@ -36,9 +36,9 @@ export class SlotEngine {
     request: SlotStartRequest,
     limit = Infinity,
   ): CalendarSlotStart[] {
-    const { items, candidatesByService, earliestMinute, interval } = request;
+    const { items, candidatesByLine, earliestMinute, interval } = request;
     const days = new Map<string, StaffDay>();
-    for (const candidates of candidatesByService.values()) {
+    for (const candidates of candidatesByLine) {
       for (const candidate of candidates) {
         if (days.has(candidate.id)) continue;
         const day = this.staffDay(window, candidate.id, date);
@@ -53,10 +53,10 @@ export class SlotEngine {
       maxEnd = Math.max(maxEnd, day.end);
     }
     const { offsets, envelope } = stageLayout(items);
-    const placed = items.map((item) => ({
+    const placed = items.map((item, index) => ({
       start: offsets[item.stage],
       duration: item.durationMinutes,
-      candidates: candidatesByService.get(item.serviceId) ?? [],
+      candidates: candidatesByLine[index] ?? [],
     }));
 
     const starts: CalendarSlotStart[] = [];

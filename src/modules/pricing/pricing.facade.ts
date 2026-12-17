@@ -114,6 +114,7 @@ export class PricingFacade {
             ? null
             : MoneyUtils.toMinor(line.customPrice),
         ...(line.outsideBundle && { outsideBundle: true }),
+        ...(line.clientShare === false && { clientShare: false }),
       })),
       visit: request.visit,
       context,

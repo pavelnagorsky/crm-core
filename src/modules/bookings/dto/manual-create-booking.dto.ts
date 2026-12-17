@@ -1,4 +1,5 @@
 import { CreateBookingDto } from './create-booking.dto.js';
+import { BOOKING_MAX_LINES } from '../../calendar/constants/party.constants.js';
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -205,7 +206,7 @@ export class ManualCreateBookingDto extends CreateBookingDto {
   })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ArrayMaxSize(BOOKING_MAX_LINES)
   @IsUUID(undefined, { each: true })
   preferredStaffIds?: string[];
 

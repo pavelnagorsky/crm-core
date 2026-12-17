@@ -87,4 +87,19 @@ export class CreateServiceDto {
   @Min(1)
   @Max(365)
   repeatIntervalDays?: number | null;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    nullable: true,
+    minimum: 2,
+    maximum: 20,
+    description:
+      '«Сколько человек, до»: one booking can hold several people up to this number; null - one person only.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(2)
+  @Max(20)
+  maxPartySize?: number | null;
 }

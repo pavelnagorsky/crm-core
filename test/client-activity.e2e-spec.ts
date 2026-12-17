@@ -180,6 +180,7 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
           sortOrder: 0,
           startAt,
           endAt,
+          stage: 0,
           serviceTitle: service.title,
           serviceDuration: 60,
           basePrice: 40,

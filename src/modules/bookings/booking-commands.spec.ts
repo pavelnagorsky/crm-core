@@ -1058,8 +1058,8 @@ describe('BookingCommands manual item prices', () => {
         ...dto,
         serviceId: undefined,
         items: [
-          { serviceId: 'service-1' },
-          { serviceId: 'service-2', customPrice: '70.00' },
+          { serviceId: 'service-1', stage: 0 },
+          { serviceId: 'service-2', stage: 1, customPrice: '70.00' },
         ],
       },
       { id: 'user-1', name: 'Ольга', role: AuditActorRole.OWNER },
@@ -2352,6 +2352,7 @@ describe('BookingCommands promotions (docs/pricing-stage4-api.md)', () => {
         items: [
           {
             serviceId: 'service-1',
+            stage: 0,
             staffId: 'staff-1',
             promotion: { mode: DiscountChoiceMode.NONE },
           },
@@ -2396,6 +2397,7 @@ describe('BookingCommands promotions (docs/pricing-stage4-api.md)', () => {
           items: [
             {
               serviceId: 'service-1',
+              stage: 0,
               staffId: 'staff-1',
               promotion: { mode: DiscountChoiceMode.RULE, ruleId: 'promo' },
             },

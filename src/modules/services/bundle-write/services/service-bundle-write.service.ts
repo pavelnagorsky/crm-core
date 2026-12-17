@@ -77,6 +77,7 @@ export class ServiceBundleWriteService {
           fixedPrice: dto.fixedPrice ?? null,
           status: dto.status ?? ServiceStatus.ACTIVE,
           sortOrder: dto.sortOrder ?? 0,
+          people: dto.people ?? null,
           items: {
             create: dto.items.map((item, index) => ({
               serviceId: item.serviceId,
@@ -160,6 +161,7 @@ export class ServiceBundleWriteService {
           fixedPrice: dto.fixedPrice !== undefined ? dto.fixedPrice : undefined,
           status: dto.status,
           sortOrder: dto.sortOrder,
+          people: dto.people,
           ...(dto.items
             ? {
                 items: {

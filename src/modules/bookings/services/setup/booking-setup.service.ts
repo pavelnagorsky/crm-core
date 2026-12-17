@@ -2,11 +2,16 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { assignStaff } from '../../../calendar/rules/assign-staff.js';
-import { normalizeStaffAssignments } from '../../../calendar/rules/normalize-staff-assignments.js';
+import { lineStaffRequest } from '../../../calendar/rules/line-staff-request.js';
+import { hasSharedStage } from '../../../calendar/rules/stage-layout.js';
+import { PUBLIC_MAX_LINES, PUBLIC_PARTY_MAX } from '../../../calendar/constants/party.constants.js';
 import {
-  hasSharedStage,
-  modeStages,
-} from '../../../calendar/rules/stage-layout.js';
+  assertLineCount,
+  assertPartyAllowed,
+  buildLines,
+  bundlePartySize,
+} from '../../../calendar/rules/booking-lines.js';
+import { PartyLine } from '../../interfaces/party-line.interface.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -178,16 +183,8 @@ export class BookingSetupService {
       services,
       bundles,
     );
-    const stages = modeStages(
-      selected?.length ?? 0,
-      executionMode === BookingExecutionMode.PARALLEL,
-    );
-    const requested = normalizeStaffAssignments(
-      selected?.map((service) => service.id) ?? [],
-      stages,
-      dto.staffId,
-      dto.staffAssignments,
-    );
+    const lines = this.selectionLines(dto, bundle, selected ?? [], executionMode);
+    const requested = lineStaffRequest(lines, dto.staffId, dto.staffAssignments);
     // Public only: the cabinet does not resolve selections here.
     const directory =
       await this.staffService.listOnlineWithServices(locationId);
@@ -209,15 +206,9 @@ export class BookingSetupService {
       location,
       dto,
       priceBundleId,
-      selectedIds,
+      lines,
     );
-    const staff = this.selectionStaff(
-      directory,
-      selected,
-      quote,
-      requested,
-      stages,
-    );
+    const staff = this.selectionStaff(directory, selected, quote, requested);
     const preview = dto.startAt
       ? await this.preview(locationId, dto, pricing, quote.context)
       : null;
@@ -234,7 +225,6 @@ export class BookingSetupService {
       canAssignStaff: staff.canAssignStaff,
       resolvedItems,
       staffSelection: staff.staffSelection,
-      executionMode,
       totalDuration: BundleMetrics.durationMinutes(metricsSelection),
       clientDuration: BundleMetrics.clientDurationMinutes(metricsSelection),
       totalListPrice: this.totalListPrice(quote),
@@ -246,6 +236,31 @@ export class BookingSetupService {
         : null,
       promoCode: preview?.promoCode ?? null,
     };
+  }
+
+  /**
+   * Lines of the selection for `partySize` (docs/booking-party-api.md): a line per person and
+   * service, online at most PUBLIC_PARTY_MAX people.
+   */
+  private selectionLines(
+    dto: BookingResolveRequestDto,
+    bundle: { people: number | null } | undefined,
+    selected: readonly { id: string; maxPartySize: number | null }[],
+    executionMode: BookingExecutionMode,
+  ): PartyLine[] {
+    const lines = buildLines(
+      selected.length,
+      executionMode === BookingExecutionMode.PARALLEL,
+      bundle ? bundlePartySize(bundle.people, dto.partySize) : (dto.partySize ?? 1),
+    ).map((line) => ({ ...line, serviceId: selected[line.service].id }));
+    assertLineCount(lines.length, PUBLIC_MAX_LINES);
+    if (!bundle)
+      assertPartyAllowed(
+        lines,
+        new Map(selected.map((service) => [service.id, service.maxPartySize])),
+        PUBLIC_PARTY_MAX,
+      );
+    return lines;
   }
 
   /** The bundle or the services the request names, from the bookable catalog. */
@@ -354,7 +369,6 @@ export class BookingSetupService {
       availableServiceIds,
       availableStaff,
       staffSelection: StaffSelectionMode.SINGLE,
-      executionMode: BookingExecutionMode.SEQUENTIAL,
       totalDuration: 0,
       clientDuration: 0,
       totalListPrice: new Prisma.Decimal(0),
@@ -375,7 +389,7 @@ export class BookingSetupService {
     >,
     dto: BookingResolveRequestDto,
     bundleId: string | null,
-    serviceIds: string[],
+    lines: PartyLine[],
   ): Promise<{ pricing: PricingSession; quote: BookingSelectionQuote }> {
     // Exact prices at the requested start, else ranges over the online booking window.
     const window: BookingPriceWindow = dto.startAt
@@ -404,7 +418,7 @@ export class BookingSetupService {
     );
     return {
       pricing,
-      quote: { book, bundleId, serviceIds, window, context },
+      quote: { book, bundleId, lines, window, context },
     };
   }
 
@@ -416,20 +430,26 @@ export class BookingSetupService {
     directory: BookingStaff[],
     selected: readonly { id: string }[],
     quote: BookingSelectionQuote,
-    requested: ReadonlyMap<string, string>,
-    stages: readonly number[],
+    requested: readonly (string | null)[],
   ) {
     const coverableBySingle = this.singleStaffOptions(
       directory,
       selected,
       quote,
     );
-    const perLine = hasSharedStage(stages);
+    // The guest picks only their own masters; two of their lines in a stage need two.
+    const perLine = hasSharedStage(
+      quote.lines.filter((line) => line.clientShare).map((line) => line.stage),
+    );
     const staffByService = this.staffByService(directory, selected, quote);
     return {
       availableStaff: perLine ? [] : coverableBySingle,
       staffByService,
-      canAssignStaff: this.canAssignStaff(staffByService, requested, stages),
+      canAssignStaff: this.canAssignStaff(
+        staffByService,
+        quote.lines,
+        requested,
+      ),
       staffSelection: perLine
         ? StaffSelectionMode.PER_SERVICE
         : coverableBySingle.length
@@ -457,7 +477,7 @@ export class BookingSetupService {
           staffVisitPrice(
             quote.book,
             quote.bundleId,
-            quote.serviceIds,
+            quote.lines,
             member.id,
             quote.window,
             quote.context,
@@ -484,8 +504,10 @@ export class BookingSetupService {
             staffLinePrice(
               quote.book,
               quote.bundleId,
-              quote.serviceIds,
-              index,
+              quote.lines,
+              quote.lines.findIndex(
+                (line) => line.service === index && line.clientShare,
+              ),
               member.id,
               quote.window,
               quote.context,
@@ -495,14 +517,15 @@ export class BookingSetupService {
     }));
   }
 
-  /** A complete team exists among the staff the request allows for each service. */
+  /** A complete team for every line, guests included, among the staff the request allows. */
   private canAssignStaff(
     staffByService: BookingServiceStaff[],
-    requested: ReadonlyMap<string, string>,
-    stages: readonly number[],
+    lines: readonly PartyLine[],
+    requested: readonly (string | null)[],
   ): boolean {
-    const candidates = staffByService.map((entry, index) => {
-      const staffId = requested.get(entry.serviceId);
+    const candidates = lines.map((line, index) => {
+      const entry = staffByService[line.service];
+      const staffId = requested[index];
       const available = entry.availableStaff.filter(
         (member) => !staffId || member.id === staffId,
       );
@@ -513,7 +536,7 @@ export class BookingSetupService {
         );
       return {
         itemId: String(index),
-        stage: stages[index],
+        stage: line.stage,
         staffIds: available.map((member) => member.id),
       };
     });
@@ -524,14 +547,14 @@ export class BookingSetupService {
   private totalListPrice({
     book,
     bundleId,
-    serviceIds,
+    lines,
     window,
   }: BookingSelectionQuote): Prisma.Decimal {
     const priceDate = window.visit?.date ?? book.today;
     return MoneyUtils.fromMinor(
       (bundleId === null ? null : book.fixedPriceAt(bundleId, priceDate)) ??
-        serviceIds.reduce(
-          (sum, serviceId) => sum + book.basePriceAt(serviceId, priceDate),
+        lines.reduce(
+          (sum, line) => sum + book.basePriceAt(line.serviceId, priceDate),
           0,
         ),
     );
@@ -590,7 +613,7 @@ export class BookingSetupService {
     context: QuoteContext | null,
   ) {
     const [selection, location] = await Promise.all([
-      this.selection.resolveForBooking(locationId, dto),
+      this.selection.resolveForBooking(locationId, dto, false),
       // Cached like the preview prices; the rule is read with the timezone.
       this.locationService.getBookingSettings(locationId),
     ]);

@@ -29,6 +29,7 @@ export class ServiceCatalogItemFactory {
       bufferMinutes: service.bufferMinutes,
       hasNoStaff: service._count.staffServices === 0,
       repeatIntervalDays: service.repeatIntervalDays,
+      maxPartySize: service.maxPartySize,
     };
   }
 
@@ -51,6 +52,7 @@ export class ServiceCatalogItemFactory {
       executionMode: bundle.executionMode as BookingExecutionMode,
       pricingMode: bundle.pricingMode as BundlePricingMode,
       fixedPrice: bundle.fixedPrice,
+      people: bundle.people,
       itemsCount: bundle.items.length,
       itemTitles: bundle.items.map((item) => item.service.title),
       items: bundle.items.map((item) => ({

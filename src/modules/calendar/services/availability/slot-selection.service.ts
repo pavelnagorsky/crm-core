@@ -8,8 +8,19 @@ import { StaffService } from '../../../staff/services/staff.service.js';
 import { AvailableSlotsRequestDto } from '../../dto/available-slots-request.dto.js';
 import { CalendarSlotCandidate } from '../../interfaces/calendar-slot-candidate.interface.js';
 import { CalendarSlotSelection } from '../../interfaces/calendar-slot-selection.interface.js';
-import { normalizeStaffAssignments } from '../../rules/normalize-staff-assignments.js';
-import { modeStages } from '../../rules/stage-layout.js';
+import {
+  BOOKING_MAX_LINES,
+  PUBLIC_MAX_LINES,
+  PUBLIC_PARTY_MAX,
+} from '../../constants/party.constants.js';
+import { PlannedLine } from '../../interfaces/planned-line.interface.js';
+import {
+  assertLineCount,
+  assertPartyAllowed,
+  buildLines,
+  bundlePartySize,
+} from '../../rules/booking-lines.js';
+import { lineStaffRequest } from '../../rules/line-staff-request.js';
 
 /** Item key of a request without services (free starts only). */
 const START_ONLY_ITEM = 'start';
@@ -89,7 +100,7 @@ export class SlotSelectionService {
       slotItems: [
         { serviceId: START_ONLY_ITEM, stage: 0, durationMinutes: stepMinutes },
       ],
-      candidatesByService: new Map([[START_ONLY_ITEM, candidates]]),
+      candidatesByLine: [candidates],
     };
   }
 
@@ -110,30 +121,12 @@ export class SlotSelectionService {
         dto.bundleId,
       );
       const services = bundle.items.map((item) => item.service);
-      const stages = modeStages(
+      const lines = buildLines(
         services.length,
         bundle.executionMode === BookingExecutionMode.PARALLEL,
+        bundlePartySize(bundle.people, dto.partySize),
       );
-      const candidatesByService = await this.candidatesByService(
-        locationId,
-        services.map((service) => service.id),
-        normalizeStaffAssignments(
-          services.map((service) => service.id),
-          stages,
-          dto.staffId,
-          dto.staffAssignments,
-        ),
-        manual,
-      );
-      return {
-        candidateStaff: this.uniqueCandidates(candidatesByService),
-        slotItems: services.map((service, index) => ({
-          serviceId: service.id,
-          stage: stages[index],
-          durationMinutes: service.durationMinutes + service.bufferMinutes,
-        })),
-        candidatesByService,
-      };
+      return this.selection(locationId, dto, manual, services, lines);
     }
 
     const serviceIds = dto.serviceIds?.length
@@ -147,66 +140,82 @@ export class SlotSelectionService {
       locationId,
       serviceIds,
     );
-    const candidatesByService = await this.candidatesByService(
-      locationId,
-      serviceIds,
-      normalizeStaffAssignments(
-        serviceIds,
-        modeStages(serviceIds.length, false),
-        dto.staffId,
-        dto.staffAssignments,
-      ),
-      manual,
-    );
-    return {
-      candidateStaff: this.uniqueCandidates(candidatesByService),
-      slotItems: ordered.map((service, index) => ({
-        serviceId: service.id,
-        stage: index,
-        durationMinutes: service.durationMinutes + service.bufferMinutes,
+    const lines = buildLines(ordered.length, false, dto.partySize ?? 1);
+    assertPartyAllowed(
+      lines.map((line) => ({
+        serviceId: ordered[line.service].id,
+        stage: line.stage,
       })),
-      candidatesByService,
-    };
+      new Map(ordered.map((service) => [service.id, service.maxPartySize])),
+      manual ? null : PUBLIC_PARTY_MAX,
+    );
+    return this.selection(locationId, dto, manual, ordered, lines);
   }
 
-  private async candidatesByService(
+  /** The lines with their lengths and who may take each of them. */
+  private async selection(
     locationId: string,
-    serviceIds: string[],
-    requested: ReadonlyMap<string, string>,
+    dto: AvailableSlotsRequestDto,
     manual: boolean,
-  ): Promise<Map<string, CalendarSlotCandidate[]>> {
+    services: readonly {
+      id: string;
+      durationMinutes: number;
+      bufferMinutes: number;
+    }[],
+    lines: readonly PlannedLine[],
+  ): Promise<CalendarSlotSelection> {
+    assertLineCount(lines.length, manual ? BOOKING_MAX_LINES : PUBLIC_MAX_LINES);
+    const staffLines = lines.map((line) => ({
+      serviceId: services[line.service].id,
+      stage: line.stage,
+      clientShare: line.clientShare,
+    }));
+    const requested = lineStaffRequest(
+      staffLines,
+      dto.staffId,
+      dto.staffAssignments,
+    );
     // The public booking offers only masters shown in online booking; the cabinet offers all.
     const directory = manual
       ? await this.staff.listActiveWithServices(locationId)
       : await this.staff.listOnlineWithServices(locationId);
-    return new Map(
-      [...new Set(serviceIds)].map((serviceId) => {
-        const staffId = requested.get(serviceId);
-        const candidates = directory
-          .filter(
-            (member) =>
-              (!staffId || member.id === staffId) &&
-              member.staffServices.some(
-                (entry) => entry.serviceId === serviceId,
-              ),
-          )
-          .map((member) => ({ id: member.id }));
-        if (staffId && candidates.length === 0) {
-          throw new AppException(
-            ErrorCode.BOOKING_STAFF_NOT_FOUND,
-            HttpStatus.NOT_FOUND,
-          );
-        }
-        return [serviceId, candidates];
+    const candidatesByLine = staffLines.map((line, index) => {
+      const staffId = requested[index];
+      const candidates = directory
+        .filter(
+          (member) =>
+            (!staffId || member.id === staffId) &&
+            member.staffServices.some(
+              (entry) => entry.serviceId === line.serviceId,
+            ),
+        )
+        .map((member) => ({ id: member.id }));
+      if (staffId && candidates.length === 0)
+        throw new AppException(
+          ErrorCode.BOOKING_STAFF_NOT_FOUND,
+          HttpStatus.NOT_FOUND,
+        );
+      return candidates;
+    });
+    return {
+      candidateStaff: this.uniqueCandidates(candidatesByLine),
+      slotItems: lines.map((line) => {
+        const service = services[line.service];
+        return {
+          serviceId: service.id,
+          stage: line.stage,
+          durationMinutes: service.durationMinutes + service.bufferMinutes,
+        };
       }),
-    );
+      candidatesByLine,
+    };
   }
 
   private uniqueCandidates(
-    candidatesByService: Map<string, CalendarSlotCandidate[]>,
+    candidatesByLine: readonly CalendarSlotCandidate[][],
   ): CalendarSlotCandidate[] {
     const byId = new Map<string, CalendarSlotCandidate>();
-    for (const candidates of candidatesByService.values()) {
+    for (const candidates of candidatesByLine) {
       for (const candidate of candidates) byId.set(candidate.id, candidate);
     }
     return [...byId.values()];

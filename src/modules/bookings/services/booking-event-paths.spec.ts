@@ -147,7 +147,6 @@ describe('Every bookings path publishes an event', () => {
             bookingWidgetId: null,
           },
           traffic: { source: null, detail: null, touch: null },
-          executionMode: created.executionMode,
           bundleId: null,
           bundleTitle: null,
           startAt: created.startAt,

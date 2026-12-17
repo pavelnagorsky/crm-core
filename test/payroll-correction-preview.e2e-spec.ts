@@ -182,6 +182,7 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
             staffId: anna.id,
             startAt,
             endAt,
+            stage: 0,
             serviceTitle: service.title,
             serviceDuration: 60,
             basePrice: 50,

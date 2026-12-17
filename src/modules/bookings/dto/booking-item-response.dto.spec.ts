@@ -43,6 +43,7 @@ function item(
     staffId: 'staff-1',
     sortOrder: 0,
     stage: 0,
+    clientShare: true,
     startAt: new Date('2026-11-23T10:00:00.000Z'),
     endAt: new Date('2026-11-23T11:00:00.000Z'),
     serviceTitle: 'Стрижка',

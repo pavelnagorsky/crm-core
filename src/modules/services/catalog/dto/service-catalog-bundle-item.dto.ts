@@ -21,6 +21,14 @@ export class ServiceCatalogBundleItemDto extends ServiceCatalogItemBaseDto {
   @ApiPrice({ nullable: true })
   fixedPrice: string | null;
 
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      '«На сколько человек» (2-10): the bundle is booked for exactly this many people; null - regular bundle.',
+  })
+  people: number | null;
+
   @ApiProperty({ type: Number })
   itemsCount: number;
 
@@ -42,6 +50,7 @@ export class ServiceCatalogBundleItemDto extends ServiceCatalogItemBaseDto {
     dto.pricingMode = item.pricingMode;
     dto.fixedPrice =
       item.fixedPrice == null ? null : MoneyUtils.format(item.fixedPrice);
+    dto.people = item.people;
     dto.itemsCount = item.itemsCount;
     dto.itemTitles = item.itemTitles;
     dto.items = item.items.map(ServiceCatalogBundleServiceItemDto.fromEntity);

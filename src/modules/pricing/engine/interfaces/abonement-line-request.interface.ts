@@ -10,4 +10,6 @@ export interface AbonementLineRequest {
   choice: AbonementLineChoice | undefined;
   /** A line with a custom price goes by an abonement only when one is picked (ACCOUNT). */
   hasCustomPrice: boolean;
+  /** False: a guest's line of a company booking, no abonement goes by it (NOT_CLIENT_SHARE). */
+  clientShare: boolean;
 }

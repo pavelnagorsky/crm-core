@@ -39,6 +39,7 @@ export function bookingCatalogSnapshot(
       price: new Prisma.Decimal(price),
       durationMinutes: 60,
       bufferMinutes: 0,
+      maxPartySize: null,
       sortOrder,
       status: ServiceStatus.ACTIVE,
       imageFile: null,
@@ -54,6 +55,7 @@ export function bookingCatalogSnapshot(
           ? null
           : new Prisma.Decimal(bundle.fixedPrice),
       executionMode: BookingExecutionMode.SEQUENTIAL,
+      people: null,
       sortOrder,
       imageFile: null,
       items: bundle.serviceIds.map((serviceId, index) => ({

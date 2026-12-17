@@ -1430,6 +1430,8 @@
       "status": "Статус",
       "sortOrder": "Порядок",
       "repeatIntervalDays": "Напомнить о повторе через, дней",
+      "maxPartySize": "Сколько человек, до",
+      "people": "На сколько человек",
       "categoryName": "Категория",
       "imageName": "Изображение",
       "executionMode": "Выполнение",

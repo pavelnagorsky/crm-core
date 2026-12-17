@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { StaffAssignments } from '../decorators/staff-assignments.decorator.js';
 import { StaffAssignmentDto } from './staff-assignment.dto.js';
+import { PartySize } from '../decorators/party-size.decorator.js';
 import {
   ArrayMaxSize,
   ArrayNotEmpty,
@@ -58,4 +59,7 @@ export class AvailableSlotsRequestDto {
   @IsOptional()
   @IsUUID()
   staffId?: string;
+
+  @PartySize()
+  partySize?: number;
 }

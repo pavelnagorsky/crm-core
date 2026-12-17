@@ -2,16 +2,20 @@ import { BookingExecutionMode, Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 
 export class BundleMetrics {
+  /** Price for everyone: a bundle for N people sums its services for each of them. */
   static price(bundle: {
     fixedPrice: Prisma.Decimal | null;
+    people: number | null;
     items: Array<{ service: { price: Prisma.Decimal } }>;
   }): Prisma.Decimal {
     return (
       bundle.fixedPrice ??
-      bundle.items.reduce(
-        (sum, item) => sum.plus(item.service.price),
-        MoneyUtils.decimal(0),
-      )
+      bundle.items
+        .reduce(
+          (sum, item) => sum.plus(item.service.price),
+          MoneyUtils.decimal(0),
+        )
+        .times(bundle.people ?? 1)
     );
   }
 

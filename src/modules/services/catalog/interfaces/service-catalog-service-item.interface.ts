@@ -6,4 +6,5 @@ export interface ServiceCatalogServiceItem extends ServiceCatalogEntry {
   bufferMinutes: number;
   hasNoStaff: boolean;
   repeatIntervalDays: number | null;
+  maxPartySize: number | null;
 }

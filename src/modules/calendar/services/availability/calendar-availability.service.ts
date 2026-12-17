@@ -179,7 +179,7 @@ export class CalendarAvailabilityService {
     locationId: string,
     dto: SlotCheckRequestDto,
   ): Promise<SlotCheckResult> {
-    const { business, slotItems, candidatesByService } =
+    const { business, slotItems, candidatesByLine } =
       await this.selections.resolve(locationId, dto, true);
     const date = dto.startAt.slice(0, 10);
     const startMinute = TimeUtils.hhmmToMinutes(dto.startAt.slice(11, 16));
@@ -191,7 +191,7 @@ export class CalendarAvailabilityService {
         stage: item.stage,
         start,
         end: start + item.durationMinutes,
-        candidates: candidatesByService.get(item.serviceId) ?? [],
+        candidates: candidatesByLine[index] ?? [],
       };
     });
     const endMinute = startMinute + envelope;
@@ -487,7 +487,7 @@ export class CalendarAvailabilityService {
   ) {
     return {
       items: selection.slotItems,
-      candidatesByService: selection.candidatesByService,
+      candidatesByLine: selection.candidatesByLine,
       earliestMinute,
       interval,
     };

@@ -3,6 +3,7 @@ import { PriceRange } from '../../pricing/engine/interfaces/price-range.interfac
 import { QuoteContext } from '../../pricing/engine/interfaces/quote-context.interface.js';
 import { QuoteLineRequest } from '../../pricing/engine/interfaces/quote-line-request.interface.js';
 import { PriceBook } from '../../pricing/engine/price-book.js';
+import { StaffLine } from '../../calendar/interfaces/staff-line.interface.js';
 import { BookingPriceWindow } from '../interfaces/booking-price-window.interface.js';
 
 /**
@@ -10,20 +11,24 @@ import { BookingPriceWindow } from '../interfaces/booking-price-window.interface
  * else the lowest and highest total over the window dates. The selection must be covered by
  * the book (PricingFacade.assertPriceable). A FIXED bundle costs the package price whoever
  * takes it. A context adds promotions and the client discount (docs/pricing-stage4-api.md).
+ * The member takes the contact's lines; guests of a company go unassigned.
  */
 export function staffVisitPrice(
   book: PriceBook,
   bundleId: string | null,
-  serviceIds: readonly string[],
+  selection: readonly StaffLine[],
   staffId: string,
   window: BookingPriceWindow,
   context: QuoteContext | null = null,
 ): PriceRange {
-  const lines = serviceIds.map((serviceId): QuoteLineRequest => ({
-    serviceId,
-    staffId,
-    customPrice: null,
-  }));
+  const lines = selection.map(
+    (line): QuoteLineRequest => ({
+      serviceId: line.serviceId,
+      staffId: line.clientShare ? staffId : null,
+      customPrice: null,
+      ...(!line.clientShare && { clientShare: false }),
+    }),
+  );
   if (window.visit === null)
     return book.priceRange({ bundleId, lines, context }, window.dates);
   const { total } = book.quote({
@@ -42,17 +47,20 @@ export function staffVisitPrice(
 export function staffLinePrice(
   book: PriceBook,
   bundleId: string | null,
-  serviceIds: readonly string[],
+  selection: readonly StaffLine[],
   lineIndex: number,
   staffId: string,
   window: BookingPriceWindow,
   context: QuoteContext | null = null,
 ): PriceRange {
-  const lines = serviceIds.map((serviceId, index): QuoteLineRequest => ({
-    serviceId,
-    staffId: index === lineIndex ? staffId : null,
-    customPrice: null,
-  }));
+  const lines = selection.map(
+    (line, index): QuoteLineRequest => ({
+      serviceId: line.serviceId,
+      staffId: index === lineIndex ? staffId : null,
+      customPrice: null,
+      ...(!line.clientShare && { clientShare: false }),
+    }),
+  );
   if (window.visit !== null) {
     const total = book.quote({ bundleId, lines, visit: window.visit, context })
       .lines[

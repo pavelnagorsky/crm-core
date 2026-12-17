@@ -12,6 +12,7 @@ export type ServiceBundleAuditShape = {
   fixedPrice: Prisma.Decimal | null;
   status: string;
   sortOrder: number;
+  people: number | null;
   items: string;
 };
 
@@ -23,6 +24,7 @@ export type ServiceBundleAuditSource = {
   fixedPrice: Prisma.Decimal | null;
   status: string;
   sortOrder: number;
+  people: number | null;
   category: { name: string } | null;
   imageFile: { fileName: string } | null;
   items: { service: { title: string } }[];
@@ -41,6 +43,7 @@ export function toServiceBundleAuditShape(
     fixedPrice: bundle.fixedPrice,
     status: bundle.status,
     sortOrder: bundle.sortOrder,
+    people: bundle.people,
     items: bundle.items.map((item) => item.service.title).join(', '),
   };
 }
@@ -59,5 +62,6 @@ export const SERVICE_BUNDLE_AUDIT_FIELDS: FieldDescriptor<ServiceBundleAuditShap
     },
     { key: 'status' },
     { key: 'sortOrder' },
+    { key: 'people' },
     { key: 'items' },
   ];

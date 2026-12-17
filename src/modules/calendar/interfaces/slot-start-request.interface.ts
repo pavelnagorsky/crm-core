@@ -5,7 +5,8 @@ import { CalendarSlotItem } from './calendar-slot-item.interface.js';
 export interface SlotStartRequest {
   /** Lines of one stage start together and need distinct staff. */
   items: CalendarSlotItem[];
-  candidatesByService: ReadonlyMap<string, CalendarSlotCandidate[]>;
+  /** Who can take each line, by line index. */
+  candidatesByLine: readonly CalendarSlotCandidate[][];
   /** Starts before this minute of the day are skipped (minimum notice today). */
   earliestMinute: number;
   /** Slot grid step in minutes, from local midnight. */

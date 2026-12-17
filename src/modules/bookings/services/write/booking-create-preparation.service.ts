@@ -100,7 +100,11 @@ export class BookingCreatePreparation {
     const certificateCode = dto.certificateCode?.trim()
       ? await this.loyalty.assertCodeForBooking(locationId, dto.certificateCode)
       : null;
-    const selection = await this.selection.resolveForBooking(locationId, dto);
+    const selection = await this.selection.resolveForBooking(
+      locationId,
+      dto,
+      internal,
+    );
     const isCustomTime = manual?.isCustomTime === true;
     const pricing = await this.openPricing(locationId, input, manual, startAt);
     // A session with a subject always has a context.

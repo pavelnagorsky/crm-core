@@ -274,15 +274,22 @@ Every line has a `stage` (docs/booking-stages-api.md). Lines of one stage start
 together and need distinct staff; the next stage starts when the longest line of
 the stage before ends, and a staff member may go on to it. A sequential bundle or
 separate services are a stage per line, a parallel bundle is one stage. The cabinet
-sends `items[].stage` with explicit lines. `Booking.executionMode` is only written
-for the old column (`storedExecutionMode`) until stage 2 removes it.
+sends `items[].stage` with explicit lines.
+
+A company is several people in one booking (docs/booking-party-api.md): a line per
+person and service, built by `buildLines` from `partySize`. The contact's lines
+carry `clientShare`; staff requests (`staffId`, `staffAssignments`) and personal
+pricing (abonement, client promotions, client discount) apply to them only, guests
+get any free staff. `Booking.partySize` is derived from the lines on create and on
+every composition change; a guest line may go, the client's line of a service with
+guests left may not (409 `BOOKING_CLIENT_SHARE_REQUIRED`).
 
 Creation, selection resolve and slot discovery accept optional `staffAssignments`
 with `{ serviceId, staffId? }`. Missing entries, omitted/null staff ids and an empty
 array request automatic assignment. JSON requests use an array; GET slot requests
 use a URL-encoded JSON string, limited to 4096 characters and ten unique services.
 UUIDs, selection membership, staff location/activity and qualification are checked.
-A global `staffId` cannot assign two lines of one stage. Combining a nonempty
+A global `staffId` cannot assign two client lines of one stage. Combining a nonempty
 assignment array with a global staff id, or conflicting legacy manual item staff,
 is rejected. Legacy `items[].staffId` still supports repeated services separately.
 

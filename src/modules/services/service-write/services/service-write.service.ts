@@ -84,6 +84,7 @@ export class ServiceWriteService {
           status: dto.status ?? ServiceStatus.ACTIVE,
           sortOrder: dto.sortOrder ?? 0,
           repeatIntervalDays: dto.repeatIntervalDays ?? null,
+          maxPartySize: dto.maxPartySize ?? null,
         },
         include: serviceAuditInclude,
       });
@@ -145,6 +146,7 @@ export class ServiceWriteService {
           bufferMinutes: dto.bufferMinutes,
           sortOrder: dto.sortOrder,
           repeatIntervalDays: dto.repeatIntervalDays,
+          maxPartySize: dto.maxPartySize,
         },
         include: serviceAuditInclude,
       });

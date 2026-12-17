@@ -10,6 +10,7 @@ export interface ServiceCatalogBundleItem extends ServiceCatalogEntry {
   executionMode: BookingExecutionMode;
   pricingMode: BundlePricingMode;
   fixedPrice: Prisma.Decimal | null;
+  people: number | null;
   itemsCount: number;
   itemTitles: string[];
   items: ServiceCatalogBundleServiceItem[];

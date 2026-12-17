@@ -24,6 +24,7 @@ function booking(
     isNewClient: false,
     smsProblem: false,
     serviceTitles: ['Стрижка'],
+    partySize: 1,
     hasAbonement: false,
     hasClientComment: false,
     isOnline: false,

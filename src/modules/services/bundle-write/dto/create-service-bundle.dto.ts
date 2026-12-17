@@ -9,6 +9,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -82,6 +83,21 @@ export class CreateServiceBundleDto {
   @IsInt()
   @Min(0)
   sortOrder?: number;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    nullable: true,
+    minimum: 2,
+    maximum: 10,
+    description:
+      '«На сколько человек»: the bundle is booked for exactly this many people; null - regular bundle.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(2)
+  @Max(10)
+  people?: number | null;
 
   @ApiProperty({ type: () => CreateServiceBundleItemDto, isArray: true })
   @IsArray()

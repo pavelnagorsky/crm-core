@@ -3,7 +3,7 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { resolveItemStaffAssignments } from '../rules/resolve-item-staff-assignments.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
-import { normalizeStaffAssignments } from '../rules/normalize-staff-assignments.js';
+import { lineStaffRequest } from '../rules/line-staff-request.js';
 import { BookingCalendarReadService } from '../../bookings/services/read/booking-calendar-read.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { BookingCompositionService } from '../../bookings/services/booking-composition.service.js';
@@ -94,9 +94,8 @@ export class CalendarViewFacade {
               ).items,
             }
           : saved;
-      const requested = normalizeStaffAssignments(
-        booking.items.map((item) => item.serviceId),
-        booking.items.map((item) => item.stage),
+      const requested = lineStaffRequest(
+        booking.items,
         dto.staffId,
         dto.staffAssignments,
       );
@@ -107,12 +106,10 @@ export class CalendarViewFacade {
       );
       return this.calendar.getManualRescheduleSlots(
         locationId,
-        booking.items.map((item) => ({
+        booking.items.map((item, index) => ({
           ...item,
           staffId:
-            itemAssignments.get(item.id) ??
-            requested.get(item.serviceId) ??
-            item.staffId,
+            itemAssignments.get(item.id) ?? requested[index] ?? item.staffId,
         })),
         dto.from,
         dto.to,

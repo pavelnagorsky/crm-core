@@ -235,6 +235,7 @@ export class PublicSlotPricingService {
         item.customPrice === null ? null : MoneyUtils.toMinor(item.customPrice),
       ...(booking.bundleId !== null &&
         item.outsideBundle && { outsideBundle: true }),
+      ...(!item.clientShare && { clientShare: false }),
     }));
     const staffIds = items.map((item) => item.staffId);
     // A service deactivated or a bundle edited since booking: the move keeps the prices.

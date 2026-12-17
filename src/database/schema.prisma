@@ -2268,6 +2268,8 @@ model Service {
   price           Decimal       @db.Decimal(10, 2)
   durationMinutes Int
   bufferMinutes   Int           @default(0)
+  /// «Сколько человек: несколько, до N» (docs/booking-party-api.md): 2-20 (CHECK); null - one person.
+  maxPartySize    Int?          @db.SmallInt
   status          ServiceStatus @default(ACTIVE)
   sortOrder       Int           @default(0)
   /// «Напомнить о повторе через, дней» (docs/mailings-api.md): 1-365 (CHECK); null - no reminder.
@@ -2441,6 +2443,8 @@ model ServiceBundle {
   title         String               @db.VarChar(150)
   description   String?              @db.VarChar(2000)
   executionMode BookingExecutionMode @default(SEQUENTIAL)
+  /// «На N человек» (docs/booking-party-api.md), exactly N: 2-10 (CHECK); null - one person.
+  people        Int?                 @db.SmallInt
   pricingMode   BundlePricingMode    @default(SUM)
   fixedPrice    Decimal?             @db.Decimal(10, 2)
   status        ServiceStatus        @default(ACTIVE)
@@ -2640,7 +2644,8 @@ model Booking {
 
   startAt       DateTime
   endAt         DateTime
-  executionMode BookingExecutionMode @default(SEQUENTIAL)
+  /// How many people (docs/booking-party-api.md): the most lines of one stage. CHECK 1..50.
+  partySize     Int                  @default(1) @db.SmallInt
   bundleId      String?
 
   status       BookingStatus  @default(CONFIRMED)
@@ -3166,6 +3171,9 @@ model BookingItem {
   /// Stage of the visit (docs/booking-stages-api.md): lines of one stage start together, the
   /// next stage starts when the longest line ends. Dense 0..k per booking; CHECK stage >= 0.
   stage                Int                  @db.SmallInt
+  /// The line of the contact (docs/booking-party-api.md); false - a guest of the company. Every
+  /// stage has one; personal prices (abonement, client promotions) go only to these lines.
+  clientShare          Boolean              @default(true)
   startAt              DateTime
   endAt                DateTime
   serviceTitle         String               @db.VarChar(150)

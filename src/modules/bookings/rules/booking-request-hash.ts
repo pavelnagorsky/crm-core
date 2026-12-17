@@ -16,6 +16,7 @@ export function bookingRequestHash(
         bookingPageId: attribution.bookingPageId,
         bookingWidgetId: attribution.bookingWidgetId,
         bundleId: dto.bundleId ?? null,
+        partySize: dto.partySize ?? 1,
         serviceIds: dto.items?.length
           ? dto.items.map((item) => item.serviceId)
           : dto.serviceIds?.length

@@ -9,6 +9,7 @@ export const BOOKING_SERVICE_SELECT = {
   price: true,
   durationMinutes: true,
   bufferMinutes: true,
+  maxPartySize: true,
   sortOrder: true,
   status: true,
   imageFile: { select: PUBLIC_FILE_SELECT },
@@ -22,6 +23,7 @@ export const BOOKING_BUNDLE_SELECT = {
   pricingMode: true,
   fixedPrice: true,
   executionMode: true,
+  people: true,
   sortOrder: true,
   imageFile: { select: PUBLIC_FILE_SELECT },
   items: {

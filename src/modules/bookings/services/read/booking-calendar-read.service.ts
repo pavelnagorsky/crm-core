@@ -45,6 +45,7 @@ const calendarItemSelect = {
       status: true,
       channel: true,
       notes: true,
+      partySize: true,
       clientFirstName: true,
       clientLastName: true,
       clientPhone: true,
@@ -352,6 +353,7 @@ export class BookingCalendarReadService {
         ordered.map((row) => row.staffName.trim()).find((name) => name) ?? '',
       serviceTitles: ordered.map((row) => row.serviceTitle),
       hasAbonement: ordered.some((row) => Boolean(row.abonementCounterId)),
+      partySize: ordered[0].booking.partySize,
       price: MoneyUtils.format(price),
       startAt: ordered.reduce(
         (min, row) => (row.startAt < min ? row.startAt : min),

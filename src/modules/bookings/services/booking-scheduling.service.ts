@@ -6,7 +6,7 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { assignStaff } from '../../calendar/rules/assign-staff.js';
-import { normalizeStaffAssignments } from '../../calendar/rules/normalize-staff-assignments.js';
+import { lineStaffRequest } from '../../calendar/rules/line-staff-request.js';
 import { stageLayout } from '../../calendar/rules/stage-layout.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { PriceBook } from '../../pricing/engine/price-book.js';
@@ -94,6 +94,7 @@ export class BookingSchedulingService {
             customPrice:
               customPrice == null ? null : new Prisma.Decimal(customPrice),
             ...(service.outsideBundle && { outsideBundle: true }),
+            ...(!service.clientShare && { clientShare: false }),
           };
         }),
         visit,
@@ -108,6 +109,7 @@ export class BookingSchedulingService {
           staffId,
           sortOrder: index,
           stage: service.stage,
+          clientShare: service.clientShare,
           startAt: intervals[index].startAt,
           endAt: intervals[index].endAt,
           serviceTitle: service.title,
@@ -160,15 +162,15 @@ export class BookingSchedulingService {
     anyStaff: (string[] | null)[];
   }> {
     const { locationId, services, startAt, timezone } = request;
-    const requested = normalizeStaffAssignments(
-      services.map((service) => service.id),
-      services.map((service) => service.stage),
+    const requested = lineStaffRequest(
+      services.map((service) => ({
+        serviceId: service.id,
+        stage: service.stage,
+        clientShare: service.clientShare,
+      })),
       request.requestedStaffId,
       request.staffAssignments,
-      services.map(
-        (service, index) =>
-          request.manualItems[index] ?? { serviceId: service.id },
-      ),
+      request.manualItems,
     );
     const intervals = startAt
       ? this.intervals(services, startAt, request.customEndAt)
@@ -242,7 +244,7 @@ export class BookingSchedulingService {
    */
   private async itemCandidates(
     request: BookingTeamRequest,
-    requested: ReadonlyMap<string, string>,
+    requested: readonly (string | null)[],
     index: number,
     intervals: { startAt: Date; endAt: Date }[] | null,
     anyStaff: (string[] | null)[],
@@ -250,8 +252,7 @@ export class BookingSchedulingService {
   ): Promise<Pick<StaffRankCandidate, 'id' | 'busy'>[]> {
     const { locationId, timezone } = request;
     const service = request.services[index];
-    const requestedId =
-      request.manualItems[index]?.staffId ?? requested.get(service.id);
+    const requestedId = requested[index] ?? undefined;
     const qualified = await this.staffService.resolveStaffForService(
       locationId,
       service.id,

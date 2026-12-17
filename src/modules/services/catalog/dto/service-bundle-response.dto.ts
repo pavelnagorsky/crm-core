@@ -37,6 +37,14 @@ export class ServiceBundleResponseDto {
   @ApiPrice({ nullable: true })
   fixedPrice: string | null;
 
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      '«На сколько человек» (2-10): the bundle is booked for exactly this many people; null - regular bundle.',
+  })
+  people: number | null;
+
   @ApiPrice()
   price: string;
 
@@ -72,6 +80,7 @@ export class ServiceBundleResponseDto {
     dto.pricingMode = bundle.pricingMode as BundlePricingMode;
     dto.fixedPrice =
       bundle.fixedPrice == null ? null : MoneyUtils.format(bundle.fixedPrice);
+    dto.people = bundle.people;
     dto.price = MoneyUtils.format(BundleMetrics.price(bundle));
     dto.durationMinutes = BundleMetrics.durationMinutes(bundle);
     dto.status = bundle.status;
