@@ -1,7 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { BookingVisibility, BusinessType } from '@prisma/client';
+import { BookingVisibility } from '@prisma/client';
 import { FileResponseDto } from '../../../shared/dto/file-response.dto.js';
 import { LocationPublicProfile } from '../interfaces/location-public-profile.interface.js';
+import { businessTypeEntry } from '../rules/business-type.rules.js';
 
 export class LocationPublicResponseDto {
   @ApiProperty({ type: String })
@@ -16,8 +17,15 @@ export class LocationPublicResponseDto {
   @ApiProperty({ type: String })
   name: string;
 
-  @ApiProperty({ enum: BusinessType, nullable: true })
-  businessType: BusinessType | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Guest-facing name of the place («Массажный кабинет»); null: not shown',
+  })
+  venueLabel: string | null;
+
+  @ApiProperty({ type: String, description: 'schema.org type of the place' })
+  schemaOrgType: string;
 
   @ApiProperty({ type: String })
   countryCode: string;
@@ -82,7 +90,9 @@ export class LocationPublicResponseDto {
     dto.brandId = location.brandId;
     dto.brandName = location.brand.name;
     dto.name = location.name;
-    dto.businessType = location.businessType;
+    const businessType = businessTypeEntry(location.businessType);
+    dto.venueLabel = businessType?.venueLabel ?? null;
+    dto.schemaOrgType = businessType?.schemaOrgType ?? 'LocalBusiness';
     dto.countryCode = location.countryCode;
     dto.city = location.city;
     dto.addressLine = location.addressLine;

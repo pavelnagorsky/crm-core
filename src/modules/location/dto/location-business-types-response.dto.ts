@@ -1,7 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { BusinessType } from '@prisma/client';
+import { BusinessTypeResponseDto } from './business-type-response.dto.js';
 
 export class LocationBusinessTypesResponseDto {
-  @ApiProperty({ enum: BusinessType, enumName: 'BusinessType', isArray: true })
-  businessTypes: BusinessType[];
+  @ApiProperty({
+    type: () => BusinessTypeResponseDto,
+    isArray: true,
+    description: 'In the order of the location form; static data',
+  })
+  businessTypes: BusinessTypeResponseDto[];
 }

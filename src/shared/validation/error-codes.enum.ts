@@ -374,6 +374,16 @@ export const ErrorCode = {
     code: 'BOOKING_NETWORK_PAGE_EXISTS',
     message: 'The brand already has a network booking page',
   },
+  LOCATION_FEATURES_INVALID: {
+    code: 'LOCATION_FEATURES_INVALID',
+    message:
+      'Turn on booking to people or renting places; group classes need booking to people',
+  },
+  LOCATION_FEATURE_IN_USE: {
+    code: 'LOCATION_FEATURE_IN_USE',
+    message:
+      'Move or cancel the upcoming bookings of this feature before turning it off',
+  },
   LOCATION_BOOKING_SLUG_TAKEN: {
     code: 'LOCATION_BOOKING_SLUG_TAKEN',
     message: 'Another location of this brand uses this booking address',

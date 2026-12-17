@@ -3,7 +3,7 @@ import {
   NotFoundException,
   ValidationPipe,
 } from '@nestjs/common';
-import { BusinessType } from '@prisma/client';
+import { BusinessType, LocationFeature } from '@prisma/client';
 import { CreateLocationDto } from '../dto/create-location.dto.js';
 import { UpdateLocationDto } from '../dto/update-location.dto.js';
 import { PaymentTrackingMode } from '../enums/payment-tracking-mode.enum.js';
@@ -28,6 +28,7 @@ describe('LocationService locale and business type', () => {
   const db = {
     $transaction: vi.fn(),
     $executeRaw: vi.fn().mockResolvedValue(1),
+    $queryRaw: vi.fn(),
     location: {
       findMany: vi.fn().mockResolvedValue([]),
       create: vi.fn().mockResolvedValue(location),
@@ -48,7 +49,10 @@ describe('LocationService locale and business type', () => {
     findMemberUserIds: vi.fn().mockResolvedValue(['user-1']),
   };
   const cache = { invalidate: vi.fn() };
-  const bookingDeletionPolicy = { assertLocationDeletionAllowed: vi.fn() };
+  const bookingDeletionPolicy = {
+    assertLocationDeletionAllowed: vi.fn(),
+    countUpcomingBookings: vi.fn().mockResolvedValue(0),
+  };
   const events = { publish: vi.fn() };
   const actor = { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER };
   const service = new LocationService(
@@ -142,6 +146,92 @@ describe('LocationService locale and business type', () => {
       );
     },
   );
+
+  describe('features', () => {
+    const stored = (features: LocationFeature[]) =>
+      db.$queryRaw.mockResolvedValueOnce([{ features }]);
+
+    it('gives a new location the preset of its business type', async () => {
+      await service.create(
+        'brand-1',
+        { ...location, businessType: BusinessType.YOGA_STUDIO } as never,
+        actor,
+      );
+      expect(db.location.create.mock.calls[0][0].data.features).toEqual([
+        LocationFeature.PEOPLE,
+        LocationFeature.GROUPS,
+      ]);
+    });
+
+    it('answers 400 for a set without people and places or groups without people', async () => {
+      for (const features of [
+        [LocationFeature.GROUPS],
+        [LocationFeature.RESOURCES, LocationFeature.GROUPS],
+        [],
+      ])
+        await expect(
+          service.update('location-1', { features }, {}, actor),
+        ).rejects.toMatchObject({
+          errorCode: ErrorCode.LOCATION_FEATURES_INVALID.code,
+        });
+      expect(db.location.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses to turn booking to people off while upcoming bookings remain', async () => {
+      stored([LocationFeature.PEOPLE, LocationFeature.RESOURCES]);
+      bookingDeletionPolicy.countUpcomingBookings.mockResolvedValueOnce(5);
+      await expect(
+        service.update(
+          'location-1',
+          { features: [LocationFeature.RESOURCES] },
+          {},
+          actor,
+        ),
+      ).rejects.toMatchObject({
+        errorCode: ErrorCode.LOCATION_FEATURE_IN_USE.code,
+        payload: { feature: LocationFeature.PEOPLE, count: 5 },
+      });
+      expect(db.location.update).not.toHaveBeenCalled();
+    });
+
+    it('locks the row, saves the set in enum order and audits each switch', async () => {
+      stored([LocationFeature.PEOPLE]);
+      await service.update(
+        'location-1',
+        {
+          features: [
+            LocationFeature.GROUPS,
+            LocationFeature.RESOURCES,
+            LocationFeature.PEOPLE,
+          ],
+        },
+        {},
+        actor,
+      );
+      expect(String(db.$queryRaw.mock.calls[0][0].join(''))).toContain(
+        'FOR UPDATE',
+      );
+      expect(db.location.update.mock.calls[0][0].data.features).toEqual([
+        LocationFeature.PEOPLE,
+        LocationFeature.RESOURCES,
+        LocationFeature.GROUPS,
+      ]);
+      const events_ = events.publish.mock.calls.map(([, , e]) => e.audit);
+      expect(events_).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            eventType: AuditEvent.LOCATION_FEATURE_ENABLED,
+            payload: { feature: LocationFeature.RESOURCES },
+          }),
+          expect.objectContaining({
+            eventType: AuditEvent.LOCATION_FEATURE_ENABLED,
+            payload: { feature: LocationFeature.GROUPS },
+          }),
+        ]),
+      );
+      expect(bookingDeletionPolicy.countUpcomingBookings).not.toHaveBeenCalled();
+    });
+  });
 
   describe('payment tracking', () => {
     const since = new Date('2026-11-01T00:00:00.000Z');
@@ -461,6 +551,7 @@ describe('LocationService locale and business type', () => {
         countryCode: 'BY',
         currency: 'BYN',
         timezone: 'Europe/Minsk',
+        features: [LocationFeature.PEOPLE],
       },
     });
     expect(cache.invalidate).toHaveBeenCalledWith(

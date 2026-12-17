@@ -694,6 +694,8 @@
     "BRAND_DELETED": "Бренд удалён",
     "LOCATION_CREATED": "Локация создана",
     "LOCATION_UPDATED": "Локация изменена",
+    "LOCATION_FEATURE_ENABLED": "Возможность включена",
+    "LOCATION_FEATURE_DISABLED": "Возможность выключена",
     "LOCATION_DELETED": "Локация удалена",
     "PAYROLL_PERIOD_CREATED": "Период зарплаты создан",
     "PAYROLL_PERIOD_DELETED": "Период зарплаты удалён",
@@ -1137,23 +1139,10 @@
     "CLIENT": "Отменил клиент",
     "SALON": "Отменил салон"
   },
-  "businessType": {
-    "BARBERSHOP": "Барбершоп",
-    "HAIR_SALON": "Парикмахерская",
-    "NAIL_SALON": "Ногтевая студия",
-    "BEAUTY_SALON": "Салон красоты",
-    "SPA": "SPA",
-    "MASSAGE": "Массаж",
-    "COSMETOLOGY": "Косметология",
-    "TATTOO_PIERCING": "Тату и пирсинг",
-    "BROWS_LASHES": "Брови и ресницы",
-    "MEDICAL_CLINIC": "Медицинская клиника",
-    "FITNESS": "Фитнес",
-    "YOGA_STUDIO": "Студия йоги",
-    "AUTO_SERVICE": "Автосервис",
-    "PET_GROOMING": "Груминг",
-    "EDUCATION": "Образование",
-    "PHOTO_STUDIO": "Фотостудия"
+  "locationFeature": {
+    "PEOPLE": "Запись к сотрудникам",
+    "RESOURCES": "Аренда мест",
+    "GROUPS": "Групповые занятия"
   },
   "bookingVisibility": {
     "PUBLIC": "Публичная",

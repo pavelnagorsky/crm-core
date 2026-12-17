@@ -140,7 +140,9 @@ Every write transaction takes its locks in this order. It may skip a step, never
 - Creating a location locks the brand subscription (billing usage), then `location-booking-slug` (brand id) to pick
   a free booking address.
 - The active brand and location (`acquireActiveOperationLock`, FOR SHARE) are shared locks: they block only an
-  edit of that brand or location, which takes no other lock. Never write to the `Brand` or `Location` row inside
+  edit of that brand or location, which takes no other lock. A booking create holds its location FOR SHARE, so a
+  location feature switch (`features`, FOR UPDATE on the row, then the upcoming bookings count) never lets a booking
+  in between the check and the switch (docs/location-features-api.md). Never write to the `Brand` or `Location` row inside
   a booking, sale or stock transaction; a hot value of the brand gets its own row (as `BrandCounter`).
 - Write transactions run through `withTransactionRetry` (`src/shared/database/transaction-retry.ts`): a deadlock
   or serialization failure runs the whole transaction again, up to 3 times, with a log line. It is a safety net,

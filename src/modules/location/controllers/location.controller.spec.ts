@@ -10,6 +10,7 @@ import { JwtAccessStrategy } from '../../auth/strategies/jwt-access.strategy.js'
 import { LocationGeocodingService } from '../services/location-geocoding.service.js';
 import { LocationService } from '../services/location.service.js';
 import { LocationController } from './location.controller.js';
+import { BUSINESS_TYPES } from '../constants/business-types.constants.js';
 
 describe('Location reference endpoints (HTTP)', () => {
   let app: INestApplication;
@@ -157,7 +158,11 @@ describe('Location reference endpoints (HTTP)', () => {
 
     expect(body.isSuccess).toBe(true);
     expect(body.responseValue).toEqual({
-      businessTypes: Object.values(BusinessType),
+      businessTypes: BUSINESS_TYPES.map(({ code, label, features }) => ({
+        code,
+        label,
+        features,
+      })),
     });
     expect(locations.findById).not.toHaveBeenCalled();
   });

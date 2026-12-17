@@ -1,4 +1,4 @@
-import { UserRole } from '@prisma/client';
+import { LocationFeature, UserRole } from '@prisma/client';
 import {
   authorizeTestToken,
   tokenPayload,
@@ -13,7 +13,7 @@ describe('User access response', () => {
       brandMemberships: [],
       locationMemberships: [],
     });
-    expect(UserAccessResponseDto.fromToken(token, [])).toEqual({
+    expect(UserAccessResponseDto.fromToken(token, [], new Map())).toEqual({
       permissions: { '*': ['*'] },
       scopes: [],
     });
@@ -21,7 +21,7 @@ describe('User access response', () => {
 
   it('exposes the same scoped claims as the token and keeps membership context', () => {
     const token = tokenPayload();
-    const response = UserAccessResponseDto.fromToken(token, []);
+    const response = UserAccessResponseDto.fromToken(token, [], new Map());
     expect(response.permissions).toEqual(token.permissions);
     expect(response.permissions).not.toHaveProperty('*');
     expect(response).not.toHaveProperty('platformAdmin');
@@ -30,6 +30,38 @@ describe('User access response', () => {
         brandId: 'brand-1',
         locationId: 'location-1',
         permissions: token.permissions?.['L:location-1'],
+      }),
+    );
+  });
+
+  it('gives a location scope its features and a brand scope the union of its locations', () => {
+    const token = tokenPayload();
+    const location = token.locationMemberships[0];
+    const response = UserAccessResponseDto.fromToken(
+      {
+        ...token,
+        locationMemberships: [
+          location,
+          { ...location, locationId: 'location-2' },
+        ],
+      },
+      [],
+      new Map([
+        [location.locationId, [LocationFeature.PEOPLE]],
+        ['location-2', [LocationFeature.PEOPLE, LocationFeature.GROUPS]],
+      ]),
+    );
+    expect(response.scopes).toContainEqual(
+      expect.objectContaining({
+        locationId: location.locationId,
+        features: [LocationFeature.PEOPLE],
+      }),
+    );
+    expect(response.scopes).toContainEqual(
+      expect.objectContaining({
+        brandId: location.brandId,
+        locationId: null,
+        features: [LocationFeature.PEOPLE, LocationFeature.GROUPS],
       }),
     );
   });

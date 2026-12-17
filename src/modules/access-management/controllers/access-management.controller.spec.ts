@@ -15,6 +15,7 @@ describe('Access membership participant details', () => {
     administration as never,
     {} as never,
     new UserService(db as never),
+    {} as never,
   );
   const owner = {
     id: 'brand-membership',

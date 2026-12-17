@@ -214,4 +214,4 @@ export const STARTER_CATALOG = {
       ],
     },
   ],
-} as const satisfies Record<BusinessType, readonly StarterCategoryTemplate[]>;
+} as const satisfies Partial<Record<BusinessType, readonly StarterCategoryTemplate[]>>;

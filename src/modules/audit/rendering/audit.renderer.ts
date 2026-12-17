@@ -1,5 +1,5 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import type { AuditLog } from '@prisma/client';
+import type { AuditLog, BusinessType } from '@prisma/client';
 import { format, isValid } from 'date-fns';
 import { ru as dateFnsRu, type Locale as DateFnsLocale } from 'date-fns/locale';
 import { readFileSync } from 'fs';
@@ -13,6 +13,7 @@ import { I18nLocale } from '../../../shared/interfaces/i18n-locale.interface.js'
 import { AuditEntity } from '../enums/audit-entity.enum.js';
 import { AuditEvent } from '../enums/audit-event.enum.js';
 import { AUDIT_FIELD_I18N, AUDIT_FIELD_TYPES } from '../fields/index.js';
+import { businessTypeEntry } from '../../location/rules/business-type.rules.js';
 import type { AuditRenderRoot as RenderRoot } from '../interfaces/audit-render-root.interface.js';
 
 type CompiledTemplate = Handlebars.TemplateDelegate;
@@ -152,6 +153,11 @@ export class AuditRenderer implements OnModuleInit {
       const field = String(rawArgs[0] ?? '');
       const value = rawArgs[1] == null ? '' : String(rawArgs[1]);
       if (!value || value === EMPTY_MARK) return EMPTY;
+      // Business type labels live in the registry of the location module, not in the locale.
+      if (field === 'businessType')
+        return (
+          businessTypeEntry(value as BusinessType)?.label ?? value
+        );
       const locale = opts.data?.root?.locale as
         Record<string, unknown> | undefined;
       const entityType = opts.data?.root?.entityType;

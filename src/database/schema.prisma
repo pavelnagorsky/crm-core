@@ -127,6 +127,21 @@ enum BusinessType {
   PET_GROOMING
   EDUCATION
   PHOTO_STUDIO
+  DANCE_STUDIO
+  BILLIARDS
+  KARAOKE
+  SAUNA
+  SPORTS_COURTS
+  GAMING_CLUB
+  CAR_WASH
+}
+
+/// What a location offers (docs/location-features-api.md): booking to people, renting places, group classes.
+/// PEOPLE or RESOURCES is always on; GROUPS needs PEOPLE.
+enum LocationFeature {
+  PEOPLE
+  RESOURCES
+  GROUPS
 }
 
 enum BookingStatus {
@@ -445,6 +460,8 @@ enum AuditEvent {
   BRAND_DELETED
   LOCATION_CREATED
   LOCATION_UPDATED
+  LOCATION_FEATURE_ENABLED
+  LOCATION_FEATURE_DISABLED
   LOCATION_DELETED
   PAYROLL_PERIOD_CREATED
   PAYROLL_PERIOD_DELETED
@@ -938,6 +955,8 @@ model Location {
   currency                      String                       @db.VarChar(3)
   timezone                      String                       @db.VarChar(64)
   businessType                  BusinessType?
+  /// Set from the business type preset when the location is created, then changed only by the owner.
+  features                      LocationFeature[]            @default([PEOPLE])
   city                          String?                      @db.VarChar(120)
   addressLine                   String?                      @db.VarChar(255)
   phone                         String?                      @db.VarChar(32)

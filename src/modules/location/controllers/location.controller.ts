@@ -19,7 +19,6 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { BusinessType } from '@prisma/client';
 import { ApiResponseArray } from '../../../shared/dto/api-response-array.dto.js';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
@@ -34,6 +33,7 @@ import { Permissions } from '../../auth/decorators/permissions.decorator.js';
 import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { CreateLocationDto } from '../dto/create-location.dto.js';
+import { BusinessTypeResponseDto } from '../dto/business-type-response.dto.js';
 import { LocationBusinessTypesResponseDto } from '../dto/location-business-types-response.dto.js';
 import { LocationCountryOptionDto } from '../dto/location-country-option.dto.js';
 import { LocationOptionsResponseDto } from '../dto/location-options-response.dto.js';
@@ -42,6 +42,7 @@ import { LocationResponseDto } from '../dto/location-response.dto.js';
 import { UpdateLocationDto } from '../dto/update-location.dto.js';
 import { LocationGeocodingService } from '../services/location-geocoding.service.js';
 import { LocationService } from '../services/location.service.js';
+import { BUSINESS_TYPES } from '../constants/business-types.constants.js';
 
 @ApiTags('Locations')
 @Controller()
@@ -67,7 +68,7 @@ export class LocationController {
   }
 
   @ApiOperation({
-    summary: 'List business types for creating or updating a location',
+    summary: 'Business types with their feature presets, in the order of the location form',
   })
   @ApiOkResponse({ type: ApiResponse(LocationBusinessTypesResponseDto) })
   @Auth()
@@ -76,7 +77,7 @@ export class LocationController {
     BaseResponseDto<LocationBusinessTypesResponseDto>
   > {
     return BaseResponseDto.success({
-      businessTypes: Object.values(BusinessType),
+      businessTypes: BUSINESS_TYPES.map(BusinessTypeResponseDto.fromEntry),
     });
   }
 

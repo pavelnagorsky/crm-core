@@ -1,4 +1,5 @@
 import { BusinessType, Prisma, ServiceStatus } from '@prisma/client';
+import { BUSINESS_TYPES } from '../../../location/constants/business-types.constants.js';
 import { COUNTRY_DEFAULTS } from '../../../../shared/geo/country-defaults.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { ServiceCategoriesService } from '../../../services/categories/services/service-categories.service.js';
@@ -149,7 +150,8 @@ describe('BrandOnboardingService', () => {
   });
 
   it.each(
-    Object.values(BusinessType).flatMap((businessType) =>
+    BUSINESS_TYPES.filter((entry) => entry.starterCatalog.length > 0).flatMap(
+      ({ code: businessType }) =>
       Object.values(COUNTRY_DEFAULTS).map(({ currency }) => ({
         businessType,
         currency,

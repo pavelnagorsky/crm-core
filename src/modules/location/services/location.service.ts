@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { Location, Prisma } from '@prisma/client';
+import { Location, LocationFeature, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -41,6 +41,11 @@ import {
   pickLocationBookingSlug,
 } from '../rules/location-booking-slug.js';
 import { paymentTrackingPatch } from '../rules/payment-tracking-switch.js';
+import { presetFeatures } from '../rules/business-type.rules.js';
+import {
+  featureChanges,
+  validateFeatures,
+} from '../rules/location-features.rules.js';
 
 type LocationOrigin = Pick<Location, 'countryCode' | 'timezone'>;
 
@@ -71,7 +76,15 @@ export class LocationService {
       );
       const bookingSlug = await this.freeBookingSlug(tx, brandId, dto.name);
       const created = await tx.location.create({
-        data: { ...dto, ...locale, brandId, bookingSlug },
+        data: {
+          ...dto,
+          ...locale,
+          features: validateFeatures(
+            dto.features ?? presetFeatures(dto.businessType),
+          ),
+          brandId,
+          bookingSlug,
+        },
       });
       await this.claimBookingSlug(tx, created, null);
       await this.publisher.publish(tx, LocationCreated, {
@@ -220,6 +233,18 @@ export class LocationService {
     });
   }
 
+  /** Features of the active locations among `locationIds`; unknown and deleted ones are absent. */
+  async findFeatures(
+    locationIds: readonly string[],
+  ): Promise<Map<string, LocationFeature[]>> {
+    if (locationIds.length === 0) return new Map();
+    const rows = await this.db.location.findMany({
+      where: { id: { in: [...new Set(locationIds)] }, ...ACTIVE_LOCATION_WHERE },
+      select: { id: true, features: true },
+    });
+    return new Map(rows.map((row) => [row.id, row.features]));
+  }
+
   async listByBrand(brandId: string): Promise<Location[]> {
     return this.db.location.findMany({
       where: { brandId, ...ACTIVE_LOCATION_WHERE },
@@ -319,7 +344,7 @@ export class LocationService {
   ): Promise<Location> {
     this.assertAnchorsUntouched(rawBody);
     const old = await this.findById(locationId);
-    const { paymentTrackingMode, ...fields } = dto;
+    const { paymentTrackingMode, features, ...fields } = dto;
     if (fields.bookingSlug && isReservedLocationBookingSlug(fields.bookingSlug))
       throw new AppException(
         ErrorCode.LOCATION_BOOKING_SLUG_RESERVED,
@@ -329,7 +354,7 @@ export class LocationService {
       locationId,
       fields,
       old,
-      paymentTrackingMode,
+      { paymentTrackingMode, features: features && validateFeatures(features) },
       actor,
     );
     await this.cache.invalidate(CacheDependency.locationSettings(locationId));
@@ -340,17 +365,24 @@ export class LocationService {
   /** The update and LOCATION_UPDATED in one transaction; 409 LOCATION_BOOKING_SLUG_TAKEN on a taken address. */
   private async saveUpdate(
     locationId: string,
-    fields: Omit<UpdateLocationDto, 'paymentTrackingMode'>,
+    fields: Omit<UpdateLocationDto, 'paymentTrackingMode' | 'features'>,
     old: Location,
-    paymentTrackingMode: UpdateLocationDto['paymentTrackingMode'],
+    {
+      paymentTrackingMode,
+      features,
+    }: Pick<UpdateLocationDto, 'paymentTrackingMode' | 'features'>,
     actor: AuditActor,
   ): Promise<Location> {
     try {
       return await this.db.$transaction(async (tx) => {
+        const before = features
+          ? await this.lockFeatures(tx, locationId, features)
+          : null;
         const saved = await tx.location.update({
           where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
           data: {
             ...fields,
+            ...(features && { features }),
             ...paymentTrackingPatch(
               old.paymentTrackingMode,
               paymentTrackingMode,
@@ -360,6 +392,8 @@ export class LocationService {
         });
         await this.claimBookingSlug(tx, saved, old.bookingSlug);
         await this.publishUpdated(tx, locationId, old, saved, actor);
+        if (before)
+          await this.publishFeatureChanges(tx, saved, before, actor);
         return saved;
       });
     } catch (error) {
@@ -372,6 +406,70 @@ export class LocationService {
         );
       throw error;
     }
+  }
+
+  /**
+   * Step 0 of the lock order: the location row FOR UPDATE, so no booking (it holds the row FOR SHARE) is created
+   * between the check and the switch. 409 LOCATION_FEATURE_IN_USE with `{ feature, count }` when a feature to turn
+   * off still has upcoming bookings. Returns the features before the change.
+   */
+  private async lockFeatures(
+    tx: Prisma.TransactionClient,
+    locationId: string,
+    next: readonly LocationFeature[],
+  ): Promise<LocationFeature[]> {
+    const rows = await tx.$queryRaw<Pick<Location, 'features'>[]>`
+      SELECT "features" FROM "Location"
+      WHERE "id" = ${locationId} AND "deletedAt" IS NULL
+      FOR UPDATE
+    `;
+    if (!rows.length) throw new NotFoundException('Location not found');
+    const before = rows[0].features;
+    // Resources and group classes come with their own modules; until then only booking to people has bookings.
+    if (featureChanges(before, next).disabled.includes(LocationFeature.PEOPLE)) {
+      const count = await this.bookingDeletionPolicy.countUpcomingBookings(
+        locationId,
+        tx,
+      );
+      if (count > 0)
+        throw new AppException(
+          ErrorCode.LOCATION_FEATURE_IN_USE,
+          HttpStatus.CONFLICT,
+          { feature: LocationFeature.PEOPLE, count },
+        );
+    }
+    return before;
+  }
+
+  /** «Возможность включена / выключена»: one audit event per switched feature. */
+  private async publishFeatureChanges(
+    tx: Prisma.TransactionClient,
+    saved: Location,
+    before: readonly LocationFeature[],
+    actor: AuditActor,
+  ): Promise<void> {
+    const { enabled, disabled } = featureChanges(before, saved.features);
+    const switched = [
+      ...enabled.map((feature) => ({ feature, on: true })),
+      ...disabled.map((feature) => ({ feature, on: false })),
+    ];
+    for (const { feature, on } of switched)
+      await this.publisher.publish(tx, LocationUpdated, {
+        brandId: saved.brandId,
+        locationId: saved.id,
+        actor,
+        subject: { type: AuditEntity.LOCATION, id: saved.id },
+        data: { locationId: saved.id },
+        audit: {
+          entityType: AuditEntity.LOCATION,
+          entityId: saved.id,
+          eventType: on
+            ? AuditEvent.LOCATION_FEATURE_ENABLED
+            : AuditEvent.LOCATION_FEATURE_DISABLED,
+          actionType: AuditActionType.MODIFY,
+          payload: { feature },
+        },
+      });
   }
 
   /**

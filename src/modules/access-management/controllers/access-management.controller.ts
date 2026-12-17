@@ -51,6 +51,7 @@ import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { UserService } from '../../user/services/user.service.js';
+import { LocationService } from '../../location/services/location.service.js';
 import { AccessManagementFacade } from '../access-management.facade.js';
 import { StrictRateLimit } from '../../../shared/decorators/strict-rate-limit.decorator.js';
 
@@ -62,6 +63,7 @@ export class AccessManagementController {
     private readonly administration: AccessAdministrationService,
     private readonly staff: StaffService,
     private readonly users: UserService,
+    private readonly locations: LocationService,
   ) {}
 
   @Auth()
@@ -70,11 +72,14 @@ export class AccessManagementController {
   async me(
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<UserAccessResponseDto>> {
-    return BaseResponseDto.success(
-      UserAccessResponseDto.fromToken(
-        token,
-        await this.staff.accessProfilesForUser(token.sub),
+    const [profiles, features] = await Promise.all([
+      this.staff.accessProfilesForUser(token.sub),
+      this.locations.findFeatures(
+        token.locationMemberships.map((row) => row.locationId),
       ),
+    ]);
+    return BaseResponseDto.success(
+      UserAccessResponseDto.fromToken(token, profiles, features),
     );
   }
 

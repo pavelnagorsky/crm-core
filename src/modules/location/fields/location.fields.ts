@@ -4,7 +4,7 @@ import type { FieldDescriptor } from '../../audit/interfaces/field-descriptor.in
 
 export const LOCATION_AUDIT_FIELDS: FieldDescriptor<Location>[] = [
   { key: 'name' },
-  { key: 'businessType', i18n: 'businessType' },
+  { key: 'businessType' },
   { key: 'city' },
   { key: 'addressLine' },
   { key: 'phone' },

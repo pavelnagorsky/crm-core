@@ -4,6 +4,7 @@ import {
   BookingVisibility,
   BusinessType,
   Location,
+  LocationFeature,
 } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -32,6 +33,9 @@ export class LocationResponseDto {
 
   @ApiProperty({ enum: BusinessType, nullable: true })
   businessType: BusinessType | null;
+
+  @ApiProperty({ enum: LocationFeature, enumName: 'LocationFeature', isArray: true })
+  features: LocationFeature[];
 
   @ApiProperty({ type: String, nullable: true })
   city: string | null;
@@ -156,6 +160,7 @@ export class LocationResponseDto {
     dto.currency = location.currency;
     dto.timezone = location.timezone;
     dto.businessType = location.businessType;
+    dto.features = location.features;
     dto.city = location.city;
     dto.addressLine = location.addressLine;
     dto.phone = location.phone;

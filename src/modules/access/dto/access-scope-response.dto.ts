@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { BusinessRole } from '@prisma/client';
+import { BusinessRole, LocationFeature } from '@prisma/client';
 import { PermissionAccess } from '../enums/permission-access.enum.js';
 import type { PermissionGrants } from '../interfaces/permission-grants.interface.js';
 
@@ -27,4 +27,12 @@ export class AccessScopeResponseDto {
     },
   })
   sharedPermissions: PermissionGrants;
+  @ApiProperty({
+    enum: LocationFeature,
+    enumName: 'LocationFeature',
+    isArray: true,
+    description:
+      'Features of the location; for a brand scope, every feature on in at least one location of the brand the user has',
+  })
+  features: LocationFeature[];
 }

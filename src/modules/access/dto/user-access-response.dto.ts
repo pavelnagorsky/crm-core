@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { Staff } from '@prisma/client';
+import { LocationFeature, Staff } from '@prisma/client';
 import { PermissionAccess } from '../enums/permission-access.enum.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { PermissionScope } from '../enums/permission-scope.enum.js';
@@ -35,7 +35,19 @@ export class UserAccessResponseDto {
   static fromToken(
     token: TokenPayloadDto,
     profiles: Staff[],
+    features: ReadonlyMap<string, readonly LocationFeature[]>,
   ): UserAccessResponseDto {
+    const locationIds = [
+      ...new Set(token.locationMemberships.map((row) => row.locationId)),
+    ];
+    const brandFeatures = (brandId: string): LocationFeature[] => {
+      const on = new Set(
+        token.locationMemberships
+          .filter((row) => row.brandId === brandId)
+          .flatMap((row) => features.get(row.locationId) ?? []),
+      );
+      return Object.values(LocationFeature).filter((f) => on.has(f));
+    };
     const brandIds = [
       ...new Set([
         ...token.brandMemberships.map((row) => row.brandId),
@@ -58,6 +70,7 @@ export class UserAccessResponseDto {
               token.permissions?.[`${PermissionScope.BRAND}:${brandId}`] ?? {},
             sharedPermissions:
               token.permissions?.[`${PermissionScope.SHARED}:${brandId}`] ?? {},
+            features: brandFeatures(brandId),
           }),
         ),
         ...[
@@ -85,6 +98,7 @@ export class UserAccessResponseDto {
                 `${PermissionScope.LOCATION}:${location.locationId}`
               ] ?? {},
             sharedPermissions: {},
+            features: [...(features.get(location.locationId) ?? [])],
           }),
         ),
       ],

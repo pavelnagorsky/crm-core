@@ -9,6 +9,8 @@ import {
 } from '../../../shared/database/active-business.where.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { resolveLocationLocale } from '../../../shared/geo/resolve-location-locale.js';
+import { presetFeatures } from '../../location/rules/business-type.rules.js';
+import { validateFeatures } from '../../location/rules/location-features.rules.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
@@ -68,6 +70,9 @@ export class BrandService {
           create: {
             ...dto.location,
             ...resolveLocationLocale(dto.location),
+            features: validateFeatures(
+              dto.location.features ?? presetFeatures(dto.location.businessType),
+            ),
             bookingSlug,
           },
         },

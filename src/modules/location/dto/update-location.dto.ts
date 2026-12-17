@@ -6,9 +6,15 @@ import {
 import { OptionalLocationBookingSlug } from '../decorators/optional-booking-slug.decorator.js';
 import { OptionalGoogleReviewUrl } from '../decorators/optional-google-review-url.decorator.js';
 import { OptionalYandexReviewUrl } from '../decorators/optional-yandex-review-url.decorator.js';
-import { AnyStaffRule, BookingVisibility, BusinessType } from '@prisma/client';
+import {
+  AnyStaffRule,
+  BookingVisibility,
+  BusinessType,
+  LocationFeature,
+} from '@prisma/client';
 import { PaymentTrackingMode } from '../enums/payment-tracking-mode.enum.js';
 import {
+  IsArray,
   IsBoolean,
   IsEnum,
   IsIn,
@@ -35,6 +41,19 @@ export class UpdateLocationDto {
   @IsOptional()
   @IsEnum(BusinessType)
   businessType?: BusinessType | null;
+
+  @ApiProperty({
+    enum: LocationFeature,
+    enumName: 'LocationFeature',
+    isArray: true,
+    required: false,
+    description:
+      'PEOPLE or RESOURCES must be on; GROUPS needs PEOPLE (LOCATION_FEATURES_INVALID). Turning one off with upcoming bookings: 409 LOCATION_FEATURE_IN_USE with { feature, count }.',
+  })
+  @IsOptional()
+  @IsArray()
+  @IsEnum(LocationFeature, { each: true })
+  features?: LocationFeature[];
 
   @ApiProperty({ type: String, required: false, maxLength: 120 })
   @IsOptional()

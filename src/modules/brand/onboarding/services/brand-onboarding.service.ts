@@ -14,7 +14,7 @@ import { ServiceCreated } from '../../../services/events/service.events.js';
 import { StaffCreated } from '../../../staff/events/staff.events.js';
 import { ServiceCategoriesService } from '../../../services/categories/services/service-categories.service.js';
 import { ServiceWriteService } from '../../../services/service-write/services/service-write.service.js';
-import { STARTER_CATALOG } from '../../../services/starter-catalog/constants/starter-catalog.constants.js';
+import { businessTypeEntry } from '../../../location/rules/business-type.rules.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { CreateBrandDto } from '../../dto/create-brand.dto.js';
 import { BrandWithLocations } from '../../interfaces/brand-with-locations.interface.js';
@@ -69,9 +69,7 @@ export class BrandOnboardingService {
     tx: Prisma.TransactionClient,
   ): Promise<BrandStarterData> {
     const template =
-      location.businessType == null
-        ? []
-        : STARTER_CATALOG[location.businessType];
+      businessTypeEntry(location.businessType)?.starterCatalog ?? [];
     // resolveLocationLocale restricted the currency to a supported country's currency.
     const currency = location.currency as CountryCurrency;
     const categories = template.length
