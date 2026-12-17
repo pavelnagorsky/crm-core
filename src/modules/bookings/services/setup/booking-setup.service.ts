@@ -4,14 +4,9 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { assignStaff } from '../../../calendar/rules/assign-staff.js';
 import { lineStaffRequest } from '../../../calendar/rules/line-staff-request.js';
 import { hasSharedStage } from '../../../calendar/rules/stage-layout.js';
-import { PUBLIC_MAX_LINES, PUBLIC_PARTY_MAX } from '../../../calendar/constants/party.constants.js';
-import {
-  assertLineCount,
-  assertPartyAllowed,
-  buildLines,
-  bundlePartySize,
-} from '../../../calendar/rules/booking-lines.js';
-import { PartyLine } from '../../interfaces/party-line.interface.js';
+import { PUBLIC_PARTY_MAX } from '../../../calendar/constants/party.constants.js';
+import { planLines } from '../../../calendar/rules/booking-lines.js';
+import { PartyLine } from '../../../calendar/interfaces/party-line.interface.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -134,7 +129,7 @@ export class BookingSetupService {
           }
         : {};
     return {
-      catalog,
+      catalog: listPrices ? catalog : onlineCatalog(catalog),
       staff,
       products,
       isOnlineBookingAvailable,
@@ -238,29 +233,24 @@ export class BookingSetupService {
     };
   }
 
-  /**
-   * Lines of the selection for `partySize` (docs/booking-party-api.md): a line per person and
-   * service, online at most PUBLIC_PARTY_MAX people.
-   */
+  /** Lines of the public selection (docs/booking-party-api.md). */
   private selectionLines(
     dto: BookingResolveRequestDto,
     bundle: { people: number | null } | undefined,
     selected: readonly { id: string; maxPartySize: number | null }[],
     executionMode: BookingExecutionMode,
   ): PartyLine[] {
-    const lines = buildLines(
-      selected.length,
-      executionMode === BookingExecutionMode.PARALLEL,
-      bundle ? bundlePartySize(bundle.people, dto.partySize) : (dto.partySize ?? 1),
-    ).map((line) => ({ ...line, serviceId: selected[line.service].id }));
-    assertLineCount(lines.length, PUBLIC_MAX_LINES);
-    if (!bundle)
-      assertPartyAllowed(
-        lines,
-        new Map(selected.map((service) => [service.id, service.maxPartySize])),
-        PUBLIC_PARTY_MAX,
-      );
-    return lines;
+    return planLines({
+      services: selected,
+      bundle: bundle
+        ? {
+            people: bundle.people,
+            together: executionMode === BookingExecutionMode.PARALLEL,
+          }
+        : null,
+      partySize: dto.partySize,
+      cabinet: false,
+    });
   }
 
   /** The bundle or the services the request names, from the bookable catalog. */
@@ -638,4 +628,24 @@ export class BookingSetupService {
       promoCode: scheduled.promoCode,
     };
   }
+}
+
+/**
+ * Online a company is at most PUBLIC_PARTY_MAX people: service limits are capped, bigger
+ * bundles are booked only in the cabinet. The cabinet sees every service's own limit.
+ */
+function onlineCatalog(catalog: BookingServiceCatalog): BookingServiceCatalog {
+  return {
+    ...catalog,
+    bundles: catalog.bundles.filter(
+      (bundle) => (bundle.people ?? 1) <= PUBLIC_PARTY_MAX,
+    ),
+    services: catalog.services.map((service) => ({
+      ...service,
+      maxPartySize:
+        service.maxPartySize === null
+          ? null
+          : Math.min(service.maxPartySize, PUBLIC_PARTY_MAX),
+    })),
+  };
 }

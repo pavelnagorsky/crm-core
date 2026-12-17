@@ -724,6 +724,16 @@ describe('PriceBook: promotions and the client discount (docs/pricing-stage4-api
       expect(skipOf(other, 'birthday')).toBe(R.NOT_CLIENT_SHARE);
     });
 
+    it('the client discount goes only to the contact line', () => {
+      const [own, other] = company([], {
+        client: knownClient({ servicesDiscountBp: 500 }),
+      }).lines;
+      expect(own.discount?.kind).toBe(PriceAdjustmentKind.CLIENT_DISCOUNT);
+      expect(own.chargedPrice).toBe(5700);
+      expect(other.discount).toBeNull();
+      expect(other.chargedPrice).toBe(6000);
+    });
+
     it('a new client promotion and a limit per client skip the guest line', () => {
       const fresh = promotionRule('fresh', {}, { clientFilter: PromotionClientFilter.NEW });
       const once = promotionRule('once', { value: 500 }, { usageLimitPerClient: 1 });

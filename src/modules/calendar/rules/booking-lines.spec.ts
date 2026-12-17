@@ -7,6 +7,7 @@ import {
   bundlePartySize,
   clientShares,
   partySizeOf,
+  planLines,
 } from './booking-lines.js';
 
 const notAllowed = expect.objectContaining({
@@ -234,5 +235,80 @@ describe('bundlePartySize', () => {
     expect(() => bundlePartySize(4, 3)).toThrow(notAllowed);
     expect(() => bundlePartySize(4, 5)).toThrow(notAllowed);
     expect(() => bundlePartySize(4, 1)).toThrow(notAllowed);
+  });
+});
+
+describe('planLines', () => {
+  const tooMany = expect.objectContaining({ errorCode: 'BOOKING_TOO_MANY_LINES' });
+  const manicure = { id: 'manicure', maxPartySize: 10 };
+  const pedicure = { id: 'pedicure', maxPartySize: 10 };
+
+  it('a line per person and service, the contact first in every stage', () => {
+    expect(
+      planLines({
+        services: [manicure, pedicure],
+        bundle: null,
+        partySize: 2,
+        cabinet: false,
+      }),
+    ).toEqual([
+      { service: 0, stage: 0, clientShare: true, serviceId: 'manicure' },
+      { service: 0, stage: 0, clientShare: false, serviceId: 'manicure' },
+      { service: 1, stage: 1, clientShare: true, serviceId: 'pedicure' },
+      { service: 1, stage: 1, clientShare: false, serviceId: 'pedicure' },
+    ]);
+  });
+
+  it('online at most PUBLIC_PARTY_MAX people, the cabinet by the service limit', () => {
+    const request = {
+      services: [manicure],
+      bundle: null,
+      partySize: PUBLIC_PARTY_MAX + 1,
+    };
+    expect(() => planLines({ ...request, cabinet: false })).toThrow(notAllowed);
+    expect(planLines({ ...request, cabinet: true })).toHaveLength(PUBLIC_PARTY_MAX + 1);
+  });
+
+  it('a service for one person takes no company', () => {
+    expect(() =>
+      planLines({
+        services: [{ id: 'cut', maxPartySize: null }],
+        bundle: null,
+        partySize: 2,
+        cabinet: true,
+      }),
+    ).toThrow(notAllowed);
+  });
+
+  it('a bundle for N people takes exactly N, its services limits do not apply', () => {
+    const lines = planLines({
+      services: [{ id: 'spa', maxPartySize: null }, { id: 'tea', maxPartySize: null }],
+      bundle: { people: 2, together: true },
+      cabinet: false,
+    });
+    expect(lines).toHaveLength(4);
+    expect(lines.every((line) => line.stage === 0)).toBe(true);
+    expect(() =>
+      planLines({
+        services: [{ id: 'spa', maxPartySize: null }],
+        bundle: { people: 2, together: false },
+        partySize: 3,
+        cabinet: false,
+      }),
+    ).toThrow(notAllowed);
+  });
+
+  it('online at most 24 lines, the cabinet 30', () => {
+    const services = Array.from({ length: 5 }, (_, index) => ({
+      id: `s${index}`,
+      maxPartySize: 10,
+    }));
+    expect(() =>
+      planLines({ services, bundle: null, partySize: 5, cabinet: false }),
+    ).toThrow(tooMany);
+    expect(planLines({ services, bundle: null, partySize: 6, cabinet: true })).toHaveLength(30);
+    expect(() =>
+      planLines({ services, bundle: null, partySize: 7, cabinet: true }),
+    ).toThrow(tooMany);
   });
 });

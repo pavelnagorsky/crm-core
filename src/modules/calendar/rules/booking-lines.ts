@@ -1,6 +1,13 @@
 import { HttpStatus } from '@nestjs/common';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import {
+  BOOKING_MAX_LINES,
+  PUBLIC_MAX_LINES,
+  PUBLIC_PARTY_MAX,
+} from '../constants/party.constants.js';
+import { LinePlanRequest } from '../interfaces/line-plan-request.interface.js';
+import { PartyLine } from '../interfaces/party-line.interface.js';
 import { PlannedLine } from '../interfaces/planned-line.interface.js';
 
 /**
@@ -27,6 +34,54 @@ export function buildLines(
 }
 
 /**
+ * The lines of a selection, checked for its channel (docs/booking-party-api.md): the one place
+ * that turns services or a bundle and `partySize` into lines. A bundle for N people takes
+ * exactly N; services take what each allows (Service.maxPartySize). Online at most
+ * PUBLIC_PARTY_MAX people and PUBLIC_MAX_LINES lines, the cabinet BOOKING_MAX_LINES.
+ */
+export function planLines(request: LinePlanRequest): PartyLine[] {
+  const { services, bundle, cabinet } = request;
+  const size = bundle
+    ? bundlePartySize(bundle.people, request.partySize)
+    : (request.partySize ?? 1);
+  if (!cabinet && size > PUBLIC_PARTY_MAX)
+    throw new AppException(
+      ErrorCode.BOOKING_PARTY_NOT_ALLOWED,
+      HttpStatus.BAD_REQUEST,
+    );
+  const lines = buildLines(services.length, bundle?.together ?? false, size).map(
+    (line) => ({ ...line, serviceId: services[line.service].id }),
+  );
+  // A bundle for N people is the owner's own setting: its services' limits do not apply.
+  if (bundle) assertLineCount(lines.length, lineLimit(cabinet));
+  else assertLinesAllowed(lines, services, cabinet);
+  return lines;
+}
+
+/** The cabinet's own lines, or planned ones: line count and people per service for the channel. */
+export function assertLinesAllowed(
+  lines: readonly { serviceId: string; stage: number }[],
+  services: readonly { id: string; maxPartySize: number | null }[],
+  cabinet: boolean,
+): void {
+  assertLineCount(lines.length, lineLimit(cabinet));
+  assertPartyAllowed(
+    lines,
+    new Map(services.map((service) => [service.id, service.maxPartySize])),
+    cabinet ? null : PUBLIC_PARTY_MAX,
+  );
+}
+
+function lineLimit(cabinet: boolean): number {
+  return cabinet ? BOOKING_MAX_LINES : PUBLIC_MAX_LINES;
+}
+
+/** People of one service in one stage are one group: its first line is the contact's. */
+export function personGroup(line: { serviceId: string; stage: number }): string {
+  return `${line.stage}:${line.serviceId}`;
+}
+
+/**
  * Whose each line is when the cabinet sends lines: the first line of a service in a stage is
  * the contact's, the next ones of the same service in that stage are guests.
  */
@@ -35,7 +90,7 @@ export function clientShares(
 ): boolean[] {
   const seen = new Set<string>();
   return lines.map((line) => {
-    const key = `${line.stage}:${line.serviceId}`;
+    const key = personGroup(line);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -48,7 +103,7 @@ export function partySizeOf(
 ): number {
   const counts = new Map<string, number>();
   for (const line of lines) {
-    const key = `${line.stage}:${line.serviceId}`;
+    const key = personGroup(line);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return Math.max(1, ...counts.values());
@@ -74,7 +129,7 @@ export function assertPartyAllowed(
 ): void {
   const counts = new Map<string, number>();
   for (const line of lines) {
-    const key = `${line.stage}:${line.serviceId}`;
+    const key = personGroup(line);
     const count = (counts.get(key) ?? 0) + 1;
     counts.set(key, count);
     const allowed = Math.min(

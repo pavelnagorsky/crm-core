@@ -12,7 +12,8 @@ export interface QuoteLineRequest {
   outsideBundle?: boolean;
   /**
    * The line of the contact (BookingItem.clientShare). False - a guest of the company: no
-   * abonement and no promotions by client (new client, birthday, per-client limit). Missing: true.
+   * abonement, no client or level discount and no promotions by client (new client, birthday,
+   * per-client limit). Missing: true.
    */
   clientShare?: boolean;
 }

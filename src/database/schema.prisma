@@ -2644,7 +2644,7 @@ model Booking {
 
   startAt       DateTime
   endAt         DateTime
-  /// How many people (docs/booking-party-api.md): the most lines of one stage. CHECK 1..50.
+  /// How many people (docs/booking-party-api.md): the most lines of one service in one stage. CHECK 1..50.
   partySize     Int                  @default(1) @db.SmallInt
   bundleId      String?
 
@@ -3171,8 +3171,8 @@ model BookingItem {
   /// Stage of the visit (docs/booking-stages-api.md): lines of one stage start together, the
   /// next stage starts when the longest line ends. Dense 0..k per booking; CHECK stage >= 0.
   stage                Int                  @db.SmallInt
-  /// The line of the contact (docs/booking-party-api.md); false - a guest of the company. Every
-  /// stage has one; personal prices (abonement, client promotions) go only to these lines.
+  /// The line of the contact (docs/booking-party-api.md); false - a guest of the company. Every service
+  /// of a stage has one; personal prices (abonement, client promotions) go only to these lines.
   clientShare          Boolean              @default(true)
   startAt              DateTime
   endAt                DateTime

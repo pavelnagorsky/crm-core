@@ -1,5 +1,8 @@
 import { AuditEntity, AuditEvent, AuditLog } from '@prisma/client';
 import { AuditRenderer } from './audit.renderer.js';
+import type { Location } from '@prisma/client';
+import { LOCATION_AUDIT_FIELDS } from '../../location/fields/location.fields.js';
+import { diffFields } from '../utils/diff-fields.js';
 
 function log(
   partial: Pick<AuditLog, 'entityType' | 'eventType' | 'payload'>,
@@ -69,7 +72,7 @@ describe('AuditRenderer brand and location lifecycle', () => {
         eventType: AuditEvent.LOCATION_UPDATED,
         payload: {
           changes: [
-            { field: 'businessType', from: 'HAIR_SALON', to: 'BARBERSHOP' },
+            { field: 'businessType', from: 'Парикмахерская', to: 'Барбершоп' },
             { field: 'bookingVisibility', from: 'PUBLIC', to: 'PRIVATE' },
             {
               field: 'isBookingConfirmationRequired',
@@ -185,5 +188,16 @@ describe('AuditRenderer extended history', () => {
     expect(supplier).toContain('ИНН / УНП');
     expect(supplier).toContain('old-tax');
     expect(supplier).toContain('new-tax');
+  });
+
+  it('stores business type changes as registry labels', () => {
+    const changes = diffFields(
+      { businessType: 'HAIR_SALON' } as Location,
+      { businessType: 'BARBERSHOP' } as Location,
+      LOCATION_AUDIT_FIELDS,
+    );
+    expect(changes).toEqual([
+      { field: 'businessType', from: 'Парикмахерская', to: 'Барбершоп' },
+    ]);
   });
 });

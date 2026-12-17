@@ -6,6 +6,7 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { hasStaffOverlap } from '../../../calendar/rules/has-staff-overlap.js';
+import { stageIntervals } from '../../../calendar/rules/stage-layout.js';
 import { resolveItemStaffAssignments } from '../../../calendar/rules/resolve-item-staff-assignments.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { LocationService } from '../../../location/services/location.service.js';
@@ -296,6 +297,7 @@ export class BookingRescheduleService {
         data: {
           staffId: item.staffId,
           staffName: item.staffName,
+          stage: item.stage,
           startAt: item.startAt,
           endAt: item.endAt,
         },
@@ -303,41 +305,22 @@ export class BookingRescheduleService {
     }
   }
 
-  /**
-   * A custom end: every stage gets a share of the interval by its length (its longest line),
-   * every line of a stage takes the whole stage interval, the last stage ends at `endAt`.
-   */
+  /** A custom end: stages share the interval by their length (docs/booking-stages-api.md). */
   private manualIntervalItems(
     old: BookingWithItems,
     startAt: Date,
     endAt: Date,
   ): BookingWithItems['items'] {
     const items = [...old.items].sort((a, b) => a.sortOrder - b.sortOrder);
-    const stageSpans: number[] = [];
-    for (const item of items)
-      stageSpans[item.stage] = Math.max(
-        stageSpans[item.stage] ?? 0,
-        this.itemSpanMs(item),
-      );
-    const totalSpan = stageSpans.reduce((sum, span) => sum + span, 0);
-    const totalActual = endAt.getTime() - startAt.getTime();
-    const bounds: { startAt: Date; endAt: Date }[] = [];
-    let cursor = startAt.getTime();
-    for (let stage = 0; stage < stageSpans.length; stage += 1) {
-      const stageEnd =
-        stage === stageSpans.length - 1
-          ? endAt.getTime()
-          : cursor + Math.round((totalActual * stageSpans[stage]) / totalSpan);
-      if (stageEnd <= cursor) {
-        throw new AppException(
-          ErrorCode.BOOKING_INVALID_INTERVAL,
-          HttpStatus.BAD_REQUEST,
-        );
-      }
-      bounds.push({ startAt: new Date(cursor), endAt: new Date(stageEnd) });
-      cursor = stageEnd;
-    }
-    return items.map((item) => ({ ...item, ...bounds[item.stage] }));
+    const intervals = stageIntervals(
+      items.map((item) => ({
+        stage: item.stage,
+        durationMinutes: this.itemSpanMs(item) / 60_000,
+      })),
+      startAt,
+      endAt,
+    );
+    return items.map((item, index) => ({ ...item, ...intervals[index] }));
   }
 
   private itemSpanMs(item: BookingWithItems['items'][number]): number {

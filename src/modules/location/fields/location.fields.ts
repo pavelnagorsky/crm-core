@@ -1,10 +1,18 @@
-import type { Location, Prisma } from '@prisma/client';
+import type { BusinessType, Location, Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import type { FieldDescriptor } from '../../audit/interfaces/field-descriptor.interface.js';
+import { defaultFormat } from '../../audit/utils/diff-fields.js';
+import { businessTypeEntry } from '../rules/business-type.rules.js';
 
 export const LOCATION_AUDIT_FIELDS: FieldDescriptor<Location>[] = [
   { key: 'name' },
-  { key: 'businessType' },
+  {
+    key: 'businessType',
+    // Labels live in the business type registry, not in the audit locale.
+    format: (value) =>
+      businessTypeEntry(value as BusinessType | null)?.label ??
+      defaultFormat(value),
+  },
   { key: 'city' },
   { key: 'addressLine' },
   { key: 'phone' },

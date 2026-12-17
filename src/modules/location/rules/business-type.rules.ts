@@ -1,6 +1,7 @@
 import { BusinessType, LocationFeature } from '@prisma/client';
 import { BUSINESS_TYPES } from '../constants/business-types.constants.js';
 import { BusinessTypeEntry } from '../interfaces/business-type-entry.interface.js';
+import { validateFeatures } from './location-features.rules.js';
 
 const ENTRIES = new Map(BUSINESS_TYPES.map((entry) => [entry.code, entry]));
 
@@ -16,4 +17,12 @@ export function presetFeatures(
   code: BusinessType | null | undefined,
 ): LocationFeature[] {
   return [...(businessTypeEntry(code)?.features ?? [LocationFeature.PEOPLE])];
+}
+
+/** Features of a new location: the ones the form sent, else the preset of its business type; checked. */
+export function newLocationFeatures(
+  features: readonly LocationFeature[] | undefined,
+  code: BusinessType | null | undefined,
+): LocationFeature[] {
+  return validateFeatures(features ?? presetFeatures(code));
 }

@@ -1,7 +1,7 @@
 # Этапы записи: API
 
 Дата: 2026-12-17. Техпроект: `docs/companies-groups-tech.md`, раздел 3 и шаг 1 раздела 14. Продукт:
-`crm-frontend/docs/verticals-plan/03-kompanii-i-gruppy.md`, раздел 2.1.
+`crm-frontend/docs/verticals-plan/03-pary-i-gruppy.md`, раздел 2.1.
 
 ## 1. Правило
 

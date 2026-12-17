@@ -186,7 +186,7 @@ export class BookingsController {
   })
   @ApiConflictResponse({
     description:
-      'BOOKING_NO_STAFF_AVAILABLE: no qualified staff member is free for a service (with isCustomTime: nobody performs it, or a parallel bundle has fewer distinct qualified staff than services). BOOKING_SLOT_UNAVAILABLE: the slot was taken while saving (never with isCustomTime). PRICE_CHANGED { expectedTotal, total, items, promoCode }: the services total differs from expectedTotal (a price changed, or a staff member of preferredStaffIds is no longer free and the rule gave one with another price). BOOKING_STAFF_CHANGED, same payload: a staff member of preferredStaffIds is no longer free and the rule gave another at the same total. With payment: the payment errors of PUT bookings/:id/payment, PAYMENT_TRACKING_DISABLED included (nothing is created)',
+      'BOOKING_NO_STAFF_AVAILABLE: no qualified staff member is free for a line (with isCustomTime: nobody performs it, or a stage has fewer distinct qualified staff than lines: a parallel bundle, a company). BOOKING_SLOT_UNAVAILABLE: the slot was taken while saving (never with isCustomTime). PRICE_CHANGED { expectedTotal, total, items, promoCode }: the services total differs from expectedTotal (a price changed, or a staff member of preferredStaffIds is no longer free and the rule gave one with another price). BOOKING_STAFF_CHANGED, same payload: a staff member of preferredStaffIds is no longer free and the rule gave another at the same total. With payment: the payment errors of PUT bookings/:id/payment, PAYMENT_TRACKING_DISABLED included (nothing is created)',
   })
   @ApiForbiddenResponse({
     description:

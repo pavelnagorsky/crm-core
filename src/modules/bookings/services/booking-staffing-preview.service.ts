@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { BookingExecutionMode } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
-import { modeStages, stageLayout } from '../../calendar/rules/stage-layout.js';
+import { buildLines } from '../../calendar/rules/booking-lines.js';
+import { stageLayout } from '../../calendar/rules/stage-layout.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
@@ -94,10 +95,10 @@ export class BookingStaffingPreviewService {
       bundleId !== null &&
       (await this.catalog.resolveBundleForAvailability(locationId, bundleId))
         .executionMode === BookingExecutionMode.PARALLEL;
-    const stages = modeStages(found.length, together);
-    const services = found.map((service, index) => ({
-      ...service,
-      stage: stages[index],
+    // One person: buildLines keeps the services in order, a line each.
+    const services = buildLines(found.length, together, 1).map((line) => ({
+      ...found[line.service],
+      stage: line.stage,
       clientShare: true,
     }));
     return {

@@ -144,6 +144,7 @@ describe('Client booking changes', () => {
         data: {
           staffId: 'anna',
           staffName: 'Anna',
+          stage: 0,
           startAt: new Date('2026-10-29T11:00:00Z'),
           endAt: new Date('2026-10-29T12:00:00Z'),
         },

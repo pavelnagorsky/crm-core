@@ -7,7 +7,7 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { assignStaff } from '../../calendar/rules/assign-staff.js';
 import { lineStaffRequest } from '../../calendar/rules/line-staff-request.js';
-import { stageLayout } from '../../calendar/rules/stage-layout.js';
+import { stageIntervals } from '../../calendar/rules/stage-layout.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { PriceBook } from '../../pricing/engine/price-book.js';
 import { VisitTime } from '../../pricing/engine/interfaces/visit-time.interface.js';
@@ -424,52 +424,19 @@ export class BookingSchedulingService {
     return new Map(counts.map((row) => [row.staffId, row._count.id]));
   }
 
-  /**
-   * Line intervals by stages (docs/booking-stages-api.md): a stage starts when the longest line
-   * of the one before ends. With a custom end every stage gets a share of the visit by its
-   * length and its lines take the whole stage interval; the last stage ends at `customEndAt`.
-   */
+  /** Line intervals by stages (docs/booking-stages-api.md); a custom end splits the visit. */
   private intervals(
     services: BookingLineSnapshot[],
     startAt: Date,
     customEndAt: Date | null,
   ): { startAt: Date; endAt: Date }[] {
-    const lines = services.map((service) => ({
-      stage: service.stage,
-      durationMinutes: service.durationMinutes + service.bufferMinutes,
-    }));
-    const { offsets, envelope } = stageLayout(lines);
-    const at = (minutes: number) =>
-      new Date(startAt.getTime() + minutes * 60_000);
-    if (!customEndAt)
-      return lines.map((line) => ({
-        startAt: at(offsets[line.stage]),
-        endAt: at(offsets[line.stage] + line.durationMinutes),
-      }));
-
-    const totalActualMs = customEndAt.getTime() - startAt.getTime();
-    if (totalActualMs <= 0)
-      throw new AppException(
-        ErrorCode.BOOKING_INVALID_INTERVAL,
-        HttpStatus.BAD_REQUEST,
-      );
-    const envelopeMs = envelope * 60_000;
-    const bounds: { startAt: Date; endAt: Date }[] = [];
-    let cursor = startAt.getTime();
-    offsets.forEach((offset, stage) => {
-      const stageMs = ((offsets[stage + 1] ?? envelope) - offset) * 60_000;
-      const stageEnd =
-        stage === offsets.length - 1
-          ? customEndAt.getTime()
-          : cursor + Math.round((totalActualMs * stageMs) / envelopeMs);
-      if (stageEnd <= cursor)
-        throw new AppException(
-          ErrorCode.BOOKING_INVALID_INTERVAL,
-          HttpStatus.BAD_REQUEST,
-        );
-      bounds.push({ startAt: new Date(cursor), endAt: new Date(stageEnd) });
-      cursor = stageEnd;
-    });
-    return lines.map((line) => bounds[line.stage]);
+    return stageIntervals(
+      services.map((service) => ({
+        stage: service.stage,
+        durationMinutes: service.durationMinutes + service.bufferMinutes,
+      })),
+      startAt,
+      customEndAt,
+    ).map(({ startAt: start, endAt }) => ({ startAt: start, endAt }));
   }
 }

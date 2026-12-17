@@ -18,6 +18,7 @@ import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.
 import { ManualBookingItemDto } from './manual-booking-item.dto.js';
 import { PromoCodeField } from '../decorators/promo-code-field.decorator.js';
 import { ManualBookingProductDto } from './manual-booking-product.dto.js';
+import { BOOKING_MAX_LINES } from '../../calendar/constants/party.constants.js';
 
 export class BookingPricingRequestDto {
   @ApiProperty({
@@ -106,7 +107,7 @@ export class BookingPricingRequestDto {
   @IsOptional()
   @IsArray()
   @ArrayNotEmpty()
-  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ArrayMaxSize(BOOKING_MAX_LINES)
   @ValidateNested({ each: true })
   @Type(() => ManualBookingItemDto)
   items?: ManualBookingItemDto[];
@@ -162,4 +163,18 @@ export class BookingPricingRequestDto {
 
   @PartySize()
   partySize?: number;
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    isArray: true,
+    required: false,
+    description:
+      'Per line in the services order, as in POST bookings: the staff member shown with the slot (available-slots staffIds). Lines without a named staff member take this one first when free, as creation does, so a company of several people gets the price the booking gets.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(BOOKING_MAX_LINES)
+  @IsUUID(undefined, { each: true })
+  preferredStaffIds?: string[];
 }

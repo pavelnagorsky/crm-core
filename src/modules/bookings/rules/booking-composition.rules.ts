@@ -2,7 +2,8 @@ import { HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { normalizeStages } from '../../calendar/rules/stage-layout.js';
+import { personGroup } from '../../calendar/rules/booking-lines.js';
+import { stageIntervals } from '../../calendar/rules/stage-layout.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { BookingServiceSnapshot } from '../interfaces/booking-service-snapshot.interface.js';
@@ -186,27 +187,15 @@ export function composeBookingItems(
  * together and keep their lengths, the next stage starts when the longest one ends.
  */
 function closeUp(items: readonly Item[], startAt: Date): Item[] {
-  const stages = normalizeStages(items.map((item) => item.stage));
-  const stageStarts: number[] = [];
-  let cursor = startAt.getTime();
-  for (let stage = 0; stage <= Math.max(-1, ...stages); stage += 1) {
-    stageStarts.push(cursor);
-    cursor = Math.max(
-      cursor,
-      ...items
-        .filter((_, index) => stages[index] === stage)
-        .map((item) => cursor + item.endAt.getTime() - item.startAt.getTime()),
-    );
-  }
-  return items.map((item, index) => {
-    const start = stageStarts[stages[index]];
-    return {
-      ...item,
-      stage: stages[index],
-      startAt: new Date(start),
-      endAt: new Date(start + item.endAt.getTime() - item.startAt.getTime()),
-    };
-  });
+  const intervals = stageIntervals(
+    items.map((item) => ({
+      stage: item.stage,
+      durationMinutes: (item.endAt.getTime() - item.startAt.getTime()) / 60_000,
+    })),
+    startAt,
+    null,
+  );
+  return items.map((item, index) => ({ ...item, ...intervals[index] }));
 }
 
 /** An added item before it is priced: the price layers come from the repricing. */
@@ -256,12 +245,10 @@ function newItem(
 function assertClientShareKept(
   kept: readonly Pick<Item, 'serviceId' | 'stage' | 'clientShare'>[],
 ): void {
-  const key = (item: Pick<Item, 'serviceId' | 'stage'>) =>
-    `${item.stage}:${item.serviceId}`;
   const owned = new Set(
-    kept.filter((item) => item.clientShare).map(key),
+    kept.filter((item) => item.clientShare).map(personGroup),
   );
-  if (kept.some((item) => !item.clientShare && !owned.has(key(item))))
+  if (kept.some((item) => !item.clientShare && !owned.has(personGroup(item))))
     throw new AppException(
       ErrorCode.BOOKING_CLIENT_SHARE_REQUIRED,
       HttpStatus.CONFLICT,

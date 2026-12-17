@@ -9,6 +9,7 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { PriceRuleRecord } from '../interfaces/price-rule-record.interface.js';
 import { PromotionConditionsInput } from '../interfaces/promotion-conditions-input.interface.js';
+import { russianPlural } from '../../../shared/i18n/russian-plural.js';
 
 const MINUTES_PER_HOUR = 60;
 const MINUTES_PER_DAY = 1440;
@@ -66,16 +67,6 @@ function productsOnly(input: PromotionConditionsInput): boolean {
     !input.appliesToAllServices &&
     !input.targets.some((target) => !isProduct(target) && !target.excluded)
   );
-}
-
-/** Russian plural: one (1, 21), few (2-4, 22-24), many (0, 5-20, 25...). */
-function plural(count: number, one: string, few: string, many: string): string {
-  const tens = count % 100;
-  const units = count % 10;
-  if (tens >= 11 && tens <= 14) return many;
-  if (units === 1) return one;
-  if (units >= 2 && units <= 4) return few;
-  return many;
 }
 
 /** "40.00" -> "40", "12.50" -> "12,5", "0.05" -> "0,05". */
@@ -215,13 +206,13 @@ function visitDatesLine(input: PromotionConditionsInput): string | null {
 export function durationText(minutes: number): string {
   if (minutes > 0 && minutes % MINUTES_PER_DAY === 0) {
     const days = minutes / MINUTES_PER_DAY;
-    return `${days} ${plural(days, 'день', 'дня', 'дней')}`;
+    return `${days} ${russianPlural(days, 'день', 'дня', 'дней')}`;
   }
   if (minutes > 0 && minutes % MINUTES_PER_HOUR === 0) {
     const hours = minutes / MINUTES_PER_HOUR;
-    return `${hours} ${plural(hours, 'час', 'часа', 'часов')}`;
+    return `${hours} ${russianPlural(hours, 'час', 'часа', 'часов')}`;
   }
-  return `${minutes} ${plural(minutes, 'минута', 'минуты', 'минут')}`;
+  return `${minutes} ${russianPlural(minutes, 'минута', 'минуты', 'минут')}`;
 }
 
 /** "Записаться можно с 1 по 30 ноября", "Записаться можно до 30 ноября". */
@@ -255,14 +246,14 @@ function durationGenitive(minutes: number): string {
     hour: ['часа', 'часов'],
     minute: ['минуты', 'минут'],
   }[unit];
-  return `${count} ${plural(count, one, many, many)}`;
+  return `${count} ${russianPlural(count, one, many, many)}`;
 }
 
 /** After "за": "1 день", "2 часа", "1 минуту". */
 function durationAccusative(minutes: number): string {
   const [count, unit] = durationParts(minutes);
   return unit === 'minute'
-    ? `${count} ${plural(count, 'минуту', 'минуты', 'минут')}`
+    ? `${count} ${russianPlural(count, 'минуту', 'минуты', 'минут')}`
     : durationText(minutes);
 }
 
@@ -287,7 +278,7 @@ function clientLine(input: PromotionConditionsInput): string | null {
   if (input.clientFilter === PromotionClientFilter.BIRTHDAY) {
     const days = input.birthdayWindowDays ?? 0;
     if (days === 0) return 'В день рождения';
-    return `В течение ${days} ${plural(days, 'дня', 'дней', 'дней')} до и после дня рождения`;
+    return `В течение ${days} ${russianPlural(days, 'дня', 'дней', 'дней')} до и после дня рождения`;
   }
   return null;
 }
@@ -314,7 +305,7 @@ function limitLines(input: PromotionConditionsInput): string[] {
     lines.push(
       times === 1
         ? `Один раз${period} на клиента`
-        : `Не больше ${times} ${plural(times, 'раза', 'раз', 'раз')}${period} на клиента`,
+        : `Не больше ${times} ${russianPlural(times, 'раза', 'раз', 'раз')}${period} на клиента`,
     );
   }
   if (input.usageLimitTotal !== null && input.usageCount !== null) {

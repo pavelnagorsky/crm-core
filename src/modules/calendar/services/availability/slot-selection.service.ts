@@ -8,18 +8,8 @@ import { StaffService } from '../../../staff/services/staff.service.js';
 import { AvailableSlotsRequestDto } from '../../dto/available-slots-request.dto.js';
 import { CalendarSlotCandidate } from '../../interfaces/calendar-slot-candidate.interface.js';
 import { CalendarSlotSelection } from '../../interfaces/calendar-slot-selection.interface.js';
-import {
-  BOOKING_MAX_LINES,
-  PUBLIC_MAX_LINES,
-  PUBLIC_PARTY_MAX,
-} from '../../constants/party.constants.js';
 import { PlannedLine } from '../../interfaces/planned-line.interface.js';
-import {
-  assertLineCount,
-  assertPartyAllowed,
-  buildLines,
-  bundlePartySize,
-} from '../../rules/booking-lines.js';
+import { planLines } from '../../rules/booking-lines.js';
 import { lineStaffRequest } from '../../rules/line-staff-request.js';
 
 /** Item key of a request without services (free starts only). */
@@ -121,11 +111,15 @@ export class SlotSelectionService {
         dto.bundleId,
       );
       const services = bundle.items.map((item) => item.service);
-      const lines = buildLines(
-        services.length,
-        bundle.executionMode === BookingExecutionMode.PARALLEL,
-        bundlePartySize(bundle.people, dto.partySize),
-      );
+      const lines = planLines({
+        services,
+        bundle: {
+          people: bundle.people,
+          together: bundle.executionMode === BookingExecutionMode.PARALLEL,
+        },
+        partySize: dto.partySize,
+        cabinet: manual,
+      });
       return this.selection(locationId, dto, manual, services, lines);
     }
 
@@ -140,15 +134,12 @@ export class SlotSelectionService {
       locationId,
       serviceIds,
     );
-    const lines = buildLines(ordered.length, false, dto.partySize ?? 1);
-    assertPartyAllowed(
-      lines.map((line) => ({
-        serviceId: ordered[line.service].id,
-        stage: line.stage,
-      })),
-      new Map(ordered.map((service) => [service.id, service.maxPartySize])),
-      manual ? null : PUBLIC_PARTY_MAX,
-    );
+    const lines = planLines({
+      services: ordered,
+      bundle: null,
+      partySize: dto.partySize,
+      cabinet: manual,
+    });
     return this.selection(locationId, dto, manual, ordered, lines);
   }
 
@@ -164,7 +155,6 @@ export class SlotSelectionService {
     }[],
     lines: readonly PlannedLine[],
   ): Promise<CalendarSlotSelection> {
-    assertLineCount(lines.length, manual ? BOOKING_MAX_LINES : PUBLIC_MAX_LINES);
     const staffLines = lines.map((line) => ({
       serviceId: services[line.service].id,
       stage: line.stage,

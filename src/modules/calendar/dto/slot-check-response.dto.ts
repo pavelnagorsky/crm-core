@@ -6,7 +6,7 @@ export class SlotCheckResponseDto {
   @ApiProperty({
     type: Boolean,
     description:
-      'Whether the visit fits: every service has a free qualified staff member (distinct ones for a parallel bundle)',
+      'Whether the visit fits: every line has a free qualified staff member, distinct ones for lines of one stage (a parallel bundle, a company)',
   })
   available: boolean;
 
@@ -15,7 +15,7 @@ export class SlotCheckResponseDto {
     enumName: 'SlotConflictReason',
     nullable: true,
     description:
-      'Null when available. BOOKING / BLOCK / NO_SHIFT / OUTSIDE_SCHEDULE: the first obstacle of the one staff member who could take the first service nobody can take. NO_STAFF: several staff members could take that service and none is free, nobody performs it, or every service has a free staff member but no team of distinct staff can be formed (parallel bundle)',
+      'Null when available. BOOKING / BLOCK / NO_SHIFT / OUTSIDE_SCHEDULE: the first obstacle of the one staff member who could take the first service nobody can take. NO_STAFF: several staff members could take that service and none is free, nobody performs it, or every service has a free staff member but no team of distinct staff can be formed for a stage (parallel bundle, company)',
   })
   reason: SlotConflictReason | null;
 

@@ -13,6 +13,7 @@ import {
   JSON_OBJECT_ARRAY_MAX_LENGTH,
 } from '../../../shared/transforms/json-object-array.transform.js';
 import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';
+import { BOOKING_MAX_LINES } from '../constants/party.constants.js';
 import { BookingItemStaffAssignmentDto } from '../../bookings/dto/booking-item-staff-assignment.dto.js';
 import { IsDateRangeValid } from '../../staff/decorators/is-date-range-valid.decorator.js';
 import { AvailableSlotsRequestDto } from './available-slots-request.dto.js';
@@ -29,10 +30,10 @@ export class ManualAvailableSlotsRequestDto extends AvailableSlotsRequestDto {
   })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ArrayMaxSize(BOOKING_MAX_LINES)
   @ArrayUnique((item: BookingItemStaffAssignmentDto) => item?.bookingItemId)
   @ValidateNested({ each: true })
-  @JsonObjectArray(BookingItemStaffAssignmentDto, MULTI_SERVICE_MAX_ITEMS)
+  @JsonObjectArray(BookingItemStaffAssignmentDto, BOOKING_MAX_LINES)
   itemStaffAssignments?: BookingItemStaffAssignmentDto[];
 
   @ApiProperty({
@@ -88,7 +89,7 @@ export class ManualAvailableSlotsRequestDto extends AvailableSlotsRequestDto {
   @IsOptional()
   @ToArray()
   @IsArray()
-  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ArrayMaxSize(BOOKING_MAX_LINES)
   @ArrayUnique()
   @IsUUID(undefined, { each: true })
   removeItemIds?: string[];

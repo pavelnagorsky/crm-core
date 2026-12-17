@@ -7,7 +7,8 @@ import { FieldDescriptor } from '../interfaces/field-descriptor.interface.js';
  */
 export type FieldType = 'date' | 'datetime' | 'walltime';
 
-const defaultFormat = (v: unknown): string => {
+/** A stored value as audit text; a descriptor's own `format` may fall back to it. */
+export const defaultFormat = (v: unknown): string => {
   if (v == null) return '—';
   if (v instanceof Date) return v.toISOString();
   return String(v);

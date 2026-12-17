@@ -9,16 +9,9 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { lineStaffRequest } from '../../calendar/rules/line-staff-request.js';
 import { assertDenseStages } from '../../calendar/rules/stage-layout.js';
 import {
-  BOOKING_MAX_LINES,
-  PUBLIC_MAX_LINES,
-  PUBLIC_PARTY_MAX,
-} from '../../calendar/constants/party.constants.js';
-import {
-  assertLineCount,
-  assertPartyAllowed,
-  buildLines,
-  bundlePartySize,
+  assertLinesAllowed,
   clientShares,
+  planLines,
 } from '../../calendar/rules/booking-lines.js';
 import { priceLine, sumPrices } from '../../../shared/money/line-pricing.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -222,12 +215,15 @@ export class BookingSelectionService {
           ErrorCode.BOOKING_SERVICE_NOT_FOUND,
           HttpStatus.NOT_FOUND,
         );
-      const lines = buildLines(
-        bundle.items.length,
-        bundle.executionMode === PrismaBookingExecutionMode.PARALLEL,
-        bundlePartySize(bundle.people, dto.partySize),
-      );
-      assertLineCount(lines.length, cabinet ? BOOKING_MAX_LINES : PUBLIC_MAX_LINES);
+      const lines = planLines({
+        services: bundle.items.map((item) => item.service),
+        bundle: {
+          people: bundle.people,
+          together: bundle.executionMode === PrismaBookingExecutionMode.PARALLEL,
+        },
+        partySize: dto.partySize,
+        cabinet,
+      });
       return {
         bundleId: bundle.id,
         bundleTitle: bundle.title,
@@ -246,6 +242,12 @@ export class BookingSelectionService {
     }
 
     const manualItems = this.manualItems(dto);
+    // Explicit lines carry their people themselves: a party size with them would be lost.
+    if (manualItems.length > 0 && (dto.partySize ?? 1) > 1)
+      throw new AppException(
+        ErrorCode.BOOKING_SELECTION_CONFLICT,
+        HttpStatus.BAD_REQUEST,
+      );
     const serviceIds = manualItems.length
       ? manualItems.map((item) => item.serviceId)
       : dto.serviceIds?.length
@@ -265,17 +267,11 @@ export class BookingSelectionService {
     );
     const lines = manualItems.length
       ? this.manualLines(manualItems)
-      : buildLines(services.length, false, dto.partySize ?? 1).map((line) => ({
-          ...line,
-          serviceId: services[line.service].id,
-        }));
-    assertDenseStages(lines.map((line) => line.stage));
-    assertLineCount(lines.length, cabinet ? BOOKING_MAX_LINES : PUBLIC_MAX_LINES);
-    assertPartyAllowed(
-      lines,
-      new Map(services.map((service) => [service.id, service.maxPartySize])),
-      cabinet ? null : PUBLIC_PARTY_MAX,
-    );
+      : planLines({ services, bundle: null, partySize: dto.partySize, cabinet });
+    if (manualItems.length) {
+      assertDenseStages(lines.map((line) => line.stage));
+      assertLinesAllowed(lines, services, cabinet);
+    }
     return {
       bundleId: null,
       bundleTitle: null,
@@ -510,6 +506,7 @@ export class BookingSelectionService {
       allowConflicts: isCustomTime,
       onlineOnly: !access.cabinet,
       preferredStaffId: access.ownStaffId,
+      preferredStaffIds: dto.preferredStaffIds,
       staffRule: location.anyStaffRule,
       pricingContext: context,
     };

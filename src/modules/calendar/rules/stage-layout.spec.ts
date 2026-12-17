@@ -1,5 +1,3 @@
-import { BookingSchedulingService } from '../../bookings/services/booking-scheduling.service.js';
-import { BookingLineSnapshot } from '../../bookings/interfaces/booking-line-snapshot.interface.js';
 import { SlotEngine } from '../calculators/slot-engine.js';
 import { AvailabilityWindow } from '../interfaces/availability-window.interface.js';
 import { assignStaff } from './assign-staff.js';
@@ -7,6 +5,7 @@ import {
   assertDenseStages,
   hasSharedStage,
   normalizeStages,
+  stageIntervals,
   stageLayout,
 } from './stage-layout.js';
 
@@ -145,16 +144,15 @@ describe('Staff by stage', () => {
 });
 
 describe('Order of lines inside a stage', () => {
-  const lines: BookingLineSnapshot[] = [
-    { id: 'a', title: 'A', durationMinutes: 60, bufferMinutes: 0, stage: 0, clientShare: true },
-    { id: 'b', title: 'B', durationMinutes: 30, bufferMinutes: 10, stage: 0, clientShare: true },
-    { id: 'c', title: 'C', durationMinutes: 45, bufferMinutes: 0, stage: 0, clientShare: true },
-    { id: 'd', title: 'D', durationMinutes: 30, bufferMinutes: 0, stage: 1, clientShare: true },
+  const lines = [
+    { id: 'a', stage: 0, durationMinutes: 60 },
+    { id: 'b', stage: 0, durationMinutes: 40 },
+    { id: 'c', stage: 0, durationMinutes: 45 },
+    { id: 'd', stage: 1, durationMinutes: 30 },
   ];
   const startAt = new Date('2026-12-21T07:00:00.000Z');
-  const scheduling = new BookingSchedulingService(null!, null!, null!, null!, null!);
-  const intervalsById = (order: BookingLineSnapshot[], customEndAt: Date | null) => {
-    const intervals = scheduling['intervals'](order, startAt, customEndAt);
+  const intervalsById = (order: typeof lines, endAt: Date | null) => {
+    const intervals = stageIntervals(order, startAt, endAt);
     return new Map(order.map((line, index) => [line.id, intervals[index]]));
   };
 
@@ -210,5 +208,52 @@ describe('Order of lines inside a stage', () => {
         expect(new Set(team.values())).toEqual(new Set(expectedTeam.values()));
       }
     }
+  });
+});
+
+describe('stageIntervals', () => {
+  const startAt = new Date('2026-12-21T07:00:00.000Z');
+  const at = (minutes: number) => new Date(startAt.getTime() + minutes * 60_000);
+
+  it('makes sparse stages dense and keeps line lengths', () => {
+    expect(
+      stageIntervals(
+        [
+          { stage: 0, durationMinutes: 60 },
+          { stage: 0, durationMinutes: 30 },
+          { stage: 3, durationMinutes: 45 },
+        ],
+        startAt,
+        null,
+      ),
+    ).toEqual([
+      { stage: 0, startAt: at(0), endAt: at(60) },
+      { stage: 0, startAt: at(0), endAt: at(30) },
+      { stage: 1, startAt: at(60), endAt: at(105) },
+    ]);
+  });
+
+  it('shares a custom end by stage length, the lines take the whole stage', () => {
+    expect(
+      stageIntervals(
+        [
+          { stage: 0, durationMinutes: 60 },
+          { stage: 0, durationMinutes: 30 },
+          { stage: 2, durationMinutes: 60 },
+        ],
+        startAt,
+        at(60),
+      ),
+    ).toEqual([
+      { stage: 0, startAt: at(0), endAt: at(30) },
+      { stage: 0, startAt: at(0), endAt: at(30) },
+      { stage: 1, startAt: at(30), endAt: at(60) },
+    ]);
+  });
+
+  it('refuses an end not after the start', () => {
+    expect(() =>
+      stageIntervals([{ stage: 0, durationMinutes: 60 }], startAt, startAt),
+    ).toThrow();
   });
 });

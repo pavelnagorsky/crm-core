@@ -97,7 +97,7 @@ export class ManualCreateBookingDto extends CreateBookingDto {
   @IsOptional()
   @IsArray()
   @ArrayNotEmpty()
-  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ArrayMaxSize(BOOKING_MAX_LINES)
   @ValidateNested({ each: true })
   @Type(() => ManualBookingItemDto)
   items?: ManualBookingItemDto[];

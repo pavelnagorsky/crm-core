@@ -258,3 +258,16 @@ describe('BookingSelectionService products of the booking window', () => {
     });
   });
 });
+
+describe('BookingSelectionService lines of a company', () => {
+  it('refuses cabinet lines with a party size: the lines carry their people', async () => {
+    const { selection } = setup();
+    await expect(
+      selection.resolveForBooking(
+        'location-1',
+        { items: [{ serviceId: 'cut', stage: 0 }], partySize: 2 },
+        true,
+      ),
+    ).rejects.toMatchObject({ errorCode: 'BOOKING_SELECTION_CONFLICT' });
+  });
+});

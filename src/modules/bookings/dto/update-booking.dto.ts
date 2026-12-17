@@ -24,6 +24,7 @@ import regularExpressions from '../../../shared/regular-expressions.js';
 import { CanonicalAmount } from '../../../shared/transforms/canonical-amount.transform.js';
 import { BookingRepricingMode } from '../enums/booking-repricing-mode.enum.js';
 import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';
+import { BOOKING_MAX_LINES } from '../../calendar/constants/party.constants.js';
 import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
 import { IsPhone } from '../../../shared/decorators/is-phone.decorator.js';
 import { UpdateBookingItemPriceDto } from './update-booking-item-price.dto.js';
@@ -46,7 +47,7 @@ export class UpdateBookingDto {
   })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ArrayMaxSize(BOOKING_MAX_LINES)
   @ArrayUnique((item: BookingItemStaffAssignmentDto) => item?.bookingItemId)
   @ValidateNested({ each: true })
   @Type(() => BookingItemStaffAssignmentDto)
@@ -154,7 +155,7 @@ export class UpdateBookingDto {
   @IsOptional()
   @IsArray()
   @ArrayNotEmpty()
-  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ArrayMaxSize(BOOKING_MAX_LINES)
   @ArrayUnique((item: UpdateBookingItemPriceDto) => item.id)
   @ValidateNested({ each: true })
   @Type(() => UpdateBookingItemPriceDto)
@@ -180,11 +181,11 @@ export class UpdateBookingDto {
     isArray: true,
     required: false,
     description:
-      'Saved items to remove. Any item may go, at least one service stays (400 BOOKING_ITEMS_REQUIRED). Removing a service of a bundle breaks the bundle: the rest are priced by regular prices; removing all of them removes the bundle. A sequential visit closes up from its start. A COMPLETED item written off an abonement: 409 BOOKING_ITEM_ON_ABONEMENT. Needs expectedTotal. Unknown item: 404 BOOKING_ITEM_NOT_FOUND.',
+      'Saved items to remove. Any item may go, at least one service stays (400 BOOKING_ITEMS_REQUIRED). A contact line (clientShare) goes only with the guest lines of its service in its stage, else 409 BOOKING_CLIENT_SHARE_REQUIRED (docs/booking-party-api.md). Removing a service of a bundle breaks the bundle: the rest are priced by regular prices; removing all of them removes the bundle. The stages left close up from the visit start. A COMPLETED item written off an abonement: 409 BOOKING_ITEM_ON_ABONEMENT. Needs expectedTotal. Unknown item: 404 BOOKING_ITEM_NOT_FOUND.',
   })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ArrayMaxSize(BOOKING_MAX_LINES)
   @ArrayUnique()
   @IsUUID(undefined, { each: true })
   removeItemIds?: string[];

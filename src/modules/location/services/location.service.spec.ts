@@ -657,7 +657,7 @@ describe('LocationService locale and business type', () => {
               }),
               expect.objectContaining({
                 field: 'businessType',
-                from: BusinessType.BEAUTY_SALON,
+                from: 'Салон красоты',
               }),
               { field: 'slotIntervalMinutes', from: '30', to: '15' },
               {

@@ -41,7 +41,7 @@ import {
   pickLocationBookingSlug,
 } from '../rules/location-booking-slug.js';
 import { paymentTrackingPatch } from '../rules/payment-tracking-switch.js';
-import { presetFeatures } from '../rules/business-type.rules.js';
+import { newLocationFeatures } from '../rules/business-type.rules.js';
 import {
   featureChanges,
   validateFeatures,
@@ -79,8 +79,9 @@ export class LocationService {
         data: {
           ...dto,
           ...locale,
-          features: validateFeatures(
-            dto.features ?? presetFeatures(dto.businessType),
+          features: newLocationFeatures(
+            dto.features,
+            dto.businessType,
           ),
           brandId,
           bookingSlug,
@@ -409,8 +410,8 @@ export class LocationService {
   }
 
   /**
-   * Step 0 of the lock order: the location row FOR UPDATE, so no booking (it holds the row FOR SHARE) is created
-   * between the check and the switch. 409 LOCATION_FEATURE_IN_USE with `{ feature, count }` when a feature to turn
+   * The location row FOR UPDATE, the only lock of this transaction: booking creation holds the row FOR SHARE, so no
+   * booking is created between the check and the switch. 409 LOCATION_FEATURE_IN_USE with `{ feature, count }` when a feature to turn
    * off still has upcoming bookings. Returns the features before the change.
    */
   private async lockFeatures(
