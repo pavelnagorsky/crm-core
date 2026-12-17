@@ -705,15 +705,23 @@ interface QuoteLineRequest {
 
 - **Одна настройка:** `peopleMax > 1` - «Гостей до 8, в цене 4, доплата за гостя 5,00 BYN». Бронь - одна строка с
   `people = N`. Доступность от `people` не зависит: ресурс один.
-- **Компании у ресурса нет.** `maxPartySize` у услуги с `performerKind = RESOURCE` - 400
-  `SERVICE_PARTY_MODE_CONFLICT` (CHECK в базе). «Несколько ресурсов сразу» («Столов: 2») в первую версию не входит
-  (план 02, раздел 7): две брони или две записи администратора.
+- **Несколько ресурсов в одной записи** (решено 2026-12-17, план 02, 2.3-2.5). У услуги ресурса `maxPartySize` -
+  «Несколько столов - до N»: `partySize` = числу мест, `buildLines` строит N строк этой услуги, каждой свой ресурс,
+  как строки компании у мастеров (`assignStaff` с условием «разные»). Тот же поиск времени этапа 2: время есть, если
+  на всю длительность свободны N ресурсов услуги. `maxPartySize > 1` и `peopleMax > 1` у одной услуги - 400
+  `SERVICE_PARTY_MODE_CONFLICT` (CHECK в базе): у услуги один счётчик. Все строки - доля клиента
+  (`clientShare = true`), людей в записи не считаем. Онлайн с `partySize > 1` шаг выбора ресурса пропускается,
+  `staffId` в запросе - 400 `BOOKING_STAFF_PARTY_CONFLICT`. Кабинет добавляет строку той же услуги на то же время
+  («+ Ещё стол»), каждая строка переносится и продлевается отдельно. Тексты считают строки ресурсов словом места:
+  «Пул · 2 ч · 2 стола» (`groupLinesForText`). Поля «количество» у ресурса нет: одинаковые места создаются разом
+  (`CreateStaffDto.count`, раздел 3.1), тип места - это услуга.
 - `people` у строки ресурса: от 1 до `peopleMax`, иначе 400 `BOOKING_PEOPLE_INVALID`. Онлайн и кабинет одинаково:
   вместимость - физика сауны.
 - **Онлайн гость задаёт только `partySize`**, счётчик «Сколько вас» в карточке услуги (макет W2). Проверка
-  `partySize` этапа 2 (`companies-groups-tech.md`, 5.1) получает вторую ветку: у услуги ресурса `partySize` ограничен
-  `peopleMax`, а не `maxPartySize` и не `PUBLIC_PARTY_MAX`. `buildLines` (там же, 3.2) для такой услуги строит одну
-  строку `people = partySize`, а не строку на человека. Кабинет задаёт `people` строки.
+  `partySize` этапа 2 (`companies-groups-tech.md`, 5.1) получает вторую ветку: у услуги ресурса с гостями
+  `partySize` ограничен `peopleMax`, а не `maxPartySize` и не `PUBLIC_PARTY_MAX`. `buildLines` (там же, 3.2) для такой
+  услуги строит одну строку `people = partySize`, а не строку на человека. Кабинет задаёт `people` строки. У услуги
+  ресурса с «Несколько столов» - обычная ветка компании: до `min(maxPartySize, PUBLIC_PARTY_MAX)`, строка на место.
 - **Цена:** политика `INCLUDED_PLUS_EXTRA` в `QuoteLineRequest.seatPricing` (`companies-groups-tech.md`, 7.1).
   Доплата за гостей сверх `peopleIncluded` входит в цену часа (раздел 5.2, шаг 2), поэтому процентная вечерняя
   наценка и акции действуют и на неё. Строка ресурса не делится на места: `PER_SEAT` с округлением места к ней не
@@ -790,7 +798,8 @@ interface QuoteLineRequest {
 - 400 `SERVICE_DURATION_MODE_LOCKED` - `durationMode` в `UpdateServiceDto`;
 - 409 `SERVICE_BUNDLE_HOURLY` - `RANGE` в комплексе;
 - 409 `ABONEMENT_HOURLY_SERVICE` - `RANGE` в шаблоне абонемента;
-- 400 `SERVICE_PARTY_MODE_CONFLICT` - `maxPartySize` у услуги ресурса или поля гостей у услуги людей.
+- 400 `SERVICE_PARTY_MODE_CONFLICT` - у услуги ресурса `maxPartySize > 1` вместе с `peopleMax > 1`, или поля гостей
+  у услуги людей.
 
 Права прежние: `Write(SERVICE)`, цена - `Write(PRICING)` по текущим правилам формы услуги.
 
@@ -833,7 +842,8 @@ interface QuoteLineRequest {
 
 - Ответ слотов не меняется: цена слота уже есть (`price`), она считается за выбранную длительность.
 - `BookingItemResponseDto`: `serviceDuration` (выбранная), `people`, `staffKind`.
-- Ошибки: 400 `BOOKING_DURATION_INVALID`, 400 `BOOKING_PEOPLE_INVALID`. Время,
+- Ошибки: 400 `BOOKING_DURATION_INVALID`, 400 `BOOKING_PEOPLE_INVALID`, 400 `BOOKING_STAFF_PARTY_CONFLICT`
+  (выбран ресурс при `partySize > 1` у услуги ресурса). Время,
   после которого строка не помещается до конца смены, движок не предлагает: подписи «только до 23:00» нет.
 - Конфликт под блокировкой проверяет интервал строки по правилу раздела 5.1: услуга внутри смены, перерыв только
   против занятых интервалов. `lockSlots` берёт блокировку

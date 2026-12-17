@@ -141,8 +141,9 @@ model ServiceBundle {
   `PUBLIC_SEATS_MAX = 4` в `bookings/constants/party.constants.ts`. Кабинет ограничен только настройкой услуги.
 - Групповая услуга не входит в комплексы (`SERVICE_BUNDLE_GROUP_SERVICE`) и не берёт `maxPartySize`.
 - **С арендой** (`resources-rental-tech.md`): `kind = GROUP` только у `performerKind = PERSON` и
-  `durationMode = FIXED`; `maxPartySize` только у `performerKind = PERSON`. CHECK в базе, ошибка 400
-  `SERVICE_PARTY_MODE_CONFLICT`. Гости на ресурсе - свои поля `peopleMax`/`peopleIncluded`/`extraPersonPrice`.
+  `durationMode = FIXED`. У услуги ресурса `maxPartySize` - число мест в записи («Несколько столов - до 2»), строка
+  на место; вместе с гостями (`peopleMax > 1`) не бывает. CHECK в базе, ошибка 400 `SERVICE_PARTY_MODE_CONFLICT`.
+  Гости на ресурсе - свои поля `peopleMax`/`peopleIncluded`/`extraPersonPrice`.
 - `kind` задаётся при создании и не меняется, как `performerKind` и `durationMode` (триггер, 400
   `SERVICE_KIND_LOCKED`). В форме - «Нельзя изменить после создания».
 - Представление `ServiceCatalogView` не меняется: длительность комплекса по-прежнему считается из
@@ -501,7 +502,8 @@ export function buildLines(input: {
 - `booking-resolve`, `pricing`, `available-slots`, `available-days`, создание: новое поле `partySize`
   (1 по умолчанию; больше 1 - только если все выбранные услуги разрешают, иначе `BOOKING_PARTY_NOT_ALLOWED`;
   комплекс «на N» - только `partySize` = N или пусто). Услуга людей разрешает до `min(maxPartySize,
-  PUBLIC_PARTY_MAX)`, услуга ресурса - до `peopleMax` (своя ветка, `resources-rental-tech.md`, 6).
+  PUBLIC_PARTY_MAX)`, услуга ресурса с гостями - до `peopleMax` (своя ветка, `resources-rental-tech.md`, 6), услуга
+  ресурса «Несколько столов» - как услуга людей, строка на место.
 - Слоты: `SlotEngine` получает строки из `buildLines`. Время показывается, только если на каждом этапе есть
   нужное число разных свободных мастеров. Ответ `staffIds` - по номеру строки, гость присылает его как
   `preferredStaffIds` (как сейчас).
