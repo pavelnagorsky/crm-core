@@ -11,6 +11,7 @@ import { formatCertificateCode } from '../../loyalty/rules/certificate-code.rule
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { BookingClientNoticeDto } from './booking-client-notice.dto.js';
 import { BookingItemResponseDto } from './booking-item-response.dto.js';
+import { storedExecutionMode } from '../rules/booking-stages.rules.js';
 
 export class BookingResponseDto {
   @ApiProperty({ type: String })
@@ -186,7 +187,9 @@ export class BookingResponseDto {
     dto.clientId = booking.clientId;
     dto.startAt = booking.startAt;
     dto.endAt = booking.endAt;
-    dto.executionMode = booking.executionMode as BookingExecutionMode;
+    dto.executionMode = storedExecutionMode(
+      booking.items.map((item) => item.stage),
+    ) as BookingExecutionMode;
     dto.bundleId = booking.bundleId;
     dto.status = booking.status as BookingStatus;
     dto.channel = booking.channel as BookingChannel;

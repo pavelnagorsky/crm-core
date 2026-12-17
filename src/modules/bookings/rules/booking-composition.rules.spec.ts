@@ -1,4 +1,4 @@
-import { BookingExecutionMode, BookingItem, BookingStatus } from '@prisma/client';
+import { BookingItem, BookingStatus } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { booking } from '../testing/factories/booking.factory.js';
@@ -27,6 +27,7 @@ function item(
     serviceId: id,
     staffId: 'anna',
     sortOrder: from,
+    stage: 0,
     startAt: at(from),
     endAt: at(to),
     serviceTitle: id,
@@ -48,8 +49,14 @@ function item(
 function visit(
   items: BookingItem[],
   overrides: Partial<BookingWithItems> = {},
+  stages: readonly number[] = items.map((_, index) => index),
 ): BookingWithItems {
-  return booking({ id: 'b', startAt: START, items, ...overrides });
+  return booking({
+    id: 'b',
+    startAt: START,
+    items: items.map((entry, index) => ({ ...entry, stage: stages[index] })),
+    ...overrides,
+  });
 }
 
 const wash: ComposedAddition = {
@@ -79,15 +86,17 @@ describe('booking composition (R13)', () => {
     expect([...result.pricedIds]).toEqual([added.id]);
   });
 
-  it('adds at the start of a parallel visit', () => {
+  it('adds a parallel visit service as a new stage after the last one', () => {
     const result = composeBookingItems(
-      visit([item('cut', 0, 60), item('color', 0, 90)], {
-        executionMode: BookingExecutionMode.PARALLEL,
-      }),
+      visit([item('cut', 0, 60), item('color', 0, 90)], {}, [0, 0]),
       [],
       [wash],
     );
-    expect(result.items.find(isNewItem)).toMatchObject({ startAt: at(0), endAt: at(30) });
+    expect(result.items.find(isNewItem)).toMatchObject({
+      stage: 1,
+      startAt: at(90),
+      endAt: at(120),
+    });
   });
 
   it('closes up a sequential visit after a removal', () => {
@@ -101,6 +110,25 @@ describe('booking composition (R13)', () => {
       ['dry', at(60), at(90)],
     ]);
     expect(result.removedIds).toEqual(['color']);
+  });
+
+  it('closes up the stages when a removal empties one', () => {
+    const result = composeBookingItems(
+      visit(
+        [item('cut', 0, 60), item('color', 0, 90), item('dry', 90, 120), item('wash', 120, 150)],
+        {},
+        [0, 0, 1, 2],
+      ),
+      ['dry'],
+      [],
+    );
+    expect(
+      result.items.map((kept) => [kept.id, kept.stage, kept.startAt, kept.endAt]),
+    ).toEqual([
+      ['cut', 0, at(0), at(60)],
+      ['color', 0, at(0), at(90)],
+      ['wash', 1, at(90), at(120)],
+    ]);
   });
 
   it('replaces every service in one edit', () => {

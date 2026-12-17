@@ -1,7 +1,8 @@
 import { HttpStatus } from '@nestjs/common';
-import { BookingExecutionMode, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { normalizeStages } from '../../calendar/rules/stage-layout.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { BookingServiceSnapshot } from '../interfaces/booking-service-snapshot.interface.js';
@@ -83,9 +84,9 @@ export function assertCompositionAllowed(
 /**
  * The services after the edit. Any service may go; at least one must stay. Removing a service
  * of a bundle breaks the bundle: the rest go by regular prices; removing all of them removes it.
- * An added service of a bundle visit is a separate service, the bundle keeps its price. In a
- * sequential visit the kept services close up from the visit start and the added ones follow;
- * in a parallel visit the added ones start with the visit. A COMPLETED item written off an
+ * An added service of a bundle visit is a separate service, the bundle keeps its price. After a
+ * removal the stages close up from the visit start (empty stages go); an added service is a new
+ * stage after the last one (docs/booking-stages-api.md). A COMPLETED item written off an
  * abonement must be taken back first (the visit back in work), so its abonement gets the visit back.
  */
 export function composeBookingItems(
@@ -123,10 +124,8 @@ export function composeBookingItems(
   );
   const dissolved = old.bundleId !== null && bundleRemoved;
   const bundleId = dissolved ? null : old.bundleId;
-  const parallel = old.executionMode === BookingExecutionMode.PARALLEL;
 
-  const laidOut =
-    parallel || removed.size === 0 ? kept : closeUp(kept, old.startAt);
+  const laidOut = removed.size === 0 ? kept : closeUp(kept, old.startAt);
   let cursor = laidOut.reduce(
     (latest, item) => (item.endAt > latest ? item.endAt : latest),
     old.startAt,
@@ -135,16 +134,18 @@ export function composeBookingItems(
     (max, item) => Math.max(max, item.sortOrder),
     -1,
   );
+  const lastStage = laidOut.reduce((max, item) => Math.max(max, item.stage), -1);
   const added = additions.map((addition, index): Item => {
     const span =
       (addition.service.durationMinutes + addition.service.bufferMinutes) *
       60_000;
-    const startAt = parallel ? old.startAt : cursor;
+    const startAt = cursor;
     const endAt = new Date(startAt.getTime() + span);
-    if (!parallel) cursor = endAt;
+    cursor = endAt;
     return newItem(old, addition, {
       id: `${NEW_ITEM_ID_PREFIX}${index}`,
       sortOrder: lastOrder + 1 + index,
+      stage: lastStage + 1 + index,
       startAt,
       endAt,
       outsideBundle: bundleId !== null,
@@ -178,18 +179,31 @@ export function composeBookingItems(
   };
 }
 
-/** Sequential items one after another from the start, each keeping its length. */
+/**
+ * Stages made dense and laid one after another from the start: the lines of a stage start
+ * together and keep their lengths, the next stage starts when the longest one ends.
+ */
 function closeUp(items: readonly Item[], startAt: Date): Item[] {
+  const stages = normalizeStages(items.map((item) => item.stage));
+  const stageStarts: number[] = [];
   let cursor = startAt.getTime();
-  return items.map((item) => {
-    const length = item.endAt.getTime() - item.startAt.getTime();
-    const moved = {
+  for (let stage = 0; stage <= Math.max(-1, ...stages); stage += 1) {
+    stageStarts.push(cursor);
+    cursor = Math.max(
+      cursor,
+      ...items
+        .filter((_, index) => stages[index] === stage)
+        .map((item) => cursor + item.endAt.getTime() - item.startAt.getTime()),
+    );
+  }
+  return items.map((item, index) => {
+    const start = stageStarts[stages[index]];
+    return {
       ...item,
-      startAt: new Date(cursor),
-      endAt: new Date(cursor + length),
+      stage: stages[index],
+      startAt: new Date(start),
+      endAt: new Date(start + item.endAt.getTime() - item.startAt.getTime()),
     };
-    cursor += length;
-    return moved;
   });
 }
 
@@ -197,7 +211,10 @@ function closeUp(items: readonly Item[], startAt: Date): Item[] {
 function newItem(
   old: BookingWithItems,
   addition: ComposedAddition,
-  place: Pick<Item, 'id' | 'sortOrder' | 'startAt' | 'endAt' | 'outsideBundle'>,
+  place: Pick<
+    Item,
+    'id' | 'sortOrder' | 'stage' | 'startAt' | 'endAt' | 'outsideBundle'
+  >,
 ): Item {
   const zero = new Prisma.Decimal(0);
   return {

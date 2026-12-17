@@ -1,20 +1,21 @@
 import { Injectable } from '@nestjs/common';
 import { BookingExecutionMode } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { modeStages, stageLayout } from '../../calendar/rules/stage-layout.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { StaffingPreview } from '../interfaces/staffing-preview.interface.js';
 import { StaffingPreviewRequest } from '../interfaces/staffing-preview-request.interface.js';
-import { BookingServiceSnapshot } from '../interfaces/booking-service-snapshot.interface.js';
+import { BookingLineSnapshot } from '../interfaces/booking-line-snapshot.interface.js';
 import { BookingSchedulingService } from './booking-scheduling.service.js';
 
 /**
  * Staffing of a visit at a given local start, for the cabinet price check. The staff member
  * is ranked by BookingSchedulingService.assignTeam, the function booking creation uses. A
- * bundle needs one staff member for all its items (oneStaffForAll); the visit lasts the sum
- * of the items (sequential) or the longest one (parallel).
+ * bundle needs one staff member for all its items (oneStaffForAll); the visit lasts as its
+ * stages (docs/booking-stages-api.md).
  */
 @Injectable()
 export class BookingStaffingPreviewService {
@@ -68,7 +69,6 @@ export class BookingStaffingPreviewService {
                 services: visit.services,
                 pricing: request.pricing,
                 startAt,
-                executionMode: visit.executionMode,
                 timezone: location.timezone,
                 manualItems: [],
                 customEndAt: null,
@@ -85,30 +85,28 @@ export class BookingStaffingPreviewService {
     locationId: string,
     serviceIds: readonly string[],
     bundleId: string | null,
-  ): Promise<{
-    minutes: number;
-    services: BookingServiceSnapshot[];
-    executionMode: BookingExecutionMode;
-  }> {
-    const services = await this.catalog.resolveServicesForAvailability(
+  ): Promise<{ minutes: number; services: BookingLineSnapshot[] }> {
+    const found = await this.catalog.resolveServicesForAvailability(
       locationId,
       [...serviceIds],
     );
-    const lengths = services.map(
-      (service) => service.durationMinutes + service.bufferMinutes,
-    );
-    const parallel =
+    const together =
       bundleId !== null &&
       (await this.catalog.resolveBundleForAvailability(locationId, bundleId))
         .executionMode === BookingExecutionMode.PARALLEL;
+    const stages = modeStages(found.length, together);
+    const services = found.map((service, index) => ({
+      ...service,
+      stage: stages[index],
+    }));
     return {
       services,
-      executionMode: parallel
-        ? BookingExecutionMode.PARALLEL
-        : BookingExecutionMode.SEQUENTIAL,
-      minutes: parallel
-        ? Math.max(...lengths)
-        : lengths.reduce((sum, length) => sum + length, 0),
+      minutes: stageLayout(
+        services.map((service) => ({
+          stage: service.stage,
+          durationMinutes: service.durationMinutes + service.bufferMinutes,
+        })),
+      ).envelope,
     };
   }
 }

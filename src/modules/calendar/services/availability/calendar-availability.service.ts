@@ -23,6 +23,7 @@ import { PublicSlotRange } from '../../interfaces/public-slot-range.interface.js
 import { SlotCheckItem } from '../../interfaces/slot-check-item.interface.js';
 import { SlotCheckResult } from '../../interfaces/slot-check-result.interface.js';
 import { assignStaff } from '../../rules/assign-staff.js';
+import { stageLayout } from '../../rules/stage-layout.js';
 import { hasStaffOverlap } from '../../rules/has-staff-overlap.js';
 import { AvailabilityLoader } from './availability-loader.service.js';
 import { SlotSelectionService } from './slot-selection.service.js';
@@ -58,7 +59,6 @@ export class CalendarAvailabilityService {
     );
     const offers: CalendarSlotOffers = {
       items: selection.slotItems,
-      executionMode: selection.executionMode,
       days: [],
     };
     if (selection.candidateStaff.length === 0) return offers;
@@ -172,31 +172,29 @@ export class CalendarAvailabilityService {
 
   /**
    * Whether a manual visit fits at a given start under the manual-slot rules, and otherwise the
-   * first obstacle. Services follow each other, or start together in a parallel bundle.
+   * first obstacle. Lines are laid out by their stages (docs/booking-stages-api.md).
    * Without services only the start is checked, for one booking step.
    */
   async checkManualSlot(
     locationId: string,
     dto: SlotCheckRequestDto,
   ): Promise<SlotCheckResult> {
-    const { business, slotItems, executionMode, candidatesByService } =
+    const { business, slotItems, candidatesByService } =
       await this.selections.resolve(locationId, dto, true);
     const date = dto.startAt.slice(0, 10);
     const startMinute = TimeUtils.hhmmToMinutes(dto.startAt.slice(11, 16));
-    const parallel = executionMode === 'PARALLEL';
-    let cursor = startMinute;
+    const { offsets, envelope } = stageLayout(slotItems);
     const items = slotItems.map((item, index) => {
-      const start = parallel ? startMinute : cursor;
-      const end = start + item.durationMinutes;
-      cursor = end;
+      const start = startMinute + offsets[item.stage];
       return {
         itemId: String(index),
+        stage: item.stage,
         start,
-        end,
+        end: start + item.durationMinutes,
         candidates: candidatesByService.get(item.serviceId) ?? [],
       };
     });
-    const endMinute = Math.max(...items.map((item) => item.end));
+    const endMinute = startMinute + envelope;
     const staffIds = [
       ...new Set(
         items.flatMap((item) => item.candidates.map((staff) => staff.id)),
@@ -238,11 +236,11 @@ export class CalendarAvailabilityService {
     const team = assignStaff(
       checked.map((item) => ({
         itemId: item.itemId,
+        stage: item.stage,
         staffIds: item.conflicts
           .filter((entry) => !entry.conflict)
           .map((entry) => entry.staffId),
       })),
-      parallel,
     );
     if (team) return { ...result, available: true };
     // Report the first service nobody can take; a single possible staff member gives a precise reason.
@@ -489,7 +487,6 @@ export class CalendarAvailabilityService {
   ) {
     return {
       items: selection.slotItems,
-      parallel: selection.executionMode === 'PARALLEL',
       candidatesByService: selection.candidatesByService,
       earliestMinute,
       interval,

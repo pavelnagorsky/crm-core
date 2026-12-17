@@ -92,7 +92,7 @@ channel, status or interval. Only `MANUAL` bookings can have `isCustomTime: true
 | Service                     | Responsibility                                                                                                                                                                                                                                                                                                                       |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `BookingSelectionService`   | Resolve active services or a bundle and quote service/product prices for the preview. Service prices come from `PricingFacade`: a fixed bundle price is split across its services in proportion to their catalog prices by the largest remainder method (shares never negative, sum exact), and each share is the line's base price. |
-| `BookingSchedulingService`  | Build sequential or parallel item intervals and choose available staff, preferring the least booked when no staff is requested.                                                                                                                                                                                                      |
+| `BookingSchedulingService`  | Build line intervals by stages (`stageLayout`, docs/booking-stages-api.md) and choose available staff, distinct within a stage, preferring the least booked when no staff is requested.                                                                                                                                             |
 | `BookingCommands`           | Public and manual creation: key lookup, preparation, the booking transaction.                                                                                                                                                                                                                                                        |
 | `BookingCreatePreparation`  | Everything a new booking needs, read without a transaction.                                                                                                                                                                                                                                                                          |
 | `VisitGuards`               | Re-checks of a new visit under its locks: limits, abonements, slots with the "any staff" re-pick, the client.                                                                                                                                                                                                                        |
@@ -113,9 +113,9 @@ Changing `startAt`, `staffId` or item `staffAssignments` moves the existing item
 availability. Every member of the proposed team must still be active, belong to
 the location and perform their assigned service; this is rechecked inside the
 transaction for both CRM and client moves, matching calendar slot discovery.
-Providing `endAt` explicitly selects a manual interval: sequential
-items share its duration proportionally, parallel items use the entire interval,
-and availability checks are skipped. Explicit staff replacements validate
+Providing `endAt` explicitly selects a manual interval: every stage gets a share
+of its duration by its length (its longest line), the lines of a stage use the
+whole stage interval, and availability checks are skipped. Explicit staff replacements validate
 capability in both paths. Both paths lock staff days and reject concurrent
 booking edits. Future intervals also require an active location.
 
@@ -268,31 +268,34 @@ visit that the caller recorded less than 10 minutes ago (no active refunds; desi
 payment stays COMPLETED. A voided operation answers 200 without changes. A master with
 `booking.own:write` must still take part in the locked visit (403), as in the payment.
 
-## Parallel bundle teams
+## Stages and teams
 
-A parallel bundle remains one booking with its bundle price. Each service starts
-at the same time, uses a distinct staff member and reserves its own duration plus
-buffer. The booking interval covers all item intervals. No additional table or
-migration is required.
+Every line has a `stage` (docs/booking-stages-api.md). Lines of one stage start
+together and need distinct staff; the next stage starts when the longest line of
+the stage before ends, and a staff member may go on to it. A sequential bundle or
+separate services are a stage per line, a parallel bundle is one stage. The cabinet
+sends `items[].stage` with explicit lines. `Booking.executionMode` is only written
+for the old column (`storedExecutionMode`) until stage 2 removes it.
 
 Creation, selection resolve and slot discovery accept optional `staffAssignments`
 with `{ serviceId, staffId? }`. Missing entries, omitted/null staff ids and an empty
 array request automatic assignment. JSON requests use an array; GET slot requests
 use a URL-encoded JSON string, limited to 4096 characters and ten unique services.
 UUIDs, selection membership, staff location/activity and qualification are checked.
-A global `staffId` cannot assign multiple parallel services. Combining a nonempty
+A global `staffId` cannot assign two lines of one stage. Combining a nonempty
 assignment array with a global staff id, or conflicting legacy manual item staff,
 is rejected. Legacy `items[].staffId` still supports repeated services separately.
 
-`shared/scheduling/assign-staff.ts` finds a complete matching with augmenting paths.
+`calendar/rules/assign-staff.ts` finds a complete matching with augmenting paths,
+stage by stage (stages do not overlap in time, so this loses no team).
 It is a pure helper shared by booking scheduling and the private calendar
 calculator. Both first filter candidates against each item's interval. Scheduling
 ranks candidates by one combined booking-count query, then staff id; preferences
 never prevent a valid team from being found. Neither module imports the other's
 private computation providers.
 
-Resolve returns `PER_SERVICE`, `staffByService` and `canAssignStaff` for parallel
-bundles. The last field describes qualification, not time availability. Optional
+Resolve returns `PER_SERVICE`, `staffByService` and `canAssignStaff` when a stage
+has several lines. The last field describes qualification, not time availability. Optional
 `startAt` resolves the actual team and intervals into `resolvedItems`; optional
 `endAt` previews the existing manual-interval behavior. Resolve has no reservation
 or client mutation side effects. CRM submits the displayed team explicitly.
@@ -328,9 +331,9 @@ is 409 `PRICE_CHANGED`, a lower one is taken). Any service may go, one must stay
 (`BOOKING_COMPOSITION_LOCKED`). A master with `booking.own:write` keeps a service of their own
 (`BOOKING_OWN_STAFF_REQUIRED`).
 
-- **Layout** (`rules/booking-composition.rules.ts`): a sequential visit closes up from its
-  start after a removal and gets the added services after its last one; a parallel visit gets
-  them at its start. An added service goes to the named master or to the master of the visit.
+- **Layout** (`rules/booking-composition.rules.ts`): after a removal the stages close up from
+  the visit start and empty stages go (numbers stay dense); an added service is a new stage
+  after the last one. An added service goes to the named master or to the master of the visit.
   The composed items then go through `planMove` with the rest of the edit, so a move, a
   master change and a custom end apply to them too.
 - **Bundle:** a bundle visit stays the bundle at its price; an added service is a separate

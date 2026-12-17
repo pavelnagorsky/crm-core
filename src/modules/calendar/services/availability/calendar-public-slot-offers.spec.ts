@@ -83,8 +83,9 @@ describe('CalendarAvailabilityService.getPublicSlotOffers', () => {
       serviceId: 'cut',
     });
 
-    expect(offers.items).toEqual([{ serviceId: 'cut', durationMinutes: 60 }]);
-    expect(offers.executionMode).toBe('SEQUENTIAL');
+    expect(offers.items).toEqual([
+      { serviceId: 'cut', stage: 0, durationMinutes: 60 },
+    ]);
     expect(offers.days).toEqual([
       {
         date: TODAY,

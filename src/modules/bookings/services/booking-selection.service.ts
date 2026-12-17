@@ -7,6 +7,10 @@ import {
 } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { normalizeStaffAssignments } from '../../calendar/rules/normalize-staff-assignments.js';
+import {
+  assertDenseStages,
+  modeStages,
+} from '../../calendar/rules/stage-layout.js';
 import { priceLine, sumPrices } from '../../../shared/money/line-pricing.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -203,15 +207,19 @@ export class BookingSelectionService {
           ErrorCode.BOOKING_SERVICE_NOT_FOUND,
           HttpStatus.NOT_FOUND,
         );
+      const stages = modeStages(
+        bundle.items.length,
+        bundle.executionMode === PrismaBookingExecutionMode.PARALLEL,
+      );
       return {
         bundleId: bundle.id,
         bundleTitle: bundle.title,
-        executionMode: bundle.executionMode,
-        services: bundle.items.map(({ service }) => ({
+        services: bundle.items.map(({ service }, index) => ({
           id: service.id,
           title: service.title,
           durationMinutes: service.durationMinutes,
           bufferMinutes: service.bufferMinutes,
+          stage: stages[index],
         })),
       };
     }
@@ -234,14 +242,18 @@ export class BookingSelectionService {
       locationId,
       serviceIds,
     );
-    const executionMode = dto.executionMode
-      ? (dto.executionMode as PrismaBookingExecutionMode)
-      : PrismaBookingExecutionMode.SEQUENTIAL;
+    // Lines the cabinet sends name their stages; separate services follow each other.
+    const stages = manualItems.length
+      ? manualItems.map((item, index) => item.stage ?? index)
+      : serviceIds.map((_, index) => index);
+    assertDenseStages(stages);
     return {
       bundleId: null,
       bundleTitle: null,
-      executionMode,
-      services,
+      services: services.map((service, index) => ({
+        ...service,
+        stage: stages[index],
+      })),
     };
   }
 
@@ -269,11 +281,14 @@ export class BookingSelectionService {
       dto.items.map((item) => item.serviceId),
     );
     const byId = new Map(outside.map((service) => [service.id, service]));
+    // The added services follow the bundle, a new stage each, as PUT addItems places them.
+    const nextStage =
+      Math.max(...bundle.services.map((service) => service.stage)) + 1;
     return {
       ...bundle,
       services: [
         ...bundle.services,
-        ...dto.items.map((item) => {
+        ...dto.items.map((item, index) => {
           const service = byId.get(item.serviceId);
           if (!service)
             throw new AppException(
@@ -286,6 +301,7 @@ export class BookingSelectionService {
             durationMinutes: service.durationMinutes,
             bufferMinutes: service.bufferMinutes,
             outsideBundle: true,
+            stage: nextStage + index,
           };
         }),
       ],
@@ -416,7 +432,7 @@ export class BookingSelectionService {
   }> {
     const requested = normalizeStaffAssignments(
       selection.services.map((service) => service.id),
-      selection.executionMode,
+      selection.services.map((service) => service.stage),
       dto.staffId,
       dto.staffAssignments,
       selection.services.map(
@@ -441,7 +457,6 @@ export class BookingSelectionService {
       services: selection.services,
       pricing,
       startAt,
-      executionMode: selection.executionMode,
       requestedStaffId: dto.staffId,
       staffAssignments: dto.staffAssignments,
       timezone: location.timezone,

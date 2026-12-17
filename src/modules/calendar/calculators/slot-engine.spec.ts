@@ -45,8 +45,7 @@ describe('SlotEngine starts', () => {
       shiftOf('boris', '10:30', '12:00'),
     ];
     const request = (earliestMinute = 0) => ({
-      items: [{ serviceId: 'cut', durationMinutes: 60 }],
-      parallel: false,
+      items: [{ serviceId: 'cut', stage: 0, durationMinutes: 60 }],
       candidatesByService,
       earliestMinute,
       interval: 30,
@@ -99,8 +98,8 @@ describe('SlotEngine starts', () => {
 
   describe('several services', () => {
     const items = [
-      { serviceId: 'cut', durationMinutes: 60 },
-      { serviceId: 'color', durationMinutes: 60 },
+      { serviceId: 'cut', stage: 0, durationMinutes: 60 },
+      { serviceId: 'color', stage: 1, durationMinutes: 60 },
     ];
     const candidatesByService = new Map([
       ['cut', [{ id: 'anna' }, { id: 'boris' }]],
@@ -113,8 +112,8 @@ describe('SlotEngine starts', () => {
     ];
     const starts = (mode: string, bookings = busy(), earliestMinute = 0) =>
       engine.starts(windowOf(shifts, bookings), date, {
-        items,
-        parallel: mode === 'PARALLEL',
+        items:
+          mode === 'PARALLEL' ? items.map((item) => ({ ...item, stage: 0 })) : items,
         candidatesByService,
         earliestMinute,
         interval: 60,

@@ -85,7 +85,6 @@ export class PublicSlotPricingService {
     this.pricing.assertPriceable(book, bundleId, serviceIds);
 
     const rule = location.anyStaffRule;
-    const parallel = offers.executionMode === 'PARALLEL';
     const staffIds = [
       ...new Set(
         offers.days.flatMap((day) =>
@@ -150,6 +149,7 @@ export class PublicSlotPricingService {
         const team = assignStaff(
           slot.freeStaffIds.map((free, index) => ({
             itemId: String(index),
+            stage: offers.items[index].stage,
             staffIds: rankStaff(
               free.map((id): StaffRankCandidate => ({
                 id,
@@ -161,7 +161,6 @@ export class PublicSlotPricingService {
               rule,
             ),
           })),
-          parallel,
         );
         // The calendar offers a start only when a team exists; this guards a changed rule set.
         if (!team) return [];

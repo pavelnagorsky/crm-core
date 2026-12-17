@@ -1,4 +1,4 @@
-import { BookingExecutionMode, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { PromoCodeResult } from '../../pricing/engine/interfaces/promo-code-result.interface.js';
 import { ManualBookingProductDto } from '../dto/manual-booking-product.dto.js';
@@ -32,7 +32,6 @@ export interface PreparedBookingCreate {
   scheduled: ScheduledBooking;
   attribution: ResolvedBookingChannel;
   traffic: BookingTraffic;
-  executionMode: BookingExecutionMode;
   bundleId: string | null;
   bundleTitle: string | null;
   startAt: Date;

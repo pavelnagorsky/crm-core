@@ -17,7 +17,6 @@ import {
 import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';
 import { SETTABLE_BOOKING_STATUSES } from '../constants/settable-booking-statuses.js';
 import type { SettableBookingStatus } from '../constants/settable-booking-statuses.js';
-import { BookingExecutionMode } from '../enums/booking-execution-mode.enum.js';
 import { ManualBookingItemDto } from './manual-booking-item.dto.js';
 import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
 import { IsOptionalPrice } from '../../../shared/decorators/is-price.decorator.js';
@@ -101,11 +100,6 @@ export class ManualCreateBookingDto extends CreateBookingDto {
   @ValidateNested({ each: true })
   @Type(() => ManualBookingItemDto)
   items?: ManualBookingItemDto[];
-
-  @ApiProperty({ enum: BookingExecutionMode, required: false })
-  @IsOptional()
-  @IsEnum(BookingExecutionMode)
-  executionMode?: BookingExecutionMode;
 
   @ApiProperty({
     type: String,

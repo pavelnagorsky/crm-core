@@ -232,8 +232,7 @@ export class BookingRescheduleService {
     dto: UpdateBookingDto,
   ): Promise<BookingWithItems> {
     const assignments = resolveItemStaffAssignments(
-      old.items.map((item) => item.id),
-      old.executionMode,
+      old.items,
       dto.staffId,
       dto.staffAssignments,
     );
@@ -304,45 +303,41 @@ export class BookingRescheduleService {
     }
   }
 
+  /**
+   * A custom end: every stage gets a share of the interval by its length (its longest line),
+   * every line of a stage takes the whole stage interval, the last stage ends at `endAt`.
+   */
   private manualIntervalItems(
     old: BookingWithItems,
     startAt: Date,
     endAt: Date,
   ): BookingWithItems['items'] {
     const items = [...old.items].sort((a, b) => a.sortOrder - b.sortOrder);
-    const spans = items.map((item) => this.itemSpanMs(item));
-    const totalSpan = spans.reduce((sum, span) => sum + span, 0);
+    const stageSpans: number[] = [];
+    for (const item of items)
+      stageSpans[item.stage] = Math.max(
+        stageSpans[item.stage] ?? 0,
+        this.itemSpanMs(item),
+      );
+    const totalSpan = stageSpans.reduce((sum, span) => sum + span, 0);
     const totalActual = endAt.getTime() - startAt.getTime();
-    const movedItems: BookingWithItems['items'] = [];
-    let cursor = new Date(startAt);
-
-    for (let index = 0; index < items.length; index += 1) {
-      const item = items[index];
-      const itemStart =
-        old.executionMode === 'PARALLEL' ? new Date(startAt) : new Date(cursor);
-      const itemEnd =
-        old.executionMode === 'PARALLEL' || index === items.length - 1
-          ? new Date(endAt)
-          : new Date(
-              itemStart.getTime() +
-                Math.round((totalActual * spans[index]) / totalSpan),
-            );
-      if (itemEnd.getTime() <= itemStart.getTime()) {
+    const bounds: { startAt: Date; endAt: Date }[] = [];
+    let cursor = startAt.getTime();
+    for (let stage = 0; stage < stageSpans.length; stage += 1) {
+      const stageEnd =
+        stage === stageSpans.length - 1
+          ? endAt.getTime()
+          : cursor + Math.round((totalActual * stageSpans[stage]) / totalSpan);
+      if (stageEnd <= cursor) {
         throw new AppException(
           ErrorCode.BOOKING_INVALID_INTERVAL,
           HttpStatus.BAD_REQUEST,
         );
       }
-
-      movedItems.push({
-        ...item,
-        startAt: itemStart,
-        endAt: itemEnd,
-      });
-      cursor = new Date(itemEnd);
+      bounds.push({ startAt: new Date(cursor), endAt: new Date(stageEnd) });
+      cursor = stageEnd;
     }
-
-    return movedItems;
+    return items.map((item) => ({ ...item, ...bounds[item.stage] }));
   }
 
   private itemSpanMs(item: BookingWithItems['items'][number]): number {

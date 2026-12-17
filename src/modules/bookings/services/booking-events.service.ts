@@ -89,7 +89,6 @@ export class BookingEventsService {
         channel: booking.channel,
         status: booking.status,
         isCustomTime: booking.isCustomTime,
-        executionMode: booking.executionMode,
         ...(bundleTitle ? { bundleTitle } : {}),
       }),
     );

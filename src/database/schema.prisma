@@ -3163,6 +3163,9 @@ model BookingItem {
   serviceId            String
   staffId              String
   sortOrder            Int                  @default(0)
+  /// Stage of the visit (docs/booking-stages-api.md): lines of one stage start together, the
+  /// next stage starts when the longest line ends. Dense 0..k per booking; CHECK stage >= 0.
+  stage                Int                  @db.SmallInt
   startAt              DateTime
   endAt                DateTime
   serviceTitle         String               @db.VarChar(150)

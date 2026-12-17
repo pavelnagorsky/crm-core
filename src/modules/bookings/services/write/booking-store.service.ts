@@ -10,6 +10,7 @@ import { bookingWithItemsInclude } from '../../constants/booking-with-items.incl
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingCreationRequest } from '../../interfaces/booking-creation-request.interface.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
+import { storedExecutionMode } from '../../rules/booking-stages.rules.js';
 import { NewBookingWrite } from '../../interfaces/new-booking-write.interface.js';
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingPaymentService } from './booking-payment.service.js';
@@ -82,7 +83,9 @@ export class BookingStore {
         clientId: client.id,
         startAt: prepared.startAt,
         endAt: prepared.endAt,
-        executionMode: prepared.executionMode,
+        executionMode: storedExecutionMode(
+          items.map((item) => item.stage),
+        ),
         bundleId: prepared.bundleId,
         status,
         channel: attribution.channel,
@@ -116,6 +119,7 @@ export class BookingStore {
             serviceId: item.serviceId,
             staffId: item.staffId,
             sortOrder: item.sortOrder,
+            stage: item.stage,
             startAt: item.startAt,
             endAt: item.endAt,
             serviceTitle: item.serviceTitle,

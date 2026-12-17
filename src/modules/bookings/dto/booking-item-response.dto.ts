@@ -19,6 +19,13 @@ export class BookingItemResponseDto {
   @ApiProperty({ type: String })
   serviceTitle: string;
 
+  @ApiProperty({
+    type: Number,
+    description:
+      'Stage of the line (docs/booking-stages-api.md): lines of one stage start together',
+  })
+  stage: number;
+
   @ApiProperty({ type: Number })
   serviceDuration: number;
 
@@ -107,6 +114,7 @@ export class BookingItemResponseDto {
     dto.id = item.id;
     dto.serviceId = item.serviceId;
     dto.serviceTitle = item.serviceTitle;
+    dto.stage = item.stage;
     dto.serviceDuration = item.serviceDuration;
     dto.outsideBundle = item.outsideBundle;
     dto.basePrice = MoneyUtils.format(item.basePrice);

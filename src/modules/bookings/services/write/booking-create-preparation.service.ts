@@ -30,6 +30,7 @@ import { BookingScheduleRequest } from '../../interfaces/booking-schedule-reques
 import { ScheduledBooking } from '../../interfaces/scheduled-booking.interface.js';
 import {
   abonementChoices,
+  assertManualStages,
   discountChoices,
   expectedTotalOf,
   initialBookingStatus,
@@ -91,6 +92,7 @@ export class BookingCreatePreparation {
     const location = await this.bookableLocation(locationId, internal);
     const startAt = TimeUtils.localToUtc(dto.startAt, location.timezone);
     this.assertRequestedStatus(manual, startAt);
+    assertManualStages(manual?.items);
     const client = await this.admittedClient(location.brandId, input, manual);
     await this.assertReferrer(location.brandId, input.traffic.referredById, client.known.id);
     // The code the client names is checked before anything is priced or locked: a certificate
@@ -140,7 +142,6 @@ export class BookingCreatePreparation {
       scheduled,
       attribution,
       traffic: input.traffic,
-      executionMode: selection.executionMode,
       bundleId: selection.bundleId,
       bundleTitle: selection.bundleTitle,
       startAt: envelope.startAt,
@@ -254,11 +255,10 @@ export class BookingCreatePreparation {
       services: selection.services,
       pricing,
       startAt,
-      executionMode: selection.executionMode,
       requestedStaffId: dto.staffId,
       staffAssignments: dto.staffAssignments,
       timezone: location.timezone,
-      manualItems: dto.items ?? [],
+      manualItems: manual?.items ?? [],
       customEndAt:
         isCustomTime && manual?.endAt
           ? TimeUtils.localToUtc(manual.endAt, location.timezone)

@@ -8,6 +8,5 @@ import { CalendarSlotOffersDay } from './calendar-slot-offers-day.interface.js';
 export interface CalendarSlotOffers {
   /** Visit items in booking order; `freeStaffIds` of a slot follows this order. */
   items: CalendarSlotItem[];
-  executionMode: string;
   days: CalendarSlotOffersDay[];
 }

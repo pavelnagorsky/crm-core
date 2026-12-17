@@ -5,6 +5,5 @@ import { CalendarSlotItem } from './calendar-slot-item.interface.js';
 export interface CalendarSlotSelection {
   candidateStaff: CalendarSlotCandidate[];
   slotItems: CalendarSlotItem[];
-  executionMode: string;
   candidatesByService: Map<string, CalendarSlotCandidate[]>;
 }

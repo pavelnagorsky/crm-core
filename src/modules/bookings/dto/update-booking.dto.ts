@@ -165,7 +165,7 @@ export class UpdateBookingDto {
     isArray: true,
     required: false,
     description:
-      'Services to add (docs/booking-redesign-api.md, P2). A sequential visit gets them after its last service, a parallel one at its start; the slots are checked as for a move (not with a custom time). Added to a bundle visit they are separate services and the bundle keeps its price. Priced at the visit time like a new booking line. Needs expectedTotal. 409 BOOKING_COMPOSITION_LOCKED for CANCELLED and NO_SHOW. The client gets no SMS about the services; a moved start sends the move notice as usual.',
+      'Services to add (docs/booking-redesign-api.md, P2). Each one is a new stage after the last one (docs/booking-stages-api.md); the slots are checked as for a move (not with a custom time). Added to a bundle visit they are separate services and the bundle keeps its price. Priced at the visit time like a new booking line. Needs expectedTotal. 409 BOOKING_COMPOSITION_LOCKED for CANCELLED and NO_SHOW. The client gets no SMS about the services; a moved start sends the move notice as usual.',
   })
   @IsOptional()
   @IsArray()

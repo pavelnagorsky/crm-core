@@ -1,9 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import {
-  AnyStaffRule,
-  BookingExecutionMode as PrismaBookingExecutionMode,
-  Prisma,
-} from '@prisma/client';
+import { AnyStaffRule, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -11,6 +7,7 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { assignStaff } from '../../calendar/rules/assign-staff.js';
 import { normalizeStaffAssignments } from '../../calendar/rules/normalize-staff-assignments.js';
+import { stageLayout } from '../../calendar/rules/stage-layout.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { PriceBook } from '../../pricing/engine/price-book.js';
 import { VisitTime } from '../../pricing/engine/interfaces/visit-time.interface.js';
@@ -18,7 +15,7 @@ import { PricingFacade } from '../../pricing/pricing.facade.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { BookingScheduleRequest } from '../interfaces/booking-schedule-request.interface.js';
 import { BookingTeamRequest } from '../interfaces/booking-team-request.interface.js';
-import { BookingServiceSnapshot } from '../interfaces/booking-service-snapshot.interface.js';
+import { BookingLineSnapshot } from '../interfaces/booking-line-snapshot.interface.js';
 import { ResolvedBookingItem } from '../interfaces/resolved-booking-item.interface.js';
 import { ScheduledBooking } from '../interfaces/scheduled-booking.interface.js';
 import { BookingStaffRanking } from '../interfaces/booking-staff-ranking.interface.js';
@@ -110,6 +107,7 @@ export class BookingSchedulingService {
           serviceId: service.id,
           staffId,
           sortOrder: index,
+          stage: service.stage,
           startAt: intervals[index].startAt,
           endAt: intervals[index].endAt,
           serviceTitle: service.title,
@@ -161,10 +159,10 @@ export class BookingSchedulingService {
     staffIds: string[] | null;
     anyStaff: (string[] | null)[];
   }> {
-    const { locationId, services, startAt, executionMode, timezone } = request;
+    const { locationId, services, startAt, timezone } = request;
     const requested = normalizeStaffAssignments(
       services.map((service) => service.id),
-      executionMode,
+      services.map((service) => service.stage),
       request.requestedStaffId,
       request.staffAssignments,
       services.map(
@@ -173,7 +171,7 @@ export class BookingSchedulingService {
       ),
     );
     const intervals = startAt
-      ? this.intervals(services, startAt, executionMode, request.customEndAt)
+      ? this.intervals(services, startAt, request.customEndAt)
       : null;
     const anyStaff: (string[] | null)[] = services.map(() => null);
     // One snapshot prices the ranking and the quote, so they cannot disagree.
@@ -363,13 +361,13 @@ export class BookingSchedulingService {
     const team = assignStaff(
       candidates.map((group, index) => ({
         itemId: String(index),
+        stage: request.services[index].stage,
         staffIds: rank(
           group,
           (staffId) => price(index, staffId),
           request.preferredStaffIds?.[index] ?? request.preferredStaffId,
         ),
       })),
-      request.executionMode === PrismaBookingExecutionMode.PARALLEL,
     );
     return team
       ? request.services.map((_, index) => team.get(String(index))!)
@@ -425,82 +423,52 @@ export class BookingSchedulingService {
     return new Map(counts.map((row) => [row.staffId, row._count.id]));
   }
 
-  /** Item intervals: one after another (sequential) or all from the start (parallel). */
+  /**
+   * Line intervals by stages (docs/booking-stages-api.md): a stage starts when the longest line
+   * of the one before ends. With a custom end every stage gets a share of the visit by its
+   * length and its lines take the whole stage interval; the last stage ends at `customEndAt`.
+   */
   private intervals(
-    services: BookingServiceSnapshot[],
+    services: BookingLineSnapshot[],
     startAt: Date,
-    executionMode: PrismaBookingExecutionMode,
     customEndAt: Date | null,
   ): { startAt: Date; endAt: Date }[] {
-    const cursor = new Date(startAt);
-    return services.map((_, index) => {
-      const interval = this.itemInterval(
-        services,
-        index,
-        startAt,
-        cursor,
-        executionMode,
-        customEndAt,
-      );
-      if (executionMode === PrismaBookingExecutionMode.SEQUENTIAL)
-        cursor.setTime(interval.endAt.getTime());
-      return interval;
-    });
-  }
+    const lines = services.map((service) => ({
+      stage: service.stage,
+      durationMinutes: service.durationMinutes + service.bufferMinutes,
+    }));
+    const { offsets, envelope } = stageLayout(lines);
+    const at = (minutes: number) =>
+      new Date(startAt.getTime() + minutes * 60_000);
+    if (!customEndAt)
+      return lines.map((line) => ({
+        startAt: at(offsets[line.stage]),
+        endAt: at(offsets[line.stage] + line.durationMinutes),
+      }));
 
-  private itemInterval(
-    services: BookingServiceSnapshot[],
-    index: number,
-    startAt: Date,
-    cursor: Date,
-    executionMode: PrismaBookingExecutionMode,
-    customEndAt: Date | null,
-  ): { startAt: Date; endAt: Date } {
-    const defaultMs =
-      (services[index].durationMinutes + services[index].bufferMinutes) *
-      60_000;
-    if (!customEndAt) {
-      const itemStart =
-        executionMode === PrismaBookingExecutionMode.PARALLEL
-          ? startAt
-          : new Date(cursor);
-      return {
-        startAt: itemStart,
-        endAt: new Date(itemStart.getTime() + defaultMs),
-      };
-    }
-
-    if (customEndAt.getTime() <= startAt.getTime()) {
-      throw new AppException(
-        ErrorCode.BOOKING_INVALID_INTERVAL,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    if (executionMode === PrismaBookingExecutionMode.PARALLEL) {
-      return { startAt, endAt: customEndAt };
-    }
-
-    const totalDefaultMs = services.reduce(
-      (sum, service) =>
-        sum + (service.durationMinutes + service.bufferMinutes) * 60_000,
-      0,
-    );
     const totalActualMs = customEndAt.getTime() - startAt.getTime();
-    const itemStart = new Date(cursor);
-    const itemEnd =
-      index === services.length - 1
-        ? customEndAt
-        : new Date(
-            itemStart.getTime() +
-              Math.round((totalActualMs * defaultMs) / totalDefaultMs),
-          );
-    if (itemEnd.getTime() <= itemStart.getTime()) {
+    if (totalActualMs <= 0)
       throw new AppException(
         ErrorCode.BOOKING_INVALID_INTERVAL,
         HttpStatus.BAD_REQUEST,
       );
-    }
-    return { startAt: itemStart, endAt: itemEnd };
+    const envelopeMs = envelope * 60_000;
+    const bounds: { startAt: Date; endAt: Date }[] = [];
+    let cursor = startAt.getTime();
+    offsets.forEach((offset, stage) => {
+      const stageMs = ((offsets[stage + 1] ?? envelope) - offset) * 60_000;
+      const stageEnd =
+        stage === offsets.length - 1
+          ? customEndAt.getTime()
+          : cursor + Math.round((totalActualMs * stageMs) / envelopeMs);
+      if (stageEnd <= cursor)
+        throw new AppException(
+          ErrorCode.BOOKING_INVALID_INTERVAL,
+          HttpStatus.BAD_REQUEST,
+        );
+      bounds.push({ startAt: new Date(cursor), endAt: new Date(stageEnd) });
+      cursor = stageEnd;
+    });
+    return lines.map((line) => bounds[line.stage]);
   }
 }

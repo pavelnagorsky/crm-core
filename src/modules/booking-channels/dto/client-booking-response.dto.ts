@@ -17,6 +17,7 @@ import { ClientReviewLinksDto } from '../../bookings/dto/client-review-links.dto
 import { ClientBookingViewContext } from '../interfaces/client-booking-view-context.interface.js';
 import { ClientBookingMailingsDto } from './client-booking-mailings.dto.js';
 import { BookingFormThemeDto } from './booking-form-theme.dto.js';
+import { storedExecutionMode } from '../../bookings/rules/booking-stages.rules.js';
 
 export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
   'id',
@@ -155,7 +156,9 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
       locationId: booking.locationId,
       startAt: booking.startAt,
       endAt,
-      executionMode: booking.executionMode,
+      executionMode: storedExecutionMode(
+        booking.items.map((item) => item.stage),
+      ),
       status: booking.status,
       clientFirstName: booking.clientFirstName,
       clientLastName: booking.clientLastName,

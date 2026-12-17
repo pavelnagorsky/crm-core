@@ -3,6 +3,10 @@ import { Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { assignStaff } from '../../../calendar/rules/assign-staff.js';
 import { normalizeStaffAssignments } from '../../../calendar/rules/normalize-staff-assignments.js';
+import {
+  hasSharedStage,
+  modeStages,
+} from '../../../calendar/rules/stage-layout.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
@@ -174,9 +178,13 @@ export class BookingSetupService {
       services,
       bundles,
     );
+    const stages = modeStages(
+      selected?.length ?? 0,
+      executionMode === BookingExecutionMode.PARALLEL,
+    );
     const requested = normalizeStaffAssignments(
       selected?.map((service) => service.id) ?? [],
-      executionMode,
+      stages,
       dto.staffId,
       dto.staffAssignments,
     );
@@ -208,7 +216,7 @@ export class BookingSetupService {
       selected,
       quote,
       requested,
-      executionMode,
+      stages,
     );
     const preview = dto.startAt
       ? await this.preview(locationId, dto, pricing, quote.context)
@@ -307,6 +315,7 @@ export class BookingSetupService {
         assignStaff(
           item.items.map((entry, index) => ({
             itemId: String(index),
+            stage: 0,
             staffIds: directory
               .filter((member) =>
                 member.staffServices.some(
@@ -315,7 +324,6 @@ export class BookingSetupService {
               )
               .map((member) => member.id),
           })),
-          true,
         );
       if (
         parallel
@@ -401,29 +409,28 @@ export class BookingSetupService {
   }
 
   /**
-   * Who can take the selection: one staff member for all of it (sequential), or a staff
-   * member per service (parallel), with their prices.
+   * Who can take the selection: one staff member for all of it, or a staff member per line
+   * when a stage has several lines (they need different staff), with their prices.
    */
   private selectionStaff(
     directory: BookingStaff[],
     selected: readonly { id: string }[],
     quote: BookingSelectionQuote,
     requested: ReadonlyMap<string, string>,
-    executionMode: BookingExecutionMode,
+    stages: readonly number[],
   ) {
     const coverableBySingle = this.singleStaffOptions(
       directory,
       selected,
       quote,
     );
-    const parallel =
-      executionMode === BookingExecutionMode.PARALLEL && selected.length > 1;
+    const perLine = hasSharedStage(stages);
     const staffByService = this.staffByService(directory, selected, quote);
     return {
-      availableStaff: parallel ? [] : coverableBySingle,
+      availableStaff: perLine ? [] : coverableBySingle,
       staffByService,
-      canAssignStaff: this.canAssignStaff(staffByService, requested, parallel),
-      staffSelection: parallel
+      canAssignStaff: this.canAssignStaff(staffByService, requested, stages),
+      staffSelection: perLine
         ? StaffSelectionMode.PER_SERVICE
         : coverableBySingle.length
           ? StaffSelectionMode.SINGLE
@@ -492,7 +499,7 @@ export class BookingSetupService {
   private canAssignStaff(
     staffByService: BookingServiceStaff[],
     requested: ReadonlyMap<string, string>,
-    parallel: boolean,
+    stages: readonly number[],
   ): boolean {
     const candidates = staffByService.map((entry, index) => {
       const staffId = requested.get(entry.serviceId);
@@ -506,10 +513,11 @@ export class BookingSetupService {
         );
       return {
         itemId: String(index),
+        stage: stages[index],
         staffIds: available.map((member) => member.id),
       };
     });
-    return assignStaff(candidates, parallel) !== null;
+    return assignStaff(candidates) !== null;
   }
 
   /** Catalog prices of the visit day (the location today without a start), before rules. */
@@ -591,7 +599,6 @@ export class BookingSetupService {
       bundleId: selection.bundleId,
       pricing,
       services: selection.services,
-      executionMode: selection.executionMode,
       startAt: TimeUtils.localToUtc(dto.startAt!, location.timezone),
       requestedStaffId: dto.staffId,
       staffAssignments: dto.staffAssignments,

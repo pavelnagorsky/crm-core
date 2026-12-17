@@ -539,7 +539,7 @@ export async function seed(prisma) {
         id: calendarEventId, locationId, staffId: s.row.id, type: 'BOOKING', repeatType: 'NONE', startDateTime: itStart, endDateTime: itEnd, createdAt, updatedAt: createdAt,
       });
       const item = {
-        id: randomUUID(), bookingId, locationId, serviceId: p.svc.id, staffId: s.row.id, sortOrder: i, startAt: itStart, endAt: itEnd,
+        id: randomUUID(), bookingId, locationId, serviceId: p.svc.id, staffId: s.row.id, sortOrder: i, stage: i, startAt: itStart, endAt: itEnd,
         serviceTitle: p.svc.title, serviceDuration: p.svc.durationMinutes, basePrice: p.svc.price, staffPrice: p.svc.price,
         listPrice: p.svc.price, discountTotal: ZERO, chargedPrice: p.svc.price, customPrice,
         staffName: s.name, calendarEventId,

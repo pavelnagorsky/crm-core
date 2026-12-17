@@ -199,7 +199,11 @@ export const ErrorCode = {
   BOOKING_PARALLEL_STAFF_REQUIRED: {
     code: 'BOOKING_PARALLEL_STAFF_REQUIRED',
     message:
-      'Parallel services require separate staff assignments, not a shared staff member',
+      'Lines of one stage need separate staff, not a shared staff member',
+  },
+  BOOKING_STAGES_INVALID: {
+    code: 'BOOKING_STAGES_INVALID',
+    message: 'Stages of the lines must go 0, 1, 2 without gaps',
   },
   BOOKING_STAFF_ASSIGNMENT_CONFLICT: {
     code: 'BOOKING_STAFF_ASSIGNMENT_CONFLICT',
@@ -212,7 +216,8 @@ export const ErrorCode = {
   },
   BOOKING_STAFF_ASSIGNMENT_OVERLAP: {
     code: 'BOOKING_STAFF_ASSIGNMENT_OVERLAP',
-    message: 'A staff member cannot perform overlapping services',
+    message:
+      'A staff member cannot perform overlapping services or two lines of one stage',
   },
   BOOKING_SELECTION_CONFLICT: {
     code: 'BOOKING_SELECTION_CONFLICT',

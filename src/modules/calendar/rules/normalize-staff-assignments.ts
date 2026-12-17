@@ -2,15 +2,20 @@ import { HttpStatus } from '@nestjs/common';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { StaffAssignment } from '../interfaces/staff-assignment.interface.js';
+import { hasSharedStage } from './stage-layout.js';
 
+/**
+ * Staff requested per service: one member for every line (`staffId`), per service
+ * (`assignments`) or per line (`manualItems`). One member for two lines of one stage is refused.
+ */
 export function normalizeStaffAssignments(
   serviceIds: readonly string[],
-  executionMode: string,
+  stages: readonly number[],
   staffId?: string | null,
   assignments?: readonly StaffAssignment[] | null,
   manualItems: readonly StaffAssignment[] = [],
 ): Map<string, string> {
-  if (executionMode === 'PARALLEL' && serviceIds.length > 1 && staffId) {
+  if (staffId && hasSharedStage(stages)) {
     throw new AppException(
       ErrorCode.BOOKING_PARALLEL_STAFF_REQUIRED,
       HttpStatus.BAD_REQUEST,
@@ -51,17 +56,17 @@ export function normalizeStaffAssignments(
   for (const id of serviceIds) {
     if (staffId && !requested.has(id)) requested.set(id, staffId);
   }
-  const explicitStaff = serviceIds
-    .map((id, index) => manualItems[index]?.staffId ?? requested.get(id))
-    .filter((id): id is string => Boolean(id));
-  if (
-    executionMode === 'PARALLEL' &&
-    new Set(explicitStaff).size !== explicitStaff.length
-  ) {
-    throw new AppException(
-      ErrorCode.BOOKING_STAFF_ASSIGNMENT_OVERLAP,
-      HttpStatus.BAD_REQUEST,
-    );
-  }
+  const explicit = new Set<string>();
+  serviceIds.forEach((id, index) => {
+    const member = manualItems[index]?.staffId ?? requested.get(id);
+    if (!member) return;
+    const key = `${stages[index]}:${member}`;
+    if (explicit.has(key))
+      throw new AppException(
+        ErrorCode.BOOKING_STAFF_ASSIGNMENT_OVERLAP,
+        HttpStatus.BAD_REQUEST,
+      );
+    explicit.add(key);
+  });
   return requested;
 }

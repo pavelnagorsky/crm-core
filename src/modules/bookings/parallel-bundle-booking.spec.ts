@@ -313,14 +313,13 @@ function setup() {
   const request = {
     locationId: 'location',
     bundleId: 'bundle',
-    services,
+    services: services.map((service) => ({ ...service, stage: 0 })),
     // A new session per read: the book is loaded when the request is priced.
     get pricing() {
       return pricing.open('location', PricingMode.STORE);
     },
     pricingContext: null,
     startAt: new Date('2026-11-10T10:00:00Z'),
-    executionMode: BookingExecutionMode.PARALLEL,
     timezone: 'UTC',
     manualItems: [],
     customEndAt: null,
@@ -877,7 +876,6 @@ describe('Price-dependent staff assignment', () => {
       ...context.request,
       bundleId: null,
       services: [context.request.services[0]],
-      executionMode: BookingExecutionMode.SEQUENTIAL,
       staffRule,
     };
     return { ...context, request };

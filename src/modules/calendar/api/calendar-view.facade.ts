@@ -96,13 +96,12 @@ export class CalendarViewFacade {
           : saved;
       const requested = normalizeStaffAssignments(
         booking.items.map((item) => item.serviceId),
-        booking.executionMode,
+        booking.items.map((item) => item.stage),
         dto.staffId,
         dto.staffAssignments,
       );
       const itemAssignments = resolveItemStaffAssignments(
-        booking.items.map((item) => item.id),
-        booking.executionMode,
+        booking.items,
         dto.staffId,
         dto.itemStaffAssignments,
       );

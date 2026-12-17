@@ -43,6 +43,7 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
     abonementCounterId: null,
     abonementVisitPrice: null,
     outsideBundle: false,
+    stage: item?.sortOrder ?? 0,
     ...item,
   };
   const items = overrides.items ?? [defaultItem];

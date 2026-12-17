@@ -294,6 +294,7 @@ export class BookingRepricingService {
         serviceId: item.serviceId,
         staffId: item.staffId,
         sortOrder: item.sortOrder,
+        stage: item.stage,
         startAt: item.startAt,
         endAt: item.endAt,
         serviceTitle: item.serviceTitle,

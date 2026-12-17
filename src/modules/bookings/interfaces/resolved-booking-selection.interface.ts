@@ -1,9 +1,8 @@
-import { BookingExecutionMode } from '@prisma/client';
-import { BookingServiceSnapshot } from './booking-service-snapshot.interface.js';
+import { BookingLineSnapshot } from './booking-line-snapshot.interface.js';
 
 export interface ResolvedBookingSelection {
-  services: BookingServiceSnapshot[];
-  executionMode: BookingExecutionMode;
+  /** Lines in booking order, each with its stage. */
+  services: BookingLineSnapshot[];
   bundleId: string | null;
   bundleTitle: string | null;
 }

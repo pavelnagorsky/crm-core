@@ -9,6 +9,7 @@ import { SlotConflict } from '../interfaces/slot-conflict.interface.js';
 import { SlotStartRequest } from '../interfaces/slot-start-request.interface.js';
 import { assignStaff } from '../rules/assign-staff.js';
 import { hasStaffOverlap } from '../rules/has-staff-overlap.js';
+import { stageLayout } from '../rules/stage-layout.js';
 
 /** A staff member's working day: shift bounds and the time already taken. */
 interface StaffDay {
@@ -26,8 +27,8 @@ interface StaffDay {
 export class SlotEngine {
   /**
    * Free starts of a visit on a date, on the slot grid, each with the candidates of every item
-   * who are free for it at its time. A start is offered when a team exists (distinct staff for
-   * a parallel visit). `limit` stops early: one start is enough to know a day has time.
+   * who are free for it at its time. A start is offered when a team exists (distinct staff
+   * within a stage). `limit` stops early: one start is enough to know a day has time.
    */
   starts(
     window: AvailabilityWindow,
@@ -35,8 +36,7 @@ export class SlotEngine {
     request: SlotStartRequest,
     limit = Infinity,
   ): CalendarSlotStart[] {
-    const { items, parallel, candidatesByService, earliestMinute, interval } =
-      request;
+    const { items, candidatesByService, earliestMinute, interval } = request;
     const days = new Map<string, StaffDay>();
     for (const candidates of candidatesByService.values()) {
       for (const candidate of candidates) {
@@ -52,19 +52,12 @@ export class SlotEngine {
       minStart = Math.min(minStart, day.start);
       maxEnd = Math.max(maxEnd, day.end);
     }
-    let offset = 0;
-    const placed = items.map((item) => {
-      const start = parallel ? 0 : offset;
-      offset += item.durationMinutes;
-      return {
-        start,
-        duration: item.durationMinutes,
-        candidates: candidatesByService.get(item.serviceId) ?? [],
-      };
-    });
-    const envelope = parallel
-      ? Math.max(...items.map((item) => item.durationMinutes))
-      : offset;
+    const { offsets, envelope } = stageLayout(items);
+    const placed = items.map((item) => ({
+      start: offsets[item.stage],
+      duration: item.durationMinutes,
+      candidates: candidatesByService.get(item.serviceId) ?? [],
+    }));
 
     const starts: CalendarSlotStart[] = [];
     for (
@@ -88,9 +81,9 @@ export class SlotEngine {
       const team = assignStaff(
         freeStaffIds.map((staffIds, index) => ({
           itemId: String(index),
+          stage: items[index].stage,
           staffIds,
         })),
-        parallel,
       );
       if (team) starts.push({ minute, freeStaffIds });
     }

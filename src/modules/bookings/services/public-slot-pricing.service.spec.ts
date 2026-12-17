@@ -45,7 +45,6 @@ const snapshot = (rules: PricingRuleEntry[] = [], roundingStep?: number) =>
 type Options = {
   rule?: AnyStaffRule;
   items?: CalendarSlotOffers['items'];
-  executionMode?: string;
   days?: CalendarSlotOffers['days'];
   loads?: Record<string, Record<string, number>>;
   lastAssigned?: Record<string, number>;
@@ -53,12 +52,11 @@ type Options = {
   roundingStep?: number;
 };
 
-const cutItems = [{ serviceId: 'cut', durationMinutes: 60 }];
+const cutItems = [{ serviceId: 'cut', stage: 0, durationMinutes: 60 }];
 
 function setup(options: Options = {}) {
   const offers: CalendarSlotOffers = {
     items: options.items ?? cutItems,
-    executionMode: options.executionMode ?? 'SEQUENTIAL',
     days: options.days ?? [
       {
         date: DATE,
@@ -186,9 +184,10 @@ describe('PublicSlotPricingService', () => {
 
   describe('several services', () => {
     const items = [
-      { serviceId: 'cut', durationMinutes: 60 },
-      { serviceId: 'color', durationMinutes: 60 },
+      { serviceId: 'cut', stage: 0, durationMinutes: 60 },
+      { serviceId: 'color', stage: 1, durationMinutes: 60 },
     ];
+    const parallelItems = items.map((item) => ({ ...item, stage: 0 }));
 
     it('sums the price of each item with the staff assigned to it', async () => {
       const { slot } = await slotOf(
@@ -216,8 +215,7 @@ describe('PublicSlotPricingService', () => {
     it('assigns distinct staff to a parallel visit', async () => {
       const { slot } = await slotOf(
         {
-          items,
-          executionMode: 'PARALLEL',
+          items: parallelItems,
           rule: AnyStaffRule.CHEAPER_AND_FREER,
           days: [
             {
@@ -366,7 +364,7 @@ describe('PublicSlotPricingService', () => {
 
   it('rejects a selection the price book does not hold', async () => {
     const { service } = setup({
-      items: [{ serviceId: 'unknown', durationMinutes: 30 }],
+      items: [{ serviceId: 'unknown', stage: 0, durationMinutes: 30 }],
     });
 
     await expect(

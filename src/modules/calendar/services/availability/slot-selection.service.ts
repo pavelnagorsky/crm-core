@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { BookingExecutionMode } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { LocationService } from '../../../location/services/location.service.js';
@@ -8,6 +9,7 @@ import { AvailableSlotsRequestDto } from '../../dto/available-slots-request.dto.
 import { CalendarSlotCandidate } from '../../interfaces/calendar-slot-candidate.interface.js';
 import { CalendarSlotSelection } from '../../interfaces/calendar-slot-selection.interface.js';
 import { normalizeStaffAssignments } from '../../rules/normalize-staff-assignments.js';
+import { modeStages } from '../../rules/stage-layout.js';
 
 /** Item key of a request without services (free starts only). */
 const START_ONLY_ITEM = 'start';
@@ -84,8 +86,9 @@ export class SlotSelectionService {
     }
     return {
       candidateStaff: candidates,
-      slotItems: [{ serviceId: START_ONLY_ITEM, durationMinutes: stepMinutes }],
-      executionMode: 'SEQUENTIAL',
+      slotItems: [
+        { serviceId: START_ONLY_ITEM, stage: 0, durationMinutes: stepMinutes },
+      ],
       candidatesByService: new Map([[START_ONLY_ITEM, candidates]]),
     };
   }
@@ -107,12 +110,16 @@ export class SlotSelectionService {
         dto.bundleId,
       );
       const services = bundle.items.map((item) => item.service);
+      const stages = modeStages(
+        services.length,
+        bundle.executionMode === BookingExecutionMode.PARALLEL,
+      );
       const candidatesByService = await this.candidatesByService(
         locationId,
         services.map((service) => service.id),
         normalizeStaffAssignments(
           services.map((service) => service.id),
-          bundle.executionMode,
+          stages,
           dto.staffId,
           dto.staffAssignments,
         ),
@@ -120,11 +127,11 @@ export class SlotSelectionService {
       );
       return {
         candidateStaff: this.uniqueCandidates(candidatesByService),
-        slotItems: services.map((service) => ({
+        slotItems: services.map((service, index) => ({
           serviceId: service.id,
+          stage: stages[index],
           durationMinutes: service.durationMinutes + service.bufferMinutes,
         })),
-        executionMode: bundle.executionMode,
         candidatesByService,
       };
     }
@@ -145,7 +152,7 @@ export class SlotSelectionService {
       serviceIds,
       normalizeStaffAssignments(
         serviceIds,
-        'SEQUENTIAL',
+        modeStages(serviceIds.length, false),
         dto.staffId,
         dto.staffAssignments,
       ),
@@ -153,11 +160,11 @@ export class SlotSelectionService {
     );
     return {
       candidateStaff: this.uniqueCandidates(candidatesByService),
-      slotItems: ordered.map((service) => ({
+      slotItems: ordered.map((service, index) => ({
         serviceId: service.id,
+        stage: index,
         durationMinutes: service.durationMinutes + service.bufferMinutes,
       })),
-      executionMode: 'SEQUENTIAL',
       candidatesByService,
     };
   }

@@ -141,3 +141,14 @@ export function initialBookingStatus(
     ? BookingStatus.PENDING
     : BookingStatus.CONFIRMED;
 }
+
+/** The cabinet names the stage of every line it sends: a forgotten one must not run lines together. */
+export function assertManualStages(
+  items: readonly { stage?: number }[] | undefined,
+): void {
+  if (items?.some((item) => item.stage === undefined))
+    throw new AppException(
+      ErrorCode.BOOKING_STAGES_INVALID,
+      HttpStatus.BAD_REQUEST,
+    );
+}

@@ -1,14 +1,29 @@
 import { StaffAssignmentCandidates } from '../interfaces/staff-assignment-candidates.interface.js';
 
-/** Finds a complete team, preserving candidate preference order where possible. */
+/**
+ * Finds a complete team, preserving candidate preference order where possible. Lines of one
+ * stage get distinct staff; stages do not overlap in time, so each is matched on its own.
+ */
 export function assignStaff(
   items: readonly StaffAssignmentCandidates[],
-  distinct: boolean,
+): Map<string, string> | null {
+  const stages = new Map<number, StaffAssignmentCandidates[]>();
+  for (const item of items)
+    stages.set(item.stage, [...(stages.get(item.stage) ?? []), item]);
+  const team = new Map<string, string>();
+  for (const stage of stages.values()) {
+    const matched = matchStage(stage);
+    if (!matched) return null;
+    for (const [itemId, staffId] of matched) team.set(itemId, staffId);
+  }
+  return team;
+}
+
+/** Distinct staff for the lines of one stage, by augmenting paths. */
+function matchStage(
+  items: readonly StaffAssignmentCandidates[],
 ): Map<string, string> | null {
   if (items.some((item) => item.staffIds.length === 0)) return null;
-  if (!distinct)
-    return new Map(items.map((item) => [item.itemId, item.staffIds[0]]));
-
   const ordered = [...items].sort(
     (a, b) => a.staffIds.length - b.staffIds.length,
   );

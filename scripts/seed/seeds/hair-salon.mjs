@@ -1510,6 +1510,7 @@ async function placeBooking(prisma, p) {
           serviceId: service.id,
           staffId: staff.id,
           sortOrder: 0,
+          stage: 0,
           startAt,
           endAt,
           serviceTitle: service.title,

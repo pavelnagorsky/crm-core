@@ -69,7 +69,7 @@ export class ManualAvailableSlotsRequestDto extends AvailableSlotsRequestDto {
     isArray: true,
     required: false,
     description:
-      'With bookingId: services the edit adds (PUT bookings/:id addItems), performed by the master of the visit or by staffId. A sequential visit gets them after its last service, a parallel one at its start.',
+      'With bookingId: services the edit adds (PUT bookings/:id addItems), performed by the master of the visit or by staffId. Each one is a new stage after the last one (docs/booking-stages-api.md).',
   })
   @IsOptional()
   @ToArray()
@@ -83,7 +83,7 @@ export class ManualAvailableSlotsRequestDto extends AvailableSlotsRequestDto {
     isArray: true,
     required: false,
     description:
-      'With bookingId: saved items the edit removes (PUT bookings/:id removeItemIds). A sequential visit closes up.',
+      'With bookingId: saved items the edit removes (PUT bookings/:id removeItemIds). The stages close up, empty ones go.',
   })
   @IsOptional()
   @ToArray()

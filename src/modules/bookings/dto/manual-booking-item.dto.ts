@@ -1,6 +1,14 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsOptional, IsUUID, ValidateNested } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  IsUUID,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';
 import { IsOptionalPrice } from '../../../shared/decorators/is-price.decorator.js';
 import { PromotionChoiceDto } from '../../pricing/dto/promotion-choice.dto.js';
 import { AbonementChoiceDto } from './abonement-choice.dto.js';
@@ -9,6 +17,19 @@ export class ManualBookingItemDto {
   @ApiProperty({ type: String, format: 'uuid' })
   @IsUUID()
   serviceId: string;
+
+  @ApiProperty({
+    type: Number,
+    minimum: 0,
+    required: false,
+    description:
+      'Stage of the line (docs/booking-stages-api.md): lines of one stage start together and need different staff, the next stage starts when the longest line ends. Stages go 0, 1, 2 without gaps, else 400 BOOKING_STAGES_INVALID. Required in POST bookings/manual (400 BOOKING_STAGES_INVALID without it); missing in POST pricing: the lines follow each other. In POST pricing with bundleId and bookingId the items follow the bundle, a new stage each, and this value is not read',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MULTI_SERVICE_MAX_ITEMS - 1)
+  stage?: number;
 
   @ApiProperty({
     type: String,

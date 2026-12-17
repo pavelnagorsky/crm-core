@@ -12,6 +12,7 @@ export interface ResolvedBookingItem
   serviceId: string;
   staffId: string;
   sortOrder: number;
+  stage: number;
   startAt: Date;
   endAt: Date;
   serviceTitle: string;
