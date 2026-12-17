@@ -497,17 +497,17 @@ effectiveShifts(locationId, staffIds, from, to, opts?: { tx?; fresh? }): Promise
 - Новые часы и закрытия не трогают существующие записи. Запись вне новых часов остаётся и видна в календаре на
   закрытом фоне, как сейчас запись вне смены.
 - Перед сохранением кабинет спрашивает конфликты: `POST /locations/:id/hours/conflicts` (раздел 8.2) отдаёт число
-  будущих записей, которые окажутся вне часов или в закрытии, и первые 20 из них. Окно показывает «3 записи окажутся
-  вне часов работы», список и «Записи останутся. Перенесите их в календаре.» Отмены нет: часы не повод отменять
-  гостей.
+  будущих записей, которые окажутся вне часов или в закрытии, и первые 20 из них. Для особых часов проверка идёт
+  прямо в их диалоге, до сохранения: блок «3 записи окажутся вне часов работы», список, кнопка «Сохранить всё
+  равно». Удаление особых часов проверяется так же. Отмены нет: часы не повод отменять гостей.
 - Проверка конфликтов читает и записи, и смены, поэтому живёт выше обоих модулей: `HoursConflictService` в
   `OccupancyModule`, который получает импорт `StaffModule` (цикла нет: Staff не знает про Occupancy). Он берёт
   `StaffService.previewWorkShifts` по черновику и будущие строки ресурсов из `BookingOccupancyModule`.
   `LocationModule` о записях не знает.
-- **Сохранение часов.** Неделя и особые часы правятся одной формой и сохраняются одним `PUT /hours` целиком: берёт
-  `Location` `FOR UPDATE` (в «Lock order» - перед строками записей, как остальные правки филиала), заменяет неделю и
-  будущие и текущие особые часы. Прошедшие особые часы не трогает и не отдаёт. Две одновременные правки идут по
-  очереди, без 500 на ключе.
+- **Сохранение часов** (решено 2026-12-17). Неделя правится формой филиала и сохраняется `PUT /hours` целиком.
+  Особые часы правятся по одному из списка в карточке «Часы работы» через диалог и сохраняются сразу:
+  `POST`, `PATCH`, `DELETE /hours/overrides`. Каждая запись берёт `Location` `FOR UPDATE` (в «Lock order» - перед
+  строками записей, как остальные правки филиала). Две одновременные правки идут по очереди, без 500 на ключе.
 
 ### 4.4 Публичная часть
 
@@ -748,9 +748,12 @@ interface QuoteLineRequest {
 
 | Метод | Тело / ответ | Право |
 | --- | --- | --- |
-| `GET /hours` | `{ week: [{ weekday: 1..7, open: "12:00", close: "24:00" }], overrides: [{ id, dateFrom, dateTo \| null, label \| null, days }] }`; дня нет - закрыто; особые часы - текущие и будущие, по `dateFrom` | `Read(LOCATION)` |
-| `PUT /hours` | `{ week, overrides: [{ id?, dateFrom, dateTo?, label?, days }] }`, всё целиком: особые часы без `id` создаются, отсутствующие удаляются | `Write(LOCATION_SETTINGS)` |
-| `POST /hours/conflicts` | тело как у `PUT /hours` (черновик); ответ `{ total: number, bookings: [{ id, date, start, end, resourceName, clientName }] }`, первые 20 по времени; окно подтверждения показывает их списком. POST, потому что тело - черновик, а не фильтр | `Write(LOCATION_SETTINGS)` |
+| `GET /hours` | `{ week: [{ weekday: 1..7, open: "12:00", close: "24:00" }], overrides: [{ id, dateFrom, dateTo \| null, label \| null, days }] }`; дня нет - закрыто; особые часы все, по `dateFrom`, кабинет сворачивает прошедшие | `Read(LOCATION)` |
+| `PUT /hours` | `{ week }`, неделя целиком | `Write(LOCATION_SETTINGS)` |
+| `POST /hours/overrides` | `{ dateFrom, dateTo?, label?, days }` → созданные особые часы | `Write(LOCATION_SETTINGS)` |
+| `PATCH /hours/overrides/:overrideId` | то же тело, целиком | `Write(LOCATION_SETTINGS)` |
+| `DELETE /hours/overrides/:overrideId` | - | `Write(LOCATION_SETTINGS)` |
+| `POST /hours/conflicts` | черновик одной правки: `{ week }`, `{ override: { id?, dateFrom, dateTo?, days } }` или `{ deleteOverrideId }`; ответ `{ total: number, bookings: [{ id, date, start, end, resourceName, clientName }] }`, первые 20 по времени. POST, потому что тело - черновик, а не фильтр | `Write(LOCATION_SETTINGS)` |
 
 Ошибки:
 
