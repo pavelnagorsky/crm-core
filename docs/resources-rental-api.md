@@ -309,6 +309,6 @@ HoursConflict { bookingId, date: 'YYYY-MM-DD', start: 'HH:mm', end: 'HH:mm', per
 
 ### Аналитика ресурсов
 
-`GET locations/:locationId/staff-insights/resources?from&to` и `.../resources/export` (лист «Ресурсы»), права
+`GET locations/:locationId/staff-insights/resources?from&to` и `.../resources/export` (файл `analitika-resursov-<from>-<to>.xlsx`, лист «Отчёт»: период и блок «Ресурсы»), права
 `Read(ANALYTICS_LOCATION)`: `{ items: [{ staffId, name, bookedMinutes, openMinutes, load, revenue, visits }] }`.
 Загрузка - из `OccupancyReadService` с областью ресурсов; дашборды и отчёты о сотрудниках считают только людей.

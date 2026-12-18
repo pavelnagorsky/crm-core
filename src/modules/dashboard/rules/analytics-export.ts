@@ -66,7 +66,7 @@ export function analyticsExportFilename(
 export function periodBlock(
   period: WidgetPeriodDto,
   previousPeriod: WidgetPeriodDto | null,
-  range: ResolvedRange,
+  range: Pick<ResolvedRange, 'timezone' | 'compareWithPrevious'>,
 ): ReportBlock {
   const rows: ReportCell[][] = [
     ['Период', periodLabel(period, range.timezone)],

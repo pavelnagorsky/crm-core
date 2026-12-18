@@ -15,9 +15,9 @@ import { ResourceInsightsController } from './controllers/resource-insights.cont
 import { StaffReportController } from './controllers/staff-report.controller.js';
 import { StaffPerformanceController } from './controllers/staff-performance.controller.js';
 import { StaffStatusImpactController } from './controllers/staff-status-impact.controller.js';
+import { ResourceExportFactory } from './factories/resource-export.factory.js';
 import { StaffExportFactory } from './factories/staff-export.factory.js';
 import { StaffReportFactory } from './factories/staff-report.factory.js';
-import { ResourceInsightsExportService } from './services/resource-insights-export.service.js';
 import { ResourceInsightsService } from './services/resource-insights.service.js';
 import { StaffReportService } from './services/staff-report.service.js';
 import { StaffPerformanceService } from './services/staff-performance.service.js';
@@ -46,7 +46,7 @@ import { StaffStatusImpactService } from './services/staff-status-impact.service
     StaffStatusImpactController,
   ],
   providers: [
-    ResourceInsightsExportService,
+    ResourceExportFactory,
     ResourceInsightsService,
     StaffPerformanceService,
     StaffExportFactory,

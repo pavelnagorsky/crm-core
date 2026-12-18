@@ -24,7 +24,7 @@ import { Read } from '../../access/utils/permission.js';
 import { Permissions } from '../../auth/decorators/permissions.decorator.js';
 import { ResourceInsightsRequestDto } from '../dto/resource-insights-request.dto.js';
 import { ResourceInsightsResponseDto } from '../dto/resource-insights-response.dto.js';
-import { ResourceInsightsExportService } from '../services/resource-insights-export.service.js';
+import { ResourceExportFactory } from '../factories/resource-export.factory.js';
 import { ResourceInsightsService } from '../services/resource-insights.service.js';
 
 @ApiTags('Staff insights')
@@ -32,7 +32,7 @@ import { ResourceInsightsService } from '../services/resource-insights.service.j
 export class ResourceInsightsController {
   constructor(
     private readonly insights: ResourceInsightsService,
-    private readonly exports: ResourceInsightsExportService,
+    private readonly exports: ResourceExportFactory,
   ) {}
 
   @ApiOperation({
@@ -57,10 +57,11 @@ export class ResourceInsightsController {
 
   @ApiOperation({
     summary: 'Load and revenue of resources as xlsx',
-    description: 'One sheet "Ресурсы" with the rows of the screen.',
+    description:
+      'One sheet "Отчёт": the period, then the block "Ресурсы" with the rows of the screen.',
   })
   @ApiProduces(XlsxUtils.mimeType)
-  @ApiOkResponse({ description: 'xlsx analitika-resursov-<from>-<to>-<day>.xlsx' })
+  @ApiOkResponse({ description: 'xlsx analitika-resursov-<from>-<to>.xlsx' })
   @ApiBadRequestResponse({ description: 'Invalid or too long period' })
   @Permissions(Read(Claim.ANALYTICS_LOCATION))
   @Get('export')
@@ -71,7 +72,9 @@ export class ResourceInsightsController {
   ): Promise<StreamableFile> {
     return xlsxDownload(
       res,
-      await this.exports.stream(locationId, dto.from, dto.to),
+      this.exports.build(
+        await this.insights.report(locationId, dto.from, dto.to),
+      ),
     );
   }
 }

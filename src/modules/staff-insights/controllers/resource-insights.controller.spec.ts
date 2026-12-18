@@ -9,7 +9,7 @@ import { AccessService } from '../../access/services/access.service.js';
 import { PermissionGuard, PERMISSIONS_KEY } from '../../auth/guards/permission.guard.js';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { SessionGuard } from '../../auth/guards/session.guard.js';
-import { ResourceInsightsExportService } from '../services/resource-insights-export.service.js';
+import { ResourceExportFactory } from '../factories/resource-export.factory.js';
 import { ResourceInsightsService } from '../services/resource-insights.service.js';
 import { ResourceInsightsController } from './resource-insights.controller.js';
 
@@ -17,15 +17,15 @@ const locationId = '22222222-2222-4222-8222-222222222222';
 
 describe('Resource insights API (HTTP)', () => {
   let app: INestApplication;
-  const insights = { get: vi.fn() };
-  const exports = { stream: vi.fn() };
+  const insights = { get: vi.fn(), report: vi.fn() };
+  const exports = { build: vi.fn() };
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [ResourceInsightsController],
       providers: [
         { provide: ResourceInsightsService, useValue: insights },
-        { provide: ResourceInsightsExportService, useValue: exports },
+        { provide: ResourceExportFactory, useValue: exports },
         { provide: AccessService, useValue: {} },
       ],
     })
@@ -90,7 +90,8 @@ describe('Resource insights API (HTTP)', () => {
 
   it('the export is an xlsx download', async () => {
     const { Readable } = await import('node:stream');
-    exports.stream.mockResolvedValue({
+    insights.report.mockResolvedValue({ items: [] });
+    exports.build.mockReturnValue({
       filename: 'analitika-resursov.xlsx',
       stream: Readable.from(['x']),
     });
@@ -98,6 +99,11 @@ describe('Resource insights API (HTTP)', () => {
       .get(`/locations/${locationId}/staff-insights/resources/export`)
       .query({ from: '2026-12-01', to: '2026-12-07' })
       .expect(200);
+    expect(insights.report).toHaveBeenCalledWith(
+      locationId,
+      '2026-12-01',
+      '2026-12-07',
+    );
     expect(response.headers['content-disposition']).toContain(
       'analitika-resursov.xlsx',
     );

@@ -862,7 +862,7 @@ interface QuoteLineRequest {
 - Загрузка берётся из `OccupancyReadService` со `scope: RESOURCES`: тот же расчёт, что у дашборда, без второй
   формулы. `openMinutes` - `WorkShift` минус блокировки, `bookedMinutes` - строки `staffKind = RESOURCE`.
 - Выручка группирует строки по `bi."staffId"` через `bookingItemKindSql`, без соединения со `Staff`.
-- Экспорт - тем же `ExportService.table`, лист «Ресурсы».
+- Экспорт - как отчёты аналитики: `ResourceExportFactory` и `reportSheetFile`, лист «Отчёт» с периодом и блоком «Ресурсы».
 
 ## 9. Тесты
 

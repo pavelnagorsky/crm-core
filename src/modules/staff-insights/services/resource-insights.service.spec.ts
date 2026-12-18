@@ -14,7 +14,9 @@ const card = (
 
 function setup() {
   const locations = {
-    getLocale: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
+    getLocale: vi
+      .fn()
+      .mockResolvedValue({ timezone: 'Europe/Minsk', currency: 'BYN' }),
   };
   const staff = {
     listInLocation: vi
@@ -52,6 +54,19 @@ function setup() {
 }
 
 describe('ResourceInsightsService', () => {
+  it('the report carries the rows, the period as instants and the locale', async () => {
+    const { service } = setup();
+    const report = await service.report('l1', '2026-12-01', '2026-12-07');
+    expect(report.period).toEqual({
+      from: '2026-11-30T21:00:00.000Z',
+      to: '2026-12-07T21:00:00.000Z',
+    });
+    expect(report).toMatchObject({ timezone: 'Europe/Minsk', currency: 'BYN' });
+    expect(report.items).toEqual(
+      await service.get('l1', '2026-12-01', '2026-12-07'),
+    );
+  });
+
   it('reads the load with scope RESOURCES and the lines of resources', async () => {
     const { service, staff, occupancy, resources } = setup();
     await service.get('l1', '2026-12-01', '2026-12-07');

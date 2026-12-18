@@ -8,6 +8,7 @@ import { OccupancyReadService } from '../../occupancy/services/occupancy-read.se
 import { StaffScope } from '../../staff/enums/staff-scope.enum.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { ResourceInsight } from '../interfaces/resource-insight.interface.js';
+import { ResourceInsightsReport } from '../interfaces/resource-insights-report.interface.js';
 
 /**
  * Load and revenue of resources (docs/resources-rental-tech.md, 8.7). The load is the occupancy of
@@ -29,6 +30,36 @@ export class ResourceInsightsService {
     to: string,
   ): Promise<ResourceInsight[]> {
     const { timezone } = await this.locations.getLocale(locationId);
+    return this.load(locationId, from, to, timezone);
+  }
+
+  /** The same rows with the period as instants and the locale: the export. */
+  async report(
+    locationId: string,
+    from: string,
+    to: string,
+  ): Promise<ResourceInsightsReport> {
+    const { timezone, currency } = await this.locations.getLocale(locationId);
+    return {
+      items: await this.load(locationId, from, to, timezone),
+      period: {
+        from: TimeUtils.zonedDateStart(from, timezone).toISOString(),
+        to: TimeUtils.zonedDateStart(
+          TimeUtils.addDaysStr(to, 1),
+          timezone,
+        ).toISOString(),
+      },
+      timezone,
+      currency,
+    };
+  }
+
+  private async load(
+    locationId: string,
+    from: string,
+    to: string,
+    timezone: string,
+  ): Promise<ResourceInsight[]> {
     const [members, load, performance] = await Promise.all([
       this.staff.listInLocation(locationId, StaffScope.RESOURCES),
       this.occupancy.calculateRange(
