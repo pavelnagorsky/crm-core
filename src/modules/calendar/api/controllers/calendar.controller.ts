@@ -50,6 +50,7 @@ import { UpdateCalendarEventDto } from '../../dto/update-calendar-event.dto.js';
 import { CalendarLoadResponseDto } from '../../dto/calendar-load-response.dto.js';
 import { CalendarViewFacade } from '../calendar-view.facade.js';
 import { OccupancyReadService } from '../../../occupancy/services/occupancy-read.service.js';
+import { StaffScope } from '../../../staff/enums/staff-scope.enum.js';
 
 @ApiTags('Calendar')
 @Controller('locations/:locationId/calendar')
@@ -152,6 +153,8 @@ export class CalendarController {
       ownStaffId ? [ownStaffId] : dto.staffIds,
       new Date(),
       hasPermission(token, Read(Claim.ANALYTICS_LOCATION), locationId, true),
+      // The columns of the calendar: people and resources (docs/resources-rental-tech.md, 4).
+      StaffScope.PERFORMERS,
     );
     return BaseResponseDto.success(CalendarLoadResponseDto.fromResult(result));
   }
