@@ -29,6 +29,4 @@ export const STAFF_BOOKING_DIRECTORY_CACHE = defineCache<
     CacheDependency.staffDirectory(locationId),
   ],
   policy: CATALOG_CACHE_POLICY,
-  // Entries written before the performer kind existed are read again.
-  isUsable: (staff) => staff.every((member) => member.kind !== undefined),
 });

@@ -2,12 +2,10 @@ export enum CacheNamespace {
   BRAND_PROFILE = 'brand.profile',
   LOCATION_SETTINGS = 'location.settings',
   LOCATION_HOURS = 'location.hours',
-  // Hourly grid, performer kind and guests since 2026-12-18: new names, so no replica reads an older shape.
-  SERVICE_CATALOG = 'services.catalog-hourly',
+  SERVICE_CATALOG = 'services.catalog',
   STAFF_BOOKING_DIRECTORY = 'staff.booking-directory',
-  // Shifts in minutes since 2026-12-18: a new name, so no replica reads a snapshot of TIME shifts.
-  STAFF_SCHEDULE = 'staff.schedule-minutes',
-  PRICING_SNAPSHOT = 'pricing.snapshot-hourly',
+  STAFF_SCHEDULE = 'staff.schedule',
+  PRICING_SNAPSHOT = 'pricing.snapshot',
   PROMOTION_USAGE = 'pricing.promotion-usage',
   BRAND_PRODUCT_CATALOG = 'products.brand-catalog',
   LOCATION_PRODUCT_OFFERS = 'products.location-offers',
