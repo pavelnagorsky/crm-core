@@ -1,6 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { StaffKind } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
+import { isHourlyItem } from '../utils/booking-item-hourly.js';
 import { BookingItemWithAdjustments } from '../interfaces/booking-item-with-adjustments.interface.js';
 import { itemDiscount } from '../rules/booking-item-discount.rules.js';
 import { BookingItemAdjustmentResponseDto } from './booking-item-adjustment-response.dto.js';
@@ -35,6 +37,13 @@ export class BookingItemResponseDto {
 
   @ApiProperty({ type: Number })
   serviceDuration: number;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'The service of the line is booked by the hour (durationMode RANGE): its length is chosen and it can be extended. Read from the service, so it holds while the catalog loads and after the service left it',
+  })
+  hourly: boolean;
 
   @ApiProperty({
     type: Number,
@@ -111,6 +120,14 @@ export class BookingItemResponseDto {
   @ApiProperty({ type: String })
   staffName: string;
 
+  @ApiProperty({
+    enum: StaffKind,
+    enumName: 'StaffKind',
+    description:
+      'Who performs the line, as it was booked: a person or a resource («Стол», «Сауна» - the location word). Never changes',
+  })
+  staffKind: StaffKind;
+
   @ApiProperty({ type: Date })
   startAt: Date;
 
@@ -132,6 +149,7 @@ export class BookingItemResponseDto {
     dto.stage = item.stage;
     dto.clientShare = item.clientShare;
     dto.serviceDuration = item.serviceDuration;
+    dto.hourly = isHourlyItem(item);
     dto.people = item.people;
     dto.outsideBundle = item.outsideBundle;
     dto.basePrice = MoneyUtils.format(item.basePrice);
@@ -174,6 +192,7 @@ export class BookingItemResponseDto {
       AbonementChoiceMode.AUTO;
     dto.staffId = item.staffId;
     dto.staffName = item.staffName;
+    dto.staffKind = item.staffKind;
     dto.startAt = item.startAt;
     dto.endAt = item.endAt;
     return dto;

@@ -365,6 +365,26 @@ export class PriceBook {
     }).lines[0].chargedPrice;
   }
 
+  /**
+   * The price of an hour of an hourly line where it starts, minor units: the hour of its staff member, the guests over
+   * the included ones and the surcharges of that moment, rounded as the week map rounds the price of an hour. No
+   * promotions. Null for a FIXED line and for a line without a time.
+   */
+  hourRateAt(line: QuoteLineRequest, bundleId: string | null, visit: VisitTime): number | null {
+    const service = this.requireService(line.serviceId);
+    const first = this.lineSegments(service, line, visit, visit.date, false)?.[0];
+    if (!first || first.startMinute === null) return null;
+    const start = { date: first.day.date, minute: first.startMinute };
+    return this.separateLine(
+      line,
+      bundleId,
+      this.rules.activeAt(start),
+      start.date,
+      start,
+      true,
+    ).listPrice;
+  }
+
   /** Price layers of a visit: staff price, surcharges by the visit start, rounding, discount. */
   quote(request: QuoteRequest): VisitQuote {
     return this.price(request, this.activeRules(request));

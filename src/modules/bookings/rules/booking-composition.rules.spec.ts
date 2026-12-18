@@ -1,4 +1,4 @@
-import { BookingItem, BookingStatus, Prisma } from '@prisma/client';
+import { BookingItem, BookingStatus, DurationMode, Prisma } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { booking } from '../testing/factories/booking.factory.js';
@@ -58,7 +58,11 @@ function visit(
   return booking({
     id: 'b',
     startAt: START,
-    items: items.map((entry, index) => ({ ...entry, stage: stages[index] })),
+    items: items.map((entry, index) => ({
+      ...entry,
+      stage: stages[index],
+      service: { durationMode: DurationMode.FIXED },
+    })),
     ...overrides,
   });
 }

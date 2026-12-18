@@ -98,6 +98,28 @@ describe('PriceBook: guests on a resource', () => {
     expect(line.adjustments[0].title).toBe('4 в цене, доплата за 2 гостей');
   });
 
+  it('the price of an hour where the line starts has the guests and the surcharge of that moment', () => {
+    const line = (time: string): QuoteLineRequest => ({
+      serviceId: 'sauna',
+      staffId: null,
+      customPrice: null,
+      span: spanOf(time, 120),
+      people: 6,
+    });
+    const priceBook = book([evening()]);
+    const visit = visitAt(WEDNESDAY, '17:00');
+    // 40.00 + 2 x 5.00 = 50.00; after 18:00 +30% = 65.00.
+    expect(priceBook.hourRateAt(line('17:00'), null, visit)).toBe(5000);
+    expect(priceBook.hourRateAt(line('18:30'), null, visit)).toBe(6500);
+    expect(
+      priceBook.hourRateAt(
+        { serviceId: 'banya', staffId: null, customPrice: null, people: 6 },
+        null,
+        visit,
+      ),
+    ).toBeNull();
+  });
+
   it('an amount surcharge stays per hour', () => {
     const line = sauna(
       book([evening({ valueType: PriceValueType.AMOUNT, value: 500 })]),

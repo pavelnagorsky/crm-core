@@ -1,4 +1,4 @@
-import { BookingItem, BookingItemPriceAdjustment } from '@prisma/client';
+import { BookingItem, BookingItemPriceAdjustment, DurationMode } from '@prisma/client';
 import { BookingItemAbonementCounter } from './booking-item-abonement-counter.interface.js';
 
 /**
@@ -9,4 +9,6 @@ export interface BookingItemWithAdjustments extends BookingItem {
   priceAdjustments?: BookingItemPriceAdjustment[];
   /** The counter of an item paid by an abonement; absent when read without it. */
   abonementCounter?: BookingItemAbonementCounter | null;
+  /** The duration mode of the line's service: RANGE - an hourly line. */
+  service: { durationMode: DurationMode };
 }

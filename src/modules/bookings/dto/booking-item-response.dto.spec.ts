@@ -1,8 +1,10 @@
 import {
   BookingItemPriceAdjustment,
+  DurationMode,
   PriceAdjustmentKind,
   PriceValueType,
   Prisma,
+  StaffKind,
 } from '@prisma/client';
 import { BookingItemWithAdjustments } from '../interfaces/booking-item-with-adjustments.interface.js';
 import { BookingItemResponseDto } from './booking-item-response.dto.js';
@@ -37,6 +39,7 @@ function item(
 ): BookingItemWithAdjustments {
   return {
     staffKind: 'PERSON',
+    service: { durationMode: DurationMode.FIXED },
     id: 'item-1',
     bookingId: 'booking-1',
     locationId: 'location-1',
@@ -142,6 +145,25 @@ describe('Booking item price layers in responses', () => {
     const dto = BookingItemResponseDto.fromEntity(item());
     expect(dto.adjustments).toEqual([]);
     expect(dto.discount).toBeNull();
+  });
+
+  it('tells an hourly line and the kind of its performer', () => {
+    const table = {
+      ...item(),
+      staffKind: StaffKind.RESOURCE,
+      service: { durationMode: DurationMode.RANGE },
+    };
+    expect(BookingItemResponseDto.fromEntity(table)).toMatchObject({
+      hourly: true,
+      staffKind: StaffKind.RESOURCE,
+    });
+    expect(ClientBookingItemResponseDto.fromBookingItem(table, new Map()).staffKind).toBe(
+      StaffKind.RESOURCE,
+    );
+    expect(BookingItemResponseDto.fromEntity(item())).toMatchObject({
+      hourly: false,
+      staffKind: StaffKind.PERSON,
+    });
   });
 
   describe('client booking page', () => {

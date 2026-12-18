@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { AnyStaffRule } from '@prisma/client';
+import { AnyStaffRule, Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { assignStaff } from '../../calendar/rules/assign-staff.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
@@ -297,6 +297,7 @@ export class PublicSlotPricingService {
           price,
           listPrice: null,
           promotionId: null,
+          hourPrice: null,
           staffIds,
         })),
       }));
@@ -348,7 +349,7 @@ export class PublicSlotPricingService {
     lines: QuoteLineRequest[],
     visit: VisitTime,
     context: QuoteContext | null,
-  ): Pick<PricedSlot, 'price' | 'listPrice' | 'promotionId'> {
+  ): Pick<PricedSlot, 'price' | 'listPrice' | 'promotionId' | 'hourPrice'> {
     const { total, lines: quoted } = book.quote({
       bundleId,
       lines,
@@ -373,6 +374,27 @@ export class PublicSlotPricingService {
       listPrice:
         shownAmount > 0 ? MoneyUtils.fromMinor(total + shownAmount) : null,
       promotionId: shown[0]?.ruleId ?? null,
+      hourPrice: this.hourPrice(book, bundleId, lines, visit),
     };
+  }
+
+  /**
+   * The price of an hour for the hint «После 18:00 час стоит ...»: one copy of the line (several tables of
+   * «Несколько» are not added up); null without hourly lines or when they cost differently.
+   */
+  private hourPrice(
+    book: PriceBook,
+    bundleId: string | null,
+    lines: readonly QuoteLineRequest[],
+    visit: VisitTime,
+  ): Prisma.Decimal | null {
+    const rates = new Set(
+      lines
+        .map((line) =>
+          book.hourRateAt(line, line.outsideBundle ? null : bundleId, visit),
+        )
+        .filter((rate) => rate !== null),
+    );
+    return rates.size === 1 ? MoneyUtils.fromMinor([...rates][0]) : null;
   }
 }

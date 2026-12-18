@@ -11,6 +11,8 @@ import { BookingsFacade } from '../src/modules/bookings/bookings.facade.js';
 import { ManualCreateBookingDto } from '../src/modules/bookings/dto/manual-create-booking.dto.js';
 import { PublicCreateBookingDto } from '../src/modules/bookings/dto/public-create-booking.dto.js';
 import { UpdateBookingDto } from '../src/modules/bookings/dto/update-booking.dto.js';
+import { PublicAvailableSlotsRequestDto } from '../src/modules/bookings/dto/public-available-slots-request.dto.js';
+import { PublicSlotPricingService } from '../src/modules/bookings/services/public-slot-pricing.service.js';
 import { BookingChannel } from '../src/modules/bookings/enums/booking-channel.enum.js';
 import { TrafficSource } from '../src/modules/booking-traffic/enums/traffic-source.enum.js';
 import { TimeUtils } from '../src/shared/time/time.utils.js';
@@ -193,6 +195,18 @@ describe.skipIf(!url)('Hourly rental on PostgreSQL', () => {
     expect(line.startAt).toEqual(local('22:00'));
     expect(line.endAt).toEqual(local('24:00'));
     expect(Number(line.chargedPrice ?? line.listPrice)).toBe(50);
+  });
+
+  it('gives each public slot the price of an hour, one table and not the whole game', async () => {
+    const days = await app.get(PublicSlotPricingService).getSlots(world.locationId, {
+      serviceIds: [world.poolId],
+      durations: [{ serviceId: world.poolId, minutes: 120 }],
+      from: world.date,
+      to: world.date,
+    } as PublicAvailableSlotsRequestDto);
+    const slot = days[0].slots.find((item) => item.time === '12:00');
+    expect(slot?.price.toString()).toBe('50');
+    expect(slot?.hourPrice?.toString()).toBe('25');
   });
 
   it('refuses a game that would run past closing and a length off the grid', async () => {

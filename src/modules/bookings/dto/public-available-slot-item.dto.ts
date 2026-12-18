@@ -31,6 +31,13 @@ export class PublicAvailableSlotItemDto {
   })
   promotionId?: string;
 
+  @ApiPrice({
+    nullable: true,
+    description:
+      'The price of an hour where the hourly lines start: the hour of the assigned performer, guests over the included ones and the surcharges of that moment, no promotions. One line, not multiplied by several copies («Несколько»). For the hint «После 18:00 час стоит 32,50 BYN». Null when the request has no hourly line or its hourly lines cost differently',
+  })
+  hourPrice: string | null;
+
   @ApiProperty({
     type: String,
     isArray: true,
@@ -47,6 +54,8 @@ export class PublicAvailableSlotItemDto {
         listPrice: MoneyUtils.format(slot.listPrice),
       }),
       ...(slot.promotionId != null && { promotionId: slot.promotionId }),
+      hourPrice:
+        slot.hourPrice === null ? null : MoneyUtils.format(slot.hourPrice),
       staffIds: slot.staffIds,
     };
   }

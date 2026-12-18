@@ -5,7 +5,7 @@ import { BookingSelectionService } from './services/booking-selection.service.js
 import { TrafficSource } from '../booking-traffic/enums/traffic-source.enum.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
 import { Test } from '@nestjs/testing';
-import { BookingChannel, CancelledBy, Prisma, UserRole } from '@prisma/client';
+import { BookingChannel, CancelledBy, DurationMode, Prisma, UserRole } from '@prisma/client';
 import { DatabaseService } from '../../database/database.service.js';
 import { OrderDirection } from '../../shared/enums/order-direction.enum.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
@@ -1625,6 +1625,7 @@ describe('BookingsFacade.update details and item prices', () => {
       items: [
         {
           staffKind: 'PERSON',
+          service: { durationMode: DurationMode.FIXED },
           id: 'item-1',
           bookingId: 'booking-1',
           locationId: 'biz',
@@ -1651,6 +1652,7 @@ describe('BookingsFacade.update details and item prices', () => {
         },
         {
           staffKind: 'PERSON',
+          service: { durationMode: DurationMode.FIXED },
           id: 'item-2',
           bookingId: 'booking-1',
           locationId: 'biz',
@@ -2251,6 +2253,7 @@ describe('BookingsFacade.update manual interval', () => {
       items: [
         {
           staffKind: 'PERSON',
+          service: { durationMode: DurationMode.FIXED },
           id: 'item-1',
           bookingId: 'booking-1',
           locationId: 'biz',
@@ -2277,6 +2280,7 @@ describe('BookingsFacade.update manual interval', () => {
         },
         {
           staffKind: 'PERSON',
+          service: { durationMode: DurationMode.FIXED },
           id: 'item-2',
           bookingId: 'booking-1',
           locationId: 'biz',

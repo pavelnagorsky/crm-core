@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { DurationMode, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { LocationService } from '../../../location/services/location.service.js';
 import { TermForms } from '../../../location/terms/interfaces/term-forms.interface.js';
 import { groupLinesForText } from '../../rules/booking-lines-text.rules.js';
@@ -21,6 +21,11 @@ import { BookingWithItems } from '../../interfaces/booking-with-items.interface.
 import { PaymentStatus } from '../../../payments/enums/payment-status.enum.js';
 import { paymentStatusOf } from '../../../payments/rules/payment-state.rules.js';
 import { BookingPaymentReadService } from './booking-payment-read.service.js';
+import {
+  BOOKING_ITEM_HOURLY_SELECT,
+  isHourlyItem,
+  withHourly,
+} from '../../utils/booking-item-hourly.js';
 
 const CALENDAR_VISIBLE_STATUSES: ReadonlySet<string> = new Set([
   BookingStatus.PENDING,
@@ -38,7 +43,7 @@ const calendarItemSelect = {
   stage: true,
   people: true,
   serviceDuration: true,
-  service: { select: { durationMode: true } },
+  ...BOOKING_ITEM_HOURLY_SELECT,
   sortOrder: true,
   chargedPrice: true,
   customPrice: true,
@@ -208,7 +213,7 @@ export class BookingCalendarReadService {
       },
       include: {
         acquiredClient: { select: { id: true } },
-        items: { orderBy: { sortOrder: 'asc' } },
+        items: { orderBy: { sortOrder: 'asc' }, include: BOOKING_ITEM_HOURLY_SELECT },
       },
     });
     if (!booking) throw new NotFoundException('Booking not found');
@@ -332,7 +337,7 @@ export class BookingCalendarReadService {
     const last = rows.reduce((latest, row) =>
       row.endAt > latest.endAt ? row : latest,
     );
-    return last.service.durationMode === DurationMode.RANGE ? last.id : null;
+    return isHourlyItem(last) ? last.id : null;
   }
 
   private toView(
@@ -376,10 +381,7 @@ export class BookingCalendarReadService {
         ordered.map((row) => row.staffName.trim()).find((name) => name) ?? '',
       // «Сауна · 2 ч · 6 человек»: the lines of this card as notices name them.
       serviceLines: groupLinesForText(
-        ordered.map((row) => ({
-          ...row,
-          hourly: row.service.durationMode === DurationMode.RANGE,
-        })),
+        ordered.map(withHourly),
         resourceTerm,
       ),
       hourlyItemId: this.hourlyItemId(ordered),

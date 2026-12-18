@@ -18,6 +18,7 @@ describe('Public slots (HTTP)', () => {
           {
             time: '10:00',
             price: new Prisma.Decimal('60'),
+            hourPrice: null,
             staffIds: ['anna'],
           },
         ],
@@ -51,7 +52,9 @@ describe('Public slots (HTTP)', () => {
     expect(response.body.responseValue).toEqual([
       {
         date: '2026-11-10',
-        slots: [{ time: '10:00', price: '60.00', staffIds: ['anna'] }],
+        slots: [
+          { time: '10:00', price: '60.00', hourPrice: null, staffIds: ['anna'] },
+        ],
       },
     ]);
     expect(slots.getSlots).toHaveBeenCalledWith(

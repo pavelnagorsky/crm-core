@@ -358,6 +358,7 @@ function newItem(
     serviceTitle: addition.service.title,
     serviceDuration: addition.service.durationMinutes,
     people: addition.people,
+    service: { durationMode: addition.service.durationMode },
     basePrice: zero,
     staffPrice: zero,
     listPrice: zero,
