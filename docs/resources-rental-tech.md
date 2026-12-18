@@ -383,7 +383,7 @@ function staffScopeWhere(scope: StaffScope): Prisma.StaffWhereInput
 | Уровни цены | да | «Пул VIP» на уровне «VIP»: ресурс как исполнитель в прайсе |
 | Личные цены | нет | по плану 02: цена ресурса - цена услуги или уровня; `setServicePrices` с личной ценой у ресурса - 400 `STAFF_RESOURCE_FIELDS` |
 | Отзывы | не связываются | `reviews.service.ts:114` строит `ReviewStaff` только из строк `staffKind = PERSON`; отзыв о визите остаётся |
-| Публичные отзывы по исполнителю | нет | `public-reviews.controller.ts` отвечает 404 на `staffId` ресурса |
+| Публичные отзывы по исполнителю | нет | отзыв привязывается только к людям (`reviewedStaff`, импорт по именам людей), на `staffId` ресурса список пуст |
 | Любимый мастер в карточке клиента | нет | `client-booking-stats.service.ts:116` - `AND bi."staffKind" = 'PERSON'` |
 | Фильтр клиентов «Обслуживал» | нет | `clientIdsServedBySql` - то же условие |
 | Аналитика сотрудников, экспорт | нет | `staffPerformance`, `countByStaff`, `serviceRevenueByStaff`, новые клиенты по сотруднику, `booking-history-read` - условие `PERSON`; имена - `listInLocation(PEOPLE)` |

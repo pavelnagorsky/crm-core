@@ -52,8 +52,6 @@ export class PublicReviewsController {
     const settings = await this.locations.getBookingSettings(locationId);
     if (!settings.reviewsEnabled)
       throw new NotFoundException('Reviews not found');
-    if (dto.staffId)
-      await this.reviews.assertStaffIsReviewable(locationId, dto.staffId);
     const [{ items, totalItems }, summary] = await Promise.all([
       this.reviews.listPublished(locationId, {
         page: dto.page,

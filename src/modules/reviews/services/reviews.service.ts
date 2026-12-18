@@ -1,5 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, ReviewStatus, StaffKind } from '@prisma/client';
+import { Injectable } from '@nestjs/common';
+import { Prisma, ReviewStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -47,18 +47,6 @@ export class ReviewsService {
       select: { bookingId: true },
     });
     return new Set(reviews.flatMap((review) => review.bookingId ?? []));
-  }
-
-  /** 404 for a resource (a table, a room): it has no reviews. */
-  async assertStaffIsReviewable(
-    locationId: string,
-    staffId: string,
-  ): Promise<void> {
-    const resource = await this.db.staff.findFirst({
-      where: { id: staffId, locationId, kind: StaffKind.RESOURCE },
-      select: { id: true },
-    });
-    if (resource) throw new NotFoundException('Reviews not found');
   }
 
   /** Published reviews only, newest first unless another order is asked. */

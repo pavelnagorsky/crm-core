@@ -1,4 +1,4 @@
-import { INestApplication, NotFoundException, ValidationPipe } from '@nestjs/common';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { LocationService } from '../../location/services/location.service.js';
@@ -10,7 +10,7 @@ describe('Public reviews API (HTTP)', () => {
   let app: INestApplication;
   const locationId = '22222222-2222-4222-8222-222222222222';
   const staffId = '33333333-3333-4333-8333-333333333333';
-  const reviews = { listPublished: vi.fn(), assertStaffIsReviewable: vi.fn() };
+  const reviews = { listPublished: vi.fn() };
   const aggregates = { getLocationSummary: vi.fn(), getStaffSummary: vi.fn() };
   const locations = { getBookingSettings: vi.fn() };
   const review = {
@@ -142,17 +142,6 @@ describe('Public reviews API (HTTP)', () => {
       count: 4,
       average: 4.5,
     });
-  });
-
-  it('answers 404 for the staff of a resource', async () => {
-    reviews.assertStaffIsReviewable.mockRejectedValue(
-      new NotFoundException('Reviews not found'),
-    );
-    await request(app.getHttpServer())
-      .get(`/public/locations/${locationId}/reviews`)
-      .query({ staffId })
-      .expect(404);
-    expect(reviews.listPublished).not.toHaveBeenCalled();
   });
 
   it('passes the requested order', async () => {

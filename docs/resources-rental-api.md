@@ -108,7 +108,7 @@
 | Календарь: `StaffClosedTimeItemDto` (колонка) | `kind` |
 | Акция: исполнители `PriceRuleStaffResponseDto` | `kind` (`null` - карточки уже нет) |
 | Уведомления сотрудникам (колокол, письмо): данные записи и `SMS_SERVICE_FAILED` | `resourceName` рядом со `staffName`: строка ресурса - «{Слово}: Пул 3», строка человека - «Сотрудник: Анна» |
-| Публичные отзывы `GET public/locations/:locationId/reviews?staffId=` | 404 на `staffId` ресурса |
+| Публичные отзывы `GET public/locations/:locationId/reviews?staffId=` | ресурс не получает отзывов: на его `staffId` пустой список |
 | Запись в кабинете `BookingItemResponseDto` | `staffKind` - снимок строки |
 | Запись гостя «Ваша запись» `ClientBookingItemResponseDto` | `staffKind` - снимок строки |
 
