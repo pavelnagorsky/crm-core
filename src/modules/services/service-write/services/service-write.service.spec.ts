@@ -295,6 +295,19 @@ describe('ServiceWriteService guests', () => {
     ).resolves.toBeDefined();
   });
 
+  it('update: clearing the guest price puts the currency into the journal line', async () => {
+    const { publisher, service } = setup(
+      stored({ peopleMax: 8, peopleIncluded: 4, extraPersonPrice: new Prisma.Decimal('5') }),
+    );
+    await service.update(
+      'l1',
+      's1',
+      { peopleMax: null, peopleIncluded: null, extraPersonPrice: null },
+      actor,
+    );
+    expect(publisher.publish.mock.calls[0][2].audit.payload.currency).toBe('BYN');
+  });
+
   it('update: clearing the guests clears all three fields', async () => {
     const { db, service } = setup(
       stored({ peopleMax: 8, peopleIncluded: 4, extraPersonPrice: new Prisma.Decimal('5') }),

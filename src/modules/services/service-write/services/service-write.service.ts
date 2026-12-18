@@ -233,20 +233,21 @@ export class ServiceWriteService {
     });
     if (guestsError)
       throw new AppException(guestsError, HttpStatus.BAD_REQUEST);
-    if (
-      (dto.peopleMax ?? 0) > 1 &&
-      (await this.db.serviceBundleItem.count({ where: { serviceId } })) > 0
-    )
-      throw new AppException(
-        ErrorCode.SERVICE_BUNDLE_GUESTS,
-        HttpStatus.CONFLICT,
-      );
     // The currency goes into the journal line of a money change only.
     const currency =
-      dto.price === undefined && !dto.extraPersonPrice
+      dto.price === undefined && dto.extraPersonPrice === undefined
         ? undefined
         : (await this.locationService.getLocale(locationId)).currency;
     const { service, changes } = await this.db.$transaction(async (tx) => {
+      // In the transaction: a bundle that takes the service meanwhile is seen.
+      if (
+        (dto.peopleMax ?? 0) > 1 &&
+        (await tx.serviceBundleItem.count({ where: { serviceId } })) > 0
+      )
+        throw new AppException(
+          ErrorCode.SERVICE_BUNDLE_GUESTS,
+          HttpStatus.CONFLICT,
+        );
       const updated = await tx.service.update({
         where: { id: serviceId },
         data: {
