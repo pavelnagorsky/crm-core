@@ -3,6 +3,7 @@ import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
 import { StaffService } from './staff.service.js';
+import { StaffSeatsService } from './staff-seats.service.js';
 
 const d = (value: string) => new Prisma.Decimal(value);
 
@@ -22,8 +23,7 @@ describe('Personal service prices of staff', () => {
     {} as never,
     {} as never,
     { invalidate: vi.fn() } as never,
-    createBillingFacadeStub(),
-    {} as never,
+    new StaffSeatsService({} as never, createBillingFacadeStub()),
   );
 
   beforeEach(() => vi.resetAllMocks());

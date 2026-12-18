@@ -1,6 +1,7 @@
 import { StaffKind, StaffStatus } from '@prisma/client';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
 import { StaffService } from './staff.service.js';
+import { StaffSeatsService } from './staff-seats.service.js';
 
 function setup() {
   const staffFindMany = vi.fn();
@@ -19,8 +20,7 @@ function setup() {
     {} as never,
     {} as never,
     { getOrLoad } as never,
-    createBillingFacadeStub(),
-    {} as never,
+    new StaffSeatsService({} as never, createBillingFacadeStub()),
   );
   return { service, staffFindMany, shiftFindMany, getOrLoad };
 }

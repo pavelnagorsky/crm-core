@@ -19,6 +19,7 @@ describe('Staff directory and private data', () => {
     {} as never,
     new StaffAccessService(staff as never),
     reviews as never,
+    {} as never,
   );
 
   beforeEach(() => {
@@ -128,6 +129,7 @@ describe('Staff price level needs pricing:write', () => {
     {} as never,
     {} as never,
     {} as never,
+    staff as never,
   );
   const owner = tokenPayload('OWNER');
   /** Edits staff, cannot touch prices. */

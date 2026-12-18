@@ -39,6 +39,7 @@ function setup(
     sales as never,
     loyalty as never,
     reviews as never,
+    staff as never,
   );
   return {
     service,

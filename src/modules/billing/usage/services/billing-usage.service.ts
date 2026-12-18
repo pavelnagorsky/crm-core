@@ -2,7 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { LocationService } from '../../../location/services/location.service.js';
-import { StaffService } from '../../../staff/services/staff.service.js';
+import { StaffSeatsService } from '../../../staff/services/staff-seats.service.js';
 import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calculator.js';
 import { BillingPlanWithPrices } from '../../interfaces/billing-plan-with-prices.interface.js';
 import { BillingUsage } from '../../interfaces/billing-usage.interface.js';
@@ -16,7 +16,7 @@ import { SubscriptionAccessService } from '../../subscriptions/services/subscrip
 @Injectable()
 export class BillingUsageService {
   constructor(
-    private readonly staff: StaffService,
+    private readonly staff: StaffSeatsService,
     private readonly locations: LocationService,
     private readonly access: SubscriptionAccessService,
   ) {}

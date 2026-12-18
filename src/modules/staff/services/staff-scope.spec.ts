@@ -9,7 +9,8 @@ const SOURCE = readFileSync(
 
 /**
  * Every public method of StaffService belongs to one group of docs/resources-rental-tech.md (3.2): a new method
- * fails here until someone decides whether it reads people, resources or both.
+ * fails here until someone decides whether it reads people, resources or both. New cards (StaffCreationService) and
+ * plan seats (StaffSeatsService, any kind with a service) live in their own services.
  */
 const GROUPS = {
   /** About people only: StaffScope.PEOPLE inside, no parameter. */
@@ -20,8 +21,6 @@ const GROUPS = {
     'listScheduleFlags',
     'namesInLocations',
   ],
-  /** Plan seats: any kind with at least one service. */
-  seats: ['countActiveSeats', 'countActiveSeatsByBrands'],
   /** By userId: a resource never has one (database CHECK). */
   byUser: [
     'accessProfilesForUser',
@@ -53,12 +52,10 @@ const GROUPS = {
   ],
   /** Writes by id: the kind is checked on the row. */
   writes: [
-    'create',
     'update',
     'changeStatus',
     'delete',
     'setServiceSetup',
-    'assignAllResources',
     'listServicePriceRows',
     'listPersonalPriceRows',
     'readServicePrices',

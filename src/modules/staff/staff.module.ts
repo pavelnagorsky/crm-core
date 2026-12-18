@@ -11,6 +11,8 @@ import { UserModule } from '../user/user.module.js';
 import { StaffController } from './controllers/staff.controller.js';
 import { StaffExportService } from './export/services/staff-export.service.js';
 import { StaffAccessService } from './services/staff-access.service.js';
+import { StaffCreationService } from './services/staff-creation.service.js';
+import { StaffSeatsService } from './services/staff-seats.service.js';
 import { StaffService } from './services/staff.service.js';
 import { StaffScheduleService } from './services/staff-schedule.service.js';
 import { StaffScheduleEndingCron } from './services/staff-schedule-ending.cron.js';
@@ -30,11 +32,19 @@ import { StaffScheduleEndingCron } from './services/staff-schedule-ending.cron.j
   controllers: [StaffController],
   providers: [
     StaffService,
+    StaffCreationService,
+    StaffSeatsService,
     StaffScheduleService,
     StaffAccessService,
     StaffExportService,
     StaffScheduleEndingCron,
   ],
-  exports: [StaffService, StaffScheduleService, StaffAccessService],
+  exports: [
+    StaffService,
+    StaffCreationService,
+    StaffSeatsService,
+    StaffScheduleService,
+    StaffAccessService,
+  ],
 })
 export class StaffModule {}

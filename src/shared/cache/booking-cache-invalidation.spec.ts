@@ -12,6 +12,7 @@ import { StaffService } from '../../modules/staff/services/staff.service.js';
 import { AppCacheService } from './app-cache.service.js';
 import { createTestCache } from './testing/create-test-cache.js';
 import { createBillingFacadeStub } from '../../modules/billing/testing/billing-facade.stub.js';
+import { StaffSeatsService } from '../../modules/staff/services/staff-seats.service.js';
 
 const actor = { id: 'owner', name: 'Owner', role: AuditActorRole.OWNER };
 
@@ -65,8 +66,7 @@ describe('Cache invalidation through domain writes', () => {
       {} as never,
       {} as never,
       cache,
-      createBillingFacadeStub(),
-      {} as never,
+      new StaffSeatsService({} as never, createBillingFacadeStub()),
     );
     expect(
       (await staff.listActiveWithServices('location'))[0].staffServices,

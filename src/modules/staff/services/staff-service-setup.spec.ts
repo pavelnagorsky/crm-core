@@ -4,6 +4,7 @@ import { createBillingFacadeStub } from '../../billing/testing/billing-facade.st
 import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
 import { StaffUpdated } from '../events/staff.events.js';
 import { StaffService } from './staff.service.js';
+import { StaffSeatsService } from './staff-seats.service.js';
 
 const ACTOR = { type: 'USER', userId: 'user-1' } as never;
 
@@ -40,8 +41,7 @@ function setup(level: { id: string; isDefault: boolean } | null = null) {
     {} as never,
     {} as never,
     { invalidate } as never,
-    createBillingFacadeStub(),
-    {} as never,
+    new StaffSeatsService({} as never, createBillingFacadeStub()),
   );
   vi.spyOn(service, 'findWithServiceCountInLocation').mockResolvedValue(
     old as never,

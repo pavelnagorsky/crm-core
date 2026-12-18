@@ -2,6 +2,8 @@ import { StaffKind } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { StaffService } from './staff.service.js';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
+import { StaffCreationService } from './staff-creation.service.js';
+import { StaffSeatsService } from './staff-seats.service.js';
 
 describe('Staff assignments and shifts audit', () => {
   const actor = { id: 'owner', name: 'Owner', role: AuditActorRole.OWNER };
@@ -34,8 +36,7 @@ describe('Staff assignments and shifts audit', () => {
     {} as never,
     {} as never,
     { invalidate: vi.fn() } as never,
-    createBillingFacadeStub(),
-    {} as never,
+    new StaffSeatsService({} as never, createBillingFacadeStub()),
   );
   beforeEach(() => {
     vi.resetAllMocks();
@@ -163,15 +164,13 @@ describe('Staff creation audit', () => {
     findById: vi.fn(),
     getTerms: vi.fn(),
   };
-  const service = new StaffService(
+  const service = new StaffCreationService(
     db as never,
     events as never,
     locations as never,
-    {} as never,
-    {} as never,
     { invalidate: vi.fn() } as never,
-    createBillingFacadeStub(),
     {} as never,
+    new StaffSeatsService({} as never, createBillingFacadeStub()),
   );
   const created = (kind: StaffKind, name: string) => ({
     id: 'staff-1',

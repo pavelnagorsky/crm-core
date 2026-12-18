@@ -58,6 +58,7 @@ import { StaffDirectoryItemDto } from '../dto/staff-directory-item.dto.js';
 import { UpdateStaffDto } from '../dto/update-staff.dto.js';
 import { StaffExportService } from '../export/services/staff-export.service.js';
 import { StaffAccessService } from '../services/staff-access.service.js';
+import { StaffCreationService } from '../services/staff-creation.service.js';
 import { StaffService } from '../services/staff.service.js';
 import { ReplaceStaffShiftsRequestDto } from '../dto/replace-staff-shifts-request.dto.js';
 import { StaffCreateResponseDto } from '../dto/staff-create-response.dto.js';
@@ -72,6 +73,7 @@ export class StaffController {
     private readonly staffExportService: StaffExportService,
     private readonly access: StaffAccessService,
     private readonly reviews: ReviewsFacade,
+    private readonly creation: StaffCreationService,
   ) {}
 
   @ApiOperation({
@@ -121,7 +123,7 @@ export class StaffController {
   ): Promise<BaseResponseDto<StaffCreateResponseDto>> {
     if (dto.priceLevelId != null)
       assertPermission(tokenPayload, Write(Claim.PRICING), locationId);
-    const staff = await this.staffService.create(
+    const staff = await this.creation.create(
       locationId,
       dto,
       auditActorFromToken(tokenPayload, locationId),

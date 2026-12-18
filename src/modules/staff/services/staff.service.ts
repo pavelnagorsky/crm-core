@@ -16,15 +16,12 @@ import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
-import { BillingFacade } from '../../billing/billing.facade.js';
-import { UsageResource } from '../../billing/enums/usage-resource.enum.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { enumOrder } from '../../../shared/database/enum-order.js';
 import { keysetWhere } from '../../../shared/database/keyset-where.js';
 import { stableOrderBy } from '../../../shared/database/stable-order-by.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
-import { sanitizeRichHtml } from '../../../shared/html/sanitize-rich-html.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
@@ -37,7 +34,6 @@ import { STAFF_AUDIT_FIELDS } from '../fields/staff.fields.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import {
-  StaffCreated,
   StaffDeleted,
   StaffShiftsUpdated,
   StaffStatusChanged,
@@ -53,7 +49,6 @@ import {
   STAFF_BOOKING_SELECT,
 } from '../cache/staff-booking-directory.cache.js';
 import { ChangeStaffStatusDto } from '../dto/change-staff-status.dto.js';
-import { CreateStaffDto } from '../dto/create-staff.dto.js';
 import { GetShiftsRequestDto } from '../dto/get-shifts-request.dto.js';
 import { ReplaceShiftsRequestDto } from '../dto/replace-shifts-request.dto.js';
 import { StaffFilterDto } from '../dto/staff-filter.dto.js';
@@ -63,13 +58,8 @@ import { UpdateStaffDto } from '../dto/update-staff.dto.js';
 import { StaffSearchOrderBy } from '../enums/staff-search-order-by.enum.js';
 import { normalizeStaffName } from '../rules/staff-name.rules.js';
 import { assertKindFields } from '../rules/staff-kind.rules.js';
-import {
-  numberedResourceNames,
-  splitNumberedName,
-} from '../rules/resource-names.rules.js';
 import { scopeOfKind, staffScopeWhere } from '../rules/staff-scope.rules.js';
 import { StaffScope } from '../enums/staff-scope.enum.js';
-import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import { mapPerformerKindMismatch } from '../rules/performer-kind-mismatch.rules.js';
 import {
   hasNoShiftsThisWeek,
@@ -90,8 +80,9 @@ import { StaffWithAvatar } from '../interfaces/staff-with-avatar.interface.js';
 import { StaffWithServiceCount } from '../interfaces/staff-with-service-count.interface.js';
 import { StaffSetupFacts } from '../interfaces/staff-setup-facts.interface.js';
 import { ReplaceStaffShiftsRequestDto } from '../dto/replace-staff-shifts-request.dto.js';
-
-const STAFF_DESCRIPTION_MAX_LENGTH = 2_000;
+import { resolvePriceLevelId } from '../utils/price-level-id.js';
+import { normalizeStaffDescription } from '../utils/staff-description.js';
+import { StaffSeatsService } from './staff-seats.service.js';
 
 const staffViewInclude = {
   avatarFile: true,
@@ -227,26 +218,8 @@ export class StaffService {
     private readonly access: AccessService,
     private readonly users: UserService,
     private readonly cache: AppCacheService,
-    private readonly billing: BillingFacade,
-    private readonly catalog: ServiceCatalogFacade,
+    private readonly seats: StaffSeatsService,
   ) {}
-
-  /**
-   * Billing seats: active cards with at least one service, people and resources alike (docs/resources-rental-tech.md,
-   * 3.1). A card without services (an administrator, the owner) takes no seat.
-   */
-  countActiveSeats(
-    brandId: string,
-    tx: Prisma.TransactionClient = this.db,
-  ): Promise<number> {
-    return tx.staff.count({
-      where: {
-        status: StaffStatus.ACTIVE,
-        staffServices: { some: {} },
-        location: { ...ACTIVE_LOCATION_WHERE, brandId },
-      },
-    });
-  }
 
   async setupFacts(
     locationId: string,
@@ -368,43 +341,6 @@ export class StaffService {
       const date = TimeUtils.dateOnlyStr(lastShift);
       return date >= today && date <= end;
     }).length;
-  }
-
-  /** Seats of several brands at once (admin lists); brands without staff are absent. */
-  async countActiveSeatsByBrands(
-    brandIds: string[],
-  ): Promise<Map<string, number>> {
-    if (!brandIds.length) return new Map();
-    const rows = await this.db.staff.findMany({
-      where: {
-        status: StaffStatus.ACTIVE,
-        staffServices: { some: {} },
-        location: { ...ACTIVE_LOCATION_WHERE, brandId: { in: brandIds } },
-      },
-      select: { location: { select: { brandId: true } } },
-    });
-    const counts = new Map<string, number>();
-    for (const row of rows)
-      counts.set(
-        row.location.brandId,
-        (counts.get(row.location.brandId) ?? 0) + 1,
-      );
-    return counts;
-  }
-
-  /** PLAN_STAFF_LIMIT_REACHED unless `added` more cards with services fit the plan. */
-  private assertSeatsAvailable(
-    brandId: string,
-    tx: Prisma.TransactionClient,
-    added = 1,
-  ): Promise<void> {
-    if (added <= 0) return Promise.resolve();
-    return this.billing.assertUsageIncreaseAllowed(
-      brandId,
-      UsageResource.STAFF,
-      async () => (await this.countActiveSeats(brandId, tx)) + added - 1,
-      tx,
-    );
   }
 
   /** Ids of every card of the scope in the location, any status: load reports keep the history. */
@@ -590,207 +526,6 @@ export class StaffService {
     });
   }
 
-  /**
-   * One person, or one or more resources at once (`count`, numbered names). A card that gets services takes a plan
-   * seat. A resource without `serviceIds` gets the services of the resources before it (`defaultResourceServiceIds`).
-   */
-  async create(
-    locationId: string,
-    dto: CreateStaffDto,
-    actor: AuditActor,
-  ): Promise<StaffWithAvatar[]> {
-    assertKindFields(dto.kind, dto);
-    if (dto.kind === StaffKind.PERSON && (dto.count ?? 1) > 1)
-      throw new AppException(
-        ErrorCode.STAFF_RESOURCE_FIELDS,
-        HttpStatus.BAD_REQUEST,
-      );
-    const location = await this.locationService.findById(locationId);
-    // The word of the location for a resource, kept in the audit: «Пул 3, стол».
-    const resourceTerm =
-      dto.kind === StaffKind.RESOURCE
-        ? (await this.locationService.getTerms(locationId)).resource.nom
-        : null;
-    const serviceIds = [
-      ...new Set(
-        dto.serviceIds ??
-          (dto.kind === StaffKind.RESOURCE
-            ? await this.defaultResourceServiceIds(locationId, dto.name)
-            : []),
-      ),
-    ];
-    const created = await this.db.$transaction(async (tx) => {
-      const names =
-        dto.kind === StaffKind.RESOURCE
-          ? numberedResourceNames(
-              dto.name,
-              dto.count ?? 1,
-              await this.resourceNames(locationId, tx),
-            )
-          : [dto.name];
-      if (serviceIds.length)
-        await this.assertSeatsAvailable(location.brandId, tx, names.length);
-      const priceLevelId = await this.resolvePriceLevelId(
-        locationId,
-        dto.priceLevelId,
-        tx,
-      );
-      const members: StaffWithAvatar[] = [];
-      for (const name of names) {
-        const member = await this.insertMember(tx, locationId, {
-          ...dto,
-          name,
-          priceLevelId,
-          serviceIds,
-        });
-        await this.publisher.publish(tx, StaffCreated, {
-          locationId,
-          actor,
-          subject: { type: AuditEntity.STAFF, id: member.id },
-          data: { staffId: member.id },
-          audit: {
-            entityType: AuditEntity.STAFF,
-            entityId: member.id,
-            eventType: AuditEvent.STAFF_CREATED,
-            actionType: AuditActionType.CREATE,
-            payload: {
-              name: member.name,
-              roleTitle: member.roleTitle,
-              kind: member.kind,
-              ...(resourceTerm && { resourceTerm }),
-            },
-          },
-        });
-        members.push(member);
-      }
-      return members;
-    });
-    await this.cache.invalidate(CacheDependency.staffDirectory(locationId));
-    if (created[0]?.priceLevelId || serviceIds.length)
-      await this.cache.invalidate(CacheDependency.pricing(locationId));
-    return created;
-  }
-
-  /** The row of a new card; a service of the other kind fails the composite key (409). */
-  private async insertMember(
-    tx: Prisma.TransactionClient,
-    locationId: string,
-    dto: Omit<CreateStaffDto, 'priceLevelId' | 'serviceIds'> & {
-      priceLevelId: string | null | undefined;
-      serviceIds: string[];
-    },
-  ): Promise<StaffWithAvatar> {
-    return mapPerformerKindMismatch(() =>
-      tx.staff.create({
-        data: {
-          locationId,
-          kind: dto.kind,
-          name: dto.name,
-          roleTitle: dto.roleTitle ?? null,
-          description: this.normalizeDescription(dto.description) ?? null,
-          onlineBooking: dto.onlineBooking ?? true,
-          phone: dto.phone ?? null,
-          email: dto.email ?? null,
-          avatarFileId: dto.avatarFileId ?? null,
-          employmentType: dto.employmentType ?? null,
-          taxId: dto.taxId ?? null,
-          employeeNumber: dto.employeeNumber ?? null,
-          payoutMethod: dto.payoutMethod ?? null,
-          payoutNote: dto.payoutNote ?? null,
-          priceLevelId: dto.priceLevelId ?? null,
-          staffServices: dto.serviceIds.length
-            ? { create: dto.serviceIds.map((serviceId) => ({ serviceId })) }
-            : undefined,
-        },
-        include: { avatarFile: true },
-      }),
-    );
-  }
-
-  /** Names of the resources of the location, deleted ones excluded: numbers continue after them. */
-  private async resourceNames(
-    locationId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<string[]> {
-    const rows = await tx.staff.findMany({
-      where: { locationId, ...staffScopeWhere(StaffScope.RESOURCES) },
-      select: { name: true },
-    });
-    return rows.map((row) => row.name);
-  }
-
-  /**
-   * Services of a new resource when the form sent none (docs/resources-rental-tech.md, 3.1): those of the last active
-   * resource with the same name without its number («Пул 4» takes those of «Пул 3»), else of the last created
-   * resource, else every active service of resources. So a pool table does not get «Русский бильярд».
-   */
-  private async defaultResourceServiceIds(
-    locationId: string,
-    name: string,
-  ): Promise<string[]> {
-    const resources = await this.db.staff.findMany({
-      where: {
-        location: ACTIVE_LOCATION_WHERE,
-        locationId,
-        status: StaffStatus.ACTIVE,
-        ...staffScopeWhere(StaffScope.RESOURCES),
-      },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { name: true, staffServices: { select: { serviceId: true } } },
-    });
-    const base = splitNumberedName(name).base.toLocaleLowerCase('ru');
-    const sameName = resources.find(
-      (resource) =>
-        splitNumberedName(resource.name).base.toLocaleLowerCase('ru') === base,
-    );
-    const source = sameName ?? resources[0];
-    if (source) return source.staffServices.map((item) => item.serviceId);
-    return this.catalog.findServiceIdsByFilter(locationId, {
-      status: ServiceStatus.ACTIVE,
-      performerKind: StaffKind.RESOURCE,
-    });
-  }
-
-  /**
-   * A new service of resources created without performers goes to every active resource of the location, in the
-   * transaction that creates it. Resources that had no service take plan seats.
-   */
-  async assignAllResources(
-    locationId: string,
-    serviceId: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<number> {
-    const resources = await tx.staff.findMany({
-      where: {
-        location: ACTIVE_LOCATION_WHERE,
-        locationId,
-        status: StaffStatus.ACTIVE,
-        ...staffScopeWhere(StaffScope.RESOURCES),
-      },
-      select: { id: true, _count: { select: { staffServices: true } } },
-    });
-    if (!resources.length) return 0;
-    const { brandId } = await tx.location.findUniqueOrThrow({
-      where: { id: locationId },
-      select: { brandId: true },
-    });
-    await this.assertSeatsAvailable(
-      brandId,
-      tx,
-      resources.filter((resource) => resource._count.staffServices === 0)
-        .length,
-    );
-    const result = await tx.staffService.createMany({
-      data: resources.map((resource) => ({
-        staffId: resource.id,
-        serviceId,
-        kind: StaffKind.RESOURCE,
-      })),
-      skipDuplicates: true,
-    });
-    return result.count;
-  }
-
   async update(
     locationId: string,
     staffId: string,
@@ -809,7 +544,7 @@ export class StaffService {
     }
     const { saved: staff, servicesChanged } = await this.db.$transaction(
       async (tx) => {
-        const priceLevelId = await this.resolvePriceLevelId(
+        const priceLevelId = await resolvePriceLevelId(
           locationId,
           dto.priceLevelId,
           tx,
@@ -826,7 +561,7 @@ export class StaffService {
           data: {
             name: dto.name,
             roleTitle: dto.roleTitle,
-            description: this.normalizeDescription(dto.description),
+            description: normalizeStaffDescription(dto.description),
             onlineBooking: dto.onlineBooking,
             phone: dto.phone,
             email: dto.email,
@@ -897,7 +632,7 @@ export class StaffService {
       'staff.service-setup',
       () =>
         this.db.$transaction(async (tx) => {
-          const priceLevelId = await this.resolvePriceLevelId(
+          const priceLevelId = await resolvePriceLevelId(
             locationId,
             setup.priceLevelId,
             tx,
@@ -999,28 +734,6 @@ export class StaffService {
   }
 
   /**
-   * Level id to store: undefined keeps the current one, null and the default level store null.
-   * Reads PriceLevel directly: pricing imports staff, so a facade call would create a cycle.
-   */
-  private async resolvePriceLevelId(
-    locationId: string,
-    priceLevelId: string | null | undefined,
-    tx: Prisma.TransactionClient,
-  ): Promise<string | null | undefined> {
-    if (priceLevelId == null) return priceLevelId;
-    const level = await tx.priceLevel.findFirst({
-      where: { id: priceLevelId, locationId },
-      select: { id: true, isDefault: true },
-    });
-    if (!level)
-      throw new AppException(
-        ErrorCode.PRICE_LEVEL_NOT_FOUND,
-        HttpStatus.NOT_FOUND,
-      );
-    return level.isDefault ? null : level.id;
-  }
-
-  /**
    * Applies the new service set as a diff so untouched rows keep their personal price. The first service of an active
    * card takes a plan seat; a service of the other kind is 409 (composite key).
    */
@@ -1034,7 +747,7 @@ export class StaffService {
     const had = await tx.staffService.count({ where: { staffId } });
     if (had === 0 && wanted.length && staff.status === StaffStatus.ACTIVE) {
       const location = await this.locationService.findById(staff.locationId);
-      await this.assertSeatsAvailable(location.brandId, tx);
+      await this.seats.assertAvailable(location.brandId, tx);
     }
     await tx.staffService.deleteMany({
       where: { staffId, serviceId: { notIn: wanted } },
@@ -1305,21 +1018,6 @@ export class StaffService {
     return staff;
   }
 
-  private normalizeDescription(
-    value: string | null | undefined,
-  ): string | null | undefined {
-    if (value == null) return value;
-    const html = sanitizeRichHtml(value);
-    if (!html) return null;
-    if (html.length > STAFF_DESCRIPTION_MAX_LENGTH) {
-      throw new AppException(
-        ErrorCode.VALIDATION_ERROR,
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    return html;
-  }
-
   private async findInLocation(
     locationId: string,
     staffId: string,
@@ -1528,7 +1226,7 @@ export class StaffService {
         dto.status === StaffStatus.ACTIVE &&
         (await tx.staffService.count({ where: { staffId } })) > 0
       )
-        await this.assertSeatsAvailable(location.brandId, tx);
+        await this.seats.assertAvailable(location.brandId, tx);
       if (dto.status === StaffStatus.INACTIVE) {
         await this.access.revokeStaffAccess(
           location.brandId,

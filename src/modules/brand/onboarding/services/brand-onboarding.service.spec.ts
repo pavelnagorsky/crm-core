@@ -15,6 +15,7 @@ import { isServiceDurationValid } from '../../../services/rules/service-duration
 import { BrandOnboardingService } from './brand-onboarding.service.js';
 import { StarterEveningRuleWriter } from './starter-evening-rule.writer.js';
 import { createBillingFacadeStub } from '../../../billing/testing/billing-facade.stub.js';
+import { StaffSeatsService } from '../../../staff/services/staff-seats.service.js';
 
 describe('BrandOnboardingService', () => {
   const tx = {
@@ -48,8 +49,7 @@ describe('BrandOnboardingService', () => {
     {} as never,
     users as never,
     cache as never,
-    createBillingFacadeStub(),
-    {} as never,
+    new StaffSeatsService({} as never, createBillingFacadeStub()),
   );
   const onboarding = new BrandOnboardingService(
     db as never,

@@ -28,7 +28,7 @@ import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { diffFields } from '../../../audit/utils/diff-fields.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
-import { StaffService } from '../../../staff/services/staff.service.js';
+import { StaffCreationService } from '../../../staff/services/staff-creation.service.js';
 import {
   ServiceCreated,
   ServiceDeleted,
@@ -80,7 +80,7 @@ export class ServiceWriteService {
     private readonly locationService: LocationService,
     private readonly cache: AppCacheService,
     private readonly publisher: DomainEventPublisher,
-    private readonly staff: StaffService,
+    private readonly staff: StaffCreationService,
   ) {}
 
   async create(

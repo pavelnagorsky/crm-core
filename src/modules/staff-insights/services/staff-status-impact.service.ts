@@ -9,6 +9,7 @@ import { StaffSalesHistoryService } from '../../orders/aggregates/services/staff
 import { PayrollFacade } from '../../payroll/payroll.facade.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { shiftsRemovedFromDay } from '../../staff/rules/staff-schedule-ending.rules.js';
+import { StaffSeatsService } from '../../staff/services/staff-seats.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { StaffStatusImpact } from '../interfaces/staff-status-impact.interface.js';
 
@@ -28,6 +29,7 @@ export class StaffStatusImpactService {
     private readonly sales: StaffSalesHistoryService,
     private readonly loyalty: LoyaltySellerHistoryService,
     private readonly reviews: ReviewsFacade,
+    private readonly staffSeats: StaffSeatsService,
   ) {}
 
   async get(
@@ -81,6 +83,6 @@ export class StaffStatusImpactService {
   private async seats(brandId: string): Promise<StaffStatusImpact['seats']> {
     const limit = await this.billing.usageLimit(brandId, UsageResource.STAFF);
     if (limit === null) return null;
-    return { used: await this.staff.countActiveSeats(brandId), limit };
+    return { used: await this.staffSeats.countActiveSeats(brandId), limit };
   }
 }

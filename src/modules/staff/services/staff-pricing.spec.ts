@@ -3,6 +3,7 @@ import { StaffService } from './staff.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
+import { StaffSeatsService } from './staff-seats.service.js';
 
 const ACTOR = { type: 'USER', userId: 'user-1' } as never;
 
@@ -41,8 +42,7 @@ function setup(options: { level?: { id: string; isDefault: boolean } | null }) {
     {} as never,
     {} as never,
     { invalidate } as never,
-    createBillingFacadeStub(),
-    {} as never,
+    new StaffSeatsService({} as never, createBillingFacadeStub()),
   );
   vi.spyOn(service, 'findWithServiceCountInLocation').mockResolvedValue(
     old as never,

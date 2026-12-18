@@ -9,6 +9,8 @@ import {
 } from '@prisma/client';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { locationTerms } from '../src/modules/location/terms/rules/location-terms.rules.js';
+import { StaffCreationService } from '../src/modules/staff/services/staff-creation.service.js';
+import { StaffSeatsService } from '../src/modules/staff/services/staff-seats.service.js';
 import { StaffService } from '../src/modules/staff/services/staff.service.js';
 import { AppException } from '../src/shared/exceptions/app.exception.js';
 import { ErrorCode } from '../src/shared/validation/error-codes.enum.js';
@@ -45,12 +47,12 @@ describe.skipIf(!url)('resources on PostgreSQL', () => {
       });
   }
 
-  /** StaffService on the open transaction, with a plan of `seats` cards with services. */
+  /** Staff services on the open transaction, with a plan of `seats` cards with services. */
   function staffService(
     tx: Prisma.TransactionClient,
     brandId: string,
     seats: number,
-  ): StaffService {
+  ) {
     const database = new Proxy(tx, {
       get: (target, key) =>
         key === '$transaction'
@@ -79,14 +81,23 @@ describe.skipIf(!url)('resources on PostgreSQL', () => {
           resourceTerm: null,
         }),
     };
-    return new StaffService(
+    const publisher = { publish: vi.fn() };
+    const cache = { invalidate: vi.fn() };
+    const seatsService = new StaffSeatsService(database as never, billing as never);
+    const staff = new StaffService(
       database as never,
-      { publish: vi.fn() } as never,
+      publisher as never,
       locations as never,
       { lockBrand: vi.fn() } as never,
       {} as never,
-      { invalidate: vi.fn() } as never,
-      billing as never,
+      cache as never,
+      seatsService,
+    );
+    const creation = new StaffCreationService(
+      database as never,
+      publisher as never,
+      locations as never,
+      cache as never,
       {
         findServiceIdsByFilter: async (
           locationId: string,
@@ -99,7 +110,13 @@ describe.skipIf(!url)('resources on PostgreSQL', () => {
             })
           ).map((row) => row.id),
       } as never,
+      seatsService,
     );
+    // Cards are created by StaffCreationService and edited by StaffService.
+    return Object.assign(staff, {
+      create: creation.create.bind(creation),
+      assignAllResources: creation.assignAllResources.bind(creation),
+    });
   }
 
   async function world(tx: Prisma.TransactionClient) {
