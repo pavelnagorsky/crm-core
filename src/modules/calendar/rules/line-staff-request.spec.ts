@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { StaffLine } from '../interfaces/staff-line.interface.js';
 import { lineStaffRequest } from './line-staff-request.js';
 
-const line = (serviceId: string, stage: number, clientShare: boolean): StaffLine => ({
+const line = (
+  serviceId: string,
+  stage: number,
+  clientShare: boolean,
+): StaffLine => ({
   serviceId,
   stage,
   clientShare,
 });
-const failsWith = (errorCode: string) =>
-  expect.objectContaining({ errorCode });
+const failsWith = (errorCode: string) => expect.objectContaining({ errorCode });
 
 /** Two people, two services one after another: contact and guest in each stage. */
 const company: StaffLine[] = [
@@ -64,14 +67,10 @@ describe('lineStaffRequest', () => {
 
   it('the same member for two services of one stage is refused', () => {
     expect(() =>
-      lineStaffRequest(
-        [line('a', 0, true), line('b', 0, true)],
-        null,
-        [
-          { serviceId: 'a', staffId: 'anna' },
-          { serviceId: 'b', staffId: 'anna' },
-        ],
-      ),
+      lineStaffRequest([line('a', 0, true), line('b', 0, true)], null, [
+        { serviceId: 'a', staffId: 'anna' },
+        { serviceId: 'b', staffId: 'anna' },
+      ]),
     ).toThrow(failsWith('BOOKING_STAFF_ASSIGNMENT_OVERLAP'));
   });
 
@@ -86,13 +85,17 @@ describe('lineStaffRequest', () => {
 
   it('staffId together with assignments is a conflict', () => {
     expect(() =>
-      lineStaffRequest(company, 'anna', [{ serviceId: 'cut', staffId: 'boris' }]),
+      lineStaffRequest(company, 'anna', [
+        { serviceId: 'cut', staffId: 'boris' },
+      ]),
     ).toThrow(failsWith('BOOKING_STAFF_ASSIGNMENT_CONFLICT'));
   });
 
   it('an assignment for an unknown service or a service twice is invalid', () => {
     expect(() =>
-      lineStaffRequest(company, null, [{ serviceId: 'other', staffId: 'anna' }]),
+      lineStaffRequest(company, null, [
+        { serviceId: 'other', staffId: 'anna' },
+      ]),
     ).toThrow(failsWith('BOOKING_STAFF_ASSIGNMENT_INVALID'));
     expect(() =>
       lineStaffRequest(company, null, [
@@ -194,7 +197,11 @@ describe('lineStaffRequest', () => {
   });
 
   it('the cabinet gives the named resource to the first place, the others to any or the named', () => {
-    const tables = [line('pool', 0, true), line('pool', 0, true), line('pool', 0, true)];
+    const tables = [
+      line('pool', 0, true),
+      line('pool', 0, true),
+      line('pool', 0, true),
+    ];
     expect(lineStaffRequest(tables, 'table-1', null, [], false)).toEqual([
       'table-1',
       null,

@@ -23,7 +23,8 @@ const url = process.env.TEST_DATABASE_URL;
 const TIMEZONE = 'Europe/Minsk';
 const MARK = `e2e-guests-${randomUUID().slice(0, 8)}`;
 const actor = { name: MARK, role: AuditActorRole.OWNER };
-const phoneOf = (index: number) => `+3752900${String(43_000 + index).padStart(5, '0')}`;
+const phoneOf = (index: number) =>
+  `+3752900${String(43_000 + index).padStart(5, '0')}`;
 const PHONES = Array.from({ length: 10 }, (_, index) => phoneOf(index));
 const traffic = { source: TrafficSource.DIRECT, detail: null, touch: null };
 const attribution = {
@@ -58,7 +59,9 @@ describe.skipIf(!url)('Resource guests on PostgreSQL', () => {
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     world = await seed();
     const { AppModule } = await import('../src/app.module.js');
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
     app = moduleRef.createNestApplication();
     await app.init();
     commands = app.get(BookingCommands);
@@ -77,7 +80,11 @@ describe.skipIf(!url)('Resource guests on PostgreSQL', () => {
 
   async function seed(): Promise<World> {
     await db.verifiedPhone.createMany({
-      data: PHONES.map((phone) => ({ phone, verifiedAt: new Date(), lastUsedAt: new Date() })),
+      data: PHONES.map((phone) => ({
+        phone,
+        verifiedAt: new Date(),
+        lastUsedAt: new Date(),
+      })),
       skipDuplicates: true,
     });
     const today = TimeUtils.zonedDateStr(new Date(), TIMEZONE);
@@ -162,8 +169,12 @@ describe.skipIf(!url)('Resource guests on PostgreSQL', () => {
         await tx.domainEvent.deleteMany({ where: { brandId } });
         await tx.auditLog.deleteMany({ where: { brandId } });
         await tx.payment.deleteMany({ where: { order: { locationId } } });
-        await tx.paymentOperation.deleteMany({ where: { order: { locationId } } });
-        await tx.orderOperation.deleteMany({ where: { order: { locationId } } });
+        await tx.paymentOperation.deleteMany({
+          where: { order: { locationId } },
+        });
+        await tx.orderOperation.deleteMany({
+          where: { order: { locationId } },
+        });
         await tx.booking.deleteMany({ where: { locationId } });
         await tx.order.deleteMany({ where: { locationId } });
         await tx.client.deleteMany({ where: { brandId } });
@@ -208,7 +219,9 @@ describe.skipIf(!url)('Resource guests on PostgreSQL', () => {
   });
 
   it('refuses more guests than the sauna takes', async () => {
-    await expect(createOnline(world.saunaId, '15:00', 9, '110.00')).rejects.toMatchObject({
+    await expect(
+      createOnline(world.saunaId, '15:00', 9, '110.00'),
+    ).rejects.toMatchObject({
       errorCode: 'BOOKING_PEOPLE_INVALID',
     });
   });
@@ -219,10 +232,14 @@ describe.skipIf(!url)('Resource guests on PostgreSQL', () => {
     const [line] = created.items;
     expect(line.people).toBe(4);
 
-    const updated = await bookings.update(await bookings.findById(created.id), actor, {
-      items: [{ id: line.id, people: 7 }],
-      expectedTotal: '90.00',
-    });
+    const updated = await bookings.update(
+      await bookings.findById(created.id),
+      actor,
+      {
+        items: [{ id: line.id, people: 7 }],
+        expectedTotal: '90.00',
+      },
+    );
     const [changed] = updated.items;
     expect(changed.people).toBe(7);
     expect(Number(changed.chargedPrice ?? changed.listPrice)).toBe(90);
@@ -246,7 +263,9 @@ describe.skipIf(!url)('Resource guests on PostgreSQL', () => {
 
   it('refuses a named table for a party of two', async () => {
     await expect(
-      createOnline(world.poolId, '15:00', 2, '100.00', { staffId: world.tableIds[0] }),
+      createOnline(world.poolId, '15:00', 2, '100.00', {
+        staffId: world.tableIds[0],
+      }),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_STAFF_PARTY_CONFLICT' });
   });
 
@@ -272,11 +291,13 @@ describe.skipIf(!url)('Resource guests on PostgreSQL', () => {
   });
 
   it('resolves two tables with the picked one as one choice for the visit', async () => {
-    const resolved = await app.get(BookingSetupService).resolveBookingSelection(world.locationId, {
-      serviceIds: [world.poolId],
-      staffId: world.tableIds[0],
-      partySize: 2,
-    });
+    const resolved = await app
+      .get(BookingSetupService)
+      .resolveBookingSelection(world.locationId, {
+        serviceIds: [world.poolId],
+        staffId: world.tableIds[0],
+        partySize: 2,
+      });
     expect(resolved.staffSelection).toBe(StaffSelectionMode.SINGLE);
     expect(resolved.availableStaff.map((staff) => staff.id).sort()).toEqual(
       [...world.tableIds].sort(),

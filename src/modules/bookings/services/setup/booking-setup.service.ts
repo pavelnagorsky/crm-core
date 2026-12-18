@@ -5,7 +5,10 @@ import { assignStaff } from '../../../calendar/rules/assign-staff.js';
 import { lineStaffRequest } from '../../../calendar/rules/line-staff-request.js';
 import { hasSharedStage } from '../../../calendar/rules/stage-layout.js';
 import { PUBLIC_PARTY_MAX } from '../../../calendar/constants/party.constants.js';
-import { personGroup, planLines } from '../../../calendar/rules/booking-lines.js';
+import {
+  personGroup,
+  planLines,
+} from '../../../calendar/rules/booking-lines.js';
 import { LinePlanRequest } from '../../../calendar/interfaces/line-plan-request.interface.js';
 import { PartyLine } from '../../../calendar/interfaces/party-line.interface.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
@@ -590,7 +593,8 @@ export class BookingSetupService {
     const priceDate = window.visit?.date ?? book.today;
     const linePrice = (serviceId: string, minutes: number, people: number) => {
       const base =
-        book.basePriceAt(serviceId, priceDate) + book.guestExtra(serviceId, people);
+        book.basePriceAt(serviceId, priceDate) +
+        book.guestExtra(serviceId, people);
       return book.isHourly(serviceId)
         ? RangeUnitsCalculator.perHour(base, minutes)
         : base;
