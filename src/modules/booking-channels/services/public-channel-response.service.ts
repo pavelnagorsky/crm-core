@@ -1,3 +1,4 @@
+import { locationTerms } from '../../location/terms/rules/location-terms.rules.js';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -195,7 +196,11 @@ export class PublicChannelResponseService {
         )
       : undefined;
     return {
-      setup: BookingSetupResponseDto.fromEntity(setup, staffSummaries),
+      setup: BookingSetupResponseDto.fromEntity(
+        setup,
+        locationTerms(location),
+        staffSummaries,
+      ),
       reviews: overview
         ? LocationReviewsOverviewDto.fromOverview(overview)
         : null,

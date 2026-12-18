@@ -78,9 +78,9 @@ describe('StaffExportFactory', () => {
     expect(text).toContain('Загрузка, %|55|50|10');
     expect(text).toContain('Рейтинг|4.8');
     expect(text).toContain('Ольга|900|12.5|30|30|70|4|65|2|6.3');
-    expect(text).toContain('Без мастера|100');
+    expect(text).toContain('Без сотрудника|100');
     expect(text).toContain('Итого|1000|10|||70||||6.3');
-    expect(text).toContain('Мастер|2026-11-02 - 2026-11-08');
+    expect(text).toContain('Сотрудник|2026-11-02 - 2026-11-08');
     expect(text).toContain('Салон|72');
     expect(text).toContain('Ольга|Стрижка|720|80');
     expect(text).toContain('Ольга|Товары|80');

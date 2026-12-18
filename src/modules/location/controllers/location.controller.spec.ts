@@ -157,12 +157,19 @@ describe('Location reference endpoints (HTTP)', () => {
       .expect(200);
 
     expect(body.isSuccess).toBe(true);
-    expect(body.responseValue).toEqual({
-      businessTypes: BUSINESS_TYPES.map(({ code, label, features }) => ({
+    expect(body.responseValue.businessTypes).toEqual(
+      BUSINESS_TYPES.map(({ code, label, features, terms }) => ({
         code,
         label,
         features,
+        personTerm: terms.person,
+        resourceTerm: terms.resource,
       })),
+    );
+    expect(body.responseValue.personTerms).toHaveLength(8);
+    expect(body.responseValue.resourceTerms).toContainEqual({
+      code: 'TABLE',
+      forms: expect.objectContaining({ nom: 'стол', any: 'Любой стол' }),
     });
     expect(locations.findById).not.toHaveBeenCalled();
   });

@@ -3,6 +3,8 @@ import { BookingVisibility } from '@prisma/client';
 import { FileResponseDto } from '../../../shared/dto/file-response.dto.js';
 import { LocationPublicProfile } from '../interfaces/location-public-profile.interface.js';
 import { businessTypeEntry } from '../rules/business-type.rules.js';
+import { LocationTermsDto } from '../terms/dto/location-terms.dto.js';
+import { locationTerms } from '../terms/rules/location-terms.rules.js';
 
 export class LocationPublicResponseDto {
   @ApiProperty({ type: String })
@@ -23,6 +25,12 @@ export class LocationPublicResponseDto {
     description: 'Guest-facing name of the place («Массажный кабинет»); null: not shown',
   })
   venueLabel: string | null;
+
+  @ApiProperty({
+    type: () => LocationTermsDto,
+    description: 'Words for people and resources in booking texts',
+  })
+  terms: LocationTermsDto;
 
   @ApiProperty({ type: String, description: 'schema.org type of the place' })
   schemaOrgType: string;
@@ -93,6 +101,7 @@ export class LocationPublicResponseDto {
     const businessType = businessTypeEntry(location.businessType);
     dto.venueLabel = businessType?.venueLabel ?? null;
     dto.schemaOrgType = businessType?.schemaOrgType ?? 'LocalBusiness';
+    dto.terms = LocationTermsDto.from(locationTerms(location));
     dto.countryCode = location.countryCode;
     dto.city = location.city;
     dto.addressLine = location.addressLine;

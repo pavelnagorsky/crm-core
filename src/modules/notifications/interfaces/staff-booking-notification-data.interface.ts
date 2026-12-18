@@ -11,6 +11,8 @@ export interface StaffBookingNotificationData {
   /** «Анна К.» */
   clientName: string | null;
   serviceTitle: string;
+  /** «Сотрудник». */
+  staffLabel: string;
   staffName: string;
   startAt: Date;
   endAt: Date;

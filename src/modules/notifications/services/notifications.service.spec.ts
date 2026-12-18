@@ -26,6 +26,7 @@ const clientBooking = new BookingConfirmedNotification(
     clientFirstName: 'Client',
     clientLastName: 'Last',
     serviceTitle: 'Haircut',
+    staffLabel: 'Мастер',
     staffName: 'Staff',
     startAt: new Date('2026-11-20T10:00:00Z'),
     endAt: new Date('2026-11-20T11:00:00Z'),

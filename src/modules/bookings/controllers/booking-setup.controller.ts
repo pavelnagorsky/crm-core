@@ -47,6 +47,7 @@ import {
   BookingResolveResponseDto,
 } from '../dto/booking-resolve-response.dto.js';
 import { BookingSetupResponseDto } from '../dto/booking-setup-response.dto.js';
+import { locationTerms } from '../../location/terms/rules/location-terms.rules.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
@@ -200,6 +201,10 @@ export class BookingSetupController {
           setup.staff.map((staff) => staff.id),
         )
       : undefined;
-    return BookingSetupResponseDto.fromEntity(setup, staffSummaries);
+    return BookingSetupResponseDto.fromEntity(
+      setup,
+      locationTerms(settings),
+      staffSummaries,
+    );
   }
 }

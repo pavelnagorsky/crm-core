@@ -26,6 +26,7 @@ export function staffBookingEmail(
       locationName: context.locationName,
       clientName: data.clientName,
       serviceTitle: data.serviceTitle ?? '',
+      staffLabel: 'Сотрудник',
       staffName: data.staffName ?? '',
       startAt: new Date(data.startAt),
       endAt: new Date(data.endAt),

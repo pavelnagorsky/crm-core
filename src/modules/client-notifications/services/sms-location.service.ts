@@ -5,6 +5,7 @@ import { certificatePublicUrl } from '../../loyalty/rules/certificate-code.rules
 import { BookingPageLinksService } from '../../booking-channels/services/booking-page-links.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
+import { locationTerms } from '../../location/terms/rules/location-terms.rules.js';
 import { SmsLengthContext } from '../interfaces/sms-length-context.interface.js';
 import { SmsLocationProfile } from '../interfaces/sms-location-profile.interface.js';
 import {
@@ -46,6 +47,7 @@ export class SmsLocationService {
       salon: location.brand.name,
       address: smsAddress(location.city, location.addressLine),
       locationPhone: location.phone ?? '',
+      terms: locationTerms(location),
     };
   }
 

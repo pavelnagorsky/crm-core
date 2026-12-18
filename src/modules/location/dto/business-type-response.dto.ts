@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { BusinessType, LocationFeature } from '@prisma/client';
+import { BusinessType, LocationFeature, PersonTerm, ResourceTerm } from '@prisma/client';
 import { BusinessTypeEntry } from '../interfaces/business-type-entry.interface.js';
 
 export class BusinessTypeResponseDto {
@@ -17,11 +17,19 @@ export class BusinessTypeResponseDto {
   })
   features: LocationFeature[];
 
+  @ApiProperty({ enum: PersonTerm, enumName: 'PersonTerm', description: 'Default word for people' })
+  personTerm: PersonTerm;
+
+  @ApiProperty({ enum: ResourceTerm, enumName: 'ResourceTerm', description: 'Default word for resources' })
+  resourceTerm: ResourceTerm;
+
   static fromEntry(entry: BusinessTypeEntry): BusinessTypeResponseDto {
     return Object.assign(new BusinessTypeResponseDto(), {
       code: entry.code,
       label: entry.label,
       features: [...entry.features],
+      personTerm: entry.terms.person,
+      resourceTerm: entry.terms.resource,
     });
   }
 }

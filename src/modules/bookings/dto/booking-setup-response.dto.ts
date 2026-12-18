@@ -2,6 +2,8 @@ import { ApiProperty } from '@nestjs/swagger';
 import { PublicProductCatalogDto } from '../../products/dto/public-product-catalog.dto.js';
 import { ReviewStaffSummary } from '../../reviews/interfaces/review-staff-summary.interface.js';
 import { PublicPromotionDto } from '../../pricing/dto/public-promotion.dto.js';
+import { LocationTermsDto } from '../../location/terms/dto/location-terms.dto.js';
+import { LocationTerms } from '../../location/terms/interfaces/location-terms.interface.js';
 import { BookingSetup } from '../interfaces/booking-setup.interface.js';
 import { BookingSetupCategoryDto } from './booking-setup-category.dto.js';
 import { BookingSetupStaffDto } from './booking-setup-staff.dto.js';
@@ -43,6 +45,12 @@ export class BookingSetupResponseDto {
   })
   hasPromoCodes: boolean;
 
+  @ApiProperty({
+    type: () => LocationTermsDto,
+    description: 'Words for people and resources of the location in booking texts',
+  })
+  terms: LocationTermsDto;
+
   static fromEntity(
     {
       catalog,
@@ -54,6 +62,7 @@ export class BookingSetupResponseDto {
       promotions,
       hasPromoCodes,
     }: BookingSetup,
+    terms: LocationTerms,
     staffReviewSummaries: ReadonlyMap<string, ReviewStaffSummary> = new Map(),
   ): BookingSetupResponseDto {
     const uncategorizedServices = catalog.services.filter(
@@ -86,6 +95,7 @@ export class BookingSetupResponseDto {
     dto.isOnlineBookingAvailable = isOnlineBookingAvailable;
     dto.anyStaffEnabled = anyStaffEnabled;
     dto.hasPromoCodes = hasPromoCodes;
+    dto.terms = LocationTermsDto.from(terms);
     dto.promotions = promotions.map(PublicPromotionDto.fromView);
     return dto;
   }

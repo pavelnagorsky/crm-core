@@ -1,3 +1,5 @@
+import { LocationTerms } from '../../location/terms/interfaces/location-terms.interface.js';
+
 /** Location values an SMS text is rendered with. */
 export interface SmsLocationProfile {
   timezone: string;
@@ -9,4 +11,6 @@ export interface SmsLocationProfile {
   address: string;
   /** Empty when unknown. */
   locationPhone: string;
+  /** Words for people and resources in booking texts. */
+  terms: LocationTerms;
 }

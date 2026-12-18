@@ -108,7 +108,7 @@ describe('ServicePriceSheetService', () => {
       ok: false,
       reason: ServicePriceImportFileReason.MISSING_COLUMNS,
       sheet: ServicePriceImportSheet.STAFF_PRICES,
-      columns: ['ID мастера', 'Цена'],
+      columns: ['ID сотрудника', 'Цена'],
     });
   });
 

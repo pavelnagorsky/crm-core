@@ -16,7 +16,7 @@ import {
 } from '../../dashboard/rules/analytics-export.js';
 import { AnalyticsStaffDto } from '../dto/analytics-staff.dto.js';
 
-/** The «Мастера» tab as xlsx: the same blocks as the screen, top to bottom. */
+/** The «Сотрудники» tab as xlsx: the same blocks as the screen, top to bottom. */
 @Injectable()
 export class StaffExportFactory {
   build(dto: AnalyticsStaffDto, range: ResolvedRange): XlsxFile {
@@ -55,9 +55,9 @@ export class StaffExportFactory {
     const empty = (count: number): ReportCell[] =>
       Array<ReportCell>(count).fill(null);
     return {
-      title: 'Мастера',
+      title: 'Сотрудники',
       header: [
-        'Мастер',
+        'Сотрудник',
         `Выручка, ${dto.currency}`,
         ...(compare ? ['Изменение выручки, %'] : []),
         'Визиты',
@@ -85,7 +85,7 @@ export class StaffExportFactory {
                 row.cancelNoShowPct,
                 row.rating,
               ]),
-              ['Без мастера', totals.withoutStaffRevenue],
+              ['Без сотрудника', totals.withoutStaffRevenue],
               [
                 'Итого',
                 totals.revenue,
@@ -109,7 +109,7 @@ export class StaffExportFactory {
     return {
       title: 'Загрузка по неделям, %',
       header: [
-        'Мастер',
+        'Сотрудник',
         ...weeks.map((week) => periodLabel(week, range.timezone)),
       ],
       rows:
@@ -129,7 +129,7 @@ export class StaffExportFactory {
   private revenueMix(dto: AnalyticsStaffDto): ReportBlock {
     return {
       title: 'Что приносит выручку',
-      header: ['Мастер', 'Что продали', `Сумма, ${dto.currency}`, 'Доля, %'],
+      header: ['Сотрудник', 'Что продали', `Сумма, ${dto.currency}`, 'Доля, %'],
       rows: dto.revenueMix.flatMap((member) => {
         const name = member.name || NAMELESS_CLIENT;
         return [

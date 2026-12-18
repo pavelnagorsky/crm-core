@@ -144,6 +144,35 @@ enum LocationFeature {
   GROUPS
 }
 
+/// How the booking texts name people of a location (docs/resources-rental-tech.md, 1.2); forms live in
+/// `location/terms/term-forms.constants.ts`.
+enum PersonTerm {
+  MASTER
+  BARBER
+  SPECIALIST
+  TRAINER
+  INSTRUCTOR
+  TEACHER
+  DOCTOR
+  PHOTOGRAPHER
+}
+
+/// How the booking texts name resources (tables, courts, saunas) of a location.
+enum ResourceTerm {
+  CABINET
+  TABLE
+  ROOM
+  HALL
+  CABIN
+  COURT
+  FIELD
+  LANE
+  BOX
+  POST
+  SAUNA
+  SEAT
+}
+
 enum BookingStatus {
   PENDING
   CONFIRMED
@@ -957,6 +986,10 @@ model Location {
   businessType                  BusinessType?
   /// Set from the business type preset when the location is created, then changed only by the owner.
   features                      LocationFeature[]            @default([PEOPLE])
+  /// Word for people in booking texts; null: by the business type.
+  personTerm                    PersonTerm?
+  /// Word for resources in booking texts; null: by the business type.
+  resourceTerm                  ResourceTerm?
   city                          String?                      @db.VarChar(120)
   addressLine                   String?                      @db.VarChar(255)
   phone                         String?                      @db.VarChar(32)

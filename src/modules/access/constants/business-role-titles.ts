@@ -4,5 +4,5 @@ import { BusinessRole } from '@prisma/client';
 export const BUSINESS_ROLE_TITLES: Record<BusinessRole, string> = {
   [BusinessRole.OWNER]: 'Владелец',
   [BusinessRole.MANAGER]: 'Администратор',
-  [BusinessRole.STAFF]: 'Мастер',
+  [BusinessRole.STAFF]: 'Сотрудник',
 };

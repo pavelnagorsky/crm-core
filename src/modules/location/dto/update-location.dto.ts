@@ -10,6 +10,8 @@ import {
   AnyStaffRule,
   BookingVisibility,
   BusinessType,
+  PersonTerm,
+  ResourceTerm,
   LocationFeature,
 } from '@prisma/client';
 import { PaymentTrackingMode } from '../enums/payment-tracking-mode.enum.js';
@@ -41,6 +43,28 @@ export class UpdateLocationDto {
   @IsOptional()
   @IsEnum(BusinessType)
   businessType?: BusinessType | null;
+
+  @ApiProperty({
+    enum: PersonTerm,
+    enumName: 'PersonTerm',
+    required: false,
+    nullable: true,
+    description: 'Own word for people in booking texts; null: by the business type',
+  })
+  @IsOptional()
+  @IsEnum(PersonTerm)
+  personTerm?: PersonTerm | null;
+
+  @ApiProperty({
+    enum: ResourceTerm,
+    enumName: 'ResourceTerm',
+    required: false,
+    nullable: true,
+    description: 'Own word for resources in booking texts; null: by the business type',
+  })
+  @IsOptional()
+  @IsEnum(ResourceTerm)
+  resourceTerm?: ResourceTerm | null;
 
   @ApiProperty({
     enum: LocationFeature,

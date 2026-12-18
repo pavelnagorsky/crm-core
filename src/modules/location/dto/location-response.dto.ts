@@ -5,12 +5,16 @@ import {
   BusinessType,
   Location,
   LocationFeature,
+  PersonTerm,
+  ResourceTerm,
 } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { CLIENT_CHANGE_NOTICE_OPTIONS } from '../constants/booking-window.constants.js';
 import { locationCoordinatesPending } from '../rules/location-geocode-query.js';
 import { PaymentTrackingMode } from '../enums/payment-tracking-mode.enum.js';
+import { LocationTermsDto } from '../terms/dto/location-terms.dto.js';
+import { locationTerms } from '../terms/rules/location-terms.rules.js';
 
 export class LocationResponseDto {
   @ApiProperty({ type: String })
@@ -36,6 +40,25 @@ export class LocationResponseDto {
 
   @ApiProperty({ enum: LocationFeature, enumName: 'LocationFeature', isArray: true })
   features: LocationFeature[];
+
+  @ApiProperty({
+    enum: PersonTerm,
+    enumName: 'PersonTerm',
+    nullable: true,
+    description: 'Own word for people; null: by the business type',
+  })
+  personTerm: PersonTerm | null;
+
+  @ApiProperty({
+    enum: ResourceTerm,
+    enumName: 'ResourceTerm',
+    nullable: true,
+    description: 'Own word for resources; null: by the business type',
+  })
+  resourceTerm: ResourceTerm | null;
+
+  @ApiProperty({ type: () => LocationTermsDto, description: 'The words in effect' })
+  terms: LocationTermsDto;
 
   @ApiProperty({ type: String, nullable: true })
   city: string | null;
@@ -161,6 +184,9 @@ export class LocationResponseDto {
     dto.timezone = location.timezone;
     dto.businessType = location.businessType;
     dto.features = location.features;
+    dto.personTerm = location.personTerm;
+    dto.resourceTerm = location.resourceTerm;
+    dto.terms = LocationTermsDto.from(locationTerms(location));
     dto.city = location.city;
     dto.addressLine = location.addressLine;
     dto.phone = location.phone;

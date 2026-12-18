@@ -94,7 +94,7 @@ export function campaignAudienceLabel(
     );
   if (filters.staffIds.length)
     parts.push(
-      `${filters.staffIds.length === 1 ? 'мастер' : 'мастера'} ${list(filters.staffIds, names.staff, false)}`,
+      `${filters.staffIds.length === 1 ? 'сотрудник' : 'сотрудники'} ${list(filters.staffIds, names.staff, false)}`,
     );
   if (filters.serviceIds.length)
     parts.push(

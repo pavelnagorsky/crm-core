@@ -78,7 +78,7 @@ describe('Accepting an invitation', () => {
           userId: 'user-1',
           invitedByUserId: 'owner-1',
           name: 'Мария Иванова',
-          roleTitle: 'Мастер',
+          roleTitle: 'Сотрудник',
         },
       },
     );

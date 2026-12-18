@@ -1,3 +1,6 @@
+import { PersonTerm, ResourceTerm } from '@prisma/client';
+import { PERSON_TERM_FORMS, RESOURCE_TERM_FORMS } from '../terms/constants/term-forms.constants.js';
+import { TermFormsDto } from '../terms/dto/term-forms.dto.js';
 import {
   Body,
   Controller,
@@ -68,7 +71,8 @@ export class LocationController {
   }
 
   @ApiOperation({
-    summary: 'Business types with their feature presets, in the order of the location form',
+    summary:
+      'Business types with their feature presets and words, in the order of the location form; the words to pick from',
   })
   @ApiOkResponse({ type: ApiResponse(LocationBusinessTypesResponseDto) })
   @Auth()
@@ -78,6 +82,14 @@ export class LocationController {
   > {
     return BaseResponseDto.success({
       businessTypes: BUSINESS_TYPES.map(BusinessTypeResponseDto.fromEntry),
+      personTerms: Object.values(PersonTerm).map((code) => ({
+        code,
+        forms: TermFormsDto.from(PERSON_TERM_FORMS[code]),
+      })),
+      resourceTerms: Object.values(ResourceTerm).map((code) => ({
+        code,
+        forms: TermFormsDto.from(RESOURCE_TERM_FORMS[code]),
+      })),
     });
   }
 

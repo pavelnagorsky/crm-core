@@ -41,7 +41,7 @@ export const SERVICE_PRICE_STAFF_HEADERS: Record<
 > = {
   [ServicePriceStaffColumn.SERVICE_ID]: 'ID услуги',
   [ServicePriceStaffColumn.SERVICE]: 'Услуга',
-  [ServicePriceStaffColumn.STAFF_ID]: 'ID мастера',
+  [ServicePriceStaffColumn.STAFF_ID]: 'ID сотрудника',
   [ServicePriceStaffColumn.STAFF]: 'Мастер',
   [ServicePriceStaffColumn.PRICE]: 'Цена',
 };

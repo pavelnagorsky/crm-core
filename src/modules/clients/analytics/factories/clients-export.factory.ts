@@ -74,7 +74,7 @@ export class ClientsExportFactory {
           'Клиент',
           'Визиты',
           `Сумма, ${dto.currency}`,
-          'Мастер',
+          'Сотрудник',
           'Последний визит',
         ],
         rows: dto.topClients.map((client) => [

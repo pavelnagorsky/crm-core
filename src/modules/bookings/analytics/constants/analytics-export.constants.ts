@@ -7,7 +7,7 @@ export const BOOKING_CHANNEL_LABELS: Record<BookingReportChannel, string> = {
   [BookingReportChannel.PUBLIC_PAGE]: 'Страница записи',
   [BookingReportChannel.WIDGET]: 'Виджет на сайте',
   [BookingReportChannel.ADMIN]: 'Администратор',
-  [BookingReportChannel.STAFF]: 'Мастер',
+  [BookingReportChannel.STAFF]: 'Сотрудник',
 };
 
 /** How far ahead visits are booked, as the «За сколько дней записываются» card names it. */

@@ -1,3 +1,5 @@
+import { locationTerms } from '../../location/terms/rules/location-terms.rules.js';
+import { draftBookingFormCaption } from '../rules/draft-booking-form-caption.rules.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -31,7 +33,6 @@ import {
 import { PUBLIC_BOOKING_PAGE_LIST_CACHE } from '../cache/public-booking-page-list.cache.js';
 import { BOOKING_PAGE_INCLUDE } from '../constants/booking-channel-includes.js';
 import {
-  DRAFT_BOOKING_FORM_CAPTION,
   DRAFT_BOOKING_FORM_HEADLINE,
 } from '../constants/booking-page-draft.constants.js';
 import { BOOKING_PAGE_SLUG_INDEX } from '../constants/channel-unique-indexes.js';
@@ -246,7 +247,10 @@ export class BookingPagesService {
           slug,
           palette: DEFAULT_BOOKING_PALETTE_ID,
           headline: DRAFT_BOOKING_FORM_HEADLINE,
-          caption: DRAFT_BOOKING_FORM_CAPTION,
+          caption: draftBookingFormCaption(
+            location.features,
+            locationTerms(location).person,
+          ),
           showStaff: true,
           showBranding: true,
         },

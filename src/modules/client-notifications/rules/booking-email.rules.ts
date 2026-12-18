@@ -5,12 +5,15 @@ import { BookingPriceChange } from '../../notifications/interfaces/booking-price
 import { groupLinesForText } from '../../bookings/rules/booking-lines-text.rules.js';
 import { NoticeBookingItem } from '../interfaces/notice-booking-item.interface.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
+import { LocationTerms } from '../../location/terms/interfaces/location-terms.interface.js';
+import { capitalizeTerm } from '../../location/terms/rules/location-terms.rules.js';
 
 /** What the email about a booking shows: its current services, masters and time. */
 export function bookingEmailData(
   booking: NoticeBooking,
   clientEmail: string,
   timezone: string,
+  terms: LocationTerms,
 ): BookingNotificationData {
   return {
     id: booking.id,
@@ -19,6 +22,7 @@ export function bookingEmailData(
     clientFirstName: booking.clientFirstName,
     clientLastName: booking.clientLastName,
     serviceTitle: groupLinesForText(booking.items).join(', '),
+    staffLabel: capitalizeTerm(terms.person.nom),
     staffName: [...new Set(booking.items.map((item) => item.staffName))].join(
       ', ',
     ),

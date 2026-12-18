@@ -13,6 +13,8 @@ export const LOCATION_SETTINGS_SELECT = {
   timezone: true,
   businessType: true,
   features: true,
+  personTerm: true,
+  resourceTerm: true,
   city: true,
   addressLine: true,
   phone: true,

@@ -1,3 +1,4 @@
+import { locationTerms } from '../location/terms/rules/location-terms.rules.js';
 import { BookingCompositionService } from './services/booking-composition.service.js';
 import { BookingSelectionService } from './services/booking-selection.service.js';
 import { TrafficSource } from '../booking-traffic/enums/traffic-source.enum.js';
@@ -1344,6 +1345,7 @@ describe('BookingsFacade catalog selection', () => {
 
     const setup = BookingSetupResponseDto.fromEntity(
       await service.getBookingSetup('biz'),
+      locationTerms({ businessType: null, personTerm: null, resourceTerm: null }),
     );
 
     expect(products.listForPublicCatalog).toHaveBeenCalledWith('biz');

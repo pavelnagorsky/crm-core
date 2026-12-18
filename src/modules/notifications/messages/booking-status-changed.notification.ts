@@ -45,6 +45,7 @@ export class BookingStatusChangedNotification
         locationId: this.booking.locationId,
         clientFirstName: this.booking.clientFirstName,
         serviceTitle: this.booking.serviceTitle,
+        staffLabel: this.booking.staffLabel,
         staffName: this.booking.staffName,
         startAt: this.booking.startAt,
         endAt: this.booking.endAt,

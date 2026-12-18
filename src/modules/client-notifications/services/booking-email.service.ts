@@ -43,8 +43,8 @@ export class BookingEmailService {
       booking.status !== BookingStatus.CONFIRMED
     )
       return;
-    const { timezone } = await this.locations.profile(booking.locationId);
-    const data = bookingEmailData(booking, booking.clientEmail, timezone);
+    const { timezone, terms } = await this.locations.profile(booking.locationId);
+    const data = bookingEmailData(booking, booking.clientEmail, timezone, terms);
     const link = this.manageLink(booking.id);
     await this.notifications.enqueue(
       booking.status === BookingStatus.PENDING
@@ -67,12 +67,12 @@ export class BookingEmailService {
   ): Promise<void> {
     if (!booking.clientEmail) return;
     const cancelled = status === 'CANCELLED' || status === 'CANCELLED_BY_CLIENT';
-    const { timezone, currency } = await this.locations.profile(
+    const { timezone, currency, terms } = await this.locations.profile(
       booking.locationId,
     );
     await this.notifications.enqueue(
       new BookingStatusChangedNotification(
-        bookingEmailData(booking, booking.clientEmail, timezone),
+        bookingEmailData(booking, booking.clientEmail, timezone, terms),
         status,
         {
           cancellationReason: details.cancellationReason,
@@ -97,10 +97,10 @@ export class BookingEmailService {
     booking: NoticeBooking,
   ): Promise<void> {
     if (!booking.clientEmail) return;
-    const { timezone } = await this.locations.profile(booking.locationId);
+    const { timezone, terms } = await this.locations.profile(booking.locationId);
     await this.notifications.enqueue(
       new ReviewRequestNotification(
-        bookingEmailData(booking, booking.clientEmail, timezone),
+        bookingEmailData(booking, booking.clientEmail, timezone, terms),
         this.manageLink(booking.id),
       ),
       tx,

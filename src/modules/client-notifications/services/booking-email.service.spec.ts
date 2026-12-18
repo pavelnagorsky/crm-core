@@ -1,3 +1,4 @@
+import { locationTerms } from '../../location/terms/rules/location-terms.rules.js';
 import { BookingChannel, BookingStatus, Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingClientTokenService } from '../../bookings/services/booking-client-token.service.js';
@@ -58,7 +59,15 @@ function setup() {
   const locations = {
     profile: vi
       .fn()
-      .mockResolvedValue({ timezone: 'Europe/Minsk', currency: 'BYN' }),
+      .mockResolvedValue({
+        timezone: 'Europe/Minsk',
+        currency: 'BYN',
+        terms: locationTerms({
+          businessType: null,
+          personTerm: null,
+          resourceTerm: null,
+        }),
+      }),
   };
   const settings = {
     getBookingSettings: vi.fn().mockResolvedValue({
