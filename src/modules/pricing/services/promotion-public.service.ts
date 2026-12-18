@@ -4,6 +4,8 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { LocationService } from '../../location/services/location.service.js';
+import { promotionStaffGroups } from '../rules/promotion-staff-groups.rules.js';
+import { StaffScope } from '../../staff/enums/staff-scope.enum.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { PriceRuleStatus } from '../enums/price-rule-status.enum.js';
 import { MailingPromotionOption } from '../interfaces/mailing-promotion-option.interface.js';
@@ -149,7 +151,7 @@ export class PromotionPublicService {
     rules: readonly PriceRuleRecord[],
   ): Promise<PublicPromotionView[]> {
     if (rules.length === 0) return [];
-    const [{ currency }, targets, staffNames] = await Promise.all([
+    const [{ currency }, targets, performers, terms] = await Promise.all([
       this.locations.getBookingSettings(locationId),
       this.catalog.nameTargets(
         locationId,
@@ -161,9 +163,8 @@ export class PromotionPublicService {
           })),
         ),
       ),
-      this.staff.namesByIds([
-        ...new Set(rules.flatMap((rule) => rule.staff.map((item) => item.staffId))),
-      ]),
+      this.staff.listInLocation(locationId, StaffScope.PERFORMERS),
+      this.locations.getTerms(locationId),
     ]);
     const nameOf = new Map(
       targets.map((target) => [`${target.type}:${target.id}`, target.name]),
@@ -175,10 +176,11 @@ export class PromotionPublicService {
           name: nameOf.get(`${target.targetType}:${target.targetId}`) ?? null,
           excluded: target.excluded,
         })),
-        staffNames: rule.staff.flatMap(({ staffId }) => {
-          const name = staffNames.get(staffId);
-          return name === undefined ? [] : [name];
-        }),
+        staffGroups: promotionStaffGroups(
+          rule.staff.map(({ staffId }) => staffId),
+          performers,
+          terms,
+        ),
         currency,
         usageCount: null,
       });

@@ -1,5 +1,6 @@
 import { StaffBookingEvent } from '../../notifications/enums/staff-booking-event.enum.js';
 import { StaffBookingNotification } from '../../notifications/messages/staff-booking.notification.js';
+import { staffPerformerRows } from '../rules/staff-notification-email.rules.js';
 import { STAFF_SMS_KIND_LABELS } from '../constants/staff-sms-kind-labels.constants.js';
 import { StaffNotificationLinkType } from '../enums/staff-notification-link-type.enum.js';
 import { StaffNotificationEmail } from '../interfaces/staff-notification-email.type.js';
@@ -26,8 +27,7 @@ export function staffBookingEmail(
       locationName: context.locationName,
       clientName: data.clientName,
       serviceTitle: data.serviceTitle ?? '',
-      staffLabel: 'Сотрудник',
-      staffName: data.staffName ?? '',
+      performers: staffPerformerRows(data, context.resourceLabel),
       startAt: new Date(data.startAt),
       endAt: new Date(data.endAt),
       timezone: context.timezone,

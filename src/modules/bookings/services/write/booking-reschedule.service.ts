@@ -247,7 +247,12 @@ export class BookingRescheduleService {
           staffId,
         );
         const staff = await this.staffService.findById(staffId);
-        return { ...item, staffId, staffName: staff.name };
+        return {
+          ...item,
+          staffId,
+          staffName: staff.name,
+          staffKind: staff.kind,
+        };
       }),
     );
     return { ...old, items };

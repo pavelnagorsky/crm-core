@@ -1,5 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, StaffKind } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { personGroup } from '../../calendar/rules/booking-lines.js';
@@ -22,6 +22,7 @@ export interface ComposedAddition {
   service: BookingServiceSnapshot;
   staffId: string;
   staffName: string;
+  staffKind: StaffKind;
 }
 
 /** The services of a booking after an edit adds and removes some (R13). */
@@ -136,7 +137,10 @@ export function composeBookingItems(
     (max, item) => Math.max(max, item.sortOrder),
     -1,
   );
-  const lastStage = laidOut.reduce((max, item) => Math.max(max, item.stage), -1);
+  const lastStage = laidOut.reduce(
+    (max, item) => Math.max(max, item.stage),
+    -1,
+  );
   const added = additions.map((addition, index): Item => {
     const span =
       (addition.service.durationMinutes + addition.service.bufferMinutes) *
@@ -221,6 +225,7 @@ function newItem(
     serviceId: addition.service.id,
     staffId: addition.staffId,
     staffName: addition.staffName,
+    staffKind: addition.staffKind,
     serviceTitle: addition.service.title,
     serviceDuration: addition.service.durationMinutes,
     basePrice: zero,

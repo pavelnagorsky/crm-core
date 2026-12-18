@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, StaffKind } from '@prisma/client';
 import { ServicePriceAdjustment } from '../../pricing/interfaces/service-price-adjustment.interface.js';
 import { BookingItemAbonement } from './booking-item-abonement.interface.js';
 import { BookingItemDiscountChoice } from './booking-item-discount-choice.interface.js';
@@ -27,4 +27,6 @@ export interface ResolvedBookingItem
   customPrice: Prisma.Decimal | null;
   priceAdjustments: ServicePriceAdjustment[];
   staffName: string;
+  /** Kind of the performer, copied from its Staff row. */
+  staffKind: StaffKind;
 }

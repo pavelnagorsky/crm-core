@@ -2,6 +2,7 @@ import {
   BookingChannel,
   BookingStatus,
   Prisma,
+  StaffKind,
 } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import {
@@ -86,6 +87,7 @@ function booking(
         serviceTitle: 'Стрижка',
         stage: 0,
         staffName: 'Ольга',
+        staffKind: StaffKind.PERSON,
         customPrice: null,
         chargedPrice: new Prisma.Decimal('45.00'),
       },

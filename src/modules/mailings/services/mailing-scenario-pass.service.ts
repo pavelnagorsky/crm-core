@@ -28,6 +28,7 @@ import {
   mailingWindow,
 } from '../rules/mailing-occasion.rules.js';
 import { livePromotionSets, promotionForLocation } from '../rules/mailing-promotions.rules.js';
+import { firstPersonItem } from '../rules/mailing-visit-names.rules.js';
 import { MailingBrandService } from './mailing-brand.service.js';
 import { MailingDispatchService } from './mailing-dispatch.service.js';
 import { MailingPromotionsService } from './mailing-promotions.service.js';
@@ -146,12 +147,14 @@ export class MailingScenarioPassService {
         const rows = await this.visits.repeatOccasions(location.id, location.timezone, window.from, window.to);
         const items = await this.visits.visitItems(rows.map((row) => row.bookingId));
         return rows.map((row) => {
-          const item = items.get(row.bookingId)?.find((entry) => entry.serviceId === row.serviceId);
+          const lines = items.get(row.bookingId) ?? [];
+          const item = lines.find((entry) => entry.serviceId === row.serviceId);
+          const master = lines.find((entry) => entry.staffId === row.staffId);
           return {
             clientId: row.clientId,
             occasionKey: row.bookingId,
             service: item?.serviceTitle ?? '',
-            staff: item?.staffName ?? '',
+            staff: master?.staffName ?? '',
             serviceId: row.serviceId,
             staffId: row.staffId,
           };
@@ -192,7 +195,7 @@ export class MailingScenarioPassService {
     }
   }
 
-  /** {service} and {staff} from the first service of the visit; the link opens the page without a choice. */
+  /** {service} from the first service of the visit, {staff} from its first person line (empty for a visit only on resources); the link opens the page without a choice. */
   private async withVisitNames(
     rows: readonly { clientId: string; occasionKey: string; bookingId: string | null }[],
   ): Promise<MailingOccasion[]> {
@@ -200,12 +203,14 @@ export class MailingScenarioPassService {
       rows.flatMap((row) => (row.bookingId ? [row.bookingId] : [])),
     );
     return rows.map((row) => {
-      const first = row.bookingId ? items.get(row.bookingId)?.[0] : undefined;
+      const lines = row.bookingId ? (items.get(row.bookingId) ?? []) : [];
+      const first = lines[0];
+      const master = firstPersonItem(lines);
       return {
         clientId: row.clientId,
         occasionKey: row.occasionKey,
         service: first?.serviceTitle ?? '',
-        staff: first?.staffName ?? '',
+        staff: master?.staffName ?? '',
         serviceId: null,
         staffId: null,
       };

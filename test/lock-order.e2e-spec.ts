@@ -125,16 +125,23 @@ describe.skipIf(!url)('Lock order on PostgreSQL', () => {
     const service = async (title: string, price: number) =>
       (
         await db.service.create({
-          data: { locationId: location.id, title, price, durationMinutes: 30 },
+          data: {
+            performerKind: 'PERSON',
+            locationId: location.id,
+            title,
+            price,
+            durationMinutes: 30,
+          },
         })
       ).id;
     const haircut = await service('haircut', 40);
     const coloring = await service('coloring', 100);
     const staff = await db.staff.create({
-      data: { locationId: location.id, name: 'Анна' },
+      data: { kind: 'PERSON', locationId: location.id, name: 'Анна' },
     });
     await db.staffService.createMany({
       data: [haircut, coloring].map((serviceId) => ({
+        kind: 'PERSON',
         staffId: staff.id,
         serviceId,
       })),
@@ -225,7 +232,7 @@ describe.skipIf(!url)('Lock order on PostgreSQL', () => {
     const soldAt = new Date(`${today}T08:00:00.000Z`);
     const soldOrder = await db.order.create({
       data: {
-          number: Math.floor(Math.random() * 1000000000) + 1,
+        number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         clientId: holder.id,
         currency: 'BYN',
@@ -533,7 +540,9 @@ describe.skipIf(!url)('Lock order on PostgreSQL', () => {
     // The coloring with the limited promotion goes and comes back, round after round.
     const recompose = async () => {
       const old = await bookings.findById(first.id);
-      const coloring = old.items.find((item) => item.serviceId === world.coloring);
+      const coloring = old.items.find(
+        (item) => item.serviceId === world.coloring,
+      );
       return bookings.update(old, actor, {
         ...(coloring
           ? { removeItemIds: [coloring.id] }
@@ -580,16 +589,35 @@ describe.skipIf(!url)('Lock order on PostgreSQL', () => {
           showBranding: true,
         },
       });
-    const page = await pages.create(world.locationId, dto('page'), token, actor);
+    const page = await pages.create(
+      world.locationId,
+      dto('page'),
+      token,
+      actor,
+    );
     const failures = await settle(
       Array.from({ length: ROUNDS }, (_, round) => () => [
-        pages.update(world.locationId, page.id, dto(`page ${round}`), token, actor),
+        pages.update(
+          world.locationId,
+          page.id,
+          dto(`page ${round}`),
+          token,
+          actor,
+        ),
         pages.createDraft(world.locationId, actor),
-        pages.update(world.locationId, page.id, dto(`page ${round} b`), token, actor),
+        pages.update(
+          world.locationId,
+          page.id,
+          dto(`page ${round} b`),
+          token,
+          actor,
+        ),
       ]),
     );
     expect(failures).toEqual([]);
     expect(retries).toEqual([]);
-    expect(await db.bookingPage.count({ where: { locationId: world.locationId } })).toBe(1);
+    expect(
+      await db.bookingPage.count({ where: { locationId: world.locationId } }),
+    ).toBe(1);
   }, 120_000);
 });

@@ -59,8 +59,8 @@ describe('PriceRulePreviewService', () => {
   };
   const snapshots = { load: vi.fn() };
   const serviceCatalog = { loadCatalogSnapshot: vi.fn() };
-  const locations = { getBookingSettings: vi.fn() };
-  const staff = { namesByIds: vi.fn() };
+  const locations = { getBookingSettings: vi.fn(), getTerms: vi.fn() };
+  const staff = { listInLocation: vi.fn() };
   const products = { listPriced: vi.fn() };
   const service = new PriceRulePreviewService(
     reads as never,
@@ -100,7 +100,11 @@ describe('PriceRulePreviewService', () => {
       bundles: [],
     });
     ruleCatalog.nameTargets.mockResolvedValue([]);
-    staff.namesByIds.mockResolvedValue(new Map());
+    staff.listInLocation.mockResolvedValue([]);
+    locations.getTerms.mockResolvedValue({
+      person: { plural: 'мастера' },
+      resource: { plural: 'столы' },
+    });
     products.listPriced.mockResolvedValue([]);
   });
 

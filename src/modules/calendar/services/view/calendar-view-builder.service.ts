@@ -88,9 +88,9 @@ export class CalendarViewBuilderService {
       : new Map<string, string>();
     // Staff columns: active staff of the location, narrowed to the requested ones.
     const requested = dto.staffIds?.length ? new Set(dto.staffIds) : null;
-    const columnStaffIds = directory
+    const columns = directory
       .filter((member) => !requested || requested.has(member.id))
-      .map((member) => member.id);
+      .map(({ id, kind }) => ({ id, kind }));
     const nearbyShifts =
       shifts.length > 0
         ? []
@@ -104,7 +104,7 @@ export class CalendarViewBuilderService {
             ),
           );
     const { minTime, maxTime, closedTime, staffClosedTime } =
-      this.compute.computeViewAndClosedTime(dates, shifts, columnStaffIds, {
+      this.compute.computeViewAndClosedTime(dates, shifts, columns, {
         nearbyShifts,
         visits: feed.bookings,
         timezone,

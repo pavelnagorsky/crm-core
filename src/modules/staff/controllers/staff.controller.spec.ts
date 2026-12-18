@@ -55,7 +55,7 @@ describe('Staff directory and private data', () => {
         avatarFile: null,
       },
     ]);
-    const result = await controller.directory('location-1');
+    const result = await controller.directory('location-1', { kind: 'PERSON' });
     expect(result.responseValue).toEqual([
       {
         id: 'boris',
@@ -143,11 +143,11 @@ describe('Staff price level needs pricing:write', () => {
       },
     },
   } as typeof owner;
-  const create = { name: 'Anna' };
+  const create = { kind: 'PERSON', name: 'Anna' };
 
   beforeEach(() => {
     vi.clearAllMocks();
-    staff.create.mockResolvedValue({ id: 'anna' });
+    staff.create.mockResolvedValue([{ id: 'anna' }]);
     staff.update.mockResolvedValue({ id: 'anna' });
     staff.findWithServiceCountInLocation.mockResolvedValue({
       id: 'anna',

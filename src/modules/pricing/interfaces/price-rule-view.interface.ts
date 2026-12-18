@@ -1,5 +1,6 @@
 import { PriceRuleStatus } from '../enums/price-rule-status.enum.js';
 import { PriceRuleRecord } from './price-rule-record.interface.js';
+import { PromotionStaffGroup } from './promotion-staff-group.interface.js';
 import { PriceRuleStaffView } from './price-rule-staff-view.interface.js';
 import { PriceRuleTargetView } from './price-rule-target-view.interface.js';
 
@@ -9,6 +10,8 @@ export interface PriceRuleView {
   targets: PriceRuleTargetView[];
   /** Promotion staff with names; empty for surcharges and "every staff member". */
   staff: PriceRuleStaffView[];
+  /** The staff above grouped by kind for the conditions text. */
+  staffGroups: PromotionStaffGroup[];
   /** Location currency, for the conditions text. */
   currency: string;
   /** Distinct services the rule can touch. */

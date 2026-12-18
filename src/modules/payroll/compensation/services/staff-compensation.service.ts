@@ -13,6 +13,7 @@ import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { ServiceCatalogFacade } from '../../../services/catalog/service-catalog.facade.js';
+import { assertStaffHasPayroll } from '../../../staff/rules/staff-kind.rules.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { StaffCompensationUpdated } from '../../events/staff-compensation.events.js';
 import { ReplaceCompensationPlanDto } from '../dto/replace-compensation-plan.dto.js';
@@ -110,6 +111,7 @@ export class StaffCompensationService {
     actor: AuditActor,
   ): Promise<StaffCompensationPlan> {
     const staff = await this.staffService.findById(staffId);
+    assertStaffHasPayroll(staff.kind);
     const serviceIds = (dto.serviceRates ?? []).map((rate) => rate.serviceId);
     await this.serviceCatalog.assertServiceIdsInLocation(
       staff.locationId,

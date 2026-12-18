@@ -40,6 +40,7 @@ describe('Staff access revocation transaction', () => {
     { findById: vi.fn().mockResolvedValue({ role: UserRole.USER }) } as never,
     { invalidate: vi.fn() } as never,
     createBillingFacadeStub(),
+    {} as never,
   );
   const actor = { id: 'owner-1', name: 'Owner', role: AuditActorRole.OWNER };
   let transactionActive: boolean;

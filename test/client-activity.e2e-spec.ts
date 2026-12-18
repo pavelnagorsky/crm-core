@@ -125,10 +125,11 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
       },
     });
     const anna = await tx.staff.create({
-      data: { locationId: location.id, name: 'Anna' },
+      data: { kind: 'PERSON', locationId: location.id, name: 'Anna' },
     });
     const service = await tx.service.create({
       data: {
+        performerKind: 'PERSON',
         locationId: location.id,
         title: 'Стрижка',
         price: 40,
@@ -173,6 +174,7 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
       });
       await tx.bookingItem.create({
         data: {
+          staffKind: 'PERSON',
           bookingId: created.id,
           locationId: location.id,
           serviceId: service.id,

@@ -1,5 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiHideProperty, ApiProperty } from '@nestjs/swagger';
 import {
+  Allow,
   IsInt,
   IsOptional,
   IsString,
@@ -11,6 +12,11 @@ import {
 import { IsOptionalPrice } from '../../../../shared/decorators/is-price.decorator.js';
 
 export class UpdateServiceDto {
+  /** Kept only to answer 400 SERVICE_PERFORMER_KIND_LOCKED: the kind of performers never changes. */
+  @ApiHideProperty()
+  @Allow()
+  performerKind?: unknown;
+
   @ApiProperty({ type: String, maxLength: 150, required: false })
   @IsOptional()
   @IsString()
@@ -65,7 +71,8 @@ export class UpdateServiceDto {
     nullable: true,
     minimum: 1,
     maximum: 365,
-    description: '«Напомнить о повторе через, дней» for the «Пора повторить» mailing; null - no reminder.',
+    description:
+      '«Напомнить о повторе через, дней» for the «Пора повторить» mailing; null - no reminder.',
   })
   @IsOptional()
   @IsInt()

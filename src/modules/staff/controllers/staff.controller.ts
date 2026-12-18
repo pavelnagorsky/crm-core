@@ -60,6 +60,9 @@ import { StaffExportService } from '../export/services/staff-export.service.js';
 import { StaffAccessService } from '../services/staff-access.service.js';
 import { StaffService } from '../services/staff.service.js';
 import { ReplaceStaffShiftsRequestDto } from '../dto/replace-staff-shifts-request.dto.js';
+import { StaffCreateResponseDto } from '../dto/staff-create-response.dto.js';
+import { StaffKindRequestDto } from '../dto/staff-kind-request.dto.js';
+import { scopeOfKind } from '../rules/staff-scope.rules.js';
 
 @ApiTags('Staff')
 @Controller()
@@ -79,8 +82,12 @@ export class StaffController {
   @Get('locations/:locationId/staff/directory')
   async directory(
     @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Query() { kind }: StaffKindRequestDto,
   ): Promise<BaseResponseDto<StaffDirectoryItemDto[]>> {
-    const staff = await this.staffService.listInLocation(locationId);
+    const staff = await this.staffService.listInLocation(
+      locationId,
+      scopeOfKind(kind),
+    );
     const summaries = await this.reviews.getStaffSummaries(
       locationId,
       staff.map((member) => member.id),
@@ -95,8 +102,12 @@ export class StaffController {
     );
   }
 
-  @ApiOperation({ summary: 'Create a staff member' })
-  @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
+  @ApiOperation({
+    summary: 'Create a staff member, or several resources at once',
+    description:
+      'A resource without serviceIds gets the services of the last active resource with the same name, else of the last created resource, else every active service of resources. A card with services takes a plan seat: PLAN_STAFF_LIMIT_REACHED.',
+  })
+  @ApiCreatedResponse({ type: ApiResponse(StaffCreateResponseDto) })
   @ApiForbiddenResponse({
     description: 'A price level other than base also needs pricing:write',
     type: ForbiddenException,
@@ -107,7 +118,7 @@ export class StaffController {
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Body() dto: CreateStaffDto,
     @TokenPayload() tokenPayload: TokenPayloadDto,
-  ): Promise<BaseResponseDto<IdResponseDto>> {
+  ): Promise<BaseResponseDto<StaffCreateResponseDto>> {
     if (dto.priceLevelId != null)
       assertPermission(tokenPayload, Write(Claim.PRICING), locationId);
     const staff = await this.staffService.create(
@@ -115,7 +126,7 @@ export class StaffController {
       dto,
       auditActorFromToken(tokenPayload, locationId),
     );
-    return BaseResponseDto.success({ id: staff.id });
+    return BaseResponseDto.success({ ids: staff.map((member) => member.id) });
   }
 
   @ApiOperation({ summary: 'Update a staff member' })
@@ -159,8 +170,12 @@ export class StaffController {
   @Get('locations/:locationId/staff/status-counts')
   async getStatusCounts(
     @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Query() { kind }: StaffKindRequestDto,
   ): Promise<BaseResponseDto<StaffStatusCountResponseDto[]>> {
-    const counts = await this.staffService.getStatusCounts(locationId);
+    const counts = await this.staffService.getStatusCounts(
+      locationId,
+      scopeOfKind(kind),
+    );
     return BaseResponseDto.success(counts);
   }
 

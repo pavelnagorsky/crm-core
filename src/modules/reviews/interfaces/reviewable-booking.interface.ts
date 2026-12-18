@@ -1,4 +1,4 @@
-import { Booking } from '@prisma/client';
+import { Booking, StaffKind } from '@prisma/client';
 
 /** Minimal booking shape the reviews domain needs; keeps ReviewsModule independent of bookings. */
 export interface ReviewableBooking extends Pick<
@@ -11,5 +11,5 @@ export interface ReviewableBooking extends Pick<
   | 'clientFirstName'
   | 'clientLastName'
 > {
-  items: { staffId: string; staffName: string }[];
+  items: { staffId: string; staffName: string; staffKind: StaffKind }[];
 }

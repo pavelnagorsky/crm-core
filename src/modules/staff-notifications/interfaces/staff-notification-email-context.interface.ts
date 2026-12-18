@@ -15,5 +15,7 @@ export interface StaffNotificationEmailContext {
   /** Named when the recipient sees bookings in more than one location. */
   locationName: string | null;
   timezone: string;
+  /** The location's word for a resource, capitalized: «Стол». */
+  resourceLabel: string;
   frontendDomain: string;
 }

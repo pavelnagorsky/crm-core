@@ -122,7 +122,9 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
       new BookingAbonementReleaseSubscriber(inTx, loyalty, release),
     ]);
 
-    const brand = await tx.brand.create({ data: { name: 'abonement-release e2e' } });
+    const brand = await tx.brand.create({
+      data: { name: 'abonement-release e2e' },
+    });
     const location = await tx.location.create({
       data: {
         brandId: brand.id,
@@ -132,13 +134,26 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
         timezone: 'Europe/Minsk',
       },
     });
-    const staff = await tx.staff.create({ data: { locationId: location.id, name: 'Anna' } });
+    const staff = await tx.staff.create({
+      data: { kind: 'PERSON', locationId: location.id, name: 'Anna' },
+    });
     const service = await tx.service.create({
-      data: { locationId: location.id, title: 'Massage', price: 40, durationMinutes: 60 },
+      data: {
+        performerKind: 'PERSON',
+        locationId: location.id,
+        title: 'Massage',
+        price: 40,
+        durationMinutes: 60,
+      },
     });
     const client = (phone: string) =>
       tx.client.create({
-        data: { brandId: brand.id, firstName: 'Maria', lastName: 'Test', phone },
+        data: {
+          brandId: brand.id,
+          firstName: 'Maria',
+          lastName: 'Test',
+          phone,
+        },
       });
     const maria = await client('+375290000001');
     const olga = await client('+375290000002');
@@ -160,12 +175,14 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
         templateId: template.id,
         title: 'Massage',
         sortOrder: 0,
-        services: { create: { serviceId: service.id, locationId: location.id } },
+        services: {
+          create: { serviceId: service.id, locationId: location.id },
+        },
       },
     });
     const order = await tx.order.create({
       data: {
-          number: Math.floor(Math.random() * 1000000000) + 1,
+        number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         clientId: maria.id,
         currency: 'BYN',
@@ -249,6 +266,7 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
           clientLastName: 'Test',
           items: {
             create: {
+              staffKind: 'PERSON',
               locationId: location.id,
               serviceId: service.id,
               staffId: staff.id,
@@ -286,7 +304,9 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
       });
     /** The abonement of the item now, and its charged price. */
     const itemOf = async (bookingId: string) => {
-      const item = await tx.bookingItem.findFirstOrThrow({ where: { bookingId } });
+      const item = await tx.bookingItem.findFirstOrThrow({
+        where: { bookingId },
+      });
       return {
         abonementAccountId: item.abonementAccountId,
         abonementChoice: item.abonementChoice,
@@ -302,7 +322,16 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
         },
         orderBy: { occurredAt: 'asc' },
       });
-    return { bus, maria, olga, account, booking, publish, itemOf, releaseEvents };
+    return {
+      bus,
+      maria,
+      olga,
+      account,
+      booking,
+      publish,
+      itemOf,
+      releaseEvents,
+    };
   }
 
   const released = {
@@ -329,8 +358,12 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
       expect(await itemOf(second.id)).toEqual(released);
       const events = await releaseEvents();
       expect(events).toHaveLength(2);
-      expect(events.map((event) => (event.data as { abonementRelease: string }).abonementRelease))
-        .toEqual(['SALE_VOIDED', 'SALE_VOIDED']);
+      expect(
+        events.map(
+          (event) =>
+            (event.data as { abonementRelease: string }).abonementRelease,
+        ),
+      ).toEqual(['SALE_VOIDED', 'SALE_VOIDED']);
 
       await tx.domainEvent.update({
         where: { id: voided.id },
@@ -364,7 +397,8 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
 
   it('a handed over abonement keeps only the bookings of its new client', async () => {
     await inRolledBackTransaction(async (tx) => {
-      const { bus, maria, olga, account, booking, publish, itemOf } = await world(tx);
+      const { bus, maria, olga, account, booking, publish, itemOf } =
+        await world(tx);
       const marias = await booking(maria.id);
       const olgas = await booking(olga.id, '2030-01-11');
       await tx.loyaltyAccount.update({
@@ -410,7 +444,9 @@ describe.skipIf(!url)('Abonement release on PostgreSQL', () => {
       await bus.drain();
 
       expect(await itemOf(frozenDay.id)).toEqual(released);
-      expect((await itemOf(afterEarlyEnd.id)).abonementAccountId).toBe(account.id);
+      expect((await itemOf(afterEarlyEnd.id)).abonementAccountId).toBe(
+        account.id,
+      );
       expect((await itemOf(outside.id)).abonementAccountId).toBe(account.id);
     });
   });

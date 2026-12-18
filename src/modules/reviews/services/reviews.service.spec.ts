@@ -1,7 +1,7 @@
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { ReviewSearchOrderBy } from '../enums/review-search-order-by.enum.js';
-import { HttpStatus } from '@nestjs/common';
-import { BookingStatus, Prisma } from '@prisma/client';
+import { HttpStatus, NotFoundException } from '@nestjs/common';
+import { BookingStatus, Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -19,9 +19,10 @@ const booking: ReviewableBooking = {
   clientFirstName: 'Анна',
   clientLastName: 'Козлова',
   items: [
-    { staffId: 's1', staffName: 'Мастер 1' },
-    { staffId: 's2', staffName: 'Мастер 2' },
-    { staffId: 's1', staffName: 'Мастер 1' },
+    { staffId: 's1', staffName: 'Мастер 1', staffKind: StaffKind.PERSON },
+    { staffId: 's2', staffName: 'Мастер 2', staffKind: StaffKind.PERSON },
+    { staffId: 's1', staffName: 'Мастер 1', staffKind: StaffKind.PERSON },
+    { staffId: 'r1', staffName: 'Стол 3', staffKind: StaffKind.RESOURCE },
   ],
 };
 
@@ -56,6 +57,36 @@ function setup(existing: unknown = null) {
   );
   return { db, aggregates, events, service };
 }
+
+describe('ReviewsService.assertStaffIsReviewable', () => {
+  function serviceWith(found: unknown) {
+    const staff = { findFirst: vi.fn().mockResolvedValue(found) };
+    const service = new ReviewsService(
+      { staff } as unknown as DatabaseService,
+      {} as ReviewAggregatesService,
+      {} as never,
+    );
+    return { staff, service };
+  }
+
+  it('answers 404 for a resource', async () => {
+    const { staff, service } = serviceWith({ id: 'r1' });
+    await expect(service.assertStaffIsReviewable('loc', 'r1')).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(staff.findFirst).toHaveBeenCalledWith({
+      where: { id: 'r1', locationId: 'loc', kind: StaffKind.RESOURCE },
+      select: { id: true },
+    });
+  });
+
+  it('lets a person through', async () => {
+    const { service } = serviceWith(null);
+    await expect(
+      service.assertStaffIsReviewable('loc', 's1'),
+    ).resolves.toBeUndefined();
+  });
+});
 
 describe('ReviewsService.submitForBooking', () => {
   it.each([

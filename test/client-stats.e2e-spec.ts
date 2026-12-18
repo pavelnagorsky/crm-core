@@ -113,8 +113,12 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
     });
 
     const staffOf = async (locationId: string) => ({
-      anna: await tx.staff.create({ data: { locationId, name: 'Anna' } }),
-      boris: await tx.staff.create({ data: { locationId, name: 'Boris' } }),
+      anna: await tx.staff.create({
+        data: { kind: 'PERSON', locationId, name: 'Anna' },
+      }),
+      boris: await tx.staff.create({
+        data: { kind: 'PERSON', locationId, name: 'Boris' },
+      }),
     });
     const staff = new Map([
       [here.id, await staffOf(here.id)],
@@ -127,7 +131,13 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
       const key = `${locationId}|${title}`;
       if (!services.has(key)) {
         const service = await tx.service.create({
-          data: { locationId, title, price: 40, durationMinutes: 60 },
+          data: {
+            performerKind: 'PERSON',
+            locationId,
+            title,
+            price: 40,
+            durationMinutes: 60,
+          },
         });
         services.set(key, service.id);
       }
@@ -185,6 +195,7 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
         const discount = item.discount ?? 0;
         const row = await tx.bookingItem.create({
           data: {
+            staffKind: 'PERSON',
             bookingId: created.id,
             locationId,
             serviceId: await serviceId(locationId, item.title),
@@ -380,7 +391,11 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
       locationStats as never,
     );
     const stats = new ClientStatsService(
-      new ClientsService(tx as never, { emit: () => true } as never, {} as never),
+      new ClientsService(
+        tx as never,
+        { emit: () => true } as never,
+        {} as never,
+      ),
       {
         listByBrand: (brandId: string) =>
           tx.location.findMany({
@@ -450,7 +465,12 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
           { title: 'Styling', price: 40 },
         ],
         lines: [
-          { title: 'Shampoo', productId: 'product-a', quantity: 2, unitPrice: 10 },
+          {
+            title: 'Shampoo',
+            productId: 'product-a',
+            quantity: 2,
+            unitPrice: 10,
+          },
         ],
       });
       // A sale of 7 x 5 = 35 with a return of 2 (10) and a voided return that does not count.
@@ -503,7 +523,10 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
         ['Shampoo', '2'],
       ]);
       expect(
-        result.top!.services.map((item) => [item.title, item.amount.toFixed(2)]),
+        result.top!.services.map((item) => [
+          item.title,
+          item.amount.toFixed(2),
+        ]),
       ).toEqual([
         ['Haircut', '60.00'],
         ['Styling', '40.00'],
@@ -542,7 +565,12 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
         bookingId: cancelled.id,
         occurredAt: at('2026-11-05T10:30:00.000Z'),
         lines: [
-          { title: 'Shampoo', productId: 'product-a', quantity: 3, unitPrice: 10 },
+          {
+            title: 'Shampoo',
+            productId: 'product-a',
+            quantity: 3,
+            unitPrice: 10,
+          },
           {
             title: 'Draft only',
             productId: 'product-d',
@@ -766,7 +794,10 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
       ]);
       expect(result.locationsCount).toBe(2);
       expect(
-        result.top!.services.map((item) => [item.currency, item.amount.toFixed(2)]),
+        result.top!.services.map((item) => [
+          item.currency,
+          item.amount.toFixed(2),
+        ]),
       ).toEqual([
         ['BYN', '100.00'],
         ['EUR', '60.00'],
@@ -1081,7 +1112,13 @@ describe.skipIf(!url)('ClientStatsService on PostgreSQL', () => {
         },
       });
       await expect(
-        w.stats.getStats(w.brand.id, foreign.id, w.withClientRead, undefined, now),
+        w.stats.getStats(
+          w.brand.id,
+          foreign.id,
+          w.withClientRead,
+          undefined,
+          now,
+        ),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
   });

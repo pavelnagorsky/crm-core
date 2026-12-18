@@ -5,6 +5,7 @@ import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.
 import { clientVisitEnd } from '../../bookings/rules/client-visit-time.rules.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 import { SmsBooking } from '../interfaces/sms-booking.interface.js';
+import { personNames } from '../../notifications/rules/performer-rows.rules.js';
 import { SMS_REMINDED_STATUSES } from '../rules/sms-reminder.rules.js';
 
 const SMS_BOOKING_SELECT = {
@@ -17,7 +18,7 @@ const SMS_BOOKING_SELECT = {
   clientFirstName: true,
   clientLastName: true,
   deletedAt: true,
-  items: { select: { staffName: true }, orderBy: { sortOrder: 'asc' } },
+  items: { select: { staffName: true, staffKind: true }, orderBy: { sortOrder: 'asc' } },
 } satisfies Prisma.BookingSelect;
 
 const NOTICE_BOOKING_SELECT = {
@@ -31,6 +32,7 @@ const NOTICE_BOOKING_SELECT = {
   items: {
     select: {
       staffName: true,
+      staffKind: true,
       serviceTitle: true,
       stage: true,
       customPrice: true,
@@ -81,6 +83,7 @@ export class SmsBookingReader {
       cancellationReason: row.cancellationReason,
       items: row.items.map((item) => ({
         staffName: item.staffName,
+        staffKind: item.staffKind,
         serviceTitle: item.serviceTitle,
         stage: item.stage,
         customPrice: item.customPrice,
@@ -140,6 +143,6 @@ function toSmsBooking(row: SmsBookingRow): SmsBooking {
     clientPhone: row.clientPhone,
     clientFirstName: row.clientFirstName,
     clientLastName: row.clientLastName,
-    staffNames: row.items.map((item) => item.staffName),
+    staffNames: personNames(row.items),
   };
 }

@@ -1,6 +1,7 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, StaffKind } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingNotificationData } from '../../notifications/interfaces/booking-notification-data.interface.js';
+import { performerRows, personNames } from '../../notifications/rules/performer-rows.rules.js';
 import { BookingPriceChange } from '../../notifications/interfaces/booking-price-change.interface.js';
 import { groupLinesForText } from '../../bookings/rules/booking-lines-text.rules.js';
 import { NoticeBookingItem } from '../interfaces/notice-booking-item.interface.js';
@@ -22,10 +23,11 @@ export function bookingEmailData(
     clientFirstName: booking.clientFirstName,
     clientLastName: booking.clientLastName,
     serviceTitle: groupLinesForText(booking.items).join(', '),
-    staffLabel: capitalizeTerm(terms.person.nom),
-    staffName: [...new Set(booking.items.map((item) => item.staffName))].join(
-      ', ',
-    ),
+    performers: performerRows(booking.items, {
+      [StaffKind.PERSON]: capitalizeTerm(terms.person.nom),
+      [StaffKind.RESOURCE]: capitalizeTerm(terms.resource.nom),
+    }),
+    personNames: personNames(booking.items).join(', '),
     startAt: booking.startAt,
     endAt: booking.endAt,
     timezone,

@@ -1,3 +1,4 @@
+import { StaffKind } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { StaffService } from './staff.service.js';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
@@ -15,7 +16,11 @@ describe('Staff assignments and shifts audit', () => {
   const staff = { findFirst: vi.fn(), update: vi.fn() };
   const tx = {
     staff,
-    staffService: { deleteMany: vi.fn(), createMany: vi.fn() },
+    staffService: {
+      count: vi.fn().mockResolvedValue(1),
+      deleteMany: vi.fn(),
+      createMany: vi.fn(),
+    },
     staffShift: { findMany: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() },
   };
   const db = {
@@ -30,6 +35,7 @@ describe('Staff assignments and shifts audit', () => {
     {} as never,
     { invalidate: vi.fn() } as never,
     createBillingFacadeStub(),
+    {} as never,
   );
   beforeEach(() => {
     vi.resetAllMocks();
@@ -144,5 +150,70 @@ describe('Staff assignments and shifts audit', () => {
       ),
     ).rejects.toThrow('Insert failed');
     expect(events.publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('Staff creation audit', () => {
+  const actor = { id: 'owner', name: 'Owner', role: AuditActorRole.OWNER };
+  const events = { publish: vi.fn() };
+  const staff = { create: vi.fn(), findMany: vi.fn() };
+  const tx = { staff };
+  const db = { staff, $transaction: vi.fn() };
+  const locations = {
+    findById: vi.fn(),
+    getTerms: vi.fn(),
+  };
+  const service = new StaffService(
+    db as never,
+    events as never,
+    locations as never,
+    {} as never,
+    {} as never,
+    { invalidate: vi.fn() } as never,
+    createBillingFacadeStub(),
+    {} as never,
+  );
+  const created = (kind: StaffKind, name: string) => ({
+    id: 'staff-1',
+    locationId: 'location',
+    name,
+    kind,
+    roleTitle: null,
+    priceLevelId: null,
+  });
+  const payload = () => events.publish.mock.calls[0][2].audit.payload;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    db.$transaction.mockImplementation((operation) => operation(tx));
+    locations.findById.mockResolvedValue({ brandId: 'brand' });
+    locations.getTerms.mockResolvedValue({ resource: { nom: 'стол' } });
+    staff.findMany.mockResolvedValue([]);
+  });
+
+  it('keeps the word of the location for a created resource', async () => {
+    staff.create.mockResolvedValue(created(StaffKind.RESOURCE, 'Пул'));
+    await service.create(
+      'location',
+      { kind: StaffKind.RESOURCE, name: 'Пул', serviceIds: [] } as never,
+      actor,
+    );
+    expect(payload()).toEqual({
+      name: 'Пул',
+      roleTitle: null,
+      kind: StaffKind.RESOURCE,
+      resourceTerm: 'стол',
+    });
+  });
+
+  it('adds no word for a person', async () => {
+    staff.create.mockResolvedValue(created(StaffKind.PERSON, 'Анна'));
+    await service.create(
+      'location',
+      { kind: StaffKind.PERSON, name: 'Анна', serviceIds: [] } as never,
+      actor,
+    );
+    expect(payload()).not.toHaveProperty('resourceTerm');
+    expect(locations.getTerms).not.toHaveBeenCalled();
   });
 });

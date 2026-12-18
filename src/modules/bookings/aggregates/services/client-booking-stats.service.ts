@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { CancellationInitiator, Prisma } from '@prisma/client';
+import { CancellationInitiator, Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
+import { bookingItemKindSql } from '../rules/booking-item-kind.sql.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
@@ -39,7 +40,7 @@ export class ClientBookingStatsService {
       deletedAt: null,
       location: ACTIVE_LOCATION_WHERE,
     };
-    const [totals, last, favouriteStaffId, nextBooking] = await Promise.all([
+    const [totals, last, lastPersonLine, favouriteStaffId, nextBooking] = await Promise.all([
       tx.booking.aggregate({
         where: completed,
         _count: { _all: true },
@@ -52,12 +53,17 @@ export class ClientBookingStatsService {
         select: {
           startAt: true,
           locationId: true,
-          items: {
-            orderBy: { sortOrder: 'asc' },
-            take: 1,
-            select: { staffId: true, staffName: true },
-          },
         },
+      }),
+      // Own query over lines: a visit only on a resource must not blank the last master.
+      tx.bookingItem.findFirst({
+        where: { staffKind: StaffKind.PERSON, booking: completed },
+        orderBy: [
+          { booking: { startAt: 'desc' } },
+          { booking: { id: 'desc' } },
+          { sortOrder: 'asc' },
+        ],
+        select: { staffId: true, staffName: true },
       }),
       this.favouriteStaff(clientId, tx),
       tx.booking.findFirst({
@@ -85,8 +91,8 @@ export class ClientBookingStatsService {
       firstVisitDay: day(totals._min.startAt),
       lastVisitDay: day(totals._max.startAt),
       lastVisitLocationId: last?.locationId ?? null,
-      lastStaffId: last?.items[0]?.staffId ?? null,
-      lastStaffName: last?.items[0]?.staffName ?? null,
+      lastStaffId: lastPersonLine?.staffId ?? null,
+      lastStaffName: lastPersonLine?.staffName ?? null,
       favouriteStaffId,
       nextBookingAt: nextBooking?.startAt ?? null,
       nextBookingId: nextBooking?.id ?? null,
@@ -106,6 +112,7 @@ export class ClientBookingStatsService {
       FROM "Booking" b
       JOIN "BookingItem" bi ON bi."bookingId" = b."id"
       WHERE bi."staffId" IN (${Prisma.join(staffIds.map((id) => Prisma.sql`${id}`))})
+        AND ${bookingItemKindSql('bi', StaffKind.PERSON)}
         AND b."clientId" IS NOT NULL
         AND b."status"::text = ${BookingStatus.COMPLETED}
         AND b."deletedAt" IS NULL
@@ -125,6 +132,7 @@ export class ClientBookingStatsService {
         AND b."status"::text = ${BookingStatus.COMPLETED}
         AND b."deletedAt" IS NULL
         AND ${activeLocationSql(Prisma.sql`b."locationId"`)}
+        AND ${bookingItemKindSql('bi', StaffKind.PERSON)}
       GROUP BY bi."staffId"
       ORDER BY COUNT(DISTINCT b."id") DESC, MAX(b."startAt") DESC, bi."staffId" ASC
       LIMIT 1
@@ -261,16 +269,18 @@ export class ClientBookingStatsService {
       Prisma.sql`bi."serviceId"`,
       Prisma.sql`bi."serviceTitle"`,
       Prisma.sql`COUNT(DISTINCT b."id")::int`,
+      Prisma.sql`TRUE`,
     );
   }
 
-  /** Staff of the completed visits per member: visits they took part in and their money. */
+  /** Masters (people only) of the completed visits per member: visits they took part in and their money. */
   topStaff(clientId: string): Promise<ClientTopRow[]> {
     return this.topRows(
       clientId,
       Prisma.sql`bi."staffId"`,
       Prisma.sql`bi."staffName"`,
       Prisma.sql`COUNT(DISTINCT b."id")::int`,
+      bookingItemKindSql('bi', StaffKind.PERSON),
     );
   }
 
@@ -301,6 +311,7 @@ export class ClientBookingStatsService {
     id: Prisma.Sql,
     title: Prisma.Sql,
     count: Prisma.Sql,
+    lineCondition: Prisma.Sql,
   ): Promise<ClientTopRow[]> {
     const rows = await this.db.$queryRaw<
       Array<{
@@ -322,6 +333,7 @@ export class ClientBookingStatsService {
       JOIN "BookingItem" bi ON bi."bookingId" = b."id"
       WHERE b."clientId" = ${clientId}
         AND ${this.completedLiveSql()}
+        AND ${lineCondition}
       GROUP BY ${id}, b."locationId"
     `);
     return rows.map((row) => ({

@@ -260,6 +260,7 @@ describe('Pricing controllers', () => {
         },
       ],
       staff: [],
+      staffGroups: [],
       currency: 'BYN',
       serviceCount: 3,
       status: PriceRuleStatus.SCHEDULED,

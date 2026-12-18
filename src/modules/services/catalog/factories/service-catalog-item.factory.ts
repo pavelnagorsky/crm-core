@@ -30,6 +30,7 @@ export class ServiceCatalogItemFactory {
       hasNoStaff: service._count.staffServices === 0,
       repeatIntervalDays: service.repeatIntervalDays,
       maxPartySize: service.maxPartySize,
+      performerKind: service.performerKind,
     };
   }
 

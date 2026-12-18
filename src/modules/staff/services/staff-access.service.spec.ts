@@ -16,6 +16,7 @@ describe('Own staff data access', () => {
     {} as never,
     { invalidate: vi.fn() } as never,
     createBillingFacadeStub(),
+    {} as never,
   );
   const service = new StaffAccessService(staff);
 

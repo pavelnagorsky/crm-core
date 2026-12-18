@@ -28,6 +28,7 @@ import { UpdatePriceLevelDto } from '../dto/update-price-level.dto.js';
 import { PriceLevelView } from '../interfaces/price-level-view.interface.js';
 import { PriceLevelReadService } from './price-level-read.service.js';
 import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
+import { StaffScope } from '../../staff/enums/staff-scope.enum.js';
 
 /** Cabinet operations on the price levels and the level prices, the tables the pricing module owns. */
 @Injectable()
@@ -45,7 +46,7 @@ export class PriceLevelsService {
   async list(locationId: string): Promise<PriceLevelView[]> {
     const [levels, counts] = await Promise.all([
       this.levels.listLevels(locationId),
-      this.staff.countByPriceLevel(locationId),
+      this.staff.countByPriceLevel(locationId, StaffScope.PERFORMERS),
     ]);
     return levels.map((level) => ({
       ...level,
@@ -143,7 +144,10 @@ export class PriceLevelsService {
       })
       .catch(rethrowNameExists);
     await this.cache.invalidate(CacheDependency.pricing(locationId));
-    const counts = await this.staff.countByPriceLevel(locationId);
+    const counts = await this.staff.countByPriceLevel(
+      locationId,
+      StaffScope.PERFORMERS,
+    );
     return { ...level, staffCount: countOfLevel(level, counts) };
   }
 

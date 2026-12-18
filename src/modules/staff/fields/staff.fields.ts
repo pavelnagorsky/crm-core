@@ -3,6 +3,7 @@ import type { FieldDescriptor } from '../../audit/interfaces/field-descriptor.in
 
 export const STAFF_AUDIT_FIELDS: FieldDescriptor<Staff>[] = [
   { key: 'name' },
+  { key: 'kind', i18n: 'staffKind' },
   { key: 'roleTitle' },
   { key: 'description' },
   { key: 'phone' },

@@ -84,7 +84,7 @@ describe('AuditRenderer brand and location lifecycle', () => {
         },
       }),
     );
-    expect(html).toContain('Тип бизнеса');
+    expect(html).toContain('Вид деятельности');
     expect(html).toContain('Парикмахерская');
     expect(html).toContain('Барбершоп');
     expect(html).toContain('Публичная');

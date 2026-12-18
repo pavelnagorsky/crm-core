@@ -1345,7 +1345,11 @@ describe('BookingsFacade catalog selection', () => {
 
     const setup = BookingSetupResponseDto.fromEntity(
       await service.getBookingSetup('biz'),
-      locationTerms({ businessType: null, personTerm: null, resourceTerm: null }),
+      locationTerms({
+        businessType: null,
+        personTerm: null,
+        resourceTerm: null,
+      }),
     );
 
     expect(products.listForPublicCatalog).toHaveBeenCalledWith('biz');
@@ -1583,6 +1587,7 @@ describe('BookingsFacade.update details and item prices', () => {
     return booking({
       items: [
         {
+          staffKind: 'PERSON',
           id: 'item-1',
           bookingId: 'booking-1',
           locationId: 'biz',
@@ -1607,6 +1612,7 @@ describe('BookingsFacade.update details and item prices', () => {
           outsideBundle: false,
         },
         {
+          staffKind: 'PERSON',
           id: 'item-2',
           bookingId: 'booking-1',
           locationId: 'biz',
@@ -1928,7 +1934,9 @@ describe('BookingsFacade.update details and item prices', () => {
           linkClientByPhone: true,
           firstName: 'Мария',
         }),
-      ).rejects.toMatchObject({ errorCode: 'BOOKING_CLIENT_CONTACTS_REQUIRED' });
+      ).rejects.toMatchObject({
+        errorCode: 'BOOKING_CLIENT_CONTACTS_REQUIRED',
+      });
       expect(bookingClients.resolveForBooking).not.toHaveBeenCalled();
       expect(update).not.toHaveBeenCalled();
     });
@@ -2200,6 +2208,7 @@ describe('BookingsFacade.update manual interval', () => {
       endAt: new Date('2026-09-24T12:00:00.000Z'),
       items: [
         {
+          staffKind: 'PERSON',
           id: 'item-1',
           bookingId: 'booking-1',
           locationId: 'biz',
@@ -2224,6 +2233,7 @@ describe('BookingsFacade.update manual interval', () => {
           outsideBundle: false,
         },
         {
+          staffKind: 'PERSON',
           id: 'item-2',
           bookingId: 'booking-1',
           locationId: 'biz',

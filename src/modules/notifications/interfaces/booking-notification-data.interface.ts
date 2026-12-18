@@ -1,3 +1,5 @@
+import { PerformerRow } from './performer-row.interface.js';
+
 export interface BookingNotificationData {
   id: string;
   locationId: string;
@@ -5,9 +7,10 @@ export interface BookingNotificationData {
   clientFirstName: string;
   clientLastName: string;
   serviceTitle: string;
-  /** «Мастер», «Тренер»: the location's word for people. */
-  staffLabel: string;
-  staffName: string;
+  /** One row per kind of performer, in the location's words: «Мастер: Анна», «Стол: Пул 3». */
+  performers: PerformerRow[];
+  /** Names of people only: a review is about them, never about a table or a room. */
+  personNames: string;
   startAt: Date;
   endAt: Date;
   timezone: string;

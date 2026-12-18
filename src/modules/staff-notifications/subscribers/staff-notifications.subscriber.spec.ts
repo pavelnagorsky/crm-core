@@ -4,6 +4,7 @@ import {
   SmsProviderKind,
   StaffNotificationKind,
   SubscriptionNoticeKind,
+  StaffKind,
 } from '@prisma/client';
 import { SmsServiceError } from '../../../shared/sms/enums/sms-service-error.enum.js';
 import { StaffNotificationAccess } from '../../access/interfaces/staff-notification-access.interface.js';
@@ -31,6 +32,7 @@ function booking(staffUserId: string | null): StaffNoticeBooking {
       {
         staffId: 's-dmitry',
         staffName: 'Дмитрий',
+        staffKind: StaffKind.PERSON,
         staffUserId,
         serviceId: 'haircut',
         serviceTitle: 'Стрижка',
@@ -336,6 +338,7 @@ describe('StaffNotificationsSubscriber', () => {
         clientName: 'Анна К.',
         serviceTitle: 'Стрижка',
         staffName: 'Дмитрий',
+        resourceName: null,
         startAt: START.toISOString(),
         endAt: END.toISOString(),
         previousStartAt: null,

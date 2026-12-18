@@ -27,8 +27,8 @@ const promotion = (
 describe('PromotionPublicService', () => {
   const reads = { listLivePromotions: vi.fn() };
   const catalog = { nameTargets: vi.fn() };
-  const locations = { getBookingSettings: vi.fn() };
-  const staff = { namesByIds: vi.fn() };
+  const locations = { getBookingSettings: vi.fn(), getTerms: vi.fn() };
+  const staff = { listInLocation: vi.fn() };
   const context = { isUsedUp: vi.fn() };
   const service = new PromotionPublicService(
     reads as never,
@@ -50,7 +50,11 @@ describe('PromotionPublicService', () => {
         name: target.id === 'nails' ? 'Маникюр' : null,
       })),
     );
-    staff.namesByIds.mockResolvedValue(new Map());
+    staff.listInLocation.mockResolvedValue([]);
+    locations.getTerms.mockResolvedValue({
+      person: { plural: 'мастера' },
+      resource: { plural: 'столы' },
+    });
     context.isUsedUp.mockResolvedValue(false);
   });
 

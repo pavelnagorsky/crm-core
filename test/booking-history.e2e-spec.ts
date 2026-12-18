@@ -63,7 +63,13 @@ describe.skipIf(!url)('BookingHistoryReadService on PostgreSQL', () => {
     const closed = await location('closed', daysAgo(30));
     const service = (locationId: string, title: string) =>
       tx.service.create({
-        data: { locationId, title, price: 40, durationMinutes: 60 },
+        data: {
+          performerKind: 'PERSON',
+          locationId,
+          title,
+          price: 40,
+          durationMinutes: 60,
+        },
       });
     const haircut = await service(here.id, 'Haircut');
     const styling = await service(here.id, 'Styling');
@@ -73,7 +79,7 @@ describe.skipIf(!url)('BookingHistoryReadService on PostgreSQL', () => {
       data: { locationId: here.id, title: 'Haircut and styling' },
     });
     const staff = (locationId: string, name: string) =>
-      tx.staff.create({ data: { locationId, name } });
+      tx.staff.create({ data: { kind: 'PERSON', locationId, name } });
     const anna = await staff(here.id, 'Anna');
     const boris = await staff(here.id, 'Boris');
     const xenia = await staff(other.id, 'Xenia');
@@ -112,6 +118,7 @@ describe.skipIf(!url)('BookingHistoryReadService on PostgreSQL', () => {
           deletedAt: extra.deletedAt ?? null,
           items: {
             create: items.map((item, index) => ({
+              staffKind: 'PERSON',
               locationId,
               serviceId: item.serviceId,
               staffId: item.staffId,
@@ -222,7 +229,11 @@ describe.skipIf(!url)('BookingHistoryReadService on PostgreSQL', () => {
         findById: (id: string) =>
           tx.location.findUniqueOrThrow({ where: { id } }),
       } as never,
-      new ClientsService(tx as never, { emit: () => true } as never, {} as never),
+      new ClientsService(
+        tx as never,
+        { emit: () => true } as never,
+        {} as never,
+      ),
       { findBundleTitles: (ids: string[]) => bundles.findTitles(ids) } as never,
     );
   }

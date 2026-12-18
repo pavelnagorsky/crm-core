@@ -29,9 +29,17 @@ export class StaffNotificationBookingDataDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    description: 'Masters of the booking, comma-separated',
+    description: 'People of the booking, comma-separated',
   })
   staffName: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'Пул 3',
+    description: 'Resources of the booking (tables, rooms), comma-separated',
+  })
+  resourceName: string | null;
 
   @ApiProperty({
     type: String,

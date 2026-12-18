@@ -65,12 +65,16 @@ export async function seedLocation(
       ? await seedPage(tx, location.id, BookingChannelStatus.PUBLISHED)
       : null;
   const staff = await tx.staff.create({
-    data: { locationId: location.id, name: 'Ольга Мастер' },
+    data: { kind: 'PERSON', locationId: location.id, name: 'Ольга Мастер' },
   });
   return { location, page, staff };
 }
 
-export function seedPage(tx: Tx, locationId: string, status: BookingChannelStatus) {
+export function seedPage(
+  tx: Tx,
+  locationId: string,
+  status: BookingChannelStatus,
+) {
   return tx.bookingPage.create({
     data: {
       locationId,
@@ -81,7 +85,8 @@ export function seedPage(tx: Tx, locationId: string, status: BookingChannelStatu
       headline: 'Запись',
       showStaff: true,
       showBranding: true,
-      publishedAt: status === BookingChannelStatus.PUBLISHED ? new Date() : null,
+      publishedAt:
+        status === BookingChannelStatus.PUBLISHED ? new Date() : null,
     },
   });
 }
@@ -93,7 +98,14 @@ export function seedService(
   repeatIntervalDays: number | null,
 ) {
   return tx.service.create({
-    data: { locationId, title, price: 40, durationMinutes: 60, repeatIntervalDays },
+    data: {
+      performerKind: 'PERSON',
+      locationId,
+      title,
+      price: 40,
+      durationMinutes: 60,
+      repeatIntervalDays,
+    },
   });
 }
 
@@ -147,9 +159,11 @@ export async function seedBooking(
       channel: BookingChannel.MANUAL,
       clientFirstName: 'Клиент',
       clientLastName: 'Тест',
-      createdAt: input.createdAt ?? new Date(input.startAt.getTime() - 24 * HOUR),
+      createdAt:
+        input.createdAt ?? new Date(input.startAt.getTime() - 24 * HOUR),
       items: {
         create: {
+          staffKind: 'PERSON',
           locationId: input.locationId,
           serviceId: input.serviceId,
           staffId: input.staffId,

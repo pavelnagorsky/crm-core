@@ -1,5 +1,5 @@
 {{#if (eq eventType "SERVICE_CREATED")}}
-<p>{{payload.title}}, {{money payload.price}}, {{payload.durationMinutes}} мин.{{#if payload.categoryName}}, {{payload.categoryName}}{{/if}}{{#if payload.imageName}}, {{payload.imageName}}{{/if}}{{#if payload.maxPartySize}}, до {{payload.maxPartySize}} чел.{{/if}}</p>
+<p>{{payload.title}}, {{money payload.price}}, {{payload.durationMinutes}} мин.{{#if payload.categoryName}}, {{payload.categoryName}}{{/if}}{{#if payload.imageName}}, {{payload.imageName}}{{/if}}{{#if payload.maxPartySize}}, до {{payload.maxPartySize}} чел.{{/if}}{{#if payload.performers}}, исполнители: {{payload.performers}}{{/if}}</p>
 {{/if}}
 
 {{#if (or (eq eventType "SERVICE_UPDATED") (eq eventType "SERVICE_BUNDLE_UPDATED") (eq eventType "SERVICE_CATEGORY_UPDATED"))}}

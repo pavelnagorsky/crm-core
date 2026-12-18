@@ -25,6 +25,7 @@ import { AuditPayload } from '../../../audit/interfaces/audit-payload.interface.
 import { DomainEventType } from '../../../domain-events/interfaces/domain-event-type.interface.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
+import { assertStaffHasPayroll } from '../../../staff/rules/staff-kind.rules.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { CompensationPlanWithRates } from '../../compensation/interfaces/compensation-plan-with-rates.interface.js';
 import { EarningCalculator } from '../calculators/earning.calculator.js';
@@ -64,6 +65,7 @@ export class StaffEarningsService {
     const staff = await this.staffService.findById(staffId);
     if (staff.locationId !== locationId)
       throw new AppException(ErrorCode.NOT_FOUND, HttpStatus.NOT_FOUND);
+    assertStaffHasPayroll(staff.kind);
     const { timezone, currency } =
       await this.locationService.getLocale(locationId);
     const earnedOnStr =

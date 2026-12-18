@@ -15,6 +15,7 @@ import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { PromotionItemRow } from '../../interfaces/promotion-item-row.interface.js';
 import { PromotionReturnCandidate } from '../../interfaces/promotion-return-candidate.interface.js';
 import { PromotionStaffTotals } from '../../interfaces/promotion-staff-totals.interface.js';
+import { StaffScope } from '../../../staff/enums/staff-scope.enum.js';
 
 const MS_PER_DAY = 86_400_000;
 const ZERO = new Prisma.Decimal(0);
@@ -61,7 +62,9 @@ export class BookingPromotionReportService {
     const discount = sum(rows.map((row) => row.discount));
     const bookings = new Set(rows.map((row) => row.bookingId));
     const clients = new Set(
-      rows.flatMap((row) => (row.booking.clientId ? [row.booking.clientId] : [])),
+      rows.flatMap((row) =>
+        row.booking.clientId ? [row.booking.clientId] : [],
+      ),
     );
     const newClients = new Set(
       rows.flatMap((row) =>
@@ -172,7 +175,8 @@ export class BookingPromotionReportService {
         discount = discount.plus(item.listPrice.minus(item.chargedPrice));
       items.set(item.id, item.chargedPrice);
       bookings.add(item.bookingId);
-      if (item.booking.acquiredClient) clients.add(item.booking.acquiredClient.id);
+      if (item.booking.acquiredClient)
+        clients.add(item.booking.acquiredClient.id);
     }
     return {
       revenue: sum([...items.values()]),
@@ -295,8 +299,11 @@ export class BookingPromotionReportService {
     );
     const returned = new Set<string>();
     for (const booking of later) {
-      const visit = booking.clientId ? lastVisit.get(booking.clientId) : undefined;
-      if (visit && booking.startAt > visit) returned.add(booking.clientId as string);
+      const visit = booking.clientId
+        ? lastVisit.get(booking.clientId)
+        : undefined;
+      if (visit && booking.startAt > visit)
+        returned.add(booking.clientId as string);
     }
     return returned;
   }
@@ -320,10 +327,9 @@ export class BookingPromotionReportService {
     }
     if (byStaff.size === 0) return [];
     const staff = new Map(
-      (await this.staff.listInLocation(locationId)).map((member) => [
-        member.id,
-        member,
-      ]),
+      (await this.staff.listInLocation(locationId, StaffScope.PERFORMERS)).map(
+        (member) => [member.id, member],
+      ),
     );
     return [...byStaff.entries()]
       .map(([staffId, entry]) => ({

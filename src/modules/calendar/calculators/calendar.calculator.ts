@@ -9,6 +9,7 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { CalendarEventItemDto } from '../dto/calendar-event-item.dto.js';
 import { ClosedTimeItemDto } from '../dto/closed-time-item.dto.js';
 import { StaffClosedTimeItemDto } from '../dto/staff-closed-time-item.dto.js';
+import { StaffColumn } from '../interfaces/staff-column.interface.js';
 import { CalendarShift } from '../interfaces/calendar-shift.interface.js';
 import {
   CalendarEventWithCancellations,
@@ -265,14 +266,14 @@ export class CalendarCalculator {
   /**
    * Computes the calendar view bounds (earliest shift start / latest shift end across all days),
    * the closed-time blocks (gaps within those bounds where no staff is working) and, per staff
-   * member in `staffIds`, the gaps where that member is not working (no shift is the whole day).
+   * column, the gaps where that member is not working (no shift is the whole day).
    * Without shifts the bounds come from the shifts nearby, else 09:00-21:00; visits outside the
    * bounds widen them.
    */
   computeViewAndClosedTime(
     dates: string[],
     shifts: StaffShift[],
-    staffIds: string[],
+    columns: readonly StaffColumn[],
     bounds: CalendarViewBoundsInput,
   ): {
     minTime: string;
@@ -292,7 +293,7 @@ export class CalendarCalculator {
       staffClosedTime: this.computeStaffClosedTime(
         dates,
         this.groupShiftsByStaffDate(shifts),
-        staffIds,
+        columns,
         { start: viewMin, end: viewMax },
       ),
     };
@@ -301,10 +302,10 @@ export class CalendarCalculator {
   private computeStaffClosedTime(
     dates: string[],
     shiftsByStaffDate: Map<string, Map<string, CalendarShift>>,
-    staffIds: string[],
+    columns: readonly StaffColumn[],
     view: Interval,
   ): StaffClosedTimeItemDto[] {
-    return staffIds.flatMap((staffId) =>
+    return columns.flatMap(({ id: staffId, kind }) =>
       dates.flatMap((date) => {
         const shift = shiftsByStaffDate.get(staffId)?.get(date);
         const open = shift
@@ -317,6 +318,7 @@ export class CalendarCalculator {
           : [];
         return this.subtractIntervals(view, open).map((block) => ({
           staffId,
+          kind,
           date,
           startTime: TimeUtils.minutesToHHmm(block.start),
           endTime: TimeUtils.minutesToHHmm(block.end),

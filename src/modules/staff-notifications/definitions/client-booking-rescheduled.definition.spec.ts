@@ -1,4 +1,4 @@
-import { BookingStatus, StaffNotificationKind } from '@prisma/client';
+import { BookingStatus, StaffNotificationKind, StaffKind } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { StaffBookingEvent } from '../../notifications/enums/staff-booking-event.enum.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
@@ -19,6 +19,7 @@ function notice(status: BookingStatus): StaffNoticeBooking {
       {
         staffId: 's1',
         staffName: 'Ольга',
+        staffKind: StaffKind.PERSON,
         staffUserId: 'u1',
         serviceId: 'sv1',
         serviceTitle: 'Стрижка',

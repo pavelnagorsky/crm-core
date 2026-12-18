@@ -54,7 +54,10 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
 
   async function world(tx: Prisma.TransactionClient, noShowWritesOff: boolean) {
     const brand = await tx.brand.create({
-      data: { name: 'abonement-reserve e2e', abonementNoShowWritesOff: noShowWritesOff },
+      data: {
+        name: 'abonement-reserve e2e',
+        abonementNoShowWritesOff: noShowWritesOff,
+      },
     });
     const location = await tx.location.create({
       data: {
@@ -65,16 +68,29 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
         timezone: 'Europe/Minsk',
       },
     });
-    const staff = await tx.staff.create({ data: { locationId: location.id, name: 'Anna' } });
+    const staff = await tx.staff.create({
+      data: { kind: 'PERSON', locationId: location.id, name: 'Anna' },
+    });
     const service = (title: string) =>
       tx.service.create({
-        data: { locationId: location.id, title, price: 40, durationMinutes: 60 },
+        data: {
+          performerKind: 'PERSON',
+          locationId: location.id,
+          title,
+          price: 40,
+          durationMinutes: 60,
+        },
       });
     const massage = await service('Massage');
     const manicure = await service('Manicure');
     const pedicure = await service('Pedicure');
     const client = await tx.client.create({
-      data: { brandId: brand.id, firstName: 'Maria', lastName: 'Test', phone: '+375290000001' },
+      data: {
+        brandId: brand.id,
+        firstName: 'Maria',
+        lastName: 'Test',
+        phone: '+375290000001',
+      },
     });
 
     let serial = 0;
@@ -103,7 +119,8 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
             data: {
               templateId: template.id,
               title: line.title,
-              visits: counterMode === AbonementCounterMode.PER_SERVICE ? 10 : null,
+              visits:
+                counterMode === AbonementCounterMode.PER_SERVICE ? 10 : null,
               sortOrder: index,
               services: {
                 create: { serviceId: line.serviceId, locationId: location.id },
@@ -210,6 +227,7 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
           deletedAt: extra.deletedAt ?? null,
           items: {
             create: items.map((item, index) => ({
+              staffKind: 'PERSON',
               locationId: location.id,
               serviceId: item.serviceId,
               staffId: staff.id,
@@ -298,9 +316,13 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
   async function readers(w: World, excludeBookingId?: string) {
     const fromCoverage = new Map<string, number>();
     const coverageRemaining = new Map<string, number>();
-    for (const entry of await w.coverage.abonementsFor(w.brand.id, w.client.id, {
-      excludeBookingId,
-    })) {
+    for (const entry of await w.coverage.abonementsFor(
+      w.brand.id,
+      w.client.id,
+      {
+        excludeBookingId,
+      },
+    )) {
       let remaining = 0;
       for (const counter of entry.counters) {
         fromCoverage.set(counter.counterId, counter.reserved);
@@ -311,10 +333,19 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
     const forClient = await w.cabinet.forClient(w.brand.id, w.client.id);
     const publicRemaining = new Map(
       (
-        await w.publicReads.usableForClient(w.brand.id, w.client.id, w.location.id)
+        await w.publicReads.usableForClient(
+          w.brand.id,
+          w.client.id,
+          w.location.id,
+        )
       ).map((row) => [row.name, row.remaining]),
     );
-    return { fromCoverage, coverageRemaining, cabinet: forClient.reserved, publicRemaining };
+    return {
+      fromCoverage,
+      coverageRemaining,
+      cabinet: forClient.reserved,
+      publicRemaining,
+    };
   }
 
   /**
@@ -322,12 +353,22 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
    * one not written off, a reversed visit, a no-show decided to write off and not written off
    * yet, and a no-show without a decision when the brand writes no-shows off.
    */
-  async function sharedCase(tx: Prisma.TransactionClient, noShowWritesOff: boolean) {
+  async function sharedCase(
+    tx: Prisma.TransactionClient,
+    noShowWritesOff: boolean,
+  ) {
     const w = await world(tx, noShowWritesOff);
-    const { account, counters } = await w.abonement(AbonementCounterMode.SHARED, [
-      { title: 'Massage', serviceId: w.massage.id },
-    ]);
-    const on = [{ accountId: account.id, counterId: counters[0].id, serviceId: w.massage.id }];
+    const { account, counters } = await w.abonement(
+      AbonementCounterMode.SHARED,
+      [{ title: 'Massage', serviceId: w.massage.id }],
+    );
+    const on = [
+      {
+        accountId: account.id,
+        counterId: counters[0].id,
+        serviceId: w.massage.id,
+      },
+    ];
     const write = (itemId: string, kinds: LoyaltyEntryKind[]) =>
       w.visitLines(account.id, counters[0].id, itemId, kinds);
     const { VISIT, VISIT_REVERSAL } = LoyaltyEntryKind;
@@ -394,13 +435,24 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
   it('per-service counters hold apart, every reader agrees, exclusion per booking', async () => {
     await inRolledBackTransaction(async (tx) => {
       const w = await world(tx, false);
-      const { account, counters } = await w.abonement(AbonementCounterMode.PER_SERVICE, [
-        { title: 'Manicure', serviceId: w.manicure.id },
-        { title: 'Pedicure', serviceId: w.pedicure.id },
-      ]);
+      const { account, counters } = await w.abonement(
+        AbonementCounterMode.PER_SERVICE,
+        [
+          { title: 'Manicure', serviceId: w.manicure.id },
+          { title: 'Pedicure', serviceId: w.pedicure.id },
+        ],
+      );
       const [mani, pedi] = counters;
-      const onMani = { accountId: account.id, counterId: mani.id, serviceId: w.manicure.id };
-      const onPedi = { accountId: account.id, counterId: pedi.id, serviceId: w.pedicure.id };
+      const onMani = {
+        accountId: account.id,
+        counterId: mani.id,
+        serviceId: w.manicure.id,
+      };
+      const onPedi = {
+        accountId: account.id,
+        counterId: pedi.id,
+        serviceId: w.pedicure.id,
+      };
       await w.booking(BookingStatus.CONFIRMED, [onMani, onPedi]);
       const second = await w.booking(BookingStatus.CONFIRMED, [onMani]);
       const reversed = await w.booking(BookingStatus.COMPLETED, [onPedi]);

@@ -1,3 +1,4 @@
+import { StaffKind } from '@prisma/client';
 import { ApiProperty } from '@nestjs/swagger';
 import { ApiPrice } from '../../../../shared/decorators/api-decimal.decorator.js';
 import { FileResponseDto } from '../../../../shared/dto/file-response.dto.js';
@@ -56,6 +57,14 @@ export class ServiceResponseDto {
   })
   maxPartySize: number | null;
 
+  @ApiProperty({
+    enum: StaffKind,
+    enumName: 'StaffKind',
+    description:
+      'Who performs the service: people or resources. Never changes.',
+  })
+  performerKind: StaffKind;
+
   @ApiProperty({ type: Date })
   createdAt: Date;
 
@@ -80,6 +89,7 @@ export class ServiceResponseDto {
     dto.sortOrder = service.sortOrder;
     dto.repeatIntervalDays = service.repeatIntervalDays;
     dto.maxPartySize = service.maxPartySize;
+    dto.performerKind = service.performerKind;
     dto.createdAt = service.createdAt;
     dto.updatedAt = service.updatedAt;
     return dto;

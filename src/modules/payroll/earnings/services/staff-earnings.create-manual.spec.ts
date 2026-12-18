@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { PayrollPeriodStatus, StaffEarningType } from '@prisma/client';
+import { PayrollPeriodStatus, StaffEarningType, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
@@ -46,9 +46,11 @@ describe('StaffEarningsService keyed writes', () => {
   });
 
   let service: StaffEarningsService;
+  const findStaff = vi.fn();
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    findStaff.mockResolvedValue({ locationId: 'loc-1', kind: StaffKind.PERSON });
     tx.staffEarning.findUnique.mockResolvedValue(null);
     tx.$queryRaw.mockResolvedValue([]);
     tx.staffEarning.upsert.mockImplementation(
@@ -65,7 +67,7 @@ describe('StaffEarningsService keyed writes', () => {
         {
           provide: StaffService,
           useValue: {
-            findById: vi.fn().mockResolvedValue({ locationId: 'loc-1' }),
+            findById: findStaff,
           },
         },
         {
@@ -80,6 +82,14 @@ describe('StaffEarningsService keyed writes', () => {
       ],
     }).compile();
     service = module.get(StaffEarningsService);
+  });
+
+  it('answers 409 for a resource and writes nothing', async () => {
+    findStaff.mockResolvedValue({ locationId: 'loc-1', kind: StaffKind.RESOURCE });
+    await expect(
+      service.createManual('loc-1', 'staff-1', dto as never, actor),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(tx.staffEarning.upsert).not.toHaveBeenCalled();
   });
 
   it('checks the closed period inside the transaction, FOR SHARE, before the insert', async () => {

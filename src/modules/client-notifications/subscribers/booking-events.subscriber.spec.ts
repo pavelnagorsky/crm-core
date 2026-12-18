@@ -1,4 +1,4 @@
-import { BookingChannel, BookingStatus, Prisma, SmsMessageKind } from '@prisma/client';
+import { BookingChannel, BookingStatus, Prisma, SmsMessageKind, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { BookingChange } from '../../bookings/enums/booking-change.enum.js';
@@ -57,6 +57,7 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
         serviceTitle: 'Стрижка',
         stage: 0,
         staffName: 'Ольга',
+        staffKind: StaffKind.PERSON,
         customPrice: null,
         chargedPrice: new Prisma.Decimal(40),
       },

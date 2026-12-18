@@ -138,6 +138,74 @@ export const ErrorCode = {
     code: 'STAFF_STATUS_ALREADY_SET',
     message: 'Staff member already has this status',
   },
+  STAFF_RESOURCE_FIELDS: {
+    code: 'STAFF_RESOURCE_FIELDS',
+    message:
+      'A resource has no contacts, job title, payroll fields or personal prices',
+  },
+  STAFF_RESOURCE_NO_ACCESS: {
+    code: 'STAFF_RESOURCE_NO_ACCESS',
+    message: 'A resource cannot get a login',
+  },
+  STAFF_RESOURCE_NO_PAYROLL: {
+    code: 'STAFF_RESOURCE_NO_PAYROLL',
+    message: 'A resource has no pay scheme or earnings',
+  },
+  STAFF_SHIFTS_RESOURCE: {
+    code: 'STAFF_SHIFTS_RESOURCE',
+    message: 'Shifts for several staff members are only for people',
+  },
+  SERVICE_PERFORMER_KIND_MISMATCH: {
+    code: 'SERVICE_PERFORMER_KIND_MISMATCH',
+    message:
+      'A service of people is performed by people, a service of resources by resources',
+  },
+  SERVICE_PERFORMER_KIND_LOCKED: {
+    code: 'SERVICE_PERFORMER_KIND_LOCKED',
+    message: 'Who performs a service is set when it is created',
+  },
+  SERVICE_DURATION_MODE_LOCKED: {
+    code: 'SERVICE_DURATION_MODE_LOCKED',
+    message: 'Hourly or per visit is set when a service is created',
+  },
+  SERVICE_DURATION_RANGE_INVALID: {
+    code: 'SERVICE_DURATION_RANGE_INVALID',
+    message: 'Hourly duration: from, to, step and default do not fit together',
+  },
+  SERVICE_PEOPLE_INVALID: {
+    code: 'SERVICE_PEOPLE_INVALID',
+    message:
+      'Guests: included more than the maximum, or guests on a service of people',
+  },
+  SERVICE_PARTY_MODE_CONFLICT: {
+    code: 'SERVICE_PARTY_MODE_CONFLICT',
+    message:
+      'A service of resources has either several resources or guests, not both',
+  },
+  SERVICE_BUNDLE_HOURLY: {
+    code: 'SERVICE_BUNDLE_HOURLY',
+    message: 'An hourly service cannot be part of a bundle',
+  },
+  ABONEMENT_HOURLY_SERVICE: {
+    code: 'ABONEMENT_HOURLY_SERVICE',
+    message: 'An hourly service cannot be part of an abonement',
+  },
+  BOOKING_DURATION_INVALID: {
+    code: 'BOOKING_DURATION_INVALID',
+    message: 'The duration does not fit the service',
+  },
+  BOOKING_PEOPLE_INVALID: {
+    code: 'BOOKING_PEOPLE_INVALID',
+    message: 'The number of guests does not fit the service',
+  },
+  BOOKING_STAFF_PARTY_CONFLICT: {
+    code: 'BOOKING_STAFF_PARTY_CONFLICT',
+    message: 'Several resources are picked by the system, not by the guest',
+  },
+  LOCATION_HOURS_INVALID: {
+    code: 'LOCATION_HOURS_INVALID',
+    message: 'Location hours are invalid',
+  },
   STAFF_HAS_BOOKINGS: {
     code: 'STAFF_HAS_BOOKINGS',
     message:
@@ -206,7 +274,8 @@ export const ErrorCode = {
   },
   BOOKING_CLIENT_SHARE_REQUIRED: {
     code: 'BOOKING_CLIENT_SHARE_REQUIRED',
-    message: 'The client keeps a service while guests have it: remove a guest line instead',
+    message:
+      'The client keeps a service while guests have it: remove a guest line instead',
   },
   BOOKING_STAGES_INVALID: {
     code: 'BOOKING_STAGES_INVALID',
@@ -1311,7 +1380,8 @@ export const ErrorCode = {
   },
   REFERRAL_INVALID: {
     code: 'REFERRAL_INVALID',
-    message: 'The referrer must be another client of the brand, with the referral source',
+    message:
+      'The referrer must be another client of the brand, with the referral source',
   },
   CERTIFICATE_EXTEND_NOT_LATER: {
     code: 'CERTIFICATE_EXTEND_NOT_LATER',
@@ -1419,7 +1489,8 @@ export const ErrorCode = {
   },
   MAILING_CAMPAIGN_SCHEDULE_INVALID: {
     code: 'MAILING_CAMPAIGN_SCHEDULE_INVALID',
-    message: 'A mailing can be planned from 10 minutes to 30 days ahead, from 9:00 to 21:00',
+    message:
+      'A mailing can be planned from 10 minutes to 30 days ahead, from 9:00 to 21:00',
   },
   MAILING_TEST_NO_PHONE: {
     code: 'MAILING_TEST_NO_PHONE',

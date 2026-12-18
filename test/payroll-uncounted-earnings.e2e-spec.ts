@@ -110,7 +110,12 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       placement,
       writer,
     );
-    const payroll = new PayrollFacade(sync, {} as never, placement, compensation);
+    const payroll = new PayrollFacade(
+      sync,
+      {} as never,
+      placement,
+      compensation,
+    );
     const locale = async (id: string) => {
       const row = await tx.location.findUniqueOrThrow({ where: { id } });
       return { timezone: row.timezone, currency: row.currency };
@@ -118,7 +123,11 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
     const locations = {
       getLocale: locale,
       getLocalesByIds: async (ids: string[]) =>
-        new Map(await Promise.all(ids.map(async (id) => [id, await locale(id)] as const))),
+        new Map(
+          await Promise.all(
+            ids.map(async (id) => [id, await locale(id)] as const),
+          ),
+        ),
     };
     const staff = {
       listInLocation: (locationId: string) =>
@@ -218,10 +227,11 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       },
     });
     const anna = await tx.staff.create({
-      data: { locationId: location.id, name: 'Анна' },
+      data: { kind: 'PERSON', locationId: location.id, name: 'Анна' },
     });
     const service = await tx.service.create({
       data: {
+        performerKind: 'PERSON',
         locationId: location.id,
         title: 'Стрижка',
         price: 50,
@@ -240,7 +250,7 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
     const endAt = new Date(startAt.getTime() + 3_600_000);
     const booking = await tx.booking.create({
       data: {
-          number: Math.floor(Math.random() * 1000000000) + 1,
+        number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         startAt,
         endAt,
@@ -250,6 +260,7 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
         clientLastName: 'Тест',
         items: {
           create: {
+            staffKind: 'PERSON',
             locationId: location.id,
             serviceId: service.id,
             staffId: anna.id,
@@ -371,7 +382,10 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       const eventId = await new DomainEventPublisher({} as never).publish(
         tx,
         BookingCompleted,
-        { locationId, actor, data: {
+        {
+          locationId,
+          actor,
+          data: {
             bookingId: booking.id,
             after: {
               status: BookingStatus.COMPLETED,
@@ -401,7 +415,10 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       await expect(deadLetters.replayAll()).resolves.toBe(1);
       await expect(events.failed(queue, locationId)).resolves.toEqual([]);
       // The worker takes the job again.
-      const [job] = await jobQueue.boss.fetch<DomainEventMessage<PayrollNoteData & { bookingId: string }>>(queue);
+      const [job] =
+        await jobQueue.boss.fetch<
+          DomainEventMessage<PayrollNoteData & { bookingId: string }>
+        >(queue);
       expect(job.data.id).toBe(eventId);
       await subscriber.onBooking(job.data);
       await jobQueue.boss.complete(queue, job.id);

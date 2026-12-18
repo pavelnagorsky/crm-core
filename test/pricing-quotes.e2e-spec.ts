@@ -128,6 +128,7 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
         (
           await db.service.create({
             data: {
+              performerKind: 'PERSON',
               locationId: location.id,
               title,
               price,
@@ -153,10 +154,16 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
       personal: Record<string, number> = {},
     ) => {
       const created = await db.staff.create({
-        data: { locationId: location.id, name: label, priceLevelId },
+        data: {
+          kind: 'PERSON',
+          locationId: location.id,
+          name: label,
+          priceLevelId,
+        },
       });
       await db.staffService.createMany({
         data: [haircut, coloring, massage].map((serviceId) => ({
+          kind: 'PERSON',
           staffId: created.id,
           serviceId,
           price: personal[serviceId] ?? null,
@@ -311,7 +318,7 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
     });
     const soldOrder = await db.order.create({
       data: {
-          number: Math.floor(Math.random() * 1000000000) + 1,
+        number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         clientId: holder.id,
         currency: 'BYN',

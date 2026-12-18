@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import { Prisma, ReviewStatus } from '@prisma/client';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, ReviewStatus, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
@@ -14,6 +14,7 @@ import { ReviewableBooking } from '../interfaces/reviewable-booking.interface.js
 import { SubmitReviewInput } from '../interfaces/submit-review-input.interface.js';
 import { SubmitReviewResult } from '../interfaces/submit-review-result.interface.js';
 import { reviewChangeEvent } from '../rules/review-audit.rules.js';
+import { reviewedStaff } from '../rules/review-staff.rules.js';
 import { reviewOrderBy } from '../rules/review-order.rules.js';
 import { assertBookingReviewable } from '../rules/review-eligibility.rules.js';
 import {
@@ -46,6 +47,18 @@ export class ReviewsService {
       select: { bookingId: true },
     });
     return new Set(reviews.flatMap((review) => review.bookingId ?? []));
+  }
+
+  /** 404 for a resource (a table, a room): it has no reviews. */
+  async assertStaffIsReviewable(
+    locationId: string,
+    staffId: string,
+  ): Promise<void> {
+    const resource = await this.db.staff.findFirst({
+      where: { id: staffId, locationId, kind: StaffKind.RESOURCE },
+      select: { id: true },
+    });
+    if (resource) throw new NotFoundException('Reviews not found');
   }
 
   /** Published reviews only, newest first unless another order is asked. */
@@ -112,11 +125,7 @@ export class ReviewsService {
             authorLastName: authorSnapshot(booking.clientLastName),
             reviewedAt: new Date(),
             staff: {
-              create: [
-                ...new Map(
-                  booking.items.map((item) => [item.staffId, item.staffName]),
-                ),
-              ].map(([staffId, staffName]) => ({ staffId, staffName })),
+              create: reviewedStaff(booking.items),
             },
           },
           include: { staff: true },

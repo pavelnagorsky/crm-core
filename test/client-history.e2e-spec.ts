@@ -112,24 +112,30 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
       data: { email: 'anna-e2e@example.test' },
     });
     const anna = await tx.staff.create({
-      data: { locationId: here.id, name: 'Anna', userId: user.id },
+      data: {
+        kind: 'PERSON',
+        locationId: here.id,
+        name: 'Anna',
+        userId: user.id,
+      },
     });
     const boris = await tx.staff.create({
-      data: { locationId: here.id, name: 'Boris' },
+      data: { kind: 'PERSON', locationId: here.id, name: 'Boris' },
     });
     const xenia = await tx.staff.create({
-      data: { locationId: other.id, name: 'Xenia' },
+      data: { kind: 'PERSON', locationId: other.id, name: 'Xenia' },
     });
     const yan = await tx.staff.create({
-      data: { locationId: closed.id, name: 'Yan' },
+      data: { kind: 'PERSON', locationId: closed.id, name: 'Yan' },
     });
     const zoe = await tx.staff.create({
-      data: { locationId: foreign.id, name: 'Zoe' },
+      data: { kind: 'PERSON', locationId: foreign.id, name: 'Zoe' },
     });
     const service = async (locationId: string) =>
       (
         await tx.service.create({
           data: {
+            performerKind: 'PERSON',
             locationId,
             title: 'Haircut',
             price: 40,
@@ -186,6 +192,7 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
                 locationId,
                 serviceId: services.get(locationId)!,
                 staffId: staff.id,
+                staffKind: 'PERSON',
                 startAt,
                 endAt: new Date(startAt.getTime() + 3_600_000),
                 stage: 0,
@@ -236,7 +243,9 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
       } = {},
     ) => {
       lineNo += 1;
-      const { locationId } = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+      const { locationId } = await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
+      });
       return tx.orderItem.create({
         data: {
           orderId,
@@ -532,7 +541,11 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
       staff,
       staffIdsByBookings,
       service: new ClientHistoryService(
-        new ClientsService(tx as never, { emit: () => true } as never, {} as never),
+        new ClientsService(
+          tx as never,
+          { emit: () => true } as never,
+          {} as never,
+        ),
         locations as never,
         bookingHistory,
         new ClientOrderHistoryService(tx as never, orderPayments),

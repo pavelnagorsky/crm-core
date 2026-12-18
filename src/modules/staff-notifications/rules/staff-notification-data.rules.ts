@@ -1,3 +1,4 @@
+import { StaffKind } from '@prisma/client';
 import { groupLinesForText } from '../../bookings/rules/booking-lines-text.rules.js';
 import { StaffNotificationLinkType } from '../enums/staff-notification-link-type.enum.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
@@ -23,6 +24,7 @@ export function visitFields(booking: StaffNoticeBooking): {
   clientName: string | null;
   serviceTitle: string | null;
   staffName: string | null;
+  resourceName: string | null;
   startAt: string;
   endAt: string;
 } {
@@ -33,8 +35,8 @@ export function visitFields(booking: StaffNoticeBooking): {
     ),
     // A company: «Маникюр · 2 человека».
     serviceTitle: groupLinesForText(booking.items).join(', ') || null,
-    staffName:
-      unique(booking.items.map((item) => item.staffName)).join(', ') || null,
+    staffName: kindNames(booking, StaffKind.PERSON),
+    resourceName: kindNames(booking, StaffKind.RESOURCE),
     startAt: booking.startAt.toISOString(),
     endAt: booking.endAt.toISOString(),
   };
@@ -65,6 +67,14 @@ export function staffUserIds(
   items: readonly { staffUserId: string | null }[],
 ): string[] {
   return [...new Set(items.flatMap((item) => item.staffUserId ?? []))];
+}
+
+function kindNames(booking: StaffNoticeBooking, kind: StaffKind): string | null {
+  return (
+    unique(
+      booking.items.filter((item) => item.staffKind === kind).map((item) => item.staffName),
+    ).join(', ') || null
+  );
 }
 
 function unique(values: string[]): string[] {

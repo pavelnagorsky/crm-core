@@ -4,6 +4,7 @@ import {
   StaffNotificationKind,
   StaffNotificationScope,
   StaffNotificationTopic,
+  StaffKind,
 } from '@prisma/client';
 import { StaffBookingNotification } from '../../notifications/messages/staff-booking.notification.js';
 import { StaffCertificatesExpiringNotification } from '../../notifications/messages/staff-certificates-expiring.notification.js';
@@ -27,6 +28,7 @@ const current: StaffNoticeBooking = {
     {
       staffId: 's-olga',
       staffName: 'Ольга',
+      staffKind: StaffKind.PERSON,
       staffUserId: 'olga',
       serviceId: 'haircut',
       serviceTitle: 'Стрижка',
@@ -108,6 +110,10 @@ function setup(found: StaffNotification) {
       id: 'loc',
       name: 'Центр',
       timezone: 'Europe/Minsk',
+    }),
+    getTerms: vi.fn().mockResolvedValue({
+      person: { nom: 'сотрудник' },
+      resource: { nom: 'стол' },
     }),
   };
   const notifications = { enqueue: vi.fn() };

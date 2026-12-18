@@ -9,6 +9,7 @@ import { LocationService } from '../../location/services/location.service.js';
 import { ProductsService } from '../../products/services/products.service.js';
 import { BookingCatalogSnapshot } from '../../services/catalog/interfaces/booking-catalog-snapshot.interface.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
+import { StaffScope } from '../../staff/enums/staff-scope.enum.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import {
   PRICE_RULE_STATS_DAYS,
@@ -64,6 +65,7 @@ import {
   buildPromotionConditions,
   promotionConditionsInput,
 } from '../rules/promotion-conditions.rules.js';
+import { promotionStaffGroups } from '../rules/promotion-staff-groups.rules.js';
 import { promotionMatches } from '../rules/promotion-matches.rules.js';
 import { findPromotionOverlaps } from '../rules/promotion-overlap.rules.js';
 import { PriceRuleCatalogService } from './price-rule-catalog.service.js';
@@ -337,10 +339,11 @@ export class PriceRulePreviewService {
     const statsFrom = new Date(
       now.getTime() - PRICE_RULE_STATS_DAYS * MS_PER_DAY,
     );
-    const [targetNames, staffNames, items, saleLines, priced] =
+    const [targetNames, performers, terms, items, saleLines, priced] =
       await Promise.all([
         this.ruleCatalog.nameTargets(locationId, this.targetRefs(draft)),
-        this.staff.namesByIds(draft.staff.map((item) => item.staffId)),
+        this.staff.listInLocation(locationId, StaffScope.PERFORMERS),
+        this.locations.getTerms(locationId),
         sources.loadMatchItems
           ? sources.loadMatchItems(statsFrom, now)
           : Promise.resolve(null),
@@ -355,10 +358,11 @@ export class PriceRulePreviewService {
     const conditions = buildPromotionConditions(
       promotionConditionsInput(draft, {
         targets: targetNames,
-        staffNames: draft.staff.flatMap(({ staffId }) => {
-          const name = staffNames.get(staffId);
-          return name === undefined ? [] : [name];
-        }),
+        staffGroups: promotionStaffGroups(
+          draft.staff.map(({ staffId }) => staffId),
+          performers,
+          terms,
+        ),
         currency,
         usageCount: null,
       }),

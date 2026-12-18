@@ -64,6 +64,7 @@ describe.skipIf(!url)('staff performance on PostgreSQL', () => {
     });
     const service = await tx.service.create({
       data: {
+        performerKind: 'PERSON',
         locationId: location.id,
         title: 'Стрижка',
         price: 40,
@@ -71,10 +72,10 @@ describe.skipIf(!url)('staff performance on PostgreSQL', () => {
       },
     });
     const anna = await tx.staff.create({
-      data: { locationId: location.id, name: 'Anna' },
+      data: { kind: 'PERSON', locationId: location.id, name: 'Anna' },
     });
     const olga = await tx.staff.create({
-      data: { locationId: location.id, name: 'Olga' },
+      data: { kind: 'PERSON', locationId: location.id, name: 'Olga' },
     });
     let n = 0;
     const client = (name: string) =>
@@ -109,6 +110,7 @@ describe.skipIf(!url)('staff performance on PostgreSQL', () => {
       for (const [index, item] of items.entries())
         await tx.bookingItem.create({
           data: {
+            staffKind: 'PERSON',
             bookingId: booking.id,
             locationId: location.id,
             serviceId: service.id,
@@ -131,7 +133,10 @@ describe.skipIf(!url)('staff performance on PostgreSQL', () => {
     const sale = async (
       clientId: string,
       occurredAt: Date,
-      lines: Array<{ seller: { id: string; name: string } | null; total: number }>,
+      lines: Array<{
+        seller: { id: string; name: string } | null;
+        total: number;
+      }>,
     ) => {
       const order = await tx.order.create({
         data: {
@@ -169,33 +174,59 @@ describe.skipIf(!url)('staff performance on PostgreSQL', () => {
     const maria = await client('Maria');
     const olya = await client('Olya');
     // Before the period: Maria with Anna, and Olya with Anna (not with Olga).
-    await visit(maria.id, BookingStatus.COMPLETED, new Date('2030-02-10T10:00:00Z'), [
-      { staff: anna, price: 40 },
-    ]);
-    await visit(olya.id, BookingStatus.COMPLETED, new Date('2030-02-12T10:00:00Z'), [
-      { staff: anna, price: 40 },
-    ]);
+    await visit(
+      maria.id,
+      BookingStatus.COMPLETED,
+      new Date('2030-02-10T10:00:00Z'),
+      [{ staff: anna, price: 40 }],
+    );
+    await visit(
+      olya.id,
+      BookingStatus.COMPLETED,
+      new Date('2030-02-12T10:00:00Z'),
+      [{ staff: anna, price: 40 }],
+    );
     // A cancelled visit before the period does not make Maria a repeat client of Olga.
-    await visit(maria.id, BookingStatus.CANCELLED, new Date('2030-02-14T10:00:00Z'), [
-      { staff: olga, price: 40 },
-    ]);
+    await visit(
+      maria.id,
+      BookingStatus.CANCELLED,
+      new Date('2030-02-14T10:00:00Z'),
+      [{ staff: olga, price: 40 }],
+    );
     // March 2030.
-    await visit(maria.id, BookingStatus.COMPLETED, new Date('2030-03-05T10:00:00Z'), [
-      { staff: anna, price: 100 },
-    ]);
-    await visit(olya.id, BookingStatus.COMPLETED, new Date('2030-03-06T10:00:00Z'), [
-      { staff: anna, price: 50 },
-      { staff: olga, price: 30 },
-    ]);
-    await visit(maria.id, BookingStatus.COMPLETED, new Date('2030-03-07T10:00:00Z'), [
-      { staff: olga, price: 25 },
-    ]);
-    await visit(maria.id, BookingStatus.CANCELLED, new Date('2030-03-08T10:00:00Z'), [
-      { staff: anna, price: 70 },
-    ]);
-    await visit(olya.id, BookingStatus.NO_SHOW, new Date('2030-03-09T10:00:00Z'), [
-      { staff: olga, price: 70 },
-    ]);
+    await visit(
+      maria.id,
+      BookingStatus.COMPLETED,
+      new Date('2030-03-05T10:00:00Z'),
+      [{ staff: anna, price: 100 }],
+    );
+    await visit(
+      olya.id,
+      BookingStatus.COMPLETED,
+      new Date('2030-03-06T10:00:00Z'),
+      [
+        { staff: anna, price: 50 },
+        { staff: olga, price: 30 },
+      ],
+    );
+    await visit(
+      maria.id,
+      BookingStatus.COMPLETED,
+      new Date('2030-03-07T10:00:00Z'),
+      [{ staff: olga, price: 25 }],
+    );
+    await visit(
+      maria.id,
+      BookingStatus.CANCELLED,
+      new Date('2030-03-08T10:00:00Z'),
+      [{ staff: anna, price: 70 }],
+    );
+    await visit(
+      olya.id,
+      BookingStatus.NO_SHOW,
+      new Date('2030-03-09T10:00:00Z'),
+      [{ staff: olga, price: 70 }],
+    );
     await sale(maria.id, new Date('2030-03-10T10:00:00Z'), [
       { seller: olga, total: 20 },
       { seller: null, total: 10 },
@@ -216,8 +247,11 @@ describe.skipIf(!url)('staff performance on PostgreSQL', () => {
     const loyalty = {
       loyaltyRevenue: (range: { locationId: string; from: Date; to: Date }) =>
         loyaltyAnalytics.revenue(range),
-      loyaltyRevenueByType: (range: { locationId: string; from: Date; to: Date }) =>
-        loyaltyAnalytics.revenueByType(range),
+      loyaltyRevenueByType: (range: {
+        locationId: string;
+        from: Date;
+        to: Date;
+      }) => loyaltyAnalytics.revenueByType(range),
     };
     const locations = {
       getLocale: () => Promise.resolve({ timezone: 'UTC', currency: 'BYN' }),

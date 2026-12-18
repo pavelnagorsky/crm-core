@@ -802,6 +802,10 @@
     "ACTIVE": "Активный",
     "INACTIVE": "Неактивный"
   },
+  "staffKind": {
+    "PERSON": "Сотрудник",
+    "RESOURCE": "Место"
+  },
   "serviceStatus": {
     "ACTIVE": "Активна",
     "INACTIVE": "Неактивна"
@@ -1353,6 +1357,7 @@
     },
     "STAFF": {
       "name": "Имя",
+      "kind": "Вид",
       "roleTitle": "Должность",
       "description": "Описание",
       "phone": "Телефон",

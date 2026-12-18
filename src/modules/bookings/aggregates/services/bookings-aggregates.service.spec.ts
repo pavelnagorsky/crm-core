@@ -91,6 +91,8 @@ describe('BookingsAggregatesService location scope', () => {
     const query = db.$queryRaw.mock.calls[0][0] as Prisma.Sql;
     expect(query.sql).toContain('bi."staffId" IN (?)');
     expect(query.sql).toContain('pb."startAt" <');
+    expect(query.sql).toContain('bi."staffKind" = ?::"StaffKind"');
+    expect(query.values).toContain('PERSON');
     expect(query.values).toContain('COMPLETED');
     expect(query.values).toContain('staff-1');
     expect(rows).toEqual([

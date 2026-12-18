@@ -1,5 +1,5 @@
 import { locationTerms } from '../../location/terms/rules/location-terms.rules.js';
-import { BookingChannel, BookingStatus, Prisma } from '@prisma/client';
+import { BookingChannel, BookingStatus, Prisma, StaffKind } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingClientTokenService } from '../../bookings/services/booking-client-token.service.js';
 import { EmailTemplate } from '../../notifications/enums/email-template.enum.js';
@@ -33,6 +33,7 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
         serviceTitle: 'Стрижка',
         stage: 0,
         staffName: 'Ольга',
+        staffKind: StaffKind.PERSON,
         customPrice: null,
         chargedPrice: new Prisma.Decimal(40),
       },
@@ -40,6 +41,7 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
         serviceTitle: 'Укладка',
         stage: 0,
         staffName: 'Ольга',
+        staffKind: StaffKind.PERSON,
         customPrice: new Prisma.Decimal('5.5'),
         chargedPrice: new Prisma.Decimal(10),
       },
@@ -108,7 +110,7 @@ describe('BookingEmailService', () => {
     expect(email.to).toBe('anna@example.com');
     expect(email.data).toMatchObject({
       serviceTitle: 'Стрижка, Укладка',
-      staffName: 'Ольга',
+      performers: [{ label: 'Мастер', names: 'Ольга' }],
       timezone: 'Europe/Minsk',
       manageLink: 'https://klendo.by/booking/manage#token=t1',
     });

@@ -30,6 +30,7 @@ import {
 } from '../rules/service-prices.rules.js';
 import { PriceLevelReadService } from './price-level-read.service.js';
 import { PriceLevelsService } from './price-levels.service.js';
+import { scopeOfKind } from '../../staff/rules/staff-scope.rules.js';
 
 /** Cabinet price cards: the prices of one service and the personal prices of one staff member. */
 @Injectable()
@@ -53,7 +54,10 @@ export class ServicePricesService {
       this.levels.listLevels(locationId),
       this.levels.listLevelPricesForService(serviceId),
       this.staff.listServicePriceRows(locationId, serviceId),
-      this.staff.countByPriceLevel(locationId),
+      this.staff.countByPriceLevel(
+        locationId,
+        scopeOfKind(service.performerKind),
+      ),
     ]);
     return buildServicePricesView({
       serviceId,

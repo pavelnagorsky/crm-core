@@ -10,6 +10,7 @@ export interface I18nLocale {
   trafficSource: Record<string, string>;
   trafficDetailOther: string;
   staffStatus: Record<string, string>;
+  staffKind: Record<string, string>;
   employmentType: Record<string, string>;
   payoutMethod: Record<string, string>;
   earningType: Record<string, string>;

@@ -1,3 +1,4 @@
+import { StaffKind } from '@prisma/client';
 import type { CompensationPlanWithRates } from '../interfaces/compensation-plan-with-rates.interface.js';
 import { servicePercentOf } from '../rules/compensation-plan.rules.js';
 import { StaffCompensationService } from './staff-compensation.service.js';
@@ -47,7 +48,7 @@ describe('servicePercentOf', () => {
 describe('StaffCompensationService.replace commission base', () => {
   const actor = { name: 'Owner', role: 'OWNER' } as never;
 
-  function setup() {
+  function setup(kind: StaffKind = StaffKind.PERSON) {
     const create = vi.fn(({ data }: { data: Record<string, unknown> }) =>
       Promise.resolve({ id: 'plan-1', salaryMode: 'ADDITIVE', ...data }),
     );
@@ -66,7 +67,7 @@ describe('StaffCompensationService.replace commission base', () => {
       {
         findById: vi
           .fn()
-          .mockResolvedValue({ id: 'staff-1', locationId: 'loc-1' }),
+          .mockResolvedValue({ id: 'staff-1', locationId: 'loc-1', kind }),
       } as never,
       { assertServiceIdsInLocation: vi.fn() } as never,
       { getLocale: vi.fn().mockResolvedValue({ currency: 'RUB' }) } as never,
@@ -74,6 +75,18 @@ describe('StaffCompensationService.replace commission base', () => {
     );
     return { service, create, publish, tx };
   }
+
+  it('answers 409 for a resource and writes nothing', async () => {
+    const { service, create } = setup(StaffKind.RESOURCE);
+    await expect(
+      service.replace(
+        'staff-1',
+        { effectiveFrom: '2026-12-01', serviceCommissionPercent: '40' },
+        actor,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(create).not.toHaveBeenCalled();
+  });
 
   it('defaults the commission base to CHARGED', async () => {
     const { service, create } = setup();

@@ -1,6 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { StaffKind } from '@prisma/client';
 import {
   IsArray,
+  IsInt,
+  Max,
+  Min,
   IsBoolean,
   IsEmail,
   IsEnum,
@@ -16,6 +20,29 @@ import { StaffEmploymentType } from '../enums/staff-employment-type.enum.js';
 import { StaffPayoutMethod } from '../enums/staff-payout-method.enum.js';
 
 export class CreateStaffDto {
+  @ApiProperty({
+    enum: StaffKind,
+    enumName: 'StaffKind',
+    description:
+      'A person or a resource; never changes. A resource has no contacts, job title or payroll fields (STAFF_RESOURCE_FIELDS).',
+  })
+  @IsEnum(StaffKind)
+  kind: StaffKind;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    minimum: 1,
+    maximum: 50,
+    description:
+      'Resources only: how many to create at once. «Пул» and 3 create «Пул 4», «Пул 5», «Пул 6» after the taken numbers.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  count?: number;
+
   @ApiProperty({ type: String, maxLength: 250 })
   @IsString()
   @MaxLength(250)

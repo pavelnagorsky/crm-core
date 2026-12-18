@@ -71,11 +71,11 @@ export class BookingSchedulingService {
     );
     if (!staffIds || !intervals || !visit) return null;
     const context = request.pricingContext ?? null;
-    const staffNames = new Map(
+    const performers = new Map(
       await Promise.all(
         [...new Set(staffIds)].map(async (id) => {
           const staff = await this.staffService.findById(id);
-          return [id, staff.name] as const;
+          return [id, staff] as const;
         }),
       ),
     );
@@ -123,7 +123,8 @@ export class BookingSchedulingService {
           priceAdjustments: price.adjustments,
           ...storedDiscountChoice(context?.choice?.[index]),
           ...storedAbonement(price),
-          staffName: staffNames.get(staffId)!,
+          staffName: performers.get(staffId)!.name,
+          staffKind: performers.get(staffId)!.kind,
         };
       });
       return {

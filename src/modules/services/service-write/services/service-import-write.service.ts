@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Prisma, ServiceStatus } from '@prisma/client';
+import { Prisma, ServiceStatus, StaffKind } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
@@ -69,6 +69,7 @@ export class ServiceImportWriteService {
         durationMinutes: input.durationMinutes,
         bufferMinutes: 0,
         status: ServiceStatus.ACTIVE,
+        performerKind: StaffKind.PERSON,
         sortOrder,
       };
     });

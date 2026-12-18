@@ -130,6 +130,7 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
     });
     const staff = await db.staff.create({
       data: {
+        kind: 'PERSON',
         locationId: location.id,
         name: 'Анна Тест',
         email: `${MARK}@example.invalid`,
@@ -164,18 +165,26 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
       })
     ).map((row) => row.id);
     await db.$transaction(async (tx) => {
-      await tx.loyaltyEntry.deleteMany({ where: { accountId: current.accountId } });
+      await tx.loyaltyEntry.deleteMany({
+        where: { accountId: current.accountId },
+      });
       await tx.payment.deleteMany({ where: { orderId: { in: ids } } });
       await tx.paymentOperation.updateMany({
         where: { orderId: { in: ids } },
         data: { replacesOperationId: null },
       });
       await tx.paymentOperation.deleteMany({ where: { orderId: { in: ids } } });
-      await tx.inventoryMovement.deleteMany({ where: { orderId: { in: ids } } });
+      await tx.inventoryMovement.deleteMany({
+        where: { orderId: { in: ids } },
+      });
       await tx.staffEarning.deleteMany({ where: { orderId: { in: ids } } });
-      await tx.loyaltyPurchase.deleteMany({ where: { brandId: current.brandId } });
+      await tx.loyaltyPurchase.deleteMany({
+        where: { brandId: current.brandId },
+      });
       await tx.orderReturn.deleteMany({ where: { orderId: { in: ids } } });
-      await tx.orderOperation.deleteMany({ where: { locationId: current.locationId } });
+      await tx.orderOperation.deleteMany({
+        where: { locationId: current.locationId },
+      });
       await tx.order.deleteMany({ where: { id: { in: ids } } });
       await tx.domainEvent.deleteMany({
         where: {
@@ -187,11 +196,19 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
         },
       });
       await tx.auditLog.deleteMany({
-        where: { OR: [{ brandId: current.brandId }, { entityId: { in: ids } }] },
+        where: {
+          OR: [{ brandId: current.brandId }, { entityId: { in: ids } }],
+        },
       });
-      await tx.loyaltyAccount.deleteMany({ where: { brandId: current.brandId } });
-      await tx.loyaltyBonusProgram.deleteMany({ where: { brandId: current.brandId } });
-      await tx.staffCompensationPlan.deleteMany({ where: { staffId: current.staffId } });
+      await tx.loyaltyAccount.deleteMany({
+        where: { brandId: current.brandId },
+      });
+      await tx.loyaltyBonusProgram.deleteMany({
+        where: { brandId: current.brandId },
+      });
+      await tx.staffCompensationPlan.deleteMany({
+        where: { staffId: current.staffId },
+      });
       await tx.staff.deleteMany({ where: { locationId: current.locationId } });
       await tx.product.deleteMany({ where: { brandId: current.brandId } });
       await tx.client.deleteMany({ where: { brandId: current.brandId } });
@@ -201,7 +218,10 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
   }
 
   /** A confirmed sale of two units (20.00) to the client, without a payment. */
-  async function sale(current: Fixture, sellerStaffId?: string): Promise<string> {
+  async function sale(
+    current: Fixture,
+    sellerStaffId?: string,
+  ): Promise<string> {
     const order = await creation.create(
       current.locationId,
       {
@@ -230,7 +250,9 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
     });
   const balanceOf = async (current: Fixture) =>
     (
-      await db.loyaltyAccount.findUniqueOrThrow({ where: { id: current.accountId } })
+      await db.loyaltyAccount.findUniqueOrThrow({
+        where: { id: current.accountId },
+      })
     ).balance.toFixed(2);
   const pay = (
     current: Fixture,
@@ -290,9 +312,9 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
       [PaymentMethod.BONUS, '10.00'],
       [PaymentMethod.CASH, '10.00'],
     ]);
-    expect(records.find((row) => row.method === PaymentMethod.BONUS)?.accountId).toBe(
-      current.accountId,
-    );
+    expect(
+      records.find((row) => row.method === PaymentMethod.BONUS)?.accountId,
+    ).toBe(current.accountId);
     expect(await balanceOf(current)).toBe('20.00');
 
     // A replacement voids the first payment first: its 10 bonuses come back, 4 go out.
@@ -361,7 +383,10 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
     await setBalance(current, 15);
     const [a, b] = [await sale(current), await sale(current)];
 
-    const results = await Promise.allSettled([pay(current, a, 10), pay(current, b, 10)]);
+    const results = await Promise.allSettled([
+      pay(current, a, 10),
+      pay(current, b, 10),
+    ]);
     const failed = results.filter((row) => row.status === 'rejected');
     expect(results.filter((row) => row.status === 'fulfilled')).toHaveLength(1);
     expect(failed).toHaveLength(1);
@@ -435,8 +460,12 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
         select: { amount: true, bonusPaidAmount: true },
       });
       return {
-        total: earnings.reduce((sum, row) => sum + Number(row.amount), 0).toFixed(2),
-        bonusPaid: earnings.some((row) => row.bonusPaidAmount?.toFixed(2) === '10.00'),
+        total: earnings
+          .reduce((sum, row) => sum + Number(row.amount), 0)
+          .toFixed(2),
+        bonusPaid: earnings.some(
+          (row) => row.bonusPaidAmount?.toFixed(2) === '10.00',
+        ),
       };
     };
     await sync();
@@ -447,7 +476,9 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
     const bonusRecord = await db.payment.findFirstOrThrow({
       where: { operationId, method: PaymentMethod.BONUS },
     });
-    expect(bonusRecord.bonusSpendScope).toBe(BonusSpendScope.SERVICES_AND_PRODUCTS);
+    expect(bonusRecord.bonusSpendScope).toBe(
+      BonusSpendScope.SERVICES_AND_PRODUCTS,
+    );
 
     // Bonuses on services only from now on: the share of this sale does not move.
     await db.loyaltyBonusProgram.update({
@@ -512,7 +543,10 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
     const price = (current: Fixture, phoneToken?: string) =>
       selection.price(
         current.locationId,
-        { clientPhone: phone, products: [{ productId: current.productId, quantity: '2' }] },
+        {
+          clientPhone: phone,
+          products: [{ productId: current.productId, quantity: '2' }],
+        },
         { cabinet: false, phoneToken },
       );
     const otherPhone = '+375290000099';
@@ -521,15 +555,27 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
       for (const number of [phone, otherPhone])
         await db.verifiedPhone.upsert({
           where: { phone: number },
-          create: { phone: number, verifiedAt: new Date(), lastUsedAt: new Date() },
+          create: {
+            phone: number,
+            verifiedAt: new Date(),
+            lastUsedAt: new Date(),
+          },
           update: {},
         });
     });
     afterAll(async () => {
-      await db.verifiedPhone.deleteMany({ where: { phone: { in: [phone, otherPhone] } } });
+      await db.verifiedPhone.deleteMany({
+        where: { phone: { in: [phone, otherPhone] } },
+      });
     });
-    const program = (current: Fixture, data: { enabled?: boolean; bonusSpendScope?: BonusSpendScope }) =>
-      db.loyaltyBonusProgram.update({ where: { brandId: current.brandId }, data });
+    const program = (
+      current: Fixture,
+      data: { enabled?: boolean; bonusSpendScope?: BonusSpendScope },
+    ) =>
+      db.loyaltyBonusProgram.update({
+        where: { brandId: current.brandId },
+        data,
+      });
 
     it('shows the most bonuses may pay only with a token of the phone', async (context) => {
       if (!fixture) return context.skip();
@@ -540,7 +586,9 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
       // 50% of 20.00 of products.
       expect((await price(current, token)).bonusMaxAmount).toBe(10);
       expect((await price(current)).bonusMaxAmount).toBeNull();
-      expect((await price(current, phoneTokens.issue(otherPhone))).bonusMaxAmount).toBeNull();
+      expect(
+        (await price(current, phoneTokens.issue(otherPhone))).bonusMaxAmount,
+      ).toBeNull();
       // Less on the balance than the limit.
       await setBalance(current, 4);
       expect((await price(current, token)).bonusMaxAmount).toBe(4);
@@ -557,7 +605,10 @@ describe.skipIf(!url)('paying with bonuses on PostgreSQL', () => {
       try {
         await program(current, { enabled: false });
         expect((await price(current, token)).bonusMaxAmount).toBeNull();
-        await program(current, { enabled: true, bonusSpendScope: BonusSpendScope.SERVICES });
+        await program(current, {
+          enabled: true,
+          bonusSpendScope: BonusSpendScope.SERVICES,
+        });
         expect((await price(current, token)).bonusMaxAmount).toBe(0);
       } finally {
         await program(current, {

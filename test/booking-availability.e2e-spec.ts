@@ -99,6 +99,7 @@ describe.skipIf(!url)('Availability by booking items on PostgreSQL', () => {
     });
     const service = await db.service.create({
       data: {
+        performerKind: 'PERSON',
         locationId: location.id,
         title: 'haircut',
         price: 40,
@@ -106,10 +107,10 @@ describe.skipIf(!url)('Availability by booking items on PostgreSQL', () => {
       },
     });
     const staff = await db.staff.create({
-      data: { locationId: location.id, name: 'Анна' },
+      data: { kind: 'PERSON', locationId: location.id, name: 'Анна' },
     });
     await db.staffService.create({
-      data: { staffId: staff.id, serviceId: service.id },
+      data: { kind: 'PERSON', staffId: staff.id, serviceId: service.id },
     });
     await db.staffShift.create({
       data: {
@@ -225,9 +226,11 @@ describe.skipIf(!url)('Availability by booking items on PostgreSQL', () => {
     await bookings.cancel(await current(), actor, CancelledBy.STAFF, {});
     expect(await freeStarts()).toEqual(ALL);
 
-    await app.get(BookingLifecycleService).updateStatus(await current(), actor, {
-      status: BookingStatus.CONFIRMED,
-    });
+    await app
+      .get(BookingLifecycleService)
+      .updateStatus(await current(), actor, {
+        status: BookingStatus.CONFIRMED,
+      });
     expect(await freeStarts()).toEqual(['11:00', '11:30', '12:00']);
     // Restored, the time is taken again: a new guest cannot book it.
     // The preparation already finds nobody free; the re-check under the lock would refuse too.
@@ -267,7 +270,10 @@ describe.skipIf(!url)('Availability by booking items on PostgreSQL', () => {
   it('links a client by a new phone only when the edit commits', async () => {
     const bookings = app.get(BookingsFacade);
     const row = await db.booking.findFirstOrThrow({
-      where: { locationId: world.locationId, clientPhone: phoneOf(PARALLEL + 3) },
+      where: {
+        locationId: world.locationId,
+        clientPhone: phoneOf(PARALLEL + 3),
+      },
     });
     const phone = phoneOf(GUESTS);
     const dto = { linkClientByPhone: true, firstName: 'Новый', phone };

@@ -1,3 +1,4 @@
+import { StaffScope } from '../enums/staff-scope.enum.js';
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
@@ -22,6 +23,7 @@ describe('Personal service prices of staff', () => {
     {} as never,
     { invalidate: vi.fn() } as never,
     createBillingFacadeStub(),
+    {} as never,
   );
 
   beforeEach(() => vi.resetAllMocks());
@@ -167,7 +169,10 @@ describe('Personal service prices of staff', () => {
       { priceLevelId: null, _count: { _all: 2 } },
       { priceLevelId: 'top', _count: { _all: 1 } },
     ]);
-    const counts = await service.countByPriceLevel('location');
+    const counts = await service.countByPriceLevel(
+      'location',
+      StaffScope.PERFORMERS,
+    );
     expect(counts.get(null)).toBe(2);
     expect(counts.get('top')).toBe(1);
     await service.resetPriceLevel('top', tx as never);

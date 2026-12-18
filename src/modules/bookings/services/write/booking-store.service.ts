@@ -137,6 +137,7 @@ export class BookingStore {
             abonementCounterId: item.abonementCounterId,
             abonementVisitPrice: item.abonementVisitPrice,
             staffName: item.staffName,
+            staffKind: item.staffKind,
           })),
         },
       },

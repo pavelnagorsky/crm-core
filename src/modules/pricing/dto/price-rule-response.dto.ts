@@ -273,9 +273,7 @@ export class PriceRuleResponseDto {
       ? buildPromotionConditions(
           promotionConditionsInput(rule, {
             targets: view.targets,
-            staffNames: view.staff.flatMap((item) =>
-              item.name === null ? [] : [item.name],
-            ),
+            staffGroups: view.staffGroups,
             currency: view.currency,
             usageCount: dto.usageCount,
           }),

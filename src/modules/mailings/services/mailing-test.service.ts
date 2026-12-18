@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { MailingScenarioType, SmsMessageKind } from '@prisma/client';
+import { MailingScenarioType, SmsMessageKind, StaffStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -8,6 +8,7 @@ import { SmsMessageDto } from '../../client-notifications/dto/sms-message.dto.js
 import { SmsTextFamily } from '../../client-notifications/enums/sms-text-family.enum.js';
 import { shortLinkCode } from '../../client-notifications/rules/sms-link.rules.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
+import { StaffScope } from '../../staff/enums/staff-scope.enum.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import { MAILING_LINK_TTL_DAYS } from '../constants/mailing.constants.js';
@@ -76,9 +77,9 @@ export class MailingTestService {
     const [service, own, masters] = await Promise.all([
       campaign ? null : this.catalog.mailingSampleService(location.id),
       this.staff.findActiveProfile(location.id, userId),
-      this.staff.listActiveWithServices(location.id),
+      this.staff.listInLocation(location.id, StaffScope.PEOPLE),
     ]);
-    const staff = own ?? masters[0] ?? null;
+    const staff = own ?? masters.find((member) => member.status === StaffStatus.ACTIVE) ?? null;
     const repeat = dto.type === MailingTextType.REPEAT;
     const code = shortLinkCode();
     await this.db.mailingLink.create({

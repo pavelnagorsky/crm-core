@@ -1,4 +1,8 @@
-import { CalendarEventRepeatType, CalendarEventType } from '@prisma/client';
+import {
+  CalendarEventRepeatType,
+  CalendarEventType,
+  StaffKind,
+} from '@prisma/client';
 import { CalendarEventWithCancellations } from '../interfaces/calendar-types.interface.js';
 import { CalendarCalculator } from './calendar.calculator.js';
 
@@ -102,6 +106,8 @@ describe('Calendar closed time', () => {
     createdAt: new Date(),
     updatedAt: new Date(),
   });
+  const person = (id: string) => ({ id, kind: StaffKind.PERSON });
+  const resource = (id: string) => ({ id, kind: StaffKind.RESOURCE });
   const noBounds = { nearbyShifts: [], visits: [], timezone: 'Europe/Minsk' };
 
   it('takes the grid from the shifts nearby on a day off', () => {
@@ -129,7 +135,7 @@ describe('Calendar closed time', () => {
     const result = compute.computeViewAndClosedTime(
       ['2026-11-22'],
       [shift('david', '2026-11-22', '10:00', '19:00')],
-      ['david'],
+      [person('david')],
       {
         ...noBounds,
         visits: [
@@ -156,7 +162,7 @@ describe('Calendar closed time', () => {
         shift('david', '2026-11-20', '10:00', '21:00'),
         shift('artur', '2026-11-21', '10:00', '21:00'),
       ],
-      ['artur', 'david'],
+      [person('artur'), person('david')],
       noBounds,
     );
     expect(result).toMatchObject({ minTime: '10:00', maxTime: '21:00' });
@@ -164,6 +170,7 @@ describe('Calendar closed time', () => {
     expect(result.staffClosedTime).toEqual([
       {
         staffId: 'artur',
+        kind: StaffKind.PERSON,
         date: '2026-11-20',
         startTime: '10:00',
         endTime: '21:00',
@@ -178,18 +185,20 @@ describe('Calendar closed time', () => {
         shift('david', '2026-11-22', '11:00', '19:00'),
         shift('vlad', '2026-11-22', '10:00', '21:00'),
       ],
-      ['david', 'vlad'],
+      [person('david'), resource('vlad')],
       noBounds,
     );
     expect(result.staffClosedTime).toEqual([
       {
         staffId: 'david',
+        kind: StaffKind.PERSON,
         date: '2026-11-22',
         startTime: '10:00',
         endTime: '11:00',
       },
       {
         staffId: 'david',
+        kind: StaffKind.PERSON,
         date: '2026-11-22',
         startTime: '19:00',
         endTime: '21:00',

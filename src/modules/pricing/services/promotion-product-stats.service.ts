@@ -27,6 +27,7 @@ import {
   promotionProductStats,
   promotionProductStatsByRule,
 } from '../rules/promotion-product-report.rules.js';
+import { StaffScope } from '../../staff/enums/staff-scope.enum.js';
 
 const MS_PER_DAY = 86_400_000;
 const ZERO = new Prisma.Decimal(0);
@@ -106,10 +107,12 @@ export class PromotionProductStatsService {
       (seller) => !listed.has(seller.staffId),
     )
       ? new Map(
-          (await this.staff.listInLocation(locationId)).map((member) => [
-            member.id,
-            { name: member.name, avatarUrl: member.avatarFile?.url ?? null },
-          ]),
+          (await this.staff.listInLocation(locationId, StaffScope.PEOPLE)).map(
+            (member) => [
+              member.id,
+              { name: member.name, avatarUrl: member.avatarFile?.url ?? null },
+            ],
+          ),
         )
       : new Map<string, PromotionStaffInfo>();
     return mergePromotionReport(visits, products, bookingClientIds, staffInfo);

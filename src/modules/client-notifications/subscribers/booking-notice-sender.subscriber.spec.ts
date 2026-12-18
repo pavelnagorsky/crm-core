@@ -3,6 +3,7 @@ import {
   BookingStatus,
   Prisma,
   SmsMessageKind,
+  StaffKind,
 } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
@@ -37,6 +38,7 @@ function visit(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
         serviceTitle: 'Стрижка',
         stage: 0,
         staffName: 'Ольга',
+        staffKind: StaffKind.PERSON,
         customPrice: null,
         chargedPrice: new Prisma.Decimal('45.00'),
       },

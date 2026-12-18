@@ -43,6 +43,7 @@ describe('Staff schedule cache coverage', () => {
       {} as never,
       cache,
       createBillingFacadeStub(),
+      {} as never,
     );
   });
   afterEach(async () => {
@@ -71,6 +72,7 @@ describe('Staff schedule cache coverage', () => {
       {} as never,
       cache,
       createBillingFacadeStub(),
+      {} as never,
     );
     await readDay('location', 'anna', '2026-10-27');
     expect(findMany).toHaveBeenCalledTimes(1);

@@ -20,6 +20,7 @@ function setup(options: { level?: { id: string; isDefault: boolean } | null }) {
       findFirst: vi.fn().mockResolvedValue(options.level ?? null),
     },
     staffService: {
+      count: vi.fn().mockResolvedValue(1),
       deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
@@ -41,6 +42,7 @@ function setup(options: { level?: { id: string; isDefault: boolean } | null }) {
     {} as never,
     { invalidate } as never,
     createBillingFacadeStub(),
+    {} as never,
   );
   vi.spyOn(service, 'findWithServiceCountInLocation').mockResolvedValue(
     old as never,

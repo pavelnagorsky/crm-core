@@ -155,6 +155,7 @@ export class ServiceReadService {
     }
     if (filter.categoryId !== undefined) where.categoryId = filter.categoryId;
     if (filter.status !== undefined) where.status = filter.status;
+    if (filter.performerKind) where.performerKind = filter.performerKind;
     return where;
   }
 
@@ -169,7 +170,10 @@ export class ServiceReadService {
       this.db.service.count({
         where: {
           ...active,
-          OR: [{ imageFileId: { not: null } }, { description: { not: null, notIn: [''] } }],
+          OR: [
+            { imageFileId: { not: null } },
+            { description: { not: null, notIn: [''] } },
+          ],
         },
       }),
     ]);
@@ -180,7 +184,9 @@ export class ServiceReadService {
    * The locations among `locationIds` with a bookable service: an active service with an active
    * staff member.
    */
-  async bookableLocationIds(locationIds: readonly string[]): Promise<Set<string>> {
+  async bookableLocationIds(
+    locationIds: readonly string[],
+  ): Promise<Set<string>> {
     if (locationIds.length === 0) return new Set();
     const rows = await this.db.service.groupBy({
       by: ['locationId'],

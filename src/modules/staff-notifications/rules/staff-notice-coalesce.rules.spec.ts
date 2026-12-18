@@ -1,4 +1,4 @@
-import { BookingStatus, StaffNotificationKind } from '@prisma/client';
+import { BookingStatus, StaffNotificationKind, StaffKind } from '@prisma/client';
 import { BookingBefore } from '../../bookings/interfaces/booking-before.interface.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
 import { StaffNoticeState } from '../interfaces/staff-notice-state.interface.js';
@@ -132,6 +132,7 @@ describe('changeSnapshot and sameForStaff', () => {
       {
         staffId: 's-olga',
         staffName: 'Ольга',
+        staffKind: StaffKind.PERSON,
         staffUserId: 'olga',
         serviceId: 'haircut',
         serviceTitle: 'Стрижка',

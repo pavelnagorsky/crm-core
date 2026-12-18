@@ -23,7 +23,9 @@ import { diffFields } from '../../audit/utils/diff-fields.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../location/services/location.service.js';
+import { StaffScope } from '../../staff/enums/staff-scope.enum.js';
 import { StaffService } from '../../staff/services/staff.service.js';
+import { promotionStaffGroups } from '../rules/promotion-staff-groups.rules.js';
 import {
   PRICE_RULE_COPY_SUFFIX,
   PRICE_RULE_NAME_MAX_LENGTH,
@@ -520,7 +522,10 @@ export class PriceRulesService {
   ): Promise<void> {
     const staffIds = rule.promotion?.staffIds ?? [];
     if (staffIds.length === 0) return;
-    const members = await this.staff.listInLocation(locationId);
+    const members = await this.staff.listInLocation(
+      locationId,
+      StaffScope.PERFORMERS,
+    );
     const allowed = new Set([
       ...members
         .filter((member) => member.status === StaffStatus.ACTIVE)
@@ -628,18 +633,15 @@ export class PriceRulesService {
     now: Date,
   ): Promise<PriceRuleView[]> {
     if (rules.length === 0) return [];
-    const staffIds = [
-      ...new Set(
-        rules.flatMap((rule) => rule.staff.map((item) => item.staffId)),
-      ),
-    ];
-    const [{ timezone, currency }, coverage, names, staffNames] =
+    const [{ timezone, currency }, coverage, names, performers, terms] =
       await Promise.all([
         this.locations.getBookingSettings(locationId),
         this.catalog.loadCoverage(locationId),
         this.catalog.nameTargets(locationId, rules.flatMap(refsOf)),
-        this.staff.namesByIds(staffIds),
+        this.staff.listInLocation(locationId, StaffScope.PERFORMERS),
+        this.locations.getTerms(locationId),
       ]);
+    const performerOf = new Map(performers.map((member) => [member.id, member]));
     const today = TimeUtils.zonedDateStr(now, timezone);
     const nameOf = new Map(
       names.map((target) => [`${target.type}:${target.id}`, target.name]),
@@ -654,8 +656,14 @@ export class PriceRulesService {
         })),
         staff: rule.staff.map(({ staffId }) => ({
           id: staffId,
-          name: staffNames.get(staffId) ?? null,
+          name: performerOf.get(staffId)?.name ?? null,
+          kind: performerOf.get(staffId)?.kind ?? null,
         })),
+        staffGroups: promotionStaffGroups(
+          rule.staff.map(({ staffId }) => staffId),
+          performers,
+          terms,
+        ),
         currency,
         serviceCount: affectedServiceCount(
           { appliesToAllServices: rule.appliesToAllServices, targets: refs },

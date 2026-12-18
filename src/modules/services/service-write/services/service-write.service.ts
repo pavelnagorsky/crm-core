@@ -4,7 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, Service, ServiceStatus } from '@prisma/client';
+import { Prisma, Service, ServiceStatus, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
@@ -23,6 +23,7 @@ import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { diffFields } from '../../../audit/utils/diff-fields.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
+import { StaffService } from '../../../staff/services/staff.service.js';
 import {
   ServiceCreated,
   ServiceDeleted,
@@ -52,6 +53,7 @@ export class ServiceWriteService {
         ...service,
         locationId,
         status: ServiceStatus.INACTIVE,
+        performerKind: StaffKind.PERSON,
       })),
     });
   }
@@ -62,6 +64,7 @@ export class ServiceWriteService {
     private readonly locationService: LocationService,
     private readonly cache: AppCacheService,
     private readonly publisher: DomainEventPublisher,
+    private readonly staff: StaffService,
   ) {}
 
   async create(
@@ -70,10 +73,15 @@ export class ServiceWriteService {
     actor: AuditActor,
   ): Promise<ServiceWithImage> {
     const { currency } = await this.locationService.getLocale(locationId);
+    const forResources = dto.performerKind === StaffKind.RESOURCE;
+    const resources = forResources
+      ? (await this.locationService.getTerms(locationId)).resource
+      : null;
     const service = await this.db.$transaction(async (tx) => {
       const created = await tx.service.create({
         data: {
           locationId,
+          performerKind: dto.performerKind,
           categoryId: dto.categoryId ?? null,
           imageFileId: dto.imageFileId ?? null,
           title: dto.title,
@@ -112,12 +120,19 @@ export class ServiceWriteService {
             ...((created.maxPartySize ?? 1) > 1 && {
               maxPartySize: created.maxPartySize ?? 1,
             }),
+            ...(resources && { performers: resources.plural }),
           },
         },
       });
+      if (forResources)
+        await this.staff.assignAllResources(locationId, created.id, tx);
       return created;
     });
     await this.cache.invalidate(CacheDependency.serviceCatalog(locationId));
+    if (forResources) {
+      await this.cache.invalidate(CacheDependency.staffDirectory(locationId));
+      await this.cache.invalidate(CacheDependency.pricing(locationId));
+    }
     this.logger.log(
       `service created: id=${service.id} locationId=${locationId}`,
     );
@@ -130,6 +145,11 @@ export class ServiceWriteService {
     dto: UpdateServiceDto,
     actor: AuditActor,
   ): Promise<ServiceWithImage> {
+    if (dto.performerKind !== undefined)
+      throw new AppException(
+        ErrorCode.SERVICE_PERFORMER_KIND_LOCKED,
+        HttpStatus.BAD_REQUEST,
+      );
     const old = await this.findInLocation(locationId, serviceId);
     // The currency goes into the journal line of a price change only.
     const currency =
@@ -197,14 +217,21 @@ export class ServiceWriteService {
     items: readonly ServiceRepeatIntervalInput[],
     actor: AuditActor,
   ): Promise<void> {
-    const wanted = new Map(items.map((item) => [item.serviceId, item.repeatIntervalDays]));
+    const wanted = new Map(
+      items.map((item) => [item.serviceId, item.repeatIntervalDays]),
+    );
     const changed = await this.db.$transaction(async (tx) => {
       const services = await tx.service.findMany({
-        where: { location: ACTIVE_LOCATION_WHERE, locationId, id: { in: [...wanted.keys()] } },
+        where: {
+          location: ACTIVE_LOCATION_WHERE,
+          locationId,
+          id: { in: [...wanted.keys()] },
+        },
         include: serviceAuditInclude,
         orderBy: { id: 'asc' },
       });
-      if (services.length !== wanted.size) throw new NotFoundException('Service not found');
+      if (services.length !== wanted.size)
+        throw new NotFoundException('Service not found');
       const ids: string[] = [];
       for (const old of services) {
         const repeatIntervalDays = wanted.get(old.id) ?? null;

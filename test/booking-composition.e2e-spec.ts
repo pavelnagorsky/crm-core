@@ -95,7 +95,13 @@ describe.skipIf(!url)('Booking composition on PostgreSQL', () => {
     });
     const service = (title: string, price: number, durationMinutes: number) =>
       db.service.create({
-        data: { locationId: location.id, title, price, durationMinutes },
+        data: {
+          performerKind: 'PERSON',
+          locationId: location.id,
+          title,
+          price,
+          durationMinutes,
+        },
       });
     const cut = await service('cut', 40, 60);
     const color = await service('color', 60, 60);
@@ -115,10 +121,11 @@ describe.skipIf(!url)('Booking composition on PostgreSQL', () => {
       },
     });
     const anna = await db.staff.create({
-      data: { locationId: location.id, name: 'Анна' },
+      data: { kind: 'PERSON', locationId: location.id, name: 'Анна' },
     });
     await db.staffService.createMany({
       data: [cut, color, wash].map((item) => ({
+        kind: 'PERSON',
         staffId: anna.id,
         serviceId: item.id,
       })),
@@ -155,7 +162,9 @@ describe.skipIf(!url)('Booking composition on PostgreSQL', () => {
         await tx.paymentOperation.deleteMany({
           where: { order: { locationId } },
         });
-        await tx.orderOperation.deleteMany({ where: { order: { locationId } } });
+        await tx.orderOperation.deleteMany({
+          where: { order: { locationId } },
+        });
         await tx.booking.deleteMany({ where: { locationId } });
         await tx.order.deleteMany({ where: { locationId } });
         await tx.client.deleteMany({ where: { brandId } });
@@ -198,7 +207,9 @@ describe.skipIf(!url)('Booking composition on PostgreSQL', () => {
       addItems: [{ serviceId: world.wash }],
       expectedTotal: '55.00',
     });
-    expect(added.items.map((item) => [item.serviceId, local(item.startAt)])).toEqual([
+    expect(
+      added.items.map((item) => [item.serviceId, local(item.startAt)]),
+    ).toEqual([
       [world.cut, '09:00'],
       [world.wash, '10:00'],
     ]);
@@ -209,18 +220,24 @@ describe.skipIf(!url)('Booking composition on PostgreSQL', () => {
       removeItemIds: [added.items[0].id],
       expectedTotal: '15.00',
     });
-    expect(removed.items.map((item) => [item.serviceId, local(item.startAt)])).toEqual([
-      [world.wash, '09:00'],
-    ]);
+    expect(
+      removed.items.map((item) => [item.serviceId, local(item.startAt)]),
+    ).toEqual([[world.wash, '09:00']]);
   });
 
   it('refuses a higher total than the one shown and an empty visit', async () => {
     const booking = await create(manual('12:00'));
     await expect(
-      edit(booking.id, { addItems: [{ serviceId: world.wash }], expectedTotal: '40.00' }),
+      edit(booking.id, {
+        addItems: [{ serviceId: world.wash }],
+        expectedTotal: '40.00',
+      }),
     ).rejects.toMatchObject({ errorCode: 'PRICE_CHANGED' });
     await expect(
-      edit(booking.id, { removeItemIds: [booking.items[0].id], expectedTotal: '0.00' }),
+      edit(booking.id, {
+        removeItemIds: [booking.items[0].id],
+        expectedTotal: '0.00',
+      }),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_ITEMS_REQUIRED' });
   });
 
@@ -231,10 +248,11 @@ describe.skipIf(!url)('Booking composition on PostgreSQL', () => {
       addItems: [{ serviceId: world.wash }],
       expectedTotal: '45.00',
     });
-    expect(added.items.map((item) => (item.customPrice ?? item.chargedPrice).toFixed(2))).toEqual([
-      '30.00',
-      '15.00',
-    ]);
+    expect(
+      added.items.map((item) =>
+        (item.customPrice ?? item.chargedPrice).toFixed(2),
+      ),
+    ).toEqual(['30.00', '15.00']);
   });
 
   it('keeps the bundle and its price when a service is added to it', async () => {
@@ -251,7 +269,9 @@ describe.skipIf(!url)('Booking composition on PostgreSQL', () => {
       expectedTotal: '95.00',
     });
     expect(added.bundleId).toBe(world.bundleId);
-    expect(added.items.map((item) => [item.serviceId, item.outsideBundle])).toEqual([
+    expect(
+      added.items.map((item) => [item.serviceId, item.outsideBundle]),
+    ).toEqual([
       [world.cut, false],
       [world.color, false],
       [world.wash, true],
@@ -266,7 +286,13 @@ describe.skipIf(!url)('Booking composition on PostgreSQL', () => {
       expectedTotal: '55.00',
     });
     expect(broken.bundleId).toBeNull();
-    expect(broken.items.map((item) => [item.serviceId, item.outsideBundle, item.chargedPrice.toFixed(2)])).toEqual([
+    expect(
+      broken.items.map((item) => [
+        item.serviceId,
+        item.outsideBundle,
+        item.chargedPrice.toFixed(2),
+      ]),
+    ).toEqual([
       [world.cut, false, '40.00'],
       [world.wash, false, '15.00'],
     ]);
@@ -308,10 +334,15 @@ describe.skipIf(!url)('Booking composition on PostgreSQL', () => {
   it('gives one winner when an added service and a new booking race for a slot', async () => {
     const booking = await create(manual('15:00'));
     const results = await Promise.allSettled([
-      edit(booking.id, { addItems: [{ serviceId: world.wash }], expectedTotal: '55.00' }),
+      edit(booking.id, {
+        addItems: [{ serviceId: world.wash }],
+        expectedTotal: '55.00',
+      }),
       create(manual('16:00', { serviceIds: [world.wash] })),
     ]);
-    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
   });
 
   it('refuses to change the services of a cancelled visit', async () => {
@@ -321,7 +352,10 @@ describe.skipIf(!url)('Booking composition on PostgreSQL', () => {
       data: { status: BookingStatus.CANCELLED },
     });
     await expect(
-      edit(booking.id, { addItems: [{ serviceId: world.wash }], expectedTotal: '55.00' }),
+      edit(booking.id, {
+        addItems: [{ serviceId: world.wash }],
+        expectedTotal: '55.00',
+      }),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_COMPOSITION_LOCKED' });
   });
 });

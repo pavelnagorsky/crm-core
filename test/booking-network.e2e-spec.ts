@@ -21,7 +21,10 @@ import { DomainEventMessage } from '../src/modules/domain-events/interfaces/doma
 import { expectOrderIndependent } from '../src/modules/domain-events/testing/expect-order-independent.js';
 import { pickLocationBookingSlug } from '../src/modules/location/rules/location-booking-slug.js';
 import { TimeUtils } from '../src/shared/time/time.utils.js';
-import { bootMailings, MailingsHarness } from './support/mailings-e2e.harness.js';
+import {
+  bootMailings,
+  MailingsHarness,
+} from './support/mailings-e2e.harness.js';
 import { TIMEZONE } from './support/mailings-e2e.seed.js';
 
 /**
@@ -123,11 +126,24 @@ async function seedNetworkBrand(tx: Tx, names: string[]) {
 /** A service with a master who has a shift tomorrow: the location takes bookings. */
 async function makeOpen(tx: Tx, locationId: string): Promise<void> {
   const service = await tx.service.create({
-    data: { locationId, title: 'Стрижка', price: 40, durationMinutes: 60 },
+    data: {
+      performerKind: 'PERSON',
+      locationId,
+      title: 'Стрижка',
+      price: 40,
+      durationMinutes: 60,
+    },
   });
-  const staff = await tx.staff.create({ data: { locationId, name: 'Анна' } });
-  await tx.staffService.create({ data: { staffId: staff.id, serviceId: service.id } });
-  const tomorrow = TimeUtils.addDaysStr(TimeUtils.zonedDateStr(new Date(), TIMEZONE), 1);
+  const staff = await tx.staff.create({
+    data: { kind: 'PERSON', locationId, name: 'Анна' },
+  });
+  await tx.staffService.create({
+    data: { kind: 'PERSON', staffId: staff.id, serviceId: service.id },
+  });
+  const tomorrow = TimeUtils.addDaysStr(
+    TimeUtils.zonedDateStr(new Date(), TIMEZONE),
+    1,
+  );
   await tx.staffShift.create({
     data: {
       staffId: staff.id,
@@ -150,17 +166,27 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
 
   afterAll(async () => {
     if (h) {
-      for (const brand of await h.db.brand.findMany({ where: { name: MARK }, select: { id: true } }))
+      for (const brand of await h.db.brand.findMany({
+        where: { name: MARK },
+        select: { id: true },
+      }))
         await h.db.$transaction(async (tx) => {
           const ids = (
-            await tx.location.findMany({ where: { brandId: brand.id }, select: { id: true } })
+            await tx.location.findMany({
+              where: { brandId: brand.id },
+              select: { id: true },
+            })
           ).map((row) => row.id);
           await tx.domainEvent.deleteMany({
             where: { OR: [{ brandId: brand.id }, { locationId: { in: ids } }] },
           });
           await tx.auditLog.deleteMany({ where: { brandId: brand.id } });
-          await tx.bookingPage.deleteMany({ where: { locationId: { in: ids } } });
-          await tx.bookingWidget.deleteMany({ where: { locationId: { in: ids } } });
+          await tx.bookingPage.deleteMany({
+            where: { locationId: { in: ids } },
+          });
+          await tx.bookingWidget.deleteMany({
+            where: { locationId: { in: ids } },
+          });
           await tx.location.deleteMany({ where: { brandId: brand.id } });
           await tx.brand.delete({ where: { id: brand.id } });
         });
@@ -170,10 +196,16 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
 
   it('backfills addresses as the application picks them', async () => {
     const sql = readFileSync(
-      new URL('../src/database/migrations/20261215130100_booking_network/migration.sql', import.meta.url),
+      new URL(
+        '../src/database/migrations/20261215130100_booking_network/migration.sql',
+        import.meta.url,
+      ),
       'utf8',
     );
-    const block = sql.slice(sql.indexOf('DO $$'), sql.indexOf('END $$;') + 'END $$;'.length);
+    const block = sql.slice(
+      sql.indexOf('DO $$'),
+      sql.indexOf('END $$;') + 'END $$;'.length,
+    );
     const names = [
       'Филиал',
       'Филиал',
@@ -185,7 +217,9 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
     ];
     await h.inRolledBackTransaction(async (tx) => {
       const { brand, locations } = await seedNetworkBrand(tx, names);
-      await tx.$executeRawUnsafe('ALTER TABLE "Location" ALTER COLUMN "bookingSlug" DROP NOT NULL');
+      await tx.$executeRawUnsafe(
+        'ALTER TABLE "Location" ALTER COLUMN "bookingSlug" DROP NOT NULL',
+      );
       await tx.$executeRaw`UPDATE "Location" SET "bookingSlug" = NULL WHERE "brandId" = ${brand.id}`;
       await tx.$executeRawUnsafe(
         block.replace(
@@ -200,7 +234,11 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
       });
       const taken = new Set<string>();
       const expected = locations.map((location) => {
-        const picked = pickLocationBookingSlug(location.name, taken, () => 'random');
+        const picked = pickLocationBookingSlug(
+          location.name,
+          taken,
+          () => 'random',
+        );
         taken.add(picked);
         return picked;
       });
@@ -219,31 +257,58 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
 
   it('runs every cabinet operation of a network page from a member, not the anchor', async () => {
     await h.inRolledBackTransaction(async (tx) => {
-      const { brand, locations } = await seedNetworkBrand(tx, ['Центр', 'Немига', 'Запад']);
+      const { brand, locations } = await seedNetworkBrand(tx, [
+        'Центр',
+        'Немига',
+        'Запад',
+      ]);
       const [a, b, c] = locations.map((location) => location.id);
       const owner = token(brand.id, [a, b, c]);
       const address = slug();
       const page = await pages().create(
         b,
-        pageDto(address, { scope: BookingPageScope.NETWORK, locationIds: [b, a] }),
+        pageDto(address, {
+          scope: BookingPageScope.NETWORK,
+          locationIds: [b, a],
+        }),
         owner,
         actor,
       );
       expect(page.scope).toBe(BookingPageScope.NETWORK);
       expect(page.locationId).toBe(b);
-      expect(page.locations.map((member) => member.location.id)).toEqual([b, a]);
+      expect(page.locations.map((member) => member.location.id)).toEqual([
+        b,
+        a,
+      ]);
 
       // A second network page of the brand is refused.
       await expect(
-        pages().create(c, pageDto(slug(), { scope: BookingPageScope.NETWORK, locationIds: [c, a] }), owner, actor),
-      ).rejects.toMatchObject({ errorCode: 'BOOKING_NETWORK_PAGE_EXISTS', status: 409 });
+        pages().create(
+          c,
+          pageDto(slug(), {
+            scope: BookingPageScope.NETWORK,
+            locationIds: [c, a],
+          }),
+          owner,
+          actor,
+        ),
+      ).rejects.toMatchObject({
+        errorCode: 'BOOKING_NETWORK_PAGE_EXISTS',
+        status: 409,
+      });
 
       // A member reads it, its network summary sees it, the anchor is not needed.
       expect((await pages().findInLocation(a, page.id)).id).toBe(page.id);
       expect((await pages().list(a)).map((item) => item.id)).toContain(page.id);
-      expect(await pages().findNetwork(a)).toMatchObject({ page: { id: page.id } });
-      await expect(pages().findInLocation(c, page.id)).rejects.toMatchObject({ status: 404 });
-      expect(await pages().checkSlug(address, page.id)).toMatchObject({ isAvailable: true });
+      expect(await pages().findNetwork(a)).toMatchObject({
+        page: { id: page.id },
+      });
+      await expect(pages().findInLocation(c, page.id)).rejects.toMatchObject({
+        status: 404,
+      });
+      expect(await pages().checkSlug(address, page.id)).toMatchObject({
+        isAvailable: true,
+      });
 
       const updated = await pages().update(
         a,
@@ -252,80 +317,167 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
         owner,
         actor,
       );
-      expect(updated.locations.map((member) => member.location.id)).toEqual([a, c]);
+      expect(updated.locations.map((member) => member.location.id)).toEqual([
+        a,
+        c,
+      ]);
       // The anchor left the page: the first member is the new anchor.
       expect(updated.locationId).toBe(a);
 
       // No member is open: publishing is refused; one open member is enough.
       await expect(
-        pages().changeStatus(c, page.id, BookingChannelStatus.PUBLISHED, owner, actor),
+        pages().changeStatus(
+          c,
+          page.id,
+          BookingChannelStatus.PUBLISHED,
+          owner,
+          actor,
+        ),
       ).rejects.toMatchObject({ errorCode: 'BOOKING_CHANNEL_NOT_BOOKABLE' });
       await makeOpen(tx, c);
-      const published = await pages().changeStatus(c, page.id, BookingChannelStatus.PUBLISHED, owner, actor);
+      const published = await pages().changeStatus(
+        c,
+        page.id,
+        BookingChannelStatus.PUBLISHED,
+        owner,
+        actor,
+      );
       expect(published.status).toBe(BookingChannelStatus.PUBLISHED);
 
       await pages().delete(c, page.id, owner, actor);
-      expect(await tx.bookingPage.findUnique({ where: { id: page.id } })).toBeNull();
-      expect(await tx.bookingPageLocation.count({ where: { pageId: page.id } })).toBe(0);
+      expect(
+        await tx.bookingPage.findUnique({ where: { id: page.id } }),
+      ).toBeNull();
+      expect(
+        await tx.bookingPageLocation.count({ where: { pageId: page.id } }),
+      ).toBe(0);
     });
   });
 
   it('checks permissions over the old and the new locations', async () => {
     await h.inRolledBackTransaction(async (tx) => {
-      const { brand, locations } = await seedNetworkBrand(tx, ['Центр', 'Немига', 'Запад', 'Восток']);
+      const { brand, locations } = await seedNetworkBrand(tx, [
+        'Центр',
+        'Немига',
+        'Запад',
+        'Восток',
+      ]);
       const [a, b, c, d] = locations.map((location) => location.id);
       const page = await pages().create(
         a,
-        pageDto(slug(), { scope: BookingPageScope.NETWORK, locationIds: [a, b, c] }),
+        pageDto(slug(), {
+          scope: BookingPageScope.NETWORK,
+          locationIds: [a, b, c],
+        }),
         token(brand.id, [a, b, c]),
         actor,
       );
       // Not an owner of the new location.
       await expect(
-        pages().update(a, page.id, pageDto(page.slug, { locationIds: [a, b, c, d] }), token(brand.id, [a, b, c]), actor),
+        pages().update(
+          a,
+          page.id,
+          pageDto(page.slug, { locationIds: [a, b, c, d] }),
+          token(brand.id, [a, b, c]),
+          actor,
+        ),
       ).rejects.toMatchObject({ status: 403 });
       // Not an owner of a location being removed.
       await expect(
-        pages().update(a, page.id, pageDto(page.slug, { locationIds: [a, b] }), token(brand.id, [a, b]), actor),
+        pages().update(
+          a,
+          page.id,
+          pageDto(page.slug, { locationIds: [a, b] }),
+          token(brand.id, [a, b]),
+          actor,
+        ),
       ).rejects.toMatchObject({ status: 403 });
       // A deleted member does not block: it is not among the active old locations.
-      await tx.location.update({ where: { id: c }, data: { deletedAt: new Date() } });
-      const saved = await pages().update(a, page.id, pageDto(page.slug, { locationIds: [a, b] }), token(brand.id, [a, b]), actor);
-      expect(saved.locations.map((member) => member.location.id)).toEqual([a, b]);
+      await tx.location.update({
+        where: { id: c },
+        data: { deletedAt: new Date() },
+      });
+      const saved = await pages().update(
+        a,
+        page.id,
+        pageDto(page.slug, { locationIds: [a, b] }),
+        token(brand.id, [a, b]),
+        actor,
+      );
+      expect(saved.locations.map((member) => member.location.id)).toEqual([
+        a,
+        b,
+      ]);
       // One location is not a network.
       await expect(
-        pages().update(a, page.id, pageDto(page.slug, { locationIds: [a] }), token(brand.id, [a, b]), actor),
-      ).rejects.toMatchObject({ errorCode: 'BOOKING_CHANNEL_LOCATIONS_INVALID', status: 400 });
+        pages().update(
+          a,
+          page.id,
+          pageDto(page.slug, { locationIds: [a] }),
+          token(brand.id, [a, b]),
+          actor,
+        ),
+      ).rejects.toMatchObject({
+        errorCode: 'BOOKING_CHANNEL_LOCATIONS_INVALID',
+        status: 400,
+      });
     });
   });
 
   it('leads links to the own page, else to the network address', async () => {
     await h.inRolledBackTransaction(async (tx) => {
-      const { brand, locations } = await seedNetworkBrand(tx, ['Центр', 'Немига', 'Запад', 'Восток']);
+      const { brand, locations } = await seedNetworkBrand(tx, [
+        'Центр',
+        'Немига',
+        'Запад',
+        'Восток',
+      ]);
       const [own, both, networkOnly, none] = locations;
-      const owner = token(brand.id, locations.map((location) => location.id));
+      const owner = token(
+        brand.id,
+        locations.map((location) => location.id),
+      );
       const network = await pages().create(
         own.id,
-        pageDto(slug(), { scope: BookingPageScope.NETWORK, locationIds: [both.id, networkOnly.id] }),
+        pageDto(slug(), {
+          scope: BookingPageScope.NETWORK,
+          locationIds: [both.id, networkOnly.id],
+        }),
         owner,
         actor,
       );
       await tx.bookingPage.update({
         where: { id: network.id },
-        data: { status: BookingChannelStatus.PUBLISHED, publishedAt: new Date() },
+        data: {
+          status: BookingChannelStatus.PUBLISHED,
+          publishedAt: new Date(),
+        },
       });
       for (const location of [own, both]) {
-        const page = await pages().create(location.id, pageDto(slug()), owner, actor);
+        const page = await pages().create(
+          location.id,
+          pageDto(slug()),
+          owner,
+          actor,
+        );
         await tx.bookingPage.update({
           where: { id: page.id },
-          data: { status: BookingChannelStatus.PUBLISHED, publishedAt: new Date() },
+          data: {
+            status: BookingChannelStatus.PUBLISHED,
+            publishedAt: new Date(),
+          },
         });
       }
-      const result = await links().pathsByLocation(locations.map((location) => location.id));
+      const result = await links().pathsByLocation(
+        locations.map((location) => location.id),
+      );
       const ownSlugs = new Map(
         (
           await tx.bookingPage.findMany({
-            where: { scope: BookingPageScope.LOCATION, locationId: { in: [own.id, both.id] } },
+            where: {
+              scope: BookingPageScope.LOCATION,
+              locationId: { in: [own.id, both.id] },
+            },
           })
         ).map((page) => [page.locationId, page.slug]),
       );
@@ -337,67 +489,119 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
         path: `${network.slug}/${networkOnly.bookingSlug}`,
       });
       expect(result.has(none.id)).toBe(false);
-      expect(await links().pathFor(network.id, networkOnly.id)).toBe(`${network.slug}/${networkOnly.bookingSlug}`);
+      expect(await links().pathFor(network.id, networkOnly.id)).toBe(
+        `${network.slug}/${networkOnly.bookingSlug}`,
+      );
       expect(await links().pathFor(network.id, none.id)).toBeNull();
     });
   });
 
   it('serves the network root, open and closed members, and refuses a non-member', async () => {
     await h.inRolledBackTransaction(async (tx) => {
-      const { brand, locations } = await seedNetworkBrand(tx, ['Центр', 'Немига', 'Запад']);
+      const { brand, locations } = await seedNetworkBrand(tx, [
+        'Центр',
+        'Немига',
+        'Запад',
+      ]);
       const [open, closed, outside] = locations;
       await makeOpen(tx, open.id);
-      const owner = token(brand.id, locations.map((location) => location.id));
+      const owner = token(
+        brand.id,
+        locations.map((location) => location.id),
+      );
       const network = await pages().create(
         closed.id,
-        pageDto(slug(), { scope: BookingPageScope.NETWORK, locationIds: [closed.id, open.id] }),
+        pageDto(slug(), {
+          scope: BookingPageScope.NETWORK,
+          locationIds: [closed.id, open.id],
+        }),
         owner,
         actor,
       );
-      await pages().changeStatus(open.id, network.id, BookingChannelStatus.PUBLISHED, owner, actor);
+      await pages().changeStatus(
+        open.id,
+        network.id,
+        BookingChannelStatus.PUBLISHED,
+        owner,
+        actor,
+      );
       const match = await pages().findPublishedBySlug(network.slug);
       const responses = h.get(PublicChannelResponseService);
 
       const root = await responses.page(match.page);
       expect(root.setup).toBeNull();
-      expect(root.locations?.map((item) => item.location.id)).toEqual([open.id]);
+      expect(root.locations?.map((item) => item.location.id)).toEqual([
+        open.id,
+      ]);
 
-      expect((await responses.pageLocation(match, open.bookingSlug)).location.id).toBe(open.id);
+      expect(
+        (await responses.pageLocation(match, open.bookingSlug)).location.id,
+      ).toBe(open.id);
       // A closed member opens its address with its own (empty) setup.
-      expect((await responses.pageLocation(match, closed.bookingSlug)).location.id).toBe(closed.id);
-      await expect(responses.pageLocation(match, outside.bookingSlug)).rejects.toMatchObject({ status: 404 });
+      expect(
+        (await responses.pageLocation(match, closed.bookingSlug)).location.id,
+      ).toBe(closed.id);
+      await expect(
+        responses.pageLocation(match, outside.bookingSlug),
+      ).rejects.toMatchObject({ status: 404 });
 
       // A location page of a member links to the network.
       const own = await pages().create(open.id, pageDto(slug()), owner, actor);
-      await pages().changeStatus(open.id, own.id, BookingChannelStatus.PUBLISHED, owner, actor);
-      const ownView = await responses.page(await pages().getPublishedBySlug(own.slug));
+      await pages().changeStatus(
+        open.id,
+        own.id,
+        BookingChannelStatus.PUBLISHED,
+        owner,
+        actor,
+      );
+      const ownView = await responses.page(
+        await pages().getPublishedBySlug(own.slug),
+      );
       expect(ownView.network).toMatchObject({ slug: network.slug });
       await expect(
-        responses.pageLocation(await pages().findPublishedBySlug(own.slug), open.bookingSlug),
+        responses.pageLocation(
+          await pages().findPublishedBySlug(own.slug),
+          open.bookingSlug,
+        ),
       ).rejects.toMatchObject({ status: 404 });
     });
   });
 
   it('attributes a guest booking at a member and counts a location pick', async () => {
     await h.inRolledBackTransaction(async (tx) => {
-      const { brand, locations } = await seedNetworkBrand(tx, ['Центр', 'Немига', 'Запад']);
+      const { brand, locations } = await seedNetworkBrand(tx, [
+        'Центр',
+        'Немига',
+        'Запад',
+      ]);
       const [a, b, outside] = locations.map((location) => location.id);
       await makeOpen(tx, b);
       const owner = token(brand.id, [a, b, outside]);
       const network = await pages().create(
         a,
-        pageDto(slug(), { scope: BookingPageScope.NETWORK, locationIds: [a, b] }),
+        pageDto(slug(), {
+          scope: BookingPageScope.NETWORK,
+          locationIds: [a, b],
+        }),
         owner,
         actor,
       );
-      await pages().changeStatus(a, network.id, BookingChannelStatus.PUBLISHED, owner, actor);
+      await pages().changeStatus(
+        a,
+        network.id,
+        BookingChannelStatus.PUBLISHED,
+        owner,
+        actor,
+      );
       const attribution = h.get(BookingChannelAttributionService);
       expect(await attribution.resolve(b, network.id, undefined)).toEqual({
         channel: BookingChannel.PUBLIC_PAGE,
         bookingPageId: network.id,
         bookingWidgetId: null,
       });
-      await expect(attribution.resolve(outside, network.id, undefined)).rejects.toMatchObject({
+      await expect(
+        attribution.resolve(outside, network.id, undefined),
+      ).rejects.toMatchObject({
         status: 404,
       });
 
@@ -405,9 +609,15 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
       await stats.recordPage(network.id, BookingChannelEvent.VIEW, undefined);
       await stats.recordPage(network.id, BookingChannelEvent.BRANCH_SELECT, b);
       await expect(
-        stats.recordPage(network.id, BookingChannelEvent.BRANCH_SELECT, outside),
+        stats.recordPage(
+          network.id,
+          BookingChannelEvent.BRANCH_SELECT,
+          outside,
+        ),
       ).rejects.toMatchObject({ status: 404 });
-      expect((await stats.forPages([network.id])).get(network.id)).toMatchObject({
+      expect(
+        (await stats.forPages([network.id])).get(network.id),
+      ).toMatchObject({
         views: 1,
         branchSelects: 1,
       });
@@ -416,17 +626,31 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
 
   it('keeps the network in step with deleted and created locations in any order', async () => {
     await h.inRolledBackTransaction(async (tx) => {
-      const { brand, locations } = await seedNetworkBrand(tx, ['Центр', 'Немига', 'Запад', 'Восток']);
+      const { brand, locations } = await seedNetworkBrand(tx, [
+        'Центр',
+        'Немига',
+        'Запад',
+        'Восток',
+      ]);
       const [a, gone, added, later] = locations;
-      const owner = token(brand.id, locations.map((location) => location.id));
+      const owner = token(
+        brand.id,
+        locations.map((location) => location.id),
+      );
       const network = await pages().create(
         gone.id,
-        pageDto(slug(), { scope: BookingPageScope.NETWORK, locationIds: [gone.id, a.id] }),
+        pageDto(slug(), {
+          scope: BookingPageScope.NETWORK,
+          locationIds: [gone.id, a.id],
+        }),
         owner,
         actor,
       );
       const subscriber = h.get(ChannelMembershipSubscriber);
-      const message = (type: string, locationId: string): DomainEventMessage<{ locationId: string }> => ({
+      const message = (
+        type: string,
+        locationId: string,
+      ): DomainEventMessage<{ locationId: string }> => ({
         id: randomUUID(),
         type,
         version: 1,
@@ -446,19 +670,26 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
       await expectOrderIndependent({
         events,
         arrange: async () => {
-          await tx.domainEventInbox.deleteMany({ where: { eventId: { in: events.map((event) => event.id) } } });
+          await tx.domainEventInbox.deleteMany({
+            where: { eventId: { in: events.map((event) => event.id) } },
+          });
           await tx.location.updateMany({
             where: { id: { in: [gone.id, later.id] } },
             data: { deletedAt: new Date() },
           });
-          await tx.bookingPageLocation.deleteMany({ where: { pageId: network.id } });
+          await tx.bookingPageLocation.deleteMany({
+            where: { pageId: network.id },
+          });
           await tx.bookingPageLocation.createMany({
             data: [
               { pageId: network.id, locationId: gone.id, sortOrder: 0 },
               { pageId: network.id, locationId: a.id, sortOrder: 1 },
             ],
           });
-          await tx.bookingPage.update({ where: { id: network.id }, data: { locationId: gone.id } });
+          await tx.bookingPage.update({
+            where: { id: network.id },
+            data: { locationId: gone.id },
+          });
         },
         deliver: (event) =>
           event.type === 'location.deleted'
@@ -480,7 +711,9 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
         include: { locations: true },
       });
       expect(page.locationId).toBe(a.id);
-      expect(page.locations.map((member) => member.locationId).sort()).toEqual([a.id, added.id].sort());
+      expect(page.locations.map((member) => member.locationId).sort()).toEqual(
+        [a.id, added.id].sort(),
+      );
     });
   }, 120_000);
 
@@ -495,12 +728,27 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
       const owner = token(brand.id, ids);
       const results = await Promise.allSettled(
         ids.map((id) =>
-          pages().create(id, pageDto(slug(), { scope: BookingPageScope.NETWORK, locationIds: ids }), owner, actor),
+          pages().create(
+            id,
+            pageDto(slug(), {
+              scope: BookingPageScope.NETWORK,
+              locationIds: ids,
+            }),
+            owner,
+            actor,
+          ),
         ),
       );
-      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-      const rejected = results.find((result) => result.status === 'rejected') as PromiseRejectedResult;
-      expect(rejected.reason).toMatchObject({ errorCode: 'BOOKING_NETWORK_PAGE_EXISTS', status: 409 });
+      expect(
+        results.filter((result) => result.status === 'fulfilled'),
+      ).toHaveLength(1);
+      const rejected = results.find(
+        (result) => result.status === 'rejected',
+      ) as PromiseRejectedResult;
+      expect(rejected.reason).toMatchObject({
+        errorCode: 'BOOKING_NETWORK_PAGE_EXISTS',
+        status: 409,
+      });
     }, 60_000);
 
     it('saves a widget twice at once without losing or mixing its locations', async () => {
@@ -509,11 +757,28 @@ describe.skipIf(!url)('Booking network on PostgreSQL', () => {
       );
       const [a, b, c] = locations.map((location) => location.id);
       const owner = token(brand.id, [a, b, c]);
-      const widget = await widgets().create(a, widgetDto({ locationIds: [a, b] }), owner, actor);
+      const widget = await widgets().create(
+        a,
+        widgetDto({ locationIds: [a, b] }),
+        owner,
+        actor,
+      );
       for (let round = 0; round < 5; round++) {
         await Promise.all([
-          widgets().update(a, widget.id, widgetDto({ locationIds: [a, b] }), owner, actor),
-          widgets().update(a, widget.id, widgetDto({ locationIds: [a, c] }), owner, actor),
+          widgets().update(
+            a,
+            widget.id,
+            widgetDto({ locationIds: [a, b] }),
+            owner,
+            actor,
+          ),
+          widgets().update(
+            a,
+            widget.id,
+            widgetDto({ locationIds: [a, c] }),
+            owner,
+            actor,
+          ),
         ]);
         const rows = await h.db.bookingWidgetLocation.findMany({
           where: { widgetId: widget.id },

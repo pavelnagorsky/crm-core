@@ -16,7 +16,8 @@ describe('EmailRenderer', () => {
     clientName: 'Анна Иванова',
     clientPhone: '+375291112233',
     serviceTitle: 'Стрижка',
-    staffName: 'Мария',
+    performers: [{ label: 'Мастер', names: 'Мария' }],
+    personNames: 'Мария',
     startAt: new Date('2026-11-14T12:00:00Z'),
     endAt: new Date('2026-11-14T13:00:00Z'),
     timezone: 'Europe/Minsk',
@@ -324,7 +325,8 @@ describe('EmailRenderer', () => {
       brandName: 'Салон',
       clientFirstName: 'Анна',
       serviceTitle: 'Стрижка',
-      staffName: 'Мария',
+      performers: [{ label: 'Мастер', names: 'Мария' }],
+      personNames: 'Мария',
       startAt: new Date('2026-11-14T12:00:00Z'),
       endAt: new Date('2026-11-14T13:00:00Z'),
       timezone: 'Europe/Minsk',
@@ -332,6 +334,34 @@ describe('EmailRenderer', () => {
       locationPhone: '+375291234567',
       manageLink: 'https://example.test/booking/manage#token=t',
     };
+
+    it('labels every kind of performer in the details', () => {
+      const email = renderer.render(EmailTemplate.BOOKING_STATUS_CHANGED, {
+        ...client,
+        performers: [
+          { label: 'Мастер', names: 'Мария' },
+          { label: 'Стол', names: 'Пул 3' },
+        ],
+        status: 'RESCHEDULED',
+        variant: 'RESCHEDULED',
+        previousStartAt: new Date('2026-11-13T09:00:00Z'),
+        cancellationReason: null,
+      });
+      expect(text(email.html)).toContain('Мастер Мария');
+      expect(text(email.html)).toContain('Стол Пул 3');
+    });
+
+    it('names only people in a review request', () => {
+      const request = { ...client, startAt: client.startAt };
+      const withPerson = renderer.render(EmailTemplate.REVIEW_REQUEST, request);
+      expect(text(withPerson.html)).toContain('Стрижка · Мария');
+      const onResource = renderer.render(EmailTemplate.REVIEW_REQUEST, {
+        ...request,
+        personNames: '',
+      });
+      expect(text(onResource.html)).toContain('Стрижка');
+      expect(text(onResource.html)).not.toContain('Стрижка ·');
+    });
 
     it('tells which way a booking moved', () => {
       const email = renderer.render(EmailTemplate.BOOKING_STATUS_CHANGED, {

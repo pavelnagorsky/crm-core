@@ -11,6 +11,7 @@ import { PayrollCalculator } from '../calculators/payroll.calculator.js';
 import { PayrollCalculationContext } from '../interfaces/payroll-calculation-context.interface.js';
 import { PayrollPeriodWithResults } from '../interfaces/payroll-period-with-results.interface.js';
 import { PayrollPeriodLockService } from './payroll-period-lock.service.js';
+import { StaffScope } from '../../../staff/enums/staff-scope.enum.js';
 
 @Injectable()
 export class PayrollCalculationService {
@@ -58,7 +59,10 @@ export class PayrollCalculationService {
   private async prepare(
     period: PayrollPeriodWithResults,
   ): Promise<PayrollCalculationContext> {
-    const staff = await this.staff.listInLocation(period.locationId);
+    const staff = await this.staff.listInLocation(
+      period.locationId,
+      StaffScope.PEOPLE,
+    );
     const [shifts, plans] = await Promise.all([
       this.staff.listShiftsInRange(
         period.locationId,

@@ -25,6 +25,8 @@ import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.fac
 import { StaffService } from '../../staff/services/staff.service.js';
 import { BookingCommands } from '../booking-commands.js';
 import { BookingSetupController } from './booking-setup.controller.js';
+import { LocationTermsDto } from '../../location/terms/dto/location-terms.dto.js';
+import { locationTerms } from '../../location/terms/rules/location-terms.rules.js';
 import { BookingsFacade } from '../bookings.facade.js';
 import { BookingsExportService } from '../export/services/bookings-export.service.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
@@ -247,6 +249,13 @@ describe('Public booking setup products (HTTP)', () => {
         anyStaffEnabled: true,
         promotions: [],
         hasPromoCodes: false,
+        terms: LocationTermsDto.from(
+          locationTerms({
+            businessType: null,
+            personTerm: null,
+            resourceTerm: null,
+          }),
+        ),
       });
       expect(products.listForPublicCatalog).toHaveBeenCalledWith(locationId);
       expect(catalog.loadForBooking).toHaveBeenCalledWith(locationId);

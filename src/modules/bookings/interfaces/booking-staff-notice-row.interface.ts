@@ -1,4 +1,4 @@
-import { BookingStatus } from '@prisma/client';
+import { BookingStatus, StaffKind } from '@prisma/client';
 
 /** A booking with its masters as staff notifications read it; deleted ones too. */
 export interface BookingStaffNoticeRow {
@@ -13,6 +13,7 @@ export interface BookingStaffNoticeRow {
   items: {
     staffId: string;
     staffName: string;
+    staffKind: StaffKind;
     staffUserId: string | null;
     serviceId: string;
     serviceTitle: string;

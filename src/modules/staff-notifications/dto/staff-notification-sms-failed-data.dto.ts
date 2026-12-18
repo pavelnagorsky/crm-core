@@ -18,6 +18,9 @@ export class StaffNotificationSmsFailedDataDto {
   @ApiProperty({ type: String, nullable: true })
   staffName: string | null;
 
+  @ApiProperty({ type: String, nullable: true })
+  resourceName: string | null;
+
   @ApiProperty({ type: String, format: 'date-time' })
   startAt: string;
 

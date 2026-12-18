@@ -9,6 +9,7 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { PriceRuleRecord } from '../interfaces/price-rule-record.interface.js';
 import { PromotionConditionsInput } from '../interfaces/promotion-conditions-input.interface.js';
+import { PromotionStaffGroup } from '../interfaces/promotion-staff-group.interface.js';
 import { russianPlural } from '../../../shared/i18n/russian-plural.js';
 
 const MINUTES_PER_HOUR = 60;
@@ -344,9 +345,7 @@ function conditionLines(
     ...leadLines(input),
     bookingPeriodLine(input),
     clientLine(input),
-    input.staffNames.length > 0
-      ? `У мастеров: ${input.staffNames.join(', ')}`
-      : null,
+    ...input.staffGroups.map((group) => `${group.title}: ${group.names.join(', ')}`),
     channelLine(input),
     withMinTotal ? minTotalLine(input) : null,
     ...limitLines(input),
@@ -367,7 +366,7 @@ export function promotionConditionsInput(
       name: string | null;
       excluded: boolean;
     }[];
-    staffNames: readonly string[];
+    staffGroups: readonly PromotionStaffGroup[];
     currency: string;
     usageCount: number | null;
   },
@@ -389,7 +388,7 @@ export function promotionConditionsInput(
     maxLeadMinutes: rule.maxLeadMinutes,
     clientFilter: rule.clientFilter,
     birthdayWindowDays: rule.birthdayWindowDays,
-    staffNames: [...names.staffNames],
+    staffGroups: names.staffGroups.map((group) => ({ ...group, names: [...group.names] })),
     channels: rule.channels ?? [],
     minVisitTotal:
       rule.minVisitTotal === null ? null : MoneyUtils.format(rule.minVisitTotal),

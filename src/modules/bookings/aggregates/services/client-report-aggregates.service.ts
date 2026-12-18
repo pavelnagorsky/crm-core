@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { BookingStatus, Prisma } from '@prisma/client';
+import { BookingStatus, Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { SeriesGranularity } from '../../../dashboard/enums/series-granularity.enum.js';
@@ -8,6 +8,7 @@ import { ClientReportRange } from '../../interfaces/client-report-range.interfac
 import { ClientReturnedTotals } from '../../interfaces/client-returned-totals.interface.js';
 import { ClientVisitIntervalReport } from '../../interfaces/client-visit-interval-report.interface.js';
 import { ClientVisitTotalsRow } from '../../interfaces/client-visit-totals-row.interface.js';
+import { bookingItemKindSql } from '../rules/booking-item-kind.sql.js';
 import { bucketExpr } from '../rules/booking-aggregate-sql.js';
 
 /** The days after a first visit the "came again" shares are counted over. */
@@ -166,6 +167,7 @@ export class ClientReportAggregatesService {
         WHERE v.rn = 1 AND NOT v.imported
           AND v."startAt" >= ${range.from}::timestamptz AT TIME ZONE 'UTC'
           AND ${this.atLocations(range)}
+          AND ${bookingItemKindSql('i', StaffKind.PERSON)}
         GROUP BY i."staffId"
       `,
     );

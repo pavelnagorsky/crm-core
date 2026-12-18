@@ -1,5 +1,5 @@
 {{#if (eq eventType "STAFF_CREATED")}}
-<p>{{payload.name}}{{#if payload.roleTitle}}, {{payload.roleTitle}}{{/if}}</p>
+<p>{{payload.name}}{{#if payload.roleTitle}}, {{payload.roleTitle}}{{/if}}{{#if payload.resourceTerm}}, {{payload.resourceTerm}}{{/if}}</p>
 {{/if}}
 
 {{#if (eq eventType "STAFF_UPDATED")}}

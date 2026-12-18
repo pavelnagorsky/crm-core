@@ -49,6 +49,8 @@ import {
 
 type LocationOrigin = Pick<Location, 'countryCode' | 'timezone'>;
 
+import { LocationTerms } from '../terms/interfaces/location-terms.interface.js';
+import { locationTerms } from '../terms/rules/location-terms.rules.js';
 @Injectable()
 export class LocationService {
   constructor(
@@ -79,10 +81,7 @@ export class LocationService {
         data: {
           ...dto,
           ...locale,
-          features: newLocationFeatures(
-            dto.features,
-            dto.businessType,
-          ),
+          features: newLocationFeatures(dto.features, dto.businessType),
           brandId,
           bookingSlug,
         },
@@ -230,7 +229,10 @@ export class LocationService {
   async findActiveByIds(locationIds: readonly string[]): Promise<Location[]> {
     if (locationIds.length === 0) return [];
     return this.db.location.findMany({
-      where: { id: { in: [...new Set(locationIds)] }, ...ACTIVE_LOCATION_WHERE },
+      where: {
+        id: { in: [...new Set(locationIds)] },
+        ...ACTIVE_LOCATION_WHERE,
+      },
     });
   }
 
@@ -240,7 +242,10 @@ export class LocationService {
   ): Promise<Map<string, LocationFeature[]>> {
     if (locationIds.length === 0) return new Map();
     const rows = await this.db.location.findMany({
-      where: { id: { in: [...new Set(locationIds)] }, ...ACTIVE_LOCATION_WHERE },
+      where: {
+        id: { in: [...new Set(locationIds)] },
+        ...ACTIVE_LOCATION_WHERE,
+      },
       select: { id: true, features: true },
     });
     return new Map(rows.map((row) => [row.id, row.features]));
@@ -393,13 +398,16 @@ export class LocationService {
         });
         await this.claimBookingSlug(tx, saved, old.bookingSlug);
         await this.publishUpdated(tx, locationId, old, saved, actor);
-        if (before)
-          await this.publishFeatureChanges(tx, saved, before, actor);
+        if (before) await this.publishFeatureChanges(tx, saved, before, actor);
         return saved;
       });
     } catch (error) {
       if (
-        isUniqueViolationOf(error, 'bookingSlug', 'Location_brandId_bookingSlug_key')
+        isUniqueViolationOf(
+          error,
+          'bookingSlug',
+          'Location_brandId_bookingSlug_key',
+        )
       )
         throw new AppException(
           ErrorCode.LOCATION_BOOKING_SLUG_TAKEN,
@@ -427,7 +435,9 @@ export class LocationService {
     if (!rows.length) throw new NotFoundException('Location not found');
     const before = rows[0].features;
     // Resources and group classes come with their own modules; until then only booking to people has bookings.
-    if (featureChanges(before, next).disabled.includes(LocationFeature.PEOPLE)) {
+    if (
+      featureChanges(before, next).disabled.includes(LocationFeature.PEOPLE)
+    ) {
       const count = await this.bookingDeletionPolicy.countUpcomingBookings(
         locationId,
         tx,
@@ -668,6 +678,19 @@ export class LocationService {
     });
     if (!location) throw new NotFoundException('Location not found');
     return location;
+  }
+
+  /** Words for the people and the resources of the location. */
+  async getTerms(
+    locationId: string,
+    db: Prisma.TransactionClient = this.db,
+  ): Promise<LocationTerms> {
+    const location = await db.location.findUnique({
+      where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
+      select: { businessType: true, personTerm: true, resourceTerm: true },
+    });
+    if (!location) throw new NotFoundException('Location not found');
+    return locationTerms(location);
   }
 
   /** Names by id, deleted locations included (admin history). */

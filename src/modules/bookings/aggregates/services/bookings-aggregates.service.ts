@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { BookingStatus, Prisma } from '@prisma/client';
+import { BookingStatus, Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
 import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
@@ -26,6 +26,7 @@ import {
   itemTotalsJoin,
   whereClause,
 } from '../rules/booking-aggregate-sql.js';
+import { bookingItemKindSql } from '../rules/booking-item-kind.sql.js';
 import { priorCompletedVisitWithStaffSql } from '../rules/staff-performance.rules.js';
 
 @Injectable()
@@ -241,7 +242,7 @@ export class BookingsAggregatesService {
   }
 
   /**
-   * Bookings grouped by staff with count, revenue and the denormalized display name from the
+   * Bookings grouped by master (person lines only) with count, revenue and the denormalized display name from the
    * booking item. That reflects the staff name at the time of the booking, which is what an
    * analytics widget should show for a historical period.
    */
@@ -266,6 +267,7 @@ export class BookingsAggregatesService {
         JOIN "BookingItem" bi ON bi."bookingId" = b."id"
         WHERE ${whereClause(range, statuses)}
           AND ${itemScopeClause(range, 'bi')}
+          AND ${bookingItemKindSql('bi', StaffKind.PERSON)}
         GROUP BY bi."staffId"
       `,
     );
@@ -298,6 +300,7 @@ export class BookingsAggregatesService {
         JOIN "BookingItem" bi ON bi."bookingId" = b."id"
         WHERE ${whereClause(range, [BookingStatus.COMPLETED])}
           AND ${itemScopeClause(range, 'bi')}
+          AND ${bookingItemKindSql('bi', StaffKind.PERSON)}
         GROUP BY bi."staffId", bi."serviceId"
       `,
     );
@@ -409,6 +412,7 @@ export class BookingsAggregatesService {
           FROM "Booking" b
           JOIN "BookingItem" bi ON bi."bookingId" = b."id"
           WHERE ${whereClause(range, [BookingStatus.COMPLETED])}
+            AND ${bookingItemKindSql('bi', StaffKind.PERSON)}
             ${staffFilter}
         )
         SELECT v."staffId" AS "staffId",

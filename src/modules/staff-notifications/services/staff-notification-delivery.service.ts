@@ -30,6 +30,7 @@ import {
   wantsInApp,
   wantsTopic,
 } from '../rules/staff-notification-settings.rules.js';
+import { capitalizeTerm } from '../../location/terms/rules/location-terms.rules.js';
 import { StaffNoticeReader } from './staff-notice-reader.service.js';
 import { StaffNotificationSettingsService } from './staff-notification-settings.service.js';
 import { StaffNotificationService } from './staff-notification.service.js';
@@ -153,7 +154,10 @@ export class StaffNotificationDeliveryService {
   ): Promise<StaffNotificationEmailMessage | null> {
     const [user] = await this.users.findAccessParticipants([row.userId]);
     if (!user?.email) return null;
-    const location = await this.locations.findById(locationId);
+    const [location, terms] = await Promise.all([
+      this.locations.findById(locationId),
+      this.locations.getTerms(locationId),
+    ]);
     return build({
       kind,
       byClient: row.byClient,
@@ -165,6 +169,7 @@ export class StaffNotificationDeliveryService {
       recipientFirstName: user.firstName,
       locationName: access.locationCount > 1 ? location.name : null,
       timezone: location.timezone,
+      resourceLabel: capitalizeTerm(terms.resource.nom),
       frontendDomain: this.frontendDomain,
     });
   }

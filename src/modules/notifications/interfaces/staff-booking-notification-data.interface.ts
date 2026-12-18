@@ -1,3 +1,4 @@
+import { PerformerRow } from './performer-row.interface.js';
 import { StaffBookingEvent } from '../enums/staff-booking-event.enum.js';
 
 export interface StaffBookingNotificationData {
@@ -11,9 +12,8 @@ export interface StaffBookingNotificationData {
   /** «Анна К.» */
   clientName: string | null;
   serviceTitle: string;
-  /** «Сотрудник». */
-  staffLabel: string;
-  staffName: string;
+  /** «Сотрудник: Анна», «Стол: Пул 3». */
+  performers: PerformerRow[];
   startAt: Date;
   endAt: Date;
   timezone: string;

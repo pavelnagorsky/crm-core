@@ -117,8 +117,7 @@ export class BookingRepricingService {
     if (!priced && !abonementsChanged) return null;
 
     // A bundle is priced as a whole: a discount picked on one of its lines takes them all.
-    const all =
-      recalculate || codeChanged || (old.bundleId !== null && picked);
+    const all = recalculate || codeChanged || (old.bundleId !== null && picked);
     const repricing = await this.reprice(old, {
       items,
       bundleId: composition ? composition.bundleId : undefined,
@@ -284,7 +283,9 @@ export class BookingRepricingService {
     composition: BookingComposition,
     updates: BookingRepricing['itemUpdates'],
   ): Prisma.BookingItemUncheckedCreateWithoutBookingInput[] {
-    const priced = new Map(updates.map((entry) => [entry.where.id, entry.data]));
+    const priced = new Map(
+      updates.map((entry) => [entry.where.id, entry.data]),
+    );
     return composition.items.filter(isNewItem).map((item) => {
       const data = priced.get(item.id);
       if (!data) throw new Error(`Added item ${item.id} was not priced`);
@@ -301,6 +302,7 @@ export class BookingRepricingService {
         serviceTitle: item.serviceTitle,
         serviceDuration: item.serviceDuration,
         staffName: item.staffName,
+        staffKind: item.staffKind,
         outsideBundle: item.outsideBundle,
         ...prices,
         priceAdjustments: { create: priceAdjustments.create },

@@ -5,6 +5,7 @@ import {
   PromotionClientFilter,
   PromotionLimitPeriod,
 } from '@prisma/client';
+import { PromotionStaffGroup } from './promotion-staff-group.interface.js';
 
 /** What the client-facing conditions of a promotion are written from. Money as "40.00". */
 export interface PromotionConditionsInput {
@@ -34,7 +35,8 @@ export interface PromotionConditionsInput {
   maxLeadMinutes: number | null;
   clientFilter: PromotionClientFilter;
   birthdayWindowDays: number | null;
-  staffNames: string[];
+  /** Chosen staff by kind: «Мастера: Анна», «Столы: Пул 3». */
+  staffGroups: PromotionStaffGroup[];
   channels: PromotionChannel[];
   minVisitTotal: string | null;
   usageLimitTotal: number | null;

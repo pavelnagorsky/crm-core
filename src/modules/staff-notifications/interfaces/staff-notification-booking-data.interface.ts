@@ -6,8 +6,10 @@ export interface StaffNotificationBookingData {
   /** «Анна К.» */
   clientName: string | null;
   serviceTitle: string | null;
-  /** Masters, comma-separated. */
+  /** People of the booking, comma-separated. */
   staffName: string | null;
+  /** Resources of the booking (tables, rooms), comma-separated. */
+  resourceName: string | null;
   startAt: string;
   endAt: string;
   /** A move: the start before it. */

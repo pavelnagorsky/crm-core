@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
+import { bookingItemKindSql } from '../../aggregates/rules/booking-item-kind.sql.js';
 import { ClientsService } from '../../../clients/services/clients.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { ServiceCatalogFacade } from '../../../services/catalog/service-catalog.facade.js';
@@ -119,7 +120,7 @@ export class BookingHistoryReadService {
     };
   }
 
-  /** Per staff member, the services and bundles they completed most in the last 90 days. */
+  /** Per master (people only), the services and bundles they completed most in the last 90 days. */
   async popularServices(
     locationId: string,
     now = new Date(),
@@ -136,6 +137,7 @@ export class BookingHistoryReadService {
           AND b."status" = 'COMPLETED'
           AND b."deletedAt" IS NULL
           AND b."startAt" >= ${since}
+          AND ${bookingItemKindSql('bi', StaffKind.PERSON)}
       ),
       frequencies AS (
         SELECT "staffId", ${ServiceCatalogKind.SERVICE}::text AS kind,

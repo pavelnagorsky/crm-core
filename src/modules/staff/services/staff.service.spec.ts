@@ -17,6 +17,7 @@ describe('StaffService.search', () => {
     {} as never,
     { invalidate: vi.fn() } as never,
     createBillingFacadeStub(),
+    {} as never,
   );
 
   beforeEach(() => {
@@ -104,6 +105,7 @@ describe('StaffService.matchActiveByNames', () => {
     {} as never,
     { invalidate: vi.fn() } as never,
     createBillingFacadeStub(),
+    {} as never,
   );
 
   beforeEach(() => {

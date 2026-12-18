@@ -72,7 +72,7 @@ describe('PriceRulesService', () => {
     nameTargets: vi.fn(),
     loadCoverage: vi.fn(),
   };
-  const locations = { getBookingSettings: vi.fn() };
+  const locations = { getBookingSettings: vi.fn(), getTerms: vi.fn() };
   const staff = { listInLocation: vi.fn(), namesByIds: vi.fn() };
   const tx = {
     $executeRaw: vi.fn(),
@@ -113,6 +113,10 @@ describe('PriceRulesService', () => {
     db.$transaction.mockImplementation((operation) => operation(tx));
     staff.namesByIds.mockResolvedValue(new Map());
     staff.listInLocation.mockResolvedValue([]);
+    locations.getTerms.mockResolvedValue({
+      person: { plural: 'мастера' },
+      resource: { plural: 'столы' },
+    });
     reads.findPromoCodeOwner.mockResolvedValue(null);
     catalog.assertTargetsInLocation.mockResolvedValue(undefined);
     catalog.nameTargets.mockResolvedValue([]);
@@ -802,10 +806,9 @@ describe('PriceRulesService', () => {
 
     beforeEach(() => {
       staff.listInLocation.mockResolvedValue([
-        { id: 'anna', status: 'ACTIVE' },
-        { id: 'gone', status: 'INACTIVE' },
+        { id: 'anna', name: 'Анна', kind: 'PERSON', status: 'ACTIVE' },
+        { id: 'gone', name: 'Гость', kind: 'PERSON', status: 'INACTIVE' },
       ]);
-      staff.namesByIds.mockResolvedValue(new Map([['anna', 'Анна']]));
       tx.priceRule.create.mockImplementation(async ({ data }) =>
         promoRecord({ id: 'new', name: data.name }),
       );
@@ -960,7 +963,23 @@ describe('PriceRulesService', () => {
         promoRecord({ promotion: { staffIds: ['anna'] } }),
       );
       const view = await service.get('location', 'rule-1');
-      expect(view.staff).toEqual([{ id: 'anna', name: 'Анна' }]);
+      expect(view.staff).toEqual([{ id: 'anna', name: 'Анна', kind: 'PERSON' }]);
+      expect(view.staffGroups).toEqual([{ title: 'Мастера', names: ['Анна'] }]);
+    });
+
+    it('a view groups people and resources under the words of the location', async () => {
+      staff.listInLocation.mockResolvedValue([
+        { id: 'anna', name: 'Анна', kind: 'PERSON', status: 'ACTIVE' },
+        { id: 'pool3', name: 'Пул 3', kind: 'RESOURCE', status: 'ACTIVE' },
+      ]);
+      reads.findRule.mockResolvedValue(
+        promoRecord({ promotion: { staffIds: ['pool3', 'anna'] } }),
+      );
+      const view = await service.get('location', 'rule-1');
+      expect(view.staffGroups).toEqual([
+        { title: 'Мастера', names: ['Анна'] },
+        { title: 'Столы', names: ['Пул 3'] },
+      ]);
     });
   });
 });

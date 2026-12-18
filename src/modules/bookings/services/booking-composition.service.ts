@@ -49,7 +49,12 @@ export class BookingCompositionService {
     removeItemIds: readonly string[],
     item: AddBookingItemDto,
     service:
-      | { id: string; title: string; durationMinutes: number; bufferMinutes: number }
+      | {
+          id: string;
+          title: string;
+          durationMinutes: number;
+          bufferMinutes: number;
+        }
       | undefined,
   ): Promise<ComposedAddition> {
     if (!service)
@@ -78,6 +83,7 @@ export class BookingCompositionService {
       },
       staffId,
       staffName: staff.name,
+      staffKind: staff.kind,
     };
   }
 }

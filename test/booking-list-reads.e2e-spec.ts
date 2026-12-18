@@ -55,13 +55,14 @@ describe.skipIf(!url)('Bookings list reads on PostgreSQL', () => {
       },
     });
     const anna = await tx.staff.create({
-      data: { locationId: location.id, name: 'Anna' },
+      data: { kind: 'PERSON', locationId: location.id, name: 'Anna' },
     });
     const boris = await tx.staff.create({
-      data: { locationId: location.id, name: 'Boris' },
+      data: { kind: 'PERSON', locationId: location.id, name: 'Boris' },
     });
     const service = await tx.service.create({
       data: {
+        performerKind: 'PERSON',
         locationId: location.id,
         title: 'Haircut',
         price: 40,
@@ -95,6 +96,7 @@ describe.skipIf(!url)('Bookings list reads on PostgreSQL', () => {
       });
       await tx.bookingItem.create({
         data: {
+          staffKind: 'PERSON',
           bookingId: booking.id,
           locationId: location.id,
           serviceId: service.id,

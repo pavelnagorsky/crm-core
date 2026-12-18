@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { StaffKind } from '@prisma/client';
 import {
   IsEnum,
   IsInt,
@@ -13,6 +14,15 @@ import { IsPrice } from '../../../../shared/decorators/is-price.decorator.js';
 import { ServiceStatus } from '../../enums/service-status.enum.js';
 
 export class CreateServiceDto {
+  @ApiProperty({
+    enum: StaffKind,
+    enumName: 'StaffKind',
+    description:
+      'Who performs the service: people or resources. Never changes; a new service of resources goes to every active resource.',
+  })
+  @IsEnum(StaffKind)
+  performerKind: StaffKind;
+
   @ApiProperty({ type: String, maxLength: 150 })
   @IsString()
   @MaxLength(150)
@@ -80,7 +90,8 @@ export class CreateServiceDto {
     nullable: true,
     minimum: 1,
     maximum: 365,
-    description: '«Напомнить о повторе через, дней» for the «Пора повторить» mailing; null - no reminder.',
+    description:
+      '«Напомнить о повторе через, дней» for the «Пора повторить» mailing; null - no reminder.',
   })
   @IsOptional()
   @IsInt()

@@ -7,8 +7,10 @@ import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
+import { StaffScope } from '../enums/staff-scope.enum.js';
 import { StaffScheduleEnding } from '../events/staff.events.js';
 import { EndingSchedule } from '../interfaces/ending-schedule.interface.js';
+import { staffScopeWhere } from '../rules/staff-scope.rules.js';
 import {
   SCHEDULE_ENDING_DAYS_AHEAD,
   scheduleEndingDay,
@@ -37,6 +39,7 @@ export class StaffScheduleEndingCron {
     const staff = await this.db.staff.findMany({
       where: {
         status: StaffStatus.ACTIVE,
+        ...staffScopeWhere(StaffScope.PEOPLE),
         location: ACTIVE_LOCATION_WHERE,
         staffServices: { some: { service: { status: ServiceStatus.ACTIVE } } },
         shifts: {

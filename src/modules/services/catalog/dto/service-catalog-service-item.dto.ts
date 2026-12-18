@@ -1,3 +1,4 @@
+import { StaffKind } from '@prisma/client';
 import { ApiProperty } from '@nestjs/swagger';
 import { ServiceCatalogKind } from '../../enums/service-catalog-kind.enum.js';
 import { ServiceCatalogServiceItem } from '../interfaces/service-catalog-service-item.interface.js';
@@ -27,6 +28,14 @@ export class ServiceCatalogServiceItemDto extends ServiceCatalogItemBaseDto {
   })
   maxPartySize: number | null;
 
+  @ApiProperty({
+    enum: StaffKind,
+    enumName: 'StaffKind',
+    description:
+      'Who performs the service: people or resources. Never changes.',
+  })
+  performerKind: StaffKind;
+
   static fromEntity(
     item: ServiceCatalogServiceItem,
   ): ServiceCatalogServiceItemDto {
@@ -36,6 +45,7 @@ export class ServiceCatalogServiceItemDto extends ServiceCatalogItemBaseDto {
     dto.hasNoStaff = item.hasNoStaff;
     dto.repeatIntervalDays = item.repeatIntervalDays;
     dto.maxPartySize = item.maxPartySize;
+    dto.performerKind = item.performerKind;
     return dto;
   }
 }

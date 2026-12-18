@@ -19,6 +19,7 @@ function setup(level: { id: string; isDefault: boolean } | null = null) {
   const tx = {
     priceLevel: { findFirst: vi.fn().mockResolvedValue(level) },
     staffService: {
+      count: vi.fn().mockResolvedValue(1),
       deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
@@ -40,6 +41,7 @@ function setup(level: { id: string; isDefault: boolean } | null = null) {
     {} as never,
     { invalidate } as never,
     createBillingFacadeStub(),
+    {} as never,
   );
   vi.spyOn(service, 'findWithServiceCountInLocation').mockResolvedValue(
     old as never,

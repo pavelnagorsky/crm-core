@@ -113,6 +113,7 @@ describe.skipIf(!url)('Booking creation on PostgreSQL', () => {
     });
     const service = await db.service.create({
       data: {
+        performerKind: 'PERSON',
         locationId: location.id,
         title: 'haircut',
         price: 40,
@@ -122,10 +123,10 @@ describe.skipIf(!url)('Booking creation on PostgreSQL', () => {
     const staffIds: string[] = [];
     for (const name of ['Анна', 'Борис']) {
       const staff = await db.staff.create({
-        data: { locationId: location.id, name },
+        data: { kind: 'PERSON', locationId: location.id, name },
       });
       await db.staffService.create({
-        data: { staffId: staff.id, serviceId: service.id },
+        data: { kind: 'PERSON', staffId: staff.id, serviceId: service.id },
       });
       await db.staffShift.create({
         data: {
@@ -185,7 +186,9 @@ describe.skipIf(!url)('Booking creation on PostgreSQL', () => {
         await tx.paymentOperation.deleteMany({
           where: { order: { locationId } },
         });
-        await tx.orderOperation.deleteMany({ where: { order: { locationId } } });
+        await tx.orderOperation.deleteMany({
+          where: { order: { locationId } },
+        });
         await tx.booking.deleteMany({ where: { locationId } });
         await tx.order.deleteMany({ where: { locationId } });
         await tx.client.deleteMany({ where: { brandId } });
@@ -328,7 +331,7 @@ describe.skipIf(!url)('Booking creation on PostgreSQL', () => {
           const [item] = prepared.scheduled.items;
           await db.booking.create({
             data: {
-          number: Math.floor(Math.random() * 1000000000) + 1,
+              number: Math.floor(Math.random() * 1000000000) + 1,
               locationId: world.locationId,
               startAt: item.startAt,
               endAt: item.endAt,
@@ -338,6 +341,7 @@ describe.skipIf(!url)('Booking creation on PostgreSQL', () => {
               clientLastName: '',
               items: {
                 create: {
+                  staffKind: 'PERSON',
                   locationId: world.locationId,
                   serviceId: world.serviceId,
                   staffId: item.staffId,
@@ -398,9 +402,9 @@ describe.skipIf(!url)('Booking creation on PostgreSQL', () => {
       result.status === 'fulfilled' ? [result.value as BookingWithItems] : [],
     );
     expect(booked).toHaveLength(2);
-    expect(new Set(booked.map((booking) => booking.items[0].staffId)).size).toBe(
-      2,
-    );
+    expect(
+      new Set(booked.map((booking) => booking.items[0].staffId)).size,
+    ).toBe(2);
     expect(errorCodes(results)).toEqual(['BOOKING_SLOT_UNAVAILABLE']);
   });
 

@@ -9,6 +9,7 @@ import { PUBLIC_FILE_SELECT } from '../../../shared/database/public-file.select.
 export const STAFF_BOOKING_SELECT = {
   id: true,
   name: true,
+  kind: true,
   roleTitle: true,
   description: true,
   onlineBooking: true,
@@ -28,4 +29,6 @@ export const STAFF_BOOKING_DIRECTORY_CACHE = defineCache<
     CacheDependency.staffDirectory(locationId),
   ],
   policy: CATALOG_CACHE_POLICY,
+  // Entries written before the performer kind existed are read again.
+  isUsable: (staff) => staff.every((member) => member.kind !== undefined),
 });

@@ -24,6 +24,7 @@ export class BookingStaffNoticeReadService {
           select: {
             staffId: true,
             staffName: true,
+            staffKind: true,
             serviceId: true,
             serviceTitle: true,
             stage: true,

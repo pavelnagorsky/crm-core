@@ -30,6 +30,7 @@ describe('BrandOnboardingService', () => {
     {} as never,
     cache as never,
     publisher as never,
+    {} as never,
   );
   const staff = new StaffService(
     {} as never,
@@ -39,6 +40,7 @@ describe('BrandOnboardingService', () => {
     users as never,
     cache as never,
     createBillingFacadeStub(),
+    {} as never,
   );
   const onboarding = new BrandOnboardingService(
     db as never,
@@ -152,10 +154,10 @@ describe('BrandOnboardingService', () => {
   it.each(
     BUSINESS_TYPES.filter((entry) => entry.starterCatalog.length > 0).flatMap(
       ({ code: businessType }) =>
-      Object.values(COUNTRY_DEFAULTS).map(({ currency }) => ({
-        businessType,
-        currency,
-      })),
+        Object.values(COUNTRY_DEFAULTS).map(({ currency }) => ({
+          businessType,
+          currency,
+        })),
     ),
   )(
     'has valid starter services for $businessType in $currency',

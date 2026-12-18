@@ -39,6 +39,7 @@ import { PriceAnalyticsPromotionLoad } from '../interfaces/price-analytics-promo
 import { PriceAnalyticsReasonRow } from '../interfaces/price-analytics-reason-row.interface.js';
 import { promotionWindow, windowOccupancy } from '../rules/promotion-load.js';
 import { PriceRulesService } from './price-rules.service.js';
+import { StaffScope } from '../../staff/enums/staff-scope.enum.js';
 
 const MS_BEFORE_END = 1;
 const LOAD_BEFORE_DAYS = 28;
@@ -303,7 +304,10 @@ export class PriceAnalyticsService {
     items: readonly PriceAnalyticsItem[],
   ): Promise<Map<string, PriceAnalyticsStaffInfo>> {
     if (!items.some((item) => item.staffId !== null)) return new Map();
-    const staff = await this.staff.listInLocation(locationId);
+    const staff = await this.staff.listInLocation(
+      locationId,
+      StaffScope.PERFORMERS,
+    );
     return new Map(
       staff.map((member) => [
         member.id,

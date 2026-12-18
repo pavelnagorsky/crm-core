@@ -61,7 +61,9 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
   }
 
   async function world(tx: Prisma.TransactionClient) {
-    const brand = await tx.brand.create({ data: { name: 'abonement-coverage e2e' } });
+    const brand = await tx.brand.create({
+      data: { name: 'abonement-coverage e2e' },
+    });
     const location = await tx.location.create({
       data: {
         brandId: brand.id,
@@ -71,10 +73,18 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
         timezone: 'Europe/Minsk',
       },
     });
-    const staff = await tx.staff.create({ data: { locationId: location.id, name: 'Anna' } });
+    const staff = await tx.staff.create({
+      data: { kind: 'PERSON', locationId: location.id, name: 'Anna' },
+    });
     const service = (title: string) =>
       tx.service.create({
-        data: { locationId: location.id, title, price: 40, durationMinutes: 60 },
+        data: {
+          performerKind: 'PERSON',
+          locationId: location.id,
+          title,
+          price: 40,
+          durationMinutes: 60,
+        },
       });
     const massage = await service('Massage');
     const manicure = await service('Manicure');
@@ -84,7 +94,12 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
     const standard = await level('Standard');
     const top = await level('Top');
     const client = await tx.client.create({
-      data: { brandId: brand.id, firstName: 'Maria', lastName: 'Test', phone: '+375290000003' },
+      data: {
+        brandId: brand.id,
+        firstName: 'Maria',
+        lastName: 'Test',
+        phone: '+375290000003',
+      },
     });
 
     let serial = 0;
@@ -107,7 +122,8 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
           name: `Template ${serial}`,
           price: 100,
           counterMode: options.counterMode,
-          visits: options.counterMode === AbonementCounterMode.SHARED ? 10 : null,
+          visits:
+            options.counterMode === AbonementCounterMode.SHARED ? 10 : null,
           validityValue: 1,
           validityUnit: ValidityUnit.MONTH,
           startMode: AbonementStartMode.ON_SALE,
@@ -126,7 +142,10 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
             data: {
               templateId: template.id,
               title: line.title,
-              visits: options.counterMode === AbonementCounterMode.PER_SERVICE ? 10 : null,
+              visits:
+                options.counterMode === AbonementCounterMode.PER_SERVICE
+                  ? 10
+                  : null,
               sortOrder: index,
               removedAt: line.removedAt ?? null,
               services: {
@@ -222,7 +241,11 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
 
     let bookings = 0;
     /** A confirmed booking with one item on the counter. */
-    const hold = async (accountId: string, counterId: string, serviceId: string) => {
+    const hold = async (
+      accountId: string,
+      counterId: string,
+      serviceId: string,
+    ) => {
       bookings += 1;
       const startAt = new Date(START.getTime() + bookings * 3_600_000);
       const endAt = new Date(startAt.getTime() + 3_600_000);
@@ -239,6 +262,7 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
           clientLastName: 'Test',
           items: {
             create: {
+              staffKind: 'PERSON',
               locationId: location.id,
               serviceId,
               staffId: staff.id,
@@ -267,7 +291,18 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
       tx as never,
       new AbonementReserveQuery(tx as never),
     );
-    return { brand, client, massage, manicure, pedicure, standard, top, sell, hold, coverage };
+    return {
+      brand,
+      client,
+      massage,
+      manicure,
+      pedicure,
+      standard,
+      top,
+      sell,
+      hold,
+      coverage,
+    };
   }
 
   const sorted = (values: readonly string[]) => [...values].sort();
@@ -278,7 +313,10 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
       const { account, counters } = await w.sell({
         counterMode: AbonementCounterMode.PER_SERVICE,
         lines: [
-          { title: 'Hands', services: [{ id: w.manicure.id }, { id: w.massage.id }] },
+          {
+            title: 'Hands',
+            services: [{ id: w.manicure.id }, { id: w.massage.id }],
+          },
           { title: 'Feet', services: [{ id: w.pedicure.id }] },
         ],
         levels: [{ id: w.standard.id }, { id: w.top.id }],
@@ -304,7 +342,9 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
         reserved: 0,
         visitPrice: 1050,
       });
-      expect(sorted(hands.serviceIds)).toEqual(sorted([w.manicure.id, w.massage.id]));
+      expect(sorted(hands.serviceIds)).toEqual(
+        sorted([w.manicure.id, w.massage.id]),
+      );
       expect(feet.serviceIds).toEqual([w.pedicure.id]);
     });
   });
@@ -317,7 +357,11 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
         lines: [
           {
             title: 'Any',
-            services: [{ id: w.massage.id }, { id: w.manicure.id }, { id: w.pedicure.id }],
+            services: [
+              { id: w.massage.id },
+              { id: w.manicure.id },
+              { id: w.pedicure.id },
+            ],
           },
         ],
       });
@@ -346,9 +390,17 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
             ],
           },
           // The whole line removed before the sale covers nothing, the counter stays.
-          { title: 'Gone', services: [{ id: w.massage.id }], removedAt: BEFORE_SALE },
+          {
+            title: 'Gone',
+            services: [{ id: w.massage.id }],
+            removedAt: BEFORE_SALE,
+          },
           // The line removed after the sale still covers its services.
-          { title: 'Late', services: [{ id: w.manicure.id }], removedAt: AFTER_SALE },
+          {
+            title: 'Late',
+            services: [{ id: w.manicure.id }],
+            removedAt: AFTER_SALE,
+          },
         ],
         levels: [
           { id: w.standard.id, removedAt: BEFORE_SALE },
@@ -358,7 +410,9 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
       const [entry] = await w.coverage.abonementsFor(w.brand.id, w.client.id);
       const [services, gone, late] = entry.counters;
       expect(services.counterId).toBe(counters[0].id);
-      expect(sorted(services.serviceIds)).toEqual(sorted([w.massage.id, w.pedicure.id]));
+      expect(sorted(services.serviceIds)).toEqual(
+        sorted([w.massage.id, w.pedicure.id]),
+      );
       expect(gone.serviceIds).toEqual([]);
       expect(late.serviceIds).toEqual([w.manicure.id]);
       expect(entry.levelIds).toEqual([w.top.id]);
@@ -370,8 +424,16 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
       const w = await world(tx);
       const lines = [{ title: 'Massage', services: [{ id: w.massage.id }] }];
       const mode = AbonementCounterMode.PER_SERVICE;
-      const later = await w.sell({ counterMode: mode, lines, issuedAt: new Date('2026-12-03T10:00:00.000Z') });
-      const earlier = await w.sell({ counterMode: mode, lines, issuedAt: new Date('2026-12-02T10:00:00.000Z') });
+      const later = await w.sell({
+        counterMode: mode,
+        lines,
+        issuedAt: new Date('2026-12-03T10:00:00.000Z'),
+      });
+      const earlier = await w.sell({
+        counterMode: mode,
+        lines,
+        issuedAt: new Date('2026-12-02T10:00:00.000Z'),
+      });
       for (const status of [
         LoyaltyAccountStatus.USED,
         LoyaltyAccountStatus.EXPIRED,
@@ -387,7 +449,9 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
         },
       });
       await w.sell({ counterMode: mode, lines, forClient: otherClient });
-      const otherBrand = await tx.brand.create({ data: { name: 'abonement-coverage other' } });
+      const otherBrand = await tx.brand.create({
+        data: { name: 'abonement-coverage other' },
+      });
       const strangerOfBrand = await tx.client.create({
         data: {
           brandId: otherBrand.id,
@@ -404,9 +468,13 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
         later.account.id,
       ]);
       expect(
-        (await w.coverage.abonementsFor(w.brand.id, otherClient.id)).map((entry) => entry.accountId),
+        (await w.coverage.abonementsFor(w.brand.id, otherClient.id)).map(
+          (entry) => entry.accountId,
+        ),
       ).toHaveLength(1);
-      expect(await w.coverage.abonementsFor(otherBrand.id, w.client.id)).toEqual([]);
+      expect(
+        await w.coverage.abonementsFor(otherBrand.id, w.client.id),
+      ).toEqual([]);
       expect(
         (await w.coverage.abonementsFor(otherBrand.id, strangerOfBrand.id)).map(
           (entry) => entry.accountId,
@@ -482,13 +550,22 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
       await w.hold(account.id, counters[0].id, w.massage.id);
       await w.hold(account.id, counters[1].id, w.manicure.id);
 
-      const reserved = async (options: { excludeBookingId?: string; tx?: typeof tx }) => {
-        const [entry] = await w.coverage.abonementsFor(w.brand.id, w.client.id, options);
+      const reserved = async (options: {
+        excludeBookingId?: string;
+        tx?: typeof tx;
+      }) => {
+        const [entry] = await w.coverage.abonementsFor(
+          w.brand.id,
+          w.client.id,
+          options,
+        );
         return entry.counters.map((counter) => counter.reserved);
       };
       expect(await reserved({})).toEqual([2, 1]);
       expect(await reserved({ tx })).toEqual([2, 1]);
-      expect(await reserved({ excludeBookingId: first.id, tx })).toEqual([1, 1]);
+      expect(await reserved({ excludeBookingId: first.id, tx })).toEqual([
+        1, 1,
+      ]);
     });
   });
 });

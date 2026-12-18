@@ -1,8 +1,4 @@
-import {
-  BookingChannel,
-  BookingItem,
-  BookingStatus,
-} from '@prisma/client';
+import { BookingChannel, BookingItem, BookingStatus } from '@prisma/client';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { BookingFixtureOptions } from '../interfaces/booking-fixture-options.interface.js';
 import { bookingItemPrices } from './booking-item-prices.factory.js';
@@ -22,6 +18,7 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
   const startAt = overrides.startAt ?? new Date('2026-09-24T10:00:00Z');
   const endAt = overrides.endAt ?? new Date('2026-09-24T11:00:00Z');
   const defaultItem: BookingItem = {
+    staffKind: 'PERSON',
     id: `${id}-item-1`,
     bookingId: id,
     locationId,

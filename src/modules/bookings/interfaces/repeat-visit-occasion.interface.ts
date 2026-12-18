@@ -5,6 +5,7 @@ export interface RepeatVisitOccasion {
   /** The visit day in the zone of its location, YYYY-MM-DD. */
   visitDay: string;
   serviceId: string;
-  staffId: string;
+  /** First person line of the visit; null for a visit only on resources. */
+  staffId: string | null;
   intervalDays: number;
 }

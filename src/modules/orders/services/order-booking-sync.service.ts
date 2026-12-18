@@ -27,6 +27,7 @@ import {
   orderLineAdjustments,
   sameAdjustments,
 } from '../rules/order-price-adjustment.rules.js';
+import { bookingLineSeller } from '../rules/booking-line-seller.rules.js';
 import { draftAdditionChanges } from '../utils/draft-addition-changes.js';
 import { orderItemSnapshot } from '../utils/order-item-snapshot.js';
 import { serviceLineState } from '../utils/service-line-state.js';
@@ -386,8 +387,7 @@ export class OrderBookingSyncService {
       lineSubtotal: price.lineSubtotal,
       discountTotal: price.discountTotal,
       lineTotal: price.lineTotal,
-      sellerStaffId: item.staffId,
-      sellerName: item.staffName,
+      ...bookingLineSeller(item),
       confirmedAt,
       occurredAt: item.endAt,
     };

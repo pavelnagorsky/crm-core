@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { StaffKind } from '@prisma/client';
 import { StaffWithServiceCount } from '../interfaces/staff-with-service-count.interface.js';
 import { FileResponseDto } from '../../../shared/dto/file-response.dto.js';
 import { StaffStatus } from '../enums/staff-status.enum.js';
@@ -14,6 +15,9 @@ export class StaffResponseDto {
 
   @ApiProperty({ type: String })
   locationId: string;
+
+  @ApiProperty({ enum: StaffKind, enumName: 'StaffKind' })
+  kind: StaffKind;
 
   @ApiProperty({ type: String, nullable: true })
   userId: string | null;
@@ -124,6 +128,7 @@ export class StaffResponseDto {
     const dto = new StaffResponseDto();
     dto.id = staff.id;
     dto.locationId = staff.locationId;
+    dto.kind = staff.kind;
     dto.userId = staff.userId;
     dto.avatar = staff.avatarFile
       ? FileResponseDto.fromEntity(staff.avatarFile)

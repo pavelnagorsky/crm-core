@@ -15,6 +15,7 @@ import { StaffService } from '../../staff/services/staff.service.js';
 import { StaffReportData } from '../interfaces/staff-report-data.interface.js';
 import { StaffReportPeriod } from '../interfaces/staff-report-period.interface.js';
 import { StaffPerformanceService } from './staff-performance.service.js';
+import { StaffScope } from '../../staff/enums/staff-scope.enum.js';
 
 /** Queries in flight at once: one open tab must not take the whole connection pool. */
 const REPORT_QUERY_CONCURRENCY = 4;
@@ -38,7 +39,10 @@ export class StaffReportService {
     private readonly reviews: ReviewsFacade,
   ) {}
 
-  async read(locationId: string, dto: DashboardRangeDto): Promise<StaffReportData> {
+  async read(
+    locationId: string,
+    dto: DashboardRangeDto,
+  ): Promise<StaffReportData> {
     const range = await this.ranges.resolve(locationId, dto);
     const { brandId } = await this.locations.findById(locationId);
     const brandLocations = await this.locations.listByBrand(brandId);
@@ -55,27 +59,40 @@ export class StaffReportService {
     const lastDay = (window: Window) =>
       TimeUtils.zonedDateStr(new Date(window.to.getTime() - 1), range.timezone);
 
-    const [performance, currentData, previousData, services, products, members] =
-      await allLimited(
-        [
-          () =>
-            this.performance.get(locationId, {
-              from: TimeUtils.zonedDateStr(range.from, range.timezone),
-              to: lastDay(current),
-              compare: range.compareWithPrevious,
-            }),
-          () => this.period(locationId, scope, range.timezone, current),
-          () =>
-            previous
-              ? this.period(locationId, scope, range.timezone, previous)
-              : Promise.resolve(undefined),
-          () =>
-            this.bookings.serviceRevenueByStaff({ locationIds: [locationId], ...current }),
-          () => this.orders.productSalesByStaff({ locationIds: [locationId], ...current }),
-          () => this.staff.listInLocation(locationId),
-        ],
-        REPORT_QUERY_CONCURRENCY,
-      );
+    const [
+      performance,
+      currentData,
+      previousData,
+      services,
+      products,
+      members,
+    ] = await allLimited(
+      [
+        () =>
+          this.performance.get(locationId, {
+            from: TimeUtils.zonedDateStr(range.from, range.timezone),
+            to: lastDay(current),
+            compare: range.compareWithPrevious,
+          }),
+        () => this.period(locationId, scope, range.timezone, current),
+        () =>
+          previous
+            ? this.period(locationId, scope, range.timezone, previous)
+            : Promise.resolve(undefined),
+        () =>
+          this.bookings.serviceRevenueByStaff({
+            locationIds: [locationId],
+            ...current,
+          }),
+        () =>
+          this.orders.productSalesByStaff({
+            locationIds: [locationId],
+            ...current,
+          }),
+        () => this.staff.listInLocation(locationId, StaffScope.PEOPLE),
+      ],
+      REPORT_QUERY_CONCURRENCY,
+    );
     const staffIds = [
       ...new Set([
         ...performance.rows.map((row) => row.staffId),

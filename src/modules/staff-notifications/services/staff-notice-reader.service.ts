@@ -35,6 +35,7 @@ export class StaffNoticeReader {
       items: row.items.map((item) => ({
         staffId: item.staffId,
         staffName: item.staffName,
+        staffKind: item.staffKind,
         staffUserId: item.staffUserId,
         serviceId: item.serviceId,
         serviceTitle: item.serviceTitle,

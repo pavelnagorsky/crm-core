@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { BookingStatus, Prisma } from '@prisma/client';
+import { BookingStatus, Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
+import { bookingItemKindSql } from '../rules/booking-item-kind.sql.js';
 import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ClientBookingTouch } from '../../interfaces/client-booking-touch.interface.js';
@@ -25,7 +26,8 @@ export class ClientVisitReadService {
   /**
    * «Пора повторить» of the location for occasion days from `from` to `to`: visits whose service
    * with the shortest interval (the first one on a tie) comes due on one of those days, and the
-   * client has not been on that service since.
+   * client has not been on that service since. `staffId` is the first person line of the visit, null
+   * when the visit was only on resources.
    */
   async repeatOccasions(
     locationId: string,
@@ -42,7 +44,12 @@ export class ClientVisitReadService {
           b."startAt",
           to_char((b."startAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') AS "visitDay",
           bi."serviceId",
-          bi."staffId",
+          (
+            SELECT pi."staffId" FROM "BookingItem" pi
+            WHERE pi."bookingId" = b."id" AND ${bookingItemKindSql('pi', StaffKind.PERSON)}
+            ORDER BY pi."sortOrder", pi."id"
+            LIMIT 1
+          ) AS "staffId",
           s."repeatIntervalDays"::int AS "intervalDays"
         FROM "Booking" b
         JOIN "BookingItem" bi ON bi."bookingId" = b."id"
@@ -113,7 +120,7 @@ export class ClientVisitReadService {
     if (!bookingIds.length) return new Map();
     const rows = await this.db.bookingItem.findMany({
       where: { bookingId: { in: [...bookingIds] } },
-      select: { bookingId: true, serviceId: true, serviceTitle: true, staffId: true, staffName: true },
+      select: { bookingId: true, serviceId: true, serviceTitle: true, staffId: true, staffName: true, staffKind: true },
       orderBy: [{ bookingId: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }],
     });
     const result = new Map<string, VisitItemName[]>();
@@ -139,12 +146,12 @@ export class ClientVisitReadService {
     return new Map(rows.map((row) => [row.clientId, row.id]));
   }
 
-  /** Clients with a completed visit at these locations served by one of the staff. */
+  /** Clients with a completed visit at these locations served by one of the people (resources are not staff). */
   async clientsServedBy(
     locationIds: readonly string[],
     staffIds: readonly string[],
   ): Promise<Set<string>> {
-    return this.visitedWith(locationIds, Prisma.sql`bi."staffId"`, staffIds);
+    return this.visitedWith(locationIds, Prisma.sql`bi."staffId"`, staffIds, bookingItemKindSql('bi', StaffKind.PERSON));
   }
 
   /** Clients with a completed visit at these locations with one of the services. */
@@ -152,7 +159,7 @@ export class ClientVisitReadService {
     locationIds: readonly string[],
     serviceIds: readonly string[],
   ): Promise<Set<string>> {
-    return this.visitedWith(locationIds, Prisma.sql`bi."serviceId"`, serviceIds);
+    return this.visitedWith(locationIds, Prisma.sql`bi."serviceId"`, serviceIds, Prisma.sql`TRUE`);
   }
 
   /** Clients with a PENDING or CONFIRMED booking at these locations starting after `now`. */
@@ -221,6 +228,7 @@ export class ClientVisitReadService {
     locationIds: readonly string[],
     column: Prisma.Sql,
     ids: readonly string[],
+    lineCondition: Prisma.Sql,
   ): Promise<Set<string>> {
     if (!locationIds.length || !ids.length) return new Set();
     const rows = await this.db.$queryRaw<{ clientId: string }[]>`
@@ -230,6 +238,7 @@ export class ClientVisitReadService {
       WHERE b."locationId" IN (${Prisma.join([...locationIds])})
         AND ${COMPLETED_VISIT}
         AND ${column} IN (${Prisma.join([...ids])})
+        AND ${lineCondition}
     `;
     return new Set(rows.map((row) => row.clientId));
   }

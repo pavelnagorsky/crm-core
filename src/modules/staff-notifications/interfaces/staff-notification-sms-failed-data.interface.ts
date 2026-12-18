@@ -7,6 +7,7 @@ export interface StaffNotificationSmsFailedData {
   clientName: string | null;
   serviceTitle: string | null;
   staffName: string | null;
+  resourceName: string | null;
   startAt: string;
   endAt: string;
 }

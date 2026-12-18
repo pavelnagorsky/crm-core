@@ -145,10 +145,11 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
       },
     });
     const anna = await tx.staff.create({
-      data: { locationId: location.id, name: 'Анна' },
+      data: { kind: 'PERSON', locationId: location.id, name: 'Анна' },
     });
     const service = await tx.service.create({
       data: {
+        performerKind: 'PERSON',
         locationId: location.id,
         title: 'Стрижка',
         price: 50,
@@ -167,7 +168,7 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
     const endAt = new Date(startAt.getTime() + 3_600_000);
     const booking = await tx.booking.create({
       data: {
-          number: Math.floor(Math.random() * 1000000000) + 1,
+        number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         startAt,
         endAt,
@@ -177,6 +178,7 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
         clientLastName: 'Тест',
         items: {
           create: {
+            staffKind: 'PERSON',
             locationId: location.id,
             serviceId: service.id,
             staffId: anna.id,
@@ -285,7 +287,10 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
         (current) =>
           tx.booking.update({
             where: { id: bookingId },
-            data: repricing.bookingWrite(null, bookingPricePatches(current, dto)),
+            data: repricing.bookingWrite(
+              null,
+              bookingPricePatches(current, dto),
+            ),
           }),
       );
 
@@ -311,7 +316,9 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
           tx,
           bookingId,
           async (current) =>
-            action === 'cancel' ? drafts.cancel(current) : drafts.delete(current),
+            action === 'cancel'
+              ? drafts.cancel(current)
+              : drafts.delete(current),
           (current) =>
             tx.booking.update({
               where: { id: current.id },

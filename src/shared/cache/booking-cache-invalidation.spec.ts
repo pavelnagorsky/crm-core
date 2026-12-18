@@ -45,6 +45,7 @@ describe('Cache invalidation through domain writes', () => {
         update: vi.fn(async () => row),
       },
       staffService: {
+        count: vi.fn().mockResolvedValue(1),
         deleteMany: vi.fn(async () => ({ count: 1 })),
         createMany: vi.fn(async () => {
           serviceIds = ['new'];
@@ -65,6 +66,7 @@ describe('Cache invalidation through domain writes', () => {
       {} as never,
       cache,
       createBillingFacadeStub(),
+      {} as never,
     );
     expect(
       (await staff.listActiveWithServices('location'))[0].staffServices,
@@ -110,8 +112,14 @@ describe('Cache invalidation through domain writes', () => {
         work(db),
       ),
     };
-    const locations = { getBookingSettings: async () => ({ brandId: 'brand' }) };
-    const products = new ProductsService(db as never, locations as never, cache);
+    const locations = {
+      getBookingSettings: async () => ({ brandId: 'brand' }),
+    };
+    const products = new ProductsService(
+      db as never,
+      locations as never,
+      cache,
+    );
     const audit = new ProductAuditService({ publish: vi.fn() } as never);
     const catalog = new ProductCatalogService(
       db as never,
@@ -171,7 +179,11 @@ describe('Cache invalidation through domain writes', () => {
       getBookingSettings: async () => ({ brandId: 'brand' }),
       findById: async () => ({ brandId: 'brand', currency: 'BYN' }),
     };
-    const products = new ProductsService(db as never, locations as never, cache);
+    const products = new ProductsService(
+      db as never,
+      locations as never,
+      cache,
+    );
     const audit = new ProductAuditService({ publish: vi.fn() } as never);
     const catalog = new ProductCatalogService(
       db as never,
@@ -254,6 +266,7 @@ describe('Cache invalidation through domain writes', () => {
       locations as never,
       cache,
       { publish: vi.fn() } as never,
+      {} as never,
     );
     await catalog.loadForBooking('location');
     await writes.update('location', 'service', { price: '25' }, actor);

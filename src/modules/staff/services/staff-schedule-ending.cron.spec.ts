@@ -1,4 +1,4 @@
-import { ServiceStatus, StaffStatus } from '@prisma/client';
+import { ServiceStatus, StaffKind, StaffStatus } from '@prisma/client';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
 import { StaffScheduleEnding } from '../events/staff.events.js';
 import { StaffScheduleEndingCron } from './staff-schedule-ending.cron.js';
@@ -49,6 +49,7 @@ describe('StaffScheduleEndingCron', () => {
     const { where, select } = db.staff.findMany.mock.calls[0][0];
     expect(where).toMatchObject({
       status: StaffStatus.ACTIVE,
+      kind: StaffKind.PERSON,
       location: { deletedAt: null, brand: { deletedAt: null } },
       staffServices: { some: { service: { status: ServiceStatus.ACTIVE } } },
       shifts: {

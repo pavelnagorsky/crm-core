@@ -26,6 +26,7 @@ function item(
     locationId: 'biz',
     serviceId: id,
     staffId: 'anna',
+    staffKind: 'PERSON',
     sortOrder: from,
     stage: 0,
     clientShare: true,
@@ -61,7 +62,13 @@ function visit(
 }
 
 const wash: ComposedAddition = {
-  service: { id: 'wash', title: 'Мытьё', durationMinutes: 20, bufferMinutes: 10 },
+  staffKind: 'PERSON',
+  service: {
+    id: 'wash',
+    title: 'Мытьё',
+    durationMinutes: 20,
+    bufferMinutes: 10,
+  },
   staffId: 'anna',
   staffName: 'Anna',
 };
@@ -83,7 +90,11 @@ describe('booking composition (R13)', () => {
       [wash],
     );
     const added = result.items.find(isNewItem)!;
-    expect(added).toMatchObject({ startAt: at(120), endAt: at(150), sortOrder: 61 });
+    expect(added).toMatchObject({
+      startAt: at(120),
+      endAt: at(150),
+      sortOrder: 61,
+    });
     expect([...result.pricedIds]).toEqual([added.id]);
   });
 
@@ -102,11 +113,17 @@ describe('booking composition (R13)', () => {
 
   it('closes up a sequential visit after a removal', () => {
     const result = composeBookingItems(
-      visit([item('cut', 0, 60), item('color', 60, 120), item('dry', 120, 150)]),
+      visit([
+        item('cut', 0, 60),
+        item('color', 60, 120),
+        item('dry', 120, 150),
+      ]),
       ['color'],
       [],
     );
-    expect(result.items.map((kept) => [kept.id, kept.startAt, kept.endAt])).toEqual([
+    expect(
+      result.items.map((kept) => [kept.id, kept.startAt, kept.endAt]),
+    ).toEqual([
       ['cut', at(0), at(60)],
       ['dry', at(60), at(90)],
     ]);
@@ -116,7 +133,12 @@ describe('booking composition (R13)', () => {
   it('closes up the stages when a removal empties one', () => {
     const result = composeBookingItems(
       visit(
-        [item('cut', 0, 60), item('color', 0, 90), item('dry', 90, 120), item('wash', 120, 150)],
+        [
+          item('cut', 0, 60),
+          item('color', 0, 90),
+          item('dry', 90, 120),
+          item('wash', 120, 150),
+        ],
         {},
         [0, 0, 1, 2],
       ),
@@ -124,7 +146,12 @@ describe('booking composition (R13)', () => {
       [],
     );
     expect(
-      result.items.map((kept) => [kept.id, kept.stage, kept.startAt, kept.endAt]),
+      result.items.map((kept) => [
+        kept.id,
+        kept.stage,
+        kept.startAt,
+        kept.endAt,
+      ]),
     ).toEqual([
       ['cut', 0, at(0), at(60)],
       ['color', 0, at(0), at(90)],
@@ -139,30 +166,50 @@ describe('booking composition (R13)', () => {
       [wash],
     );
     expect(result.items).toHaveLength(1);
-    expect(result.items[0]).toMatchObject({ serviceId: 'wash', startAt: at(0) });
+    expect(result.items[0]).toMatchObject({
+      serviceId: 'wash',
+      startAt: at(0),
+    });
   });
 
   it('keeps at least one service', () => {
-    expect(code(() => composeBookingItems(visit([item('cut', 0, 60)]), ['cut'], []))).toBe(
-      ErrorCode.BOOKING_ITEMS_REQUIRED.code,
-    );
+    expect(
+      code(() => composeBookingItems(visit([item('cut', 0, 60)]), ['cut'], [])),
+    ).toBe(ErrorCode.BOOKING_ITEMS_REQUIRED.code);
   });
 
-  it.each([BookingStatus.CANCELLED, BookingStatus.NO_SHOW])('refuses a %s visit', (status) => {
-    expect(
-      code(() => composeBookingItems(visit([item('cut', 0, 60)], { status }), [], [wash])),
-    ).toBe(ErrorCode.BOOKING_COMPOSITION_LOCKED.code);
-  });
+  it.each([BookingStatus.CANCELLED, BookingStatus.NO_SHOW])(
+    'refuses a %s visit',
+    (status) => {
+      expect(
+        code(() =>
+          composeBookingItems(
+            visit([item('cut', 0, 60)], { status }),
+            [],
+            [wash],
+          ),
+        ),
+      ).toBe(ErrorCode.BOOKING_COMPOSITION_LOCKED.code);
+    },
+  );
 
   it('refuses an unknown item', () => {
-    expect(code(() => composeBookingItems(visit([item('cut', 0, 60)]), ['x'], [wash]))).toBe(
-      ErrorCode.BOOKING_ITEM_NOT_FOUND.code,
-    );
+    expect(
+      code(() =>
+        composeBookingItems(visit([item('cut', 0, 60)]), ['x'], [wash]),
+      ),
+    ).toBe(ErrorCode.BOOKING_ITEM_NOT_FOUND.code);
   });
 
   it('refuses a completed service written off an abonement', () => {
     const old = visit(
-      [item('cut', 0, 60, { abonementCounterId: 'counter', abonementAccountId: 'acc' }), item('dry', 60, 90)],
+      [
+        item('cut', 0, 60, {
+          abonementCounterId: 'counter',
+          abonementAccountId: 'acc',
+        }),
+        item('dry', 60, 90),
+      ],
       { status: BookingStatus.COMPLETED },
     );
     expect(code(() => composeBookingItems(old, ['cut'], []))).toBe(
@@ -172,7 +219,9 @@ describe('booking composition (R13)', () => {
 
   describe('a bundle visit', () => {
     const bundle = (extra: BookingItem[] = []) =>
-      visit([item('cut', 0, 60), item('color', 60, 120), ...extra], { bundleId: 'bundle' });
+      visit([item('cut', 0, 60), item('color', 60, 120), ...extra], {
+        bundleId: 'bundle',
+      });
 
     it('keeps the bundle and adds a separate service', () => {
       const result = composeBookingItems(bundle(), [], [wash]);
@@ -187,7 +236,11 @@ describe('booking composition (R13)', () => {
         ['color'],
         [],
       );
-      expect(result).toMatchObject({ bundleId: null, dissolved: true, unbundledIds: ['wash'] });
+      expect(result).toMatchObject({
+        bundleId: null,
+        dissolved: true,
+        unbundledIds: ['wash'],
+      });
       expect([...result.pricedIds]).toEqual(['cut']);
       expect(result.items.every((kept) => !kept.outsideBundle)).toBe(true);
     });
@@ -213,7 +266,10 @@ describe('booking composition (R13)', () => {
   });
 
   it('an added service goes to the master of the visit unless named', () => {
-    const old = visit([item('cut', 0, 60), item('color', 60, 120, { staffId: 'boris' })]);
+    const old = visit([
+      item('cut', 0, 60),
+      item('color', 60, 120, { staffId: 'boris' }),
+    ]);
     expect(addedItemStaffId(old, [], undefined)).toBe('boris');
     expect(addedItemStaffId(old, ['color'], undefined)).toBe('anna');
     expect(addedItemStaffId(old, ['cut', 'color'], undefined)).toBe('boris');

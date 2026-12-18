@@ -1,4 +1,4 @@
-import { BookingStatus, StaffNotificationKind } from '@prisma/client';
+import { BookingStatus, StaffNotificationKind, StaffKind } from '@prisma/client';
 import {
   decodeStaffNotificationCursor,
   encodeStaffNotificationCursor,
@@ -34,6 +34,7 @@ describe('bookingData', () => {
             {
               staffId: 's1',
               staffName: 'Ольга',
+              staffKind: StaffKind.PERSON,
               staffUserId: 'olga',
               serviceId: 'a',
               serviceTitle: 'Стрижка',
@@ -42,6 +43,7 @@ describe('bookingData', () => {
             {
               staffId: 's1',
               staffName: 'Ольга',
+              staffKind: StaffKind.PERSON,
               staffUserId: 'olga',
               serviceId: 'b',
               serviceTitle: 'Укладка',
@@ -56,15 +58,46 @@ describe('bookingData', () => {
       clientName: 'Анна К.',
       serviceTitle: 'Стрижка, Укладка',
       staffName: 'Ольга',
+      resourceName: null,
       startAt: '2026-12-05T10:00:00.000Z',
       endAt: '2026-12-05T11:00:00.000Z',
       previousStartAt: '2026-12-05T09:00:00.000Z',
     });
   });
+  it('names people and resources apart', () => {
+    const line = (staffName: string, staffKind: StaffKind) => ({
+      staffId: staffName,
+      staffName,
+      staffKind,
+      staffUserId: null,
+      serviceId: 'a',
+      serviceTitle: 'Аренда',
+      stage: 0,
+    });
+    const data = bookingData(StaffNotificationKind.BOOKING_CREATED, {
+      id: 'b1',
+      locationId: 'loc',
+      status: BookingStatus.CONFIRMED,
+      deleted: false,
+      startAt: new Date('2026-12-05T10:00:00Z'),
+      endAt: new Date('2026-12-05T11:00:00Z'),
+      clientFirstName: 'Анна',
+      clientLastName: 'Козлова',
+      items: [
+        line('Ольга', StaffKind.PERSON),
+        line('Пул 3', StaffKind.RESOURCE),
+        line('Пул 4', StaffKind.RESOURCE),
+      ],
+    });
+    expect(data.staffName).toBe('Ольга');
+    expect(data.resourceName).toBe('Пул 3, Пул 4');
+  });
+
   it('names the people of a company next to the service', () => {
     const line = (staffId: string) => ({
       staffId,
       staffName: staffId,
+      staffKind: StaffKind.PERSON,
       staffUserId: null,
       serviceId: 'a',
       serviceTitle: 'Маникюр',

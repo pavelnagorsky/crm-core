@@ -36,6 +36,7 @@ function item(
   customPrice: string | null = null,
 ): BookingItemWithAdjustments {
   return {
+    staffKind: 'PERSON',
     id: 'item-1',
     bookingId: 'booking-1',
     locationId: 'location-1',
@@ -164,7 +165,10 @@ describe('Booking item price layers in responses', () => {
 
     it('a custom price shows no discount', () => {
       expect(
-        ClientBookingItemResponseDto.fromBookingItem(item([promotion], '45'), new Map()),
+        ClientBookingItemResponseDto.fromBookingItem(
+          item([promotion], '45'),
+          new Map(),
+        ),
       ).toMatchObject({ price: '45.00', listPrice: null, discount: null });
     });
   });

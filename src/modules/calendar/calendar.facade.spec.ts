@@ -13,6 +13,7 @@ import {
   CalendarEvent,
   CalendarEventRepeatType,
   CalendarEventType,
+  StaffKind,
 } from '@prisma/client';
 import { DatabaseService } from '../../database/database.service.js';
 import { TimeUtils } from '../../shared/time/time.utils.js';
@@ -737,8 +738,8 @@ describe('CalendarFacade.getCalendar', () => {
       },
     ]);
     staff.listActiveWithServices.mockResolvedValue([
-      { id: 'artur', staffServices: [] },
-      { id: 'david', staffServices: [] },
+      { id: 'artur', kind: StaffKind.RESOURCE, staffServices: [] },
+      { id: 'david', kind: StaffKind.PERSON, staffServices: [] },
     ]);
 
     const all = await getCalendar({ from: '2026-11-20', to: '2026-11-20' });
@@ -746,6 +747,7 @@ describe('CalendarFacade.getCalendar', () => {
     expect(all.staffClosedTime).toEqual([
       {
         staffId: 'artur',
+        kind: StaffKind.RESOURCE,
         date: '2026-11-20',
         startTime: '10:00',
         endTime: '21:00',

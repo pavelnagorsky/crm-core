@@ -18,6 +18,7 @@ function context(
     locationName: null,
     timezone: 'Europe/Minsk',
     frontendDomain: 'https://app.example.com',
+    resourceLabel: 'Стол',
     ...overrides,
   };
 }

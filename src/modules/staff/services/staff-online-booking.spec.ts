@@ -1,4 +1,4 @@
-import { StaffStatus } from '@prisma/client';
+import { StaffKind, StaffStatus } from '@prisma/client';
 import { createBillingFacadeStub } from '../../billing/testing/billing-facade.stub.js';
 import { StaffService } from './staff.service.js';
 
@@ -20,6 +20,7 @@ function setup() {
     {} as never,
     { getOrLoad } as never,
     createBillingFacadeStub(),
+    {} as never,
   );
   return { service, staffFindMany, shiftFindMany, getOrLoad };
 }
@@ -76,10 +77,11 @@ describe('StaffService.listScheduleFlags', () => {
   // 2026-12-09 is a Wednesday, the week is 7-13 December.
   const now = new Date('2026-12-09T08:00:00Z');
   const members = [
-    { id: 'a', status: StaffStatus.ACTIVE },
-    { id: 'b', status: StaffStatus.ACTIVE },
-    { id: 'c', status: StaffStatus.ACTIVE },
-    { id: 'off', status: StaffStatus.INACTIVE },
+    { id: 'a', status: StaffStatus.ACTIVE, kind: StaffKind.PERSON },
+    { id: 'b', status: StaffStatus.ACTIVE, kind: StaffKind.PERSON },
+    { id: 'c', status: StaffStatus.ACTIVE, kind: StaffKind.PERSON },
+    { id: 'off', status: StaffStatus.INACTIVE, kind: StaffKind.PERSON },
+    { id: 'table', status: StaffStatus.ACTIVE, kind: StaffKind.RESOURCE },
   ];
 
   it('flags no shifts this week and a schedule that ends within 7 days, with one shift query', async () => {
@@ -115,6 +117,11 @@ describe('StaffService.listScheduleFlags', () => {
       noShiftsThisWeek: false,
       scheduleEndsOn: null,
     });
+    // A resource is not asked about and gets no warning.
+    expect(flags.get('table')).toEqual({
+      noShiftsThisWeek: false,
+      scheduleEndsOn: null,
+    });
   });
 
   it('counts the week by the location day, not by UTC', async () => {
@@ -135,7 +142,7 @@ describe('StaffService.listScheduleFlags', () => {
     const { service, shiftFindMany } = setup();
     const flags = await service.listScheduleFlags(
       'loc-1',
-      [{ id: 'off', status: StaffStatus.INACTIVE }],
+      [{ id: 'off', status: StaffStatus.INACTIVE, kind: StaffKind.PERSON }],
       now,
     );
     expect(shiftFindMany).not.toHaveBeenCalled();
