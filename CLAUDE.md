@@ -40,6 +40,8 @@ Emails and SMS to salon clients speak in the salon's voice: friendly, confident 
 - No promises the product does not keep.
 - No CAPS, at most one «!» per message.
 
+Templates follow the feature: a change that renames, removes or adds a field or concept updates in the same commit every template that shows it - audit `src/modules/audit/templates/ru/*.hbs` and their payloads, client SMS and emails, staff notifications, mailings, Swagger texts and `docs/*.md`. A stale template is never a "deliberately left" item.
+
 Money: in emails and SMS to clients a whole amount has no kopecks («45 BYN») and a fractional one has two digits («45,50 BYN»). Staff-facing text (audit, exports, reports) always shows two digits. Use the shared formatters in `src/shared/money/money.utils.ts`, never ad hoc `toFixed`.
 
 ## Regular expressions
