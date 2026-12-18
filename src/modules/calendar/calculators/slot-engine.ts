@@ -177,8 +177,8 @@ export class SlotEngine {
     if (!shift) {
       conflicts.push({ reason: SlotConflictReason.NO_SHIFT, start, end });
     } else {
-      const shiftStart = TimeUtils.timeToMinutes(shift.startTime);
-      const shiftEnd = TimeUtils.timeToMinutes(shift.endTime);
+      const shiftStart = shift.startMinute;
+      const shiftEnd = shift.endMinute;
       if (start < shiftStart)
         conflicts.push({
           reason: SlotConflictReason.OUTSIDE_SCHEDULE,
@@ -215,8 +215,8 @@ export class SlotEngine {
     const shift = window.shifts.get(staffId)?.get(date);
     if (!shift) return null;
     return {
-      start: TimeUtils.timeToMinutes(shift.startTime),
-      end: TimeUtils.timeToMinutes(shift.endTime),
+      start: shift.startMinute,
+      end: shift.endMinute,
       busy: [
         ...(window.bookings.get(staffId)?.get(date) ?? []),
         ...(window.blocks.get(staffId)?.get(date) ?? []),

@@ -52,7 +52,6 @@ import {
   STAFF_BOOKING_DIRECTORY_CACHE,
   STAFF_BOOKING_SELECT,
 } from '../cache/staff-booking-directory.cache.js';
-import { STAFF_SCHEDULE_CACHE } from '../cache/staff-schedule.cache.js';
 import { ChangeStaffStatusDto } from '../dto/change-staff-status.dto.js';
 import { CreateStaffDto } from '../dto/create-staff.dto.js';
 import { GetShiftsRequestDto } from '../dto/get-shifts-request.dto.js';
@@ -87,7 +86,6 @@ import { StaffAssignmentRow } from '../interfaces/staff-assignment-row.interface
 import { StaffPersonalPriceRow } from '../interfaces/staff-personal-price-row.interface.js';
 import { StaffServicePriceRow } from '../interfaces/staff-service-price-row.interface.js';
 import { StaffServicePrices } from '../interfaces/staff-service-prices.interface.js';
-import { StaffScheduleSnapshot } from '../interfaces/staff-schedule-snapshot.interface.js';
 import { StaffWithAvatar } from '../interfaces/staff-with-avatar.interface.js';
 import { StaffWithServiceCount } from '../interfaces/staff-with-service-count.interface.js';
 import { StaffSetupFacts } from '../interfaces/staff-setup-facts.interface.js';
@@ -259,36 +257,48 @@ export class StaffService {
       location: ACTIVE_LOCATION_WHERE,
       status: StaffStatus.ACTIVE,
     };
-    const [activeCount, withServicesCount, withPhotoCount, lastShift] =
-      await Promise.all([
-        this.db.staff.count({ where: active }),
-        this.db.staff.count({
-          where: {
-            ...active,
-            staffServices: {
-              some: { service: { status: ServiceStatus.ACTIVE } },
-            },
-          },
-        }),
-        this.db.staff.count({
-          where: { ...active, avatarFileId: { not: null } },
-        }),
-        this.db.staffShift.findFirst({
-          where: { staff: active, date: { gte: TimeUtils.dateOnly(today) } },
-          orderBy: { date: 'desc' },
-          select: { date: true },
-        }),
-      ]);
+    const people = { ...active, ...staffScopeWhere(StaffScope.PEOPLE) };
+    const resources = { ...active, ...staffScopeWhere(StaffScope.RESOURCES) };
+    const withServices = {
+      staffServices: { some: { service: { status: ServiceStatus.ACTIVE } } },
+    };
+    const [
+      peopleCount,
+      peopleWithServices,
+      peopleWithPhoto,
+      lastShift,
+      resourceCount,
+      resourcesWithServices,
+    ] = await Promise.all([
+      this.db.staff.count({ where: people }),
+      this.db.staff.count({ where: { ...people, ...withServices } }),
+      this.db.staff.count({
+        where: { ...people, avatarFileId: { not: null } },
+      }),
+      this.db.staffShift.findFirst({
+        where: { staff: people, date: { gte: TimeUtils.dateOnly(today) } },
+        orderBy: { date: 'desc' },
+        select: { date: true },
+      }),
+      this.db.staff.count({ where: resources }),
+      this.db.staff.count({ where: { ...resources, ...withServices } }),
+    ]);
     return {
-      activeCount,
-      withServicesCount,
-      withPhotoCount,
-      lastShiftDate: lastShift ? TimeUtils.dateOnlyStr(lastShift.date) : null,
+      people: {
+        activeCount: peopleCount,
+        withServicesCount: peopleWithServices,
+        withPhotoCount: peopleWithPhoto,
+        lastShiftDate: lastShift ? TimeUtils.dateOnlyStr(lastShift.date) : null,
+      },
+      resources: {
+        activeCount: resourceCount,
+        withServicesCount: resourcesWithServices,
+      },
     };
   }
 
   /**
-   * The locations with an active staff member's shift on or after the location's own today
+   * The locations with an own shift of an active performer on or after the location's own today
    * (`todayByLocation`: location id -> its date string).
    */
   async locationIdsWithShiftsFrom(
@@ -304,6 +314,25 @@ export class StaffService {
           locationId,
           shifts: { some: { date: { gte: TimeUtils.dateOnly(today) } } },
         })),
+      },
+      distinct: ['locationId'],
+      select: { locationId: true },
+    });
+    return new Set(rows.map((row) => row.locationId));
+  }
+
+  /** The locations with an active resource that has an active service: it works by the location hours. */
+  async locationIdsWithBookableResources(
+    locationIds: readonly string[],
+  ): Promise<Set<string>> {
+    if (locationIds.length === 0) return new Set();
+    const rows = await this.db.staff.findMany({
+      where: {
+        locationId: { in: [...locationIds] },
+        location: ACTIVE_LOCATION_WHERE,
+        status: StaffStatus.ACTIVE,
+        ...staffScopeWhere(StaffScope.RESOURCES),
+        staffServices: { some: { service: { status: ServiceStatus.ACTIVE } } },
       },
       distinct: ['locationId'],
       select: { locationId: true },
@@ -477,129 +506,6 @@ export class StaffService {
     return new Map(
       names.map((name) => [name, byName.get(normalizeStaffName(name)) ?? []]),
     );
-  }
-
-  async listShiftsForAvailability(
-    locationId: string,
-    staffIds: string[],
-    from: Date,
-    to: Date,
-  ): Promise<StaffScheduleSnapshot['shifts']> {
-    if (!staffIds.length) return [];
-    if (!this.cache.enabled)
-      return this.loadAvailabilityShifts(locationId, from, to, staffIds);
-    const location = await this.locationService.getBookingSettings(locationId);
-    const { coveredFrom, coveredTo } = this.scheduleWindow(location);
-    const lastDate = TimeUtils.dateOnly(TimeUtils.dateOnlyStr(to));
-    if (from < coveredFrom || lastDate > coveredTo)
-      return this.loadAvailabilityShifts(locationId, from, to, staffIds);
-    const snapshot = await this.cache.getOrLoad(
-      STAFF_SCHEDULE_CACHE,
-      { locationId, brandId: location.brandId },
-      () => this.loadScheduleWindow(locationId),
-    );
-    if (from < snapshot.coveredFrom || lastDate > snapshot.coveredTo)
-      return this.loadAvailabilityShifts(locationId, from, to, staffIds);
-    const selected = new Set(staffIds);
-    return snapshot.shifts.filter(
-      (shift) =>
-        selected.has(shift.staffId) && shift.date >= from && shift.date <= to,
-    );
-  }
-
-  private scheduleWindow(location: {
-    timezone: string;
-    advanceBookingWindowDays: number;
-  }) {
-    const today = TimeUtils.zonedDateStr(new Date(), location.timezone);
-    const days = Math.max(1, location.advanceBookingWindowDays);
-    return {
-      coveredFrom: TimeUtils.dateOnly(today),
-      coveredTo: TimeUtils.dateOnly(TimeUtils.addDaysStr(today, days - 1)),
-    };
-  }
-
-  private async loadScheduleWindow(
-    locationId: string,
-  ): Promise<StaffScheduleSnapshot> {
-    const location = await this.locationService.getBookingSettings(locationId);
-    const { coveredFrom, coveredTo } = this.scheduleWindow(location);
-    const shifts = await this.loadAvailabilityShifts(
-      locationId,
-      coveredFrom,
-      coveredTo,
-    );
-    return {
-      timezone: location.timezone,
-      coveredFrom,
-      coveredTo,
-      shifts,
-    };
-  }
-
-  private loadAvailabilityShifts(
-    locationId: string,
-    from: Date,
-    to: Date,
-    staffIds?: string[],
-  ): Promise<StaffScheduleSnapshot['shifts']> {
-    return this.db.staffShift.findMany({
-      where: {
-        staff: {
-          locationId,
-          location: ACTIVE_LOCATION_WHERE,
-          status: StaffStatus.ACTIVE,
-        },
-        ...(staffIds ? { staffId: { in: staffIds } } : {}),
-        date: { gte: from, lte: to },
-      },
-      select: { staffId: true, date: true, startTime: true, endTime: true },
-      orderBy: [{ date: 'asc' }, { staffId: 'asc' }],
-    });
-  }
-
-  listShiftsInRange(
-    locationId: string,
-    from: Date,
-    to: Date,
-    staffIds?: string[],
-    tx?: Prisma.TransactionClient,
-  ): Promise<StaffShift[]> {
-    return (tx ?? this.db).staffShift.findMany({
-      where: {
-        staff: { location: ACTIVE_LOCATION_WHERE, locationId },
-        date: { gte: from, lte: to },
-        ...(staffIds?.length ? { staffId: { in: staffIds } } : {}),
-      },
-      orderBy: { date: 'asc' },
-    });
-  }
-
-  listShiftsForStaff(
-    staffIds: string[],
-    from: Date,
-    to: Date,
-    tx?: Prisma.TransactionClient,
-  ): Promise<StaffShift[]> {
-    if (staffIds.length === 0) return Promise.resolve([]);
-    return (tx ?? this.db).staffShift.findMany({
-      where: {
-        staff: { location: ACTIVE_LOCATION_WHERE },
-        staffId: { in: staffIds },
-        date: { gte: from, lte: to },
-      },
-      orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
-    });
-  }
-
-  findShiftForDate(
-    staffId: string,
-    date: Date,
-    tx?: Prisma.TransactionClient,
-  ): Promise<StaffShift | null> {
-    return (tx ?? this.db).staffShift.findFirst({
-      where: { staff: { location: ACTIVE_LOCATION_WHERE }, staffId, date },
-    });
   }
 
   /** The public booking: active staff shown in online booking. */
@@ -1829,8 +1735,8 @@ export class StaffService {
       data: dto.shifts.map((s) => ({
         staffId,
         date: new Date(s.date),
-        startTime: parseTime(s.startTime),
-        endTime: parseTime(s.endTime),
+        startMinute: TimeUtils.hhmmToMinutes(s.startTime),
+        endMinute: TimeUtils.hhmmToMinutes(s.endTime),
       })),
     });
 
@@ -1856,8 +1762,8 @@ export class StaffService {
   ): Promise<void> {
     const toItem = (shift: StaffShift) => ({
       date: TimeUtils.dateOnlyStr(shift.date),
-      startTime: shift.startTime.toISOString().slice(11, 16),
-      endTime: shift.endTime.toISOString().slice(11, 16),
+      startTime: TimeUtils.minutesToHHmm(shift.startMinute),
+      endTime: TimeUtils.minutesToHHmm(shift.endMinute),
     });
     await this.publisher.publish(tx, StaffShiftsUpdated, {
       locationId: staff.locationId,
@@ -1878,11 +1784,4 @@ export class StaffService {
       },
     });
   }
-}
-
-function parseTime(hhmm: string): Date {
-  const [h, m] = hhmm.split(':').map(Number);
-  const d = new Date(0);
-  d.setUTCHours(h, m, 0, 0);
-  return d;
 }

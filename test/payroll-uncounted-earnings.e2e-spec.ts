@@ -132,7 +132,6 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
     const staff = {
       listInLocation: (locationId: string) =>
         tx.staff.findMany({ where: { locationId } }),
-      listShiftsInRange: async () => [],
       namesByIds: async (ids: string[]) =>
         new Map(
           (await tx.staff.findMany({ where: { id: { in: ids } } })).map(
@@ -169,6 +168,7 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
         compensation,
         new PayrollCalculator(new EarningCalculator()),
         staff as never,
+        { listPeopleShifts: async () => [] } as never,
         locks,
       ),
       locks,

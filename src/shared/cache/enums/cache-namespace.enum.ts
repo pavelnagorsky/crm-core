@@ -1,9 +1,11 @@
 export enum CacheNamespace {
   BRAND_PROFILE = 'brand.profile',
   LOCATION_SETTINGS = 'location.settings',
+  LOCATION_HOURS = 'location.hours',
   SERVICE_CATALOG = 'services.catalog',
   STAFF_BOOKING_DIRECTORY = 'staff.booking-directory',
-  STAFF_SCHEDULE = 'staff.schedule',
+  // Shifts in minutes since 2026-12-18: a new name, so no replica reads a snapshot of TIME shifts.
+  STAFF_SCHEDULE = 'staff.schedule-minutes',
   PRICING_SNAPSHOT = 'pricing.snapshot',
   PROMOTION_USAGE = 'pricing.promotion-usage',
   BRAND_PRODUCT_CATALOG = 'products.brand-catalog',

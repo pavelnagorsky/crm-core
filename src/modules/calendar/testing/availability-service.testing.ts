@@ -5,12 +5,13 @@ import { CalendarAvailabilityService } from '../services/availability/calendar-a
 import { SlotSelectionService } from '../services/availability/slot-selection.service.js';
 
 /**
- * A real availability service over mocked reads, for unit specs. `occupancy` lists the
- * booking items (no visits by default).
+ * A real availability service over mocked reads, for unit specs. `schedule` gives the work of the
+ * staff (`effectiveShifts`), `occupancy` lists the booking items (no visits by default).
  */
 export function availabilityServiceOf(deps: {
   db: unknown;
   staff: unknown;
+  schedule: unknown;
   locations: unknown;
   catalog?: unknown;
   occupancy?: unknown;
@@ -28,7 +29,7 @@ export function availabilityServiceOf(deps: {
     ),
     new AvailabilityLoader(
       deps.db as never,
-      deps.staff as never,
+      deps.schedule as never,
       occupancy as never,
       new CalendarCalculator(),
     ),

@@ -1239,6 +1239,8 @@
         "serviceId": "service:haircut",
         "staffId": "staff:Вера",
         "sortOrder": 0,
+        "stage": 0,
+        "clientShare": true,
         "startAt": "<D>T15:30:00.000Z",
         "endAt": "<D>T16:30:00.000Z",
         "serviceTitle": "haircut",
@@ -1297,12 +1299,15 @@
         "abonementAccountId": null,
         "abonementCounterId": null,
         "abonementVisitPrice": null,
-        "staffName": "Вера"
+        "staffName": "Вера",
+        "staffKind": "PERSON"
       },
       {
         "serviceId": "service:coloring",
         "staffId": "staff:Борис",
         "sortOrder": 1,
+        "stage": 1,
+        "clientShare": true,
         "startAt": "<D>T16:30:00.000Z",
         "endAt": "<D>T17:30:00.000Z",
         "serviceTitle": "coloring",
@@ -1341,11 +1346,11 @@
         "abonementAccountId": null,
         "abonementCounterId": null,
         "abonementVisitPrice": null,
-        "staffName": "Борис"
+        "staffName": "Борис",
+        "staffKind": "PERSON"
       }
     ],
     "staffSelection": "SINGLE",
-    "executionMode": "SEQUENTIAL",
     "totalDuration": 120,
     "clientDuration": 120,
     "totalListPrice": "140",

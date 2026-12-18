@@ -202,10 +202,6 @@ export const ErrorCode = {
     code: 'BOOKING_STAFF_PARTY_CONFLICT',
     message: 'Several resources are picked by the system, not by the guest',
   },
-  LOCATION_HOURS_INVALID: {
-    code: 'LOCATION_HOURS_INVALID',
-    message: 'Location hours are invalid',
-  },
   STAFF_HAS_BOOKINGS: {
     code: 'STAFF_HAS_BOOKINGS',
     message:
@@ -459,6 +455,15 @@ export const ErrorCode = {
     code: 'LOCATION_FEATURES_INVALID',
     message:
       'Turn on booking to people or renting places; group classes need booking to people',
+  },
+  LOCATION_HOURS_INVALID: {
+    code: 'LOCATION_HOURS_INVALID',
+    message:
+      'Hours are invalid: a weekday twice, close not after open or past 24:00, dates out of order or in the past, or too many special hours',
+  },
+  LOCATION_HOURS_OVERRIDE_NOT_FOUND: {
+    code: 'LOCATION_HOURS_OVERRIDE_NOT_FOUND',
+    message: 'Special hours not found',
   },
   LOCATION_FEATURE_IN_USE: {
     code: 'LOCATION_FEATURE_IN_USE',

@@ -62,6 +62,7 @@ describe('LocationService locale and business type', () => {
     cache as never,
     events as never,
     createBillingFacadeStub(),
+    {} as never,
   );
 
   beforeEach(() => {

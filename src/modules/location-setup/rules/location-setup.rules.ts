@@ -3,6 +3,7 @@ import { PageReadinessStatus } from '../enums/page-readiness-status.enum.js';
 import { SetupRecommendationLevel } from '../enums/setup-recommendation-level.enum.js';
 import { SetupRecommendationStatus } from '../enums/setup-recommendation-status.enum.js';
 import { SetupRecommendation } from '../enums/setup-recommendation.enum.js';
+import { LocationPublicHours } from '../../location/hours/interfaces/location-public-hours.interface.js';
 import { LaunchStepFacts } from '../interfaces/launch-step-facts.interface.js';
 import { PageReadinessFacts } from '../interfaces/page-readiness-facts.interface.js';
 import { PageReadinessItem } from '../interfaces/page-readiness-item.interface.js';
@@ -20,12 +21,23 @@ export const RECOMMENDATION_LEVEL: Record<
   [SetupRecommendation.PAYROLL]: SetupRecommendationLevel.LOCATION,
 };
 
-/** The three steps before the first booking: a service, a staff member with a service, shifts. */
+/**
+ * The steps before the first booking: a service and someone to do it who works - a person with a service and shifts,
+ * or a resource with a service while the location has hours. A rental location without people needs no shifts.
+ */
 export function isLaunchReady(steps: LaunchStepFacts): boolean {
+  if (steps.servicesCount === 0) return false;
+  const peopleWork =
+    steps.staffWithServicesCount > 0 && steps.scheduleUntil !== null;
+  const resourcesWork = steps.resourcesWithServicesCount > 0 && steps.hasHours;
+  return peopleWork || resourcesWork;
+}
+
+/** Hours in the usual week or open special hours ahead. */
+export function hasLocationHours(hours: LocationPublicHours): boolean {
   return (
-    steps.servicesCount > 0 &&
-    steps.staffWithServicesCount > 0 &&
-    steps.scheduleUntil !== null
+    hours.week.length > 0 ||
+    hours.overrides.some((override) => override.days.length > 0)
   );
 }
 

@@ -12,9 +12,9 @@ function setup(
 ) {
   const shifts = ['anna', 'boris'].map((staffId) => ({
     staffId,
-    date: new Date(TODAY),
-    startTime: new Date('1970-01-01T09:00:00Z'),
-    endTime: new Date('1970-01-01T12:00:00Z'),
+    date: TODAY,
+    startMinute: 540,
+    endMinute: 720,
   }));
   const directory = vi.fn().mockResolvedValue(
     ['anna', 'boris'].map((id) => ({
@@ -26,8 +26,8 @@ function setup(
   const staff = {
     listActiveWithServices: directory,
     listOnlineWithServices: directory,
-    listShiftsForAvailability: vi.fn().mockResolvedValue(shifts),
   };
+  const schedule = { effectiveShifts: vi.fn().mockResolvedValue(shifts) };
   const db = {
     calendarEvent: {
       findMany: vi.fn().mockResolvedValue([
@@ -62,11 +62,12 @@ function setup(
   const service = availabilityServiceOf({
     db,
     staff,
+    schedule,
     locations,
     catalog,
     occupancy,
   });
-  return { service, staff, occupancy, locations };
+  return { service, staff, schedule, occupancy, locations };
 }
 
 describe('CalendarAvailabilityService.getPublicSlotOffers', () => {
@@ -149,39 +150,33 @@ describe('CalendarAvailabilityService public pages and days', () => {
   afterEach(() => vi.useRealTimers());
 
   it('reads the first 14 days of the window without from and to', async () => {
-    const { service, staff } = setup({ advanceBookingWindowDays: 90 });
+    const { service, schedule } = setup({ advanceBookingWindowDays: 90 });
 
     await service.getPublicSlotOffers('location-1', { serviceId: 'cut' });
 
-    const [, , from, to] = staff.listShiftsForAvailability.mock.calls[0];
-    expect([from, to]).toEqual([
-      new Date('2026-11-10T00:00:00Z'),
-      new Date('2026-11-23T00:00:00Z'),
-    ]);
+    const [, from, to] = schedule.effectiveShifts.mock.calls[0];
+    expect([from, to]).toEqual(['2026-11-10', '2026-11-23']);
   });
 
   it('clamps a page to the advance-booking window', async () => {
-    const { service, staff } = setup({ advanceBookingWindowDays: 20 });
+    const { service, schedule } = setup({ advanceBookingWindowDays: 20 });
 
     await service.getPublicSlotOffers(
       'location-1',
       { serviceId: 'cut' },
       { from: '2026-11-01', to: '2026-12-01' },
     );
-    const [, , from, to] = staff.listShiftsForAvailability.mock.calls[0];
-    expect([from, to]).toEqual([
-      new Date('2026-11-10T00:00:00Z'),
-      new Date('2026-11-29T00:00:00Z'),
-    ]);
+    const [, from, to] = schedule.effectiveShifts.mock.calls[0];
+    expect([from, to]).toEqual(['2026-11-10', '2026-11-29']);
 
-    staff.listShiftsForAvailability.mockClear();
+    schedule.effectiveShifts.mockClear();
     const outside = await service.getPublicSlotOffers(
       'location-1',
       { serviceId: 'cut' },
       { from: '2026-12-01', to: '2026-12-05' },
     );
     expect(outside.days).toEqual([]);
-    expect(staff.listShiftsForAvailability).not.toHaveBeenCalled();
+    expect(schedule.effectiveShifts).not.toHaveBeenCalled();
   });
 
   it('lists the days with time, without a fully booked day', async () => {

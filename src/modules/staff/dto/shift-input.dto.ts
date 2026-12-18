@@ -13,9 +13,13 @@ export class ShiftInputDto {
   })
   startTime: string;
 
-  @ApiProperty({ type: String, example: '18:00' })
-  @Matches(regularExpressions.time, {
-    message: 'endTime must be in HH:mm format',
+  @ApiProperty({
+    type: String,
+    example: '18:00',
+    description: 'HH:mm after startTime; 24:00 is the end of the day',
+  })
+  @Matches(regularExpressions.timeOrDayEnd, {
+    message: 'endTime must be in HH:mm format, up to 24:00',
   })
   endTime: string;
 }

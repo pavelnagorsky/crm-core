@@ -213,6 +213,7 @@ describe('Public booking setup products (HTTP)', () => {
               id: locationId,
               reviewsEnabled: false,
               brand: { name: 'Brand', logoFile: null },
+              hours: { week: [], overrides: [] },
             }),
             getBookingSettings: settings,
           },

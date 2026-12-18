@@ -1,3 +1,4 @@
+import { TimeUtils } from '../../../shared/time/time.utils.js';
 import {
   registerDecorator,
   ValidationArguments,
@@ -20,7 +21,11 @@ export function ShiftTimesValid(options?: ValidationOptions) {
             shifts?: { startTime: string; endTime: string }[];
           };
           if (!Array.isArray(dto.shifts)) return true;
-          return dto.shifts.every((s) => s.startTime < s.endTime);
+          return dto.shifts.every(
+            (s) =>
+              TimeUtils.hhmmToMinutes(s.startTime) <
+              TimeUtils.hhmmToMinutes(s.endTime),
+          );
         },
       },
     });

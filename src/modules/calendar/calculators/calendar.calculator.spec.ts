@@ -1,3 +1,4 @@
+import { TimeUtils } from '../../../shared/time/time.utils.js';
 import {
   CalendarEventRepeatType,
   CalendarEventType,
@@ -98,13 +99,10 @@ describe('Calendar blocking intervals', () => {
 
 describe('Calendar closed time', () => {
   const shift = (staffId: string, date: string, from: string, to: string) => ({
-    id: `${staffId}-${date}`,
     staffId,
-    date: new Date(date),
-    startTime: new Date(`1970-01-01T${from}:00Z`),
-    endTime: new Date(`1970-01-01T${to}:00Z`),
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    date,
+    startMinute: TimeUtils.hhmmToMinutes(from),
+    endMinute: TimeUtils.hhmmToMinutes(to),
   });
   const person = (id: string) => ({ id, kind: StaffKind.PERSON });
   const resource = (id: string) => ({ id, kind: StaffKind.RESOURCE });

@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { StaffShift } from '@prisma/client';
+import { TimeUtils } from '../../../shared/time/time.utils.js';
 
 export class ShiftItemDto {
   @ApiProperty({
@@ -19,21 +20,15 @@ export class ShiftItemDto {
   @ApiProperty({
     type: String,
     example: '18:00',
-    description: 'End time HH:mm in business timezone',
+    description: 'End time HH:mm in business timezone; 24:00 is the end of the day',
   })
   endTime: string;
 
   static fromEntity(shift: StaffShift): ShiftItemDto {
     const dto = new ShiftItemDto();
     dto.date = shift.date.toISOString().slice(0, 10);
-    dto.startTime = formatTime(shift.startTime);
-    dto.endTime = formatTime(shift.endTime);
+    dto.startTime = TimeUtils.minutesToHHmm(shift.startMinute);
+    dto.endTime = TimeUtils.minutesToHHmm(shift.endMinute);
     return dto;
   }
-}
-
-function formatTime(dt: Date): string {
-  const h = dt.getUTCHours().toString().padStart(2, '0');
-  const m = dt.getUTCMinutes().toString().padStart(2, '0');
-  return `${h}:${m}`;
 }

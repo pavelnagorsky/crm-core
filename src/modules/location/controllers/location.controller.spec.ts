@@ -104,6 +104,7 @@ describe('Location reference endpoints (HTTP)', () => {
         addressLine: null,
         bookingVisibility: 'PUBLIC',
         brand: { name: 'Brand', logoFile: null },
+        hours: { week: [], overrides: [] },
         ...contacts,
       });
       const { body } = await request(app.getHttpServer())
@@ -160,12 +161,18 @@ describe('Location reference endpoints (HTTP)', () => {
     expect(body.responseValue.businessTypes).toEqual(
       BUSINESS_TYPES.map(({ code, label, features, terms }) => ({
         code,
+        typicalHours: expect.any(Array),
         label,
         features,
         personTerm: terms.person,
         resourceTerm: terms.resource,
       })),
     );
+    expect(
+      body.responseValue.businessTypes.find(
+        (type: { code: string }) => type.code === 'BILLIARDS',
+      ).typicalHours,
+    ).toContainEqual({ weekday: 1, open: '12:00', close: '24:00' });
     expect(body.responseValue.personTerms).toHaveLength(8);
     expect(body.responseValue.resourceTerms).toContainEqual({
       code: 'TABLE',

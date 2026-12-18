@@ -25,10 +25,6 @@ function setup() {
   const staff = {
     resolveStaffForService: vi.fn(async (_location, _service, id) => [{ id }]),
     findById: vi.fn(async (id) => ({ id, name: id })),
-    findShiftForDate: vi.fn(async () => ({
-      startTime: new Date(),
-      endTime: new Date(),
-    })),
   };
   const calendar = { findUnavailableSlot: vi.fn(async () => null) };
   const db = {

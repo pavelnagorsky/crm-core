@@ -1,4 +1,4 @@
-import { CalendarShift } from './calendar-shift.interface.js';
+import { WorkShift } from '../../staff/interfaces/work-shift.interface.js';
 import { Interval } from './calendar-types.interface.js';
 
 /**
@@ -6,9 +6,9 @@ import { Interval } from './calendar-types.interface.js';
  * calendar blocks, per staff member and local date, in minutes from local midnight.
  */
 export interface AvailabilityWindow {
-  /** Dates (YYYY-MM-DD) of the range with at least one shift of the staff, sorted. */
+  /** Dates (YYYY-MM-DD) of the range on which some of the staff work, sorted. */
   dates: string[];
-  shifts: Map<string, Map<string, CalendarShift>>;
+  shifts: Map<string, Map<string, WorkShift>>;
   /** Time taken by visits (active booking items). */
   bookings: Map<string, Map<string, Interval[]>>;
   /** Time taken by calendar blocks; a block without a staff member reaches everyone. */

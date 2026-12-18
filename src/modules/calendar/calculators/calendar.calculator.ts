@@ -3,14 +3,13 @@ import {
   CalendarEvent,
   CalendarEventRepeatType,
   CalendarEventType,
-  StaffShift,
 } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { CalendarEventItemDto } from '../dto/calendar-event-item.dto.js';
 import { ClosedTimeItemDto } from '../dto/closed-time-item.dto.js';
 import { StaffClosedTimeItemDto } from '../dto/staff-closed-time-item.dto.js';
 import { StaffColumn } from '../interfaces/staff-column.interface.js';
-import { CalendarShift } from '../interfaces/calendar-shift.interface.js';
+import { WorkShift } from '../../staff/interfaces/work-shift.interface.js';
 import {
   CalendarEventWithCancellations,
   EventTimes,
@@ -272,7 +271,7 @@ export class CalendarCalculator {
    */
   computeViewAndClosedTime(
     dates: string[],
-    shifts: StaffShift[],
+    shifts: WorkShift[],
     columns: readonly StaffColumn[],
     bounds: CalendarViewBoundsInput,
   ): {
@@ -301,7 +300,7 @@ export class CalendarCalculator {
 
   private computeStaffClosedTime(
     dates: string[],
-    shiftsByStaffDate: Map<string, Map<string, CalendarShift>>,
+    shiftsByStaffDate: Map<string, Map<string, WorkShift>>,
     columns: readonly StaffColumn[],
     view: Interval,
   ): StaffClosedTimeItemDto[] {
@@ -309,12 +308,7 @@ export class CalendarCalculator {
       dates.flatMap((date) => {
         const shift = shiftsByStaffDate.get(staffId)?.get(date);
         const open = shift
-          ? [
-              {
-                start: TimeUtils.timeToMinutes(shift.startTime),
-                end: TimeUtils.timeToMinutes(shift.endTime),
-              },
-            ]
+          ? [{ start: shift.startMinute, end: shift.endMinute }]
           : [];
         return this.subtractIntervals(view, open).map((block) => ({
           staffId,
@@ -328,7 +322,7 @@ export class CalendarCalculator {
   }
 
   private computeViewBounds(
-    shifts: readonly StaffShift[],
+    shifts: readonly WorkShift[],
     visits: readonly Interval[],
   ): {
     viewMin: number;
@@ -337,8 +331,8 @@ export class CalendarCalculator {
     let minMinutes = Infinity;
     let maxMinutes = -Infinity;
     for (const s of shifts) {
-      minMinutes = Math.min(minMinutes, TimeUtils.timeToMinutes(s.startTime));
-      maxMinutes = Math.max(maxMinutes, TimeUtils.timeToMinutes(s.endTime));
+      minMinutes = Math.min(minMinutes, s.startMinute);
+      maxMinutes = Math.max(maxMinutes, s.endMinute);
     }
     if (minMinutes === Infinity) {
       minMinutes = CALENDAR_DEFAULT_VIEW_START_MINUTES;
@@ -371,7 +365,7 @@ export class CalendarCalculator {
 
   private computeClosedTime(
     dates: string[],
-    shiftsByDate: Map<string, StaffShift[]>,
+    shiftsByDate: Map<string, WorkShift[]>,
     viewMin: number,
     viewMax: number,
   ): ClosedTimeItemDto[] {
@@ -380,8 +374,8 @@ export class CalendarCalculator {
     for (const date of dates) {
       const dayShifts = shiftsByDate.get(date) ?? [];
       const openIntervals = dayShifts.map((s) => ({
-        start: TimeUtils.timeToMinutes(s.startTime),
-        end: TimeUtils.timeToMinutes(s.endTime),
+        start: s.startMinute,
+        end: s.endMinute,
       }));
       for (const block of this.subtractIntervals(
         { start: viewMin, end: viewMax },
@@ -443,25 +437,23 @@ export class CalendarCalculator {
   }
 
   /** Groups shifts by date string (yyyy-MM-dd) → array of shifts. Used for calendar view. */
-  groupShiftsByDate(shifts: StaffShift[]): Map<string, StaffShift[]> {
-    const map = new Map<string, StaffShift[]>();
+  groupShiftsByDate(shifts: WorkShift[]): Map<string, WorkShift[]> {
+    const map = new Map<string, WorkShift[]>();
     for (const shift of shifts) {
-      const key = TimeUtils.dateOnlyStr(shift.date);
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(shift);
+      if (!map.has(shift.date)) map.set(shift.date, []);
+      map.get(shift.date)!.push(shift);
     }
     return map;
   }
 
-  /** Indexes shifts as staffId → date string → shift for O(1) lookup during slot generation. */
+  /** Indexes shifts as staffId → date string → shift. */
   groupShiftsByStaffDate(
-    shifts: CalendarShift[],
-  ): Map<string, Map<string, CalendarShift>> {
-    const map = new Map<string, Map<string, CalendarShift>>();
+    shifts: WorkShift[],
+  ): Map<string, Map<string, WorkShift>> {
+    const map = new Map<string, Map<string, WorkShift>>();
     for (const shift of shifts) {
-      const dateKey = TimeUtils.dateOnlyStr(shift.date);
       if (!map.has(shift.staffId)) map.set(shift.staffId, new Map());
-      map.get(shift.staffId)!.set(dateKey, shift);
+      map.get(shift.staffId)!.set(shift.date, shift);
     }
     return map;
   }

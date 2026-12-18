@@ -61,6 +61,7 @@ describe('Widget initialization headers (HTTP)', () => {
       id: 'location',
       reviewsEnabled: true,
       brand: { name: 'Brand', logoFile: null },
+      hours: { week: [], overrides: [] },
     });
     widgets.getPublished.mockResolvedValue({
       id,
@@ -156,6 +157,7 @@ describe('Widget initialization headers (HTTP)', () => {
         brandId: 'brand-1',
         reviewsEnabled: false,
         brand: { name: 'Brand', logoFile: null },
+        hours: { week: [], overrides: [] },
       });
       bonusProgram.isEnabled.mockResolvedValue(enabled);
       const { body } = await request(app.getHttpServer())
@@ -228,6 +230,7 @@ describe('Widget initialization headers (HTTP)', () => {
         brandId: 'brand-1',
         reviewsEnabled: false,
         brand: { name: 'Brand', logoFile: null },
+        hours: { week: [], overrides: [] },
       }));
       const { body } = await request(app.getHttpServer())
         .get(`/public/booking-widgets/${id}/locations/nemiga-old`)
@@ -314,6 +317,7 @@ describe('Widget initialization headers (HTTP)', () => {
         id: 'location',
         reviewsEnabled: false,
         brand: { name: 'Brand', logoFile: null },
+        hours: { week: [], overrides: [] },
       });
       const { body } = await request(app.getHttpServer())
         .get(`/public/booking-widgets/${id}`)

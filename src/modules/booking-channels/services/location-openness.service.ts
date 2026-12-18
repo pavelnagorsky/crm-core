@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BookingVisibility } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { LocationHoursService } from '../../location/hours/services/location-hours.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import { StaffService } from '../../staff/services/staff.service.js';
@@ -10,8 +11,9 @@ import { isLocationOpen, publishBlocker } from '../rules/location-open.js';
 
 /**
  * Whether guests can book locations online now (docs/booking-network-tech.md, 2.2): publishing, the
- * location lists of network channels and the launch screen read this one rule. Three queries for any
+ * location lists of network channels and the launch screen read this one rule. A few queries for any
  * number of locations; no cache.
+ * A location works when someone has a shift from today on, or a bookable resource has location hours.
  */
 @Injectable()
 export class LocationOpennessService {
@@ -19,6 +21,7 @@ export class LocationOpennessService {
     private readonly locations: LocationService,
     private readonly catalog: ServiceCatalogFacade,
     private readonly staff: StaffService,
+    private readonly hours: LocationHoursService,
   ) {}
 
   /** The open locations among `locationIds`; deleted ones are never open. */
@@ -44,16 +47,17 @@ export class LocationOpennessService {
     if (locations.length === 0) return new Map();
     const now = new Date();
     const ids = locations.map((location) => location.id);
-    const [bookable, withShifts] = await Promise.all([
+    const todayByLocation = new Map(
+      locations.map((location) => [
+        location.id,
+        TimeUtils.zonedDateStr(now, location.timezone),
+      ]),
+    );
+    const [bookable, withShifts, withResources, withHours] = await Promise.all([
       this.catalog.bookableLocationIds(ids),
-      this.staff.locationIdsWithShiftsFrom(
-        new Map(
-          locations.map((location) => [
-            location.id,
-            TimeUtils.zonedDateStr(now, location.timezone),
-          ]),
-        ),
-      ),
+      this.staff.locationIdsWithShiftsFrom(todayByLocation),
+      this.staff.locationIdsWithBookableResources(ids),
+      this.hours.locationIdsWithHoursFrom(todayByLocation),
     ]);
     return new Map(
       locations.map((location) => [
@@ -61,7 +65,9 @@ export class LocationOpennessService {
         {
           closed: location.bookingVisibility === BookingVisibility.PRIVATE,
           hasBookableServices: bookable.has(location.id),
-          hasShifts: withShifts.has(location.id),
+          hasWork:
+            withShifts.has(location.id) ||
+            (withResources.has(location.id) && withHours.has(location.id)),
         },
       ]),
     );

@@ -397,6 +397,12 @@
 | `PUT /locations/:locationId` | `update` | L: `location.settings:write` | — |
 | `GET /locations/:locationId/public` | `findPublic` | P: `public` | — |
 | `DELETE /locations/:locationId` | `delete` | L: `location.settings:write` | — |
+| `GET /locations/:locationId/hours` | `get` | L: `location:read` | Неделя и особые часы филиала. |
+| `PUT /locations/:locationId/hours` | `replaceWeek` | L: `location.settings:write` | Обычная неделя целиком. |
+| `POST /locations/:locationId/hours/overrides` | `createOverride` | L: `location.settings:write` | Особые часы на даты. |
+| `PATCH /locations/:locationId/hours/overrides/:overrideId` | `updateOverride` | L: `location.settings:write` | — |
+| `DELETE /locations/:locationId/hours/overrides/:overrideId` | `deleteOverride` | L: `location.settings:write` | — |
+| `POST /locations/:locationId/hours/conflicts` | `check` | L: `location.settings:write` | Визиты, которые правка часов оставит вне рабочего времени; ничего не сохраняет. |
 
 ## loyalty
 

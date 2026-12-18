@@ -6,6 +6,7 @@ export const CacheDependency = {
   locationLifecycle: (id: string) => dependency('location.lifecycle', id),
   brandProfile: (id: string) => dependency('brand.profile', id),
   locationSettings: (id: string) => dependency('location.settings', id),
+  locationHours: (id: string) => dependency('location.hours', id),
   serviceCatalog: (id: string) => dependency('services.catalog', id),
   staffDirectory: (id: string) => dependency('staff.directory', id),
   staffSchedule: (id: string) => dependency('staff.schedule', id),

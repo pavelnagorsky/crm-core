@@ -23,14 +23,14 @@ function setup(parallel = false) {
   ];
   const shifts = ['anna', 'boris'].map((staffId) => ({
     staffId,
-    date: new Date('2026-10-29'),
-    startTime: new Date('1970-01-01T09:00:00Z'),
-    endTime: new Date('1970-01-01T12:00:00Z'),
+    date: '2026-10-29',
+    startMinute: 540,
+    endMinute: 720,
   }));
   const staff = {
     resolveStaffForService: vi.fn().mockResolvedValue([{ id: 'active' }]),
-    listShiftsForAvailability: vi.fn().mockResolvedValue(shifts),
   };
+  const schedule = { effectiveShifts: vi.fn().mockResolvedValue(shifts) };
   const db = {
     calendarEvent: {
       findMany: vi.fn().mockResolvedValue([
@@ -52,8 +52,14 @@ function setup(parallel = false) {
   };
   const locations = { getBookingSettings: vi.fn().mockResolvedValue(location) };
   const occupancy = { listBooked: vi.fn().mockResolvedValue([]) };
-  const service = availabilityServiceOf({ db, staff, locations, occupancy });
-  return { service, items, db, staff, location, occupancy };
+  const service = availabilityServiceOf({
+    db,
+    staff,
+    schedule,
+    locations,
+    occupancy,
+  });
+  return { service, items, db, staff, schedule, location, occupancy };
 }
 
 describe('Available times for an existing booking', () => {
@@ -161,8 +167,8 @@ describe('Available times for an existing booking', () => {
   });
 
   it('does not offer times when any assigned staff member has no shift', async () => {
-    const { service, items, staff } = setup();
-    staff.listShiftsForAvailability.mockResolvedValue([]);
+    const { service, items, schedule } = setup();
+    schedule.effectiveShifts.mockResolvedValue([]);
     await expect(
       service.getRescheduleSlots('location', items, '2026-10-29', '2026-10-29'),
     ).resolves.toEqual([]);

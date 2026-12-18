@@ -36,6 +36,7 @@ async function main(): Promise<void> {
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   const bookings = new ClientBookingStatsService(db as never, locations);
   const activity = new ClientActivityService(

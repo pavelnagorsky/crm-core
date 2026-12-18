@@ -173,8 +173,8 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
         data: {
           staffId: created.id,
           date: new Date(`${date}T00:00:00.000Z`),
-          startTime: new Date('1970-01-01T10:00:00.000Z'),
-          endTime: new Date('1970-01-01T21:00:00.000Z'),
+          startMinute: 600,
+          endMinute: 1260,
         },
       });
       return name(`staff:${label}`, created.id);
@@ -949,9 +949,10 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
       process.stdout.write(`\nbooking window queries: ${count}\n`);
       // 78 before the pricing session (two contexts, two books), 49 with one session, 51 since
       // visits hold time through booking items (Ф8: one read per staff check, no copies), 52 with
-      // the bonus program read for the level discount.
+      // the bonus program read for the level discount, 60 with the work rule (docs/resources-rental-tech.md, 4.2):
+      // performer kinds and the location hours, read twice with the cache off as here.
       expect(count).toBeGreaterThan(0);
-      expect(count).toBeLessThanOrEqual(52);
+      expect(count).toBeLessThanOrEqual(60);
     } finally {
       spy.mockRestore();
     }

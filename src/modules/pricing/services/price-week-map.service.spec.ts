@@ -9,14 +9,15 @@ import { PricingFacade } from '../pricing.facade.js';
 import { pricingContextStub } from '../testing/pricing-context.stub.js';
 import { PriceWeekMapService } from './price-week-map.service.js';
 
-const time = (hhmm: string) => new Date(`1970-01-01T${hhmm}:00.000Z`);
 
 describe('PriceWeekMapService', () => {
   const snapshots = { load: vi.fn() };
-  const staff = { resolveStaffForService: vi.fn(), listShiftsForStaff: vi.fn() };
+  const staff = { resolveStaffForService: vi.fn() };
+  const schedule = { effectiveShifts: vi.fn() };
   const service = new PriceWeekMapService(
     new PricingFacade(snapshots as never, pricingContextStub()),
     staff as never,
+    schedule as never,
   );
   // Monday 30 November 2026.
   const query = { serviceId: 'cut', weekStart: '2026-11-30' };
@@ -40,7 +41,7 @@ describe('PriceWeekMapService', () => {
       }),
     );
     staff.resolveStaffForService.mockResolvedValue([{ id: 'anna' }]);
-    staff.listShiftsForStaff.mockResolvedValue([]);
+    schedule.effectiveShifts.mockResolvedValue([]);
   });
 
   it('prices 7 days at the base level and cuts the day at the rule interval', async () => {
@@ -100,14 +101,30 @@ describe('PriceWeekMapService', () => {
     ).rejects.toBeDefined();
   });
 
-  it('takes the hours from the shifts of the staff who do the service', async () => {
-    staff.listShiftsForStaff.mockResolvedValue([
-      { startTime: time('10:30'), endTime: time('18:00') },
-      { startTime: time('12:00'), endTime: time('20:15') },
+  it('takes the hours from the work of the staff who do the service', async () => {
+    schedule.effectiveShifts.mockResolvedValue([
+      { staffId: 'anna', date: '2026-11-30', startMinute: 630, endMinute: 1080 },
+      { staffId: 'anna', date: '2026-12-01', startMinute: 720, endMinute: 1215 },
     ]);
     expect((await service.weekMap('location', query)).hours).toEqual({
       from: 10,
       to: 21,
+    });
+    expect(schedule.effectiveShifts).toHaveBeenCalledWith(
+      'location',
+      '2026-11-30',
+      '2026-12-06',
+      { staffIds: ['anna'] },
+    );
+  });
+
+  it('runs to midnight for work that ends at 24:00', async () => {
+    schedule.effectiveShifts.mockResolvedValue([
+      { staffId: 'anna', date: '2026-11-30', startMinute: 720, endMinute: 1440 },
+    ]);
+    expect((await service.weekMap('location', query)).hours).toEqual({
+      from: 12,
+      to: 24,
     });
   });
 

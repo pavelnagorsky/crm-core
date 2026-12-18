@@ -807,19 +807,10 @@ describe('BookingCommands online booking write', () => {
     };
     const staff = {
       resolveStaffForService: vi.fn().mockResolvedValue([{ id: 'staff-1' }]),
-      findShiftForDate: vi.fn((_staffId, _date, tx) =>
-        tx.staffShift.findFirst(),
-      ),
       findById: vi.fn().mockResolvedValue({ id: 'staff-1', name: 'Мария' }),
     };
     const tx = {
       $executeRaw: vi.fn(),
-      staffShift: {
-        findFirst: vi.fn().mockResolvedValue({
-          startTime: new Date('1970-01-01T06:00:00.000Z'),
-          endTime: new Date('1970-01-01T18:00:00.000Z'),
-        }),
-      },
       calendarEvent: {
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({ id: 'event-1' }),
@@ -978,18 +969,10 @@ describe('BookingCommands manual item prices', () => {
     };
     const staff = {
       resolveStaffForService: vi.fn().mockResolvedValue([{ id: 'staff-1' }]),
-      findShiftForDate: vi.fn((_staffId, _date, tx) =>
-        tx.staffShift.findFirst(),
-      ),
       findById: vi.fn().mockResolvedValue({ id: 'staff-1', name: 'Мария' }),
     };
     const tx = {
       $executeRaw: vi.fn(),
-      staffShift: {
-        findFirst: vi
-          .fn()
-          .mockResolvedValue({ startTime: new Date(), endTime: new Date() }),
-      },
       calendarEvent: {
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({ id: 'event-1' }),
@@ -1147,18 +1130,11 @@ function customTimeSetup(
   };
   const staff = {
     resolveStaffForService: vi.fn().mockResolvedValue([{ id: 'staff-1' }]),
-    findShiftForDate: vi.fn((_staffId, _date, tx) => tx.staffShift.findFirst()),
     findById: vi.fn().mockResolvedValue({ id: 'staff-1', name: 'Maria' }),
     listPricingProfiles: vi.fn().mockResolvedValue([]),
   };
   const tx = {
     $executeRaw: vi.fn(),
-    staffShift: {
-      findFirst: vi.fn().mockResolvedValue({
-        startTime: new Date('1970-01-01T06:00:00.000Z'),
-        endTime: new Date('1970-01-01T18:00:00.000Z'),
-      }),
-    },
     calendarEvent: {
       findMany: vi.fn().mockResolvedValue([]),
       create: vi.fn().mockResolvedValue({ id: 'event-1' }),

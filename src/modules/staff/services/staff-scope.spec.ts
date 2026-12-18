@@ -68,14 +68,10 @@ const GROUPS = {
     'replaceShifts',
     'replaceStaffShifts',
   ],
-  /** Shifts: only people have them, replaceStaffShifts and replaceShifts reject resources. */
-  shifts: [
-    'findShiftForDate',
-    'listShiftsForAvailability',
-    'listShiftsForStaff',
-    'listShiftsInRange',
-    'locationIdsWithShiftsFrom',
-  ],
+  /** Own shifts of any performer; the work by kind and location hours is StaffScheduleService. */
+  shifts: ['locationIdsWithShiftsFrom'],
+  /** About resources only: StaffScope.RESOURCES inside. */
+  resources: ['locationIdsWithBookableResources'],
   /** Booking engine: every performer. */
   performers: [
     'listActiveWithServices',

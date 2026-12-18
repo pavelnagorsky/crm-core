@@ -3,6 +3,7 @@ import { PayrollPeriodStatus, Prisma, StaffEarning } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
+import { StaffScheduleService } from '../../../staff/services/staff-schedule.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { CompensationPlanWithRates } from '../../compensation/interfaces/compensation-plan-with-rates.interface.js';
 import { StaffCompensationService } from '../../compensation/services/staff-compensation.service.js';
@@ -21,6 +22,7 @@ export class PayrollCalculationService {
     private readonly compensation: StaffCompensationService,
     private readonly compute: PayrollCalculator,
     private readonly staff: StaffService,
+    private readonly schedule: StaffScheduleService,
     private readonly locks: PayrollPeriodLockService,
   ) {}
 
@@ -64,7 +66,7 @@ export class PayrollCalculationService {
       StaffScope.PEOPLE,
     );
     const [shifts, plans] = await Promise.all([
-      this.staff.listShiftsInRange(
+      this.schedule.listPeopleShifts(
         period.locationId,
         period.startDate,
         period.endDate,

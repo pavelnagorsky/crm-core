@@ -1,4 +1,5 @@
 import { CalendarEventRepeatType } from '@prisma/client';
+import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { SlotCheckRequestDto } from '../../dto/slot-check-request.dto.js';
 import { SlotConflictReason } from '../../enums/slot-conflict-reason.enum.js';
 import { availabilityServiceOf } from '../../testing/availability-service.testing.js';
@@ -39,9 +40,9 @@ function setup(options: {
     options.shifts ?? { anna: ['09:00', '18:00'] },
   ).map(([staffId, [from, to]]) => ({
     staffId,
-    date: new Date('2026-11-20'),
-    startTime: new Date(`1970-01-01T${from}:00Z`),
-    endTime: new Date(`1970-01-01T${to}:00Z`),
+    date: '2026-11-20',
+    startMinute: TimeUtils.hhmmToMinutes(from),
+    endMinute: TimeUtils.hhmmToMinutes(to),
   }));
   const staff = {
     listActiveWithServices: vi.fn().mockResolvedValue(
@@ -52,9 +53,8 @@ function setup(options: {
         }),
       ),
     ),
-    listShiftsForStaff: vi.fn().mockResolvedValue(shifts),
-    listShiftsForAvailability: vi.fn().mockResolvedValue(shifts),
   };
+  const schedule = { effectiveShifts: vi.fn().mockResolvedValue(shifts) };
   const catalog = {
     resolveServicesForAvailability: vi.fn().mockResolvedValue(services),
     resolveBundleForAvailability: vi.fn().mockResolvedValue({
@@ -88,7 +88,14 @@ function setup(options: {
       .fn()
       .mockResolvedValue({ timezone: 'UTC', slotIntervalMinutes: 15 }),
   };
-  return availabilityServiceOf({ db, staff, locations, catalog, occupancy });
+  return availabilityServiceOf({
+    db,
+    staff,
+    schedule,
+    locations,
+    catalog,
+    occupancy,
+  });
 }
 
 const request = (fields: Partial<SlotCheckRequestDto>) =>

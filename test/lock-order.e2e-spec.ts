@@ -150,8 +150,8 @@ describe.skipIf(!url)('Lock order on PostgreSQL', () => {
       data: {
         staffId: staff.id,
         date: new Date(`${date}T00:00:00.000Z`),
-        startTime: new Date('1970-01-01T08:00:00.000Z'),
-        endTime: new Date('1970-01-01T22:00:00.000Z'),
+        startMinute: 480,
+        endMinute: 1320,
       },
     });
     // A limited promotion on services and products: every write below locks it.

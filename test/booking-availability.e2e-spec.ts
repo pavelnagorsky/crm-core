@@ -116,8 +116,8 @@ describe.skipIf(!url)('Availability by booking items on PostgreSQL', () => {
       data: {
         staffId: staff.id,
         date: new Date(`${date}T00:00:00.000Z`),
-        startTime: new Date('1970-01-01T10:00:00.000Z'),
-        endTime: new Date('1970-01-01T13:00:00.000Z'),
+        startMinute: 600,
+        endMinute: 780,
       },
     });
     return {

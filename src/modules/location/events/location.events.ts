@@ -18,3 +18,8 @@ export const LocationPriceRoundingUpdated = defineDomainEvent<{
 export const LocationDeleted = defineDomainEvent<{ locationId: string }>(
   'location.deleted',
 );
+
+/** The week or special hours changed (docs/resources-rental-tech.md, 8.2). */
+export const LocationHoursUpdated = defineDomainEvent<{ locationId: string }>(
+  'location.hours-updated',
+);

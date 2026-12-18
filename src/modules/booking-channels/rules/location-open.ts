@@ -11,7 +11,7 @@ export function publishBlocker(
 ): BookingPublishBlocker | null {
   if (facts.closed) return BookingPublishBlocker.CLOSED;
   if (!facts.hasBookableServices) return BookingPublishBlocker.NO_SERVICES;
-  if (!facts.hasShifts) return BookingPublishBlocker.NO_SCHEDULE;
+  if (!facts.hasWork) return BookingPublishBlocker.NO_SCHEDULE;
   return null;
 }
 

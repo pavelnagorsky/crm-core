@@ -138,8 +138,8 @@ export class StaffEarningsService {
     if (!plan || plan.hourlyRate === null) return null;
 
     const hours = this.calculator.hoursFromShift(
-      TimeUtils.timeToMinutes(shift.startTime),
-      TimeUtils.timeToMinutes(shift.endTime),
+      shift.startMinute,
+      shift.endMinute,
     );
     const amount = this.calculator.hourly(hours, plan.hourlyRate);
     return this.writer.insert(

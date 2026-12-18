@@ -4,6 +4,7 @@ import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { LocationService } from '../../../location/services/location.service.js';
+import { StaffScheduleService } from '../../../staff/services/staff-schedule.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { CalendarCalculator } from '../../calculators/calendar.calculator.js';
 import { CALENDAR_VIEW_NEARBY_SHIFT_DAYS } from '../../constants/calendar-view.constants.js';
@@ -17,6 +18,7 @@ export class CalendarViewBuilderService {
   constructor(
     private readonly db: DatabaseService,
     private readonly staff: StaffService,
+    private readonly schedule: StaffScheduleService,
     private readonly locationService: LocationService,
     private readonly compute: CalendarCalculator,
   ) {}
@@ -40,12 +42,9 @@ export class CalendarViewBuilderService {
     const queryEnd = new Date(rangeEnd.getTime() + 2 * 86_400_000 - 1);
 
     const [shifts, directory, blocks] = await Promise.all([
-      this.staff.listShiftsInRange(
-        locationId,
-        rangeStart,
-        rangeEnd,
-        dto.staffIds,
-      ),
+      this.schedule.effectiveShifts(locationId, dto.from, dto.to, {
+        staffIds: dto.staffIds?.length ? dto.staffIds : undefined,
+      }),
       this.staff.listActiveWithServices(locationId),
       this.db.calendarEvent.findMany({
         where: {
@@ -94,14 +93,10 @@ export class CalendarViewBuilderService {
     const nearbyShifts =
       shifts.length > 0
         ? []
-        : await this.staff.listShiftsInRange(
+        : await this.schedule.effectiveShifts(
             locationId,
-            TimeUtils.dateOnly(
-              TimeUtils.addDaysStr(dto.from, -CALENDAR_VIEW_NEARBY_SHIFT_DAYS),
-            ),
-            TimeUtils.dateOnly(
-              TimeUtils.addDaysStr(dto.to, CALENDAR_VIEW_NEARBY_SHIFT_DAYS),
-            ),
+            TimeUtils.addDaysStr(dto.from, -CALENDAR_VIEW_NEARBY_SHIFT_DAYS),
+            TimeUtils.addDaysStr(dto.to, CALENDAR_VIEW_NEARBY_SHIFT_DAYS),
           );
     const { minTime, maxTime, closedTime, staffClosedTime } =
       this.compute.computeViewAndClosedTime(dates, shifts, columns, {

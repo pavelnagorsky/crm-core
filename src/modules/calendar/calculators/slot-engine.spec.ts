@@ -1,3 +1,4 @@
+import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { SlotConflictReason } from '../enums/slot-conflict-reason.enum.js';
 import { AvailabilityWindow } from '../interfaces/availability-window.interface.js';
 import { Interval } from '../interfaces/calendar-types.interface.js';
@@ -7,9 +8,9 @@ const engine = new SlotEngine();
 const date = '2026-11-10';
 const shiftOf = (staffId: string, from: string, to: string) => ({
   staffId,
-  date: new Date(date),
-  startTime: new Date(`1970-01-01T${from}:00Z`),
-  endTime: new Date(`1970-01-01T${to}:00Z`),
+  date,
+  startMinute: TimeUtils.hhmmToMinutes(from),
+  endMinute: TimeUtils.hhmmToMinutes(to),
 });
 const busy = (
   ...entries: [string, number, number][]

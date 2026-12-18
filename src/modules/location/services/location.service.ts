@@ -9,6 +9,7 @@ import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.
 import { isUniqueViolationOf } from '../../../shared/database/unique-violation.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { resolveLocationLocale } from '../../../shared/geo/resolve-location-locale.js';
+import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
 import { UsageResource } from '../../billing/enums/usage-resource.enum.js';
@@ -34,6 +35,7 @@ import {
 import { CreateLocationDto } from '../dto/create-location.dto.js';
 import { UpdateLocationDto } from '../dto/update-location.dto.js';
 import { LocationPublicProfile } from '../interfaces/location-public-profile.interface.js';
+import { LocationHoursService } from '../hours/services/location-hours.service.js';
 import { PaymentTracking } from '../interfaces/payment-tracking.interface.js';
 import {
   isReservedLocationBookingSlug,
@@ -60,6 +62,7 @@ export class LocationService {
     private readonly cache: AppCacheService,
     private readonly publisher: DomainEventPublisher,
     private readonly billing: BillingFacade,
+    private readonly hours: LocationHoursService,
   ) {}
 
   async create(
@@ -307,8 +310,16 @@ export class LocationService {
 
   async findPublicProfile(locationId: string): Promise<LocationPublicProfile> {
     const location = await this.getBookingSettings(locationId);
-    const brand = await this.brandService.findPublicProfile(location.brandId);
-    return { ...location, brand };
+    const today = TimeUtils.zonedDateStr(new Date(), location.timezone);
+    const [brand, hours] = await Promise.all([
+      this.brandService.findPublicProfile(location.brandId),
+      this.hours.publicHours(
+        locationId,
+        today,
+        TimeUtils.addDaysStr(today, Math.max(1, location.advanceBookingWindowDays) - 1),
+      ),
+    ]);
+    return { ...location, brand, hours };
   }
 
   getBookingSettings(locationId: string) {

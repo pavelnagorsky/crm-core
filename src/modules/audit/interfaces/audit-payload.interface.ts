@@ -9,6 +9,7 @@ import { BrandCreatedPayload } from '../../brand/interfaces/brand-created-payloa
 import { BrandDeletedPayload } from '../../brand/interfaces/brand-deleted-payload.interface.js';
 import { LocationCreatedPayload } from '../../location/interfaces/location-created-payload.interface.js';
 import { LocationUpdatedPayload } from '../../location/interfaces/location-updated-payload.interface.js';
+import { LocationHoursUpdatedPayload } from '../../location/hours/interfaces/location-hours-updated-payload.interface.js';
 import { LocationFeatureSwitchedPayload } from '../../location/interfaces/location-feature-switched-payload.interface.js';
 import { LocationDeletedPayload } from '../../location/interfaces/location-deleted-payload.interface.js';
 import { ClientCreatedPayload } from '../../clients/interfaces/client-created-payload.interface.js';
@@ -99,6 +100,7 @@ export type AuditPayload =
   | LocationCreatedPayload
   | LocationUpdatedPayload
   | LocationFeatureSwitchedPayload
+  | LocationHoursUpdatedPayload
   | LocationDeletedPayload
   | PayrollPeriodAuditPayload
   | PaymentAuditPayload

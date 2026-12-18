@@ -19,6 +19,5 @@ export const STAFF_SCHEDULE_CACHE = defineCache<
   ],
   policy: CATALOG_CACHE_POLICY,
   isUsable: (snapshot) =>
-    TimeUtils.dateOnlyStr(snapshot.coveredFrom) ===
-    TimeUtils.zonedDateStr(new Date(), snapshot.timezone),
+    snapshot.coveredFrom === TimeUtils.zonedDateStr(new Date(), snapshot.timezone),
 });

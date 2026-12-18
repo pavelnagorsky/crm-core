@@ -99,9 +99,9 @@ function setup() {
   const shifts = () =>
     directory.map((member) => ({
       staffId: member.id,
-      date: new Date('2026-11-10'),
-      startTime: new Date('1970-01-01T09:00:00Z'),
-      endTime: new Date('1970-01-01T18:00:00Z'),
+      date: '2026-11-10',
+      startMinute: 540,
+      endMinute: 1080,
     }));
   const staff = {
     listActiveWithServices: vi.fn(async () => directory),
@@ -125,12 +125,6 @@ function setup() {
     findById: vi.fn(async (id: string) =>
       directory.find((member) => member.id === id)!,
     ),
-    findShiftForDate: vi.fn(async () => ({
-      startTime: new Date('1970-01-01T09:00:00Z'),
-      endTime: new Date('1970-01-01T18:00:00Z'),
-    })),
-    listShiftsForAvailability: vi.fn(async () => shifts()),
-    listShiftsForStaff: vi.fn(async () => shifts()),
     // Personal prices the price engine sees; a test may set some.
     listPricingProfiles: vi.fn(
       async (): Promise<
@@ -248,6 +242,7 @@ function setup() {
   const availability = availabilityServiceOf({
     db,
     staff,
+    schedule: { effectiveShifts: vi.fn(async () => shifts()) },
     locations,
     catalog,
     occupancy: { listBooked: vi.fn(async () => booked) },

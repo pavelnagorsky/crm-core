@@ -11,10 +11,6 @@ import {
 
 const DATE = '2026-12-21';
 
-function timeOf(minute: number): Date {
-  return new Date(Date.UTC(1970, 0, 1, 0, minute));
-}
-
 function window(staff: Record<string, [number, number][]>): AvailabilityWindow {
   const ids = Object.keys(staff);
   return {
@@ -27,9 +23,9 @@ function window(staff: Record<string, [number, number][]>): AvailabilityWindow {
             DATE,
             {
               staffId: id,
-              date: new Date(DATE),
-              startTime: timeOf(540),
-              endTime: timeOf(1080),
+              date: DATE,
+              startMinute: 540,
+              endMinute: 1080,
             },
           ],
         ]),

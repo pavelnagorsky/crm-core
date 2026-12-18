@@ -162,6 +162,69 @@ describe('AuditRenderer extended history', () => {
     );
   });
 
+  it('renders location hours: the week and special hours added, changed and removed', () => {
+    const day = (weekday: number, open: string | null, close: string | null) => ({ weekday, open, close });
+    const closedWeek = [1, 2, 3, 4, 5, 6, 7].map((weekday) => day(weekday, null, null));
+    const week = renderer.render(
+      log({
+        entityType: AuditEntity.LOCATION,
+        eventType: AuditEvent.LOCATION_HOURS_UPDATED,
+        payload: {
+          week: {
+            before: closedWeek,
+            after: closedWeek.map((item) => (item.weekday === 1 ? day(1, '12:00', '24:00') : item)),
+          },
+        },
+      }),
+    );
+    expect(week).toContain('<p>Обычная неделя</p>');
+    expect(week).toContain('<li>Пн: закрыто</li>');
+    expect(week).toContain('<li>Пн: 12:00-24:00</li>');
+
+    const holiday = {
+      dateFrom: '2026-12-31',
+      dateTo: '2027-01-01',
+      label: 'Новый год',
+      days: closedWeek,
+      closed: true,
+    };
+    const added = renderer.render(
+      log({
+        entityType: AuditEntity.LOCATION,
+        eventType: AuditEvent.LOCATION_HOURS_UPDATED,
+        payload: { override: { before: null, after: holiday } },
+      }),
+    );
+    expect(added).toContain('Добавлены особые часы: с 31 декабря 2026 по 1 января 2027, Новый год');
+    expect(added).toContain('<p>Закрыто</p>');
+
+    const changed = renderer.render(
+      log({
+        entityType: AuditEntity.LOCATION,
+        eventType: AuditEvent.LOCATION_HOURS_UPDATED,
+        payload: {
+          override: {
+            before: holiday,
+            after: { ...holiday, dateTo: null, label: null, closed: false, days: [day(1, '10:00', '20:00')] },
+          },
+        },
+      }),
+    );
+    expect(changed).toContain('Было: с 31 декабря 2026 по 1 января 2027, Новый год');
+    expect(changed).toContain('Стало: с 31 декабря');
+    expect(changed).toContain('<li>Пн: 10:00-20:00</li>');
+
+    const removed = renderer.render(
+      log({
+        entityType: AuditEntity.LOCATION,
+        eventType: AuditEvent.LOCATION_HOURS_UPDATED,
+        payload: { override: { before: holiday, after: null } },
+      }),
+    );
+    expect(removed).toContain('Удалены особые часы: с 31 декабря 2026 по 1 января 2027');
+    expect(renderer.eventTitle(AuditEvent.LOCATION_HOURS_UPDATED)).toBe('Часы работы изменены');
+  });
+
   it('renders access changes and supplier details with field labels', () => {
     const access = renderer.render(
       log({

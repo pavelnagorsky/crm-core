@@ -106,6 +106,7 @@ const profile = {
   latitude: null,
   longitude: null,
   brand: { name: 'Brand', logoFile: null },
+  hours: { week: [], overrides: [] },
 } as unknown as LocationPublicProfile;
 const view = (
   location = profile,

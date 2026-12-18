@@ -2,6 +2,7 @@ import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
+import { StaffScheduleService } from '../../staff/services/staff-schedule.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { PriceAdjustmentKind } from '../engine/enums/price-adjustment-kind.enum.js';
 import { PriceBook } from '../engine/price-book.js';
@@ -15,7 +16,6 @@ import { PricingFacade } from '../pricing.facade.js';
 const WEEK_DAYS = 7;
 const DEFAULT_HOURS = { from: 9, to: 21 };
 const MINUTES_PER_HOUR = 60;
-const MINUTES_PER_DAY = 1440;
 
 /**
  * The week map: for each of 7 days the parts of the day where a visit to one service costs
@@ -28,6 +28,7 @@ export class PriceWeekMapService {
   constructor(
     private readonly pricing: PricingFacade,
     private readonly staff: StaffService,
+    private readonly schedule: StaffScheduleService,
   ) {}
 
   async weekMap(
@@ -118,17 +119,12 @@ export class PriceWeekMapService {
       locationId,
       serviceId,
     );
-    const shifts = await this.staff.listShiftsForStaff(
-      performers.map((member) => member.id),
-      TimeUtils.dateOnly(from),
-      TimeUtils.dateOnly(to),
-    );
+    const shifts = await this.schedule.effectiveShifts(locationId, from, to, {
+      staffIds: performers.map((member) => member.id),
+    });
     if (shifts.length === 0) return DEFAULT_HOURS;
-    const starts = shifts.map((shift) => TimeUtils.timeToMinutes(shift.startTime));
-    // A shift that ends at 00:00 ends at the end of its day.
-    const ends = shifts.map(
-      (shift) => TimeUtils.timeToMinutes(shift.endTime) || MINUTES_PER_DAY,
-    );
+    const starts = shifts.map((shift) => shift.startMinute);
+    const ends = shifts.map((shift) => shift.endMinute);
     return {
       from: Math.floor(Math.min(...starts) / MINUTES_PER_HOUR),
       to: Math.ceil(Math.max(...ends) / MINUTES_PER_HOUR),

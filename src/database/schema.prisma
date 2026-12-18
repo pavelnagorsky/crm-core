@@ -498,6 +498,7 @@ enum AuditEvent {
   LOCATION_UPDATED
   LOCATION_FEATURE_ENABLED
   LOCATION_FEATURE_DISABLED
+  LOCATION_HOURS_UPDATED
   LOCATION_DELETED
   PAYROLL_PERIOD_CREATED
   PAYROLL_PERIOD_DELETED
@@ -1066,6 +1067,8 @@ model Location {
   priceLevels                PriceLevel[]
   priceRules                 PriceRule[]
   priceChanges               PriceChange[]
+  hoursDays                  LocationHoursDay[]
+  hoursOverrides             LocationHoursOverride[]
   smsConnection              SmsConnection?
   clientNotifications        LocationClientNotifications?
   smsReminders               LocationSmsReminder[]
@@ -2628,14 +2631,55 @@ model StaffService {
   @@index([serviceId])
 }
 
+/// The usual week of a location (docs/resources-rental-tech.md, 4): no row of a weekday - closed. Resources work
+/// by these hours; people work by their own shifts.
+model LocationHoursDay {
+  locationId  String
+  /// 1 - Monday, 7 - Sunday (ISO).
+  weekday     Int      @db.SmallInt
+  /// Minutes from local midnight: 0 <= openMinute < closeMinute <= 1440.
+  openMinute  Int      @db.SmallInt
+  closeMinute Int      @db.SmallInt
+  location    Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([locationId, weekday])
+}
+
+/// Special hours on dates: the covering one with the latest dateFrom wins (bounded before open-ended, then newer).
+/// No day rows - closed all the time; no row of a weekday - closed that day, for everyone.
+model LocationHoursOverride {
+  id         String                     @id @default(uuid())
+  locationId String
+  dateFrom   DateTime                   @db.Date
+  /// Inclusive; null - open-ended («новые часы с 12 января»).
+  dateTo     DateTime?                  @db.Date
+  label      String?                    @db.VarChar(120)
+  createdAt  DateTime                   @default(now())
+  location   Location                   @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  days       LocationHoursOverrideDay[]
+
+  @@index([locationId, dateFrom])
+}
+
+model LocationHoursOverrideDay {
+  overrideId  String
+  weekday     Int                   @db.SmallInt
+  openMinute  Int                   @db.SmallInt
+  closeMinute Int                   @db.SmallInt
+  override    LocationHoursOverride @relation(fields: [overrideId], references: [id], onDelete: Cascade)
+
+  @@id([overrideId, weekday])
+}
+
 model StaffShift {
-  id        String   @id @default(uuid())
-  staffId   String
-  date      DateTime @db.Date
-  startTime DateTime @db.Time
-  endTime   DateTime @db.Time
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String   @id @default(uuid())
+  staffId     String
+  date        DateTime @db.Date
+  /// Minutes from local midnight of `date`: 0 <= startMinute < endMinute <= 1440 (24:00 is the end of the day).
+  startMinute Int      @db.SmallInt
+  endMinute   Int      @db.SmallInt
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   staff    Staff          @relation(fields: [staffId], references: [id], onDelete: Cascade)
   earnings StaffEarning[]

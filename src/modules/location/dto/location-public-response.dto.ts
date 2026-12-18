@@ -5,6 +5,7 @@ import { LocationPublicProfile } from '../interfaces/location-public-profile.int
 import { businessTypeEntry } from '../rules/business-type.rules.js';
 import { LocationTermsDto } from '../terms/dto/location-terms.dto.js';
 import { locationTerms } from '../terms/rules/location-terms.rules.js';
+import { LocationPublicHoursDto } from '../hours/dto/location-public-hours.dto.js';
 
 export class LocationPublicResponseDto {
   @ApiProperty({ type: String })
@@ -90,6 +91,12 @@ export class LocationPublicResponseDto {
   })
   clientChangeNoticeMinutes: number;
 
+  @ApiProperty({
+    type: () => LocationPublicHoursDto,
+    description: 'Hours of the location: the week and special hours of the booking window',
+  })
+  hours: LocationPublicHoursDto;
+
   static fromEntity(
     location: LocationPublicProfile,
   ): LocationPublicResponseDto {
@@ -120,6 +127,7 @@ export class LocationPublicResponseDto {
     dto.bookingVisibility = location.bookingVisibility;
     dto.clientChangesEnabled = location.clientChangesEnabled;
     dto.clientChangeNoticeMinutes = location.clientChangeNoticeMinutes;
+    dto.hours = LocationPublicHoursDto.from(location.hours);
     return dto;
   }
 }

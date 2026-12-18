@@ -132,8 +132,8 @@ describe.skipIf(!url)('Booking creation on PostgreSQL', () => {
         data: {
           staffId: staff.id,
           date: new Date(`${date}T00:00:00.000Z`),
-          startTime: new Date('1970-01-01T09:00:00.000Z'),
-          endTime: new Date('1970-01-01T20:00:00.000Z'),
+          startMinute: 540,
+          endMinute: 1200,
         },
       });
       staffIds.push(staff.id);

@@ -2,12 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { BookingOccupancyService } from '../../../bookings/services/read/booking-occupancy.service.js';
-import { StaffService } from '../../../staff/services/staff.service.js';
+import { WorkShift } from '../../../staff/interfaces/work-shift.interface.js';
+import { StaffScheduleService } from '../../../staff/services/staff-schedule.service.js';
 import { CalendarCalculator } from '../../calculators/calendar.calculator.js';
 import { DayBounds } from '../../calculators/day-bounds.js';
 import { AvailabilityLoadRequest } from '../../interfaces/availability-load-request.interface.js';
 import { AvailabilityWindow } from '../../interfaces/availability-window.interface.js';
-import { CalendarShift } from '../../interfaces/calendar-shift.interface.js';
 import { Interval } from '../../interfaces/calendar-types.interface.js';
 import { blockingEventsWhere } from '../../rules/blocking-events-where.js';
 
@@ -20,7 +20,7 @@ import { blockingEventsWhere } from '../../rules/blocking-events-where.js';
 export class AvailabilityLoader {
   constructor(
     private readonly db: DatabaseService,
-    private readonly staff: StaffService,
+    private readonly schedule: StaffScheduleService,
     private readonly occupancy: BookingOccupancyService,
     private readonly compute: CalendarCalculator,
   ) {}
@@ -39,21 +39,13 @@ export class AvailabilityLoader {
     const endAt = bounds.of(to).end;
     const ids = [...staffIds];
     const [shifts, events, booked] = await Promise.all([
-      // Under the slot locks and for one-day checks the shift is read fresh; lists use the
+      // Under the slot locks and for one-day checks the work is read fresh; lists use the
       // schedule cache.
-      tx || request.freshShifts
-        ? this.staff.listShiftsForStaff(
-            ids,
-            TimeUtils.dateOnly(from),
-            TimeUtils.dateOnly(to),
-            tx,
-          )
-        : this.staff.listShiftsForAvailability(
-            locationId,
-            ids,
-            TimeUtils.dateOnly(from),
-            TimeUtils.dateOnly(to),
-          ),
+      this.schedule.effectiveShifts(locationId, from, to, {
+        staffIds: ids,
+        tx,
+        cached: !tx && !request.freshShifts,
+      }),
       (tx ?? this.db).calendarEvent.findMany({
         where: blockingEventsWhere(locationId, ids, startAt, endAt),
         include: { cancelledOccurrences: { select: { occurrenceDate: true } } },
@@ -77,9 +69,7 @@ export class AvailabilityLoader {
         this.push(bookings, item.staffId, piece.date, piece.interval);
     }
     return {
-      dates: [
-        ...new Set(shifts.map((shift) => TimeUtils.dateOnlyStr(shift.date))),
-      ].sort(),
+      dates: [...new Set(shifts.map((shift) => shift.date))].sort(),
       shifts: this.indexShifts(shifts),
       bookings,
       blocks: this.compute.expandBlockEvents(
@@ -93,13 +83,13 @@ export class AvailabilityLoader {
   }
 
   private indexShifts(
-    shifts: CalendarShift[],
-  ): Map<string, Map<string, CalendarShift>> {
-    const index = new Map<string, Map<string, CalendarShift>>();
+    shifts: WorkShift[],
+  ): Map<string, Map<string, WorkShift>> {
+    const index = new Map<string, Map<string, WorkShift>>();
     for (const shift of shifts) {
       let byDate = index.get(shift.staffId);
       if (!byDate) index.set(shift.staffId, (byDate = new Map()));
-      byDate.set(TimeUtils.dateOnlyStr(shift.date), shift);
+      byDate.set(shift.date, shift);
     }
     return index;
   }

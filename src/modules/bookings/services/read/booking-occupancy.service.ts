@@ -4,6 +4,8 @@ import { DatabaseService } from '../../../../database/database.service.js';
 import { BookedIntervalQuery } from '../../interfaces/booked-interval-query.interface.js';
 import { BookedInterval } from '../../interfaces/booked-interval.interface.js';
 import { BookingLoadInterval } from '../../interfaces/booking-load-interval.interface.js';
+import { UpcomingBookingLine } from '../../interfaces/upcoming-booking-line.interface.js';
+import { ACTIVE_BOOKING_STATUSES } from '../../rules/booking-cron.rules.js';
 import {
   LOAD_BOOKING_STATUSES,
   OCCUPYING_BOOKING_STATUSES,
@@ -80,5 +82,33 @@ export class BookingOccupancyService {
       endAt: item.endAt,
       serviceAmount: item.customPrice ?? item.chargedPrice,
     }));
+  }
+
+  /** Lines of pending and confirmed visits starting in [from, to), by start: what new location hours may leave out. */
+  async listUpcomingLines(
+    locationId: string,
+    from: Date,
+    to: Date,
+  ): Promise<UpcomingBookingLine[]> {
+    const rows = await this.db.bookingItem.findMany({
+      where: {
+        locationId,
+        startAt: { gte: from, lt: to },
+        booking: {
+          deletedAt: null,
+          status: { in: [...ACTIVE_BOOKING_STATUSES] },
+        },
+      },
+      orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+      select: {
+        bookingId: true,
+        staffId: true,
+        staffName: true,
+        startAt: true,
+        endAt: true,
+        booking: { select: { clientFirstName: true, clientLastName: true } },
+      },
+    });
+    return rows.map(({ booking, ...line }) => ({ ...line, ...booking }));
   }
 }

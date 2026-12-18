@@ -20,6 +20,7 @@ import { SetupRecommendationLevel } from '../enums/setup-recommendation-level.en
 import { SetupRecommendation } from '../enums/setup-recommendation.enum.js';
 import { SetupDismissalKey } from '../interfaces/setup-dismissal-key.interface.js';
 import {
+  hasLocationHours,
   isLaunchReady,
   pageReadiness,
   RECOMMENDATION_LEVEL,
@@ -84,9 +85,12 @@ export class LocationSetupService {
     const page = setupPage?.page ?? null;
     const steps = {
       servicesCount: services.activeCount,
-      staffCount: staff.activeCount,
-      staffWithServicesCount: staff.withServicesCount,
-      scheduleUntil: staff.lastShiftDate,
+      staffCount: staff.people.activeCount,
+      staffWithServicesCount: staff.people.withServicesCount,
+      scheduleUntil: staff.people.lastShiftDate,
+      resourceCount: staff.resources.activeCount,
+      resourcesWithServicesCount: staff.resources.withServicesCount,
+      hasHours: hasLocationHours(location.hours),
     };
     const done: Partial<Record<SetupRecommendation, boolean>> = {
       ...(sms
@@ -148,8 +152,8 @@ export class LocationSetupService {
         hasMap: location.latitude !== null,
         hasCover: Boolean(page?.coverFileId),
         hasDescription: Boolean(page && (page.tagline || page.html)),
-        staffCount: staff.activeCount,
-        staffWithPhotoCount: staff.withPhotoCount,
+        staffCount: staff.people.activeCount,
+        staffWithPhotoCount: staff.people.withPhotoCount,
         servicesCount: services.activeCount,
         servicesWithMediaCount: services.withMediaCount,
       }),

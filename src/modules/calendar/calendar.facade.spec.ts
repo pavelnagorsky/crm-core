@@ -20,6 +20,7 @@ import { TimeUtils } from '../../shared/time/time.utils.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { LocationService } from '../location/services/location.service.js';
 import { ServiceCatalogFacade } from '../services/catalog/service-catalog.facade.js';
+import { StaffScheduleService } from '../staff/services/staff-schedule.service.js';
 import { StaffService } from '../staff/services/staff.service.js';
 import { CalendarCalculator } from './calculators/calendar.calculator.js';
 import { CalendarFacade } from './calendar.facade.js';
@@ -107,6 +108,7 @@ describe('CalendarFacade.update', () => {
         { provide: BlockIntervalService, useValue: {} },
         { provide: DatabaseService, useValue: db },
         { provide: StaffService, useValue: {} },
+        { provide: StaffScheduleService, useValue: {} },
         { provide: LocationService, useValue: {} },
         { provide: ServiceCatalogFacade, useValue: {} },
         { provide: CalendarCalculator, useValue: {} },
@@ -201,6 +203,7 @@ describe('CalendarFacade.moveOccurrence', () => {
         { provide: BlockIntervalService, useValue: {} },
         { provide: DatabaseService, useValue: db },
         { provide: StaffService, useValue: {} },
+        { provide: StaffScheduleService, useValue: {} },
         { provide: LocationService, useValue: {} },
         { provide: ServiceCatalogFacade, useValue: {} },
         { provide: CalendarCalculator, useValue: {} },
@@ -305,7 +308,6 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
   const db = {
     location: { findUnique: vi.fn() },
     service: { findMany: vi.fn() },
-    staffShift: { findMany: vi.fn() },
     calendarEvent: { findMany: vi.fn() },
   };
   const staff = {
@@ -314,12 +316,8 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
       .mockResolvedValue([
         { id: 'staff-1', staffServices: [{ serviceId: 'service-1' }] },
       ]),
-    listShiftsForAvailability: vi.fn((_locationId, staffIds, from, to) =>
-      db.staffShift.findMany({
-        where: { staffId: { in: staffIds }, date: { gte: from, lte: to } },
-      }),
-    ),
   };
+  const schedule = { effectiveShifts: vi.fn() };
   const location = {
     getBookingSettings: vi.fn(() => db.location.findUnique()),
   };
@@ -345,12 +343,12 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
     db.service.findMany.mockResolvedValue([
       { id: 'service-1', durationMinutes: 30, bufferMinutes: 0 },
     ]);
-    db.staffShift.findMany.mockResolvedValue([
+    schedule.effectiveShifts.mockResolvedValue([
       {
         staffId: 'staff-1',
-        date: new Date('2026-09-28T00:00:00.000Z'),
-        startTime: new Date('1970-01-01T09:00:00Z'),
-        endTime: new Date('1970-01-01T09:30:00Z'),
+        date: '2026-09-28',
+        startMinute: 540,
+        endMinute: 570,
       },
     ]);
     db.calendarEvent.findMany.mockResolvedValue([]);
@@ -372,6 +370,7 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
         { provide: BlockIntervalService, useValue: {} },
         { provide: DatabaseService, useValue: db },
         { provide: StaffService, useValue: staff },
+        { provide: StaffScheduleService, useValue: schedule },
         { provide: LocationService, useValue: location },
         { provide: ServiceCatalogFacade, useValue: services },
         CalendarCalculator,
@@ -393,15 +392,12 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
     });
 
     expect(days).toEqual([{ date: '2026-09-28', slots: [{ time: '09:00' }] }]);
-    expect(db.staffShift.findMany).toHaveBeenCalledWith({
-      where: {
-        staffId: { in: ['staff-1'] },
-        date: {
-          gte: TimeUtils.dateOnly('2026-09-28'),
-          lte: TimeUtils.dateOnly('2026-09-30'),
-        },
-      },
-    });
+    expect(schedule.effectiveShifts).toHaveBeenCalledWith(
+      'biz',
+      '2026-09-28',
+      '2026-09-30',
+      { staffIds: ['staff-1'], tx: undefined, cached: true },
+    );
   });
 
   it('returns an empty list when every requested day is before today', async () => {
@@ -412,7 +408,7 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
     });
 
     expect(days).toEqual([]);
-    expect(db.staffShift.findMany).not.toHaveBeenCalled();
+    expect(schedule.effectiveShifts).not.toHaveBeenCalled();
   });
 
   it('rejects a range longer than 62 days', async () => {
@@ -431,7 +427,6 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
 
 describe('CalendarFacade.getCalendar', () => {
   const db = {
-    staffShift: { findMany: vi.fn() },
     calendarEvent: { findMany: vi.fn() },
   };
   const business = { getLocale: vi.fn() };
@@ -439,17 +434,8 @@ describe('CalendarFacade.getCalendar', () => {
   const staff = {
     namesByIds: vi.fn(),
     listActiveWithServices: vi.fn(),
-    listShiftsInRange: vi.fn((locationId, from, to, staffIds) =>
-      db.staffShift.findMany({
-        where: {
-          staff: { locationId },
-          date: { gte: from, lte: to },
-          ...(staffIds?.length ? { staffId: { in: staffIds } } : {}),
-        },
-        orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
-      }),
-    ),
   };
+  const schedule = { effectiveShifts: vi.fn() };
 
   let service: CalendarFacade;
 
@@ -495,7 +481,7 @@ describe('CalendarFacade.getCalendar', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    db.staffShift.findMany.mockResolvedValue([]);
+    schedule.effectiveShifts.mockResolvedValue([]);
     business.getLocale.mockResolvedValue({
       timezone: 'Europe/Moscow',
       currency: 'RUB',
@@ -521,6 +507,7 @@ describe('CalendarFacade.getCalendar', () => {
         CalendarCalculator,
         { provide: DatabaseService, useValue: db },
         { provide: StaffService, useValue: staff },
+        { provide: StaffScheduleService, useValue: schedule },
         { provide: LocationService, useValue: business },
         { provide: ServiceCatalogFacade, useValue: {} },
         { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
@@ -729,13 +716,8 @@ describe('CalendarFacade.getCalendar', () => {
 
   it('closes the column of a staff member without a shift on an open day', async () => {
     db.calendarEvent.findMany.mockResolvedValue([]);
-    db.staffShift.findMany.mockResolvedValue([
-      {
-        staffId: 'david',
-        date: new Date('2026-11-20'),
-        startTime: new Date('1970-01-01T10:00:00Z'),
-        endTime: new Date('1970-01-01T21:00:00Z'),
-      },
+    schedule.effectiveShifts.mockResolvedValue([
+      { staffId: 'david', date: '2026-11-20', startMinute: 600, endMinute: 1260 },
     ]);
     staff.listActiveWithServices.mockResolvedValue([
       { id: 'artur', kind: StaffKind.RESOURCE, staffServices: [] },

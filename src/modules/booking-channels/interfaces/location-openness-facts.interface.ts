@@ -3,6 +3,9 @@ export interface LocationOpennessFacts {
   /** `bookingVisibility = PRIVATE`. */
   closed: boolean;
   hasBookableServices: boolean;
-  /** A shift of an active staff member from today on, in the location's zone. */
-  hasShifts: boolean;
+  /**
+   * Work from today on, in the location's zone: a shift of an active performer, or an active resource with an
+   * active service while the location has hours.
+   */
+  hasWork: boolean;
 }

@@ -102,8 +102,8 @@ describe('Staff assignments and shifts audit', () => {
     tx.staffShift.findMany.mockResolvedValue([
       {
         date: new Date('2026-11-04'),
-        startTime: new Date('1970-01-01T09:00:00Z'),
-        endTime: new Date('1970-01-01T18:00:00Z'),
+        startMinute: 540,
+        endMinute: 1080,
       },
     ]);
     const result = await service.replaceShifts(

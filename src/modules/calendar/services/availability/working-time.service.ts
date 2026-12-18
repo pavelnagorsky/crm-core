@@ -3,7 +3,7 @@ import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { LocationService } from '../../../location/services/location.service.js';
-import { StaffService } from '../../../staff/services/staff.service.js';
+import { StaffScheduleService } from '../../../staff/services/staff-schedule.service.js';
 import { CalendarCalculator } from '../../calculators/calendar.calculator.js';
 import { DayBounds } from '../../calculators/day-bounds.js';
 import { Interval } from '../../interfaces/calendar-types.interface.js';
@@ -14,7 +14,7 @@ import { blockingEventsWhere } from '../../rules/blocking-events-where.js';
 export class WorkingTimeService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly staff: StaffService,
+    private readonly schedule: StaffScheduleService,
     private readonly locations: LocationService,
     private readonly compute: CalendarCalculator,
   ) {}
@@ -34,12 +34,9 @@ export class WorkingTimeService {
       `${TimeUtils.addDaysStr(to, 1)}T00:00:00`,
       timezone,
     );
-    const shifts = await this.staff.listShiftsInRange(
-      locationId,
-      TimeUtils.dateOnly(from),
-      TimeUtils.dateOnly(to),
-      staffIds ? [...staffIds] : undefined,
-    );
+    const shifts = await this.schedule.effectiveShifts(locationId, from, to, {
+      staffIds,
+    });
     const targetStaffIds = [
       ...new Set([
         ...(staffIds ?? []),
@@ -68,11 +65,8 @@ export class WorkingTimeService {
     for (const staffId of targetStaffIds) working.set(staffId, new Map());
 
     for (const shift of shifts) {
-      const date = TimeUtils.dateOnlyStr(shift.date);
-      const shiftWindow = {
-        start: TimeUtils.timeToMinutes(shift.startTime),
-        end: TimeUtils.timeToMinutes(shift.endTime),
-      };
+      const date = shift.date;
+      const shiftWindow = { start: shift.startMinute, end: shift.endMinute };
       const blocked = blocks.get(shift.staffId)?.get(date) ?? [];
       const intervals = this.compute.subtractIntervals(shiftWindow, blocked);
       const byDate = working.get(shift.staffId) ?? new Map<string, Interval[]>();
