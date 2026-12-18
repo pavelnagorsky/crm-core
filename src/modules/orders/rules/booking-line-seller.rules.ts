@@ -1,10 +1,5 @@
 import { StaffKind } from '@prisma/client';
-
-type BookingLinePerformer = {
-  staffId: string;
-  staffName: string;
-  staffKind: StaffKind;
-};
+import { BookingLinePerformer } from '../interfaces/booking-line-performer.interface.js';
 
 /** The seller of a visit line: the person who did it. A resource (a table, a room) sells nothing. */
 export function bookingLineSeller(item: BookingLinePerformer): {

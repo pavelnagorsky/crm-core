@@ -1,7 +1,8 @@
 import { StaffKind } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
 import { LocationTerms } from '../../location/terms/interfaces/location-terms.interface.js';
-import { PromotionStaffMember, promotionStaffGroups } from './promotion-staff-groups.rules.js';
+import { PromotionStaffMember } from '../interfaces/promotion-staff-member.interface.js';
+import { promotionStaffGroups } from './promotion-staff-groups.rules.js';
 
 const forms = (plural: string) => ({ plural }) as LocationTerms['person'];
 const terms: LocationTerms = { person: forms('мастера'), resource: forms('столы') };

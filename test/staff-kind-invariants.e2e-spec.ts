@@ -1,6 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient, StaffKind } from '@prisma/client';
-import { mapPerformerKindMismatch } from '../src/modules/staff/rules/performer-kind-mismatch.rules.js';
+import { mapPerformerKindMismatch } from '../src/modules/staff/utils/performer-kind-mismatch.js';
 import { AppException } from '../src/shared/exceptions/app.exception.js';
 import { ErrorCode } from '../src/shared/validation/error-codes.enum.js';
 

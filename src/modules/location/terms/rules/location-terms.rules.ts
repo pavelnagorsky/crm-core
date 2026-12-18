@@ -1,21 +1,16 @@
-import { BusinessType, PersonTerm, ResourceTerm } from '@prisma/client';
+import { PersonTerm, ResourceTerm } from '@prisma/client';
 import { businessTypeEntry } from '../../rules/business-type.rules.js';
 import { PERSON_TERM_FORMS, RESOURCE_TERM_FORMS } from '../constants/term-forms.constants.js';
 import { BusinessTypeTerms } from '../interfaces/business-type-terms.interface.js';
 import { LocationTerms } from '../interfaces/location-terms.interface.js';
 import { TermForms } from '../interfaces/term-forms.interface.js';
+import { TermsSource } from '../interfaces/terms-source.interface.js';
 
 /** Words of a location without a business type. */
 const DEFAULT_TERMS: BusinessTypeTerms = {
   person: PersonTerm.MASTER,
   resource: ResourceTerm.CABINET,
 };
-
-interface TermsSource {
-  businessType: BusinessType | null;
-  personTerm: PersonTerm | null;
-  resourceTerm: ResourceTerm | null;
-}
 
 /** The words a location uses: its own choice, else the one of its business type. */
 export function locationTerms(location: TermsSource): LocationTerms {

@@ -15,7 +15,7 @@ import { CreateStaffDto } from '../dto/create-staff.dto.js';
 import { StaffScope } from '../enums/staff-scope.enum.js';
 import { StaffCreated } from '../events/staff.events.js';
 import { StaffWithAvatar } from '../interfaces/staff-with-avatar.interface.js';
-import { mapPerformerKindMismatch } from '../rules/performer-kind-mismatch.rules.js';
+import { mapPerformerKindMismatch } from '../utils/performer-kind-mismatch.js';
 import {
   numberedResourceNames,
   splitNumberedName,

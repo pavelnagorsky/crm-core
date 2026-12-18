@@ -2,13 +2,7 @@ import { StaffKind } from '@prisma/client';
 import { LocationTerms } from '../../location/terms/interfaces/location-terms.interface.js';
 import { capitalizeTerm } from '../../location/terms/rules/location-terms.rules.js';
 import { PromotionStaffGroup } from '../interfaces/promotion-staff-group.interface.js';
-
-/** A staff card the promotion can name. */
-export interface PromotionStaffMember {
-  id: string;
-  name: string;
-  kind: StaffKind;
-}
+import { PromotionStaffMember } from '../interfaces/promotion-staff-member.interface.js';
 
 /**
  * Names of the chosen staff grouped by kind for the conditions text: people first, then resources, each group

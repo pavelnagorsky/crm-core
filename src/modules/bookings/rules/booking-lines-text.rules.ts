@@ -3,18 +3,7 @@ import { russianPlural } from '../../../shared/i18n/russian-plural.js';
 import { durationText } from '../../../shared/time/duration-text.js';
 import { TermForms } from '../../location/terms/interfaces/term-forms.interface.js';
 import { pluralizeTerm } from '../../location/terms/rules/location-terms.rules.js';
-
-/** A booking line as the text of a notice sees it. */
-type TextLine = {
-  serviceTitle: string;
-  stage: number;
-  staffKind: StaffKind;
-  /** Guests on a resource line, 1 elsewhere. */
-  people: number;
-  serviceDuration: number;
-  /** An hourly line: its length is part of the text. */
-  hourly: boolean;
-};
+import { TextLine } from '../interfaces/text-line.interface.js';
 
 /** «1 человек», «2 человека», «5 человек». */
 export function peopleText(count: number): string {

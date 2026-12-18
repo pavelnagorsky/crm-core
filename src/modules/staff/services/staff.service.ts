@@ -60,7 +60,7 @@ import { normalizeStaffName } from '../rules/staff-name.rules.js';
 import { assertKindFields } from '../rules/staff-kind.rules.js';
 import { scopeOfKind, staffScopeWhere } from '../rules/staff-scope.rules.js';
 import { StaffScope } from '../enums/staff-scope.enum.js';
-import { mapPerformerKindMismatch } from '../rules/performer-kind-mismatch.rules.js';
+import { mapPerformerKindMismatch } from '../utils/performer-kind-mismatch.js';
 import {
   hasNoShiftsThisWeek,
   scheduleEndsOn,
