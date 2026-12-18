@@ -15,6 +15,11 @@ import {
   composeBookingItems,
 } from '../rules/booking-composition.rules.js';
 import { chosenDurations, lineDuration } from '../rules/line-duration.rules.js';
+import {
+  assertPartyAllowed,
+  assertPeopleAllowed,
+} from '../../calendar/rules/booking-lines.js';
+import { BookingLineEdit } from '../interfaces/booking-line-edit.interface.js';
 
 type Item = BookingWithItems['items'][number];
 
@@ -30,12 +35,15 @@ export class BookingCompositionService {
     private readonly staff: StaffService,
   ) {}
 
-  /** `itemDurations`: new lengths of saved hourly lines (cabinet, any multiple of 5). */
+  /**
+   * `lineEdits`: new lengths (cabinet, any multiple of 5) and guests (1..peopleMax) of saved lines,
+   * docs/resources-rental-tech.md, 5.1.
+   */
   async plan(
     old: BookingWithItems,
     addItems: readonly AddBookingItemDto[],
     removeItemIds: readonly string[],
-    itemDurations: readonly { itemId: string; minutes: number }[] = [],
+    lineEdits: readonly BookingLineEdit[] = [],
   ): Promise<BookingComposition> {
     const [services, saved] = await Promise.all([
       this.catalog
@@ -52,24 +60,54 @@ export class BookingCompositionService {
         this.addition(old, removeItemIds, item, services.get(item.serviceId)),
       ),
     );
+    const byId = new Map(old.items.map((item) => [item.id, item]));
     const chosen = chosenDurations(
       new Map(old.items.map((item) => [item.id, saved.get(item.serviceId)!])),
-      itemDurations.map((entry) => ({
-        key: entry.itemId,
-        minutes: entry.minutes,
-      })),
+      lineEdits.flatMap((edit) =>
+        edit.durationMinutes === undefined
+          ? []
+          : [{ key: edit.itemId, minutes: edit.durationMinutes }],
+      ),
       'cabinet',
     );
     const durations = new Map(
       [...chosen].filter(
-        ([id, minutes]) =>
-          old.items.find((item) => item.id === id)!.serviceDuration !== minutes,
+        ([id, minutes]) => byId.get(id)!.serviceDuration !== minutes,
       ),
     );
-    return composeBookingItems(old, removeItemIds, additions, {
+    const people = new Map<string, number>();
+    for (const edit of lineEdits) {
+      if (edit.people === undefined) continue;
+      const item = byId.get(edit.itemId);
+      if (!item)
+        throw new AppException(
+          ErrorCode.BOOKING_ITEM_NOT_FOUND,
+          HttpStatus.NOT_FOUND,
+        );
+      assertPeopleAllowed(edit.people, saved.get(item.serviceId)!.peopleMax);
+      if (edit.people !== item.people) people.set(item.id, edit.people);
+    }
+    const composition = composeBookingItems(old, removeItemIds, additions, {
       timings: this.timingsOf(old, saved),
       durations,
+      people,
     });
+    // One more place of a service in a saved stage: as many as the service takes.
+    const joined = addItems.filter((item) => item.stage !== undefined);
+    if (joined.length > 0)
+      assertPartyAllowed(
+        composition.items.filter((item) =>
+          joined.some((entry) => entry.serviceId === item.serviceId),
+        ),
+        new Map(
+          joined.map((entry) => [
+            entry.serviceId,
+            services.get(entry.serviceId)!.maxPartySize,
+          ]),
+        ),
+        null,
+      );
+    return composition;
   }
 
   /**
@@ -130,6 +168,7 @@ export class BookingCompositionService {
           id: string;
           title: string;
           bufferMinutes: number;
+          peopleMax: number | null;
         })
       | undefined,
   ): Promise<ComposedAddition> {
@@ -138,6 +177,7 @@ export class BookingCompositionService {
         ErrorCode.BOOKING_SERVICE_NOT_FOUND,
         HttpStatus.NOT_FOUND,
       );
+    assertPeopleAllowed(item.people ?? 1, service.peopleMax);
     const staffId = addedItemStaffId(old, removeItemIds, item.staffId);
     const candidates = await this.staff.resolveStaffForService(
       old.locationId,
@@ -161,6 +201,8 @@ export class BookingCompositionService {
       staffId,
       staffName: staff.name,
       staffKind: staff.kind,
+      people: item.people ?? 1,
+      stage: item.stage ?? null,
     };
   }
 }

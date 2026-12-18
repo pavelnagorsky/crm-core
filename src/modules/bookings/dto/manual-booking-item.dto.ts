@@ -55,6 +55,20 @@ export class ManualBookingItemDto {
   @Max(1440)
   durationMinutes?: number;
 
+  @ApiProperty({
+    type: Number,
+    required: false,
+    minimum: 1,
+    maximum: 50,
+    description:
+      'Guests on a resource line (docs/resources-rental-tech.md, 6): 1..Service.peopleMax, else 400 BOOKING_PEOPLE_INVALID; more than 1 on a service without guests is 400 too. Missing: 1. Free time does not depend on it, the price does',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  people?: number;
+
   @ApiProperty({ type: String, required: false, nullable: true })
   @IsOptionalPrice()
   customPrice?: string;

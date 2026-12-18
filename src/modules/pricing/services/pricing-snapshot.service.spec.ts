@@ -47,6 +47,9 @@ describe('PricingSnapshotService', () => {
             levelPrices: {},
             hourly: false,
             durationMinutes: 60,
+            peopleMax: null,
+            peopleIncluded: null,
+            extraPersonPrice: null,
           },
         ],
         bundles: [],
@@ -160,6 +163,9 @@ describe('PricingSnapshotService', () => {
           levelPrices: { senior: 8000, top: 9990 },
           hourly: false,
           durationMinutes: 60,
+          peopleMax: null,
+          peopleIncluded: null,
+          extraPersonPrice: null,
         },
         {
           id: 'color',
@@ -168,6 +174,9 @@ describe('PricingSnapshotService', () => {
           levelPrices: { senior: 0 },
           hourly: false,
           durationMinutes: 60,
+          peopleMax: null,
+          peopleIncluded: null,
+          extraPersonPrice: null,
         },
       ]);
     });

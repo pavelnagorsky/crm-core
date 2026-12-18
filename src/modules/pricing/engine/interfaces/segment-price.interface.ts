@@ -12,6 +12,8 @@ export interface SegmentPrice {
   baseHourPrice: number;
   /** Price of an hour with this staff member (personal, level or base), minor units. */
   hourPrice: number;
+  /** Extra of an hour for guests over the included ones, minor units; 0 without them. */
+  extraHourPrice: number;
   /** Surcharges that apply here, display order. */
   surcharges: CompiledRule[];
   /** Exact surcharge of each rule of `surcharges` over the segment, units. */

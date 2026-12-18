@@ -1,4 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
+import { StaffKind } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import {
@@ -6,29 +7,61 @@ import {
   PUBLIC_MAX_LINES,
   PUBLIC_PARTY_MAX,
 } from '../constants/party.constants.js';
+import { LinePartyMode } from '../enums/line-party-mode.enum.js';
 import { LinePlanRequest } from '../interfaces/line-plan-request.interface.js';
 import { PartyLine } from '../interfaces/party-line.interface.js';
 import { PlannedLine } from '../interfaces/planned-line.interface.js';
 
 /**
+ * How a service takes several people (docs/resources-rental-tech.md, 6): guests on one resource,
+ * a resource per place, or a line per person.
+ */
+export function partyModeOf(
+  service: { performerKind: StaffKind; peopleMax: number | null },
+): LinePartyMode {
+  if ((service.peopleMax ?? 1) > 1) return LinePartyMode.GUESTS;
+  return service.performerKind === StaffKind.RESOURCE
+    ? LinePartyMode.PLACES
+    : LinePartyMode.PERSON;
+}
+
+/**
  * Lines of a visit (docs/booking-party-api.md): every person gets the same services, a line
  * per person and service. Services that follow each other are a stage each; `together` (a
- * parallel bundle) puts them all in stage 0. In every stage the contact's lines go first.
+ * parallel bundle) puts them all in stage 0. In every stage the contact's lines go first. A
+ * service with guests takes everyone on one line; the places of a resource are all the contact's.
  */
 export function buildLines(
-  serviceCount: number,
+  modes: readonly LinePartyMode[],
   together: boolean,
   partySize: number,
 ): PlannedLine[] {
   const lines: PlannedLine[] = [];
-  const stages = together ? 1 : serviceCount;
+  const stages = together ? 1 : modes.length;
   for (let stage = 0; stage < stages; stage += 1) {
     const services = together
-      ? Array.from({ length: serviceCount }, (_, index) => index)
+      ? Array.from({ length: modes.length }, (_, index) => index)
       : [stage];
     for (let person = 0; person < partySize; person += 1)
-      for (const service of services)
-        lines.push({ service, stage, clientShare: person === 0 });
+      for (const service of services) {
+        const mode = modes[service];
+        if (mode === LinePartyMode.GUESTS) {
+          if (person === 0)
+            lines.push({
+              service,
+              stage,
+              clientShare: true,
+              people: partySize,
+            });
+          continue;
+        }
+        lines.push({
+          service,
+          stage,
+          clientShare: person === 0 || mode === LinePartyMode.PLACES,
+          people: 1,
+        });
+      }
   }
   return lines;
 }
@@ -37,25 +70,46 @@ export function buildLines(
  * The lines of a selection, checked for its channel (docs/booking-party-api.md): the one place
  * that turns services or a bundle and `partySize` into lines. A bundle for N people takes
  * exactly N; services take what each allows (Service.maxPartySize). Online at most
- * PUBLIC_PARTY_MAX people and PUBLIC_MAX_LINES lines, the cabinet BOOKING_MAX_LINES.
+ * PUBLIC_PARTY_MAX people and PUBLIC_MAX_LINES lines, the cabinet BOOKING_MAX_LINES. A service
+ * with guests takes up to its peopleMax on one line in both channels, else 400 BOOKING_PEOPLE_INVALID.
  */
 export function planLines(request: LinePlanRequest): PartyLine[] {
   const { services, bundle, cabinet } = request;
   const size = bundle
     ? bundlePartySize(bundle.people, request.partySize)
     : (request.partySize ?? 1);
-  if (!cabinet && size > PUBLIC_PARTY_MAX)
-    throw new AppException(
-      ErrorCode.BOOKING_PARTY_NOT_ALLOWED,
-      HttpStatus.BAD_REQUEST,
-    );
-  const lines = buildLines(services.length, bundle?.together ?? false, size).map(
+  const modes = services.map(partyModeOf);
+  services.forEach((service, index) => {
+    if (modes[index] === LinePartyMode.GUESTS)
+      assertPeopleAllowed(size, service.peopleMax);
+    else if (!cabinet && size > PUBLIC_PARTY_MAX)
+      throw new AppException(
+        ErrorCode.BOOKING_PARTY_NOT_ALLOWED,
+        HttpStatus.BAD_REQUEST,
+      );
+  });
+  const lines = buildLines(modes, bundle?.together ?? false, size).map(
     (line) => ({ ...line, serviceId: services[line.service].id }),
   );
   // A bundle for N people is the owner's own setting: its services' limits do not apply.
   if (bundle) assertLineCount(lines.length, lineLimit(cabinet));
   else assertLinesAllowed(lines, services, cabinet);
   return lines;
+}
+
+/**
+ * People on one line of a service (docs/resources-rental-tech.md, 6): 1 without guests, up to
+ * peopleMax with them. Else 400 BOOKING_PEOPLE_INVALID.
+ */
+export function assertPeopleAllowed(
+  people: number,
+  peopleMax: number | null,
+): void {
+  if (!Number.isInteger(people) || people < 1 || people > (peopleMax ?? 1))
+    throw new AppException(
+      ErrorCode.BOOKING_PEOPLE_INVALID,
+      HttpStatus.BAD_REQUEST,
+    );
 }
 
 /** The cabinet's own lines, or planned ones: line count and people per service for the channel. */
@@ -83,13 +137,16 @@ export function personGroup(line: { serviceId: string; stage: number }): string 
 
 /**
  * Whose each line is when the cabinet sends lines: the first line of a service in a stage is
- * the contact's, the next ones of the same service in that stage are guests.
+ * the contact's, the next ones of the same service in that stage are guests. Every place of a
+ * resource (`places`, service ids) is the contact's.
  */
 export function clientShares(
   lines: readonly { serviceId: string; stage: number }[],
+  places: ReadonlySet<string>,
 ): boolean[] {
   const seen = new Set<string>();
   return lines.map((line) => {
+    if (places.has(line.serviceId)) return true;
     const key = personGroup(line);
     if (seen.has(key)) return false;
     seen.add(key);
@@ -97,14 +154,17 @@ export function clientShares(
   });
 }
 
-/** People in a visit: the most lines of one service in one stage. */
+/**
+ * People in a visit: the most people of one service in one stage, a line each or the guests
+ * of one resource line (docs/resources-rental-tech.md, 6). Places of a resource count as people.
+ */
 export function partySizeOf(
-  lines: readonly { serviceId: string; stage: number }[],
+  lines: readonly { serviceId: string; stage: number; people: number }[],
 ): number {
   const counts = new Map<string, number>();
   for (const line of lines) {
     const key = personGroup(line);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    counts.set(key, (counts.get(key) ?? 0) + line.people);
   }
   return Math.max(1, ...counts.values());
 }

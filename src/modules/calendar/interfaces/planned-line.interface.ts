@@ -5,4 +5,6 @@ export interface PlannedLine {
   stage: number;
   /** The contact's own line; false - a guest of the company. */
   clientShare: boolean;
+  /** People on the line: partySize on a resource line with guests, else 1. */
+  people: number;
 }

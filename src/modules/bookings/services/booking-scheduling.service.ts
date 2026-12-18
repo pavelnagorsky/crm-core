@@ -97,6 +97,7 @@ export class BookingSchedulingService {
             customPrice:
               customPrice == null ? null : new Prisma.Decimal(customPrice),
             span: lineSpan(placed[index]),
+            people: service.people,
             ...(service.outsideBundle && { outsideBundle: true }),
             ...(!service.clientShare && { clientShare: false }),
           };
@@ -114,6 +115,7 @@ export class BookingSchedulingService {
           sortOrder: index,
           stage: service.stage,
           clientShare: service.clientShare,
+          people: service.people,
           startAt: placed[index].startAt,
           endAt: placed[index].endAt,
           serviceTitle: service.title,

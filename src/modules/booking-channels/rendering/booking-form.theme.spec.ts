@@ -14,6 +14,7 @@ const base: BookingFormColumns = {
   headline: 'Запись',
   caption: '',
   showStaff: true,
+  showResources: false,
   showBranding: true,
 };
 

@@ -9,6 +9,8 @@ import { CalendarLoadStaffDay } from '../interfaces/calendar-load-staff-day.inte
 import { CalendarLoadWindow } from '../interfaces/calendar-load-window.interface.js';
 import { OccupancyRangeResult } from '../interfaces/occupancy-range-result.interface.js';
 import { LocationService } from '../../location/services/location.service.js';
+import { StaffScope } from '../../staff/enums/staff-scope.enum.js';
+import { StaffService } from '../../staff/services/staff.service.js';
 
 @Injectable()
 export class OccupancyReadService {
@@ -17,14 +19,26 @@ export class OccupancyReadService {
     private readonly bookings: BookingOccupancyService,
     private readonly locations: LocationService,
     private readonly calculator: OccupancyCalculator,
+    private readonly staff: StaffService,
   ) {}
 
+  /**
+   * Load of the scope. Without `staffIds` the scope picks the cards: people dashboards keep PEOPLE, so resources
+   * (they work by the location hours) never add capacity to them; resource reports pass RESOURCES.
+   * Explicit `staffIds` are used as given.
+   */
   async calculateRange(
     locationId: string,
     from: string,
     to: string,
     staffIds?: readonly string[],
+    scope: StaffScope = StaffScope.PEOPLE,
   ): Promise<OccupancyRangeResult> {
+    const scopedIds =
+      staffIds ??
+      (scope === StaffScope.PERFORMERS
+        ? undefined
+        : await this.staff.idsInLocation(locationId, scope));
     const [locale, settings] = await Promise.all([
       this.locations.getLocale(locationId),
       this.locations.getBookingSettings(locationId),
@@ -35,8 +49,8 @@ export class OccupancyReadService {
       locale.timezone,
     );
     const [working, booked] = await Promise.all([
-      this.calendar.workingIntervals(locationId, from, to, staffIds),
-      this.bookings.listLoad(locationId, staffIds, startAt, endAt),
+      this.calendar.workingIntervals(locationId, from, to, scopedIds),
+      this.bookings.listLoad(locationId, scopedIds, startAt, endAt),
     ]);
     return {
       result: this.calculator.calculate(
@@ -58,9 +72,10 @@ export class OccupancyReadService {
     staffIds: readonly string[] | undefined,
     now: Date,
     includeServicesTotal: boolean,
+    scope: StaffScope = StaffScope.PEOPLE,
   ): Promise<CalendarLoadResult> {
     const { result, timezone, slotIntervalMinutes } =
-      await this.calculateRange(locationId, from, to, staffIds);
+      await this.calculateRange(locationId, from, to, staffIds, scope);
     const today = TimeUtils.zonedDateStr(now, timezone);
     const currentMinute = TimeUtils.dateToMinutes(now, timezone);
     const dates = TimeUtils.enumerateDates(from, to);

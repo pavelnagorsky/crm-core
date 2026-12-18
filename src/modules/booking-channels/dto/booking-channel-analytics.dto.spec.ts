@@ -17,6 +17,7 @@ const widget = {
     headline: 'Booking',
     caption: '',
     showStaff: true,
+    showResources: false,
     showBranding: false,
   },
 };

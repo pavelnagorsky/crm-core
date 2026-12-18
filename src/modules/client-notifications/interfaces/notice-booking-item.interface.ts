@@ -7,6 +7,11 @@ export interface NoticeBookingItem {
   stage: number;
   staffName: string;
   staffKind: StaffKind;
+  /** Guests on a resource line (docs/resources-rental-tech.md, 6), 1 elsewhere. */
+  people: number;
+  serviceDuration: number;
+  /** An hourly line: the text shows its length («Сауна · 2 ч»). */
+  hourly: boolean;
   customPrice: Prisma.Decimal | null;
   chargedPrice: Prisma.Decimal;
 }

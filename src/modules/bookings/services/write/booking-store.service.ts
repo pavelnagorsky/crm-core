@@ -119,6 +119,7 @@ export class BookingStore {
             sortOrder: item.sortOrder,
             stage: item.stage,
             clientShare: item.clientShare,
+            people: item.people,
             startAt: item.startAt,
             endAt: item.endAt,
             serviceTitle: item.serviceTitle,

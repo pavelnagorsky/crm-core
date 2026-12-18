@@ -20,6 +20,7 @@ import { StaffCreated } from '../../../staff/events/staff.events.js';
 import { ServiceCategoriesService } from '../../../services/categories/services/service-categories.service.js';
 import { ServiceWriteService } from '../../../services/service-write/services/service-write.service.js';
 import { businessTypeEntry } from '../../../location/rules/business-type.rules.js';
+import { serviceGuestsPayload } from '../../../services/rules/service-guests.rules.js';
 import { serviceHourlyPayload } from '../../../services/rules/service-hourly-payload.rules.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { CreateBrandDto } from '../../dto/create-brand.dto.js';
@@ -113,6 +114,9 @@ export class BrandOnboardingService {
               durationMinMinutes: service.hourly?.min ?? null,
               durationMaxMinutes: service.hourly?.max ?? null,
               durationStepMinutes: service.hourly?.step ?? null,
+              peopleMax: service.guests?.max ?? null,
+              peopleIncluded: service.guests?.included ?? null,
+              extraPersonPrice: service.guests?.extra[currency] ?? null,
               price: service.prices[currency],
               sortOrder,
             })),
@@ -183,6 +187,7 @@ export class BrandOnboardingService {
             price: service.price.toString(),
             durationMinutes: service.durationMinutes,
             ...serviceHourlyPayload(service),
+            ...serviceGuestsPayload(service),
             currency: location.currency,
             categoryName: categories.find(
               (category) => category.id === service.categoryId,

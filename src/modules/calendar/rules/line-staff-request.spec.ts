@@ -170,4 +170,26 @@ describe('lineStaffRequest', () => {
       ),
     ).toThrow(failsWith('BOOKING_STAFF_ASSIGNMENT_OVERLAP'));
   });
+
+  it('a resource named for several places is 400 BOOKING_STAFF_PARTY_CONFLICT', () => {
+    const tables = [line('pool', 0, true), line('pool', 0, true)];
+    expect(() => lineStaffRequest(tables, 'table-1')).toThrow(
+      failsWith('BOOKING_STAFF_PARTY_CONFLICT'),
+    );
+    expect(() =>
+      lineStaffRequest(tables, null, [
+        { serviceId: 'pool', staffId: 'table-1' },
+      ]),
+    ).toThrow(failsWith('BOOKING_STAFF_PARTY_CONFLICT'));
+  });
+
+  it('the cabinet names a resource per place', () => {
+    const tables = [line('pool', 0, true), line('pool', 0, true)];
+    expect(
+      lineStaffRequest(tables, null, null, [
+        { serviceId: 'pool', staffId: 'table-1' },
+        { serviceId: 'pool', staffId: 'table-2' },
+      ]),
+    ).toEqual(['table-1', 'table-2']);
+  });
 });

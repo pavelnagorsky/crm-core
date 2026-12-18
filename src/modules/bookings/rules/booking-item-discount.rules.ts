@@ -1,12 +1,6 @@
-import {
-  BookingItemPriceAdjustment,
-  PriceAdjustmentKind,
-} from '@prisma/client';
-
-const DISCOUNT_KINDS: ReadonlySet<PriceAdjustmentKind> = new Set([
-  PriceAdjustmentKind.PROMOTION,
-  PriceAdjustmentKind.CLIENT_DISCOUNT,
-]);
+import { BookingItemPriceAdjustment } from '@prisma/client';
+import { PriceLayerRole } from '../../pricing/engine/enums/price-layer-role.enum.js';
+import { priceLayerRole } from '../../pricing/engine/price-layer-role.js';
 
 /**
  * The discount layer of an item (one at most: discounts never add up), or null. `abonement`:
@@ -17,10 +11,12 @@ export function itemDiscount(
   abonement = false,
 ): BookingItemPriceAdjustment | null {
   return (
-    adjustments?.find(
-      (adjustment) =>
-        DISCOUNT_KINDS.has(adjustment.kind) ||
-        (abonement && adjustment.kind === PriceAdjustmentKind.ABONEMENT),
-    ) ?? null
+    adjustments?.find((adjustment) => {
+      const role = priceLayerRole(adjustment.kind);
+      return (
+        role === PriceLayerRole.DISCOUNT ||
+        (abonement && role === PriceLayerRole.ABONEMENT)
+      );
+    }) ?? null
   );
 }

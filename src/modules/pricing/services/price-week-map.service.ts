@@ -1,6 +1,7 @@
 import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { assertNever } from '../../../shared/utils/assert-never.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { StaffScheduleService } from '../../staff/services/staff-schedule.service.js';
 import { StaffService } from '../../staff/services/staff.service.js';
@@ -85,11 +86,7 @@ export class PriceWeekMapService {
           price: line.total,
           staffPrice: line.staffPrice,
           adjustments: line.adjustments
-            .filter(
-              (adjustment) =>
-                adjustment.kind === PriceAdjustmentKind.SURCHARGE ||
-                adjustment.kind === PriceAdjustmentKind.ROUNDING,
-            )
+            .filter((adjustment) => weekMapLayer(adjustment.kind))
             .map((adjustment) => ({
               ruleId: adjustment.ruleId,
               title: adjustment.title,
@@ -131,5 +128,26 @@ export class PriceWeekMapService {
       from: Math.floor(Math.min(...starts) / MINUTES_PER_HOUR),
       to: Math.ceil(Math.max(...ends) / MINUTES_PER_HOUR),
     };
+  }
+}
+
+/**
+ * Layers a week map part lists over the staff price: what changes the price by time and the
+ * guests. Staff and level prices are in staffPrice; a discount is in the price.
+ */
+function weekMapLayer(kind: PriceAdjustmentKind): boolean {
+  switch (kind) {
+    case PriceAdjustmentKind.SURCHARGE:
+    case PriceAdjustmentKind.ROUNDING:
+    case PriceAdjustmentKind.PEOPLE:
+      return true;
+    case PriceAdjustmentKind.LEVEL:
+    case PriceAdjustmentKind.STAFF:
+    case PriceAdjustmentKind.PROMOTION:
+    case PriceAdjustmentKind.CLIENT_DISCOUNT:
+    case PriceAdjustmentKind.ABONEMENT:
+      return false;
+    default:
+      return assertNever(kind);
   }
 }

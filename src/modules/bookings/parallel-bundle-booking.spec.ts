@@ -6,6 +6,7 @@ import {
   CalendarEventType,
   DurationMode,
   Prisma,
+  StaffKind,
 } from '@prisma/client';
 import { CalendarEventWithCancellations } from '../calendar/interfaces/calendar-types.interface.js';
 import { availabilityServiceOf } from '../calendar/testing/availability-service.testing.js';
@@ -29,6 +30,9 @@ import { phoneGuardStub } from './testing/phone-guard.stub.js';
 import { pricingContextStub } from '../pricing/testing/pricing-context.stub.js';
 import { loyaltyStub } from './testing/loyalty.stub.js';
 import { clientNotificationsStub } from './testing/client-notifications.stub.js';
+import { locationTerms } from '../location/terms/rules/location-terms.rules.js';
+
+const TERMS_SOURCE = { businessType: null, personTerm: null, resourceTerm: null };
 
 /** The staff and prices booking creation assigns. */
 async function teamOf(
@@ -48,6 +52,11 @@ function setup() {
       durationMinMinutes: null,
       durationMaxMinutes: null,
       durationStepMinutes: null,
+      performerKind: StaffKind.PERSON,
+      maxPartySize: null,
+      peopleMax: null,
+      peopleIncluded: null,
+      extraPersonPrice: null,
       bufferMinutes: 10,
       price: new Prisma.Decimal(60),
     },
@@ -59,6 +68,11 @@ function setup() {
       durationMinMinutes: null,
       durationMaxMinutes: null,
       durationStepMinutes: null,
+      performerKind: StaffKind.PERSON,
+      maxPartySize: null,
+      peopleMax: null,
+      peopleIncluded: null,
+      extraPersonPrice: null,
       bufferMinutes: 0,
       price: new Prisma.Decimal(90),
     },
@@ -296,6 +310,7 @@ function setup() {
       ...service,
       stage: 0,
       clientShare: true,
+      people: 1,
     })),
     // A new session per read: the book is loaded when the request is priced.
     get pricing() {
@@ -514,6 +529,7 @@ describe('Parallel bundle booking', () => {
               ...item,
               id: `item-${index}`,
               booking: result,
+              service: { durationMode: 'FIXED' },
             })),
           ),
         },
@@ -521,6 +537,7 @@ describe('Parallel bundle booking', () => {
       } as never,
       { summaries: vi.fn(async () => new Map()) } as never,
       clientNotificationsStub() as never,
+      { getTerms: vi.fn(async () => locationTerms(TERMS_SOURCE)) } as never,
     );
     const feed = await read.listForCalendar(
       'location',
@@ -822,6 +839,11 @@ describe('Parallel bundle booking', () => {
             durationMinMinutes: null,
             durationMaxMinutes: null,
             durationStepMinutes: null,
+            performerKind: StaffKind.PERSON,
+            maxPartySize: null,
+            peopleMax: null,
+            peopleIncluded: null,
+            extraPersonPrice: null,
             bufferMinutes: 0,
             price: new Prisma.Decimal(price),
           },

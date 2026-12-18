@@ -1,11 +1,6 @@
-import { PriceAdjustmentKind, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { isDiscountLayer } from '../../pricing/engine/price-layer-role.js';
 import { OrderPriceAdjustmentData } from '../interfaces/order-price-adjustment-data.interface.js';
-
-/** Layers that lower the price list price; a custom price replaces them. */
-const DISCOUNT_KINDS: ReadonlySet<PriceAdjustmentKind> = new Set([
-  PriceAdjustmentKind.PROMOTION,
-  PriceAdjustmentKind.CLIENT_DISCOUNT,
-]);
 
 /**
  * Layers of an order line from its booking item. With a custom price the discount did not
@@ -16,7 +11,7 @@ export function orderLineAdjustments(
   customPrice: Prisma.Decimal | null,
 ): OrderPriceAdjustmentData[] {
   return layers
-    .filter((layer) => customPrice === null || !DISCOUNT_KINDS.has(layer.kind))
+    .filter((layer) => customPrice === null || !isDiscountLayer(layer.kind))
     .map((layer, sortOrder) => ({
       sortOrder,
       kind: layer.kind,

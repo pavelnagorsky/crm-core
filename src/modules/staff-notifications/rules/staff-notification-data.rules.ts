@@ -33,8 +33,10 @@ export function visitFields(booking: StaffNoticeBooking): {
       booking.clientFirstName,
       booking.clientLastName,
     ),
-    // A company: «Маникюр · 2 человека».
-    serviceTitle: groupLinesForText(booking.items).join(', ') || null,
+    // A company «Маникюр · 2 человека», tables «Пул · 2 ч · 2 стола».
+    serviceTitle:
+      groupLinesForText(booking.items, booking.resourceTerm).join(', ') ||
+      null,
     staffName: kindNames(booking, StaffKind.PERSON),
     resourceName: kindNames(booking, StaffKind.RESOURCE),
     startAt: booking.startAt.toISOString(),

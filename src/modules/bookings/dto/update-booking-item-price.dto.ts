@@ -37,6 +37,20 @@ export class UpdateBookingItemPriceDto {
   durationMinutes?: number;
 
   @ApiProperty({
+    type: Number,
+    required: false,
+    minimum: 1,
+    maximum: 50,
+    description:
+      'New guests of a resource line (docs/resources-rental-tech.md, 5.1 and 6): 1..Service.peopleMax, else 400 BOOKING_PEOPLE_INVALID; allowed on a COMPLETED visit too. The line is priced again (needs expectedTotal); its custom price goes unless customPrice comes in the same request (the response then has warnings CUSTOM_PRICE_RESET). The change is an event even when the price stays',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  people?: number;
+
+  @ApiProperty({
     type: () => PromotionChoiceDto,
     required: false,
     description:

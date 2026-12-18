@@ -4,7 +4,7 @@
 <p>{{#if payload.bundleTitle}}{{payload.bundleTitle}}, {{/if}}{{formatPeriod payload.startTime payload.endTime}}, {{money payload.totalPrice}}{{#if payload.channel}}, {{t "bookingChannel" payload.channel}}{{/if}}{{#if payload.partySize}}, {{payload.partySize}} чел.{{/if}}</p>
 <ul>
   {{#each payload.items}}
-  <li>{{serviceName}}{{#if guest}} (гость){{/if}}, {{staffName}}, {{money price}}</li>
+  <li>{{serviceName}}{{#if guest}} (гость){{/if}}{{#if people}}, {{people}} чел.{{/if}}, {{staffName}}, {{money price}}</li>
   {{/each}}
 </ul>
 {{else}}

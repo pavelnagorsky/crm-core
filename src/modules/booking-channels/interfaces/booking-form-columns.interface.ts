@@ -11,5 +11,6 @@ export interface BookingFormColumns {
   headline: string;
   caption: string;
   showStaff: boolean;
+  showResources: boolean;
   showBranding: boolean;
 }

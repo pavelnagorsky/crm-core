@@ -1,5 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { DurationMode, Prisma } from '@prisma/client';
+import { LocationService } from '../../../location/services/location.service.js';
+import { TermForms } from '../../../location/terms/interfaces/term-forms.interface.js';
+import { groupLinesForText } from '../../rules/booking-lines-text.rules.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
@@ -30,7 +33,12 @@ const calendarItemSelect = {
   id: true,
   staffId: true,
   staffName: true,
+  staffKind: true,
   serviceTitle: true,
+  stage: true,
+  people: true,
+  serviceDuration: true,
+  service: { select: { durationMode: true } },
   sortOrder: true,
   chargedPrice: true,
   customPrice: true,
@@ -64,6 +72,7 @@ export class BookingCalendarReadService {
     private readonly db: DatabaseService,
     private readonly payments: BookingPaymentReadService,
     private readonly clientNotifications: ClientNotificationsFacade,
+    private readonly locations: LocationService,
   ) {}
 
   async listForCalendar(
@@ -89,18 +98,21 @@ export class BookingCalendarReadService {
       CALENDAR_VISIBLE_STATUSES.has(row.booking.status),
     );
     const bookingIds = [...new Set(visible.map((row) => row.booking.id))];
-    const [statuses, sms] = await Promise.all([
+    const [statuses, sms, terms] = await Promise.all([
       this.paymentStatuses(bookingIds),
       bookingIds.length
         ? this.clientNotifications.smsSummary(bookingIds)
         : new Map<string, { problem: boolean }>(),
+      this.locations.getTerms(locationId),
     ]);
     const smsProblems = new Set(
       [...sms].flatMap(([bookingId, summary]) =>
         summary.problem ? [bookingId] : [],
       ),
     );
-    return { bookings: this.toViews(visible, statuses, smsProblems) };
+    return {
+      bookings: this.toViews(visible, statuses, smsProblems, terms.resource),
+    };
   }
 
   /**
@@ -235,6 +247,7 @@ export class BookingCalendarReadService {
     rows: CalendarItemRow[],
     statuses: Map<string, PaymentStatus>,
     smsProblems: ReadonlySet<string>,
+    resourceTerm: TermForms,
   ): CalendarBookingView[] {
     const clusters = this.clusters(rows);
     const bookingCount = new Map<string, number>();
@@ -264,6 +277,7 @@ export class BookingCalendarReadService {
           staffCount.get(staffKey) ?? 1,
           index,
         ),
+        resourceTerm,
       );
     });
   }
@@ -318,6 +332,7 @@ export class BookingCalendarReadService {
     paymentStatus: PaymentStatus,
     smsProblem: boolean,
     id: string,
+    resourceTerm: TermForms,
   ): CalendarBookingView {
     const ordered = [...rows].sort(
       (left, right) =>
@@ -351,7 +366,14 @@ export class BookingCalendarReadService {
       staffId: ordered[0].staffId,
       staffName:
         ordered.map((row) => row.staffName.trim()).find((name) => name) ?? '',
-      serviceTitles: ordered.map((row) => row.serviceTitle),
+      // «Сауна · 2 ч · 6 человек»: the lines of this card as notices name them.
+      serviceLines: groupLinesForText(
+        ordered.map((row) => ({
+          ...row,
+          hourly: row.service.durationMode === DurationMode.RANGE,
+        })),
+        resourceTerm,
+      ),
       hasAbonement: ordered.some((row) => Boolean(row.abonementCounterId)),
       partySize: ordered[0].booking.partySize,
       price: MoneyUtils.format(price),

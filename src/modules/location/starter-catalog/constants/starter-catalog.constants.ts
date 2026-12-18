@@ -35,6 +35,25 @@ function hourly(
   };
 }
 
+/** The same hourly service with guests: up to max, included in the price, an extra guest costs the given. */
+function withGuests(
+  template: StarterServiceTemplate,
+  max: number,
+  included: number,
+  rub: number,
+  byn: number,
+  kzt: number,
+): StarterServiceTemplate {
+  return {
+    ...template,
+    guests: {
+      max,
+      included,
+      extra: { RUB: String(rub), BYN: String(byn), KZT: String(kzt) },
+    },
+  };
+}
+
 // Editable sample prices for onboarding, not exchange rates or market quotes.
 export const STARTER_CATALOG = {
   BARBERSHOP: [
@@ -255,8 +274,22 @@ export const STARTER_CATALOG = {
     {
       name: 'Залы',
       services: [
-        hourly('Малый зал', 120, { min: 60, max: 360, step: 60 }, 1500, 40, 7000),
-        hourly('Большой зал', 120, { min: 60, max: 360, step: 60 }, 2500, 70, 12000),
+        withGuests(
+          hourly('Малый зал', 120, { min: 60, max: 360, step: 60 }, 1500, 40, 7000),
+          10,
+          6,
+          150,
+          4,
+          700,
+        ),
+        withGuests(
+          hourly('Большой зал', 120, { min: 60, max: 360, step: 60 }, 2500, 70, 12000),
+          25,
+          15,
+          150,
+          4,
+          700,
+        ),
       ],
     },
   ],
@@ -264,8 +297,22 @@ export const STARTER_CATALOG = {
     {
       name: 'Сауна и баня',
       services: [
-        hourly('Сауна', 120, { min: 120, max: 480, step: 60 }, 3000, 60, 15000),
-        hourly('Русская баня', 120, { min: 120, max: 480, step: 60 }, 3500, 70, 17000),
+        withGuests(
+          hourly('Сауна', 120, { min: 120, max: 480, step: 60 }, 3000, 60, 15000),
+          8,
+          4,
+          300,
+          5,
+          1500,
+        ),
+        withGuests(
+          hourly('Русская баня', 120, { min: 120, max: 480, step: 60 }, 3500, 70, 17000),
+          10,
+          5,
+          300,
+          5,
+          1500,
+        ),
       ],
     },
   ],

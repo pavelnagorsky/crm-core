@@ -14,6 +14,8 @@ export interface ResolvedBookingItem
   sortOrder: number;
   stage: number;
   clientShare: boolean;
+  /** Guests on a resource line (docs/resources-rental-tech.md, 6), 1 elsewhere. */
+  people: number;
   startAt: Date;
   endAt: Date;
   serviceTitle: string;

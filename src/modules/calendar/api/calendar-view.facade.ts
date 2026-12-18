@@ -95,7 +95,10 @@ export class CalendarViewFacade {
               saved,
               this.addedItems(dto),
               dto.removeItemIds ?? [],
-              dto.itemDurations ?? [],
+              (dto.itemDurations ?? []).map((entry) => ({
+                itemId: entry.itemId,
+                durationMinutes: entry.minutes,
+              })),
             )
           : null;
       const booking = composition

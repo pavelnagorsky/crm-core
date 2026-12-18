@@ -95,6 +95,7 @@ export class SlotSelectionService {
           stage: 0,
           serviceMinutes: stepMinutes,
           bufferMinutes: 0,
+          people: 1,
         },
       ],
       candidatesByLine: [candidates],
@@ -213,6 +214,7 @@ export class SlotSelectionService {
           stage: line.stage,
           serviceMinutes: chosen.get(service.id) ?? service.durationMinutes,
           bufferMinutes: service.bufferMinutes,
+          people: line.people,
         };
       }),
       candidatesByLine,

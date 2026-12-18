@@ -587,6 +587,7 @@ describe.skipIf(!url)('Lock order on PostgreSQL', () => {
           headline: 'Запись',
           caption: '',
           showStaff: true,
+          showResources: false,
           showBranding: true,
         },
       });

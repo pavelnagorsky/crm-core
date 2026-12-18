@@ -26,6 +26,7 @@ function setup(rows: ReturnType<typeof item>[]) {
     db as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   return { service, db };
 }

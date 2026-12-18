@@ -234,7 +234,17 @@ describe('PriceBook: hourly lines', () => {
       const priceBook = new PriceBook(
         snapshot([edges, always], {
           services: [
-            { id: 'pool', categoryId: null, price: 1000, levelPrices: {}, hourly: true, durationMinutes: 60 },
+            {
+              id: 'pool',
+              categoryId: null,
+              price: 1000,
+              levelPrices: {},
+              hourly: true,
+              durationMinutes: 60,
+              peopleMax: null,
+              peopleIncluded: null,
+              extraPersonPrice: null,
+            },
           ],
         }, 1),
         PRICING_TODAY,
@@ -365,6 +375,9 @@ describe('PriceBook: hourly lines', () => {
                 levelPrices: {},
                 hourly: true,
                 durationMinutes: 60,
+                peopleMax: null,
+                peopleIncluded: null,
+                extraPersonPrice: null,
               },
             ],
           }, [1, 50, 100][random(3)]),
@@ -447,6 +460,7 @@ describe('PriceBook: hourly lines', () => {
           startMinute: 12 * HOUR,
           minutes: 120,
           hourPrice: 2500,
+          extraHourPrice: 0,
           rate: 2500,
           ruleIds: [],
         },

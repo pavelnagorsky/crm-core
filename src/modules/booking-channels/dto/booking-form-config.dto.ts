@@ -47,6 +47,14 @@ export class BookingFormConfigDto {
   @ApiProperty({
     type: Boolean,
     description:
+      'The guest picks a resource of a service of resources (docs/resources-rental-tech.md, 8.5); false - any free one. People services keep showStaff',
+  })
+  @IsBoolean()
+  showResources: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
       'Changing widget branding requires booking-channel write permission, verified by the server.',
   })
   @IsBoolean()

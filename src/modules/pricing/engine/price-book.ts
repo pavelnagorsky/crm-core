@@ -1,5 +1,6 @@
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BundleAllocationCalculator } from './calculators/bundle-allocation.calculator.js';
+import { GuestExtraCalculator } from './calculators/guest-extra.calculator.js';
 import { LineSegmentsCalculator } from './calculators/line-segments.calculator.js';
 import { RangeUnitsCalculator } from './calculators/range-units.calculator.js';
 import { RoundingCalculator } from './calculators/rounding.calculator.js';
@@ -40,6 +41,7 @@ import { RoundingMode } from './enums/rounding-mode.enum.js';
 import { DaySegment } from './interfaces/day-segment.interface.js';
 import { LineAbonementMatch } from './interfaces/line-abonement-match.interface.js';
 import { DiscountCandidate } from './interfaces/discount-candidate.interface.js';
+import { GuestExtra } from './interfaces/guest-extra.interface.js';
 import { LineDiscountChoice } from './interfaces/line-discount-choice.interface.js';
 import { LineDiscountOptions } from './interfaces/line-discount-options.interface.js';
 import { LineDiscount } from './interfaces/line-discount.interface.js';
@@ -159,6 +161,11 @@ export class PriceBook {
   /** An hourly (RANGE) service: its prices are per hour (docs/resources-rental-tech.md, 5). */
   isHourly(serviceId: string): boolean {
     return this.requireService(serviceId).hourly;
+  }
+
+  /** The extra for `people` on a line of the service, minor units: per hour (RANGE) or per visit (FIXED). */
+  guestExtra(serviceId: string, people: number): number {
+    return GuestExtraCalculator.of(this.requireService(serviceId), people)?.amount ?? 0;
   }
 
   /** The moments of a line of `minutes` from a local start in the location zone. */
@@ -774,8 +781,7 @@ export class PriceBook {
               clientShare: item.line.clientShare !== false,
               hourly: this.requireService(item.line.serviceId).hourly,
             });
-      if (match.abonement !== null)
-        return this.abonementLineQuote(item, match);
+      if (match.abonement !== null) return this.abonementLineQuote(item, match);
       if (context === null || item.line.customPrice !== null)
         return this.lineQuote(
           item,
@@ -797,7 +803,10 @@ export class PriceBook {
         context,
         context.client.servicesDiscountBp === null
           ? null
-          : { bp: context.client.servicesDiscountBp, source: context.client.servicesDiscountSource },
+          : {
+              bp: context.client.servicesDiscountBp,
+              source: context.client.servicesDiscountSource,
+            },
         (rule) => this.servicePromotionPrice(rule, item.listPrice, item.range),
         {
           clientShare: item.line.clientShare !== false,
@@ -839,7 +848,9 @@ export class PriceBook {
     item: ListedLine,
     match: LineAbonementMatch,
   ): LineQuote {
-    const abonement = match.abonement as NonNullable<LineAbonementMatch['abonement']>;
+    const abonement = match.abonement as NonNullable<
+      LineAbonementMatch['abonement']
+    >;
     const layer: PriceAdjustment = {
       kind: PriceAdjustmentKind.ABONEMENT,
       ruleId: null,
@@ -882,12 +893,19 @@ export class PriceBook {
     hourRate: boolean,
   ): ListedLine {
     const service = this.requireService(line.serviceId);
-    const target = serviceTargetContext(service.id, service.categoryId, bundleId);
+    const target = serviceTargetContext(
+      service.id,
+      service.categoryId,
+      bundleId,
+    );
     const segments = this.lineSegments(service, line, visit, date, hourRate);
     if (segments !== null) return this.rangeLine(line, target, segments);
     const layer = this.staffLayer(line.serviceId, line.staffId, date);
-    const surcharges = this.surcharges(active, target, layer.price);
-    const raw = layer.price + this.sumOf(surcharges);
+    // Guests: per visit on a FIXED line, per hour for the price of an hour; surcharges see them.
+    const guests = GuestExtraCalculator.of(service, line.people);
+    const price = layer.price + (guests?.amount ?? 0);
+    const surcharges = this.surcharges(active, target, price);
+    const raw = price + this.sumOf(surcharges);
     const listPrice = this.listPrice(layer.price, raw);
     return {
       line,
@@ -896,6 +914,7 @@ export class PriceBook {
       listPrice,
       adjustments: [
         ...(layer.adjustment ? [layer.adjustment] : []),
+        ...(guests ? [this.peopleLayer(guests, guests.amount)] : []),
         ...surcharges.filter((adjustment) => adjustment.amount !== 0),
         ...this.roundingAdjustments(listPrice - raw),
       ],
@@ -918,13 +937,15 @@ export class PriceBook {
   ): LineSegment[] | null {
     if (!service.hourly || hourRate) return null;
     if (line.span)
-      return LineSegmentsCalculator.fromSpan(line.span, this.timezone, this.edges);
+      return LineSegmentsCalculator.fromSpan(
+        line.span,
+        this.timezone,
+        this.edges,
+      );
     const minutes = line.minutes ?? service.durationMinutes;
     if (visit !== null)
       return LineSegmentsCalculator.fromLocal(visit, minutes, this.edges);
-    return [
-      { day: CalendarDayParser.parse(date), startMinute: null, minutes },
-    ];
+    return [{ day: CalendarDayParser.parse(date), startMinute: null, minutes }];
   }
 
   /** The segments of an hourly line, null for a FIXED one (rules go by the visit start). */
@@ -946,11 +967,12 @@ export class PriceBook {
 
   /**
    * An hourly line priced by segments (docs/resources-rental-tech.md, 5.2): on each segment the
-   * hour price of the staff member and the surcharges active there (a percent of the hour
-   * price, an amount per hour), summed exactly and rounded once, half up. basePrice, staffPrice
-   * and listPrice before the step are each rounded once; the surcharges split listPrice -
-   * staffPrice by the largest remainder, so the layers add up to listPrice exactly. The step
-   * rounds the line only when a rule changed its price, as on a FIXED line.
+   * hour price of the staff member plus the guests over the included ones (section 6), and the
+   * surcharges active there (a percent of that hour price, an amount per hour), summed exactly
+   * and rounded once, half up. basePrice, staffPrice and listPrice before the step are each
+   * rounded once; the guests and the surcharges split listPrice - staffPrice by the largest
+   * remainder, so the layers add up to listPrice exactly. The step rounds the line only when a
+   * rule or the guests changed its price, as on a FIXED line.
    */
   private rangeLine(
     line: QuoteLineRequest,
@@ -958,16 +980,22 @@ export class PriceBook {
     segments: readonly LineSegment[],
   ): ListedLine {
     const serviceId = line.serviceId;
+    const guests = GuestExtraCalculator.of(
+      this.requireService(serviceId),
+      line.people,
+    );
+    const extraHourPrice = guests?.amount ?? 0;
     let layer: PriceAdjustment | null = null;
     let baseUnits = 0n;
     let staffUnits = 0n;
+    let peopleUnits = 0n;
     const priced = segments.map((segment): SegmentPrice => {
       const date = segment.day.date;
       const staff = this.staffLayer(serviceId, line.staffId, date);
       layer ??= staff.adjustment;
       const baseHourPrice = this.basePriceAt(serviceId, date);
       const minutes = BigInt(segment.minutes);
-      const hour = BigInt(staff.price);
+      const hour = BigInt(staff.price + extraHourPrice);
       const surcharges = this.applicable(
         this.rules
           .onDate(date)
@@ -984,11 +1012,13 @@ export class PriceBook {
         hour * RANGE_BP * minutes +
         surchargeUnits.reduce((sum, value) => sum + value, 0n);
       baseUnits += BigInt(baseHourPrice) * RANGE_BP * minutes;
-      staffUnits += hour * RANGE_BP * minutes;
+      staffUnits += BigInt(staff.price) * RANGE_BP * minutes;
+      peopleUnits += BigInt(extraHourPrice) * RANGE_BP * minutes;
       return {
         segment,
         baseHourPrice,
         hourPrice: staff.price,
+        extraHourPrice,
         surcharges,
         surchargeUnits,
         units,
@@ -1010,9 +1040,10 @@ export class PriceBook {
       if (units !== null) byRule.set(rule, units);
     }
     const rules = [...byRule.keys()];
-    const amounts = RangeUnitsCalculator.split(
+    // The first part is the guests, then each surcharge.
+    const [peopleAmount, ...amounts] = RangeUnitsCalculator.split(
       listBeforeStep - staffPrice,
-      [...byRule.values()],
+      [peopleUnits, ...byRule.values()],
     );
     const listPrice = this.listPrice(staffPrice, listBeforeStep);
     const staffAdjustment: PriceAdjustment | null =
@@ -1026,6 +1057,9 @@ export class PriceBook {
       listPrice,
       adjustments: [
         ...(staffAdjustment ? [staffAdjustment] : []),
+        ...(guests && peopleAmount !== 0
+          ? [this.peopleLayer(guests, peopleAmount)]
+          : []),
         ...rules
           .map((rule, index) => this.surchargeLayer(rule, amounts[index]))
           .filter((adjustment) => adjustment.amount !== 0),
@@ -1036,7 +1070,10 @@ export class PriceBook {
         minutes: segments.reduce((sum, segment) => sum + segment.minutes, 0),
         listBeforeStep,
       },
-      serviceMinutes: segments.reduce((sum, segment) => sum + segment.minutes, 0),
+      serviceMinutes: segments.reduce(
+        (sum, segment) => sum + segment.minutes,
+        0,
+      ),
     };
   }
 
@@ -1190,8 +1227,11 @@ export class PriceBook {
       request.visit,
       context,
       context.client.servicesDiscountBp === null
-          ? null
-          : { bp: context.client.servicesDiscountBp, source: context.client.servicesDiscountSource },
+        ? null
+        : {
+            bp: context.client.servicesDiscountBp,
+            source: context.client.servicesDiscountSource,
+          },
       (rule) => this.servicePromotionPrice(rule, bundleList, null),
       {
         // The package discount is shared by every line: promotions by client need all of them own.
@@ -1295,7 +1335,10 @@ export class PriceBook {
       clientDiscount !== null &&
       clientDiscount.bp > 0
     ) {
-      const titles = clientDiscountTitles(clientDiscount.source, client.levelName);
+      const titles = clientDiscountTitles(
+        clientDiscount.source,
+        client.levelName,
+      );
       eligible.push(
         this.candidate(
           PriceAdjustmentKind.CLIENT_DISCOUNT,
@@ -1551,6 +1594,19 @@ export class PriceBook {
     };
   }
 
+  /** The PEOPLE layer: part of the list price, never a discount. */
+  private peopleLayer(guests: GuestExtra, amount: number): PriceAdjustment {
+    return {
+      kind: PriceAdjustmentKind.PEOPLE,
+      ruleId: null,
+      title: GuestExtraCalculator.title(guests),
+      publicTitle: null,
+      valueType: null,
+      value: null,
+      amount,
+    };
+  }
+
   private applicable(
     active: readonly CompiledRule[],
     context: RuleTargetContext,
@@ -1562,7 +1618,7 @@ export class PriceBook {
     return exclusive.length > 0 ? exclusive : matched;
   }
 
-  /** Only a price a rule changed is rounded; never below 0. */
+  /** Only a price a rule or the guests changed is rounded; never below 0. */
   private listPrice(staffPrice: number, raw: number): number {
     return raw === staffPrice
       ? staffPrice
@@ -1681,7 +1737,10 @@ export class PriceBook {
       line.productLocationId,
       request.time.date,
     );
-    const listLineTotal = PriceBook.lineAmount(line.quantityMilli, listUnitPrice);
+    const listLineTotal = PriceBook.lineAmount(
+      line.quantityMilli,
+      listUnitPrice,
+    );
     const base = {
       productLocationId: product.productLocationId,
       productId: product.productId,
@@ -1718,7 +1777,10 @@ export class PriceBook {
       context,
       context.client.productsDiscountBp === null
         ? null
-        : { bp: context.client.productsDiscountBp, source: context.client.productsDiscountSource },
+        : {
+            bp: context.client.productsDiscountBp,
+            source: context.client.productsDiscountSource,
+          },
       (rule) =>
         rule.valueType === PriceValueType.PERCENT
           ? listLineTotal -
@@ -1841,8 +1903,7 @@ export class PriceBook {
 
   private requireProduct(productLocationId: string): PricingProductEntry {
     const product = this.products.get(productLocationId);
-    if (!product)
-      throw new Error(`Product ${productLocationId} is not priced`);
+    if (!product) throw new Error(`Product ${productLocationId} is not priced`);
     return product;
   }
 
@@ -1968,7 +2029,7 @@ export class PriceBook {
 
 /** A segment of an hourly line for «Проверка цены». */
 function pricedSegment(item: SegmentPrice): PricedSegment {
-  const hour = BigInt(item.hourPrice);
+  const hour = BigInt(item.hourPrice + item.extraHourPrice);
   const rateUnits = item.surcharges.reduce(
     (sum, rule) =>
       sum +
@@ -1982,6 +2043,7 @@ function pricedSegment(item: SegmentPrice): PricedSegment {
     startMinute: item.segment.startMinute,
     minutes: item.segment.minutes,
     hourPrice: item.hourPrice,
+    extraHourPrice: item.extraHourPrice,
     rate: Number(
       RangeUnitsCalculator.floorDiv(rateUnits + RANGE_BP / 2n, RANGE_BP),
     ),

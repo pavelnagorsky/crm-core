@@ -10,7 +10,10 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { IsPrice } from '../../../../shared/decorators/is-price.decorator.js';
+import {
+  IsOptionalPrice,
+  IsPrice,
+} from '../../../../shared/decorators/is-price.decorator.js';
 import { ServiceStatus } from '../../enums/service-status.enum.js';
 
 export class CreateServiceDto {
@@ -156,4 +159,37 @@ export class CreateServiceDto {
   @Min(2)
   @Max(20)
   maxPartySize?: number | null;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    nullable: true,
+    minimum: 2,
+    maximum: 50,
+    description:
+      'Resource only: guests on one resource, up to this number; null - one guest.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(2)
+  @Max(50)
+  peopleMax?: number | null;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    nullable: true,
+    minimum: 1,
+    description:
+      'Guests the price covers (1 to peopleMax); null - all up to peopleMax.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  peopleIncluded?: number | null;
+
+  @IsOptionalPrice(
+    'Price of a guest above peopleIncluded: per guest per hour for RANGE, per guest for FIXED. Required when some guests are not included.',
+  )
+  extraPersonPrice?: string | null;
 }

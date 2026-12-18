@@ -22,7 +22,7 @@ export function bookingEmailData(
     clientEmail,
     clientFirstName: booking.clientFirstName,
     clientLastName: booking.clientLastName,
-    serviceTitle: groupLinesForText(booking.items).join(', '),
+    serviceTitle: groupLinesForText(booking.items, terms.resource).join(', '),
     performers: performerRows(booking.items, {
       [StaffKind.PERSON]: capitalizeTerm(terms.person.nom),
       [StaffKind.RESOURCE]: capitalizeTerm(terms.resource.nom),

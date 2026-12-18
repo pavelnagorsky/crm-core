@@ -48,6 +48,7 @@ describe('ClientBookingChannelService', () => {
       bookingPagePath: 'lokon',
       theme: resolveBookingPresetTheme(BookingPalette.SAGE),
       showStaff: false,
+      showResources: false,
     });
     expect(links.pathFor).toHaveBeenCalledWith('p1', 'l1');
     expect(links.pathsByLocation).not.toHaveBeenCalled();
@@ -85,6 +86,7 @@ describe('ClientBookingChannelService', () => {
       bookingPagePath: 'main',
       theme: resolveBookingPresetTheme(BookingPalette.DUSK),
       showStaff: false,
+      showResources: false,
     });
   });
 
@@ -104,6 +106,7 @@ describe('ClientBookingChannelService', () => {
       bookingPagePath: null,
       theme: resolveBookingPresetTheme(BookingPalette.INK),
       showStaff: true,
+      showResources: false,
     });
   });
 

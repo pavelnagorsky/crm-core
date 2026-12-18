@@ -29,7 +29,7 @@ const book = new PriceBook(
   }),
   PRICING_TODAY,
 );
-const selection = [{ serviceId: 'pool', stage: 0, clientShare: true }];
+const selection = [{ serviceId: 'pool', stage: 0, clientShare: true, people: 1 }];
 const WEDNESDAY = '2026-11-25';
 
 describe('staff prices of an hourly line (docs/resources-rental-tech.md, 5.3)', () => {

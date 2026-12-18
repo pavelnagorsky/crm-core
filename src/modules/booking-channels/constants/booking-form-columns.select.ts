@@ -10,5 +10,6 @@ export const BOOKING_FORM_COLUMNS_SELECT = {
   headline: true,
   caption: true,
   showStaff: true,
+  showResources: true,
   showBranding: true,
 } as const;

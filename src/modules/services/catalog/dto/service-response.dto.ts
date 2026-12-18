@@ -60,6 +60,28 @@ export class ServiceResponseDto {
   maxPartySize: number | null;
 
   @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'Resource only: guests on one resource (2-50); null - one guest.',
+  })
+  peopleMax: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'Guests the price covers; null - all up to peopleMax.',
+  })
+  peopleIncluded: number | null;
+
+  @ApiPrice({
+    nullable: true,
+    description:
+      'Price of a guest above peopleIncluded (per hour for RANGE); null - none.',
+  })
+  extraPersonPrice: string | null;
+
+  @ApiProperty({
     enum: StaffKind,
     enumName: 'StaffKind',
     description:
@@ -127,6 +149,11 @@ export class ServiceResponseDto {
     dto.sortOrder = service.sortOrder;
     dto.repeatIntervalDays = service.repeatIntervalDays;
     dto.maxPartySize = service.maxPartySize;
+    dto.peopleMax = service.peopleMax;
+    dto.peopleIncluded = service.peopleIncluded;
+    dto.extraPersonPrice = service.extraPersonPrice
+      ? MoneyUtils.format(service.extraPersonPrice)
+      : null;
     dto.performerKind = service.performerKind;
     dto.durationMode = service.durationMode;
     dto.durationMinMinutes = service.durationMinMinutes;

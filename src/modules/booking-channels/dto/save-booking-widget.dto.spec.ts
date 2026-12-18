@@ -17,6 +17,7 @@ const input = {
     headline: ' Booking ',
     caption: ' ',
     showStaff: true,
+    showResources: false,
     showBranding: true,
   },
 };

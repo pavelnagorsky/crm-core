@@ -9,4 +9,6 @@ export enum PriceAdjustmentKind {
   ROUNDING = 'ROUNDING',
   /** The whole list price paid by an abonement visit (docs/loyalty-stage3-api.md, section 5). */
   ABONEMENT = 'ABONEMENT',
+  /** Guests over the included ones on a resource line (docs/resources-rental-tech.md, 6). */
+  PEOPLE = 'PEOPLE',
 }

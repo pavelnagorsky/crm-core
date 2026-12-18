@@ -65,6 +65,7 @@ describe('Client booking API (HTTP)', () => {
     bookingPagePath: 'lokon',
     theme: { background: '#FFFFFF' },
     showStaff: true,
+    showResources: false,
   };
   const channels = { resolve: vi.fn() };
   const client = {

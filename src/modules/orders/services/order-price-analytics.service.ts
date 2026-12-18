@@ -18,12 +18,11 @@ import {
   afterReturns,
   priceItemBreakdown,
 } from '../../pricing/rules/price-analytics-item.rules.js';
+import { isDiscountLayer } from '../../pricing/engine/price-layer-role.js';
 
 const ZERO = new Prisma.Decimal(0);
-const DISCOUNT_LAYERS = [
-  PriceAdjustmentKind.PROMOTION,
-  PriceAdjustmentKind.CLIENT_DISCOUNT,
-];
+const DISCOUNT_LAYERS =
+  Object.values(PriceAdjustmentKind).filter(isDiscountLayer);
 
 /**
  * Product lines of the discounts and surcharges report (docs/pricing-stage8-api.md, «База
@@ -197,7 +196,9 @@ function changedWhere(
     case PriceChangeReason.CLIENT_DISCOUNT:
       return {
         customUnitPrice: null,
-        priceAdjustments: { some: { kind: PriceAdjustmentKind.CLIENT_DISCOUNT } },
+        priceAdjustments: {
+          some: { kind: PriceAdjustmentKind.CLIENT_DISCOUNT },
+        },
       };
     case PriceChangeReason.PROMOTION:
       return {

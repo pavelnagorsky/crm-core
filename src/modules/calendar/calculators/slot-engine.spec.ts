@@ -45,7 +45,7 @@ describe('SlotEngine starts', () => {
     ];
     const request = (earliestMinute = 0) => ({
       items: [
-        { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
+        { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0, people: 1 },
       ],
       candidatesByLine,
       earliestMinute,
@@ -99,8 +99,8 @@ describe('SlotEngine starts', () => {
 
   describe('several services', () => {
     const items = [
-      { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
-      { serviceId: 'color', stage: 1, serviceMinutes: 60, bufferMinutes: 0 },
+      { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0, people: 1 },
+      { serviceId: 'color', stage: 1, serviceMinutes: 60, bufferMinutes: 0, people: 1 },
     ];
     const candidatesByLine = [
       [{ id: 'anna' }, { id: 'boris' }],
@@ -259,7 +259,7 @@ describe('SlotEngine at the close (docs/resources-rental-tech.md, 5.1)', () => {
 
   it('offers 22:00-24:00 and not 22:30-24:30', () => {
     const starts = engine.starts(window, date, {
-      items: [{ serviceId: 'pool', stage: 0, ...game }],
+      items: [{ serviceId: 'pool', stage: 0, people: 1, ...game }],
       candidatesByLine: [[{ id: 'table' }]],
       earliestMinute: 1260,
       interval: 30,

@@ -39,6 +39,9 @@ export function pricingSnapshot(
       levelPrices: options.levelPrices?.[id] ?? {},
       hourly: options.hourly?.[id] !== undefined,
       durationMinutes: options.hourly?.[id] ?? 60,
+      peopleMax: options.people?.[id]?.max ?? null,
+      peopleIncluded: options.people?.[id]?.included ?? null,
+      extraPersonPrice: options.people?.[id]?.extra ?? null,
     })),
     bundles: options.bundles ?? [
       sumBundle('sum-bundle'),

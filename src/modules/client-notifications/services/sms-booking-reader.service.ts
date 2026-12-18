@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { DurationMode, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { clientVisitEnd } from '../../bookings/rules/client-visit-time.rules.js';
@@ -39,6 +39,8 @@ const NOTICE_BOOKING_SELECT = {
       chargedPrice: true,
       startAt: true,
       serviceDuration: true,
+      people: true,
+      service: { select: { durationMode: true } },
     },
     orderBy: { sortOrder: 'asc' },
   },
@@ -86,6 +88,9 @@ export class SmsBookingReader {
         staffKind: item.staffKind,
         serviceTitle: item.serviceTitle,
         stage: item.stage,
+        people: item.people,
+        serviceDuration: item.serviceDuration,
+        hourly: item.service.durationMode === DurationMode.RANGE,
         customPrice: item.customPrice,
         chargedPrice: item.chargedPrice,
       })),

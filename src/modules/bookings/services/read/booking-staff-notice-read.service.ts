@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { DurationMode } from '@prisma/client';
+import { locationTerms } from '../../../location/terms/rules/location-terms.rules.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { BookingStaffNoticeRow } from '../../interfaces/booking-staff-notice-row.interface.js';
 
@@ -20,6 +22,9 @@ export class BookingStaffNoticeReadService {
         endAt: true,
         clientFirstName: true,
         clientLastName: true,
+        location: {
+          select: { businessType: true, personTerm: true, resourceTerm: true },
+        },
         items: {
           select: {
             staffId: true,
@@ -28,6 +33,9 @@ export class BookingStaffNoticeReadService {
             serviceId: true,
             serviceTitle: true,
             stage: true,
+            people: true,
+            serviceDuration: true,
+            service: { select: { durationMode: true } },
             staff: { select: { userId: true } },
           },
           orderBy: { sortOrder: 'asc' },
@@ -35,10 +43,13 @@ export class BookingStaffNoticeReadService {
       },
     });
     if (!row) return null;
+    const { location, ...booking } = row;
     return {
-      ...row,
-      items: row.items.map(({ staff, ...item }) => ({
+      ...booking,
+      resourceTerm: locationTerms(location).resource,
+      items: row.items.map(({ staff, service, ...item }) => ({
         ...item,
+        hourly: service.durationMode === DurationMode.RANGE,
         staffUserId: staff.userId,
       })),
     };

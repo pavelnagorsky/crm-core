@@ -633,6 +633,7 @@ export class PriceRulePreviewService {
     row: PriceRulePreviewExampleRow,
     line: LineQuote,
   ): PriceRulePreviewExample {
+    // Example lines have one guest: no PEOPLE layer, the list price is staff price + surcharges.
     const surcharge = line.adjustments
       .filter((adjustment) => adjustment.kind === PriceAdjustmentKind.SURCHARGE)
       .reduce((sum, adjustment) => sum + adjustment.amount, 0);

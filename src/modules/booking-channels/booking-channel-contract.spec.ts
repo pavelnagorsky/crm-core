@@ -30,6 +30,7 @@ const form = {
   headline: 'Запись',
   caption: 'Выберите услугу',
   showStaff: true,
+  showResources: false,
   showBranding: false,
 } as BookingFormConfigDto;
 const label = {

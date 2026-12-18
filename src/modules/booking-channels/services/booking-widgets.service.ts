@@ -478,6 +478,7 @@ export class BookingWidgetsService {
       'headline',
       'caption',
       'showStaff',
+      'showResources',
       'showBranding',
       'placement',
       'trigger',

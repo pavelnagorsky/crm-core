@@ -32,6 +32,7 @@ export class StaffNoticeReader {
       endAt: row.endAt,
       clientFirstName: row.clientFirstName,
       clientLastName: row.clientLastName,
+      resourceTerm: row.resourceTerm,
       items: row.items.map((item) => ({
         staffId: item.staffId,
         staffName: item.staffName,
@@ -40,6 +41,9 @@ export class StaffNoticeReader {
         serviceId: item.serviceId,
         serviceTitle: item.serviceTitle,
         stage: item.stage,
+        people: item.people,
+        serviceDuration: item.serviceDuration,
+        hourly: item.hourly,
       })),
     };
   }

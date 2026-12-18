@@ -9,6 +9,8 @@ export enum BookingChange {
   SERVICES = 'services',
   /** The length of a line (an hourly service extended or shortened). */
   DURATION = 'duration',
+  /** The guests of a resource line (docs/resources-rental-tech.md, 6), even when the price stays. */
+  PEOPLE = 'people',
   /** Any price layer of an item, its custom price or abonement visit price. */
   PRICE = 'price',
   /** The discount choice of an item or the discounts applied to it. */

@@ -326,6 +326,12 @@ export class ServiceBundleWriteService {
         ErrorCode.SERVICE_BUNDLE_HOURLY,
         HttpStatus.CONFLICT,
       );
+    // The engine ignores guests on bundle lines.
+    if (services.some((service) => (service.peopleMax ?? 1) > 1))
+      throw new AppException(
+        ErrorCode.SERVICE_BUNDLE_GUESTS,
+        HttpStatus.CONFLICT,
+      );
   }
 
   private async assertPricingValid(

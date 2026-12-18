@@ -85,6 +85,7 @@ export function bookingChanges(
       changes.add(BookingChange.TIME);
     if (anyDiffers(item, next, ['serviceDuration']))
       changes.add(BookingChange.DURATION);
+    if (anyDiffers(item, next, ['people'])) changes.add(BookingChange.PEOPLE);
     if (anyDiffers(item, next, ['staffId', 'staffName']))
       changes.add(BookingChange.STAFF);
     if (anyDiffers(item, next, PRICE_FIELDS)) changes.add(BookingChange.PRICE);

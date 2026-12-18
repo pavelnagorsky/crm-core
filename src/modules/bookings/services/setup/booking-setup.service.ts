@@ -6,6 +6,7 @@ import { lineStaffRequest } from '../../../calendar/rules/line-staff-request.js'
 import { hasSharedStage } from '../../../calendar/rules/stage-layout.js';
 import { PUBLIC_PARTY_MAX } from '../../../calendar/constants/party.constants.js';
 import { planLines } from '../../../calendar/rules/booking-lines.js';
+import { LinePlanRequest } from '../../../calendar/interfaces/line-plan-request.interface.js';
 import { PartyLine } from '../../../calendar/interfaces/party-line.interface.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
@@ -270,7 +271,7 @@ export class BookingSetupService {
   private selectionLines(
     dto: BookingResolveRequestDto,
     bundle: { people: number | null } | undefined,
-    selected: readonly { id: string; maxPartySize: number | null }[],
+    selected: LinePlanRequest['services'],
     executionMode: BookingExecutionMode,
   ): PartyLine[] {
     return planLines({
@@ -570,16 +571,17 @@ export class BookingSetupService {
   }
 
   /**
-   * Catalog prices of the visit day (the location today without a start), before rules; an
-   * hourly line costs its hour price for its length.
+   * Catalog prices of the visit day (the location today without a start), before rules, with the
+   * extra for guests; an hourly line costs its hour price for its length.
    */
   private totalListPrice(
     { book, bundleId, lines, window }: BookingSelectionQuote,
     lengths: readonly number[],
   ): Prisma.Decimal {
     const priceDate = window.visit?.date ?? book.today;
-    const linePrice = (serviceId: string, minutes: number) => {
-      const base = book.basePriceAt(serviceId, priceDate);
+    const linePrice = (serviceId: string, minutes: number, people: number) => {
+      const base =
+        book.basePriceAt(serviceId, priceDate) + book.guestExtra(serviceId, people);
       return book.isHourly(serviceId)
         ? RangeUnitsCalculator.perHour(base, minutes)
         : base;
@@ -587,7 +589,8 @@ export class BookingSetupService {
     return MoneyUtils.fromMinor(
       (bundleId === null ? null : book.fixedPriceAt(bundleId, priceDate)) ??
         lines.reduce(
-          (sum, line, index) => sum + linePrice(line.serviceId, lengths[index]),
+          (sum, line, index) =>
+            sum + linePrice(line.serviceId, lengths[index], line.people),
           0,
         ),
     );

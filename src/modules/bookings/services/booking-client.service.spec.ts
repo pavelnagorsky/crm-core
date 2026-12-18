@@ -142,6 +142,7 @@ describe('Client booking changes', () => {
           startAt: new Date('2026-10-29T11:00:00Z'),
           endAt: new Date('2026-10-29T12:00:00Z'),
           serviceDuration: 60,
+          people: 1,
         },
       }),
     );

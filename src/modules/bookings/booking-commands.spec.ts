@@ -108,6 +108,9 @@ function catalogMock(db: CatalogDb) {
       async (_locationId: string, _consistency: ReadConsistency) => ({
         categories: [],
         services: (await db.service.findMany()).map((row) => ({
+          peopleMax: null,
+          peopleIncluded: null,
+          extraPersonPrice: null,
           ...row,
           price: new Prisma.Decimal(row.price),
         })),

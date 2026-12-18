@@ -23,7 +23,7 @@ function booking(
     clientPhone: '+375291112233',
     isNewClient: false,
     smsProblem: false,
-    serviceTitles: ['Стрижка'],
+    serviceLines: ['Стрижка'],
     partySize: 1,
     hasAbonement: false,
     hasClientComment: false,
@@ -56,26 +56,26 @@ describe('CalendarEventItemDto.booking', () => {
   it('joins two services and counts three or more', () => {
     expect(
       CalendarEventItemDto.booking(
-        booking({ serviceTitles: ['Стрижка', 'Окрашивание'] }),
+        booking({ serviceLines: ['Стрижка', 'Окрашивание'] }),
         'UTC',
       ).subtitle,
     ).toBe('Стрижка + Окрашивание');
     expect(
       CalendarEventItemDto.booking(
-        booking({ serviceTitles: ['Стрижка', 'Окрашивание', 'Укладка'] }),
+        booking({ serviceLines: ['Стрижка', 'Окрашивание', 'Укладка'] }),
         'UTC',
       ).subtitle,
     ).toBe('3 услуги');
     expect(
       CalendarEventItemDto.booking(
-        booking({ serviceTitles: ['1', '2', '3', '4', '5'] }),
+        booking({ serviceLines: ['1', '2', '3', '4', '5'] }),
         'UTC',
       ).subtitle,
     ).toBe('5 услуг');
     expect(
       CalendarEventItemDto.booking(
         booking({
-          serviceTitles: Array.from({ length: 21 }, (_, index) => `${index}`),
+          serviceLines: Array.from({ length: 21 }, (_, index) => `${index}`),
         }),
         'UTC',
       ).subtitle,
@@ -84,7 +84,7 @@ describe('CalendarEventItemDto.booking', () => {
 
   it('leaves the subtitle empty when every service title is blank', () => {
     const item = CalendarEventItemDto.booking(
-      booking({ serviceTitles: [' ', ''] }),
+      booking({ serviceLines: [' ', ''] }),
       'Europe/Moscow',
     );
 

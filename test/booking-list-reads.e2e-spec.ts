@@ -227,6 +227,7 @@ describe.skipIf(!url)('Bookings list reads on PostgreSQL', () => {
         tx as never,
         {} as never,
         {} as never,
+        {} as never,
       );
       const block = {
         startAt: at('2030-02-01T07:00:00Z'),

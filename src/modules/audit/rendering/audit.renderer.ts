@@ -30,6 +30,7 @@ const MONEY_FIELDS = new Set([
   'retailPrice',
   'fixedSalaryAmount',
   'hourlyRate',
+  'extraPersonPrice',
 ]);
 
 /** Empty value in a stored change (the "from" of a new field). */

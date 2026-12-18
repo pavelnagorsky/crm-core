@@ -54,7 +54,7 @@ type Options = {
 };
 
 const cutItems = [
-  { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
+  { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0, people: 1 },
 ];
 
 function setup(options: Options = {}) {
@@ -188,8 +188,8 @@ describe('PublicSlotPricingService', () => {
 
   describe('several services', () => {
     const items = [
-      { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
-      { serviceId: 'color', stage: 1, serviceMinutes: 60, bufferMinutes: 0 },
+      { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0, people: 1 },
+      { serviceId: 'color', stage: 1, serviceMinutes: 60, bufferMinutes: 0, people: 1 },
     ];
     const parallelItems = items.map((item) => ({ ...item, stage: 0 }));
 
@@ -374,6 +374,7 @@ describe('PublicSlotPricingService', () => {
           stage: 0,
           serviceMinutes: 30,
           bufferMinutes: 0,
+          people: 1,
         },
       ],
     });

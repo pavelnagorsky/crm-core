@@ -4,6 +4,7 @@ import {
   OrderItemType,
   Prisma,
   BookingExecutionMode as PrismaBookingExecutionMode,
+  StaffKind,
 } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { lineStaffRequest } from '../../calendar/rules/line-staff-request.js';
@@ -13,9 +14,12 @@ import {
 } from '../../calendar/rules/stage-layout.js';
 import {
   assertLinesAllowed,
+  assertPeopleAllowed,
   clientShares,
+  partyModeOf,
   planLines,
 } from '../../calendar/rules/booking-lines.js';
+import { LinePartyMode } from '../../calendar/enums/line-party-mode.enum.js';
 import { priceLine, sumPrices } from '../../../shared/money/line-pricing.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -256,6 +260,7 @@ export class BookingSelectionService {
             bufferMinutes: service.bufferMinutes,
             stage: line.stage,
             clientShare: line.clientShare,
+            people: line.people,
           };
         }),
       };
@@ -290,7 +295,7 @@ export class BookingSelectionService {
       serviceIds,
     );
     const lines = manualItems.length
-      ? this.manualLines(manualItems)
+      ? this.manualLines(manualItems, services)
       : planLines({
           services,
           bundle: null,
@@ -322,6 +327,7 @@ export class BookingSelectionService {
             : (chosen.get(service.id) ?? service.durationMinutes),
           stage: line.stage,
           clientShare: line.clientShare,
+          people: line.people,
         };
       }),
     };
@@ -337,17 +343,36 @@ export class BookingSelectionService {
     }));
   }
 
-  /** The cabinet's lines in their order: a stage each when not named, whose by `clientShares`. */
-  private manualLines(items: readonly ManualBookingItemDto[]) {
+  /**
+   * The cabinet's lines in their order: a stage each when not named, whose by `clientShares`,
+   * guests of a resource line checked against its service (docs/resources-rental-tech.md, 6).
+   * `services` go in the order of the items.
+   */
+  private manualLines(
+    items: readonly ManualBookingItemDto[],
+    services: readonly {
+      id: string;
+      performerKind: StaffKind;
+      peopleMax: number | null;
+    }[],
+  ) {
     const lines = items.map((item, index) => ({
       service: index,
       serviceId: item.serviceId,
       stage: item.stage ?? index,
     }));
-    const shares = clientShares(lines);
+    const shares = clientShares(
+      lines,
+      new Set(
+        services
+          .filter((service) => partyModeOf(service) === LinePartyMode.PLACES)
+          .map((service) => service.id),
+      ),
+    );
     return lines.map((line, index) => ({
       ...line,
       clientShare: shares[index],
+      people: this.itemPeople(items[index], services[index]),
     }));
   }
 
@@ -409,6 +434,7 @@ export class BookingSelectionService {
             outsideBundle: true,
             stage: nextStage + index,
             clientShare: true,
+            people: this.itemPeople(item, service),
           };
         }),
       ],
@@ -481,6 +507,7 @@ export class BookingSelectionService {
                 }),
               }
             : { minutes: service.durationMinutes }),
+          people: service.people,
           ...(service.outsideBundle && { outsideBundle: true }),
           ...(!service.clientShare && { clientShare: false }),
         };
@@ -751,6 +778,16 @@ export class BookingSelectionService {
           : undefined;
       }),
     );
+  }
+
+  /** Guests of a line the cabinet sends: 1..peopleMax of its service. */
+  private itemPeople(
+    item: ManualBookingItemDto,
+    service: { peopleMax: number | null },
+  ): number {
+    const people = item.people ?? 1;
+    assertPeopleAllowed(people, service.peopleMax);
+    return people;
   }
 
   private manualItems(dto: BookingSelectionRequest): ManualBookingItemDto[] {

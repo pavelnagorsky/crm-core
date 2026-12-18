@@ -26,6 +26,9 @@ const stored = (over: object = {}) => ({
   sortOrder: 0,
   repeatIntervalDays: null,
   maxPartySize: null,
+  peopleMax: null,
+  peopleIncluded: null,
+  extraPersonPrice: null,
   category: null,
   imageFile: null,
   ...over,
@@ -34,6 +37,7 @@ const stored = (over: object = {}) => ({
 function setup(old = stored()) {
   const db = {
     $transaction: vi.fn((run: (tx: unknown) => unknown) => run(db)),
+    serviceBundleItem: { count: vi.fn().mockResolvedValue(0) },
     service: {
       findFirst: vi.fn().mockResolvedValue(old),
       create: vi.fn(({ data }: { data: object }) =>
@@ -184,6 +188,9 @@ describe('ServiceWriteService hourly price', () => {
           price: '25',
           sortOrder: 0,
           performerKind: StaffKind.RESOURCE,
+          peopleMax: 8,
+          peopleIncluded: 4,
+          extraPersonPrice: '5',
           durationMode: DurationMode.RANGE,
           durationMinutes: 120,
           durationMinMinutes: 60,
@@ -199,7 +206,109 @@ describe('ServiceWriteService hourly price', () => {
         status: ServiceStatus.INACTIVE,
         performerKind: StaffKind.RESOURCE,
         durationMode: DurationMode.RANGE,
+        peopleMax: 8,
+        peopleIncluded: 4,
+        extraPersonPrice: '5',
       },
     );
+  });
+});
+
+describe('ServiceWriteService guests', () => {
+  it('create: stores the guests of a resource', async () => {
+    const { db, service } = setup();
+    await service.create(
+      'l1',
+      create({ peopleMax: 8, peopleIncluded: 4, extraPersonPrice: '5.00' }),
+      actor,
+    );
+    expect(db.service.create.mock.calls[0][0].data).toMatchObject({
+      peopleMax: 8,
+      peopleIncluded: 4,
+      extraPersonPrice: '5.00',
+    });
+  });
+
+  it('create: no guests by default', async () => {
+    const { db, service } = setup();
+    await service.create('l1', create(), actor);
+    expect(db.service.create.mock.calls[0][0].data).toMatchObject({
+      peopleMax: null,
+      peopleIncluded: null,
+      extraPersonPrice: null,
+    });
+  });
+
+  it('create: 400 SERVICE_PEOPLE_INVALID for guests on a service of people', async () => {
+    const { service } = setup();
+    expect(
+      await code(
+        service.create(
+          'l1',
+          create({
+            performerKind: StaffKind.PERSON,
+            durationMode: DurationMode.FIXED,
+            durationMinMinutes: undefined,
+            durationMaxMinutes: undefined,
+            durationStepMinutes: undefined,
+            peopleMax: 4,
+          }),
+          actor,
+        ),
+      ),
+    ).toBe(ErrorCode.SERVICE_PEOPLE_INVALID.code);
+  });
+
+  it('create: 400 SERVICE_PARTY_MODE_CONFLICT with several tables and guests', async () => {
+    const { service } = setup();
+    expect(
+      await code(service.create('l1', create({ peopleMax: 4, maxPartySize: 3 }), actor)),
+    ).toBe(ErrorCode.SERVICE_PARTY_MODE_CONFLICT.code);
+  });
+
+  it('update: checks the merged result', async () => {
+    const { service } = setup(
+      stored({ peopleMax: 8, peopleIncluded: 4, extraPersonPrice: new Prisma.Decimal('5') }),
+    );
+    expect(await code(service.update('l1', 's1', { peopleMax: 3 }, actor))).toBe(
+      ErrorCode.SERVICE_PEOPLE_INVALID.code,
+    );
+    expect(await code(service.update('l1', 's1', { maxPartySize: 4 }, actor))).toBe(
+      ErrorCode.SERVICE_PARTY_MODE_CONFLICT.code,
+    );
+    expect(
+      await code(service.update('l1', 's1', { extraPersonPrice: null }, actor)),
+    ).toBe(ErrorCode.SERVICE_PEOPLE_INVALID.code);
+    await expect(
+      service.update('l1', 's1', { peopleMax: 6, peopleIncluded: 6, extraPersonPrice: null }, actor),
+    ).resolves.toBeDefined();
+  });
+
+  it('update: 409 SERVICE_BUNDLE_GUESTS for guests on a service in a bundle', async () => {
+    const { db, service } = setup();
+    db.serviceBundleItem.count.mockResolvedValue(1);
+    expect(await code(service.update('l1', 's1', { peopleMax: 4 }, actor))).toBe(
+      ErrorCode.SERVICE_BUNDLE_GUESTS.code,
+    );
+    await expect(
+      service.update('l1', 's1', { title: 'Новое' }, actor),
+    ).resolves.toBeDefined();
+  });
+
+  it('update: clearing the guests clears all three fields', async () => {
+    const { db, service } = setup(
+      stored({ peopleMax: 8, peopleIncluded: 4, extraPersonPrice: new Prisma.Decimal('5') }),
+    );
+    await service.update(
+      'l1',
+      's1',
+      { peopleMax: null, peopleIncluded: null, extraPersonPrice: null },
+      actor,
+    );
+    expect(db.service.update.mock.calls[0][0].data).toMatchObject({
+      peopleMax: null,
+      peopleIncluded: null,
+      extraPersonPrice: null,
+    });
   });
 });

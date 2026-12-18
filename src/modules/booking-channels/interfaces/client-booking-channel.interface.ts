@@ -6,4 +6,5 @@ export interface ClientBookingChannel {
   bookingPagePath: string | null;
   theme: BookingFormThemeDto;
   showStaff: boolean;
+  showResources: boolean;
 }

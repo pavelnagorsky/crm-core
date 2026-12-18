@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { durationText } from '../../../shared/time/duration-text.js';
+import { peopleText } from '../rules/booking-lines-text.rules.js';
 import {
   BookingStatus as BookingStatusValue,
   CancelledBy,
@@ -83,8 +84,12 @@ export class BookingEventsService {
           staffName: item.staffName,
           price: MoneyUtils.format(item.customPrice ?? item.chargedPrice),
           ...(!item.clientShare && { guest: true }),
+          ...(item.people > 1 && { people: item.people }),
         })),
-        ...(booking.partySize > 1 && { partySize: booking.partySize }),
+        // People of a company; guests of a resource line are on the line itself.
+        ...(booking.items.some((item) => !item.clientShare) && {
+          partySize: booking.partySize,
+        }),
         startTime: booking.startAt.toISOString(),
         endTime: booking.endAt.toISOString(),
         totalPrice: MoneyUtils.format(servicesTotal(booking.items)),
@@ -121,6 +126,9 @@ export class BookingEventsService {
       ),
       ...this.itemValueChanges(old, updated, 'serviceDuration', (item) =>
         durationText(item.serviceDuration),
+      ),
+      ...this.itemValueChanges(old, updated, 'people', (item) =>
+        peopleText(item.people),
       ),
       ...this.itemValueChanges(old, updated, 'customPrice', (item) =>
         item.customPrice == null ? null : MoneyUtils.format(item.customPrice),

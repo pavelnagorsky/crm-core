@@ -30,4 +30,9 @@ export interface QuoteLineRequest {
    * the price of an hour in priceRange and daySegments. Ignored on FIXED lines.
    */
   minutes?: number;
+  /**
+   * Guests on a resource line (docs/resources-rental-tech.md, 6), 1 by default: over the included ones each adds
+   * the extra price per hour (RANGE) or per visit (FIXED) as the PEOPLE layer. The line is the client's share.
+   */
+  people?: number;
 }

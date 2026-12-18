@@ -36,6 +36,14 @@ export class BookingItemResponseDto {
   @ApiProperty({ type: Number })
   serviceDuration: number;
 
+  @ApiProperty({
+    type: Number,
+    minimum: 1,
+    description:
+      'Guests on a resource line (docs/resources-rental-tech.md, 6): «Сауна · 6 человек»; 1 on every other line',
+  })
+  people: number;
+
   @ApiPrice({
     description:
       'Catalog price; for a fixed-price bundle, its share of the bundle price',
@@ -124,6 +132,7 @@ export class BookingItemResponseDto {
     dto.stage = item.stage;
     dto.clientShare = item.clientShare;
     dto.serviceDuration = item.serviceDuration;
+    dto.people = item.people;
     dto.outsideBundle = item.outsideBundle;
     dto.basePrice = MoneyUtils.format(item.basePrice);
     dto.staffPrice = MoneyUtils.format(item.staffPrice);

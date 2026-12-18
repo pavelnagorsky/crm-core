@@ -1,5 +1,7 @@
 import { DurationMode, StaffKind } from '@prisma/client';
 import { ApiProperty } from '@nestjs/swagger';
+import { ApiPrice } from '../../../../shared/decorators/api-decimal.decorator.js';
+import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { PriceUnit } from '../../enums/price-unit.enum.js';
 import { servicePriceUnit } from '../../rules/service-price-unit.rules.js';
 import { ServiceCatalogKind } from '../../enums/service-catalog-kind.enum.js';
@@ -29,6 +31,28 @@ export class ServiceCatalogServiceItemDto extends ServiceCatalogItemBaseDto {
     description: '«Сколько человек, до» (2-20); null - one person only.',
   })
   maxPartySize: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'Resource only: guests on one resource (2-50); null - one guest.',
+  })
+  peopleMax: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'Guests the price covers; null - all up to peopleMax.',
+  })
+  peopleIncluded: number | null;
+
+  @ApiPrice({
+    nullable: true,
+    description:
+      'Price of a guest above peopleIncluded (per hour for RANGE); null - none.',
+  })
+  extraPersonPrice: string | null;
 
   @ApiProperty({
     enum: StaffKind,
@@ -83,6 +107,11 @@ export class ServiceCatalogServiceItemDto extends ServiceCatalogItemBaseDto {
     dto.hasNoStaff = item.hasNoStaff;
     dto.repeatIntervalDays = item.repeatIntervalDays;
     dto.maxPartySize = item.maxPartySize;
+    dto.peopleMax = item.peopleMax;
+    dto.peopleIncluded = item.peopleIncluded;
+    dto.extraPersonPrice = item.extraPersonPrice
+      ? MoneyUtils.format(item.extraPersonPrice)
+      : null;
     dto.performerKind = item.performerKind;
     dto.durationMode = item.durationMode;
     dto.durationMinMinutes = item.durationMinMinutes;

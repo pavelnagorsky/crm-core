@@ -252,6 +252,7 @@ export class BookingPagesService {
             locationTerms(location).person,
           ),
           showStaff: true,
+          showResources: false,
           showBranding: true,
         },
       });
@@ -913,6 +914,7 @@ export class BookingPagesService {
       'headline',
       'caption',
       'showStaff',
+      'showResources',
       'showBranding',
       'heading',
       'slug',

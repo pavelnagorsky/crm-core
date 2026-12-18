@@ -10,4 +10,9 @@ export interface StaffNoticeBookingItem {
   serviceTitle: string;
   /** Stage of the visit: equal titles of one stage are one service for several people. */
   stage: number;
+  /** Guests on a resource line (docs/resources-rental-tech.md, 6), 1 elsewhere. */
+  people: number;
+  serviceDuration: number;
+  /** An hourly line: the text shows its length. */
+  hourly: boolean;
 }

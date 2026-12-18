@@ -19,7 +19,8 @@ export interface CalendarBookingView {
   isOnline: boolean;
   /** The latest SMS of the booking failed, was not delivered or its fate is unknown. */
   smsProblem: boolean;
-  serviceTitles: string[];
+  /** Text lines of the card: «Маникюр», «Сауна · 2 ч · 6 человек» (groupLinesForText). */
+  serviceLines: string[];
   /** An item of the card goes by an abonement. */
   hasAbonement: boolean;
   /** People of the booking (docs/booking-party-api.md); the card stands in each master's column. */

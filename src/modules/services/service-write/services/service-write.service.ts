@@ -37,6 +37,10 @@ import {
 } from '../../events/service.events.js';
 import { serviceHourlyPayload } from '../../rules/service-hourly-payload.rules.js';
 import { isServiceDurationValid } from '../../rules/service-duration.rules.js';
+import {
+  serviceGuestsError,
+  serviceGuestsPayload,
+} from '../../rules/service-guests.rules.js';
 import { ServiceWithImage } from '../../catalog/interfaces/service-with-image.interface.js';
 import { CreateServiceDto } from '../dto/create-service.dto.js';
 import { UpdateServiceDto } from '../dto/update-service.dto.js';
@@ -47,6 +51,12 @@ const serviceAuditInclude = {
   imageFile: true,
   category: { select: { name: true } },
 } satisfies Prisma.ServiceInclude;
+
+function toNumberOrNull(
+  value: string | Prisma.Decimal | null | undefined,
+): number | null {
+  return value === null || value === undefined ? null : Number(value);
+}
 
 @Injectable()
 export class ServiceWriteService {
@@ -91,6 +101,15 @@ export class ServiceWriteService {
         ErrorCode.SERVICE_DURATION_RANGE_INVALID,
         HttpStatus.BAD_REQUEST,
       );
+    const guestsError = serviceGuestsError({
+      performerKind: dto.performerKind,
+      peopleMax: dto.peopleMax ?? null,
+      peopleIncluded: dto.peopleIncluded ?? null,
+      extraPersonPrice: toNumberOrNull(dto.extraPersonPrice),
+      maxPartySize: dto.maxPartySize ?? null,
+    });
+    if (guestsError)
+      throw new AppException(guestsError, HttpStatus.BAD_REQUEST);
     const { currency } = await this.locationService.getLocale(locationId);
     const forResources = dto.performerKind === StaffKind.RESOURCE;
     const resources = forResources
@@ -116,6 +135,9 @@ export class ServiceWriteService {
           sortOrder: dto.sortOrder ?? 0,
           repeatIntervalDays: dto.repeatIntervalDays ?? null,
           maxPartySize: dto.maxPartySize ?? null,
+          peopleMax: dto.peopleMax ?? null,
+          peopleIncluded: dto.peopleIncluded ?? null,
+          extraPersonPrice: dto.extraPersonPrice ?? null,
         },
         include: serviceAuditInclude,
       });
@@ -144,6 +166,7 @@ export class ServiceWriteService {
             ...((created.maxPartySize ?? 1) > 1 && {
               maxPartySize: created.maxPartySize ?? 1,
             }),
+            ...serviceGuestsPayload(created),
             ...(resources && { performers: resources.plural }),
           },
         },
@@ -193,9 +216,34 @@ export class ServiceWriteService {
         ErrorCode.SERVICE_DURATION_RANGE_INVALID,
         HttpStatus.BAD_REQUEST,
       );
-    // The currency goes into the journal line of a price change only.
+    const guestsError = serviceGuestsError({
+      performerKind: old.performerKind,
+      peopleMax: dto.peopleMax === undefined ? old.peopleMax : dto.peopleMax,
+      peopleIncluded:
+        dto.peopleIncluded === undefined
+          ? old.peopleIncluded
+          : dto.peopleIncluded,
+      extraPersonPrice: toNumberOrNull(
+        dto.extraPersonPrice === undefined
+          ? old.extraPersonPrice
+          : dto.extraPersonPrice,
+      ),
+      maxPartySize:
+        dto.maxPartySize === undefined ? old.maxPartySize : dto.maxPartySize,
+    });
+    if (guestsError)
+      throw new AppException(guestsError, HttpStatus.BAD_REQUEST);
+    if (
+      (dto.peopleMax ?? 0) > 1 &&
+      (await this.db.serviceBundleItem.count({ where: { serviceId } })) > 0
+    )
+      throw new AppException(
+        ErrorCode.SERVICE_BUNDLE_GUESTS,
+        HttpStatus.CONFLICT,
+      );
+    // The currency goes into the journal line of a money change only.
     const currency =
-      dto.price === undefined
+      dto.price === undefined && !dto.extraPersonPrice
         ? undefined
         : (await this.locationService.getLocale(locationId)).currency;
     const { service, changes } = await this.db.$transaction(async (tx) => {
@@ -215,6 +263,9 @@ export class ServiceWriteService {
           sortOrder: dto.sortOrder,
           repeatIntervalDays: dto.repeatIntervalDays,
           maxPartySize: dto.maxPartySize,
+          peopleMax: dto.peopleMax,
+          peopleIncluded: dto.peopleIncluded,
+          extraPersonPrice: dto.extraPersonPrice,
         },
         include: serviceAuditInclude,
       });
@@ -224,7 +275,10 @@ export class ServiceWriteService {
         SERVICE_AUDIT_FIELDS,
       );
       if (diff.length > 0) {
-        const priceChanged = diff.some((change) => change.field === 'price');
+        const moneyChanged = diff.some(
+          (change) =>
+            change.field === 'price' || change.field === 'extraPersonPrice',
+        );
         await this.publisher.publish(tx, ServiceUpdated, {
           locationId,
           actor,
@@ -237,7 +291,7 @@ export class ServiceWriteService {
             actionType: AuditActionType.MODIFY,
             payload: {
               changes: diff,
-              ...(priceChanged && currency ? { currency } : {}),
+              ...(moneyChanged && currency ? { currency } : {}),
             },
           },
         });

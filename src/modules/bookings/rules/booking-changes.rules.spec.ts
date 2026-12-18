@@ -75,4 +75,10 @@ describe('bookingChanges', () => {
     const longer = booking({ item: { serviceDuration: 90 } });
     expect(bookingChanges(old, longer)).toEqual([BookingChange.DURATION]);
   });
+
+  it('sees new guests as a change even within the included ones and at the same price', () => {
+    const old = booking();
+    const more = booking({ item: { people: 3 } });
+    expect(bookingChanges(old, more)).toEqual([BookingChange.PEOPLE]);
+  });
 });

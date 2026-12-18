@@ -90,6 +90,12 @@ export class PricingSnapshotService {
         levelPrices: levelPricesByService.get(service.id) ?? {},
         hourly: service.durationMode === DurationMode.RANGE,
         durationMinutes: service.durationMinutes,
+        peopleMax: service.peopleMax,
+        peopleIncluded: service.peopleIncluded,
+        extraPersonPrice:
+          service.extraPersonPrice === null
+            ? null
+            : MoneyUtils.toMinor(service.extraPersonPrice),
       })),
       bundles: catalog.bundles.map((bundle) => ({
         id: bundle.id,

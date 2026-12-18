@@ -38,6 +38,7 @@ const settings = {
     headline: ' Booking ',
     caption: ' Caption ',
     showStaff: false,
+    showResources: false,
     showBranding: false,
   },
   googleAnalyticsId: 'G-TEST1234',

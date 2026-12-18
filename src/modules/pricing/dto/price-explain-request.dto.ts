@@ -109,6 +109,19 @@ export class PriceExplainRequestDto {
   durationMinutes?: number;
 
   @ApiProperty({
+    type: Number,
+    required: false,
+    example: 6,
+    description:
+      'A service of resources with guests: guests on the line, 1 up to its maximum. Missing: 1. Another service, a bundle or a product: 400 BOOKING_PEOPLE_INVALID.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  people?: number;
+
+  @ApiProperty({
     enum: PromotionChannel,
     enumName: 'PromotionChannel',
     required: false,

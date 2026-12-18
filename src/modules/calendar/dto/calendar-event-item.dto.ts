@@ -234,7 +234,7 @@ export class CalendarEventItemDto {
     dto.isOnline = booking.isOnline;
     dto.smsProblem = booking.smsProblem;
     dto.title = null;
-    dto.subtitle = serviceSubtitle(booking.serviceTitles);
+    dto.subtitle = serviceSubtitle(booking.serviceLines);
     dto.price = booking.price;
     dto.hasAbonement = booking.hasAbonement;
     dto.partySize = booking.partySize;

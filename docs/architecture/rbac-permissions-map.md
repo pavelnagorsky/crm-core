@@ -762,12 +762,14 @@
 
 ## staff-insights
 
-[Исходник](../../src/modules/staff-insights/controllers/staff-status-impact.controller.ts), [показатели](../../src/modules/staff-insights/controllers/staff-performance.controller.ts)
+[Исходник](../../src/modules/staff-insights/controllers/staff-status-impact.controller.ts), [показатели](../../src/modules/staff-insights/controllers/staff-performance.controller.ts), [ресурсы](../../src/modules/staff-insights/controllers/resource-insights.controller.ts)
 
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
 | `GET /locations/:locationId/staff-insights/:id/status-impact` | `statusImpact` | L: `staff:write` | Только чтение: что сделают деактивация, удаление и активация. Не меняет данные. |
 | `GET /locations/:locationId/staff-insights/performance` | `performanceOf` | L: `analytics.location:read` | Выручка, визиты и повторные клиенты мастеров. Без права карточки сотрудников показывают всё, кроме этих показателей. |
+| `GET /locations/:locationId/staff-insights/resources` | `read` | L: `analytics.location:read` | Загрузка и выручка ресурсов за период. |
+| `GET /locations/:locationId/staff-insights/resources/export` | `export` | L: `analytics.location:read` | XLSX того же отчёта, лист «Ресурсы». |
 
 ## staff
 

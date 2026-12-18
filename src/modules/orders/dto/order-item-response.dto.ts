@@ -1,5 +1,4 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { PriceAdjustmentKind } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { ApiUnitCost } from '../../../shared/decorators/api-unit-cost.decorator.js';
 import { FileResponseDto } from '../../../shared/dto/file-response.dto.js';
@@ -12,6 +11,7 @@ import { OrderItemType } from '../enums/order-item-type.enum.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 import { PromotionChoiceDto } from '../../pricing/dto/promotion-choice.dto.js';
 import { DiscountChoiceMode } from '../../pricing/engine/enums/discount-choice-mode.enum.js';
+import { isDiscountLayer } from '../../pricing/engine/price-layer-role.js';
 import { postedReturns } from '../rules/order-return-allocation.rules.js';
 import { SoldAbonement } from '../../loyalty/interfaces/sold-abonement.interface.js';
 import { SoldCertificate } from '../../loyalty/interfaces/sold-certificate.interface.js';
@@ -59,7 +59,9 @@ export class OrderItemResponseDto {
   @ApiProperty({ type: String, format: 'decimal' })
   returnableQuantity: string;
 
-  @ApiPrice({ description: 'Catalog price before staff level, surcharges and discounts' })
+  @ApiPrice({
+    description: 'Catalog price before staff level, surcharges and discounts',
+  })
   baseUnitPrice: string;
 
   @ApiPrice({ description: 'Price list price, before the discount' })
@@ -197,12 +199,12 @@ export class OrderItemResponseDto {
     dto.adjustments = entity.priceAdjustments.map(
       OrderPriceAdjustmentDto.fromLayer,
     );
-    const discount = entity.priceAdjustments.find(
-      (layer) =>
-        layer.kind === PriceAdjustmentKind.PROMOTION ||
-        layer.kind === PriceAdjustmentKind.CLIENT_DISCOUNT,
+    const discount = entity.priceAdjustments.find((layer) =>
+      isDiscountLayer(layer.kind),
     );
-    dto.discount = discount ? OrderPriceAdjustmentDto.fromLayer(discount) : null;
+    dto.discount = discount
+      ? OrderPriceAdjustmentDto.fromLayer(discount)
+      : null;
     dto.promotion =
       entity.discountChoice === null ||
       entity.discountChoice === DiscountChoiceMode.AUTO

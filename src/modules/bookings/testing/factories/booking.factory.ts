@@ -41,6 +41,7 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
     outsideBundle: false,
     stage: item?.sortOrder ?? 0,
     clientShare: true,
+    people: 1,
     ...item,
   };
   const items = overrides.items ?? [defaultItem];

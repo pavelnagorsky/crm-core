@@ -114,12 +114,16 @@ export class BookingRepricingService {
             before.startAt.getTime() !== item.startAt.getTime()
           );
         }));
-    // A line given a new length (a custom end of an hourly line) is priced for it.
-    const lengthChanged = new Set(
+    // A line given a new length (a custom end of an hourly line) or guests is priced for it.
+    const lineChanged = new Set(
       items
         .filter((item) => {
           const before = old.items.find((other) => other.id === item.id);
-          return before && before.serviceDuration !== item.serviceDuration;
+          return (
+            before &&
+            (before.serviceDuration !== item.serviceDuration ||
+              before.people !== item.people)
+          );
         })
         .map((item) => item.id),
     );
@@ -128,7 +132,7 @@ export class BookingRepricingService {
       picked ||
       codeChanged ||
       composition !== null ||
-      lengthChanged.size > 0;
+      lineChanged.size > 0;
     if (!priced && !abonementsChanged) return null;
 
     // A bundle is priced as a whole: a discount picked on one of its lines takes them all.
@@ -141,7 +145,7 @@ export class BookingRepricingService {
       promoCode,
       customPrice: (item) => {
         const patch = patches.get(item.id);
-        // A new length has reset the custom price of the composed item already.
+        // A new length or guests have reset the custom price of the composed item already.
         if (!patch || patch.customPrice === undefined) return item.customPrice;
         return patch.customPrice === null
           ? null
@@ -156,7 +160,7 @@ export class BookingRepricingService {
       repriced: (item) =>
         (priced && all) ||
         Boolean(composition?.pricedIds.has(item.id)) ||
-        lengthChanged.has(item.id) ||
+        lineChanged.has(item.id) ||
         Boolean(patches.get(item.id)?.promotion) ||
         Boolean(patches.get(item.id)?.abonement),
       abonementChoice: finished
@@ -170,7 +174,7 @@ export class BookingRepricingService {
       // An unchanged code stays as it was booked, unless everything is recalculated.
       keepPromoCode: !recalculate && !codeChanged,
       expectedTotal:
-        recalculate || composition !== null || lengthChanged.size > 0
+        recalculate || composition !== null || lineChanged.size > 0
           ? dto.expectedTotal
           : undefined,
     });
@@ -320,6 +324,7 @@ export class BookingRepricingService {
         endAt: item.endAt,
         serviceTitle: item.serviceTitle,
         serviceDuration: item.serviceDuration,
+        people: item.people,
         staffName: item.staffName,
         staffKind: item.staffKind,
         outsideBundle: item.outsideBundle,
@@ -404,6 +409,7 @@ export class BookingRepricingService {
         staffId: item.staffId,
         customPrice: customPrices[index],
         span: lineSpan(item),
+        people: item.people,
         ...(outside(item) && { outsideBundle: true }),
         ...(!item.clientShare && { clientShare: false }),
       })),

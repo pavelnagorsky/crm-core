@@ -28,6 +28,7 @@ export function toBookingFormColumns(
     headline: form.headline.trim(),
     caption: form.caption.trim(),
     showStaff: form.showStaff,
+    showResources: form.showResources,
     showBranding: form.showBranding,
   };
 }
@@ -40,6 +41,7 @@ export function toBookingFormConfig(
   dto.headline = record.headline;
   dto.caption = record.caption;
   dto.showStaff = record.showStaff;
+  dto.showResources = record.showResources;
   dto.showBranding = record.showBranding;
   dto.customPalette =
     record.palette === BookingPalette.CUSTOM ? readCustomPalette(record) : null;

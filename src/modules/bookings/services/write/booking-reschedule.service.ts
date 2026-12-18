@@ -363,6 +363,7 @@ export class BookingRescheduleService {
           startAt: item.startAt,
           endAt: item.endAt,
           serviceDuration: item.serviceDuration,
+          people: item.people,
         },
       });
     }

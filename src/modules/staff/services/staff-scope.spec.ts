@@ -36,6 +36,7 @@ const GROUPS = {
   /** Mixed readers: the scope or the kind filter is required. */
   scoped: [
     'listInLocation',
+    'idsInLocation',
     'search',
     'exportPage',
     'getStatusCounts',

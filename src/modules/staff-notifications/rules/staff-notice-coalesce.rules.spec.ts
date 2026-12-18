@@ -1,3 +1,4 @@
+import { RESOURCE_TERM_FORMS } from '../../location/terms/constants/term-forms.constants.js';
 import { BookingStatus, StaffNotificationKind, StaffKind } from '@prisma/client';
 import { BookingBefore } from '../../bookings/interfaces/booking-before.interface.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
@@ -128,6 +129,7 @@ describe('changeSnapshot and sameForStaff', () => {
     endAt: at('11:00'),
     clientFirstName: 'Анна',
     clientLastName: 'Козлова',
+    resourceTerm: RESOURCE_TERM_FORMS.TABLE,
     items: [
       {
         staffId: 's-olga',
@@ -137,6 +139,9 @@ describe('changeSnapshot and sameForStaff', () => {
         serviceId: 'haircut',
         serviceTitle: 'Стрижка',
         stage: 0,
+        people: 1,
+        serviceDuration: 60,
+        hourly: false,
       },
     ],
   };

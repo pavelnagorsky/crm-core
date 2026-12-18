@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ExportModule } from '../../shared/export/export.module.js';
 import { AccessModule } from '../access/access.module.js';
 import { BillingCoreModule } from '../billing/billing-core.module.js';
 import { BookingsAggregatesModule } from '../bookings/aggregates/bookings-aggregates.module.js';
@@ -10,11 +11,14 @@ import { OrdersAggregatesModule } from '../orders/aggregates/orders-aggregates.m
 import { PayrollModule } from '../payroll/payroll.module.js';
 import { ReviewsModule } from '../reviews/reviews.module.js';
 import { StaffModule } from '../staff/staff.module.js';
+import { ResourceInsightsController } from './controllers/resource-insights.controller.js';
 import { StaffReportController } from './controllers/staff-report.controller.js';
 import { StaffPerformanceController } from './controllers/staff-performance.controller.js';
 import { StaffStatusImpactController } from './controllers/staff-status-impact.controller.js';
 import { StaffExportFactory } from './factories/staff-export.factory.js';
 import { StaffReportFactory } from './factories/staff-report.factory.js';
+import { ResourceInsightsExportService } from './services/resource-insights-export.service.js';
+import { ResourceInsightsService } from './services/resource-insights.service.js';
 import { StaffReportService } from './services/staff-report.service.js';
 import { StaffPerformanceService } from './services/staff-performance.service.js';
 import { StaffStatusImpactService } from './services/staff-status-impact.service.js';
@@ -26,6 +30,7 @@ import { StaffStatusImpactService } from './services/staff-status-impact.service
     BillingCoreModule,
     BookingsAggregatesModule,
     DashboardModule,
+    ExportModule,
     LocationModule,
     LoyaltyModule,
     OccupancyModule,
@@ -35,11 +40,14 @@ import { StaffStatusImpactService } from './services/staff-status-impact.service
     StaffModule,
   ],
   controllers: [
+    ResourceInsightsController,
     StaffPerformanceController,
     StaffReportController,
     StaffStatusImpactController,
   ],
   providers: [
+    ResourceInsightsExportService,
+    ResourceInsightsService,
     StaffPerformanceService,
     StaffExportFactory,
     StaffReportFactory,

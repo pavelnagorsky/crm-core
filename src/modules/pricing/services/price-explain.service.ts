@@ -7,12 +7,12 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { InventoryFacade } from '../../inventory/inventory.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
-import { PriceAdjustmentKind } from '../engine/enums/price-adjustment-kind.enum.js';
 import { ProductUnit } from '../engine/enums/product-unit.enum.js';
 import { PromotionChannel } from '../engine/enums/promotion-channel.enum.js';
 import { PriceAdjustment } from '../engine/interfaces/price-adjustment.interface.js';
 import { PricingProductEntry } from '../engine/interfaces/pricing-product-entry.interface.js';
 import { PricingSnapshot } from '../engine/interfaces/pricing-snapshot.interface.js';
+import { isDiscountLayer } from '../engine/price-layer-role.js';
 import { QuoteContext } from '../engine/interfaces/quote-context.interface.js';
 import { PricingMode } from '../enums/pricing-mode.enum.js';
 import { QuoteSubjectKind } from '../enums/quote-subject-kind.enum.js';
@@ -72,6 +72,11 @@ export class PriceExplainService {
         ErrorCode.BOOKING_DURATION_INVALID,
         HttpStatus.BAD_REQUEST,
       );
+    if (dto.people !== undefined && dto.serviceId === undefined)
+      throw new AppException(
+        ErrorCode.BOOKING_PEOPLE_INVALID,
+        HttpStatus.BAD_REQUEST,
+      );
     if (dto.productId !== undefined)
       return this.explainProduct(
         locationId,
@@ -94,6 +99,18 @@ export class PriceExplainService {
     )
       throw new AppException(
         ErrorCode.BOOKING_DURATION_INVALID,
+        HttpStatus.BAD_REQUEST,
+      );
+    const peopleMax =
+      snapshot.services.find((item) => item.id === dto.serviceId)?.peopleMax ??
+      null;
+    if (
+      dto.people !== undefined &&
+      dto.people > 1 &&
+      (peopleMax === null || dto.people > peopleMax)
+    )
+      throw new AppException(
+        ErrorCode.BOOKING_PEOPLE_INVALID,
         HttpStatus.BAD_REQUEST,
       );
     if (dto.staffId && !snapshot.staff.some((item) => item.id === dto.staffId))
@@ -136,6 +153,7 @@ export class PriceExplainService {
         staffId,
         customPrice: null,
         ...spanOf(serviceId),
+        ...(dto.people !== undefined && { people: dto.people }),
       })),
       visit,
       context,
@@ -385,11 +403,8 @@ function sumLines(
     adjustments,
     listPrice: sum((line) => line.listPrice),
     discount:
-      adjustments.find(
-        (adjustment) =>
-          adjustment.kind === PriceAdjustmentKind.PROMOTION ||
-          adjustment.kind === PriceAdjustmentKind.CLIENT_DISCOUNT,
-      ) ?? null,
+      adjustments.find((adjustment) => isDiscountLayer(adjustment.kind)) ??
+      null,
     chargedPrice: sum((line) => line.chargedPrice),
     total: sum((line) => line.total),
   };

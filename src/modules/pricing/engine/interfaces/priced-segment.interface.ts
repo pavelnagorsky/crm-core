@@ -7,7 +7,9 @@ export interface PricedSegment {
   minutes: number;
   /** Price of an hour with the staff member. */
   hourPrice: number;
-  /** Price of an hour with the surcharges of the segment, half up. */
+  /** Extra of an hour for guests over the included ones; 0 without them. */
+  extraHourPrice: number;
+  /** Price of an hour with the guests and the surcharges of the segment, half up. */
   rate: number;
   /** Surcharges of the segment, display order. */
   ruleIds: string[];

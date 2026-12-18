@@ -114,6 +114,45 @@ describe('AuditRenderer catalog and booking labels', () => {
     expect(html).toContain('Окрашивание (гость), Борис, 80,00 BYN');
   });
 
+  it('renders the guests of a resource line', () => {
+    const html = renderer.render(
+      log({
+        entityType: AuditEntity.BOOKING,
+        eventType: AuditEvent.BOOKING_CREATED,
+        payload: {
+          items: [
+            {
+              serviceName: 'Сауна',
+              staffName: 'Сауна 1',
+              price: '120.00',
+              people: 6,
+            },
+          ],
+          startTime: '2026-09-20T07:00:00.000Z',
+          endTime: '2026-09-20T09:00:00.000Z',
+          totalPrice: '120.00',
+          currency: 'BYN',
+          channel: 'MANUAL',
+        },
+      }),
+    );
+
+    expect(html).toContain('Сауна, 6 чел., Сауна 1,');
+  });
+
+  it('renders new guests and the resource choice of a channel', () => {
+    const html = renderer.render(
+      log({
+        entityType: AuditEntity.BOOKING,
+        eventType: AuditEvent.BOOKING_UPDATED,
+        payload: {
+          changes: [{ field: 'people', from: '4 человека', to: '6 человек' }],
+        },
+      }),
+    );
+    expect(html).toContain('Сколько человек');
+  });
+
   it('keeps rendering a legacy single-service booking', () => {
     const html = renderer.render(
       log({

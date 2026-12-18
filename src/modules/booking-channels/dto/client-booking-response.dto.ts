@@ -81,6 +81,13 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
   showStaff: boolean;
 
   @ApiProperty({
+    type: Boolean,
+    description:
+      'The channel lets guests pick a resource (docs/resources-rental-tech.md, 8.5); false hides the resource card',
+  })
+  showResources: boolean;
+
+  @ApiProperty({
     type: Date,
     nullable: true,
     description:

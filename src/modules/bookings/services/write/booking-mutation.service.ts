@@ -101,11 +101,11 @@ export class BookingMutationService {
           old,
           dto.addItems ?? [],
           dto.removeItemIds ?? [],
-          pricePatches.flatMap((patch) =>
-            patch.durationMinutes === undefined
-              ? []
-              : [{ itemId: patch.id, minutes: patch.durationMinutes }],
-          ),
+          pricePatches.map((patch) => ({
+            itemId: patch.id,
+            durationMinutes: patch.durationMinutes,
+            people: patch.people,
+          })),
         )
       : null;
     const move =

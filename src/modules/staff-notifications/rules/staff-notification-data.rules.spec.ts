@@ -1,3 +1,4 @@
+import { RESOURCE_TERM_FORMS } from '../../location/terms/constants/term-forms.constants.js';
 import { BookingStatus, StaffNotificationKind, StaffKind } from '@prisma/client';
 import {
   decodeStaffNotificationCursor,
@@ -30,6 +31,7 @@ describe('bookingData', () => {
           endAt: new Date('2026-12-05T11:00:00Z'),
           clientFirstName: 'Анна',
           clientLastName: 'Козлова',
+          resourceTerm: RESOURCE_TERM_FORMS.TABLE,
           items: [
             {
               staffId: 's1',
@@ -39,6 +41,9 @@ describe('bookingData', () => {
               serviceId: 'a',
               serviceTitle: 'Стрижка',
               stage: 0,
+              people: 1,
+              serviceDuration: 60,
+              hourly: false,
             },
             {
               staffId: 's1',
@@ -48,6 +53,9 @@ describe('bookingData', () => {
               serviceId: 'b',
               serviceTitle: 'Укладка',
               stage: 1,
+              people: 1,
+              serviceDuration: 60,
+              hourly: false,
             },
           ],
         },
@@ -73,6 +81,9 @@ describe('bookingData', () => {
       serviceId: 'a',
       serviceTitle: 'Аренда',
       stage: 0,
+      people: 1,
+      serviceDuration: 60,
+      hourly: false,
     });
     const data = bookingData(StaffNotificationKind.BOOKING_CREATED, {
       id: 'b1',
@@ -83,6 +94,7 @@ describe('bookingData', () => {
       endAt: new Date('2026-12-05T11:00:00Z'),
       clientFirstName: 'Анна',
       clientLastName: 'Козлова',
+      resourceTerm: RESOURCE_TERM_FORMS.TABLE,
       items: [
         line('Ольга', StaffKind.PERSON),
         line('Пул 3', StaffKind.RESOURCE),
@@ -102,6 +114,9 @@ describe('bookingData', () => {
       serviceId: 'a',
       serviceTitle: 'Маникюр',
       stage: 0,
+      people: 1,
+      serviceDuration: 60,
+      hourly: false,
     });
     expect(
       bookingData(StaffNotificationKind.BOOKING_CREATED, {
@@ -113,6 +128,7 @@ describe('bookingData', () => {
         endAt: new Date('2026-12-05T11:00:00Z'),
         clientFirstName: 'Анна',
         clientLastName: 'Козлова',
+        resourceTerm: RESOURCE_TERM_FORMS.TABLE,
         items: [line('Ольга'), line('Ирина')],
       }).serviceTitle,
     ).toBe('Маникюр · 2 человека');

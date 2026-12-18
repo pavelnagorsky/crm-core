@@ -6,6 +6,9 @@ import { PriceBook } from '../../pricing/engine/price-book.js';
 import { StaffLine } from '../../calendar/interfaces/staff-line.interface.js';
 import { BookingPriceWindow } from '../interfaces/booking-price-window.interface.js';
 
+/** A line of a selection to price: its guests count (docs/resources-rental-tech.md, 6). */
+type PricedLine = StaffLine & { people: number };
+
 /**
  * What a staff member would charge for a selection, in minor units: exact at the visit start,
  * else the lowest and highest total over the window dates. The selection must be covered by
@@ -19,7 +22,7 @@ import { BookingPriceWindow } from '../interfaces/booking-price-window.interface
 export function staffVisitPrice(
   book: PriceBook,
   bundleId: string | null,
-  selection: readonly StaffLine[],
+  selection: readonly PricedLine[],
   staffId: string,
   window: BookingPriceWindow,
   context: QuoteContext | null = null,
@@ -30,6 +33,7 @@ export function staffVisitPrice(
     staffId: line.clientShare ? staffId : null,
     customPrice: null,
     ...(!line.clientShare && { clientShare: false }),
+    people: line.people,
     ...lengthOf(minutes, index),
   }));
   if (window.visit === null)
@@ -50,7 +54,7 @@ export function staffVisitPrice(
 export function staffLinePrice(
   book: PriceBook,
   bundleId: string | null,
-  selection: readonly StaffLine[],
+  selection: readonly PricedLine[],
   lineIndex: number,
   staffId: string,
   window: BookingPriceWindow,
@@ -62,6 +66,7 @@ export function staffLinePrice(
     staffId: index === lineIndex ? staffId : null,
     customPrice: null,
     ...(!line.clientShare && { clientShare: false }),
+    people: line.people,
     ...lengthOf(minutes, index),
   }));
   if (window.visit !== null) {

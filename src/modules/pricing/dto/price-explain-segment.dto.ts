@@ -5,7 +5,11 @@ import { minorToApi } from '../rules/pricing-money.rules.js';
 
 /** A part of an hourly line with one price of an hour (docs/resources-rental-tech.md, 5.2). */
 export class PriceExplainSegmentDto {
-  @ApiProperty({ type: String, example: '2026-12-16', description: 'Local date.' })
+  @ApiProperty({
+    type: String,
+    example: '2026-12-16',
+    description: 'Local date.',
+  })
   date: string;
 
   @ApiProperty({
@@ -21,7 +25,16 @@ export class PriceExplainSegmentDto {
   @ApiPrice({ description: 'Price of an hour with the staff member.' })
   hourPrice: string;
 
-  @ApiPrice({ description: 'Price of an hour with the surcharges of this part.' })
+  @ApiPrice({
+    description:
+      'Extra of an hour for guests over the included ones; 0.00 without them.',
+  })
+  extraHourPrice: string;
+
+  @ApiPrice({
+    description:
+      'Price of an hour with the guests and the surcharges of this part.',
+  })
   rate: string;
 
   @ApiProperty({
@@ -38,6 +51,7 @@ export class PriceExplainSegmentDto {
     dto.startMinute = segment.startMinute ?? 0;
     dto.minutes = segment.minutes;
     dto.hourPrice = minorToApi(segment.hourPrice);
+    dto.extraHourPrice = minorToApi(segment.extraHourPrice);
     dto.rate = minorToApi(segment.rate);
     dto.ruleIds = segment.ruleIds;
     return dto;

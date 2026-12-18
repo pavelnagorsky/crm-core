@@ -1,11 +1,15 @@
+import { StaffKind } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
+import { LinePartyMode } from '../enums/line-party-mode.enum.js';
 import { PUBLIC_PARTY_MAX } from '../constants/party.constants.js';
 import {
   assertLineCount,
   assertPartyAllowed,
+  assertPeopleAllowed,
   buildLines,
   bundlePartySize,
   clientShares,
+  partyModeOf,
   partySizeOf,
   planLines,
 } from './booking-lines.js';
@@ -13,35 +17,42 @@ import {
 const notAllowed = expect.objectContaining({
   errorCode: 'BOOKING_PARTY_NOT_ALLOWED',
 });
-const line = (serviceId: string, stage: number) => ({ serviceId, stage });
+const line = (serviceId: string, stage: number) => ({
+  serviceId,
+  stage,
+  people: 1,
+});
+const persons = (count: number): LinePartyMode[] =>
+  Array.from({ length: count }, () => LinePartyMode.PERSON);
+const PERSON_SERVICE = { performerKind: StaffKind.PERSON, peopleMax: null };
 
 describe('buildLines', () => {
   it('one person, services one after another: a stage each', () => {
-    expect(buildLines(3, false, 1)).toEqual([
-      { service: 0, stage: 0, clientShare: true },
-      { service: 1, stage: 1, clientShare: true },
-      { service: 2, stage: 2, clientShare: true },
+    expect(buildLines(persons(3), false, 1)).toEqual([
+      { service: 0, stage: 0, clientShare: true, people: 1 },
+      { service: 1, stage: 1, clientShare: true, people: 1 },
+      { service: 2, stage: 2, clientShare: true, people: 1 },
     ]);
   });
 
   it('one person, together: everything in stage 0', () => {
-    expect(buildLines(2, true, 1)).toEqual([
-      { service: 0, stage: 0, clientShare: true },
-      { service: 1, stage: 0, clientShare: true },
+    expect(buildLines(persons(2), true, 1)).toEqual([
+      { service: 0, stage: 0, clientShare: true, people: 1 },
+      { service: 1, stage: 0, clientShare: true, people: 1 },
     ]);
   });
 
   it('two people, sequential: both do a service in its stage, the contact first', () => {
-    expect(buildLines(2, false, 2)).toEqual([
-      { service: 0, stage: 0, clientShare: true },
-      { service: 0, stage: 0, clientShare: false },
-      { service: 1, stage: 1, clientShare: true },
-      { service: 1, stage: 1, clientShare: false },
+    expect(buildLines(persons(2), false, 2)).toEqual([
+      { service: 0, stage: 0, clientShare: true, people: 1 },
+      { service: 0, stage: 0, clientShare: false, people: 1 },
+      { service: 1, stage: 1, clientShare: true, people: 1 },
+      { service: 1, stage: 1, clientShare: false, people: 1 },
     ]);
   });
 
   it('three people, together: lines go person by person, the contact first', () => {
-    const lines = buildLines(2, true, 3);
+    const lines = buildLines(persons(2), true, 3);
     expect(lines).toHaveLength(6);
     expect(lines.every((entry) => entry.stage === 0)).toBe(true);
     expect(lines.map((entry) => entry.service)).toEqual([0, 1, 0, 1, 0, 1]);
@@ -57,7 +68,7 @@ describe('buildLines', () => {
 
   it('puts the contact lines before guests in every stage', () => {
     for (const together of [false, true]) {
-      const lines = buildLines(3, together, 3);
+      const lines = buildLines(persons(3), together, 3);
       for (const stage of new Set(lines.map((entry) => entry.stage))) {
         const shares = lines
           .filter((entry) => entry.stage === stage)
@@ -78,19 +89,19 @@ describe('clientShares', () => {
         line('color', 1),
         line('color', 1),
         line('color', 1),
-      ]),
+      ], new Set()),
     ).toEqual([true, false, true, false, false]);
   });
 
   it('the same service in another stage has its own contact line', () => {
-    expect(clientShares([line('cut', 0), line('cut', 1)])).toEqual([
+    expect(clientShares([line('cut', 0), line('cut', 1)], new Set())).toEqual([
       true,
       true,
     ]);
   });
 
   it('services of one stage are each the contact own', () => {
-    expect(clientShares([line('cut', 0), line('color', 0)])).toEqual([
+    expect(clientShares([line('cut', 0), line('color', 0)], new Set())).toEqual([
       true,
       true,
     ]);
@@ -125,7 +136,7 @@ describe('partySizeOf', () => {
   it('agrees with buildLines', () => {
     for (const size of [1, 2, 5])
       for (const together of [false, true]) {
-        const lines = buildLines(3, together, size).map((entry) =>
+        const lines = buildLines(persons(3), together, size).map((entry) =>
           line(`s${entry.service}`, entry.stage),
         );
         expect(partySizeOf(lines)).toBe(size);
@@ -240,8 +251,8 @@ describe('bundlePartySize', () => {
 
 describe('planLines', () => {
   const tooMany = expect.objectContaining({ errorCode: 'BOOKING_TOO_MANY_LINES' });
-  const manicure = { id: 'manicure', maxPartySize: 10 };
-  const pedicure = { id: 'pedicure', maxPartySize: 10 };
+  const manicure = { id: 'manicure', maxPartySize: 10, ...PERSON_SERVICE };
+  const pedicure = { id: 'pedicure', maxPartySize: 10, ...PERSON_SERVICE };
 
   it('a line per person and service, the contact first in every stage', () => {
     expect(
@@ -252,10 +263,10 @@ describe('planLines', () => {
         cabinet: false,
       }),
     ).toEqual([
-      { service: 0, stage: 0, clientShare: true, serviceId: 'manicure' },
-      { service: 0, stage: 0, clientShare: false, serviceId: 'manicure' },
-      { service: 1, stage: 1, clientShare: true, serviceId: 'pedicure' },
-      { service: 1, stage: 1, clientShare: false, serviceId: 'pedicure' },
+      { service: 0, stage: 0, clientShare: true, people: 1, serviceId: 'manicure' },
+      { service: 0, stage: 0, clientShare: false, people: 1, serviceId: 'manicure' },
+      { service: 1, stage: 1, clientShare: true, people: 1, serviceId: 'pedicure' },
+      { service: 1, stage: 1, clientShare: false, people: 1, serviceId: 'pedicure' },
     ]);
   });
 
@@ -272,7 +283,7 @@ describe('planLines', () => {
   it('a service for one person takes no company', () => {
     expect(() =>
       planLines({
-        services: [{ id: 'cut', maxPartySize: null }],
+        services: [{ id: 'cut', maxPartySize: null, ...PERSON_SERVICE }],
         bundle: null,
         partySize: 2,
         cabinet: true,
@@ -282,7 +293,7 @@ describe('planLines', () => {
 
   it('a bundle for N people takes exactly N, its services limits do not apply', () => {
     const lines = planLines({
-      services: [{ id: 'spa', maxPartySize: null }, { id: 'tea', maxPartySize: null }],
+      services: [{ id: 'spa', maxPartySize: null, ...PERSON_SERVICE }, { id: 'tea', maxPartySize: null, ...PERSON_SERVICE }],
       bundle: { people: 2, together: true },
       cabinet: false,
     });
@@ -290,7 +301,7 @@ describe('planLines', () => {
     expect(lines.every((line) => line.stage === 0)).toBe(true);
     expect(() =>
       planLines({
-        services: [{ id: 'spa', maxPartySize: null }],
+        services: [{ id: 'spa', maxPartySize: null, ...PERSON_SERVICE }],
         bundle: { people: 2, together: false },
         partySize: 3,
         cabinet: false,
@@ -302,6 +313,7 @@ describe('planLines', () => {
     const services = Array.from({ length: 5 }, (_, index) => ({
       id: `s${index}`,
       maxPartySize: 10,
+      ...PERSON_SERVICE,
     }));
     expect(() =>
       planLines({ services, bundle: null, partySize: 5, cabinet: false }),
@@ -310,5 +322,95 @@ describe('planLines', () => {
     expect(() =>
       planLines({ services, bundle: null, partySize: 7, cabinet: true }),
     ).toThrow(tooMany);
+  });
+});
+
+describe('resources (docs/resources-rental-tech.md, 6)', () => {
+  const sauna = {
+    id: 'sauna',
+    performerKind: StaffKind.RESOURCE,
+    maxPartySize: null,
+    peopleMax: 8,
+  };
+  const pool = {
+    id: 'pool',
+    performerKind: StaffKind.RESOURCE,
+    maxPartySize: 4,
+    peopleMax: null,
+  };
+  const invalidPeople = expect.objectContaining({
+    errorCode: 'BOOKING_PEOPLE_INVALID',
+  });
+
+  it('partyModeOf: guests, places, people', () => {
+    expect(partyModeOf(sauna)).toBe(LinePartyMode.GUESTS);
+    expect(partyModeOf(pool)).toBe(LinePartyMode.PLACES);
+    expect(
+      partyModeOf({ performerKind: StaffKind.PERSON, peopleMax: null }),
+    ).toBe(LinePartyMode.PERSON);
+  });
+
+  it('guests on one resource: one line with everyone, online above PUBLIC_PARTY_MAX', () => {
+    expect(
+      planLines({ services: [sauna], bundle: null, partySize: 8, cabinet: false }),
+    ).toEqual([
+      { service: 0, stage: 0, clientShare: true, people: 8, serviceId: 'sauna' },
+    ]);
+  });
+
+  it('guests are limited by peopleMax in both channels', () => {
+    for (const cabinet of [false, true])
+      expect(() =>
+        planLines({ services: [sauna], bundle: null, partySize: 9, cabinet }),
+      ).toThrow(invalidPeople);
+  });
+
+  it('several places: a line each, all of them the contact\'s', () => {
+    const lines = planLines({
+      services: [pool],
+      bundle: null,
+      partySize: 3,
+      cabinet: false,
+    });
+    expect(lines).toHaveLength(3);
+    expect(lines.every((entry) => entry.clientShare && entry.people === 1)).toBe(
+      true,
+    );
+    expect(() =>
+      planLines({ services: [pool], bundle: null, partySize: 5, cabinet: true }),
+    ).toThrow(notAllowed);
+  });
+
+  it('a resource without places takes one', () => {
+    expect(() =>
+      planLines({
+        services: [{ ...pool, maxPartySize: null }],
+        bundle: null,
+        partySize: 2,
+        cabinet: true,
+      }),
+    ).toThrow(notAllowed);
+  });
+
+  it('clientShares: every place of a resource is the contact\'s', () => {
+    expect(
+      clientShares(
+        [line('pool', 0), line('pool', 0), line('cut', 0), line('cut', 0)],
+        new Set(['pool']),
+      ),
+    ).toEqual([true, true, true, false]);
+  });
+
+  it('partySizeOf counts the guests of a resource line and the places', () => {
+    expect(partySizeOf([{ ...line('sauna', 0), people: 6 }])).toBe(6);
+    expect(partySizeOf([line('pool', 0), line('pool', 0)])).toBe(2);
+  });
+
+  it('assertPeopleAllowed: 1..peopleMax, 1 without guests', () => {
+    expect(() => assertPeopleAllowed(8, 8)).not.toThrow();
+    expect(() => assertPeopleAllowed(1, null)).not.toThrow();
+    expect(() => assertPeopleAllowed(9, 8)).toThrow(invalidPeople);
+    expect(() => assertPeopleAllowed(2, null)).toThrow(invalidPeople);
+    expect(() => assertPeopleAllowed(0, 8)).toThrow(invalidPeople);
   });
 });

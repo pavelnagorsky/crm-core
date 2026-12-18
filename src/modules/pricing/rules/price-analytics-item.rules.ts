@@ -1,9 +1,11 @@
 import { PriceAdjustmentKind, Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
+import { assertNever } from '../../../shared/utils/assert-never.js';
 import {
   PRICE_ANALYTICS_CUSTOM_PRICE_NAME,
   PRICE_ANALYTICS_DISCOUNT_REASONS,
 } from '../constants/price-analytics.constants.js';
+import { isDiscountLayer } from '../engine/price-layer-role.js';
 import { PriceChangeReason } from '../enums/price-change-reason.enum.js';
 import { PriceAnalyticsBreakdown } from '../interfaces/price-analytics-breakdown.interface.js';
 import { PriceAnalyticsChange } from '../interfaces/price-analytics-change.interface.js';
@@ -12,17 +14,27 @@ import { PriceAnalyticsPrices } from '../interfaces/price-analytics-prices.inter
 
 const ZERO = new Prisma.Decimal(0);
 
-/** Layers of a rule; a ROUNDING layer joins the rule layer right before it. */
-const RULE_LAYERS: ReadonlySet<PriceAdjustmentKind> = new Set([
-  PriceAdjustmentKind.SURCHARGE,
-  PriceAdjustmentKind.PROMOTION,
-  PriceAdjustmentKind.CLIENT_DISCOUNT,
-]);
-
-const DISCOUNT_LAYERS: ReadonlySet<PriceAdjustmentKind> = new Set([
-  PriceAdjustmentKind.PROMOTION,
-  PriceAdjustmentKind.CLIENT_DISCOUNT,
-]);
+/** How a layer joins the breakdown; a ROUNDING layer joins the rule layer right before it. */
+function layerGroup(
+  kind: PriceAdjustmentKind,
+): 'rule' | 'rounding' | 'regular' {
+  switch (kind) {
+    case PriceAdjustmentKind.SURCHARGE:
+    case PriceAdjustmentKind.PROMOTION:
+    case PriceAdjustmentKind.CLIENT_DISCOUNT:
+      return 'rule';
+    case PriceAdjustmentKind.ROUNDING:
+      return 'rounding';
+    // The regular price: staff and level prices, guests over the included ones, an abonement.
+    case PriceAdjustmentKind.LEVEL:
+    case PriceAdjustmentKind.STAFF:
+    case PriceAdjustmentKind.PEOPLE:
+    case PriceAdjustmentKind.ABONEMENT:
+      return 'regular';
+    default:
+      return assertNever(kind);
+  }
+}
 
 /**
  * Splits one item into regular + surcharges - discounts = received with the reasons
@@ -48,7 +60,9 @@ export function priceItemBreakdown(
       (group) =>
         group.kind === PriceAdjustmentKind.SURCHARGE && group.amount.gt(0),
     )
-    .map((group) => ruleChange(PriceChangeReason.SURCHARGE, group, group.amount));
+    .map((group) =>
+      ruleChange(PriceChangeReason.SURCHARGE, group, group.amount),
+    );
   if (sum(surchargeChanges).gt(prices.list)) surchargeChanges = [];
 
   const delta = prices.received.minus(prices.list);
@@ -145,7 +159,7 @@ function discountReasons(
   groups: readonly PriceAnalyticsLayer[],
   discount: Prisma.Decimal,
 ): PriceAnalyticsChange[] {
-  const layers = groups.filter((group) => DISCOUNT_LAYERS.has(group.kind));
+  const layers = groups.filter((group) => isDiscountLayer(group.kind));
   if (layers.length === 1) return [discountChange(layers[0], discount)];
   if (
     layers.length > 1 &&
@@ -165,9 +179,10 @@ function ruleGroups(
   const groups: PriceAnalyticsLayer[] = [];
   let last: PriceAnalyticsLayer | null = null;
   for (const layer of [...layers].sort((a, b) => a.sortOrder - b.sortOrder)) {
-    if (layer.kind === PriceAdjustmentKind.ROUNDING) {
+    const group = layerGroup(layer.kind);
+    if (group === 'rounding') {
       if (last) last.amount = last.amount.plus(layer.amount);
-    } else if (RULE_LAYERS.has(layer.kind)) {
+    } else if (group === 'rule') {
       last = { ...layer };
       groups.push(last);
     } else {
@@ -182,7 +197,10 @@ function discountChange(
   amount: Prisma.Decimal,
 ): PriceAnalyticsChange {
   return layer.kind === PriceAdjustmentKind.CLIENT_DISCOUNT
-    ? { ...ruleChange(PriceChangeReason.CLIENT_DISCOUNT, layer, amount), ruleId: null }
+    ? {
+        ...ruleChange(PriceChangeReason.CLIENT_DISCOUNT, layer, amount),
+        ruleId: null,
+      }
     : ruleChange(PriceChangeReason.PROMOTION, layer, amount);
 }
 

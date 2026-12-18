@@ -12,12 +12,12 @@ const dto = (): CreateServiceBundleDto =>
     items: [{ serviceId: 's1' }, { serviceId: 's2' }],
   }) as CreateServiceBundleDto;
 
-function setup(modes: DurationMode[]) {
+function setup(modes: DurationMode[], peopleMax: number | null = null) {
   const db = { $transaction: vi.fn() };
   const catalog = {
     resolveServicesForBooking: vi
       .fn()
-      .mockResolvedValue(modes.map((durationMode) => ({ durationMode }))),
+      .mockResolvedValue(modes.map((durationMode) => ({ durationMode, peopleMax }))),
   };
   const service = new ServiceBundleWriteService(
     db as never,
@@ -34,6 +34,16 @@ const code = async (promise: Promise<unknown>) =>
     () => null,
     (error: { errorCode: string }) => error.errorCode,
   );
+
+describe('ServiceBundleWriteService guests', () => {
+  it('409 SERVICE_BUNDLE_GUESTS when a service with guests is in the bundle', async () => {
+    const { db, service } = setup([DurationMode.FIXED, DurationMode.FIXED], 4);
+    expect(await code(service.create('l1', dto(), actor))).toBe(
+      ErrorCode.SERVICE_BUNDLE_GUESTS.code,
+    );
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+});
 
 describe('ServiceBundleWriteService hourly services', () => {
   it('409 SERVICE_BUNDLE_HOURLY when an hourly service is in the bundle', async () => {

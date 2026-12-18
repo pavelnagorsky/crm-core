@@ -266,6 +266,8 @@ enum PriceAdjustmentKind {
   ROUNDING
   /// Visit paid by an abonement: takes the whole listPrice (docs/loyalty-stage3-api.md, section 5).
   ABONEMENT
+  /// Guests over the included ones on a resource (docs/resources-rental-tech.md, 6).
+  PEOPLE
 }
 
 enum PriceValueType {
@@ -2329,6 +2331,12 @@ model Service {
   durationMaxMinutes  Int?      @db.SmallInt
   /// RANGE: 15, 30 or 60.
   durationStepMinutes Int?      @db.SmallInt
+  /// Resource: guests on one resource, 2-50; null - one guest. Not together with maxPartySize (CHECK).
+  peopleMax           Int?      @db.SmallInt
+  /// Included in the price, 1..peopleMax; null - all up to peopleMax.
+  peopleIncluded      Int?      @db.SmallInt
+  /// Per guest over the included ones: per hour for RANGE, per visit for FIXED; required when some are not included.
+  extraPersonPrice    Decimal?  @db.Decimal(10, 2)
   bufferMinutes   Int           @default(0)
   /// «Сколько человек: несколько, до N» (docs/booking-party-api.md): 2-20 (CHECK); null - one person.
   maxPartySize    Int?          @db.SmallInt
@@ -3288,6 +3296,8 @@ model BookingItem {
   /// The line of the contact (docs/booking-party-api.md); false - a guest of the company. Every service
   /// of a stage has one; personal prices (abonement, client promotions) go only to these lines.
   clientShare          Boolean              @default(true)
+  /// Guests on a resource line (docs/resources-rental-tech.md, 6): 1..Service.peopleMax; 1 elsewhere. CHECK >= 1.
+  people               Int                  @default(1) @db.SmallInt
   startAt              DateTime
   endAt                DateTime
   serviceTitle         String               @db.VarChar(150)
@@ -3446,6 +3456,8 @@ model BookingPage {
   headline         String         @db.VarChar(80)
   caption          String         @default("") @db.VarChar(120)
   showStaff        Boolean
+  /// Let guests pick a resource of a service of resources (docs/resources-rental-tech.md, 8.5).
+  showResources    Boolean  @default(false)
   showBranding     Boolean
 
   publishedAt DateTime?
@@ -3511,6 +3523,8 @@ model BookingWidget {
   headline         String         @db.VarChar(80)
   caption          String         @default("") @db.VarChar(120)
   showStaff        Boolean
+  /// Let guests pick a resource of a service of resources (docs/resources-rental-tech.md, 8.5).
+  showResources    Boolean  @default(false)
   showBranding     Boolean
 
   publishedAt DateTime?

@@ -50,8 +50,8 @@ export function editMovesBooking(
 }
 
 /**
- * A new length (items[].durationMinutes or a custom end of an hourly line) drops the custom
- * price of the line unless the same patch sets one.
+ * A new length (items[].durationMinutes or a custom end of an hourly line) or new guests
+ * (items[].people) drop the custom price of the line unless the same patch sets one.
  */
 export function customPriceResetWarnings(
   old: BookingWithItems,
@@ -64,7 +64,8 @@ export function customPriceResetWarnings(
       before !== undefined &&
       before.customPrice !== null &&
       item.customPrice === null &&
-      before.serviceDuration !== item.serviceDuration &&
+      (before.serviceDuration !== item.serviceDuration ||
+        before.people !== item.people) &&
       !dto.items?.some(
         (patch) => patch.id === item.id && patch.customPrice !== undefined,
       )

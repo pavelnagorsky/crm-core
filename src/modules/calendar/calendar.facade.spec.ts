@@ -657,7 +657,7 @@ describe('CalendarFacade.getCalendar', () => {
           staffId: 'staff-1',
           staffName: 'Анна',
           clientName: 'Мария Иванова',
-          serviceTitles: ['Стрижка'],
+          serviceLines: ['Стрижка'],
           price: '1500.50',
           startAt: new Date('2026-09-22T07:00:00.000Z'),
           endAt: new Date('2026-09-22T08:00:00.000Z'),

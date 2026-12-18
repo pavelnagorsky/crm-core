@@ -43,6 +43,7 @@ const form = {
   headline: 'Запись',
   caption: '',
   showStaff: true,
+  showResources: false,
   showBranding: true,
 };
 

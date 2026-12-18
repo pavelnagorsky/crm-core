@@ -158,7 +158,7 @@ describe('BookingChangeDraftService', () => {
       completed,
       [],
       [],
-      [{ itemId: item.id, minutes: 90 }],
+      [{ itemId: item.id, durationMinutes: 90, people: undefined }],
     );
     expect(reschedule.planMove).toHaveBeenCalledWith(
       completed,

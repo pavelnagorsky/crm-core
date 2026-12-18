@@ -256,6 +256,17 @@ describe('BrandOnboardingService', () => {
     });
   });
 
+  it('creates the sauna with its guests, billiards without', async () => {
+    withLocation({ businessType: BusinessType.SAUNA });
+    await createBrand();
+    expect(tx.service.createManyAndReturn.mock.calls[0][0].data[0]).toMatchObject({
+      title: 'Сауна',
+      peopleMax: 8,
+      peopleIncluded: 4,
+      extraPersonPrice: '5',
+    });
+  });
+
   it('writes no surcharge when no service is hourly', async () => {
     await createBrand();
     expect(pricing.createStarterSurcharge).not.toHaveBeenCalled();

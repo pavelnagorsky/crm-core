@@ -78,6 +78,7 @@ describe('Public booking setup products (HTTP)', () => {
     headline: 'Book',
     caption: '',
     showStaff: true,
+    showResources: false,
     showBranding: false,
     html: '',
     coverFile: null,

@@ -3,12 +3,14 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { StaffAssignment } from '../interfaces/staff-assignment.interface.js';
 import { StaffLine } from '../interfaces/staff-line.interface.js';
+import { personGroup } from './booking-lines.js';
 
 /**
  * The staff member requested for each line (docs/booking-party-api.md), null - any. One member
  * for the visit (`staffId`) and members per service (`assignments`) are the contact's: they go
  * to the client lines, guests get anyone. `manualItems` name the member of a line by its index.
- * One member on two lines of one stage is refused.
+ * One member on two lines of one stage is refused. Several places of a resource are all the
+ * contact's: one resource named for them is 400 BOOKING_STAFF_PARTY_CONFLICT.
  */
 export function lineStaffRequest(
   lines: readonly StaffLine[],
@@ -21,6 +23,7 @@ export function lineStaffRequest(
       ErrorCode.BOOKING_STAFF_ASSIGNMENT_CONFLICT,
       HttpStatus.BAD_REQUEST,
     );
+  assertNoPartyStaff(lines, staffId, assignments);
   const clientStages = lines
     .filter((line) => line.clientShare)
     .map((line) => line.stage);
@@ -66,4 +69,33 @@ export function lineStaffRequest(
     taken.add(key);
   });
   return requested;
+}
+
+/**
+ * A resource named for a visit (`staffId`) or a service (`assignments`) while the contact takes
+ * several places of that service in a stage (docs/resources-rental-tech.md, 6): each place needs
+ * its own resource, so the guest does not pick one.
+ */
+function assertNoPartyStaff(
+  lines: readonly StaffLine[],
+  staffId: string | null | undefined,
+  assignments: readonly StaffAssignment[] | null | undefined,
+): void {
+  const named = new Set(
+    (assignments ?? []).flatMap((entry) =>
+      entry.staffId ? [entry.serviceId] : [],
+    ),
+  );
+  const counts = new Map<string, number>();
+  for (const line of lines) {
+    if (!line.clientShare || (!staffId && !named.has(line.serviceId))) continue;
+    const key = personGroup(line);
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    if (count > 1)
+      throw new AppException(
+        ErrorCode.BOOKING_STAFF_PARTY_CONFLICT,
+        HttpStatus.BAD_REQUEST,
+      );
+  }
 }

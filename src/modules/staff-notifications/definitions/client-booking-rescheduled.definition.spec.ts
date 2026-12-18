@@ -1,3 +1,4 @@
+import { RESOURCE_TERM_FORMS } from '../../location/terms/constants/term-forms.constants.js';
 import { BookingStatus, StaffNotificationKind, StaffKind } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { StaffBookingEvent } from '../../notifications/enums/staff-booking-event.enum.js';
@@ -15,6 +16,7 @@ function notice(status: BookingStatus): StaffNoticeBooking {
     endAt: new Date('2026-12-06T11:00:00Z'),
     clientFirstName: 'Анна',
     clientLastName: 'Петрова',
+    resourceTerm: RESOURCE_TERM_FORMS.TABLE,
     items: [
       {
         staffId: 's1',
@@ -24,6 +26,9 @@ function notice(status: BookingStatus): StaffNoticeBooking {
         serviceId: 'sv1',
         serviceTitle: 'Стрижка',
         stage: 0,
+        people: 1,
+        serviceDuration: 60,
+        hourly: false,
       },
     ],
   };

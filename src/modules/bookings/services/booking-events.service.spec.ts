@@ -174,6 +174,21 @@ describe('Booking events', () => {
     ]);
   });
 
+  it('names new guests of a resource line in the journal', async () => {
+    const { service, published } = setup();
+    await service.edited(
+      tx,
+      booking({ item: { people: 4 } }),
+      booking({ item: { people: 6 } }),
+      actor,
+    );
+    const [event] = published();
+    expect(event.input.data.changed).toEqual([BookingChange.PEOPLE]);
+    expect(event.input.audit.payload.changes).toEqual([
+      { field: 'people', from: '4 человека', to: '6 человек' },
+    ]);
+  });
+
   it.each([
     [BookingStatus.CANCELLED, BookingStatus.CONFIRMED, BookingRestored],
     [BookingStatus.CANCELLED, BookingStatus.COMPLETED, BookingRestored],

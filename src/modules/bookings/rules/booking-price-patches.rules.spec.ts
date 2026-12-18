@@ -41,4 +41,14 @@ describe('customPriceResetWarnings', () => {
     ).toEqual([]);
     expect(customPriceResetWarnings(old, after(60, null), {})).toEqual([]);
   });
+
+  it('warns when new guests drop the custom price', () => {
+    expect(
+      customPriceResetWarnings(
+        old,
+        booking({ item: { serviceDuration: 60, people: 6, customPrice: null } }),
+        { items: [{ id, people: 6 }] },
+      ),
+    ).toEqual([BookingWriteWarning.CUSTOM_PRICE_RESET]);
+  });
 });

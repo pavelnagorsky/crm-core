@@ -114,6 +114,28 @@ export class BookingSetupServiceDto {
   maxPartySize: number | null;
 
   @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'Resource only: guests on one resource (2-50); null - one guest.',
+  })
+  peopleMax: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'Guests the price covers; null - all up to peopleMax.',
+  })
+  peopleIncluded: number | null;
+
+  @ApiPrice({
+    nullable: true,
+    description:
+      'Price of a guest above peopleIncluded (per hour for RANGE); null - none.',
+  })
+  extraPersonPrice: string | null;
+
+  @ApiProperty({
     type: () => BookingPromotionLabelDto,
     nullable: true,
     description:
@@ -152,6 +174,11 @@ export class BookingSetupServiceDto {
     dto.durationStepMinutes = service.durationStepMinutes;
     dto.priceUnit = servicePriceUnit(service.durationMode);
     dto.maxPartySize = service.maxPartySize;
+    dto.peopleMax = service.peopleMax;
+    dto.peopleIncluded = service.peopleIncluded;
+    dto.extraPersonPrice = service.extraPersonPrice
+      ? MoneyUtils.format(service.extraPersonPrice)
+      : null;
     return dto;
   }
 }

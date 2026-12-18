@@ -236,8 +236,8 @@ describe('PriceExplainService', () => {
       // 17-18 25.00, 18-18:30 16.25: 41.25, then the step.
       expect(result.line).toMatchObject({ staffPrice: 3750, listPrice: 4100 });
       expect(result.segments).toEqual([
-        { date: '2026-12-04', startMinute: 1020, minutes: 60, hourPrice: 2500, rate: 2500, ruleIds: [] },
-        { date: '2026-12-04', startMinute: 1080, minutes: 30, hourPrice: 2500, rate: 3250, ruleIds: ['evening'] },
+        { date: '2026-12-04', startMinute: 1020, minutes: 60, hourPrice: 2500, extraHourPrice: 0, rate: 2500, ruleIds: [] },
+        { date: '2026-12-04', startMinute: 1080, minutes: 30, hourPrice: 2500, extraHourPrice: 0, rate: 3250, ruleIds: ['evening'] },
       ]);
     });
 

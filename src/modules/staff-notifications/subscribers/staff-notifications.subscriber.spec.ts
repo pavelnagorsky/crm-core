@@ -1,3 +1,4 @@
+import { RESOURCE_TERM_FORMS } from '../../location/terms/constants/term-forms.constants.js';
 import {
   BookingStatus,
   ProductUnit,
@@ -28,6 +29,7 @@ function booking(staffUserId: string | null): StaffNoticeBooking {
     endAt: END,
     clientFirstName: 'Анна',
     clientLastName: 'Козлова',
+    resourceTerm: RESOURCE_TERM_FORMS.TABLE,
     items: [
       {
         staffId: 's-dmitry',
@@ -37,6 +39,9 @@ function booking(staffUserId: string | null): StaffNoticeBooking {
         serviceId: 'haircut',
         serviceTitle: 'Стрижка',
         stage: 0,
+        people: 1,
+        serviceDuration: 60,
+        hourly: false,
       },
     ],
   };

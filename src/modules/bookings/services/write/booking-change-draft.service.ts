@@ -58,11 +58,11 @@ export class BookingChangeDraftService {
           old,
           dto.addItems ?? [],
           dto.removeItemIds ?? [],
-          patches.flatMap((patch) =>
-            patch.durationMinutes === undefined
-              ? []
-              : [{ itemId: patch.id, minutes: patch.durationMinutes }],
-          ),
+          patches.map((patch) => ({
+            itemId: patch.id,
+            durationMinutes: patch.durationMinutes,
+            people: patch.people,
+          })),
         )
       : null;
     const items =

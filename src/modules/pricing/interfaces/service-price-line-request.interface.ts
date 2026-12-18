@@ -16,4 +16,6 @@ export interface ServicePriceLineRequest {
   /** An hourly line: its span, or its length without a time (QuoteLineRequest.span, minutes). */
   span?: QuoteLineRequest['span'];
   minutes?: number;
+  /** Guests on a resource line (QuoteLineRequest.people). */
+  people?: number;
 }

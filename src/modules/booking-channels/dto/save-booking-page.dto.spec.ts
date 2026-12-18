@@ -12,6 +12,7 @@ const form = {
   headline: 'Запись',
   caption: '',
   showStaff: true,
+  showResources: false,
   showBranding: false,
 };
 const page = {

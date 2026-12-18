@@ -117,6 +117,7 @@ export class PricingFacade {
         ...(line.clientShare === false && { clientShare: false }),
         ...(line.span && { span: line.span }),
         ...(line.minutes !== undefined && { minutes: line.minutes }),
+        ...(line.people !== undefined && { people: line.people }),
       })),
       visit: request.visit,
       context,

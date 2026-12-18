@@ -186,6 +186,10 @@ export const ErrorCode = {
     code: 'SERVICE_BUNDLE_HOURLY',
     message: 'An hourly service cannot be part of a bundle',
   },
+  SERVICE_BUNDLE_GUESTS: {
+    code: 'SERVICE_BUNDLE_GUESTS',
+    message: 'A service with guests cannot be part of a bundle',
+  },
   ABONEMENT_HOURLY_SERVICE: {
     code: 'ABONEMENT_HOURLY_SERVICE',
     message: 'An hourly service cannot be part of an abonement',

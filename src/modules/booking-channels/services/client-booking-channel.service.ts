@@ -61,6 +61,7 @@ export class ClientBookingChannelService {
         ? resolveBookingFormTheme(form)
         : resolveBookingPresetTheme(DEFAULT_BOOKING_PALETTE_ID),
       showStaff: form?.showStaff ?? true,
+      showResources: form?.showResources ?? false,
     };
   }
 }

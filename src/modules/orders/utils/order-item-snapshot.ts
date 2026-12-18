@@ -1,4 +1,5 @@
-import { PriceAdjustmentKind, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { isDiscountLayer } from '../../pricing/engine/price-layer-role.js';
 import { OrderWithItems } from '../interfaces/order-with-items.interface.js';
 
 export function orderItemSnapshot(
@@ -15,11 +16,8 @@ export function orderItemSnapshot(
     discountTotal: decimalValue(item.discountTotal ?? 0, 2),
     discountTitle:
       'priceAdjustments' in item && Array.isArray(item.priceAdjustments)
-        ? (item.priceAdjustments.find(
-            (layer) =>
-              layer.kind === PriceAdjustmentKind.PROMOTION ||
-              layer.kind === PriceAdjustmentKind.CLIENT_DISCOUNT,
-          )?.title ?? null)
+        ? (item.priceAdjustments.find((layer) => isDiscountLayer(layer.kind))
+            ?.title ?? null)
         : null,
     lineTotal: decimalValue(item.lineTotal, 2),
     sellerStaffId: item.sellerStaffId ?? null,

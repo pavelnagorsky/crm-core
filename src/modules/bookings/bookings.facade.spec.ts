@@ -864,6 +864,17 @@ describe('BookingCalendarReadService.listForCalendar', () => {
     const module = await Test.createTestingModule({
       providers: [
         { provide: ClientNotificationsFacade, useValue: clientNotifications },
+        {
+          provide: LocationService,
+          useValue: {
+            getTerms: async () =>
+              locationTerms({
+                businessType: null,
+                personTerm: null,
+                resourceTerm: null,
+              }),
+          },
+        },
         BookingCalendarReadService,
         { provide: DatabaseService, useValue: db },
         { provide: BookingPriceRuleStatsService, useValue: {} },
@@ -901,6 +912,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
       return {
         ...visit.items[0],
         id: `${id}-item`,
+        service: { durationMode: 'FIXED' },
         booking: {
           id,
           status: visit.status,
@@ -967,6 +979,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         }),
       ].map((row) => ({
         ...row.items[0],
+        service: { durationMode: 'FIXED' },
         booking: {
           id: row.id,
           clientFirstName: row.clientFirstName,
@@ -994,7 +1007,12 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         id: true,
         staffId: true,
         staffName: true,
+        staffKind: true,
         serviceTitle: true,
+        stage: true,
+        people: true,
+        serviceDuration: true,
+        service: { select: { durationMode: true } },
         sortOrder: true,
         chargedPrice: true,
         customPrice: true,
@@ -1048,6 +1066,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
       customPrice: null,
       startAt: new Date(startAt),
       endAt: new Date(endAt),
+      service: { durationMode: 'FIXED' },
       booking: {
         id: 'booking-1',
         number: 1042,
@@ -1116,7 +1135,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         hasClientComment: true,
         isOnline: true,
         smsProblem: false,
-        serviceTitles: ['Стрижка', 'Окрашивание', 'Укладка'],
+        serviceLines: ['Стрижка', 'Окрашивание', 'Укладка'],
         hasAbonement: false,
         price: '150.00',
         startAt: new Date('2026-09-22T07:00:00.000Z'),
@@ -1136,7 +1155,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         hasClientComment: true,
         isOnline: true,
         smsProblem: false,
-        serviceTitles: ['Брови'],
+        serviceLines: ['Брови'],
         hasAbonement: false,
         price: '20.00',
         startAt: new Date('2026-09-22T07:00:00.000Z'),
@@ -1612,6 +1631,7 @@ describe('BookingsFacade.update details and item prices', () => {
           sortOrder: 0,
           stage: 0,
           clientShare: true,
+          people: 1,
           startAt: new Date('2026-09-24T10:00:00.000Z'),
           endAt: new Date('2026-09-24T11:00:00.000Z'),
           serviceTitle: 'Стрижка',
@@ -1637,6 +1657,7 @@ describe('BookingsFacade.update details and item prices', () => {
           sortOrder: 1,
           stage: 1,
           clientShare: true,
+          people: 1,
           startAt: new Date('2026-09-24T11:00:00.000Z'),
           endAt: new Date('2026-09-24T12:00:00.000Z'),
           serviceTitle: 'Окрашивание',
@@ -2236,6 +2257,7 @@ describe('BookingsFacade.update manual interval', () => {
           sortOrder: 0,
           stage: 0,
           clientShare: true,
+          people: 1,
           startAt: new Date('2026-09-24T10:00:00.000Z'),
           endAt: new Date('2026-09-24T11:00:00.000Z'),
           serviceTitle: 'Cut',
@@ -2261,6 +2283,7 @@ describe('BookingsFacade.update manual interval', () => {
           sortOrder: 1,
           stage: 1,
           clientShare: true,
+          people: 1,
           startAt: new Date('2026-09-24T11:00:00.000Z'),
           endAt: new Date('2026-09-24T12:00:00.000Z'),
           serviceTitle: 'Color',

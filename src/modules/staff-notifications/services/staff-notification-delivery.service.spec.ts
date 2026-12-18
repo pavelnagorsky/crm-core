@@ -1,3 +1,4 @@
+import { RESOURCE_TERM_FORMS } from '../../location/terms/constants/term-forms.constants.js';
 import {
   BookingStatus,
   StaffNotification,
@@ -24,6 +25,7 @@ const current: StaffNoticeBooking = {
   endAt: new Date('2026-12-05T13:00:00Z'),
   clientFirstName: 'Анна',
   clientLastName: 'Козлова',
+  resourceTerm: RESOURCE_TERM_FORMS.TABLE,
   items: [
     {
       staffId: 's-olga',
@@ -33,6 +35,9 @@ const current: StaffNoticeBooking = {
       serviceId: 'haircut',
       serviceTitle: 'Стрижка',
       stage: 0,
+      people: 1,
+      serviceDuration: 60,
+      hourly: false,
     },
   ],
 };

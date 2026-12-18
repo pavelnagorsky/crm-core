@@ -407,6 +407,22 @@ export class StaffService {
     );
   }
 
+  /** Ids of every card of the scope in the location, any status: load reports keep the history. */
+  async idsInLocation(
+    locationId: string,
+    scope: StaffScope,
+  ): Promise<string[]> {
+    const rows = await this.db.staff.findMany({
+      where: {
+        location: ACTIVE_LOCATION_WHERE,
+        locationId,
+        ...staffScopeWhere(scope),
+      },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
   listInLocation(
     locationId: string,
     scope: StaffScope,

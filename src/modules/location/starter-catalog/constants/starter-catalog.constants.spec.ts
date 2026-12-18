@@ -53,3 +53,37 @@ describe('STARTER_CATALOG hourly services', () => {
     }
   });
 });
+
+describe('STARTER_CATALOG guests', () => {
+  const withGuests = (type: keyof typeof STARTER_CATALOG) =>
+    services(type).filter((service) => 'guests' in service);
+
+  it('sauna and karaoke halls have guests with an extra price in every currency', () => {
+    for (const type of [BusinessType.SAUNA, BusinessType.KARAOKE] as const) {
+      const all = services(type);
+      expect(withGuests(type)).toHaveLength(all.length);
+      for (const service of all) {
+        const { max, included, extra } = service.guests!;
+        expect(max).toBeGreaterThanOrEqual(2);
+        expect(included).toBeGreaterThanOrEqual(1);
+        expect(included).toBeLessThan(max);
+        expect(Object.keys(extra).sort()).toEqual(
+          Object.keys(service.prices).sort(),
+        );
+      }
+    }
+  });
+
+  it('sauna: up to 8, 4 included, 5 BYN for a guest', () => {
+    expect(services(BusinessType.SAUNA)[0].guests).toMatchObject({
+      max: 8,
+      included: 4,
+      extra: { BYN: '5' },
+    });
+  });
+
+  it('billiards and people services have no guests', () => {
+    expect(withGuests(BusinessType.BILLIARDS)).toHaveLength(0);
+    expect(withGuests(BusinessType.BARBERSHOP)).toHaveLength(0);
+  });
+});

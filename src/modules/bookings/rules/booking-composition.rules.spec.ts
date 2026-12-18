@@ -31,6 +31,7 @@ function item(
     sortOrder: from,
     stage: 0,
     clientShare: true,
+    people: 1,
     startAt: at(from),
     endAt: at(to),
     serviceTitle: id,
@@ -73,10 +74,16 @@ const wash: ComposedAddition = {
   },
   staffId: 'anna',
   staffName: 'Anna',
+  people: 1,
+  stage: null,
 };
 
 /** Saved lines keep their stored lengths (as custom time lines); no line gets a new length. */
-const STORED: CompositionLayout = { timings: new Map(), durations: new Map() };
+const STORED: CompositionLayout = {
+  timings: new Map(),
+  durations: new Map(),
+  people: new Map(),
+};
 
 const code = (run: () => unknown) => {
   try {
@@ -358,6 +365,7 @@ describe('a new line length (docs/resources-rental-tech.md, 5.1)', () => {
         ['bar', timing(20)],
       ]),
       durations: new Map([['pool', 140]]),
+      people: new Map(),
     });
     const [pool, bar] = result.items;
     expect(pool).toMatchObject({
@@ -383,6 +391,7 @@ describe('a new line length (docs/resources-rental-tech.md, 5.1)', () => {
         ['bar', timing(20)],
       ]),
       durations: new Map([['pool', 60]]),
+      people: new Map(),
     });
     expect(result.items[1]).toMatchObject({ startAt: at(70), endAt: at(100) });
   });
@@ -394,7 +403,11 @@ describe('a new line length (docs/resources-rental-tech.md, 5.1)', () => {
       }),
       [],
       [],
-      { timings: new Map(), durations: new Map([['pool', 120]]) },
+      {
+        timings: new Map(),
+        durations: new Map([['pool', 120]]),
+        people: new Map(),
+      },
     );
     expect(result.items[0]).toMatchObject({ endAt: at(120) });
     expect(result.items[1]).toMatchObject({ startAt: at(120), endAt: at(150) });
@@ -411,8 +424,108 @@ describe('a new line length (docs/resources-rental-tech.md, 5.1)', () => {
       {
         timings: new Map([['pool', timing(120)]]),
         durations: new Map([['pool', 150]]),
+      people: new Map(),
       },
     );
     expect(result.items[0]).toMatchObject({ endAt: at(160) });
+  });
+});
+
+describe('guests and places of a resource (docs/resources-rental-tech.md, 6)', () => {
+  const sauna = () =>
+    visit([
+      item('sauna', 0, 120, {
+        staffKind: 'RESOURCE',
+        serviceDuration: 120,
+        people: 4,
+        customPrice: new Prisma.Decimal('90.00'),
+      }),
+    ]);
+
+  it('new guests price the line again without its custom price and keep its time', () => {
+    const result = composeBookingItems(sauna(), [], [], {
+      ...STORED,
+      people: new Map([['sauna', 6]]),
+    });
+    expect(result.items[0]).toMatchObject({
+      people: 6,
+      customPrice: null,
+      startAt: at(0),
+      endAt: at(120),
+    });
+    expect([...result.pricedIds]).toEqual(['sauna']);
+  });
+
+  it('changes guests of a COMPLETED visit', () => {
+    const old = sauna();
+    old.status = BookingStatus.COMPLETED;
+    const result = composeBookingItems(old, [], [], {
+      ...STORED,
+      people: new Map([['sauna', 5]]),
+    });
+    expect(result.items[0].people).toBe(5);
+  });
+
+  const table: ComposedAddition = {
+    ...wash,
+    staffKind: 'RESOURCE',
+    service: { ...wash.service, id: 'pool', title: 'Пул', bufferMinutes: 0 },
+    staffId: 'table-2',
+    staffName: 'Стол 2',
+  };
+
+  it('one more table joins a saved stage: it starts with it and is the contact\'s', () => {
+    const old = visit([
+      item('pool', 0, 120, { staffKind: 'RESOURCE', staffId: 'table-1' }),
+      item('bar', 120, 150),
+    ]);
+    const result = composeBookingItems(
+      old,
+      [],
+      [{ ...table, service: { ...table.service, durationMinutes: 120 }, stage: 0 }],
+      STORED,
+    );
+    const added = result.items.find(isNewItem)!;
+    expect(added).toMatchObject({
+      serviceId: 'pool',
+      stage: 0,
+      clientShare: true,
+      startAt: at(0),
+      endAt: at(120),
+    });
+    expect(result.items.find((entry) => entry.id === 'bar')).toMatchObject({
+      startAt: at(120),
+    });
+  });
+
+  it('a longer line in a saved stage moves the stages after it', () => {
+    const old = visit([
+      item('pool', 0, 60, { staffKind: 'RESOURCE' }),
+      item('bar', 60, 90),
+    ]);
+    const result = composeBookingItems(
+      old,
+      [],
+      [{ ...table, service: { ...table.service, durationMinutes: 90 }, stage: 0 }],
+      STORED,
+    );
+    expect(result.items.find((entry) => entry.id === 'bar')).toMatchObject({
+      startAt: at(90),
+      endAt: at(120),
+    });
+  });
+
+  it('another line of a person\'s service in the stage is a guest', () => {
+    const old = visit([item('wash', 0, 30)]);
+    const result = composeBookingItems(old, [], [{ ...wash, stage: 0 }], STORED);
+    expect(result.items.find(isNewItem)?.clientShare).toBe(false);
+  });
+
+  it('a stage without lines is 400 BOOKING_STAGES_INVALID', () => {
+    expect(
+      code(() =>
+        composeBookingItems(sauna(), [], [{ ...table, stage: 3 }], STORED),
+      ),
+    ).toBe(ErrorCode.BOOKING_STAGES_INVALID.code);
   });
 });

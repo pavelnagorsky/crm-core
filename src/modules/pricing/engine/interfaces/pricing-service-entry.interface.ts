@@ -11,4 +11,10 @@ export interface PricingServiceEntry {
   durationMinutes: number;
   /** Price by non-default level id; a missing level costs the base price. */
   levelPrices: Record<string, number>;
+  /** Guests on a resource (docs/resources-rental-tech.md, 6); null - one guest. */
+  peopleMax: number | null;
+  /** Guests in the price; null - all up to peopleMax. */
+  peopleIncluded: number | null;
+  /** Per guest over the included ones: per hour (RANGE) or per visit (FIXED); null - none. */
+  extraPersonPrice: number | null;
 }

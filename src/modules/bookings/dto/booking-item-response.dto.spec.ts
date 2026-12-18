@@ -45,6 +45,7 @@ function item(
     sortOrder: 0,
     stage: 0,
     clientShare: true,
+    people: 1,
     startAt: new Date('2026-11-23T10:00:00.000Z'),
     endAt: new Date('2026-11-23T11:00:00.000Z'),
     serviceTitle: 'Стрижка',

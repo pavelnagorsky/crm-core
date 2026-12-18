@@ -9,6 +9,9 @@ const item = (staffName: string, staffKind: StaffKind) => ({
   stage: 0,
   staffName,
   staffKind,
+  people: 1,
+  serviceDuration: 60,
+  hourly: false,
   customPrice: null,
   chargedPrice: new Prisma.Decimal(40),
 });
@@ -58,5 +61,21 @@ describe('bookingEmailData', () => {
     );
     expect(data.performers).toEqual([{ label: 'Стол', names: 'Пул 3' }]);
     expect(data.personNames).toBe('');
+  });
+
+  it('names several tables and the length of an hourly line', () => {
+    const table = {
+      ...item('Стол 1', StaffKind.RESOURCE),
+      serviceTitle: 'Пул',
+      serviceDuration: 120,
+      hourly: true,
+    };
+    const data = bookingEmailData(
+      booking([table, { ...table, staffName: 'Стол 2' }]),
+      'anna@example.com',
+      'Europe/Minsk',
+      terms,
+    );
+    expect(data.serviceTitle).toBe('Пул · 2 ч · 2 стола');
   });
 });

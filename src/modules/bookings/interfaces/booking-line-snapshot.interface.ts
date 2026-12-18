@@ -8,4 +8,6 @@ export interface BookingLineSnapshot extends BookingServiceSnapshot {
   stage: number;
   /** The contact's own line; false - a guest. */
   clientShare: boolean;
+  /** People on the line (docs/resources-rental-tech.md, 6): guests of a resource, else 1. */
+  people: number;
 }

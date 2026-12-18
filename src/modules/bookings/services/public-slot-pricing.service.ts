@@ -206,6 +206,7 @@ export class PublicSlotPricingService {
                 staffId: assigned[index],
                 customPrice: null,
                 span: spanAt(day.date, slot.time, index),
+                people: offers.items[index].people,
               })),
               visit,
               atSlot,
@@ -269,6 +270,7 @@ export class PublicSlotPricingService {
       staffId: item.staffId,
       customPrice:
         item.customPrice === null ? null : MoneyUtils.toMinor(item.customPrice),
+      people: item.people,
       ...(booking.bundleId !== null &&
         item.outsideBundle && { outsideBundle: true }),
       ...(!item.clientShare && { clientShare: false }),

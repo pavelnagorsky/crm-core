@@ -56,6 +56,7 @@ export class ServiceReadService {
         durationMaxMinutes: true,
         durationStepMinutes: true,
         bufferMinutes: true,
+        peopleMax: true,
       },
     });
   }
