@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum.js';
 import { BookingCommands } from '../src/modules/bookings/booking-commands.js';
 import { BookingsFacade } from '../src/modules/bookings/bookings.facade.js';
+import { ManualCreateBookingDto } from '../src/modules/bookings/dto/manual-create-booking.dto.js';
 import { PublicCreateBookingDto } from '../src/modules/bookings/dto/public-create-booking.dto.js';
 import { BookingChannel } from '../src/modules/bookings/enums/booking-channel.enum.js';
 import { TrafficSource } from '../src/modules/booking-traffic/enums/traffic-source.enum.js';
@@ -245,5 +246,26 @@ describe.skipIf(!url)('Resource guests on PostgreSQL', () => {
     await expect(
       createOnline(world.poolId, '15:00', 2, '100.00', { staffId: world.tableIds[0] }),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_STAFF_PARTY_CONFLICT' });
+  });
+
+  it('the cabinet books the picked table and another free one', async () => {
+    const [first, second] = world.tableIds;
+    const booking = await commands.createManual(
+      world.locationId,
+      {
+        serviceIds: [world.poolId],
+        staffId: second,
+        items: [
+          { serviceId: world.poolId, stage: 0 },
+          { serviceId: world.poolId, stage: 0 },
+        ],
+        startAt: `${world.date}T18:00:00`,
+        firstName: 'Клиент',
+        phone: phoneOf(phones++),
+      } as ManualCreateBookingDto,
+      actor,
+      { canOverridePrice: true, canAdjustStock: false },
+    );
+    expect(booking.items.map((item) => item.staffId)).toEqual([second, first]);
   });
 });

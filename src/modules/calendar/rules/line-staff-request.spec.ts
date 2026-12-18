@@ -171,7 +171,7 @@ describe('lineStaffRequest', () => {
     ).toThrow(failsWith('BOOKING_STAFF_ASSIGNMENT_OVERLAP'));
   });
 
-  it('a resource named for several places is 400 BOOKING_STAFF_PARTY_CONFLICT', () => {
+  it('online a resource named for several places is 400 BOOKING_STAFF_PARTY_CONFLICT', () => {
     const tables = [line('pool', 0, true), line('pool', 0, true)];
     expect(() => lineStaffRequest(tables, 'table-1')).toThrow(
       failsWith('BOOKING_STAFF_PARTY_CONFLICT'),
@@ -191,5 +191,36 @@ describe('lineStaffRequest', () => {
         { serviceId: 'pool', staffId: 'table-2' },
       ]),
     ).toEqual(['table-1', 'table-2']);
+  });
+
+  it('the cabinet gives the named resource to the first place, the others to any or the named', () => {
+    const tables = [line('pool', 0, true), line('pool', 0, true), line('pool', 0, true)];
+    expect(lineStaffRequest(tables, 'table-1', null, [], false)).toEqual([
+      'table-1',
+      null,
+      null,
+    ]);
+    expect(
+      lineStaffRequest(
+        tables,
+        'table-1',
+        null,
+        [undefined, { serviceId: 'pool', staffId: 'table-3' }],
+        false,
+      ),
+    ).toEqual(['table-1', 'table-3', null]);
+  });
+
+  it('the cabinet still refuses the named resource on a second place', () => {
+    const tables = [line('pool', 0, true), line('pool', 0, true)];
+    expect(() =>
+      lineStaffRequest(
+        tables,
+        'table-1',
+        null,
+        [undefined, { serviceId: 'pool', staffId: 'table-1' }],
+        false,
+      ),
+    ).toThrow(failsWith('BOOKING_STAFF_ASSIGNMENT_OVERLAP'));
   });
 });

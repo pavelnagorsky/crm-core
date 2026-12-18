@@ -299,7 +299,8 @@ HoursConflict { bookingId, date: 'YYYY-MM-DD', start: 'HH:mm', end: 'HH:mm', per
   цены. `BookingItemResponseDto.people`.
 - «Несколько столов» (`maxPartySize > 1` у услуги ресурса): `partySize` - число мест, строка на место, у каждой
   свой ресурс; время есть, если свободно столько ресурсов. Онлайн `staffId` при `partySize > 1` - 400
-  `BOOKING_STAFF_PARTY_CONFLICT`.
+  `BOOKING_STAFF_PARTY_CONFLICT`. В кабинете (слоты, проверка цены, `booking-resolve`, запись) `staffId` -
+  ресурс первого места, остальные места берут `items[].staffId` или любой свободный ресурс.
 - Тексты: «Сауна · 2 ч · 6 человек», «Пул · 2 ч · 2 стола» в SMS, письмах, календаре, уведомлениях сотрудникам и
   сводке онлайн.
 

@@ -10,22 +10,36 @@ import { personGroup } from './booking-lines.js';
  * for the visit (`staffId`) and members per service (`assignments`) are the contact's: they go
  * to the client lines, guests get anyone. `manualItems` name the member of a line by its index.
  * One member on two lines of one stage is refused. Several places of a resource are all the
- * contact's: one resource named for them is 400 BOOKING_STAFF_PARTY_CONFLICT.
+ * contact's (docs/resources-rental-tech.md, 6): online one resource named for them is 400
+ * BOOKING_STAFF_PARTY_CONFLICT, the system picks the places. The cabinet names the first place
+ * («Стол 1» of the dialog, «+ Ещё стол» adds the others): the named resource goes to the first
+ * line of the group, the other places to the ones `manualItems` name or to any free resource.
  */
 export function lineStaffRequest(
   lines: readonly StaffLine[],
   staffId?: string | null,
   assignments?: readonly StaffAssignment[] | null,
   manualItems: readonly (StaffAssignment | undefined)[] = [],
+  online = true,
 ): (string | null)[] {
   if (staffId && assignments?.length)
     throw new AppException(
       ErrorCode.BOOKING_STAFF_ASSIGNMENT_CONFLICT,
       HttpStatus.BAD_REQUEST,
     );
-  assertNoPartyStaff(lines, staffId, assignments);
+  if (online) assertNoPartyStaff(lines, staffId, assignments);
+  // The first client line of each group takes the contact's member; more places of a resource
+  // in the group are not a second member of the stage.
+  const groups = new Set<string>();
+  const firstOfGroup = lines.map((line) => {
+    if (!line.clientShare) return false;
+    const key = personGroup(line);
+    if (groups.has(key)) return false;
+    groups.add(key);
+    return true;
+  });
   const clientStages = lines
-    .filter((line) => line.clientShare)
+    .filter((_, index) => firstOfGroup[index])
     .map((line) => line.stage);
   if (staffId && new Set(clientStages).size < clientStages.length)
     throw new AppException(
@@ -46,7 +60,7 @@ export function lineStaffRequest(
       byService.set(assignment.serviceId, assignment.staffId);
   }
   const requested = lines.map((line, index) => {
-    const own = line.clientShare
+    const own = firstOfGroup[index]
       ? (byService.get(line.serviceId) ?? staffId ?? null)
       : null;
     const named = manualItems[index]?.staffId ?? null;

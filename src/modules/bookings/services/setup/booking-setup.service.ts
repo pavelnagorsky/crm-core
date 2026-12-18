@@ -188,10 +188,14 @@ export class BookingSetupService {
       selected ?? [],
       executionMode,
     );
+    // The cabinet dialog resolves here too and names the first place of a resource; the
+    // online refusal of a named place lives in the slots, the price and the booking.
     const requested = lineStaffRequest(
       lines,
       dto.staffId,
       dto.staffAssignments,
+      [],
+      false,
     );
     // Public only: the cabinet does not resolve selections here.
     const directory =

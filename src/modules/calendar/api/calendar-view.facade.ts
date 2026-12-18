@@ -110,6 +110,8 @@ export class CalendarViewFacade {
         booking.items,
         dto.staffId,
         dto.staffAssignments,
+        [],
+        false,
       );
       const itemAssignments = resolveItemStaffAssignments(
         booking.items,

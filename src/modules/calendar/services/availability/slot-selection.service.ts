@@ -183,6 +183,8 @@ export class SlotSelectionService {
       staffLines,
       dto.staffId,
       dto.staffAssignments,
+      [],
+      !manual,
     );
     // The public booking offers only masters shown in online booking; the cabinet offers all.
     const directory = manual

@@ -179,6 +179,7 @@ export class BookingSchedulingService {
       request.requestedStaffId,
       request.staffAssignments,
       request.manualItems,
+      request.onlineOnly ?? false,
     );
     const intervals = startAt
       ? this.intervals(services, startAt, request.customEndAt)

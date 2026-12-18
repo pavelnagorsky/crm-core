@@ -642,6 +642,7 @@ export class BookingSelectionService {
       dto.staffId,
       dto.staffAssignments,
       manualItems,
+      !access.cabinet,
     );
     const sourced = (other: BookingLineStaffSource) =>
       named.map((id) => (id ? BookingLineStaffSource.REQUESTED : other));
