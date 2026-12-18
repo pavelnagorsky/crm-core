@@ -77,13 +77,21 @@ if ! docker compose up -d --no-deps --wait --wait-timeout 180 worker; then
   exit 1
 fi
 
+LIVE_TAG="$(grep -E '^IMAGE_TAG=' .env | tail -n 1 | cut -d= -f2- || true)"
+if [ -n "$LIVE_TAG" ] && [ "$LIVE_TAG" != "$IMAGE_TAG" ]; then
+  echo "$LIVE_TAG" > .deploy-state/previous-tag
+fi
 sed -i '/^IMAGE_TAG=/d' .env
 printf 'IMAGE_TAG=%s\n' "$IMAGE_TAG" >> .env
 
-# Keep the 3 newest releases for a rollback. Never prune globally: the host is shared.
-docker images "$CORE_IMAGE" --format '{{.Repository}}:{{.Tag}}' | grep -v -- '-migrate$' | tail -n +4 |
-  xargs -r docker rmi >/dev/null 2>&1 || true
-docker images "$CORE_IMAGE" --format '{{.Repository}}:{{.Tag}}' | grep -- '-migrate$' | tail -n +4 |
-  xargs -r docker rmi >/dev/null 2>&1 || true
+# The disk keeps two releases (runtime and migrate images): this one and the previous one for a rollback.
+# Only this project's images: never prune globally, the host is shared.
+PREVIOUS_TAG="$(cat .deploy-state/previous-tag 2>/dev/null || true)"
+docker images "$CORE_IMAGE" --format '{{.Tag}}' | while read -r tag; do
+  case "$tag" in
+    "$IMAGE_TAG" | "$IMAGE_TAG-migrate" | "$PREVIOUS_TAG" | "$PREVIOUS_TAG-migrate" | '<none>') ;;
+    *) docker rmi "$CORE_IMAGE:$tag" >/dev/null || echo "deploy: could not remove $CORE_IMAGE:$tag" >&2 ;;
+  esac
+done
 
 echo "deploy: $IMAGE_TAG is live"
