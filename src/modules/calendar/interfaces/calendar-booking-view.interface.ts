@@ -21,6 +21,8 @@ export interface CalendarBookingView {
   smsProblem: boolean;
   /** Text lines of the card: «Маникюр», «Сауна · 2 ч · 6 человек» (groupLinesForText). */
   serviceLines: string[];
+  /** The last line of the card when it is hourly: dragging the card's end extends it. */
+  hourlyItemId: string | null;
   /** An item of the card goes by an abonement. */
   hasAbonement: boolean;
   /** People of the booking (docs/booking-party-api.md); the card stands in each master's column. */

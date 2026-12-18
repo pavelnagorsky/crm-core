@@ -150,6 +150,14 @@ export class CalendarEventItemDto {
   hasAbonement: boolean;
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'The booking line that ends the card when it is hourly (docs/resources-rental-api.md, section 4): dragging the card end changes its durationMinutes. Null for other cards, blocks and integration events.',
+  })
+  hourlyItemId: string | null;
+
+  @ApiProperty({
     type: Number,
     description:
       'People of the booking (docs/booking-party-api.md): «Макарова Е. · 2 чел.» in every master column. 1 for blocks and integration events.',
@@ -237,6 +245,7 @@ export class CalendarEventItemDto {
     dto.subtitle = serviceSubtitle(booking.serviceLines);
     dto.price = booking.price;
     dto.hasAbonement = booking.hasAbonement;
+    dto.hourlyItemId = booking.hourlyItemId;
     dto.partySize = booking.partySize;
     dto.date = TimeUtils.zonedDateStr(booking.startAt, timezone);
     dto.startTime = TimeUtils.minutesToHHmm(start.hour * 60 + start.minute);
@@ -278,6 +287,7 @@ export class CalendarEventItemDto {
     dto.subtitle = null;
     dto.price = null;
     dto.hasAbonement = false;
+    dto.hourlyItemId = null;
     dto.partySize = 1;
     dto.date = date;
     dto.startTime = startTime;

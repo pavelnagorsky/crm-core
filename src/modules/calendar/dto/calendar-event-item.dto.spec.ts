@@ -25,6 +25,7 @@ function booking(
     smsProblem: false,
     serviceLines: ['Стрижка'],
     partySize: 1,
+    hourlyItemId: null,
     hasAbonement: false,
     hasClientComment: false,
     isOnline: false,
@@ -145,6 +146,15 @@ describe('CalendarEventItemDto.booking contact', () => {
     );
 
     expect(item.smsProblem).toBe(true);
+  });
+
+  it('passes the hourly line that ends the card', () => {
+    const item = CalendarEventItemDto.booking(
+      booking({ hourlyItemId: 'item-7' }),
+      'Europe/Moscow',
+    );
+
+    expect(item.hourlyItemId).toBe('item-7');
   });
 });
 

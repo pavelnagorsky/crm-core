@@ -327,6 +327,14 @@ export class BookingCalendarReadService {
     return `${bookingId}:${staffId}:${staffIndex}`;
   }
 
+  /** The card's last line by end when it is hourly, else null. */
+  private hourlyItemId(rows: CalendarItemRow[]): string | null {
+    const last = rows.reduce((latest, row) =>
+      row.endAt > latest.endAt ? row : latest,
+    );
+    return last.service.durationMode === DurationMode.RANGE ? last.id : null;
+  }
+
   private toView(
     rows: CalendarItemRow[],
     paymentStatus: PaymentStatus,
@@ -374,6 +382,7 @@ export class BookingCalendarReadService {
         })),
         resourceTerm,
       ),
+      hourlyItemId: this.hourlyItemId(ordered),
       hasAbonement: ordered.some((row) => Boolean(row.abonementCounterId)),
       partySize: ordered[0].booking.partySize,
       price: MoneyUtils.format(price),
