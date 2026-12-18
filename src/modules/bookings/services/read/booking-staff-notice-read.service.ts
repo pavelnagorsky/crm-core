@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { DurationMode } from '@prisma/client';
 import { locationTerms } from '../../../location/terms/rules/location-terms.rules.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { BookingStaffNoticeRow } from '../../interfaces/booking-staff-notice-row.interface.js';
+import { BOOKING_ITEM_HOURLY_SELECT, withHourly } from '../../utils/booking-item-hourly.js';
 
 /** Read model of a booking for staff notifications. Read-only. */
 @Injectable()
@@ -35,7 +35,7 @@ export class BookingStaffNoticeReadService {
             stage: true,
             people: true,
             serviceDuration: true,
-            service: { select: { durationMode: true } },
+            ...BOOKING_ITEM_HOURLY_SELECT,
             staff: { select: { userId: true } },
           },
           orderBy: { sortOrder: 'asc' },
@@ -47,9 +47,8 @@ export class BookingStaffNoticeReadService {
     return {
       ...booking,
       resourceTerm: locationTerms(location).resource,
-      items: row.items.map(({ staff, service, ...item }) => ({
-        ...item,
-        hourly: service.durationMode === DurationMode.RANGE,
+      items: row.items.map(({ staff, ...item }) => ({
+        ...withHourly(item),
         staffUserId: staff.userId,
       })),
     };

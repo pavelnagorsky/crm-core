@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DurationMode, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { clientVisitEnd } from '../../bookings/rules/client-visit-time.rules.js';
@@ -7,6 +7,7 @@ import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 import { SmsBooking } from '../interfaces/sms-booking.interface.js';
 import { personNames } from '../../notifications/rules/performer-rows.rules.js';
 import { SMS_REMINDED_STATUSES } from '../rules/sms-reminder.rules.js';
+import { BOOKING_ITEM_HOURLY_SELECT, isHourlyItem } from '../../bookings/utils/booking-item-hourly.js';
 
 const SMS_BOOKING_SELECT = {
   id: true,
@@ -40,7 +41,7 @@ const NOTICE_BOOKING_SELECT = {
       startAt: true,
       serviceDuration: true,
       people: true,
-      service: { select: { durationMode: true } },
+      ...BOOKING_ITEM_HOURLY_SELECT,
     },
     orderBy: { sortOrder: 'asc' },
   },
@@ -90,7 +91,7 @@ export class SmsBookingReader {
         stage: item.stage,
         people: item.people,
         serviceDuration: item.serviceDuration,
-        hourly: item.service.durationMode === DurationMode.RANGE,
+        hourly: isHourlyItem(item),
         customPrice: item.customPrice,
         chargedPrice: item.chargedPrice,
       })),
