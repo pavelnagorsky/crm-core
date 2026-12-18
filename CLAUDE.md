@@ -75,7 +75,12 @@ orders list). Keep these read models; never drop them as "unused by the rules". 
 
 Each module owns its domain. Data access for a given entity lives only in the module that owns it, and other
 modules reach it through that module's exported facade or service:
-- `StaffService` (staff) - owns `staff`, `staffShift`, `staffService` tables.
+- `StaffService` (staff) - owns `staff`, `staffShift`, `staffService` tables. In the same module
+  `StaffScheduleService` reads shifts as effective work shifts (own shifts plus location hours for resources),
+  `StaffCreationService` creates cards (numbered resources, their default services), `StaffSeatsService` counts plan
+  seats.
+- `LocationHoursService` (location) - owns `locationHoursDay`, `locationHoursOverride` tables (the week and special
+  hours of a location).
 - `CalendarFacade` (calendar) - owns `calendarEvent`, `calendarEventCancelledOccurrence` tables.
 - `ClientsService` (clients) - owns `client` table.
 - `BookingCommands` / `BookingsFacade` (bookings) - own `booking` and `bookingItem` tables. All other data comes

@@ -1,6 +1,6 @@
 # Карта компонентов
 
-Актуализировано 2026-12-14. Начинай с публичного API домена, затем переходи к исполнителю конкретной операции. Экспортируемые провайдеры перечислены в соответствующем NestJS-модуле; расположение файла само по себе не делает его публичным.
+Актуализировано 2026-12-18. Начинай с публичного API домена, затем переходи к исполнителю конкретной операции. Экспортируемые провайдеры перечислены в соответствующем NestJS-модуле; расположение файла само по себе не делает его публичным.
 
 ## Бронирования и календарь
 
@@ -74,6 +74,11 @@
 | UserService | Пользователи и момент отзыва сессий (`sessionsRevokedAt`). |
 | BrandService / LocationService | Бренды и филиалы. Изменения членства принадлежат AccessModule. |
 | StaffService | Сотрудники, смены, выполняемые услуги и привязка профиля к доступу. |
+| StaffScheduleService | `staff`: действующие смены (`effectiveShifts`, `WorkShift`): своя смена человека или ресурса, у ресурса без смены - часы филиала. Кэш расписания, `previewWorkShifts` для проверки конфликтов часов, `listPeopleShifts` для зарплаты. |
+| StaffCreationService | `staff`: создание карточек - человек или несколько ресурсов с номерами («Пул 4», «Пул 5»), услуги нового ресурса по умолчанию, назначение новой услуги ресурсов всем ресурсам филиала (`assignAllResources`). |
+| StaffSeatsService | `staff`: места тарифа - активные карточки с услугами, проверка лимита при первой услуге. |
+| LocationHoursService | `location/hours`: неделя и особые часы филиала (таблицы `LocationHoursDay`, `LocationHoursOverride`), свой кэш `LOCATION_HOURS`, часы по датам (`byDate`), закрытые даты (`closedDates`), «есть часы с сегодня» (`hasHoursFrom`). |
+| LocationOpennessService | `booking-channels`: одно правило «филиал принимает запись» (смена человека с сегодня или ресурс с услугой при часах филиала) для публикации, списков филиалов сети и экрана запуска. |
 | StaffStatusImpactService | `staff-insights`: что сделают деактивация, удаление и активация сотрудника. Только чтение; историю каждого домена отдаёт его владелец: `StaffBookingHistoryService` (bookings), `PayrollFacade.staffHasHistory`, `StaffSalesHistoryService` (orders), `LoyaltySellerHistoryService`, `ReviewsFacade.staffHasReviews`. |
 | StaffPerformanceService | `staff-insights`: показатели мастера по R9 редизайна - выручка (его услуги в завершённых визитах + товары, где он продавец), визиты, клиенты, повторные клиенты, сравнение с прошлым периодом. Визиты считает `BookingsAggregatesService.staffPerformance`, товары - `OrdersAggregatesService.productSalesByStaff`; без фильтра мастеров отдаёт и выручку «Без мастера», вместе со строками она равна выручке `AnalyticsRevenueService`. Одно определение для карточек сотрудников и аналитики «Мастера». |
 | ResourceInsightsService | `staff-insights`: загрузка и выручка ресурсов за период (`GET staff-insights/resources`). Загрузку считает `OccupancyReadService` со `scope: RESOURCES`, выручку и визиты - `ResourceAggregatesService` (строки вида RESOURCE, группировка по `bi."staffId"`). Выгрузка - `ResourceExportFactory` по образцу отчётов аналитики (`reportSheetFile`, лист «Отчёт»: период и блок «Ресурсы»), данные - `ResourceInsightsService.report`. |
@@ -103,7 +108,7 @@
 | SubscriptionPaymentService / PaymentRequestService / PaymentConfirmationService / ManualPaymentService | Чтение платежей; создание и отмена заявок; подтверждение и применение оплаты; ручные оплаты и бесплатные продления админа. |
 | SubscriptionAccessService | Вычисляемое состояние подписки, действующие лимиты и каталог цен с кэшем. |
 | PaymentProviderRegistry | Платёжные провайдеры (`OFFLINE`, `COMPLIMENTARY`; позже bePaid) за единым интерфейсом `PaymentProvider`. |
-| BillingUsageService | Подсчёт сотрудников и филиалов через StaffService и LocationService. |
+| BillingUsageService | Подсчёт сотрудников и филиалов через StaffSeatsService и LocationService. |
 | BrandSubscriptionQueryService / BrandPaymentRequestService / BrandPlanChangeService / UserSubscriptionStatesService | Раздел «Подписка» владельца: экран и история, заявки на оплату, смена тарифа, состояния брендов пользователя (BillingOwnerModule). |
 | AdminSubscriptionsQueryService / AdminSubscriptionLifecycleService / AdminSubscriptionBillingService / AdminSubscriptionPaymentsService / AdminBillingPlansService | Админка платформы: поиск и карточка подписки, жизненный цикл, тариф и оплаты, платежи, тарифы (BillingAdminModule). |
 | PaymentMailService / SubscriptionNoticeMailService / BillingLinkService | Письма биллинга о платежах и окончании доступа, ссылки на экран оплаты (BillingMailModule). |

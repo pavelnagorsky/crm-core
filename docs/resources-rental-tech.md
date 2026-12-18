@@ -7,7 +7,28 @@
 сверяется с его техпроектом: ссылки на строки кода (`slot-engine`, `booking-reschedule`, состав записи) и правило
 «этап начинается после самой длинной строки» - длина строки там считается без обрезанной уборки.
 
-Дата: 2026-12-15. Статус: проект, ревью 1-3 учтены, сверен с `companies-groups-tech.md` и планом 07 2026-12-17. Кода нет.
+Дата: 2026-12-15. Статус: сделано (этап 2 вертикалей, 2026-12-18). Ниже проект как он был; чем код от него
+отличается - в разделе «Как сделано».
+
+## Как сделано
+
+Отличия кода от проекта:
+
+- **Действующие смены** - не `StaffService.effectiveShifts`, а `StaffScheduleService.effectiveShifts` в том же модуле
+  `staff` (там же `previewWorkShifts` и `listPeopleShifts`). Правило `resolveWorkShifts` строит только смены
+  исполнителей; часы филиала на даты считает `location/hours/rules` (`locationHoursOn`, `hoursByDate`).
+- **`WorkShift` без `source`**: потребителям не нужно знать, своя это смена или часы филиала.
+- **Часы филиала** читает и пишет `LocationHoursService` (`location/hours`), а не `LocationService.workingHours`. У
+  часов свой кэш `LOCATION_HOURS`; закрытые даты - `LocationHoursService.closedDates`.
+- **«Филиал принимает запись»** - `LocationOpennessService` в `booking-channels`, а не `LocationReadinessService` в
+  `OccupancyModule`: правило читает смены, услуги и часы, занятий в нём пока нет. Экран запуска берёт «есть часы с
+  сегодня» у `LocationHoursService.hasHoursFrom`.
+- **Обрезка уборки** концом смены - в `CalendarFacade.lineEnds` (по сменам исполнителя), правило `lineInterval` -
+  в `calendar/rules`, а не в `bookings/rules`.
+- **Cron «график заканчивается»** оставил свой запрос к `staff` с фильтром людей (`StaffScope.PEOPLE`) и не перешёл на
+  `endingSchedules`.
+- **`CreateStaffDto.kind` обязателен**, значения по умолчанию нет: список людей и список ресурсов - разные экраны.
+  Несколько людей сразу (`count > 1`) - 400 `STAFF_PERSON_COUNT`.
 
 ## 0. Коротко
 
