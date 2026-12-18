@@ -106,6 +106,7 @@ export class BookingOccupancyService {
         staffName: true,
         startAt: true,
         endAt: true,
+        serviceDuration: true,
         booking: { select: { clientFirstName: true, clientLastName: true } },
       },
     });

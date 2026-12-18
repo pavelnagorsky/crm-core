@@ -9,12 +9,13 @@ function inside(line: HoursConflictLine, shift: WorkShift | undefined): boolean 
   return (
     shift !== undefined &&
     line.startMinute >= shift.startMinute &&
-    line.endMinute <= shift.endMinute
+    line.serviceEndMinute <= shift.endMinute
   );
 }
 
 /**
- * Lines that are inside the work of their performer now and outside it with the new hours. A line that is already
+ * Lines that are inside the work of their performer now and outside it with the new hours, by the slot rule: the
+ * service must fit, the cleanup after it may be cut by the end of the work. A line that is already
  * outside (a visit at its own time) is not new news. Keeps the order of `lines`.
  */
 export function newlyOutsideLines<T extends HoursConflictLine>(

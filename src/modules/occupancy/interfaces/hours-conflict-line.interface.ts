@@ -4,6 +4,9 @@ export interface HoursConflictLine {
   staffId: string;
   date: string;
   startMinute: number;
-  /** Past 1440 when the line runs over midnight. */
-  endMinute: number;
+  /**
+   * The end of the service, without the cleanup after it: a slot needs only the service to fit the working time, the
+   * cleanup is cut by its end. Past 1440 when the service runs over midnight.
+   */
+  serviceEndMinute: number;
 }

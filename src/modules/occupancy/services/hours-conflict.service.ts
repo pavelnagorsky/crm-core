@@ -49,6 +49,7 @@ export class HoursConflictService {
         ...line,
         date,
         startMinute,
+        serviceEndMinute: startMinute + line.serviceDuration,
         endMinute:
           startMinute + Math.round((line.endAt.getTime() - line.startAt.getTime()) / 60_000),
       };

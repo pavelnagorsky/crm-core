@@ -5,6 +5,8 @@ export interface UpcomingBookingLine {
   staffName: string;
   startAt: Date;
   endAt: Date;
+  /** Minutes of the service itself, without the cleanup after it. */
+  serviceDuration: number;
   clientFirstName: string;
   clientLastName: string;
 }
