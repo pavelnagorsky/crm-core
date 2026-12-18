@@ -61,14 +61,6 @@ export function hoursOverrideFromInput(
   };
 }
 
-/** Special hours that have not ended by `today`: the limit counts these. */
-export function isUpcomingOverride(
-  override: { dateTo: string | null },
-  today: string,
-): boolean {
-  return override.dateTo === null || override.dateTo >= today;
-}
-
 /** 400 LOCATION_HOURS_INVALID when one more upcoming special hours would pass the limit. */
 export function assertOverrideRoom(upcomingOthers: number): void {
   if (upcomingOthers + 1 > MAX_UPCOMING_HOURS_OVERRIDES) invalid();

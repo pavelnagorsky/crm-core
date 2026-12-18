@@ -3,7 +3,6 @@ import { PageReadinessStatus } from '../enums/page-readiness-status.enum.js';
 import { SetupRecommendationLevel } from '../enums/setup-recommendation-level.enum.js';
 import { SetupRecommendationStatus } from '../enums/setup-recommendation-status.enum.js';
 import { SetupRecommendation } from '../enums/setup-recommendation.enum.js';
-import { LocationPublicHours } from '../../location/hours/interfaces/location-public-hours.interface.js';
 import { LaunchStepFacts } from '../interfaces/launch-step-facts.interface.js';
 import { PageReadinessFacts } from '../interfaces/page-readiness-facts.interface.js';
 import { PageReadinessItem } from '../interfaces/page-readiness-item.interface.js';
@@ -31,14 +30,6 @@ export function isLaunchReady(steps: LaunchStepFacts): boolean {
     steps.staffWithServicesCount > 0 && steps.scheduleUntil !== null;
   const resourcesWork = steps.resourcesWithServicesCount > 0 && steps.hasHours;
   return peopleWork || resourcesWork;
-}
-
-/** Hours in the usual week or open special hours ahead. */
-export function hasLocationHours(hours: LocationPublicHours): boolean {
-  return (
-    hours.week.length > 0 ||
-    hours.overrides.some((override) => override.days.length > 0)
-  );
 }
 
 /** Done wins: a recommendation done after a dismissal shows as done. */

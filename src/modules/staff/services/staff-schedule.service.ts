@@ -63,7 +63,7 @@ export class StaffScheduleService {
       this.loadStaff(client, locationId, staffIds),
       this.hours.read(locationId, tx),
     ]);
-    return resolveWorkShifts({ shifts, hours, staff, from, to });
+    return resolveWorkShifts({ shifts, staff, days: this.hours.byDate(hours, from, to) });
   }
 
   /** The same rule with hours not saved yet: what an edit of the hours would leave. */
@@ -78,7 +78,7 @@ export class StaffScheduleService {
       this.loadShifts(this.db, locationId, from, to),
       this.loadStaff(this.db, locationId),
     ]);
-    return resolveWorkShifts({ shifts, hours, staff, from, to });
+    return resolveWorkShifts({ shifts, staff, days: this.hours.byDate(hours, from, to) });
   }
 
   /** Stored shifts of people, for payroll: hours by shift, whatever the location hours say. */
@@ -122,7 +122,7 @@ export class StaffScheduleService {
       this.hours.read(locationId),
     ]);
     const selected = staffIds ? new Set(staffIds) : null;
-    // Archiving drops the directory, so a performer here is active.
+    // The directory lists only active performers.
     const staff: WorkShiftStaff[] = directory
       .filter((member) => !selected || selected.has(member.id))
       .map(({ id, kind }) => ({ id, kind, status: StaffStatus.ACTIVE }));
@@ -130,10 +130,8 @@ export class StaffScheduleService {
       shifts: snapshot.shifts.filter(
         (shift) => shift.date >= from && shift.date <= to,
       ),
-      hours,
+      days: this.hours.byDate(hours, from, to),
       staff,
-      from,
-      to,
     });
   }
 

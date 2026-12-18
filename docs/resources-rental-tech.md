@@ -432,8 +432,9 @@ interface StaffSetupFacts {
    у человека: закрытый филиал закрыт для всех (план 07, раздел 6). Остальные часы филиала людей не трогают.
    Групповые занятия смен не требуют, поэтому закрытие действует на них отдельно: серия и генератор пропускают
    закрытые даты, разовое занятие на закрытую дату - 409 `GROUP_SESSION_LOCATION_CLOSED`
-   (`companies-groups-tech.md`, 6.1). Правило «закрыт ли филиал в `d`» - одна функция
-   `LocationService.closedDates(locationId, from, to)`, её читают `resolveWorkShifts` и генератор занятий.
+   (`companies-groups-tech.md`, 6.1). Правило «закрыт ли филиал в `d`» - одно правило
+   модуля филиала (`location/hours/rules/hours-on-date.rules.ts`): `resolveWorkShifts` получает часы по датам от
+   `LocationHoursService.byDate`, генератор занятий - `LocationHoursService.closedDates(locationId, from, to)`.
 2. **Ресурс:**
    - есть своя `StaffShift` на `d` - она (турнир до 23:00, короткий день стола);
    - иначе часы филиала на `d` - смена `[openMinute, closeMinute)`;

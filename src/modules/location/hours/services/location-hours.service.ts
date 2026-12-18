@@ -22,6 +22,7 @@ import { HoursDay } from '../interfaces/hours-day.interface.js';
 import { HoursOverrideInput } from '../interfaces/hours-override-input.interface.js';
 import { HoursOverrideText } from '../interfaces/hours-override-text.interface.js';
 import { HoursOverride } from '../interfaces/hours-override.interface.js';
+import { LocationHoursDate } from '../interfaces/location-hours-date.interface.js';
 import { LocationHoursUpdatedPayload } from '../interfaces/location-hours-updated-payload.interface.js';
 import { LocationHours } from '../interfaces/location-hours.interface.js';
 import { LocationPublicHours } from '../interfaces/location-public-hours.interface.js';
@@ -32,8 +33,8 @@ import {
   auditHoursOverride,
   hoursDaysFromInput,
   hoursOverrideFromInput,
-  isUpcomingOverride,
 } from '../rules/location-hours.rules.js';
+import { hasHoursFrom, hoursByDate } from '../rules/hours-on-date.rules.js';
 
 const DAY_SELECT = {
   weekday: true,
@@ -91,35 +92,61 @@ export class LocationHoursService {
     };
   }
 
-  /** Locations with hours on some day from their today on: a week day or upcoming special hours with a day. */
+  /** The hours on each date from `from` to `to`, YYYY-MM-DD inclusive, of hours read or drafted before. */
+  byDate(hours: LocationHours, from: string, to: string): LocationHoursDate[] {
+    return hoursByDate(hours, from, to);
+  }
+
+  /** Dates from `from` to `to` that special hours close for everyone (no working day in them). */
+  async closedDates(
+    locationId: string,
+    from: string,
+    to: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<string[]> {
+    const hours = await this.read(locationId, tx);
+    return hoursByDate(hours, from, to)
+      .filter((item) => item.closed)
+      .map((item) => item.date);
+  }
+
+  /** Whether the location has hours on some day from its `today` on. */
+  async hasHoursFrom(locationId: string, today: string): Promise<boolean> {
+    return hasHoursFrom(await this.read(locationId), today);
+  }
+
+  /** The same rule for many locations at once: those with hours on some day from their today on. */
   async locationIdsWithHoursFrom(
     todayByLocation: ReadonlyMap<string, string>,
   ): Promise<Set<string>> {
     if (todayByLocation.size === 0) return new Set();
     const ids = [...todayByLocation.keys()];
-    const [weeks, overrides] = await Promise.all([
+    const [week, overrides] = await Promise.all([
       this.db.locationHoursDay.findMany({
         where: { locationId: { in: ids } },
-        distinct: ['locationId'],
-        select: { locationId: true },
+        select: { locationId: true, ...DAY_SELECT },
       }),
       this.db.locationHoursOverride.findMany({
         where: {
           locationId: { in: ids },
-          days: { some: {} },
           OR: [{ dateTo: null }, { dateTo: { gte: TimeUtils.dateOnly(minDate(todayByLocation)) } }],
         },
-        select: { locationId: true, dateTo: true },
+        include: OVERRIDE_INCLUDE,
       }),
     ]);
-    const result = new Set(weeks.map((row) => row.locationId));
-    for (const row of overrides)
-      if (
-        row.dateTo === null ||
-        TimeUtils.dateOnlyStr(row.dateTo) >= todayByLocation.get(row.locationId)!
-      )
-        result.add(row.locationId);
-    return result;
+    return new Set(
+      ids.filter((locationId) =>
+        hasHoursFrom(
+          {
+            week: week.filter((day) => day.locationId === locationId),
+            overrides: overrides
+              .filter((override) => override.locationId === locationId)
+              .map(toOverride),
+          },
+          todayByLocation.get(locationId)!,
+        ),
+      ),
+    );
   }
 
   /** The hours after one edit, checked as the save would check it; nothing is written. */

@@ -2,7 +2,6 @@ import { PageReadinessKey } from '../enums/page-readiness-key.enum.js';
 import { PageReadinessStatus } from '../enums/page-readiness-status.enum.js';
 import { SetupRecommendationStatus } from '../enums/setup-recommendation-status.enum.js';
 import {
-  hasLocationHours,
   isLaunchReady,
   pageReadiness,
   recommendationStatus,
@@ -48,24 +47,6 @@ describe('location setup rules', () => {
     expect(isLaunchReady(rental)).toBe(true);
     expect(isLaunchReady({ ...rental, hasHours: false })).toBe(false);
     expect(isLaunchReady({ ...rental, resourcesWithServicesCount: 0 })).toBe(false);
-  });
-
-  it('counts the week and open special hours as location hours', () => {
-    const day = { weekday: 1, openMinute: 600, closeMinute: 1320 };
-    expect(hasLocationHours({ week: [day], overrides: [] })).toBe(true);
-    expect(hasLocationHours({ week: [], overrides: [] })).toBe(false);
-    expect(
-      hasLocationHours({
-        week: [],
-        overrides: [{ dateFrom: '2027-01-12', dateTo: null, days: [day] }],
-      }),
-    ).toBe(true);
-    expect(
-      hasLocationHours({
-        week: [],
-        overrides: [{ dateFrom: '2026-12-31', dateTo: '2027-01-01', days: [] }],
-      }),
-    ).toBe(false);
   });
 
   it('shows a done recommendation as done even when dismissed', () => {

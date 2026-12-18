@@ -3,6 +3,7 @@ import { createTestCache } from '../../../shared/cache/testing/create-test-cache
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { LocationHours } from '../../location/hours/interfaces/location-hours.interface.js';
+import { LocationHoursService } from '../../location/hours/services/location-hours.service.js';
 import { StaffScheduleService } from './staff-schedule.service.js';
 
 describe('StaffScheduleService', () => {
@@ -34,7 +35,9 @@ describe('StaffScheduleService', () => {
       { staffShift: { findMany: shiftFind }, staff: { findMany: staffFind } } as never,
       cache,
       { getBookingSettings: async () => settings } as never,
-      { read: async () => hours } as never,
+      Object.assign(new LocationHoursService({} as never, {} as never, {} as never), {
+        read: async () => hours,
+      }),
       { listActiveWithServices: directory } as never,
     );
   const readDay = (locationId: string, staffId: string, date: string) =>
@@ -142,6 +145,19 @@ describe('StaffScheduleService', () => {
     });
     expect(tx.staffShift.findMany).toHaveBeenCalledTimes(1);
     expect(shiftFind).not.toHaveBeenCalled();
+  });
+
+  it('gives an archived performer no working time on the fresh and the cached path alike', async () => {
+    staffFind.mockResolvedValue([
+      { id: 'anna', kind: StaffKind.PERSON, status: StaffStatus.INACTIVE },
+    ]);
+    // Archiving drops the performer from the directory the cached path reads.
+    directory.mockResolvedValue([{ id: 'boris', kind: StaffKind.PERSON }]);
+    const fresh = await service.effectiveShifts('location', '2026-10-27', '2026-10-27', {
+      staffIds: ['anna'],
+    });
+    expect(fresh).toEqual([]);
+    expect(await readDay('location', 'anna', '2026-10-27')).toEqual(fresh);
   });
 
   it('previews draft hours on the stored shifts', async () => {

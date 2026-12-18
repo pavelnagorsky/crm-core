@@ -7,6 +7,7 @@ import { BookingPublishBlocker } from '../../booking-channels/enums/booking-publ
 import { BookingPagesService } from '../../booking-channels/services/booking-pages.service.js';
 import { LocationOpennessService } from '../../booking-channels/services/location-openness.service.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
+import { LocationHoursService } from '../../location/hours/services/location-hours.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyTemplatesFacade } from '../../loyalty/loyalty-templates.facade.js';
 import { PayrollFacade } from '../../payroll/payroll.facade.js';
@@ -20,7 +21,6 @@ import { SetupRecommendationLevel } from '../enums/setup-recommendation-level.en
 import { SetupRecommendation } from '../enums/setup-recommendation.enum.js';
 import { SetupDismissalKey } from '../interfaces/setup-dismissal-key.interface.js';
 import {
-  hasLocationHours,
   isLaunchReady,
   pageReadiness,
   RECOMMENDATION_LEVEL,
@@ -37,6 +37,7 @@ export class LocationSetupService {
   constructor(
     private readonly db: DatabaseService,
     private readonly locations: LocationService,
+    private readonly hours: LocationHoursService,
     private readonly staff: StaffService,
     private readonly catalog: ServiceCatalogFacade,
     private readonly bookingPages: BookingPagesService,
@@ -69,6 +70,7 @@ export class LocationSetupService {
       loyalty,
       payroll,
       sms,
+      hasHours,
     ] = await Promise.all([
       this.staff.setupFacts(locationId, today),
       this.catalog.mediaCounts(locationId),
@@ -81,6 +83,7 @@ export class LocationSetupService {
       this.loyaltyTemplates.hasAnyTemplate(brandId),
       this.payroll.hasCompensationPlans(locationId),
       includeSms ? this.sms.health(locationId) : Promise.resolve(null),
+      this.hours.hasHoursFrom(locationId, today),
     ]);
     const page = setupPage?.page ?? null;
     const steps = {
@@ -90,7 +93,7 @@ export class LocationSetupService {
       scheduleUntil: staff.people.lastShiftDate,
       resourceCount: staff.resources.activeCount,
       resourcesWithServicesCount: staff.resources.withServicesCount,
-      hasHours: hasLocationHours(location.hours),
+      hasHours,
     };
     const done: Partial<Record<SetupRecommendation, boolean>> = {
       ...(sms
