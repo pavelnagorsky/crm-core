@@ -5,7 +5,7 @@ import { assignStaff } from '../../../calendar/rules/assign-staff.js';
 import { lineStaffRequest } from '../../../calendar/rules/line-staff-request.js';
 import { hasSharedStage } from '../../../calendar/rules/stage-layout.js';
 import { PUBLIC_PARTY_MAX } from '../../../calendar/constants/party.constants.js';
-import { planLines } from '../../../calendar/rules/booking-lines.js';
+import { personGroup, planLines } from '../../../calendar/rules/booking-lines.js';
 import { LinePlanRequest } from '../../../calendar/interfaces/line-plan-request.interface.js';
 import { PartyLine } from '../../../calendar/interfaces/party-line.interface.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
@@ -467,10 +467,14 @@ export class BookingSetupService {
       selected,
       quote,
     );
-    // The guest picks only their own masters; two of their lines in a stage need two.
-    const perLine = hasSharedStage(
-      quote.lines.filter((line) => line.clientShare).map((line) => line.stage),
+    // The guest picks only their own masters; two of their services in a stage need two. Places
+    // of one resource service are one group: the cabinet names the first one.
+    const groups = new Map(
+      quote.lines
+        .filter((line) => line.clientShare)
+        .map((line) => [personGroup(line), line.stage]),
     );
+    const perLine = hasSharedStage([...groups.values()]);
     const staffByService = this.staffByService(directory, selected, quote);
     return {
       availableStaff: perLine ? [] : coverableBySingle,

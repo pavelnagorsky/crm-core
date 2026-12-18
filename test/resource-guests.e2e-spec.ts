@@ -7,6 +7,8 @@ import { AuditActorRole } from '../src/modules/audit/enums/audit-actor-role.enum
 import { BookingCommands } from '../src/modules/bookings/booking-commands.js';
 import { BookingsFacade } from '../src/modules/bookings/bookings.facade.js';
 import { ManualCreateBookingDto } from '../src/modules/bookings/dto/manual-create-booking.dto.js';
+import { BookingSetupService } from '../src/modules/bookings/services/setup/booking-setup.service.js';
+import { StaffSelectionMode } from '../src/modules/bookings/enums/staff-selection-mode.enum.js';
 import { PublicCreateBookingDto } from '../src/modules/bookings/dto/public-create-booking.dto.js';
 import { BookingChannel } from '../src/modules/bookings/enums/booking-channel.enum.js';
 import { TrafficSource } from '../src/modules/booking-traffic/enums/traffic-source.enum.js';
@@ -267,5 +269,17 @@ describe.skipIf(!url)('Resource guests on PostgreSQL', () => {
       { canOverridePrice: true, canAdjustStock: false },
     );
     expect(booking.items.map((item) => item.staffId)).toEqual([second, first]);
+  });
+
+  it('resolves two tables with the picked one as one choice for the visit', async () => {
+    const resolved = await app.get(BookingSetupService).resolveBookingSelection(world.locationId, {
+      serviceIds: [world.poolId],
+      staffId: world.tableIds[0],
+      partySize: 2,
+    });
+    expect(resolved.staffSelection).toBe(StaffSelectionMode.SINGLE);
+    expect(resolved.availableStaff.map((staff) => staff.id).sort()).toEqual(
+      [...world.tableIds].sort(),
+    );
   });
 });
