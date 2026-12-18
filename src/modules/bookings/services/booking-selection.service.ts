@@ -152,7 +152,7 @@ export class BookingSelectionService {
           locationId,
           location,
           selection,
-          this.lineItems(dto, selection),
+          this.lineItems(dto, selection, access.cabinet),
           dto,
           startAt,
           access,
@@ -291,19 +291,22 @@ export class BookingSelectionService {
     cabinet: boolean,
     channel: LineDurationChannel,
   ): Promise<ResolvedBookingSelection> {
-    const manualItems = this.manualItems(dto);
+    // The cabinet's items are lines; online they are the services, laid out for the party like
+    // serviceIds, each with its length and abonement choice.
+    const items = this.manualItems(dto);
+    const manualItems = cabinet ? items : [];
     // Explicit lines carry their people and lengths themselves: a party size or durations with
-    // them would be lost.
+    // them would be lost. Online items carry the lengths.
     if (
-      manualItems.length > 0 &&
-      ((dto.partySize ?? 1) > 1 || dto.durations?.length)
+      (manualItems.length > 0 && (dto.partySize ?? 1) > 1) ||
+      (items.length > 0 && dto.durations?.length)
     )
       throw new AppException(
         ErrorCode.BOOKING_SELECTION_CONFLICT,
         HttpStatus.BAD_REQUEST,
       );
-    const serviceIds = manualItems.length
-      ? manualItems.map((item) => item.serviceId)
+    const serviceIds = items.length
+      ? items.map((item) => item.serviceId)
       : dto.serviceIds?.length
         ? dto.serviceIds
         : dto.serviceId
@@ -343,10 +346,10 @@ export class BookingSelectionService {
         const service = services[line.service];
         return {
           ...service,
-          durationMinutes: manualItems.length
+          durationMinutes: items.length
             ? lineDuration(
                 service,
-                manualItems[line.service].durationMinutes,
+                items[line.service].durationMinutes,
                 channel,
               )
             : (chosen.get(service.id) ?? service.durationMinutes),
@@ -788,7 +791,8 @@ export class BookingSelectionService {
     selection: ResolvedBookingSelection,
     stored: readonly BookingItemChoiceRow[],
   ): Record<number, LineDiscountChoice> | undefined {
-    const manualItems = this.lineItems(dto, selection);
+    // The booking dialog only: its items are lines.
+    const manualItems = this.lineItems(dto, selection, true);
     const choice: Record<number, LineDiscountChoice> = {};
     selection.services.forEach((service, index) => {
       const promotion = manualItems[index]?.promotion;
@@ -813,7 +817,7 @@ export class BookingSelectionService {
     stored: readonly BookingItemChoiceRow[],
     cabinet: boolean,
   ): Record<number, AbonementLineChoice> | undefined {
-    const manualItems = this.lineItems(dto, selection);
+    const manualItems = this.lineItems(dto, selection, cabinet);
     return abonementChoiceMap(
       selection.services.map((service, index) => {
         const requested = manualItems[index]?.abonement;
@@ -843,11 +847,21 @@ export class BookingSelectionService {
     return dto.items ?? [];
   }
 
-  /** The requested item of each line: none for the lines of a bundle. */
+  /**
+   * The requested item of each line: none for the lines of a bundle. Online an item is a service:
+   * every line of the service takes it.
+   */
   private lineItems(
     dto: BookingSelectionRequest,
     selection: ResolvedBookingSelection,
+    cabinet: boolean,
   ): (ManualBookingItemDto | undefined)[] {
+    if (!cabinet && !selection.bundleId) {
+      const items = this.manualItems(dto);
+      return selection.services.map((service) =>
+        items.find((item) => item.serviceId === service.id),
+      );
+    }
     if (!selection.bundleId) return this.manualItems(dto);
     const bundleLines = selection.services.filter(
       (service) => !service.outsideBundle,

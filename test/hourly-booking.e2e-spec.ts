@@ -26,7 +26,8 @@ const url = process.env.TEST_DATABASE_URL;
 const TIMEZONE = 'Europe/Minsk';
 const MARK = `e2e-hourly-${randomUUID().slice(0, 8)}`;
 const actor = { name: MARK, role: AuditActorRole.OWNER };
-const phoneOf = (index: number) => `+3752900${String(42_000 + index).padStart(5, '0')}`;
+const phoneOf = (index: number) =>
+  `+3752900${String(42_000 + index).padStart(5, '0')}`;
 const PHONES = Array.from({ length: 10 }, (_, index) => phoneOf(index));
 const traffic = { source: TrafficSource.DIRECT, detail: null, touch: null };
 const attribution = {
@@ -59,7 +60,9 @@ describe.skipIf(!url)('Hourly rental on PostgreSQL', () => {
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     world = await seed();
     const { AppModule } = await import('../src/app.module.js');
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
     app = moduleRef.createNestApplication();
     await app.init();
     commands = app.get(BookingCommands);
@@ -78,7 +81,11 @@ describe.skipIf(!url)('Hourly rental on PostgreSQL', () => {
 
   async function seed(): Promise<World> {
     await db.verifiedPhone.createMany({
-      data: PHONES.map((phone) => ({ phone, verifiedAt: new Date(), lastUsedAt: new Date() })),
+      data: PHONES.map((phone) => ({
+        phone,
+        verifiedAt: new Date(),
+        lastUsedAt: new Date(),
+      })),
       skipDuplicates: true,
     });
     const today = TimeUtils.zonedDateStr(new Date(), TIMEZONE);
@@ -141,8 +148,12 @@ describe.skipIf(!url)('Hourly rental on PostgreSQL', () => {
         await tx.domainEvent.deleteMany({ where: { brandId } });
         await tx.auditLog.deleteMany({ where: { brandId } });
         await tx.payment.deleteMany({ where: { order: { locationId } } });
-        await tx.paymentOperation.deleteMany({ where: { order: { locationId } } });
-        await tx.orderOperation.deleteMany({ where: { order: { locationId } } });
+        await tx.paymentOperation.deleteMany({
+          where: { order: { locationId } },
+        });
+        await tx.orderOperation.deleteMany({
+          where: { order: { locationId } },
+        });
         await tx.booking.deleteMany({ where: { locationId } });
         await tx.order.deleteMany({ where: { locationId } });
         await tx.client.deleteMany({ where: { brandId } });
@@ -153,7 +164,8 @@ describe.skipIf(!url)('Hourly rental on PostgreSQL', () => {
     );
   }
 
-  const local = (time: string) => TimeUtils.localToUtc(`${world.date}T${time}:00`, TIMEZONE);
+  const local = (time: string) =>
+    TimeUtils.localToUtc(`${world.date}T${time}:00`, TIMEZONE);
 
   const createOnline = (time: string, minutes: number, expectedTotal: string) =>
     commands.createPublic(
@@ -172,12 +184,23 @@ describe.skipIf(!url)('Hourly rental on PostgreSQL', () => {
       { ip: '127.0.0.1' },
     );
 
-  const createManual = (time: string, minutes: number, extra: Partial<ManualCreateBookingDto> = {}) =>
+  const createManual = (
+    time: string,
+    minutes: number,
+    extra: Partial<ManualCreateBookingDto> = {},
+  ) =>
     commands.createManual(
       world.locationId,
       {
         serviceIds: [world.poolId],
-        items: [{ serviceId: world.poolId, stage: 0, staffId: world.tableId, durationMinutes: minutes }],
+        items: [
+          {
+            serviceId: world.poolId,
+            stage: 0,
+            staffId: world.tableId,
+            durationMinutes: minutes,
+          },
+        ],
         startAt: `${world.date}T${time}:00`,
         firstName: 'Клиент',
         phone: phoneOf(phones++),
@@ -198,12 +221,14 @@ describe.skipIf(!url)('Hourly rental on PostgreSQL', () => {
   });
 
   it('gives each public slot the price of an hour, one table and not the whole game', async () => {
-    const days = await app.get(PublicSlotPricingService).getSlots(world.locationId, {
-      serviceIds: [world.poolId],
-      durations: [{ serviceId: world.poolId, minutes: 120 }],
-      from: world.date,
-      to: world.date,
-    } as PublicAvailableSlotsRequestDto);
+    const days = await app
+      .get(PublicSlotPricingService)
+      .getSlots(world.locationId, {
+        serviceIds: [world.poolId],
+        durations: [{ serviceId: world.poolId, minutes: 120 }],
+        from: world.date,
+        to: world.date,
+      } as PublicAvailableSlotsRequestDto);
     const slot = days[0].slots.find((item) => item.time === '12:00');
     expect(slot?.price.toString()).toBe('50');
     expect(slot?.hourPrice?.toString()).toBe('25');
@@ -245,14 +270,20 @@ describe.skipIf(!url)('Hourly rental on PostgreSQL', () => {
 
     // The total the administrator saw is required with a new length (ValidationPipe).
     const errors = await validate(
-      plainToInstance(UpdateBookingDto, { items: [{ id: line.id, durationMinutes: 90 }] }),
+      plainToInstance(UpdateBookingDto, {
+        items: [{ id: line.id, durationMinutes: 90 }],
+      }),
     );
     expect(errors.map((error) => error.property)).toContain('expectedTotal');
 
-    const updated = await bookings.update(await bookings.findById(created.id), actor, {
-      items: [{ id: line.id, durationMinutes: 90 }],
-      expectedTotal: '37.50',
-    });
+    const updated = await bookings.update(
+      await bookings.findById(created.id),
+      actor,
+      {
+        items: [{ id: line.id, durationMinutes: 90 }],
+        expectedTotal: '37.50',
+      },
+    );
     const [extended] = updated.items;
     expect(extended.serviceDuration).toBe(90);
     expect(extended.endAt).toEqual(local('16:40'));
@@ -262,13 +293,22 @@ describe.skipIf(!url)('Hourly rental on PostgreSQL', () => {
 
   it('keeps the duration mode, the grid and the promotion length in the database', async () => {
     await expect(
-      db.service.update({ where: { id: world.poolId }, data: { durationMode: 'FIXED' } }),
+      db.service.update({
+        where: { id: world.poolId },
+        data: { durationMode: 'FIXED' },
+      }),
     ).rejects.toThrow(/durationMode never changes/);
     await expect(
-      db.service.update({ where: { id: world.poolId }, data: { durationMinutes: 75 } }),
+      db.service.update({
+        where: { id: world.poolId },
+        data: { durationMinutes: 75 },
+      }),
     ).rejects.toThrow(/check constraint/i);
     await expect(
-      db.service.update({ where: { id: world.poolId }, data: { durationStepMinutes: 45 } }),
+      db.service.update({
+        where: { id: world.poolId },
+        data: { durationStepMinutes: 45 },
+      }),
     ).rejects.toThrow(/check constraint/i);
     await expect(
       db.priceRule.create({
@@ -283,5 +323,54 @@ describe.skipIf(!url)('Hourly rental on PostgreSQL', () => {
         } as Prisma.PriceRuleUncheckedCreateInput,
       }),
     ).rejects.toThrow(/check constraint|PriceRule_min_duration_check/i);
+  });
+
+  it('books two tables online for the picked length', async () => {
+    const service = await db.service.create({
+      data: {
+        performerKind: 'RESOURCE',
+        durationMode: 'RANGE',
+        locationId: world.locationId,
+        title: 'Пул на двоих',
+        price: 25,
+        durationMinutes: 120,
+        durationMinMinutes: 60,
+        durationMaxMinutes: 240,
+        durationStepMinutes: 30,
+        maxPartySize: 2,
+      },
+    });
+    const tableIds: string[] = [];
+    for (const name of ['Стол 2', 'Стол 3']) {
+      const table = await db.staff.create({
+        data: { kind: 'RESOURCE', locationId: world.locationId, name },
+      });
+      await db.staffService.create({
+        data: { kind: 'RESOURCE', staffId: table.id, serviceId: service.id },
+      });
+      tableIds.push(table.id);
+    }
+    const booking = await commands.createPublic(
+      world.locationId,
+      {
+        items: [{ serviceId: service.id, durationMinutes: 90 }],
+        partySize: 2,
+        startAt: `${world.date}T13:00:00`,
+        firstName: 'Гость',
+        phone: phoneOf(phones++),
+        expectedTotal: '75.00',
+        idempotencyKey: randomUUID(),
+      } as PublicCreateBookingDto,
+      attribution,
+      traffic,
+      { ip: '127.0.0.1' },
+    );
+    expect(booking.items).toHaveLength(2);
+    expect(booking.items.every((item) => item.serviceDuration === 90)).toBe(
+      true,
+    );
+    expect(booking.items.map((item) => item.staffId).sort()).toEqual(
+      [...tableIds].sort(),
+    );
   });
 });

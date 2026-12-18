@@ -37,7 +37,7 @@ export class PublicCreateBookingDto extends CreateBookingDto {
     isArray: true,
     required: false,
     description:
-      'The services with the guest abonement choice, instead of serviceIds (staffId and staffAssignments stay as they are). Not with bundleId (400 BOOKING_SELECTION_CONFLICT)',
+      'The services with the guest abonement choice and the length of an hourly one, instead of serviceIds (staffId and staffAssignments stay as they are). partySize lays them out as it does serviceIds: every line of a service takes its item. Not with bundleId (400 BOOKING_SELECTION_CONFLICT)',
   })
   @IsOptional()
   @IsArray()
