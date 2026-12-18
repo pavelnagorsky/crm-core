@@ -814,8 +814,13 @@ export class StaffService {
           dto.priceLevelId,
           tx,
         );
+        // The status after this update: activating a card and giving it services takes a seat.
         if (dto.serviceIds !== undefined)
-          await this.syncServices(tx, old, dto.serviceIds);
+          await this.syncServices(
+            tx,
+            { ...old, status: dto.status ?? old.status },
+            dto.serviceIds,
+          );
         const saved = await tx.staff.update({
           where: { id: staffId },
           data: {

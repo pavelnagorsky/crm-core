@@ -61,6 +61,11 @@ export class BookingCompositionService {
       ),
     );
     const byId = new Map(old.items.map((item) => [item.id, item]));
+    if (lineEdits.some((edit) => !byId.has(edit.itemId)))
+      throw new AppException(
+        ErrorCode.BOOKING_ITEM_NOT_FOUND,
+        HttpStatus.NOT_FOUND,
+      );
     const chosen = chosenDurations(
       new Map(old.items.map((item) => [item.id, saved.get(item.serviceId)!])),
       lineEdits.flatMap((edit) =>
@@ -78,12 +83,7 @@ export class BookingCompositionService {
     const people = new Map<string, number>();
     for (const edit of lineEdits) {
       if (edit.people === undefined) continue;
-      const item = byId.get(edit.itemId);
-      if (!item)
-        throw new AppException(
-          ErrorCode.BOOKING_ITEM_NOT_FOUND,
-          HttpStatus.NOT_FOUND,
-        );
+      const item = byId.get(edit.itemId)!;
       assertPeopleAllowed(edit.people, saved.get(item.serviceId)!.peopleMax);
       if (edit.people !== item.people) people.set(item.id, edit.people);
     }

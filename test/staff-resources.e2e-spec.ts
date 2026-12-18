@@ -83,7 +83,7 @@ describe.skipIf(!url)('resources on PostgreSQL', () => {
       database as never,
       { publish: vi.fn() } as never,
       locations as never,
-      {} as never,
+      { lockBrand: vi.fn() } as never,
       {} as never,
       { invalidate: vi.fn() } as never,
       billing as never,
@@ -234,6 +234,37 @@ describe.skipIf(!url)('resources on PostgreSQL', () => {
         ACTOR,
       );
       expect(admin.status).toBe(StaffStatus.ACTIVE);
+    });
+  });
+
+  it('takes a seat when one update activates a card and gives it services', async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const w = await world(tx);
+      const staff = staffService(tx, w.brandId, 2);
+      await staff.create(
+        w.locationId,
+        { kind: StaffKind.RESOURCE, name: 'Пул', count: 2 },
+        ACTOR,
+      );
+      const [admin] = await staff.create(
+        w.locationId,
+        { kind: StaffKind.PERSON, name: 'Администратор' },
+        ACTOR,
+      );
+      await tx.staff.update({
+        where: { id: admin.id },
+        data: { status: StaffStatus.INACTIVE },
+      });
+      await expect(
+        staff.update(
+          w.locationId,
+          admin.id,
+          { status: StaffStatus.ACTIVE, serviceIds: [w.haircut.id] },
+          ACTOR,
+        ),
+      ).rejects.toMatchObject({
+        errorCode: ErrorCode.PLAN_STAFF_LIMIT_REACHED.code,
+      });
     });
   });
 

@@ -292,6 +292,23 @@ describe('stageIntervals', () => {
     ]);
   });
 
+  it('puts inner stage bounds of a custom end on the 5-minute grid', () => {
+    // Sauna 60 then massage 30 in 10:00-11:35: 63.3 minutes would not fit an hourly line.
+    expect(
+      stageIntervals(
+        [
+          { stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
+          { stage: 1, serviceMinutes: 30, bufferMinutes: 0 },
+        ],
+        startAt,
+        at(95),
+      ),
+    ).toEqual([
+      { stage: 0, startAt: at(0), endAt: at(65) },
+      { stage: 1, startAt: at(65), endAt: at(95) },
+    ]);
+  });
+
   it('refuses an end not after the start', () => {
     expect(() =>
       stageIntervals(

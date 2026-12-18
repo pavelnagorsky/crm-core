@@ -59,11 +59,14 @@ export function hasSharedStage(stages: readonly number[]): boolean {
   return new Set(stages).size < stages.length;
 }
 
+const FIVE_MINUTES_MS = 5 * 60_000;
+
 /**
  * Line intervals of a visit by stages; stage numbers may have gaps, they are made dense first.
  * Without `endAt` a stage starts when the longest line of the one before ends and every line
  * keeps its length, the whole buffer included: the caller cuts it by the shift of the line's staff member. With `endAt` (a custom end) every stage gets a share of the visit by its
- * length and its lines take the whole stage interval; the last stage ends at `endAt`.
+ * length and its lines take the whole stage interval; inner stage bounds fall on the 5-minute grid,
+ * the last stage ends at `endAt`.
  */
 export function stageIntervals(
   lines: readonly StageLine[],
@@ -94,10 +97,14 @@ export function stageIntervals(
     const stageEnd =
       stage === offsets.length - 1
         ? endAt.getTime()
-        : cursor +
+        : // Inner bounds on the 5-minute grid: an hourly line takes only multiples of 5.
+          startAt.getTime() +
           Math.round(
-            (totalMs * ((offsets[stage + 1] ?? envelope) - offset)) / envelope,
-          );
+            (totalMs * ((offsets[stage + 1] ?? envelope) - offsets[0])) /
+              envelope /
+              FIVE_MINUTES_MS,
+          ) *
+            FIVE_MINUTES_MS;
     if (stageEnd <= cursor)
       throw new AppException(
         ErrorCode.BOOKING_INVALID_INTERVAL,

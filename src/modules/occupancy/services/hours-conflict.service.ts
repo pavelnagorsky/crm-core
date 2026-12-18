@@ -70,7 +70,7 @@ export class HoursConflictService {
         bookingId: line.bookingId,
         date: line.date,
         start: TimeUtils.minutesToHHmm(line.startMinute),
-        end: TimeUtils.minutesToHHmm(TimeUtils.dateToMinutes(line.endAt, timezone)),
+        end: TimeUtils.minutesToHHmm(line.endMinute),
         performerName: line.staffName,
         clientName: `${line.clientFirstName} ${line.clientLastName}`.trim(),
       })),
