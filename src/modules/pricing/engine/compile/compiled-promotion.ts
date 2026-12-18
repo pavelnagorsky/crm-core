@@ -95,12 +95,8 @@ export class CompiledPromotion {
       return PriceRuleSkipReason.LEAD_TIME_TOO_SHORT;
     if (this.maxLeadMs !== null && (lead === null || lead > this.maxLeadMs))
       return PriceRuleSkipReason.LEAD_TIME_TOO_LONG;
-    if (
-      this.minDurationMinutes !== null &&
-      (check.serviceMinutes === null ||
-        check.serviceMinutes < this.minDurationMinutes)
-    )
-      return PriceRuleSkipReason.DURATION_TOO_SHORT;
+    const durationReason = this.durationReason(check.serviceMinutes);
+    if (durationReason !== null) return durationReason;
     const clientReason = this.clientReason(check);
     if (clientReason !== null) return clientReason;
     if (
@@ -126,6 +122,14 @@ export class CompiledPromotion {
     )
       return PriceRuleSkipReason.CLIENT_LIMIT_REACHED;
     return null;
+  }
+
+  /** minDurationMinutes: the service time of the line, null when it is not known. */
+  durationReason(serviceMinutes: number | null): PriceRuleSkipReason | null {
+    return this.minDurationMinutes !== null &&
+      (serviceMinutes === null || serviceMinutes < this.minDurationMinutes)
+      ? PriceRuleSkipReason.DURATION_TOO_SHORT
+      : null;
   }
 
   private clientReason(check: PromotionCheck): PriceRuleSkipReason | null {

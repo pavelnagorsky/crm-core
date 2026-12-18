@@ -29,6 +29,7 @@ import {
   assertPeopleAllowed,
   cabinetDuration,
 } from '../../services/rules/booking-line.rules.js';
+import { UNKNOWN_CLIENT } from '../engine/constants/unknown-client.constants.js';
 
 const QUANTITY_MILLI = 1000;
 
@@ -324,14 +325,9 @@ function imagineClient(
   return {
     ...context,
     client: {
+      ...UNKNOWN_CLIENT,
       known: true,
       isNew: dto.clientType === PriceExplainClientType.NEW,
-      birthday: null,
-      servicesDiscountBp: null,
-      productsDiscountBp: null,
-      servicesDiscountSource: null,
-      productsDiscountSource: null,
-      levelName: null,
     },
   };
 }

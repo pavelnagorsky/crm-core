@@ -4,6 +4,6 @@
  * rounds before the line total.
  */
 export const RANGE_BP = 10_000n;
-export const RANGE_MINUTES_PER_HOUR = 60n;
+const RANGE_MINUTES_PER_HOUR = 60n;
 /** Units of one kopeck for one hour. */
 export const RANGE_UNITS_PER_KOPECK_HOUR = RANGE_BP * RANGE_MINUTES_PER_HOUR;

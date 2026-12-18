@@ -71,6 +71,7 @@ import { findPromotionOverlaps } from '../rules/promotion-overlap.rules.js';
 import { PriceRuleCatalogService } from './price-rule-catalog.service.js';
 import { PriceRuleReadService } from './price-rule-read.service.js';
 import { PricingSnapshotService } from './pricing-snapshot.service.js';
+import { UNKNOWN_CLIENT } from '../engine/constants/unknown-client.constants.js';
 
 const EXAMPLE_LIMIT = 3;
 /** Start minute of the example for a rule without intervals: noon. */
@@ -391,16 +392,7 @@ export class PriceRulePreviewService {
       nowMs: 0,
       today,
       visitStartMs: null,
-      client: {
-        known: false,
-        isNew: false,
-        birthday: null,
-        servicesDiscountBp: null,
-        productsDiscountBp: null,
-        servicesDiscountSource: null,
-        productsDiscountSource: null,
-        levelName: null,
-      },
+      client: UNKNOWN_CLIENT,
       promoCode: null,
       usage: {},
     };

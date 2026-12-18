@@ -2,7 +2,7 @@ import { StaffKind } from '@prisma/client';
 import { PerformerRow } from '../interfaces/performer-row.interface.js';
 
 /** Names once each, in order of appearance. */
-export function uniqueNames(names: readonly string[]): string[] {
+function uniqueNames(names: readonly string[]): string[] {
   return [...new Set(names.map((name) => name.trim()).filter(Boolean))];
 }
 

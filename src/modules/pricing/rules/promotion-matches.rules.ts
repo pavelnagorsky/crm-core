@@ -17,20 +17,10 @@ import { PromotionMatchItem } from '../interfaces/promotion-match-item.interface
 import { PromotionMatchTarget } from '../interfaces/promotion-match-target.interface.js';
 import { PromotionMatches } from '../interfaces/promotion-matches.interface.js';
 import { PromotionSaleLine } from '../interfaces/promotion-sale-line.interface.js';
-import { QuoteClient } from '../engine/interfaces/quote-client.interface.js';
 import { PriceBook } from '../engine/price-book.js';
+import { UNKNOWN_CLIENT } from '../engine/constants/unknown-client.constants.js';
 
 const MS_PER_MINUTE = 60_000;
-const UNKNOWN_CLIENT: QuoteClient = {
-  known: false,
-  isNew: false,
-  birthday: null,
-  servicesDiscountBp: null,
-  productsDiscountBp: null,
-  servicesDiscountSource: null,
-  productsDiscountSource: null,
-  levelName: null,
-};
 
 /** Discount of a promotion on a list price, rounded down like the engine does; minor units. */
 export function promotionDiscount(
@@ -38,12 +28,7 @@ export function promotionDiscount(
   listPrice: number,
   roundingStep: number,
 ): number {
-  return discountOn(
-    entry,
-    listPrice,
-    listPrice - entry.value,
-    roundingStep,
-  );
+  return discountOn(entry, listPrice, listPrice - entry.value, roundingStep);
 }
 
 /**
@@ -115,7 +100,10 @@ function hourlyDiscount(
         serviceId: item.serviceId,
         staffId: item.staffId,
         customPrice: null,
-        span: { startMs, endMs: startMs + item.serviceDuration * MS_PER_MINUTE },
+        span: {
+          startMs,
+          endMs: startMs + item.serviceDuration * MS_PER_MINUTE,
+        },
       },
     ],
     visit: {
@@ -185,11 +173,7 @@ export function promotionMatches(
       ) !== null
     )
       continue;
-    if (
-      promotion.minDurationMinutes !== null &&
-      item.serviceDuration < promotion.minDurationMinutes
-    )
-      continue;
+    if (rule.promotion?.durationReason(item.serviceDuration) != null) continue;
     if (book.hasService(item.serviceId) && book.isHourly(item.serviceId)) {
       const amount = hourlyDiscount(book, draft.id, item, timezone);
       if (amount === 0) continue;

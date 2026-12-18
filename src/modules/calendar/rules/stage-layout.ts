@@ -28,7 +28,7 @@ export function stageLayout(lines: readonly StageLine[]): StageLayout {
 }
 
 /** Minutes a line takes before the next stage: the service and the whole buffer. */
-export function lineLength(line: StageLine): number {
+function lineLength(line: StageLine): number {
   return line.serviceMinutes + line.bufferMinutes;
 }
 

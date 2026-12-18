@@ -64,7 +64,7 @@ export function parseDurationCell(text: string): number | null | undefined {
 }
 
 /** The «Почасовая» cell: true for «да», false for empty or «нет», undefined for anything else. */
-export function parseHourlyCell(text: string): boolean | undefined {
+function parseHourlyCell(text: string): boolean | undefined {
   const value = normalizeName(text);
   if (HOURLY_YES.has(value)) return true;
   return HOURLY_NO.has(value) ? false : undefined;

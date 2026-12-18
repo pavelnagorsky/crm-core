@@ -24,17 +24,7 @@ import { SubjectFacts } from '../interfaces/subject-facts.interface.js';
 import type { PricingFacade } from '../pricing.facade.js';
 import { PricingContextService } from '../services/pricing-context.service.js';
 import { PricingSnapshotService } from '../services/pricing-snapshot.service.js';
-
-const UNKNOWN_CLIENT: QuoteClient = {
-  known: false,
-  isNew: false,
-  birthday: null,
-  servicesDiscountBp: null,
-  productsDiscountBp: null,
-  servicesDiscountSource: null,
-  productsDiscountSource: null,
-  levelName: null,
-};
+import { UNKNOWN_CLIENT } from '../engine/constants/unknown-client.constants.js';
 
 /** Shared by the sessions of one request that price from the same snapshot (forSubject). */
 type BookHolder = { loaded?: Promise<LoadedPriceBook> };
@@ -304,7 +294,11 @@ function bestClientDiscount(
   personalBp: number | null,
   levelBp: number | null,
 ): { bp: number | null; source: ClientDiscountSource | null } {
-  if (levelBp !== null && levelBp > 0 && (personalBp === null || levelBp > personalBp))
+  if (
+    levelBp !== null &&
+    levelBp > 0 &&
+    (personalBp === null || levelBp > personalBp)
+  )
     return { bp: levelBp, source: ClientDiscountSource.LEVEL };
   return personalBp === null
     ? { bp: null, source: null }

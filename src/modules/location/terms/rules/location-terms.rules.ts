@@ -6,7 +6,7 @@ import { LocationTerms } from '../interfaces/location-terms.interface.js';
 import { TermForms } from '../interfaces/term-forms.interface.js';
 
 /** Words of a location without a business type. */
-export const DEFAULT_TERMS: BusinessTypeTerms = {
+const DEFAULT_TERMS: BusinessTypeTerms = {
   person: PersonTerm.MASTER,
   resource: ResourceTerm.CABINET,
 };

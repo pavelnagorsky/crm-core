@@ -5,7 +5,7 @@ import {
 } from '../constants/line-duration.constants.js';
 import { ServiceDuration } from '../interfaces/service-duration.interface.js';
 
-export const SERVICE_DURATION_STEPS = [15, 30, 60] as const;
+const SERVICE_DURATION_STEPS = [15, 30, 60] as const;
 
 /**
  * The length fields of a service (docs/resources-rental-tech.md, section 2). FIXED has no grid.

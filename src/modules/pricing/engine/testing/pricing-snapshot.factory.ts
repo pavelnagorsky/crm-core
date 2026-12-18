@@ -16,6 +16,7 @@ import { PricingStaffEntry } from '../interfaces/pricing-staff-entry.interface.j
 import { QuoteLineRequest } from '../interfaces/quote-line-request.interface.js';
 import { VisitTime } from '../interfaces/visit-time.interface.js';
 import { PricingSnapshotOptions } from './interfaces/pricing-snapshot-options.interface.js';
+import { UNKNOWN_CLIENT } from '../constants/unknown-client.constants.js';
 
 /** Catalog prices in minor units: cut 60.00, color 90.00, wash 15.00. */
 export const DEFAULT_SERVICE_PRICES: Readonly<Record<string, number>> = {
@@ -188,22 +189,15 @@ export function promotionRule(
  * Online context of an unknown client, priced at 2026-11-23 09:00 UTC (location today
  * 2026-11-23), the visit start unknown; override any field.
  */
-export function quoteContext(overrides: Partial<QuoteContext> = {}): QuoteContext {
+export function quoteContext(
+  overrides: Partial<QuoteContext> = {},
+): QuoteContext {
   return {
     channel: PromotionChannel.ONLINE,
     nowMs: Date.UTC(2026, 10, 23, 9, 0),
     today: '2026-11-23',
     visitStartMs: null,
-    client: {
-      known: false,
-      isNew: false,
-      birthday: null,
-      servicesDiscountBp: null,
-      productsDiscountBp: null,
-      servicesDiscountSource: null,
-      productsDiscountSource: null,
-      levelName: null,
-    },
+    client: UNKNOWN_CLIENT,
     promoCode: null,
     usage: {},
     ...overrides,
