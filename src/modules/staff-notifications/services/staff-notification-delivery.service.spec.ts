@@ -30,6 +30,7 @@ const current: StaffNoticeBooking = {
       staffUserId: 'olga',
       serviceId: 'haircut',
       serviceTitle: 'Стрижка',
+      stage: 0,
     },
   ],
 };

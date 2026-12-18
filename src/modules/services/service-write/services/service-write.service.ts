@@ -109,6 +109,9 @@ export class ServiceWriteService {
             ...(created.imageFile?.fileName
               ? { imageName: created.imageFile.fileName }
               : {}),
+            ...((created.maxPartySize ?? 1) > 1 && {
+              maxPartySize: created.maxPartySize ?? 1,
+            }),
           },
         },
       });

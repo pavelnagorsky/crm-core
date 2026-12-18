@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingNotificationData } from '../../notifications/interfaces/booking-notification-data.interface.js';
 import { BookingPriceChange } from '../../notifications/interfaces/booking-price-change.interface.js';
-import { groupLinesForText } from './booking-lines-text.rules.js';
+import { groupLinesForText } from '../../bookings/rules/booking-lines-text.rules.js';
 import { NoticeBookingItem } from '../interfaces/notice-booking-item.interface.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 

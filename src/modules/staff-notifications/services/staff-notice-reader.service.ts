@@ -38,6 +38,7 @@ export class StaffNoticeReader {
         staffUserId: item.staffUserId,
         serviceId: item.serviceId,
         serviceTitle: item.serviceTitle,
+        stage: item.stage,
       })),
     };
   }

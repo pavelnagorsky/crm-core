@@ -110,6 +110,7 @@ export class ServiceBundleWriteService {
                   fixedPrice: MoneyUtils.format(created.fixedPrice),
                   currency,
                 }),
+            ...((created.people ?? 1) > 1 && { people: created.people ?? 1 }),
           },
         },
       });

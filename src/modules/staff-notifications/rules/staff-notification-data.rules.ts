@@ -1,3 +1,4 @@
+import { groupLinesForText } from '../../bookings/rules/booking-lines-text.rules.js';
 import { StaffNotificationLinkType } from '../enums/staff-notification-link-type.enum.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
 import { StaffNotificationBookingData } from '../interfaces/staff-notification-booking-data.interface.js';
@@ -30,8 +31,8 @@ export function visitFields(booking: StaffNoticeBooking): {
       booking.clientFirstName,
       booking.clientLastName,
     ),
-    serviceTitle:
-      unique(booking.items.map((item) => item.serviceTitle)).join(', ') || null,
+    // A company: «Маникюр · 2 человека».
+    serviceTitle: groupLinesForText(booking.items).join(', ') || null,
     staffName:
       unique(booking.items.map((item) => item.staffName)).join(', ') || null,
     startAt: booking.startAt.toISOString(),

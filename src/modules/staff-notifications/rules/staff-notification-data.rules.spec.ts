@@ -37,6 +37,7 @@ describe('bookingData', () => {
               staffUserId: 'olga',
               serviceId: 'a',
               serviceTitle: 'Стрижка',
+              stage: 0,
             },
             {
               staffId: 's1',
@@ -44,6 +45,7 @@ describe('bookingData', () => {
               staffUserId: 'olga',
               serviceId: 'b',
               serviceTitle: 'Укладка',
+              stage: 1,
             },
           ],
         },
@@ -58,6 +60,29 @@ describe('bookingData', () => {
       endAt: '2026-12-05T11:00:00.000Z',
       previousStartAt: '2026-12-05T09:00:00.000Z',
     });
+  });
+  it('names the people of a company next to the service', () => {
+    const line = (staffId: string) => ({
+      staffId,
+      staffName: staffId,
+      staffUserId: null,
+      serviceId: 'a',
+      serviceTitle: 'Маникюр',
+      stage: 0,
+    });
+    expect(
+      bookingData(StaffNotificationKind.BOOKING_CREATED, {
+        id: 'b1',
+        locationId: 'loc',
+        status: BookingStatus.CONFIRMED,
+        deleted: false,
+        startAt: new Date('2026-12-05T10:00:00Z'),
+        endAt: new Date('2026-12-05T11:00:00Z'),
+        clientFirstName: 'Анна',
+        clientLastName: 'Козлова',
+        items: [line('Ольга'), line('Ирина')],
+      }).serviceTitle,
+    ).toBe('Маникюр · 2 человека');
   });
 });
 

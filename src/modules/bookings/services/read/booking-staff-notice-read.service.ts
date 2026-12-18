@@ -26,6 +26,7 @@ export class BookingStaffNoticeReadService {
             staffName: true,
             serviceId: true,
             serviceTitle: true,
+            stage: true,
             staff: { select: { userId: true } },
           },
           orderBy: { sortOrder: 'asc' },

@@ -135,6 +135,7 @@ describe('changeSnapshot and sameForStaff', () => {
         staffUserId: 'olga',
         serviceId: 'haircut',
         serviceTitle: 'Стрижка',
+        stage: 0,
       },
     ],
   };

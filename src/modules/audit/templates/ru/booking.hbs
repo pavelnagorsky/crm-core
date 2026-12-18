@@ -1,10 +1,10 @@
 {{#if (eq eventType "BOOKING_CREATED")}}
 <p>Запись{{#if payload.number}} №{{payload.number}}{{/if}} создана</p>
 {{#if payload.items}}
-<p>{{#if payload.bundleTitle}}{{payload.bundleTitle}}, {{/if}}{{formatPeriod payload.startTime payload.endTime}}, {{money payload.totalPrice}}{{#if payload.channel}}, {{t "bookingChannel" payload.channel}}{{/if}}{{#if payload.executionMode}}, {{t "executionMode" payload.executionMode}}{{/if}}</p>
+<p>{{#if payload.bundleTitle}}{{payload.bundleTitle}}, {{/if}}{{formatPeriod payload.startTime payload.endTime}}, {{money payload.totalPrice}}{{#if payload.channel}}, {{t "bookingChannel" payload.channel}}{{/if}}{{#if payload.partySize}}, {{payload.partySize}} чел.{{/if}}</p>
 <ul>
   {{#each payload.items}}
-  <li>{{serviceName}}, {{staffName}}, {{money price}}</li>
+  <li>{{serviceName}}{{#if guest}} (гость){{/if}}, {{staffName}}, {{money price}}</li>
   {{/each}}
 </ul>
 {{else}}

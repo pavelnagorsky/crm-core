@@ -22,6 +22,7 @@ function notice(status: BookingStatus): StaffNoticeBooking {
         staffUserId: 'u1',
         serviceId: 'sv1',
         serviceTitle: 'Стрижка',
+        stage: 0,
       },
     ],
   };

@@ -16,5 +16,6 @@ export interface BookingStaffNoticeRow {
     staffUserId: string | null;
     serviceId: string;
     serviceTitle: string;
+    stage: number;
   }[];
 }

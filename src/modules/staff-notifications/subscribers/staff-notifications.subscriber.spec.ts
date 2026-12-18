@@ -34,6 +34,7 @@ function booking(staffUserId: string | null): StaffNoticeBooking {
         staffUserId,
         serviceId: 'haircut',
         serviceTitle: 'Стрижка',
+        stage: 0,
       },
     ],
   };

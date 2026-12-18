@@ -5,4 +5,6 @@ export interface ServiceCreatedPayload {
   currency: string;
   categoryName?: string;
   imageName?: string;
+  /** Up to how many people at once; absent for one. */
+  maxPartySize?: number;
 }

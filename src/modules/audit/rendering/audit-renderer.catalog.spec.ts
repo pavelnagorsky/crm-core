@@ -75,7 +75,7 @@ describe('AuditRenderer catalog and booking labels', () => {
     expect(html).toContain('8 дек. 2026, 14:00');
   });
 
-  it('renders a multi-service booking with source, mode and bundle', () => {
+  it('renders a company booking with source, people, guests and bundle', () => {
     const html = renderer.render(
       log({
         entityType: AuditEntity.BOOKING,
@@ -84,14 +84,19 @@ describe('AuditRenderer catalog and booking labels', () => {
           bundleTitle: 'Комплекс',
           items: [
             { serviceName: 'Стрижка', staffName: 'Анна', price: '50.00' },
-            { serviceName: 'Окрашивание', staffName: 'Борис', price: '80.00' },
+            {
+              serviceName: 'Окрашивание',
+              staffName: 'Борис',
+              price: '80.00',
+              guest: true,
+            },
           ],
           startTime: '2026-09-20T07:00:00.000Z',
           endTime: '2026-09-20T09:00:00.000Z',
           totalPrice: '130.00',
           currency: 'BYN',
           channel: 'MANUAL',
-          executionMode: 'PARALLEL',
+          partySize: 2,
         },
       }),
     );
@@ -99,9 +104,9 @@ describe('AuditRenderer catalog and booking labels', () => {
     expect(html).toContain('Комплекс');
     expect(html).toContain('20 сент. 2026, 07:00-09:00, 130,00 BYN');
     expect(html).toContain('Вручную');
-    expect(html).toContain('Одновременно');
+    expect(html).toContain('2 чел.');
     expect(html).toContain('Стрижка, Анна, 50,00 BYN');
-    expect(html).toContain('Окрашивание, Борис, 80,00 BYN');
+    expect(html).toContain('Окрашивание (гость), Борис, 80,00 BYN');
   });
 
   it('keeps rendering a legacy single-service booking', () => {

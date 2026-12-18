@@ -5,4 +5,6 @@ export interface ServiceBundleCreatedPayload {
   itemTitles: string;
   fixedPrice?: string;
   currency?: string;
+  /** For how many people; absent for one. */
+  people?: number;
 }
