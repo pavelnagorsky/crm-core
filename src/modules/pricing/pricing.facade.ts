@@ -233,14 +233,9 @@ export class PricingFacade {
         code: ErrorCode.BOOKING_BUNDLE_NOT_FOUND,
         status: HttpStatus.NOT_FOUND,
       };
-    // Bundle lines are the bundle items, each service once. The caller read the bundle
-    // separately: if its services differ, the bundle was edited in between.
-    const bundleServiceIds = new Set(bundle.serviceIds);
-    if (
-      serviceIds.length !== bundleServiceIds.size ||
-      new Set(serviceIds).size !== bundleServiceIds.size ||
-      serviceIds.some((serviceId) => !bundleServiceIds.has(serviceId))
-    )
+    // Bundle lines are the bundle items, each service once per person. The caller read the
+    // bundle separately: if its services differ, the bundle was edited in between.
+    if (!isBundleLines(bundle.serviceIds, serviceIds))
       return {
         code: ErrorCode.BOOKING_BUNDLE_CHANGED,
         status: HttpStatus.CONFLICT,
@@ -482,4 +477,19 @@ export class PricingFacade {
       amount: MoneyUtils.fromMinor(adjustment.amount),
     };
   }
+}
+
+/** Every bundle service the same number of times (once per person), and nothing else. */
+function isBundleLines(
+  bundleServiceIds: readonly string[],
+  serviceIds: readonly string[],
+): boolean {
+  const counts = new Map(bundleServiceIds.map((id) => [id, 0]));
+  for (const serviceId of serviceIds) {
+    const count = counts.get(serviceId);
+    if (count === undefined) return false;
+    counts.set(serviceId, count + 1);
+  }
+  const people = new Set(counts.values());
+  return people.size === 1 && !people.has(0);
 }

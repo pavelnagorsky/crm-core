@@ -259,6 +259,7 @@ describe('PricingFacade', () => {
     ['an extra item', ['cut', 'color', 'wash']],
     ['a foreign service', ['cut', 'wash']],
     ['a repeated service', ['cut', 'cut']],
+    ['uneven lines per person', ['cut', 'color', 'cut']],
   ])(
     'answers 409 BOOKING_BUNDLE_CHANGED for bundle lines with %s',
     async (_case, serviceIds) => {
@@ -282,6 +283,20 @@ describe('PricingFacade', () => {
       expect(error.getStatus()).toBe(HttpStatus.CONFLICT);
     },
   );
+
+  it('accepts bundle lines once per person for a company', async () => {
+    const { facade } = pricingFacade();
+    const { lines } = await quoteServices(facade, 
+      'location',
+      {
+        bundleId: 'fixed-bundle',
+        lines: [line('cut'), line('color'), line('cut'), line('color')],
+        visit: null,
+      },
+      ReadConsistency.FRESH,
+    );
+    expect(lines).toHaveLength(4);
+  });
 
   it('prices bundle lines in the caller order: item order is not part of the check', async () => {
     const { facade } = pricingFacade();
