@@ -6,11 +6,11 @@ import { bookingItemPrices } from '../testing/factories/booking-item-prices.fact
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import {
   addedItemStaffId,
-  ComposedAddition,
   composeBookingItems,
-  CompositionLayout,
   isNewItem,
 } from './booking-composition.rules.js';
+import { ComposedAddition } from '../interfaces/composed-addition.interface.js';
+import { CompositionLayout } from '../interfaces/composition-layout.interface.js';
 
 const START = new Date('2026-09-24T10:00:00Z');
 const at = (minutes: number) => new Date(START.getTime() + minutes * 60_000);

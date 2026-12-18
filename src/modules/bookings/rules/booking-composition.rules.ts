@@ -7,7 +7,9 @@ import { stageIntervals } from '../../calendar/rules/stage-layout.js';
 import { LineTiming } from '../../calendar/interfaces/line-timing.interface.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
-import { BookingServiceSnapshot } from '../interfaces/booking-service-snapshot.interface.js';
+import { BookingComposition } from '../interfaces/booking-composition.interface.js';
+import { ComposedAddition } from '../interfaces/composed-addition.interface.js';
+import { CompositionLayout } from '../interfaces/composition-layout.interface.js';
 
 type Item = BookingWithItems['items'][number];
 
@@ -16,47 +18,6 @@ export const NEW_ITEM_ID_PREFIX = 'new:';
 
 export function isNewItem(item: Pick<Item, 'id'>): boolean {
   return item.id.startsWith(NEW_ITEM_ID_PREFIX);
-}
-
-/** A service the edit adds, with the staff member who performs it; `durationMinutes` is the chosen length. */
-export interface ComposedAddition {
-  service: BookingServiceSnapshot;
-  staffId: string;
-  staffName: string;
-  staffKind: StaffKind;
-  /** Guests on the line (docs/resources-rental-tech.md, 6). */
-  people: number;
-  /** A saved stage the line joins («+ Ещё стол»): it starts with that stage; null - a new stage after the last. */
-  stage: number | null;
-}
-
-/** The services of a booking after an edit adds and removes some (R13). */
-export interface BookingComposition {
-  /** Kept items, then added ones (ids with NEW_ITEM_ID_PREFIX), in visit order and times. */
-  items: Item[];
-  removedIds: string[];
-  /** The bundle after the edit: null when one of its services was removed. */
-  bundleId: string | null;
-  /** A bundle fell apart: its kept services go by regular prices. */
-  dissolved: boolean;
-  /** Items that need prices: the added ones and the kept services of a dissolved bundle. */
-  pricedIds: Set<string>;
-  /** Kept items added to the bundle before: separate services of a visit without a bundle now. */
-  unbundledIds: string[];
-  /** Every item of the result: its service and buffer, null for a custom time line (it keeps its interval). */
-  timings: Map<string, LineTiming | null>;
-}
-
-/**
- * How the lines of a booking are laid (docs/resources-rental-tech.md, 5.1): the timing of every saved item
- * (null for a custom time booking) and the new lengths and guests the edit gives some of them.
- */
-export interface CompositionLayout {
-  timings: ReadonlyMap<string, LineTiming | null>;
-  /** Item id -> the new service length; an item whose length does not change is not here. */
-  durations: ReadonlyMap<string, number>;
-  /** Item id -> the new guests of a resource line; an item whose guests do not change is not here. */
-  people: ReadonlyMap<string, number>;
 }
 
 /** The edit changes the services of the booking, the length of a line or its guests. */
@@ -130,35 +91,9 @@ export function composeBookingItems(
   layout: CompositionLayout,
 ): BookingComposition {
   assertCompositionAllowed(old);
-  const known = new Map(old.items.map((item) => [item.id, item]));
-  for (const id of removeItemIds) {
-    const item = known.get(id);
-    if (!item)
-      throw new AppException(
-        ErrorCode.BOOKING_ITEM_NOT_FOUND,
-        HttpStatus.NOT_FOUND,
-      );
-    if (old.status === BookingStatus.COMPLETED && item.abonementCounterId)
-      throw new AppException(
-        ErrorCode.BOOKING_ITEM_ON_ABONEMENT,
-        HttpStatus.CONFLICT,
-      );
-  }
+  assertRemovable(old, removeItemIds);
   const removed = new Set(removeItemIds);
-  const kept = old.items
-    .filter((item) => !removed.has(item.id))
-    .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map((item) => {
-      const minutes = layout.durations.get(item.id);
-      const people = layout.people.get(item.id);
-      if (minutes === undefined && people === undefined) return item;
-      return {
-        ...item,
-        ...(minutes !== undefined && { serviceDuration: minutes }),
-        ...(people !== undefined && { people }),
-        customPrice: null,
-      };
-    });
+  const kept = keptItems(old, removed, layout);
   if (kept.length + additions.length === 0)
     throw new AppException(
       ErrorCode.BOOKING_ITEMS_REQUIRED,
@@ -175,24 +110,131 @@ export function composeBookingItems(
     (max, item) => Math.max(max, item.sortOrder),
     -1,
   );
-  const additionTiming = (addition: ComposedAddition): LineTiming | null =>
-    old.isCustomTime
-      ? null
-      : {
-          serviceMinutes: addition.service.durationMinutes,
-          bufferMinutes: addition.service.bufferMinutes,
-        };
-  const additionSpan = (addition: ComposedAddition) =>
-    (addition.service.durationMinutes + addition.service.bufferMinutes) *
-    60_000;
   const place = (index: number) => ({
     id: `${NEW_ITEM_ID_PREFIX}${index}`,
     sortOrder: lastOrder + 1 + index,
     outsideBundle: bundleId !== null,
   });
 
-  // Lines joining a saved stage are laid out with it: a longer one moves the stages after it.
-  const joined = additions.flatMap((addition, index): Item[] => {
+  const joined = joinedAdditions(old, kept, additions, place);
+  const timingsById = new Map<string, LineTiming | null>([
+    ...layout.timings,
+    ...additions.map((addition, index): [string, LineTiming | null] => [
+      `${NEW_ITEM_ID_PREFIX}${index}`,
+      additionTiming(old, addition),
+    ]),
+  ]);
+  const laidOut =
+    removed.size === 0 && layout.durations.size === 0 && joined.length === 0
+      ? kept
+      : closeUp([...kept, ...joined], old.startAt, {
+          ...layout,
+          timings: timingsById,
+        });
+  const added = [
+    ...laidOut.filter(isNewItem),
+    ...appendedAdditions(old, laidOut, additions, place),
+  ];
+  const keptOut = laidOut.filter((item) => !isNewItem(item));
+
+  return {
+    items: [
+      ...keptOut.map((item) =>
+        bundleId === null && item.outsideBundle
+          ? { ...item, outsideBundle: false }
+          : item,
+      ),
+      ...added.sort((a, b) => a.sortOrder - b.sortOrder),
+    ],
+    removedIds: [...removed],
+    bundleId,
+    dissolved,
+    pricedIds: pricedItemIds(added, keptOut, layout, dissolved),
+    unbundledIds:
+      bundleId === null
+        ? keptOut.filter((item) => item.outsideBundle).map((item) => item.id)
+        : [],
+    timings: compositionTimings(keptOut, added, layout, timingsById),
+  };
+}
+
+/** Where an added line goes before it is laid out: its id, order and bundle flag. */
+type AdditionPlace = (
+  index: number,
+) => Pick<Item, 'id' | 'sortOrder' | 'outsideBundle'>;
+
+/** 404 for an unknown item; a COMPLETED item written off an abonement must be taken back first. */
+function assertRemovable(
+  old: BookingWithItems,
+  removeItemIds: readonly string[],
+): void {
+  const known = new Map(old.items.map((item) => [item.id, item]));
+  for (const id of removeItemIds) {
+    const item = known.get(id);
+    if (!item)
+      throw new AppException(
+        ErrorCode.BOOKING_ITEM_NOT_FOUND,
+        HttpStatus.NOT_FOUND,
+      );
+    if (old.status === BookingStatus.COMPLETED && item.abonementCounterId)
+      throw new AppException(
+        ErrorCode.BOOKING_ITEM_ON_ABONEMENT,
+        HttpStatus.CONFLICT,
+      );
+  }
+}
+
+/** The items that stay, in order; one with a new length or guests loses its custom price. */
+function keptItems(
+  old: BookingWithItems,
+  removed: ReadonlySet<string>,
+  layout: CompositionLayout,
+): Item[] {
+  return old.items
+    .filter((item) => !removed.has(item.id))
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((item) => {
+      const minutes = layout.durations.get(item.id);
+      const people = layout.people.get(item.id);
+      if (minutes === undefined && people === undefined) return item;
+      return {
+        ...item,
+        ...(minutes !== undefined && { serviceDuration: minutes }),
+        ...(people !== undefined && { people }),
+        customPrice: null,
+      };
+    });
+}
+
+function additionTiming(
+  old: BookingWithItems,
+  addition: ComposedAddition,
+): LineTiming | null {
+  return old.isCustomTime
+    ? null
+    : {
+        serviceMinutes: addition.service.durationMinutes,
+        bufferMinutes: addition.service.bufferMinutes,
+      };
+}
+
+function additionSpanMs(addition: ComposedAddition): number {
+  return (
+    (addition.service.durationMinutes + addition.service.bufferMinutes) * 60_000
+  );
+}
+
+/**
+ * Lines joining a saved stage, laid out with it: a longer one moves the stages after it. A place of a resource is the
+ * contact's; another line of a person's service in the stage is a guest.
+ */
+function joinedAdditions(
+  old: BookingWithItems,
+  kept: readonly Item[],
+  additions: readonly ComposedAddition[],
+  place: AdditionPlace,
+): Item[] {
+  return additions.flatMap((addition, index): Item[] => {
     if (addition.stage === null) return [];
     const stage = addition.stage;
     if (!kept.some((item) => item.stage === stage))
@@ -213,34 +255,29 @@ export function composeBookingItems(
                 personGroup({ serviceId: addition.service.id, stage }),
           ),
         startAt: old.startAt,
-        endAt: new Date(old.startAt.getTime() + additionSpan(addition)),
+        endAt: new Date(old.startAt.getTime() + additionSpanMs(addition)),
       }),
     ];
   });
-  const timingsById = new Map<string, LineTiming | null>([
-    ...layout.timings,
-    ...additions.map((addition, index): [string, LineTiming | null] => [
-      `${NEW_ITEM_ID_PREFIX}${index}`,
-      additionTiming(addition),
-    ]),
-  ]);
-  const laidOut =
-    removed.size === 0 && layout.durations.size === 0 && joined.length === 0
-      ? kept
-      : closeUp([...kept, ...joined], old.startAt, {
-          ...layout,
-          timings: timingsById,
-        });
+}
+
+/** Lines without a stage: new stages one after another from the end of the visit. */
+function appendedAdditions(
+  old: BookingWithItems,
+  laidOut: readonly Item[],
+  additions: readonly ComposedAddition[],
+  place: AdditionPlace,
+): Item[] {
   let cursor = laidOut.reduce(
     (latest, item) => (item.endAt > latest ? item.endAt : latest),
     old.startAt,
   );
   let nextStage =
     laidOut.reduce((max, item) => Math.max(max, item.stage), -1) + 1;
-  const appended = additions.flatMap((addition, index): Item[] => {
+  return additions.flatMap((addition, index): Item[] => {
     if (addition.stage !== null) return [];
     const startAt = cursor;
-    const endAt = new Date(startAt.getTime() + additionSpan(addition));
+    const endAt = new Date(startAt.getTime() + additionSpanMs(addition));
     cursor = endAt;
     return [
       newItem(old, addition, {
@@ -252,18 +289,16 @@ export function composeBookingItems(
       }),
     ];
   });
-  const added = [...laidOut.filter(isNewItem), ...appended];
-  const keptOut = laidOut.filter((item) => !isNewItem(item));
+}
 
-  const items = [
-    ...keptOut.map((item) =>
-      bundleId === null && item.outsideBundle
-        ? { ...item, outsideBundle: false }
-        : item,
-    ),
-    ...added.sort((a, b) => a.sortOrder - b.sortOrder),
-  ];
-  const timings = new Map<string, LineTiming | null>([
+/** The timing of every item of the result: a kept one with its new length, an added one as laid out. */
+function compositionTimings(
+  keptOut: readonly Item[],
+  added: readonly Item[],
+  layout: CompositionLayout,
+  timingsById: ReadonlyMap<string, LineTiming | null>,
+): Map<string, LineTiming | null> {
+  return new Map<string, LineTiming | null>([
     ...keptOut.map((item): [string, LineTiming | null] => {
       const timing = layout.timings.get(item.id) ?? null;
       return [
@@ -276,7 +311,16 @@ export function composeBookingItems(
       timingsById.get(item.id) ?? null,
     ]),
   ]);
-  const pricedIds = new Set([
+}
+
+/** Items that need prices: added ones, new lengths and guests, the kept services of a dissolved bundle. */
+function pricedItemIds(
+  added: readonly Item[],
+  keptOut: readonly Item[],
+  layout: CompositionLayout,
+  dissolved: boolean,
+): Set<string> {
+  return new Set([
     ...added.map((item) => item.id),
     ...layout.durations.keys(),
     ...layout.people.keys(),
@@ -284,18 +328,6 @@ export function composeBookingItems(
       ? keptOut.filter((item) => !item.outsideBundle).map((item) => item.id)
       : []),
   ]);
-  return {
-    items,
-    removedIds: [...removed],
-    bundleId,
-    dissolved,
-    pricedIds,
-    unbundledIds:
-      bundleId === null
-        ? keptOut.filter((item) => item.outsideBundle).map((item) => item.id)
-        : [],
-    timings,
-  };
 }
 
 /**

@@ -40,10 +40,8 @@ import {
   storedAbonement,
 } from '../../rules/booking-abonement-choice.rules.js';
 import { BookingAbonementService } from '../booking-abonement.service.js';
-import {
-  BookingComposition,
-  isNewItem,
-} from '../../rules/booking-composition.rules.js';
+import { isNewItem } from '../../rules/booking-composition.rules.js';
+import { BookingComposition } from '../../interfaces/booking-composition.interface.js';
 
 /** A visit that is over keeps its prices and its abonements. */
 const FINISHED: readonly string[] = [

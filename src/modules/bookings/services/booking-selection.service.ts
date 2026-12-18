@@ -36,6 +36,8 @@ import { PricingMode } from '../../pricing/enums/pricing-mode.enum.js';
 import { QuoteSubjectKind } from '../../pricing/enums/quote-subject-kind.enum.js';
 import { PricingFacade } from '../../pricing/pricing.facade.js';
 import { PricingSession } from '../../pricing/session/pricing-session.js';
+import { ServicePriceRequest } from '../../pricing/interfaces/service-price-request.interface.js';
+import { ServicePriceQuote } from '../../pricing/interfaces/service-price-quote.interface.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import { BookingPricingRequestDto } from '../dto/booking-pricing-request.dto.js';
 import { ManualBookingItemDto } from '../dto/manual-booking-item.dto.js';
@@ -220,52 +222,75 @@ export class BookingSelectionService {
     cabinet: boolean,
   ): Promise<ResolvedBookingSelection> {
     assertSingleSelectionKind(dto);
-    const channel: LineDurationChannel = cabinet ? LineDurationChannel.CABINET : LineDurationChannel.ONLINE;
-    if (dto.bundleId) {
-      const bundle = await this.serviceCatalog.resolveBundleForBooking(
-        locationId,
-        dto.bundleId,
-      );
-      if (bundle.items.length === 0)
-        throw new AppException(
-          ErrorCode.BOOKING_SERVICE_NOT_FOUND,
-          HttpStatus.NOT_FOUND,
-        );
-      const lines = planLines({
-        services: bundle.items.map((item) => item.service),
-        bundle: {
-          people: bundle.people,
-          together:
-            bundle.executionMode === PrismaBookingExecutionMode.PARALLEL,
-        },
-        partySize: dto.partySize,
-        cabinet,
-      });
-      // A bundle holds no hourly service: any length named for it is an error.
-      chosenDurations(
-        new Map(bundle.items.map((item) => [item.service.id, item.service])),
-        this.requestedDurations(dto),
-        channel,
-      );
-      return {
-        bundleId: bundle.id,
-        bundleTitle: bundle.title,
-        services: lines.map((line) => {
-          const { service } = bundle.items[line.service];
-          return {
-            id: service.id,
-            title: service.title,
-            durationMode: service.durationMode,
-            durationMinutes: lineDuration(service, undefined, channel),
-            bufferMinutes: service.bufferMinutes,
-            stage: line.stage,
-            clientShare: line.clientShare,
-            people: line.people,
-          };
-        }),
-      };
-    }
+    const channel: LineDurationChannel = cabinet
+      ? LineDurationChannel.CABINET
+      : LineDurationChannel.ONLINE;
+    return dto.bundleId
+      ? this.resolveBundle(locationId, dto.bundleId, dto, cabinet, channel)
+      : this.resolveServices(locationId, dto, cabinet, channel);
+  }
 
+  /** A bundle laid out by `planLines` for the party: its services with their stages and guests. */
+  private async resolveBundle(
+    locationId: string,
+    bundleId: string,
+    dto: BookingSelectionRequest,
+    cabinet: boolean,
+    channel: LineDurationChannel,
+  ): Promise<ResolvedBookingSelection> {
+    const bundle = await this.serviceCatalog.resolveBundleForBooking(
+      locationId,
+      bundleId,
+    );
+    if (bundle.items.length === 0)
+      throw new AppException(
+        ErrorCode.BOOKING_SERVICE_NOT_FOUND,
+        HttpStatus.NOT_FOUND,
+      );
+    const lines = planLines({
+      services: bundle.items.map((item) => item.service),
+      bundle: {
+        people: bundle.people,
+        together: bundle.executionMode === PrismaBookingExecutionMode.PARALLEL,
+      },
+      partySize: dto.partySize,
+      cabinet,
+    });
+    // A bundle holds no hourly service: any length named for it is an error.
+    chosenDurations(
+      new Map(bundle.items.map((item) => [item.service.id, item.service])),
+      this.requestedDurations(dto),
+      channel,
+    );
+    return {
+      bundleId: bundle.id,
+      bundleTitle: bundle.title,
+      services: lines.map((line) => {
+        const { service } = bundle.items[line.service];
+        return {
+          id: service.id,
+          title: service.title,
+          durationMode: service.durationMode,
+          durationMinutes: lineDuration(service, undefined, channel),
+          bufferMinutes: service.bufferMinutes,
+          stage: line.stage,
+          clientShare: line.clientShare,
+          people: line.people,
+        };
+      }),
+    };
+  }
+
+  /**
+   * Services of the request: the cabinet's explicit lines with their stages and lengths, else the services laid out by
+   * `planLines` for the party with the chosen lengths of hourly ones.
+   */
+  private async resolveServices(
+    locationId: string,
+    dto: BookingSelectionRequest,
+    cabinet: boolean,
+    channel: LineDurationChannel,
+  ): Promise<ResolvedBookingSelection> {
     const manualItems = this.manualItems(dto);
     // Explicit lines carry their people and lengths themselves: a party size or durations with
     // them would be lost.
@@ -477,8 +502,35 @@ export class BookingSelectionService {
     const staffNames = await this.staff.namesByIds(
       [...new Set(team.staffIds)].filter((id): id is string => id !== null),
     );
-    const visit = startAt ? visitTimeAt(startAt, location.timezone) : null;
-    // Hourly lines are priced by their span; stages start as creation lays them.
+    const { lines, promoCode } = await pricing.quoteServices({
+      bundleId: selection.bundleId,
+      lines: this.quoteLines(selection, team.staffIds, manualItems, startAt),
+      visit: startAt ? visitTimeAt(startAt, location.timezone) : null,
+    });
+    const items = selection.services.map((service, index) =>
+      this.previewLine(service, lines[index], access, {
+        staffId: team.staffIds[index],
+        source: team.source[index],
+        names: staffNames,
+      }),
+    );
+    return {
+      lines: items,
+      promoCode,
+      listTotal: lines.reduce(
+        (sum, line) => sum.plus(line.listPrice),
+        new Prisma.Decimal(0),
+      ),
+    };
+  }
+
+  /** The quote input of each service line: hourly lines by their span from the stage starts as creation lays them. */
+  private quoteLines(
+    selection: ResolvedBookingSelection,
+    staffIds: readonly (string | null)[],
+    manualItems: readonly (ManualBookingItemDto | undefined)[],
+    startAt: Date | null,
+  ): ServicePriceRequest['lines'] {
     const starts = startAt
       ? stageIntervals(
           selection.services.map((service) => ({
@@ -490,74 +542,70 @@ export class BookingSelectionService {
           null,
         )
       : null;
-    const { lines, promoCode } = await pricing.quoteServices({
-      bundleId: selection.bundleId,
-      lines: selection.services.map((service, index) => {
-        const customPrice = manualItems[index]?.customPrice;
-        return {
-          serviceId: service.id,
-          staffId: team.staffIds[index],
-          customPrice:
-            customPrice == null ? null : new Prisma.Decimal(customPrice),
-          ...(starts
-            ? {
-                span: lineSpan({
-                  startAt: starts[index].startAt,
-                  serviceDuration: service.durationMinutes,
-                }),
-              }
-            : { minutes: service.durationMinutes }),
-          people: service.people,
-          ...(service.outsideBundle && { outsideBundle: true }),
-          ...(!service.clientShare && { clientShare: false }),
-        };
-      }),
-      visit,
+    return selection.services.map((service, index) => {
+      const customPrice = manualItems[index]?.customPrice;
+      return {
+        serviceId: service.id,
+        staffId: staffIds[index],
+        customPrice:
+          customPrice == null ? null : new Prisma.Decimal(customPrice),
+        ...(starts
+          ? {
+              span: lineSpan({
+                startAt: starts[index].startAt,
+                serviceDuration: service.durationMinutes,
+              }),
+            }
+          : { minutes: service.durationMinutes }),
+        people: service.people,
+        ...(service.outsideBundle && { outsideBundle: true }),
+        ...(!service.clientShare && { clientShare: false }),
+      };
     });
-    const items = selection.services.map(
-      (service, index): BookingPricingLine => {
-        const quantity = new Prisma.Decimal(1);
-        const price = lines[index];
-        const staffId = team.staffIds[index];
-        // Online, a promotion not shown as one is the price itself.
-        const hidden =
-          !access.cabinet &&
-          price.discount !== null &&
-          price.discount.publicTitle === null;
-        return {
-          type: OrderItemType.SERVICE,
-          catalogItemId: service.id,
-          title: service.title,
-          sku: null,
-          unit: null,
-          quantity,
-          ...(hidden
-            ? priceLine(quantity, price.chargedPrice, price.customPrice)
-            : priceLine(
-                quantity,
-                price.listPrice,
-                price.customPrice,
-                price.discountTotal,
-              )),
-          discount: hidden ? null : price.discount,
-          eligible: access.cabinet ? price.eligible : [],
-          ineligible: access.cabinet ? price.ineligible : [],
-          staffId,
-          staffName: staffId ? (staffNames.get(staffId) ?? null) : null,
-          staffSource: staffId ? team.source[index] : null,
-          abonement: price.abonement,
-          abonementOptions: price.abonementOptions,
-          abonementChoice: price.abonementChoice,
-        };
-      },
-    );
+  }
+
+  /** A priced service line of the preview. Online, a promotion not shown as one is the price itself. */
+  private previewLine(
+    service: ResolvedBookingSelection['services'][number],
+    price: ServicePriceQuote['lines'][number],
+    access: BookingPricingAccess,
+    staff: {
+      staffId: string | null;
+      source: BookingLineStaffSource;
+      names: ReadonlyMap<string, string>;
+    },
+  ): BookingPricingLine {
+    const quantity = new Prisma.Decimal(1);
+    const hidden =
+      !access.cabinet &&
+      price.discount !== null &&
+      price.discount.publicTitle === null;
     return {
-      lines: items,
-      promoCode,
-      listTotal: lines.reduce(
-        (sum, line) => sum.plus(line.listPrice),
-        new Prisma.Decimal(0),
-      ),
+      type: OrderItemType.SERVICE,
+      catalogItemId: service.id,
+      title: service.title,
+      sku: null,
+      unit: null,
+      quantity,
+      ...(hidden
+        ? priceLine(quantity, price.chargedPrice, price.customPrice)
+        : priceLine(
+            quantity,
+            price.listPrice,
+            price.customPrice,
+            price.discountTotal,
+          )),
+      discount: hidden ? null : price.discount,
+      eligible: access.cabinet ? price.eligible : [],
+      ineligible: access.cabinet ? price.ineligible : [],
+      staffId: staff.staffId,
+      staffName: staff.staffId
+        ? (staff.names.get(staff.staffId) ?? null)
+        : null,
+      staffSource: staff.staffId ? staff.source : null,
+      abonement: price.abonement,
+      abonementOptions: price.abonementOptions,
+      abonementChoice: price.abonementChoice,
     };
   }
 

@@ -10,10 +10,10 @@ import { AddBookingItemDto } from '../dto/add-booking-item.dto.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import {
   addedItemStaffId,
-  BookingComposition,
-  ComposedAddition,
   composeBookingItems,
 } from '../rules/booking-composition.rules.js';
+import { BookingComposition } from '../interfaces/booking-composition.interface.js';
+import { ComposedAddition } from '../interfaces/composed-addition.interface.js';
 import {
   assertPeopleAllowed,
   chosenDurations,

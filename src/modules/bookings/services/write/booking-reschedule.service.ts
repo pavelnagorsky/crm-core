@@ -31,10 +31,8 @@ import { BookingStatusStepWriter } from './booking-status-step.writer.js';
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
-import {
-  BookingComposition,
-  isNewItem,
-} from '../../rules/booking-composition.rules.js';
+import { isNewItem } from '../../rules/booking-composition.rules.js';
+import { BookingComposition } from '../../interfaces/booking-composition.interface.js';
 
 @Injectable()
 export class BookingRescheduleService {
