@@ -22,6 +22,8 @@ export enum PriceRuleSkipReason {
   LEAD_TIME_TOO_SHORT = 'LEAD_TIME_TOO_SHORT',
   /** Booked earlier than maxLeadMinutes before the visit (or the visit start is unknown). */
   LEAD_TIME_TOO_LONG = 'LEAD_TIME_TOO_LONG',
+  /** The line is shorter than minDurationMinutes (or its length is not known). */
+  DURATION_TOO_SHORT = 'DURATION_TOO_SHORT',
   /**
    * A promotion by client (new client, birthday, a limit per client) on a guest's line of a
    * company booking (QuoteLineRequest.clientShare false): it goes only to the contact's own line.

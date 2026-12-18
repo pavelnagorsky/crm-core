@@ -1,4 +1,4 @@
-import { Prisma, ServiceStatus } from '@prisma/client';
+import { DurationMode, Prisma, ServiceStatus } from '@prisma/client';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -247,6 +247,32 @@ describe('AbonementTemplatesService', () => {
         actor,
       ),
     ).resolves.toBeDefined();
+  });
+
+  it('409 ABONEMENT_HOURLY_SERVICE for an hourly service in a line', async () => {
+    const { db, service } = setup();
+    db.service.findMany.mockResolvedValue([
+      {
+        id: 's1',
+        locationId: 'l1',
+        status: ServiceStatus.ACTIVE,
+        durationMode: DurationMode.RANGE,
+      },
+    ]);
+    expect(
+      await code(
+        service.create(
+          'b1',
+          body({ lines: [{ title: '', serviceIds: ['s1'] }] }),
+          actor,
+        ),
+      ),
+    ).toBe(
+      ErrorCode.ABONEMENT_HOURLY_SERVICE.code,
+    );
+    expect(await code(service.update('b1', 't1', body(), actor))).toBe(
+      ErrorCode.ABONEMENT_HOURLY_SERVICE.code,
+    );
   });
 
   it('update: 409 ABONEMENT_TEMPLATE_MODE_LOCKED for another mode after a sale', async () => {

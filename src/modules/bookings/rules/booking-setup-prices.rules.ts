@@ -25,6 +25,9 @@ import { BookingStaff } from '../../staff/interfaces/booking-staff.interface.js'
  *
  * `listDate` is the day of the catalog (list) prices: the visit date when the setup is for
  * a visit, the location today by default.
+ *
+ * An hourly service (docs/resources-rental-tech.md, 5.3) has prices of an hour: «от» is the lowest
+ * price of an hour in the window, listPrice the base price of an hour.
  */
 export function buildBookingSetupPrices(
   book: PriceBook,

@@ -9,6 +9,7 @@ import { PriceExplainCandidateDto } from './price-explain-candidate.dto.js';
 import { PromoCodeResultDto } from './promo-code-result.dto.js';
 import { PriceExplainLineDto } from './price-explain-line.dto.js';
 import { PriceExplainNotAppliedDto } from './price-explain-not-applied.dto.js';
+import { PriceExplainSegmentDto } from './price-explain-segment.dto.js';
 
 export class PriceExplainResponseDto {
   @ApiProperty({
@@ -52,6 +53,14 @@ export class PriceExplainResponseDto {
   })
   line: PriceExplainLineDto;
 
+  @ApiProperty({
+    type: () => PriceExplainSegmentDto,
+    isArray: true,
+    description:
+      'An hourly service: the parts of the line with their price of an hour; empty for other services, bundles and products.',
+  })
+  segments: PriceExplainSegmentDto[];
+
   @ApiProperty({ type: () => PriceExplainCandidateDto, isArray: true })
   candidates: PriceExplainCandidateDto[];
 
@@ -78,6 +87,7 @@ export class PriceExplainResponseDto {
     dto.levelName = explain.levelName;
     dto.total = minorToApi(explain.total);
     dto.line = PriceExplainLineDto.fromLine(explain.line);
+    dto.segments = explain.segments.map(PriceExplainSegmentDto.fromSegment);
     dto.candidates = explain.candidates.map(
       PriceExplainCandidateDto.fromCandidate,
     );

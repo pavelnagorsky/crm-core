@@ -11,6 +11,7 @@ import { ServicePriceEntry } from '../interfaces/service-price-entry.interface.j
 import { ServiceWithImage } from '../interfaces/service-with-image.interface.js';
 import { ServiceWithStaffCount } from '../interfaces/service-with-staff-count.interface.js';
 import { ServiceMediaCounts } from '../interfaces/service-media-counts.interface.js';
+import { ServiceLineTiming } from '../interfaces/service-line-timing.interface.js';
 
 const serviceViewInclude = {
   imageFile: true,
@@ -37,6 +38,26 @@ export class ServiceReadService {
     });
     if (!service) throw new NotFoundException('Service not found');
     return service;
+  }
+
+  /** Length rules and buffers of services in any status; unknown ids are skipped. */
+  findLineTimings(
+    locationId: string,
+    serviceIds: readonly string[],
+  ): Promise<ServiceLineTiming[]> {
+    if (serviceIds.length === 0) return Promise.resolve([]);
+    return this.db.service.findMany({
+      where: { locationId, id: { in: [...new Set(serviceIds)] } },
+      select: {
+        id: true,
+        durationMode: true,
+        durationMinutes: true,
+        durationMinMinutes: true,
+        durationMaxMinutes: true,
+        durationStepMinutes: true,
+        bufferMinutes: true,
+      },
+    });
   }
 
   listActiveForBooking(locationId: string) {

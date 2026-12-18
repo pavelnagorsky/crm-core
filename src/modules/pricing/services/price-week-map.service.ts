@@ -19,7 +19,8 @@ const MINUTES_PER_HOUR = 60;
 
 /**
  * The week map: for each of 7 days the parts of the day where a visit to one service costs
- * the same, for one staff member, one price level or the base level. A level is priced as a
+ * the same, for one staff member, one price level or the base level. An hourly service shows the
+ * price of an hour. A level is priced as a
  * staff member of that level without personal prices: a synthetic staff entry is added to
  * the snapshot (withLevelScope), so the engine needs no level scope of its own.
  */
@@ -104,6 +105,7 @@ export class PriceWeekMapService {
         dates[0],
         dates[WEEK_DAYS - 1],
       ),
+      hourly: book.isHourly(query.serviceId),
       days,
     };
   }

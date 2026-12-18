@@ -345,6 +345,7 @@ describe('Pricing controllers', () => {
         usageLimitPerClient: null,
         usageLimitPeriod: null,
         minVisitTotal: null,
+        minDurationMinutes: null,
         usageCount: 0,
         conditions: [],
         createdAt: new Date('2026-11-01T10:00:00.000Z'),

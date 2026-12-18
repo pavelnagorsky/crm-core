@@ -19,14 +19,20 @@ export class BookingSlotLockService {
     timezone: string,
     tx: Prisma.TransactionClient,
   ): Promise<void> {
-    // One lock per staff member and day, always in the same order: no deadlock between bookings.
+    // One lock per staff member and every local day the line touches, always in the same
+    // order: no deadlock between bookings.
     const days = [
       ...new Set(
-        items.map((item) =>
-          JSON.stringify([
-            item.staffId,
+        items.flatMap((item) =>
+          TimeUtils.enumerateDates(
             TimeUtils.zonedDateStr(item.startAt, timezone),
-          ]),
+            TimeUtils.zonedDateStr(
+              new Date(
+                Math.max(item.startAt.getTime(), item.endAt.getTime() - 1),
+              ),
+              timezone,
+            ),
+          ).map((date) => JSON.stringify([item.staffId, date])),
         ),
       ),
     ].sort();

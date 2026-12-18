@@ -1,4 +1,4 @@
-import { BusinessType } from '@prisma/client';
+import { BusinessType, StaffKind } from '@prisma/client';
 import { StarterCategoryTemplate } from '../interfaces/starter-category-template.interface.js';
 import { StarterServiceTemplate } from '../interfaces/starter-service-template.interface.js';
 
@@ -11,7 +11,26 @@ function service(
 ): StarterServiceTemplate {
   return {
     title,
+    performerKind: StaffKind.PERSON,
     durationMinutes,
+    prices: { RUB: String(rub), BYN: String(byn), KZT: String(kzt) },
+  };
+}
+
+/** A resource service paid by the hour: the guest picks min-max on the step, the price is per hour. */
+function hourly(
+  title: string,
+  durationMinutes: number,
+  grid: { min: number; max: number; step: number },
+  rub: number,
+  byn: number,
+  kzt: number,
+): StarterServiceTemplate {
+  return {
+    title,
+    performerKind: StaffKind.RESOURCE,
+    durationMinutes,
+    hourly: grid,
     prices: { RUB: String(rub), BYN: String(byn), KZT: String(kzt) },
   };
 }
@@ -204,13 +223,67 @@ export const STARTER_CATALOG = {
   PHOTO_STUDIO: [
     {
       name: 'Аренда студии',
-      services: [service('Аренда студии на час', 60, 2000, 60, 10000)],
+      services: [
+        hourly(
+          'Аренда студии',
+          120,
+          { min: 60, max: 480, step: 60 },
+          2000,
+          60,
+          10000,
+        ),
+      ],
     },
     {
       name: 'Фотосъёмка',
       services: [
         service('Индивидуальная фотосессия', 60, 5000, 150, 25000),
         service('Семейная фотосессия', 60, 6000, 180, 30000),
+      ],
+    },
+  ],
+  BILLIARDS: [
+    {
+      name: 'Бильярд',
+      services: [
+        hourly('Русский бильярд', 120, { min: 60, max: 240, step: 30 }, 1000, 25, 5000),
+        hourly('Пул', 120, { min: 60, max: 240, step: 30 }, 800, 20, 4000),
+      ],
+    },
+  ],
+  KARAOKE: [
+    {
+      name: 'Залы',
+      services: [
+        hourly('Малый зал', 120, { min: 60, max: 360, step: 60 }, 1500, 40, 7000),
+        hourly('Большой зал', 120, { min: 60, max: 360, step: 60 }, 2500, 70, 12000),
+      ],
+    },
+  ],
+  SAUNA: [
+    {
+      name: 'Сауна и баня',
+      services: [
+        hourly('Сауна', 120, { min: 120, max: 480, step: 60 }, 3000, 60, 15000),
+        hourly('Русская баня', 120, { min: 120, max: 480, step: 60 }, 3500, 70, 17000),
+      ],
+    },
+  ],
+  GAMING_CLUB: [
+    {
+      name: 'Игровые места',
+      services: [
+        hourly('Игровое место', 60, { min: 60, max: 480, step: 60 }, 250, 6, 1500),
+        hourly('VIP-место', 60, { min: 60, max: 480, step: 60 }, 400, 10, 2500),
+      ],
+    },
+  ],
+  SPORTS_COURTS: [
+    {
+      name: 'Корты и поля',
+      services: [
+        hourly('Теннисный корт', 60, { min: 60, max: 180, step: 30 }, 1500, 40, 7000),
+        hourly('Футбольное поле', 60, { min: 60, max: 180, step: 30 }, 3000, 80, 15000),
       ],
     },
   ],

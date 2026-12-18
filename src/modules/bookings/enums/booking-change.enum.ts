@@ -7,6 +7,8 @@ export enum BookingChange {
   TIME = 'time',
   STAFF = 'staff',
   SERVICES = 'services',
+  /** The length of a line (an hourly service extended or shortened). */
+  DURATION = 'duration',
   /** Any price layer of an item, its custom price or abonement visit price. */
   PRICE = 'price',
   /** The discount choice of an item or the discounts applied to it. */

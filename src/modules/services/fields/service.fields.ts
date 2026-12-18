@@ -6,6 +6,9 @@ export type ServiceAuditShape = {
   title: Service['title'];
   price: Service['price'];
   durationMinutes: Service['durationMinutes'];
+  durationMinMinutes: Service['durationMinMinutes'];
+  durationMaxMinutes: Service['durationMaxMinutes'];
+  durationStepMinutes: Service['durationStepMinutes'];
   bufferMinutes: Service['bufferMinutes'];
   description: Service['description'];
   status: Service['status'];
@@ -20,6 +23,9 @@ export type ServiceAuditSource = {
   title: string;
   price: Prisma.Decimal;
   durationMinutes: number;
+  durationMinMinutes: number | null;
+  durationMaxMinutes: number | null;
+  durationStepMinutes: number | null;
   bufferMinutes: number;
   description: string | null;
   status: Service['status'];
@@ -37,6 +43,9 @@ export function toServiceAuditShape(
     title: service.title,
     price: service.price,
     durationMinutes: service.durationMinutes,
+    durationMinMinutes: service.durationMinMinutes,
+    durationMaxMinutes: service.durationMaxMinutes,
+    durationStepMinutes: service.durationStepMinutes,
     bufferMinutes: service.bufferMinutes,
     description: service.description,
     status: service.status,
@@ -55,6 +64,9 @@ export const SERVICE_AUDIT_FIELDS: FieldDescriptor<ServiceAuditShape>[] = [
     format: (v) => (v == null ? '—' : MoneyUtils.format(v as Prisma.Decimal)),
   },
   { key: 'durationMinutes' },
+  { key: 'durationMinMinutes' },
+  { key: 'durationMaxMinutes' },
+  { key: 'durationStepMinutes' },
   { key: 'bufferMinutes' },
   { key: 'description' },
   { key: 'status' },

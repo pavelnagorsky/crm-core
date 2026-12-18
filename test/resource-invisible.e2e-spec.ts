@@ -41,6 +41,7 @@ describe.skipIf(!url)('resource invisible in reports about people', () => {
         data: {
           locationId: location.id,
           performerKind,
+          durationMode: 'FIXED',
           title,
           price: 30,
           durationMinutes: 60,

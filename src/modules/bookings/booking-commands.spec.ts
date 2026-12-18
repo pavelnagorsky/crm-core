@@ -1,3 +1,4 @@
+import { wholeLineEnds } from './testing/whole-line-ends.js';
 import { bookingAbonementStub } from './testing/booking-abonement.stub.js';
 import { HttpStatus } from '@nestjs/common';
 import {
@@ -146,7 +147,10 @@ function setup(
     resolveStaffForService: vi.fn().mockResolvedValue([]),
     findById: vi.fn(),
   };
-  const calendar = { filterAvailableStaff: vi.fn().mockResolvedValue([]) };
+  const calendar = {
+    filterAvailableStaff: vi.fn().mockResolvedValue([]),
+    lineEnds: vi.fn(wholeLineEnds),
+  };
   const db = {
     location: {
       findUnique: vi.fn().mockResolvedValue({
@@ -338,7 +342,10 @@ function pricingSetup(priceRules: PriceRuleRecord[] = []) {
   };
   const service = createBookingService(
     db as never,
-    { filterAvailableStaff: vi.fn().mockResolvedValue([]) } as never,
+    {
+      filterAvailableStaff: vi.fn().mockResolvedValue([]),
+      lineEnds: vi.fn(wholeLineEnds),
+    } as never,
     {} as never,
     // Nobody performs the service: a line without a staff member keeps the base price.
     {
@@ -364,12 +371,7 @@ describe('BookingCommands client ban', () => {
     });
 
     const error = await service
-      .createPublic(
-        'business-1',
-        publicDto,
-        publicAttribution,
-        directTraffic,
-      )
+      .createPublic('business-1', publicDto, publicAttribution, directTraffic)
       .then(
         () => null,
         (caught: unknown) => caught,
@@ -407,12 +409,7 @@ describe('BookingCommands client ban', () => {
     clients.resolveForBooking.mockResolvedValue({ bannedAt: null });
 
     const error = await service
-      .createPublic(
-        'business-1',
-        publicDto,
-        publicAttribution,
-        directTraffic,
-      )
+      .createPublic('business-1', publicDto, publicAttribution, directTraffic)
       .then(
         () => null,
         (caught: unknown) => caught,
@@ -481,12 +478,7 @@ describe('BookingCommands online booking availability', () => {
     Object.assign(db, { $transaction: transaction });
 
     const error = await service
-      .createPublic(
-        'business-1',
-        publicDto,
-        publicAttribution,
-        directTraffic,
-      )
+      .createPublic('business-1', publicDto, publicAttribution, directTraffic)
       .then(
         () => null,
         (caught: unknown) => caught,
@@ -803,6 +795,7 @@ describe('BookingCommands online booking write', () => {
     };
     const calendar = {
       filterAvailableStaff: vi.fn().mockResolvedValue([{ id: 'staff-1' }]),
+      lineEnds: vi.fn(wholeLineEnds),
       findUnavailableSlot: vi.fn().mockResolvedValue(null),
     };
     const staff = {
@@ -905,16 +898,11 @@ describe('BookingCommands online booking write', () => {
       clickId: null,
       touchedAt: new Date('2026-09-19T10:00:00.000Z'),
     };
-    await service.createPublic(
-      'business-1',
-      publicDto,
-      publicAttribution,
-      {
-        source: TrafficSource.INSTAGRAM,
-        detail: null,
-        touch,
-      },
-    );
+    await service.createPublic('business-1', publicDto, publicAttribution, {
+      source: TrafficSource.INSTAGRAM,
+      detail: null,
+      touch,
+    });
 
     expect(tx.booking.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -965,6 +953,7 @@ describe('BookingCommands manual item prices', () => {
     };
     const calendar = {
       filterAvailableStaff: vi.fn().mockResolvedValue([{ id: 'staff-1' }]),
+      lineEnds: vi.fn(wholeLineEnds),
       findUnavailableSlot: vi.fn().mockResolvedValue(null),
     };
     const staff = {
@@ -1124,6 +1113,7 @@ function customTimeSetup(
   };
   const calendar = {
     filterAvailableStaff: vi.fn().mockResolvedValue([{ id: 'staff-1' }]),
+    lineEnds: vi.fn(wholeLineEnds),
     findUnavailableSlot: vi.fn(async (_locationId: string, items: unknown[]) =>
       (options.isSlotFree ?? true) ? null : items[0],
     ),
@@ -1544,12 +1534,10 @@ describe('BookingCommands custom time', () => {
     const { service, tx, orders } = customTimeSetup();
     const actor = { id: 'user-1', name: 'Olga', role: AuditActorRole.OWNER };
     const products = [{ productId: 'product-1', quantity: '1.000' }];
-    await service.createManual(
-      'business-1',
-      { ...dto, products },
-      actor,
-      { canOverridePrice: true, canAdjustStock: false },
-    );
+    await service.createManual('business-1', { ...dto, products }, actor, {
+      canOverridePrice: true,
+      canAdjustStock: false,
+    });
     expect(orders.addDraftProductsToBookingOrder).toHaveBeenCalledWith(
       expect.anything(),
       products,
@@ -1580,10 +1568,8 @@ describe('BookingCommands custom time', () => {
       { ...dto, promoCode: 'GOODS', products },
       actor,
     );
-    const [pricing, visit] = orders.priceVisitProducts.mock.calls[0] as unknown as [
-      PricingSession,
-      { bookingId: string | null },
-    ];
+    const [pricing, visit] = orders.priceVisitProducts.mock
+      .calls[0] as unknown as [PricingSession, { bookingId: string | null }];
     expect(visit.bookingId).toBeNull();
     // Fixed prices of the booking: fresh, for the client the booking gets.
     expect(pricing.mode).toBe(PricingMode.STORE);
@@ -2097,7 +2083,11 @@ describe('BookingCommands own bookings', () => {
         'business-1',
         { ...dto, startAt: '2099-09-20T10:00:00' },
         master,
-        { ownStaffId: 'staff-2', canOverridePrice: false, canAdjustStock: false },
+        {
+          ownStaffId: 'staff-2',
+          canOverridePrice: false,
+          canAdjustStock: false,
+        },
       ),
     ).rejects.toMatchObject({
       errorCode: 'BOOKING_OWN_STAFF_REQUIRED',
@@ -2755,8 +2745,7 @@ function stubBookingWrites<T>(client: T): T {
   target.$queryRaw ??= vi.fn().mockResolvedValue([{ version: 2 }]);
   if (target.booking)
     target.booking.findUniqueOrThrow ??= vi.fn(
-      async ({ where }: { where: { id: string } }) =>
-        booking({ id: where.id }),
+      async ({ where }: { where: { id: string } }) => booking({ id: where.id }),
     );
   return client;
 }

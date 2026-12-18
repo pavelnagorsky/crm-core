@@ -31,6 +31,10 @@ export class ServiceCatalogItemFactory {
       repeatIntervalDays: service.repeatIntervalDays,
       maxPartySize: service.maxPartySize,
       performerKind: service.performerKind,
+      durationMode: service.durationMode,
+      durationMinMinutes: service.durationMinMinutes,
+      durationMaxMinutes: service.durationMaxMinutes,
+      durationStepMinutes: service.durationStepMinutes,
     };
   }
 

@@ -1344,6 +1344,7 @@
       "clientEmail": "Email клиента",
       "customPrice": "Цена",
       "staffName": "Сотрудник",
+      "serviceDuration": "Длительность",
       "notes": "Заметки клиента",
       "internalNotes": "Внутренние заметки",
       "trafficSource": "Источник",
@@ -1426,7 +1427,8 @@
       "usageLimitTotal": "Лимит применений",
       "usageLimitPerClient": "Лимит на клиента",
       "usageLimitPeriod": "Период лимита на клиента",
-      "minVisitTotal": "Сумма визита от"
+      "minVisitTotal": "Сумма визита от",
+      "minDurationMinutes": "Длительность от, минут"
     },
     "PAYROLL": {
       "startDate": "Начало",
@@ -1441,6 +1443,9 @@
       "name": "Название",
       "price": "Цена",
       "durationMinutes": "Длительность (мин)",
+      "durationMinMinutes": "Длительность от (мин)",
+      "durationMaxMinutes": "Длительность до (мин)",
+      "durationStepMinutes": "Шаг длительности (мин)",
       "bufferMinutes": "Буфер (мин)",
       "description": "Описание",
       "status": "Статус",

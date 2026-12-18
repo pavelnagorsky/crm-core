@@ -5,7 +5,10 @@ import { UpdateBookingDto } from '../../dto/update-booking.dto.js';
 import { BookingChannel } from '../../enums/booking-channel.enum.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
-import { itemsInterval, withItemWrites } from '../../rules/booking-draft.rules.js';
+import {
+  itemsInterval,
+  withItemWrites,
+} from '../../rules/booking-draft.rules.js';
 import { canHaveStatus } from '../../rules/booking-initial-status.rules.js';
 import {
   bookingPricePatches,
@@ -16,6 +19,11 @@ import { completesOnPayment } from '../../rules/visit-payment-due.rules.js';
 import { BookingClientLinkService } from './booking-client-link.service.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
+import { BookingCompositionService } from '../booking-composition.service.js';
+import {
+  editsComposition,
+  isNewItem,
+} from '../../rules/booking-composition.rules.js';
 
 /**
  * A booking as a staff action would leave it, built in memory by the same preparation the action
@@ -29,6 +37,7 @@ export class BookingChangeDraftService {
     private readonly reschedule: BookingRescheduleService,
     private readonly repricing: BookingRepricingService,
     private readonly clientLink: BookingClientLinkService,
+    private readonly composition: BookingCompositionService,
   ) {}
 
   /** PUT bookings/:id, a move included. */
@@ -43,9 +52,23 @@ export class BookingChangeDraftService {
       );
     assertRepricingAllowed(old, dto.pricing);
     const patches = bookingPricePatches(old, dto);
-    const items = editMovesBooking(dto)
-      ? (await this.reschedule.planMove(old, dto)).items
-      : old.items;
+    // Added, removed and resized lines are laid out first, as the update does.
+    const composition = editsComposition(dto)
+      ? await this.composition.plan(
+          old,
+          dto.addItems ?? [],
+          dto.removeItemIds ?? [],
+          patches.flatMap((patch) =>
+            patch.durationMinutes === undefined
+              ? []
+              : [{ itemId: patch.id, minutes: patch.durationMinutes }],
+          ),
+        )
+      : null;
+    const items =
+      editMovesBooking(dto) || composition
+        ? (await this.reschedule.planMove(old, dto, false, composition)).items
+        : old.items;
     const link = await this.clientLink.resolve(old, dto);
     const clientId = link ? link.clientId : old.clientId;
     const repricing = await this.repricing.plan(
@@ -53,15 +76,27 @@ export class BookingChangeDraftService {
       dto.items ? { ...dto, items: patches } : dto,
       items,
       clientId,
+      composition,
     );
+    // Added lines are created by the update: their prices come with the repricing.
     const priced = withItemWrites(
-      items,
-      this.repricing.bookingWrite(repricing, patches),
+      withItemWrites(
+        items,
+        this.repricing.bookingWrite(repricing, patches, composition),
+      ),
+      {
+        items: {
+          update: (repricing?.itemUpdates ?? []).filter((entry) =>
+            isNewItem(entry.where),
+          ),
+        },
+      },
     );
     const { startAt, endAt } = itemsInterval(priced);
     // A payment in the same request completes a visit that has started.
     const status =
-      dto.payment && completesOnPayment({ status: old.status, startAt }, new Date())
+      dto.payment &&
+      completesOnPayment({ status: old.status, startAt }, new Date())
         ? BookingStatus.COMPLETED
         : old.status;
     return {

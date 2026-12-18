@@ -40,7 +40,14 @@ describe('PricingSnapshotService', () => {
       });
       expect(await service.load('location', ReadConsistency.FRESH)).toEqual({
         services: [
-          { id: 'cut', categoryId: null, price: minor, levelPrices: {} },
+          {
+            id: 'cut',
+            categoryId: null,
+            price: minor,
+            levelPrices: {},
+            hourly: false,
+            durationMinutes: 60,
+          },
         ],
         bundles: [],
         products: [],
@@ -151,12 +158,16 @@ describe('PricingSnapshotService', () => {
           categoryId: null,
           price: 6000,
           levelPrices: { senior: 8000, top: 9990 },
+          hourly: false,
+          durationMinutes: 60,
         },
         {
           id: 'color',
           categoryId: null,
           price: 9000,
           levelPrices: { senior: 0 },
+          hourly: false,
+          durationMinutes: 60,
         },
       ]);
     });

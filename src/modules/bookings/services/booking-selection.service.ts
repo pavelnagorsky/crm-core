@@ -7,7 +7,10 @@ import {
 } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { lineStaffRequest } from '../../calendar/rules/line-staff-request.js';
-import { assertDenseStages } from '../../calendar/rules/stage-layout.js';
+import {
+  assertDenseStages,
+  stageIntervals,
+} from '../../calendar/rules/stage-layout.js';
 import {
   assertLinesAllowed,
   clientShares,
@@ -41,6 +44,12 @@ import { ResolvedBookingSelection } from '../interfaces/resolved-booking-selecti
 import { repeatedDiscountChoice } from '../rules/booking-discount-choice.rules.js';
 import { assertSingleSelectionKind } from '../rules/booking-selection.rules.js';
 import { visitTimeAt } from '../rules/booking-visit-time.rules.js';
+import {
+  chosenDurations,
+  lineDuration,
+  LineDurationChannel,
+  lineSpan,
+} from '../rules/line-duration.rules.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { BookingLineStaffSource } from '../enums/booking-line-staff-source.enum.js';
 import { BookingTeamRequest } from '../interfaces/booking-team-request.interface.js';
@@ -113,7 +122,9 @@ export class BookingSelectionService {
     // and the promotion uses.
     const pricing = this.pricing.open(locationId, PricingMode.PREVIEW, {
       kind: QuoteSubjectKind.VISIT,
-      channel: access.cabinet ? PromotionChannel.ADMIN : PromotionChannel.ONLINE,
+      channel: access.cabinet
+        ? PromotionChannel.ADMIN
+        : PromotionChannel.ONLINE,
       visitStartAt: startAt,
       clientId: access.cabinet ? (dto.clientId ?? null) : null,
       phone: dto.clientPhone ?? null,
@@ -205,6 +216,7 @@ export class BookingSelectionService {
     cabinet: boolean,
   ): Promise<ResolvedBookingSelection> {
     assertSingleSelectionKind(dto);
+    const channel: LineDurationChannel = cabinet ? 'cabinet' : 'online';
     if (dto.bundleId) {
       const bundle = await this.serviceCatalog.resolveBundleForBooking(
         locationId,
@@ -219,11 +231,18 @@ export class BookingSelectionService {
         services: bundle.items.map((item) => item.service),
         bundle: {
           people: bundle.people,
-          together: bundle.executionMode === PrismaBookingExecutionMode.PARALLEL,
+          together:
+            bundle.executionMode === PrismaBookingExecutionMode.PARALLEL,
         },
         partySize: dto.partySize,
         cabinet,
       });
+      // A bundle holds no hourly service: any length named for it is an error.
+      chosenDurations(
+        new Map(bundle.items.map((item) => [item.service.id, item.service])),
+        this.requestedDurations(dto),
+        channel,
+      );
       return {
         bundleId: bundle.id,
         bundleTitle: bundle.title,
@@ -232,7 +251,8 @@ export class BookingSelectionService {
           return {
             id: service.id,
             title: service.title,
-            durationMinutes: service.durationMinutes,
+            durationMode: service.durationMode,
+            durationMinutes: lineDuration(service, undefined, channel),
             bufferMinutes: service.bufferMinutes,
             stage: line.stage,
             clientShare: line.clientShare,
@@ -242,8 +262,12 @@ export class BookingSelectionService {
     }
 
     const manualItems = this.manualItems(dto);
-    // Explicit lines carry their people themselves: a party size with them would be lost.
-    if (manualItems.length > 0 && (dto.partySize ?? 1) > 1)
+    // Explicit lines carry their people and lengths themselves: a party size or durations with
+    // them would be lost.
+    if (
+      manualItems.length > 0 &&
+      ((dto.partySize ?? 1) > 1 || dto.durations?.length)
+    )
       throw new AppException(
         ErrorCode.BOOKING_SELECTION_CONFLICT,
         HttpStatus.BAD_REQUEST,
@@ -267,20 +291,50 @@ export class BookingSelectionService {
     );
     const lines = manualItems.length
       ? this.manualLines(manualItems)
-      : planLines({ services, bundle: null, partySize: dto.partySize, cabinet });
+      : planLines({
+          services,
+          bundle: null,
+          partySize: dto.partySize,
+          cabinet,
+        });
     if (manualItems.length) {
       assertDenseStages(lines.map((line) => line.stage));
       assertLinesAllowed(lines, services, cabinet);
     }
+    const chosen = chosenDurations(
+      new Map(services.map((service) => [service.id, service])),
+      this.requestedDurations(dto),
+      channel,
+    );
     return {
       bundleId: null,
       bundleTitle: null,
-      services: lines.map((line) => ({
-        ...services[line.service],
-        stage: line.stage,
-        clientShare: line.clientShare,
-      })),
+      services: lines.map((line) => {
+        const service = services[line.service];
+        return {
+          ...service,
+          durationMinutes: manualItems.length
+            ? lineDuration(
+                service,
+                manualItems[line.service].durationMinutes,
+                channel,
+              )
+            : (chosen.get(service.id) ?? service.durationMinutes),
+          stage: line.stage,
+          clientShare: line.clientShare,
+        };
+      }),
     };
+  }
+
+  /** Lengths the request chose for hourly services of a new visit. */
+  private requestedDurations(
+    dto: BookingSelectionRequest,
+  ): { key: string; minutes: number }[] | undefined {
+    return dto.durations?.map((entry) => ({
+      key: entry.serviceId,
+      minutes: entry.minutes,
+    }));
   }
 
   /** The cabinet's lines in their order: a stage each when not named, whose by `clientShares`. */
@@ -291,7 +345,10 @@ export class BookingSelectionService {
       stage: item.stage ?? index,
     }));
     const shares = clientShares(lines);
-    return lines.map((line, index) => ({ ...line, clientShare: shares[index] }));
+    return lines.map((line, index) => ({
+      ...line,
+      clientShare: shares[index],
+    }));
   }
 
   /**
@@ -305,7 +362,12 @@ export class BookingSelectionService {
   ): Promise<ResolvedBookingSelection> {
     if (!dto.bundleId || !dto.items?.length)
       return this.resolveForBooking(locationId, dto, access.cabinet);
-    if (!access.cabinet || !dto.bookingId || dto.serviceIds?.length || dto.serviceId)
+    if (
+      !access.cabinet ||
+      !dto.bookingId ||
+      dto.serviceIds?.length ||
+      dto.serviceId
+    )
       throw new AppException(
         ErrorCode.BOOKING_SELECTION_CONFLICT,
         HttpStatus.BAD_REQUEST,
@@ -337,7 +399,12 @@ export class BookingSelectionService {
           return {
             id: service.id,
             title: service.title,
-            durationMinutes: service.durationMinutes,
+            durationMode: service.durationMode,
+            durationMinutes: lineDuration(
+              service,
+              item.durationMinutes,
+              'cabinet',
+            ),
             bufferMinutes: service.bufferMinutes,
             outsideBundle: true,
             stage: nextStage + index,
@@ -385,6 +452,18 @@ export class BookingSelectionService {
       [...new Set(team.staffIds)].filter((id): id is string => id !== null),
     );
     const visit = startAt ? visitTimeAt(startAt, location.timezone) : null;
+    // Hourly lines are priced by their span; stages start as creation lays them.
+    const starts = startAt
+      ? stageIntervals(
+          selection.services.map((service) => ({
+            stage: service.stage,
+            serviceMinutes: service.durationMinutes,
+            bufferMinutes: service.bufferMinutes,
+          })),
+          startAt,
+          null,
+        )
+      : null;
     const { lines, promoCode } = await pricing.quoteServices({
       bundleId: selection.bundleId,
       lines: selection.services.map((service, index) => {
@@ -394,6 +473,14 @@ export class BookingSelectionService {
           staffId: team.staffIds[index],
           customPrice:
             customPrice == null ? null : new Prisma.Decimal(customPrice),
+          ...(starts
+            ? {
+                span: lineSpan({
+                  startAt: starts[index].startAt,
+                  serviceDuration: service.durationMinutes,
+                }),
+              }
+            : { minutes: service.durationMinutes }),
           ...(service.outsideBundle && { outsideBundle: true }),
           ...(!service.clientShare && { clientShare: false }),
         };

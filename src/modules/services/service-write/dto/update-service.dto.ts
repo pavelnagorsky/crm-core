@@ -17,6 +17,11 @@ export class UpdateServiceDto {
   @Allow()
   performerKind?: unknown;
 
+  /** Kept only to answer 400 SERVICE_DURATION_MODE_LOCKED: the mode of the service never changes. */
+  @ApiHideProperty()
+  @Allow()
+  durationMode?: unknown;
+
   @ApiProperty({ type: String, maxLength: 150, required: false })
   @IsOptional()
   @IsString()
@@ -52,6 +57,37 @@ export class UpdateServiceDto {
   @IsInt()
   @Min(1)
   durationMinutes?: number;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    description: 'RANGE only: the shortest length in minutes, a multiple of 5',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  durationMinMinutes?: number;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    description: 'RANGE only: the longest length in minutes, up to 1440',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  durationMaxMinutes?: number;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    enum: [15, 30, 60],
+    description: 'RANGE only: the step of the length in minutes',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  durationStepMinutes?: number;
 
   @ApiProperty({ type: Number, required: false })
   @IsOptional()

@@ -32,6 +32,7 @@ export class CompiledPromotion {
   private readonly usageLimitPerClient: number | null;
   /** Minor units; null: no minimum. */
   readonly minVisitTotal: number | null;
+  private readonly minDurationMinutes: number | null;
 
   constructor(
     private readonly ruleId: string,
@@ -63,6 +64,7 @@ export class CompiledPromotion {
     this.usageLimitTotal = entry.usageLimitTotal;
     this.usageLimitPerClient = entry.usageLimitPerClient;
     this.minVisitTotal = entry.minVisitTotal;
+    this.minDurationMinutes = entry.minDurationMinutes;
   }
 
   get hasLimits(): boolean {
@@ -93,6 +95,12 @@ export class CompiledPromotion {
       return PriceRuleSkipReason.LEAD_TIME_TOO_SHORT;
     if (this.maxLeadMs !== null && (lead === null || lead > this.maxLeadMs))
       return PriceRuleSkipReason.LEAD_TIME_TOO_LONG;
+    if (
+      this.minDurationMinutes !== null &&
+      (check.serviceMinutes === null ||
+        check.serviceMinutes < this.minDurationMinutes)
+    )
+      return PriceRuleSkipReason.DURATION_TOO_SHORT;
     const clientReason = this.clientReason(check);
     if (clientReason !== null) return clientReason;
     if (

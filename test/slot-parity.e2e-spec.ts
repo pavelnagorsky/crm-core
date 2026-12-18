@@ -180,7 +180,7 @@ describe.skipIf(!enabled)('Slot parity on the local stage copy', () => {
         for (const shiftMs of [0, 3_600_000]) {
           for (const item of booking.items) {
             const startAt = new Date(item.startAt.getTime() + shiftMs);
-            const endAt = new Date(item.endAt.getTime() + shiftMs);
+            const serviceMs = item.serviceDuration * 60_000;
             const staff = await db.staffService.findMany({
               where: { serviceId: item.serviceId },
               orderBy: { staffId: 'asc' },
@@ -190,9 +190,17 @@ describe.skipIf(!enabled)('Slot parity on the local stage copy', () => {
               calendar.filterAvailableStaff(
                 locationId,
                 staff.map((row) => ({ id: row.staffId })),
-                TimeUtils.zonedDateStr(startAt, location.timezone),
                 startAt,
-                endAt,
+                {
+                  serviceMinutes: item.serviceDuration,
+                  bufferMinutes: Math.max(
+                    0,
+                    (item.endAt.getTime() -
+                      item.startAt.getTime() -
+                      serviceMs) /
+                      60_000,
+                  ),
+                },
                 location.timezone,
               ),
             );
@@ -224,5 +232,70 @@ describe.skipIf(!enabled)('Slot parity on the local stage copy', () => {
     const target = resolve(__dirname, SNAPSHOT);
     if (!existsSync(target)) console.info(`slot parity: writing ${target}`);
     await expect(JSON.stringify(record, null, 2)).toMatchFileSnapshot(SNAPSHOT);
+  }, 600_000);
+
+  /**
+   * The list and the check under the locks keep one rule (docs/resources-rental-tech.md, 5.1):
+   * the first and the last public start of every day, hourly services at their longest length,
+   * pass the re-check with the end the booking would store (the buffer cut by the shift end).
+   */
+  it('offers only starts the check under the locks takes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const calendar = app.get(CalendarFacade);
+    const services = await db.service.findMany({
+      where: {
+        status: 'ACTIVE',
+        deletedAt: null,
+        staffServices: { some: {} },
+        location: { bookingVisibility: { not: 'PRIVATE' } },
+      },
+      orderBy: [
+        { durationMode: 'desc' },
+        { bufferMinutes: 'desc' },
+        { id: 'asc' },
+      ],
+      take: 12,
+      include: { location: { select: { timezone: true } } },
+    });
+    const refused: string[] = [];
+    for (const service of services) {
+      const durations =
+        service.durationMode === 'RANGE'
+          ? [{ serviceId: service.id, minutes: service.durationMaxMinutes! }]
+          : undefined;
+      const offers = await calendar.getPublicSlotOffers(service.locationId, {
+        serviceIds: [service.id],
+        durations,
+      } as never);
+      const [item] = offers.items;
+      for (const day of offers.days) {
+        for (const slot of [day.slots[0], day.slots[day.slots.length - 1]]) {
+          const { timezone } = service.location;
+          const staffId = slot.freeStaffIds[0][0];
+          const startAt = TimeUtils.localToUtc(
+            `${day.date}T${slot.time}:00`,
+            timezone,
+          );
+          const [endAt] = await calendar.lineEnds(
+            service.locationId,
+            [{ staffId, startAt, ...item }],
+            timezone,
+          );
+          const taken = await db.$transaction((tx) =>
+            calendar.findUnavailableSlot(
+              service.locationId,
+              [{ staffId, startAt, endAt }],
+              timezone,
+              tx,
+            ),
+          );
+          if (taken)
+            refused.push(`${service.id} ${day.date} ${slot.time} ${staffId}`);
+        }
+      }
+    }
+    vi.useRealTimers();
+    expect(refused).toEqual([]);
   }, 600_000);
 });

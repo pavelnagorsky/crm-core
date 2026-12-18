@@ -122,6 +122,13 @@ export class ServicePriceSheetService {
         type: text(ServicePriceSheetColumn.TYPE),
         title: text(ServicePriceSheetColumn.TITLE),
         duration: text(ServicePriceSheetColumn.DURATION),
+        hourly:
+          columns[ServicePriceSheetColumn.HOURLY] == null
+            ? null
+            : text(ServicePriceSheetColumn.HOURLY),
+        durationMin: text(ServicePriceSheetColumn.DURATION_MIN),
+        durationMax: text(ServicePriceSheetColumn.DURATION_MAX),
+        durationStep: text(ServicePriceSheetColumn.DURATION_STEP),
         price: text(ServicePriceSheetColumn.PRICE),
         description: text(ServicePriceSheetColumn.DESCRIPTION),
         levels: levelColumns.map((column) => cells.text(column.index)),
@@ -215,6 +222,10 @@ export class ServicePriceSheetService {
       !row.type &&
       !row.title &&
       !row.duration &&
+      !row.hourly &&
+      !row.durationMin &&
+      !row.durationMax &&
+      !row.durationStep &&
       !row.price &&
       !row.description &&
       row.levels.every((cell) => !cell)

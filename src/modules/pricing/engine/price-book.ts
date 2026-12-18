@@ -1,5 +1,9 @@
+import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BundleAllocationCalculator } from './calculators/bundle-allocation.calculator.js';
+import { LineSegmentsCalculator } from './calculators/line-segments.calculator.js';
+import { RangeUnitsCalculator } from './calculators/range-units.calculator.js';
 import { RoundingCalculator } from './calculators/rounding.calculator.js';
+import { CalendarDayParser } from './compile/calendar-day.parser.js';
 import { CompiledRule } from './compile/compiled-rule.js';
 import { CompiledRuleSet } from './compile/compiled-rule-set.js';
 import { RuleTargetContext } from './compile/interfaces/rule-target-context.interface.js';
@@ -13,6 +17,7 @@ import {
   clientDiscountTitles,
   abonementLayerTitle,
 } from './constants/discount-titles.constants.js';
+import { RANGE_BP } from './constants/range-units.constants.js';
 import { AbonementMatcher } from './abonement-matcher.js';
 import { BundlePricingMode } from './enums/bundle-pricing-mode.enum.js';
 import { ClientDiscountSource } from './enums/client-discount-source.enum.js';
@@ -39,10 +44,13 @@ import { LineDiscountChoice } from './interfaces/line-discount-choice.interface.
 import { LineDiscountOptions } from './interfaces/line-discount-options.interface.js';
 import { LineDiscount } from './interfaces/line-discount.interface.js';
 import { LineQuote } from './interfaces/line-quote.interface.js';
+import { LineSegment } from './interfaces/line-segment.interface.js';
+import { LineSpan } from './interfaces/line-span.interface.js';
 import { ListedLine } from './interfaces/listed-line.interface.js';
 import { PriceAdjustment } from './interfaces/price-adjustment.interface.js';
 import { PriceRange } from './interfaces/price-range.interface.js';
 import { PriceRuleNotApplied } from './interfaces/price-rule-not-applied.interface.js';
+import { PricedSegment } from './interfaces/priced-segment.interface.js';
 import { PriceScope } from './interfaces/price-scope.interface.js';
 import { ProductExplanation } from './interfaces/product-explanation.interface.js';
 import { ProductLineQuote } from './interfaces/product-line-quote.interface.js';
@@ -62,7 +70,11 @@ import { QuoteContext } from './interfaces/quote-context.interface.js';
 import { QuoteExplanation } from './interfaces/quote-explanation.interface.js';
 import { QuoteLineRequest } from './interfaces/quote-line-request.interface.js';
 import { QuoteRequest } from './interfaces/quote-request.interface.js';
+import { RangeLinePrice } from './interfaces/range-line-price.interface.js';
+import { RuleCoverage } from './interfaces/rule-coverage.interface.js';
+import { SegmentPrice } from './interfaces/segment-price.interface.js';
 import { StaffPriceLayer } from './interfaces/staff-price-layer.interface.js';
+import { PricedUnit } from './interfaces/priced-unit.interface.js';
 import { VisitQuote } from './interfaces/visit-quote.interface.js';
 import { VisitTime } from './interfaces/visit-time.interface.js';
 
@@ -99,6 +111,9 @@ export class PriceBook {
   private readonly promotions: CompiledRuleSet;
   private readonly roundingStep: number;
   private readonly timeline: PriceTimeline;
+  private readonly timezone: string;
+  /** Every interval edge of every rule, ascending: where an hourly line is cut. */
+  private readonly edges: readonly number[];
 
   /** `today` is the location's local date (YYYY-MM-DD); the engine has no clock. */
   constructor(
@@ -127,10 +142,32 @@ export class PriceBook {
     )
       throw new RangeError(`Invalid rounding step ${snapshot.roundingStep}`);
     this.roundingStep = snapshot.roundingStep;
+    this.timezone = snapshot.timezone;
+    this.edges = [
+      ...new Set(
+        [...this.rules.rules, ...this.promotions.rules].flatMap(
+          (rule) => rule.breakpoints,
+        ),
+      ),
+    ].sort((a, b) => a - b);
   }
 
   hasService(serviceId: string): boolean {
     return this.services.has(serviceId);
+  }
+
+  /** An hourly (RANGE) service: its prices are per hour (docs/resources-rental-tech.md, 5). */
+  isHourly(serviceId: string): boolean {
+    return this.requireService(serviceId).hourly;
+  }
+
+  /** The moments of a line of `minutes` from a local start in the location zone. */
+  spanAt(start: VisitTime, minutes: number): LineSpan {
+    const startMs = TimeUtils.localToUtc(
+      `${start.date}T${TimeUtils.minutesToHHmm(start.minute)}:00`,
+      this.timezone,
+    ).getTime();
+    return { startMs, endMs: startMs + minutes * 60_000 };
   }
 
   bundle(bundleId: string): PricingBundleEntry | undefined {
@@ -299,6 +336,8 @@ export class PriceBook {
    * ranking by staff price stays correct. With a context and a visit, a discount may depend
    * on the staff member (promotions limited to staff), so the line is priced alone at that
    * start and its discounted price is returned; a promotion minimum then sees the line alone.
+   * An hourly line is priced over `length` (its span, or its minutes from the visit start);
+   * without a context it ranks by the price of an hour, the same for every start.
    */
   candidatePrice(
     serviceId: string,
@@ -306,13 +345,14 @@ export class PriceBook {
     bundleId: string | null,
     visit: VisitTime | null = null,
     context: QuoteContext | null = null,
+    length: Pick<QuoteLineRequest, 'span' | 'minutes'> = {},
   ): number {
     if (this.isFixedBundle(bundleId)) return 0;
     if (context === null || visit === null)
       return this.staffPrice(serviceId, staffId, visit?.date ?? this.today);
     return this.quote({
       bundleId,
-      lines: [{ serviceId, staffId, customPrice: null }],
+      lines: [{ serviceId, staffId, customPrice: null, ...length }],
       visit,
       context: { ...context, choice: undefined, abonementChoice: undefined },
     }).lines[0].chargedPrice;
@@ -333,19 +373,34 @@ export class PriceBook {
     const active = this.activeRules(request);
     const quote = this.price(request, active);
     const visit = request.visit;
-    if (visit === null) return { quote, notApplied: [] };
+    const date = visit?.date ?? this.today;
+    const segments = request.lines.map((line) => {
+      const range = this.lineRange(
+        line,
+        this.lineBundleId(request, line),
+        visit,
+        date,
+      );
+      return range === null ? null : range.segments.map(pricedSegment);
+    });
+    if (visit === null) return { quote, notApplied: [], segments };
 
-    const contexts = this.targetContexts(request);
+    const units = this.pricedUnits(request);
+    const contexts = units.map((unit) => unit.context);
     const applied = new Set<string>();
-    for (const context of contexts)
-      for (const rule of this.applicable(active, context)) applied.add(rule.id);
+    for (const unit of units)
+      if (unit.range === null)
+        for (const rule of this.applicable(active, unit.context))
+          applied.add(rule.id);
+      else
+        for (const { surcharges } of unit.range.segments)
+          for (const rule of surcharges) applied.add(rule.id);
 
-    const { day } = this.rules.onDate(visit.date);
     const notApplied: PriceRuleNotApplied[] = [];
     for (const rule of this.rules.rules) {
       if (applied.has(rule.id)) continue;
       const reason =
-        rule.timeReason(day, visit.minute) ??
+        this.unitsTimeReason(rule, units, visit) ??
         this.targetReason(rule, contexts) ??
         PriceRuleSkipReason.OVERRIDDEN_BY_HOLIDAY;
       notApplied.push({
@@ -357,7 +412,7 @@ export class PriceBook {
     }
 
     const context = request.context ?? null;
-    if (context === null) return { quote, notApplied };
+    if (context === null) return { quote, notApplied, segments };
     const discounted = new Set<string>();
     const eligible = new Set<string>();
     for (const line of quote.lines) {
@@ -379,7 +434,7 @@ export class PriceBook {
         reason,
       });
     }
-    return { quote, notApplied };
+    return { quote, notApplied, segments };
   }
 
   /**
@@ -388,10 +443,15 @@ export class PriceBook {
    * (surcharges, and promotions when the scope has a context), and a visit starting at
    * each cut is priced. Shifts and busy time are not considered; the visit start in UTC is
    * not known, so lead time conditions do not hold. No dates: the price without rules.
+   *
+   * An hourly line without minutes gives the price of an hour at each cut («от» of the booking
+   * page); with minutes, a line of that length from every start where its price may change.
    */
   priceRange(scope: PriceScope, dates: readonly string[]): PriceRange {
     const request = this.scopeRequest(scope);
-    const todayFlat = this.price(request, [], this.today).total;
+    if (this.lengths(request).length > 0)
+      return this.lengthRange(request, dates);
+    const todayFlat = this.price(request, [], this.today, true).total;
     const relevant = this.relevantRules(request);
     // Without scheduled changes the price without rules is the same on every date.
     const flatCache = new Map<string, number>();
@@ -399,7 +459,7 @@ export class PriceBook {
       if (this.timeline.isEmpty) return todayFlat;
       let value = flatCache.get(date);
       if (value === undefined) {
-        value = this.price(request, [], date).total;
+        value = this.price(request, [], date, true).total;
         flatCache.set(date, value);
       }
       return value;
@@ -422,6 +482,60 @@ export class PriceBook {
         const { total } = this.price(
           { ...request, visit: { date, minute: start } },
           this.coveringAt(surcharges, start),
+          date,
+          true,
+        );
+        min = Math.min(min, total);
+        max = Math.max(max, total);
+      }
+    }
+    return { min, max };
+  }
+
+  /** Minutes of the hourly lines of a request that carry them. */
+  private lengths(request: QuoteRequest): number[] {
+    return request.lines.flatMap((line) =>
+      line.minutes !== undefined && this.requireService(line.serviceId).hourly
+        ? [line.minutes]
+        : [],
+    );
+  }
+
+  /**
+   * priceRange of a request with hourly lines of a known length: a line's price changes when its
+   * start or its end crosses a rule edge, so it is priced from every such start of each date.
+   */
+  private lengthRange(
+    request: QuoteRequest,
+    dates: readonly string[],
+  ): PriceRange {
+    const relevant = this.relevantRules(request);
+    const untimed = (): PriceRange => {
+      const { total } = this.price(request, [], this.today);
+      return { min: total, max: total };
+    };
+    if (dates.length === 0) return untimed();
+    if (relevant.size === 0 && this.timeline.isEmpty) return untimed();
+    const lengths = this.lengths(request);
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (const date of dates) {
+      const today = this.segmentStarts(this.dayRules(date, relevant).edges);
+      const next = this.segmentStarts(
+        this.dayRules(TimeUtils.addDaysStr(date, 1), relevant).edges,
+      ).map((edge) => edge + MINUTES_PER_DAY);
+      const starts = new Set(today);
+      for (const length of lengths)
+        for (const edge of [...today, ...next]) {
+          const start = edge - length;
+          if (start >= 0 && start < MINUTES_PER_DAY) starts.add(start);
+        }
+      for (const minute of starts) {
+        const visit = { date, minute };
+        const { total } = this.price(
+          { ...request, visit },
+          this.rules.activeAt(visit),
+          date,
         );
         min = Math.min(min, total);
         max = Math.max(max, total);
@@ -432,7 +546,8 @@ export class PriceBook {
 
   /**
    * Parts of a local day (0-1440) where a visit of this scope costs the same, for the week
-   * map. Adjacent parts with equal line layers are merged.
+   * map. Adjacent parts with equal line layers are merged. An hourly line gives the price of
+   * an hour.
    */
   daySegments(scope: PriceScope, date: string): DaySegment[] {
     const request = this.scopeRequest(scope);
@@ -451,6 +566,7 @@ export class PriceBook {
           : request,
         this.coveringAt(surcharges, startMinute),
         date,
+        true,
       );
       const key = JSON.stringify(
         quote.lines.map((line) => [
@@ -495,16 +611,22 @@ export class PriceBook {
     return request.visit === null ? [] : this.rules.activeAt(request.visit);
   }
 
-  /** Prices a request with the catalog prices of `date` (default: the visit date or today). */
+  /**
+   * Prices a request with the catalog prices of `date` (default: the visit date or today).
+   * `active` are the surcharges of a FIXED line (by the visit start); an hourly line finds the
+   * rules of each segment itself. `hourRate`: an hourly line costs one hour by `active`, as on
+   * the week map and in «от» prices.
+   */
   private price(
     request: QuoteRequest,
     active: readonly CompiledRule[],
     date: string = request.visit?.date ?? this.today,
+    hourRate = false,
   ): VisitQuote {
     if (request.bundleId !== null) this.requireBundle(request.bundleId);
     const lines = this.isFixedBundle(request.bundleId)
-      ? this.fixedBundleVisitLines(request, active, date)
-      : this.separateLines(request, active, date);
+      ? this.fixedBundleVisitLines(request, active, date, hourRate)
+      : this.separateLines(request, active, date, hourRate);
     const quote: VisitQuote = {
       lines,
       listTotal: lines.reduce((sum, line) => sum + line.listPrice, 0),
@@ -528,6 +650,7 @@ export class PriceBook {
     request: QuoteRequest,
     active: readonly CompiledRule[],
     date: string,
+    hourRate: boolean,
   ): LineQuote[] {
     const outside = request.lines.map((line) => line.outsideBundle === true);
     if (!outside.includes(true))
@@ -536,7 +659,15 @@ export class PriceBook {
     const outsidePart = this.subRequest(request, (index) => outside[index]);
     const outsideListTotal = outsidePart.request.lines.reduce(
       (sum, line) =>
-        sum + this.separateLine(line, null, active, date).listPrice,
+        sum +
+        this.separateLine(
+          line,
+          null,
+          active,
+          date,
+          outsidePart.request.visit,
+          hourRate,
+        ).listPrice,
       0,
     );
     const bundleLines = this.fixedBundleLines(
@@ -549,6 +680,7 @@ export class PriceBook {
       outsidePart.request,
       active,
       date,
+      hourRate,
       bundleLines.reduce((sum, line) => sum + line.listPrice, 0),
     );
     const lines: LineQuote[] = new Array<LineQuote>(request.lines.length);
@@ -609,10 +741,18 @@ export class PriceBook {
     request: QuoteRequest,
     active: readonly CompiledRule[],
     date: string,
+    hourRate: boolean,
     otherListTotal = 0,
   ): LineQuote[] {
     const listed = request.lines.map((line) =>
-      this.separateLine(line, this.lineBundleId(request, line), active, date),
+      this.separateLine(
+        line,
+        this.lineBundleId(request, line),
+        active,
+        date,
+        request.visit,
+        hourRate,
+      ),
     );
     const context = request.context ?? null;
     const visitListTotal = listed.reduce(
@@ -632,6 +772,7 @@ export class PriceBook {
               choice,
               hasCustomPrice: item.line.customPrice !== null,
               clientShare: item.line.clientShare !== false,
+              hourly: this.requireService(item.line.serviceId).hourly,
             });
       if (match.abonement !== null)
         return this.abonementLineQuote(item, match);
@@ -657,8 +798,12 @@ export class PriceBook {
         context.client.servicesDiscountBp === null
           ? null
           : { bp: context.client.servicesDiscountBp, source: context.client.servicesDiscountSource },
-        (value, listPrice) => listPrice - value,
-        { clientShare: item.line.clientShare !== false },
+        (rule) => this.servicePromotionPrice(rule, item.listPrice, item.range),
+        {
+          clientShare: item.line.clientShare !== false,
+          serviceMinutes: item.serviceMinutes,
+        },
+        item.range,
       );
       const chosen = this.choose(options.eligible, context.choice?.[index]);
       return this.lineQuote(
@@ -724,20 +869,24 @@ export class PriceBook {
     };
   }
 
-  /** A separate service or a SUM bundle line up to its list price. */
+  /**
+   * A separate service or a SUM bundle line up to its list price: a FIXED line by the rules of
+   * the visit start, an hourly line by its segments (or one hour with `hourRate`).
+   */
   private separateLine(
     line: QuoteLineRequest,
     bundleId: string | null,
     active: readonly CompiledRule[],
     date: string,
+    visit: VisitTime | null,
+    hourRate: boolean,
   ): ListedLine {
     const service = this.requireService(line.serviceId);
+    const target = serviceTargetContext(service.id, service.categoryId, bundleId);
+    const segments = this.lineSegments(service, line, visit, date, hourRate);
+    if (segments !== null) return this.rangeLine(line, target, segments);
     const layer = this.staffLayer(line.serviceId, line.staffId, date);
-    const surcharges = this.surcharges(
-      active,
-      serviceTargetContext(service.id, service.categoryId, bundleId),
-      layer.price,
-    );
+    const surcharges = this.surcharges(active, target, layer.price);
     const raw = layer.price + this.sumOf(surcharges);
     const listPrice = this.listPrice(layer.price, raw);
     return {
@@ -750,7 +899,211 @@ export class PriceBook {
         ...surcharges.filter((adjustment) => adjustment.amount !== 0),
         ...this.roundingAdjustments(listPrice - raw),
       ],
+      range: null,
+      serviceMinutes: service.hourly ? null : service.durationMinutes,
     };
+  }
+
+  /**
+   * Segments of an hourly line (docs/resources-rental-tech.md, 5.2): its span; else its minutes
+   * (the default length) from the visit start; without a visit one segment no rule covers. Null
+   * for a FIXED line and for the price of an hour.
+   */
+  private lineSegments(
+    service: PricingServiceEntry,
+    line: QuoteLineRequest,
+    visit: VisitTime | null,
+    date: string,
+    hourRate: boolean,
+  ): LineSegment[] | null {
+    if (!service.hourly || hourRate) return null;
+    if (line.span)
+      return LineSegmentsCalculator.fromSpan(line.span, this.timezone, this.edges);
+    const minutes = line.minutes ?? service.durationMinutes;
+    if (visit !== null)
+      return LineSegmentsCalculator.fromLocal(visit, minutes, this.edges);
+    return [
+      { day: CalendarDayParser.parse(date), startMinute: null, minutes },
+    ];
+  }
+
+  /** The segments of an hourly line, null for a FIXED one (rules go by the visit start). */
+  private lineRange(
+    line: QuoteLineRequest,
+    bundleId: string | null,
+    visit: VisitTime | null,
+    date: string,
+  ): RangeLinePrice | null {
+    const service = this.requireService(line.serviceId);
+    const segments = this.lineSegments(service, line, visit, date, false);
+    if (segments === null) return null;
+    return this.rangeLine(
+      line,
+      serviceTargetContext(service.id, service.categoryId, bundleId),
+      segments,
+    ).range;
+  }
+
+  /**
+   * An hourly line priced by segments (docs/resources-rental-tech.md, 5.2): on each segment the
+   * hour price of the staff member and the surcharges active there (a percent of the hour
+   * price, an amount per hour), summed exactly and rounded once, half up. basePrice, staffPrice
+   * and listPrice before the step are each rounded once; the surcharges split listPrice -
+   * staffPrice by the largest remainder, so the layers add up to listPrice exactly. The step
+   * rounds the line only when a rule changed its price, as on a FIXED line.
+   */
+  private rangeLine(
+    line: QuoteLineRequest,
+    target: RuleTargetContext,
+    segments: readonly LineSegment[],
+  ): ListedLine {
+    const serviceId = line.serviceId;
+    let layer: PriceAdjustment | null = null;
+    let baseUnits = 0n;
+    let staffUnits = 0n;
+    const priced = segments.map((segment): SegmentPrice => {
+      const date = segment.day.date;
+      const staff = this.staffLayer(serviceId, line.staffId, date);
+      layer ??= staff.adjustment;
+      const baseHourPrice = this.basePriceAt(serviceId, date);
+      const minutes = BigInt(segment.minutes);
+      const hour = BigInt(staff.price);
+      const surcharges = this.applicable(
+        this.rules
+          .onDate(date)
+          .rules.filter((rule) => this.coversSegment(rule, segment)),
+        target,
+      );
+      const surchargeUnits = surcharges.map(
+        (rule) =>
+          (rule.valueType === PriceValueType.PERCENT
+            ? hour * BigInt(rule.value)
+            : BigInt(rule.value) * RANGE_BP) * minutes,
+      );
+      const units =
+        hour * RANGE_BP * minutes +
+        surchargeUnits.reduce((sum, value) => sum + value, 0n);
+      baseUnits += BigInt(baseHourPrice) * RANGE_BP * minutes;
+      staffUnits += hour * RANGE_BP * minutes;
+      return {
+        segment,
+        baseHourPrice,
+        hourPrice: staff.price,
+        surcharges,
+        surchargeUnits,
+        units,
+      };
+    });
+    const basePrice = RangeUnitsCalculator.toMinor(baseUnits);
+    const staffPrice = RangeUnitsCalculator.toMinor(staffUnits);
+    const listBeforeStep = RangeUnitsCalculator.toMinor(
+      priced.reduce((sum, item) => sum + item.units, 0n),
+    );
+    const byRule = new Map<CompiledRule, bigint>();
+    for (const rule of this.rules.rules) {
+      let units: bigint | null = null;
+      for (const item of priced)
+        item.surcharges.forEach((applied, index) => {
+          if (applied === rule)
+            units = (units ?? 0n) + item.surchargeUnits[index];
+        });
+      if (units !== null) byRule.set(rule, units);
+    }
+    const rules = [...byRule.keys()];
+    const amounts = RangeUnitsCalculator.split(
+      listBeforeStep - staffPrice,
+      [...byRule.values()],
+    );
+    const listPrice = this.listPrice(staffPrice, listBeforeStep);
+    const staffAdjustment: PriceAdjustment | null =
+      layer === null || staffPrice === basePrice
+        ? null
+        : { ...(layer as PriceAdjustment), amount: staffPrice - basePrice };
+    return {
+      line,
+      basePrice,
+      staffPrice,
+      listPrice,
+      adjustments: [
+        ...(staffAdjustment ? [staffAdjustment] : []),
+        ...rules
+          .map((rule, index) => this.surchargeLayer(rule, amounts[index]))
+          .filter((adjustment) => adjustment.amount !== 0),
+        ...this.roundingAdjustments(listPrice - listBeforeStep),
+      ],
+      range: {
+        segments: priced,
+        minutes: segments.reduce((sum, segment) => sum + segment.minutes, 0),
+        listBeforeStep,
+      },
+      serviceMinutes: segments.reduce((sum, segment) => sum + segment.minutes, 0),
+    };
+  }
+
+  /** The rule covers this segment by its time conditions (enabled, dates, interval). */
+  private coversSegment(rule: CompiledRule, segment: LineSegment): boolean {
+    return (
+      segment.startMinute !== null &&
+      rule.coversDay(segment.day) &&
+      rule.coversMinute(segment.startMinute)
+    );
+  }
+
+  /**
+   * The segments of an hourly line a rule covers (docs/resources-rental-tech.md, 5.2, 6) and
+   * their price with every surcharge, half up: the whole line costs listPrice before the step.
+   * Surcharges, promotion candidates, «Проверка цены», the promo code and every reason read
+   * the time of an hourly line through it.
+   */
+  private coverage(rule: CompiledRule, range: RangeLinePrice): RuleCoverage {
+    const segments = range.segments.filter(({ segment }) =>
+      this.coversSegment(rule, segment),
+    );
+    const price =
+      segments.length === range.segments.length
+        ? range.listBeforeStep
+        : RangeUnitsCalculator.toMinor(
+            segments.reduce((sum, item) => sum + item.units, 0n),
+          );
+    return {
+      segments,
+      minutes: segments.reduce((sum, item) => sum + item.segment.minutes, 0),
+      price,
+    };
+  }
+
+  /** Null when the rule covers some segment; else why it misses the first one. */
+  private rangeTimeReason(
+    rule: CompiledRule,
+    range: RangeLinePrice,
+  ): PriceRuleSkipReason | null {
+    if (this.coverage(rule, range).minutes > 0) return null;
+    const { segment } = range.segments[0];
+    return segment.startMinute === null
+      ? PriceRuleSkipReason.OUT_OF_INTERVAL
+      : rule.timeReason(segment.day, segment.startMinute);
+  }
+
+  /**
+   * Charged price of a service line by a promotion, before the step. An hourly line takes the
+   * discount from the covered segments: a percent of their price, an amount per covered hour.
+   */
+  private servicePromotionPrice(
+    rule: CompiledRule,
+    listPrice: number,
+    range: RangeLinePrice | null,
+  ): number {
+    if (range === null)
+      return rule.valueType === PriceValueType.PERCENT
+        ? listPrice - RoundingCalculator.percent(listPrice, rule.value)
+        : listPrice - rule.value;
+    const covered = this.coverage(rule, range);
+    return (
+      listPrice -
+      (rule.valueType === PriceValueType.PERCENT
+        ? RoundingCalculator.percent(covered.price, rule.value)
+        : RangeUnitsCalculator.perHour(rule.value, covered.minutes))
+    );
   }
 
   /**
@@ -815,6 +1168,8 @@ export class PriceBook {
         staffPrice: basePrice,
         listPrice: listPrices[index],
         adjustments: [...lineSurcharges, ...this.roundingAdjustments(rounding)],
+        range: null,
+        serviceMinutes: this.requireService(line.serviceId).durationMinutes,
       };
     });
 
@@ -837,9 +1192,12 @@ export class PriceBook {
       context.client.servicesDiscountBp === null
           ? null
           : { bp: context.client.servicesDiscountBp, source: context.client.servicesDiscountSource },
-      (value, listPrice) => listPrice - value,
-      // The package discount is shared by every line: promotions by client need all of them own.
-      { clientShare: request.lines.every((line) => line.clientShare !== false) },
+      (rule) => this.servicePromotionPrice(rule, bundleList, null),
+      {
+        // The package discount is shared by every line: promotions by client need all of them own.
+        clientShare: request.lines.every((line) => line.clientShare !== false),
+        serviceMinutes: this.packageMinutes(request.lines),
+      },
     );
     const choice = request.lines
       .map((_, index) => context.choice?.[index])
@@ -911,8 +1269,9 @@ export class PriceBook {
   /**
    * Discounts that apply to a line, best first, and the enabled promotions that target it
    * but do not apply. Promotions need a visit time; the client discount does not.
-   * `amountPrice` gives the price after an AMOUNT discount (a service takes the value once,
-   * a product line per piece or once per line).
+   * `promotionPrice` gives the price after a promotion, before the step (a service takes an
+   * AMOUNT once, a product line per piece or once per line, an hourly line by coverage). An
+   * hourly line (`range`) meets the schedule of a promotion when the promotion covers a segment.
    */
   private lineDiscounts(
     target: RuleTargetContext,
@@ -922,8 +1281,9 @@ export class PriceBook {
     visit: VisitTime | null,
     context: QuoteContext,
     clientDiscount: { bp: number; source: ClientDiscountSource | null } | null,
-    amountPrice: (value: number, listPrice: number) => number,
-    facts: Pick<PromotionCheck, 'noVisit' | 'clientShare'> = {},
+    promotionPrice: (rule: CompiledRule) => number,
+    facts: Pick<PromotionCheck, 'noVisit' | 'clientShare' | 'serviceMinutes'>,
+    range: RangeLinePrice | null = null,
   ): LineDiscountOptions {
     const eligible: DiscountCandidate[] = [];
     const ineligible: PromotionSkip[] = [];
@@ -945,7 +1305,11 @@ export class PriceBook {
           PriceValueType.PERCENT,
           Math.min(clientDiscount.bp, FULL_PERCENT_BP),
           listPrice,
-          amountPrice,
+          listPrice -
+            RoundingCalculator.percent(
+              listPrice,
+              Math.min(clientDiscount.bp, FULL_PERCENT_BP),
+            ),
         ),
       );
     }
@@ -963,7 +1327,9 @@ export class PriceBook {
         if (!rule.enabled || promotion === null) continue;
         if (rule.targetReason(target) !== null) continue;
         const reason =
-          rule.timeReason(day, visit.minute) ??
+          (range === null
+            ? rule.timeReason(day, visit.minute)
+            : this.rangeTimeReason(rule, range)) ??
           promotion.conditionReason(check);
         if (reason === null)
           eligible.push(
@@ -975,7 +1341,7 @@ export class PriceBook {
               rule.valueType,
               rule.value,
               listPrice,
-              amountPrice,
+              promotionPrice(rule),
             ),
           );
         else ineligible.push({ ruleId: rule.id, title: rule.name, reason });
@@ -994,12 +1360,8 @@ export class PriceBook {
     valueType: PriceValueType,
     value: number,
     listPrice: number,
-    amountPrice: (value: number, listPrice: number) => number,
+    raw: number,
   ): DiscountCandidate {
-    const raw =
-      valueType === PriceValueType.PERCENT
-        ? listPrice - RoundingCalculator.percent(listPrice, value)
-        : amountPrice(value, listPrice);
     const chargedPrice = Math.min(
       listPrice,
       RoundingCalculator.round(raw, this.roundingStep, RoundingMode.DOWN),
@@ -1047,9 +1409,9 @@ export class PriceBook {
   }
 
   /**
-   * First reason a promotion does not reach a visit: schedule, then targets (EXCLUDED wins
-   * over NOT_TARGETED), then its conditions on the first targeted line, the contact's own one
-   * first. Null: it holds (the line may still carry a custom price).
+   * First reason a promotion does not reach a visit: schedule (an hourly line by coverage),
+   * then targets (EXCLUDED wins over NOT_TARGETED), then its conditions on the first targeted
+   * line, the contact's own one first. Null: it holds (the line may still carry a custom price).
    */
   private promotionReason(
     rule: CompiledRule,
@@ -1058,30 +1420,55 @@ export class PriceBook {
     visit: VisitTime,
     context: QuoteContext,
   ): PriceRuleSkipReason | null {
-    const { day } = this.promotions.onDate(visit.date);
-    const timeReason = rule.timeReason(day, visit.minute);
+    const units = this.pricedUnits(request);
+    const timeReason = this.unitsTimeReason(rule, units, visit);
     if (timeReason !== null) return timeReason;
-    const targets = this.targets(request);
     const targetReason = this.targetReason(
       rule,
-      targets.map((target) => target.context),
+      units.map((unit) => unit.context),
     );
     if (targetReason !== null) return targetReason;
     // The contact's own line first: promotions by client hold only there.
-    const targeted = targets.filter(
+    const targeted = units.filter(
       (item) => rule.targetReason(item.context) === null,
     );
     const target =
-      targeted.find((item) => item.clientShare) ?? targeted[0] ?? targets[0];
+      targeted.find((item) => item.clientShare) ?? targeted[0] ?? units[0];
     return (
       rule.promotion?.conditionReason({
         context,
-        day,
+        day: CalendarDayParser.parse(visit.date),
         staffIds: target.staffIds,
         visitListTotal: quote.listTotal,
         clientShare: target.clientShare,
+        serviceMinutes: target.serviceMinutes,
       }) ?? null
     );
+  }
+
+  /**
+   * Null when the rule meets the schedule on a unit it targets (on any unit when it targets
+   * none): a FIXED unit by the visit start, an hourly line by coverage. Else the reason of the
+   * first such unit.
+   */
+  private unitsTimeReason(
+    rule: CompiledRule,
+    units: readonly PricedUnit[],
+    visit: VisitTime,
+  ): PriceRuleSkipReason | null {
+    const targeted = units.filter(
+      (unit) => rule.targetReason(unit.context) === null,
+    );
+    let first: PriceRuleSkipReason | null = null;
+    for (const unit of targeted.length > 0 ? targeted : units) {
+      const reason =
+        unit.range === null
+          ? rule.timeReason(CalendarDayParser.parse(visit.date), visit.minute)
+          : this.rangeTimeReason(rule, unit.range);
+      if (reason === null) return null;
+      first ??= reason;
+    }
+    return first;
   }
 
   private promoCodeResult(
@@ -1142,18 +1529,26 @@ export class PriceBook {
     context: RuleTargetContext,
     price: number,
   ): PriceAdjustment[] {
-    return this.applicable(active, context).map((rule) => ({
+    return this.applicable(active, context).map((rule) =>
+      this.surchargeLayer(
+        rule,
+        rule.valueType === PriceValueType.PERCENT
+          ? RoundingCalculator.percent(price, rule.value)
+          : rule.value,
+      ),
+    );
+  }
+
+  private surchargeLayer(rule: CompiledRule, amount: number): PriceAdjustment {
+    return {
       kind: PriceAdjustmentKind.SURCHARGE,
       ruleId: rule.id,
       title: rule.name,
       publicTitle: null,
       valueType: rule.valueType,
       value: rule.value,
-      amount:
-        rule.valueType === PriceValueType.PERCENT
-          ? RoundingCalculator.percent(price, rule.value)
-          : rule.value,
-    }));
+      amount,
+    };
   }
 
   private applicable(
@@ -1195,41 +1590,60 @@ export class PriceBook {
 
   /** What rule targets are matched against: the package, or each line. */
   private targetContexts(request: QuoteRequest): RuleTargetContext[] {
-    return this.targets(request).map((target) => target.context);
-  }
-
-  /**
-   * The priced units of a visit and their staff: a FIXED bundle is one package of its lines,
-   * every other line (a separate service, a SUM bundle line, a service added to a bundle) is
-   * its own unit.
-   */
-  private targets(
-    request: QuoteRequest,
-  ): {
-    context: RuleTargetContext;
-    staffIds: (string | null)[];
-    clientShare: boolean;
-  }[] {
     const fixed = this.isFixedBundle(request.bundleId);
-    const lineTarget = (line: QuoteLineRequest) => ({
-      context: serviceTargetContext(
+    const lineContext = (line: QuoteLineRequest) =>
+      serviceTargetContext(
         line.serviceId,
         this.requireService(line.serviceId).categoryId,
         this.lineBundleId(request, line),
-      ),
-      staffIds: [line.staffId],
-      clientShare: line.clientShare !== false,
-    });
-    if (!fixed) return request.lines.map(lineTarget);
+      );
+    if (!fixed) return request.lines.map(lineContext);
+    return [
+      serviceTargetContext(null, null, request.bundleId),
+      ...request.lines.filter((line) => line.outsideBundle).map(lineContext),
+    ];
+  }
+
+  /**
+   * The priced units of a visit with their staff and time: a FIXED bundle is one package of its
+   * lines, every other line (a separate service, a SUM bundle line, a service added to a bundle)
+   * is its own unit; an hourly line carries its segments.
+   */
+  private pricedUnits(request: QuoteRequest): PricedUnit[] {
+    const date = request.visit?.date ?? this.today;
+    const lineUnit = (line: QuoteLineRequest): PricedUnit => {
+      const service = this.requireService(line.serviceId);
+      const bundleId = this.lineBundleId(request, line);
+      const range = this.lineRange(line, bundleId, request.visit, date);
+      return {
+        context: serviceTargetContext(service.id, service.categoryId, bundleId),
+        staffIds: [line.staffId],
+        clientShare: line.clientShare !== false,
+        range,
+        serviceMinutes: range?.minutes ?? service.durationMinutes,
+      };
+    };
+    if (!this.isFixedBundle(request.bundleId))
+      return request.lines.map(lineUnit);
     const bundleLines = request.lines.filter((line) => !line.outsideBundle);
     return [
       {
         context: serviceTargetContext(null, null, request.bundleId),
         staffIds: bundleLines.map((line) => line.staffId),
         clientShare: bundleLines.every((line) => line.clientShare !== false),
+        range: null,
+        serviceMinutes: this.packageMinutes(bundleLines),
       },
-      ...request.lines.filter((line) => line.outsideBundle).map(lineTarget),
+      ...request.lines.filter((line) => line.outsideBundle).map(lineUnit),
     ];
+  }
+
+  /** Service time of a FIXED bundle package: the catalog lengths of its lines. */
+  private packageMinutes(lines: readonly QuoteLineRequest[]): number {
+    return lines.reduce(
+      (sum, line) => sum + this.requireService(line.serviceId).durationMinutes,
+      0,
+    );
   }
 
   /** quantity x unit price, half up to a minor unit. */
@@ -1305,10 +1719,15 @@ export class PriceBook {
       context.client.productsDiscountBp === null
         ? null
         : { bp: context.client.productsDiscountBp, source: context.client.productsDiscountSource },
-      (value, listPrice) =>
-        listPrice -
-        (perPiece ? PriceBook.lineAmount(line.quantityMilli, value) : value),
-      { noVisit: context.visitStartMs === null },
+      (rule) =>
+        rule.valueType === PriceValueType.PERCENT
+          ? listLineTotal -
+            RoundingCalculator.percent(listLineTotal, rule.value)
+          : listLineTotal -
+            (perPiece
+              ? PriceBook.lineAmount(line.quantityMilli, rule.value)
+              : rule.value),
+      { noVisit: context.visitStartMs === null, serviceMinutes: null },
     );
     const chosen = this.choose(options.eligible, context.choice?.[index]);
     const discountTotal =
@@ -1369,6 +1788,7 @@ export class PriceBook {
         staffIds: [request.lines[index].sellerStaffId],
         visitListTotal: request.otherListTotal + quote.listTotal,
         noVisit: context.visitStartMs === null,
+        serviceMinutes: null,
       }) ?? null
     );
   }
@@ -1544,4 +1964,27 @@ export class PriceBook {
     if (!service) throw new Error(`Service ${serviceId} is not priced`);
     return service;
   }
+}
+
+/** A segment of an hourly line for «Проверка цены». */
+function pricedSegment(item: SegmentPrice): PricedSegment {
+  const hour = BigInt(item.hourPrice);
+  const rateUnits = item.surcharges.reduce(
+    (sum, rule) =>
+      sum +
+      (rule.valueType === PriceValueType.PERCENT
+        ? hour * BigInt(rule.value)
+        : BigInt(rule.value) * RANGE_BP),
+    hour * RANGE_BP,
+  );
+  return {
+    date: item.segment.day.date,
+    startMinute: item.segment.startMinute,
+    minutes: item.segment.minutes,
+    hourPrice: item.hourPrice,
+    rate: Number(
+      RangeUnitsCalculator.floorDiv(rateUnits + RANGE_BP / 2n, RANGE_BP),
+    ),
+    ruleIds: item.surcharges.map((rule) => rule.id),
+  };
 }

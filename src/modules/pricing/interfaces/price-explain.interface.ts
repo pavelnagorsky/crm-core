@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { PricedSegment } from '../engine/interfaces/priced-segment.interface.js';
 import { PromoCodeResult } from '../engine/interfaces/promo-code-result.interface.js';
 import { PriceExplainKind } from '../enums/price-explain-kind.enum.js';
 import { PriceExplainCandidate } from './price-explain-candidate.interface.js';
@@ -14,6 +15,8 @@ export interface PriceExplain {
   levelName: string | null;
   total: number;
   line: PriceExplainLine;
+  /** An hourly service: the parts of its line; empty otherwise. */
+  segments: PricedSegment[];
   candidates: PriceExplainCandidate[];
   notApplied: PriceExplainNotApplied[];
   /** Null without a promo code. */

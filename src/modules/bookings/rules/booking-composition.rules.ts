@@ -4,6 +4,7 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { personGroup } from '../../calendar/rules/booking-lines.js';
 import { stageIntervals } from '../../calendar/rules/stage-layout.js';
+import { LineTiming } from '../../calendar/interfaces/line-timing.interface.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { BookingServiceSnapshot } from '../interfaces/booking-service-snapshot.interface.js';
@@ -17,7 +18,7 @@ export function isNewItem(item: Pick<Item, 'id'>): boolean {
   return item.id.startsWith(NEW_ITEM_ID_PREFIX);
 }
 
-/** A service the edit adds, with the staff member who performs it. */
+/** A service the edit adds, with the staff member who performs it; `durationMinutes` is the chosen length. */
 export interface ComposedAddition {
   service: BookingServiceSnapshot;
   staffId: string;
@@ -38,14 +39,31 @@ export interface BookingComposition {
   pricedIds: Set<string>;
   /** Kept items added to the bundle before: separate services of a visit without a bundle now. */
   unbundledIds: string[];
+  /** Every item of the result: its service and buffer, null for a custom time line (it keeps its interval). */
+  timings: Map<string, LineTiming | null>;
 }
 
-/** The edit changes the services of the booking. */
+/**
+ * How the lines of a booking are laid (docs/resources-rental-tech.md, 5.1): the timing of every saved item
+ * (null for a custom time booking) and the new lengths the edit gives some of them.
+ */
+export interface CompositionLayout {
+  timings: ReadonlyMap<string, LineTiming | null>;
+  /** Item id -> the new service length; an item whose length does not change is not here. */
+  durations: ReadonlyMap<string, number>;
+}
+
+/** The edit changes the services of the booking or the length of a line. */
 export function editsComposition(dto: {
   addItems?: readonly unknown[];
   removeItemIds?: readonly string[];
+  items?: readonly { durationMinutes?: number }[];
 }): boolean {
-  return Boolean(dto.addItems?.length || dto.removeItemIds?.length);
+  return Boolean(
+    dto.addItems?.length ||
+    dto.removeItemIds?.length ||
+    dto.items?.some((patch) => patch.durationMinutes !== undefined),
+  );
 }
 
 /**
@@ -90,11 +108,15 @@ export function assertCompositionAllowed(
  * removal the stages close up from the visit start (empty stages go); an added service is a new
  * stage after the last one (docs/booking-stages-api.md). A COMPLETED item written off an
  * abonement must be taken back first (the visit back in work), so its abonement gets the visit back.
+ * A line that gets a new length (docs/resources-rental-tech.md, 5.1) is priced again without its
+ * custom price, and the stages after it move by the difference. Ends keep the whole buffer here: the
+ * move cuts it by the shift of each line's staff member.
  */
 export function composeBookingItems(
   old: BookingWithItems,
   removeItemIds: readonly string[],
   additions: readonly ComposedAddition[],
+  layout: CompositionLayout,
 ): BookingComposition {
   assertCompositionAllowed(old);
   const known = new Map(old.items.map((item) => [item.id, item]));
@@ -114,7 +136,13 @@ export function composeBookingItems(
   const removed = new Set(removeItemIds);
   const kept = old.items
     .filter((item) => !removed.has(item.id))
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((item) => {
+      const minutes = layout.durations.get(item.id);
+      return minutes === undefined
+        ? item
+        : { ...item, serviceDuration: minutes, customPrice: null };
+    });
   if (kept.length + additions.length === 0)
     throw new AppException(
       ErrorCode.BOOKING_ITEMS_REQUIRED,
@@ -128,7 +156,10 @@ export function composeBookingItems(
   const dissolved = old.bundleId !== null && bundleRemoved;
   const bundleId = dissolved ? null : old.bundleId;
 
-  const laidOut = removed.size === 0 ? kept : closeUp(kept, old.startAt);
+  const laidOut =
+    removed.size === 0 && layout.durations.size === 0
+      ? kept
+      : closeUp(kept, old.startAt, layout);
   let cursor = laidOut.reduce(
     (latest, item) => (item.endAt > latest ? item.endAt : latest),
     old.startAt,
@@ -167,8 +198,27 @@ export function composeBookingItems(
     ),
     ...added,
   ];
+  const timings = new Map<string, LineTiming | null>([
+    ...laidOut.map((item): [string, LineTiming | null] => {
+      const timing = layout.timings.get(item.id) ?? null;
+      return [
+        item.id,
+        timing && { ...timing, serviceMinutes: item.serviceDuration },
+      ];
+    }),
+    ...added.map((item, index): [string, LineTiming | null] => [
+      item.id,
+      old.isCustomTime
+        ? null
+        : {
+            serviceMinutes: additions[index].service.durationMinutes,
+            bufferMinutes: additions[index].service.bufferMinutes,
+          },
+    ]),
+  ]);
   const pricedIds = new Set([
     ...added.map((item) => item.id),
+    ...layout.durations.keys(),
     ...(dissolved
       ? laidOut.filter((item) => !item.outsideBundle).map((item) => item.id)
       : []),
@@ -183,19 +233,37 @@ export function composeBookingItems(
       bundleId === null
         ? laidOut.filter((item) => item.outsideBundle).map((item) => item.id)
         : [],
+    timings,
   };
 }
 
 /**
  * Stages made dense and laid one after another from the start: the lines of a stage start
- * together and keep their lengths, the next stage starts when the longest one ends.
+ * together, the next stage starts when the longest one ends. A line takes its service and the
+ * whole buffer; a custom time line its stored length, or its new length when the edit gives one.
  */
-function closeUp(items: readonly Item[], startAt: Date): Item[] {
+function closeUp(
+  items: readonly Item[],
+  startAt: Date,
+  layout: CompositionLayout,
+): Item[] {
   const intervals = stageIntervals(
-    items.map((item) => ({
-      stage: item.stage,
-      durationMinutes: (item.endAt.getTime() - item.startAt.getTime()) / 60_000,
-    })),
+    items.map((item) => {
+      const timing = layout.timings.get(item.id) ?? null;
+      if (timing)
+        return {
+          stage: item.stage,
+          serviceMinutes: item.serviceDuration,
+          bufferMinutes: timing.bufferMinutes,
+        };
+      return {
+        stage: item.stage,
+        serviceMinutes: layout.durations.has(item.id)
+          ? item.serviceDuration
+          : (item.endAt.getTime() - item.startAt.getTime()) / 60_000,
+        bufferMinutes: 0,
+      };
+    }),
     startAt,
     null,
   );

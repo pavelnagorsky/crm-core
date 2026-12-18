@@ -1,4 +1,4 @@
-import { PriceChangeTarget } from '@prisma/client';
+import { DurationMode, PriceChangeTarget } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import {
   baseKey,
@@ -26,17 +26,19 @@ export function buildImportCatalog(
   );
   const items = new Map<
     string,
-    { type: ServicePriceImportItemType; fixed: boolean }
+    { type: ServicePriceImportItemType; fixed: boolean; hourly: boolean }
   >();
   for (const service of facts.catalog.services)
     items.set(service.id, {
       type: ServicePriceImportItemType.SERVICE,
       fixed: false,
+      hourly: service.durationMode === DurationMode.RANGE,
     });
   for (const bundle of facts.catalog.bundles)
     items.set(bundle.id, {
       type: ServicePriceImportItemType.BUNDLE,
       fixed: bundle.pricingMode === 'FIXED' && bundle.fixedPrice !== null,
+      hourly: false,
     });
   return {
     items,

@@ -1,3 +1,4 @@
+import { customPriceResetWarnings } from '../rules/booking-price-patches.rules.js';
 import {
   Body,
   Controller,
@@ -29,9 +30,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { BookingStatus, CancelledBy } from '@prisma/client';
-import {
-  ApiResponseArray,
-} from '../../../shared/dto/api-response-array.dto.js';
+import { ApiResponseArray } from '../../../shared/dto/api-response-array.dto.js';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { BookingVersionResponseDto } from '../dto/booking-version-response.dto.js';
@@ -42,30 +41,20 @@ import {
   hasPermission,
 } from '../../access/utils/assert-permission.js';
 import { Read, Write } from '../../access/utils/permission.js';
-import {
-  auditActorFromToken,
-} from '../../audit/utils/audit-actor-from-token.js';
+import { auditActorFromToken } from '../../audit/utils/audit-actor-from-token.js';
 import { Permissions } from '../../auth/decorators/permissions.decorator.js';
 import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { BookingsFacade } from '../bookings.facade.js';
-import {
-  BookingDetailsResponseDto,
-} from '../dto/booking-details-response.dto.js';
+import { BookingDetailsResponseDto } from '../dto/booking-details-response.dto.js';
 import { BookingResponseDto } from '../dto/booking-response.dto.js';
 import { BookingSearchRequestDto } from '../dto/booking-search-request.dto.js';
-import {
-  BookingSearchResponseDto,
-} from '../dto/booking-search-response.dto.js';
-import {
-  BookingStatusCountResponseDto,
-} from '../dto/booking-status-count-response.dto.js';
+import { BookingSearchResponseDto } from '../dto/booking-search-response.dto.js';
+import { BookingStatusCountResponseDto } from '../dto/booking-status-count-response.dto.js';
 import { BookingWriteResponseDto } from '../dto/booking-write-response.dto.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { DeleteBookingQueryDto } from '../dto/delete-booking-query.dto.js';
-import {
-  ClientBookingSummaryResponseDto,
-} from '../dto/client-booking-summary-response.dto.js';
+import { ClientBookingSummaryResponseDto } from '../dto/client-booking-summary-response.dto.js';
 import { ClientLinkResponseDto } from '../dto/client-link-response.dto.js';
 import { StaffPopularServicesDto } from '../dto/staff-popular-services.dto.js';
 import { ManualCreateBookingDto } from '../dto/manual-create-booking.dto.js';
@@ -74,21 +63,13 @@ import {
   StaffUpdateBookingDto,
   StaffUpdateBookingStatusDto,
 } from '../dto/staff-booking-versioned.dto.js';
-import {
-  BookingExportRequestDto,
-} from '../export/dto/booking-export-request.dto.js';
-import {
-  BookingsExportService,
-} from '../export/services/bookings-export.service.js';
+import { BookingExportRequestDto } from '../export/dto/booking-export-request.dto.js';
+import { BookingsExportService } from '../export/services/bookings-export.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
-import {
-  BookingClientTokenService,
-} from '../services/booking-client-token.service.js';
-import {
-  ClientNotificationsFacade,
-} from '../../client-notifications/client-notifications.facade.js';
+import { BookingClientTokenService } from '../services/booking-client-token.service.js';
+import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { BookingHistoryReadService } from '../services/read/booking-history-read.service.js';
 import { BookingPaymentReadService } from '../services/read/booking-payment-read.service.js';
 import { BookingReadService } from '../services/read/booking-read.service.js';
@@ -98,12 +79,8 @@ import { BulkBookingIdsDto } from '../dto/bulk-booking-ids.dto.js';
 import { BulkBookingResultDto } from '../dto/bulk-booking-result.dto.js';
 import { BulkCancelBookingsDto } from '../dto/bulk-cancel-bookings.dto.js';
 import { servicesTotal } from '../rules/booking-services-total.rules.js';
-import {
-  BookingReviewRequestReadService,
-} from '../services/read/booking-review-request-read.service.js';
-import {
-  assertDiscountChoicePermission,
-} from '../rules/discount-choice-permission.rules.js';
+import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
+import { assertDiscountChoicePermission } from '../rules/discount-choice-permission.rules.js';
 import { BookingCommands } from '../booking-commands.js';
 import { BookingSummaryRequestDto } from '../dto/booking-summary-request.dto.js';
 import { BookingSummaryResponseDto } from '../dto/booking-summary-response.dto.js';
@@ -397,16 +374,16 @@ export class BookingsController {
       clientNotice,
       statusSteps,
     ] = await Promise.all([
-        this.access.canReadReview(token, locationId)
-          ? this.reviews.findForBooking(booking.id)
-          : null,
-        this.read.findTrafficDetails(booking.id),
-        this.paymentReads.summary(booking),
-        this.clientNotifications.smsSummary([booking.id]),
-        this.reviewRequests.find(booking),
-        this.clientNotifications.pendingNotice(booking),
-        this.read.statusSteps(booking.id),
-      ]);
+      this.access.canReadReview(token, locationId)
+        ? this.reviews.findForBooking(booking.id)
+        : null,
+      this.read.findTrafficDetails(booking.id),
+      this.paymentReads.summary(booking),
+      this.clientNotifications.smsSummary([booking.id]),
+      this.reviewRequests.find(booking),
+      this.clientNotifications.pendingNotice(booking),
+      this.read.statusSteps(booking.id),
+    ]);
     return BaseResponseDto.success(
       BookingDetailsResponseDto.fromBooking(
         booking,
@@ -459,12 +436,12 @@ export class BookingsController {
   @ApiOkResponse({ type: ApiResponse(BookingWriteResponseDto) })
   @ApiBadRequestResponse({
     description:
-      'BOOKING_TRAFFIC_SOURCE_READ_ONLY: trafficSource or trafficSourceDetail on an online booking; TRAFFIC_SOURCE_DETAIL_WITHOUT_SOURCE: a detail without a source; BOOKING_REPRICE_COMPLETED: pricing RECALCULATE of a COMPLETED, CANCELLED or NO_SHOW booking; VALIDATION_ERROR: RECALCULATE without expectedTotal',
+      'BOOKING_DURATION_INVALID: items[].durationMinutes of a line that is not hourly, or not a multiple of 5 up to 1440; BOOKING_TRAFFIC_SOURCE_READ_ONLY: trafficSource or trafficSourceDetail on an online booking; TRAFFIC_SOURCE_DETAIL_WITHOUT_SOURCE: a detail without a source; BOOKING_REPRICE_COMPLETED: pricing RECALCULATE of a COMPLETED, CANCELLED or NO_SHOW booking; VALIDATION_ERROR: RECALCULATE without expectedTotal',
   })
   @ApiNotFoundResponse({ description: 'Booking not found' })
   @ApiConflictResponse({
     description:
-      'Slot is no longer available. PRICE_CHANGED { expectedTotal, total, items: [{ serviceId, serviceTitle, staffId, staffName, price }], promoCode }: the recalculated total differs from expectedTotal. PROMOTION_NOT_APPLICABLE { lineIndex, ruleId, reason }: a picked promotion does not apply, or (lineIndex -1) a limited promotion ran out meanwhile. BOOKING_REPRICE_UNAVAILABLE: the booking cannot be priced again (a service deactivated or the bundle edited since booking), for RECALCULATE, a discount picked again or a changed promoCode',
+      'Slot is no longer available (BOOKING_SLOT_UNAVAILABLE, also when a new items[].durationMinutes moves lines into taken time). PRICE_CHANGED { expectedTotal, total, items: [{ serviceId, serviceTitle, staffId, staffName, price }], promoCode }: the recalculated total differs from expectedTotal. PROMOTION_NOT_APPLICABLE { lineIndex, ruleId, reason }: a picked promotion does not apply, or (lineIndex -1) a limited promotion ran out meanwhile. BOOKING_REPRICE_UNAVAILABLE: the booking cannot be priced again (a service deactivated or the bundle edited since booking), for RECALCULATE, a discount picked again or a changed promoCode',
   })
   @ApiForbiddenResponse({
     description:
@@ -501,6 +478,7 @@ export class BookingsController {
           booking.updatedAt,
         ),
         await this.bookings.versionOf(booking.id),
+        customPriceResetWarnings(current, booking, dto),
       ),
     );
   }
@@ -535,7 +513,6 @@ export class BookingsController {
       version: await this.bookings.versionOf(booking.id),
     });
   }
-
 
   @ApiOperation({
     summary:

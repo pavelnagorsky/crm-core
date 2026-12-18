@@ -292,6 +292,12 @@ function channelLine(input: PromotionConditionsInput): string | null {
   return null;
 }
 
+/** «Длительность от 3 часов»: the service line lasts at least this long. */
+function durationLine(input: PromotionConditionsInput): string | null {
+  if (input.minDurationMinutes === null) return null;
+  return `Длительность от ${durationGenitive(input.minDurationMinutes)}`;
+}
+
 function minTotalLine(input: PromotionConditionsInput): string | null {
   if (input.minVisitTotal === null) return null;
   return `${productsOnly(input) ? 'При покупке' : 'При записи'} от ${money(input.minVisitTotal, input.currency)}`;
@@ -347,6 +353,7 @@ function conditionLines(
     clientLine(input),
     ...input.staffGroups.map((group) => `${group.title}: ${group.names.join(', ')}`),
     channelLine(input),
+    durationLine(input),
     withMinTotal ? minTotalLine(input) : null,
     ...limitLines(input),
     PROMOTION_ONE_DISCOUNT_LINE,
@@ -392,6 +399,7 @@ export function promotionConditionsInput(
     channels: rule.channels ?? [],
     minVisitTotal:
       rule.minVisitTotal === null ? null : MoneyUtils.format(rule.minVisitTotal),
+    minDurationMinutes: rule.minDurationMinutes,
     usageLimitTotal: rule.usageLimitTotal,
     usageLimitPerClient: rule.usageLimitPerClient,
     usageLimitPeriod: rule.usageLimitPeriod,

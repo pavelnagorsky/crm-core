@@ -37,6 +37,8 @@ export function pricingSnapshot(
       categoryId: options.categories?.[id] ?? null,
       price,
       levelPrices: options.levelPrices?.[id] ?? {},
+      hourly: options.hourly?.[id] !== undefined,
+      durationMinutes: options.hourly?.[id] ?? 60,
     })),
     bundles: options.bundles ?? [
       sumBundle('sum-bundle'),
@@ -172,6 +174,7 @@ export function promotionRule(
       usageLimitPerClient: null,
       usageLimitPeriod: null,
       minVisitTotal: null,
+      minDurationMinutes: null,
       ...conditions,
     },
     ...overrides,

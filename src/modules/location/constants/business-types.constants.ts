@@ -172,7 +172,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeEntry[] = [
     terms: { person: PersonTerm.TRAINER, resource: ResourceTerm.TABLE },
     features: RESOURCES,
     schemaOrgType: 'EntertainmentBusiness',
-    starterCatalog: [],
+    starterCatalog: STARTER_CATALOG.BILLIARDS,
   },
   {
     code: BusinessType.KARAOKE,
@@ -181,7 +181,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeEntry[] = [
     terms: { person: PersonTerm.MASTER, resource: ResourceTerm.ROOM },
     features: RESOURCES,
     schemaOrgType: 'EntertainmentBusiness',
-    starterCatalog: [],
+    starterCatalog: STARTER_CATALOG.KARAOKE,
   },
   {
     code: BusinessType.SAUNA,
@@ -190,7 +190,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeEntry[] = [
     terms: { person: PersonTerm.MASTER, resource: ResourceTerm.SAUNA },
     features: RESOURCES,
     schemaOrgType: 'HealthAndBeautyBusiness',
-    starterCatalog: [],
+    starterCatalog: STARTER_CATALOG.SAUNA,
   },
   {
     code: BusinessType.GAMING_CLUB,
@@ -199,7 +199,7 @@ export const BUSINESS_TYPES: readonly BusinessTypeEntry[] = [
     terms: { person: PersonTerm.MASTER, resource: ResourceTerm.SEAT },
     features: RESOURCES,
     schemaOrgType: 'EntertainmentBusiness',
-    starterCatalog: [],
+    starterCatalog: STARTER_CATALOG.GAMING_CLUB,
   },
   {
     code: BusinessType.CAR_WASH,
@@ -217,6 +217,6 @@ export const BUSINESS_TYPES: readonly BusinessTypeEntry[] = [
     terms: { person: PersonTerm.TRAINER, resource: ResourceTerm.COURT },
     features: RESOURCES,
     schemaOrgType: 'SportsActivityLocation',
-    starterCatalog: [],
+    starterCatalog: STARTER_CATALOG.SPORTS_COURTS,
   },
 ];

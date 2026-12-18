@@ -2,11 +2,14 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsEnum,
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
+  Min,
   ValidateIf,
 } from 'class-validator';
 import { IsOptionalQuantity } from '../../../shared/decorators/is-quantity.decorator.js';
@@ -91,6 +94,19 @@ export class PriceExplainRequestDto {
   })
   @Matches(regularExpressions.time)
   time: string;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    example: 120,
+    description:
+      'An hourly service: the length of the line, a multiple of 5 up to 1440 minutes. Missing: its default length. Another service, a bundle or a product: 400 BOOKING_DURATION_INVALID.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(5)
+  @Max(1440)
+  durationMinutes?: number;
 
   @ApiProperty({
     enum: PromotionChannel,

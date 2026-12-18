@@ -1,3 +1,4 @@
+import { customTimeTimingsStub } from '../../bookings/testing/custom-time-timings.stub.js';
 import { CalendarViewFacade } from './calendar-view.facade.js';
 
 describe('CalendarViewFacade', () => {
@@ -20,7 +21,7 @@ describe('CalendarViewFacade', () => {
     calendar as never,
     bookings as never,
     location as never,
-    {} as never,
+    customTimeTimingsStub(),
   );
 
   beforeEach(() => vi.clearAllMocks());
@@ -82,7 +83,7 @@ describe('CalendarViewFacade', () => {
     );
     expect(calendar.getManualRescheduleSlots).toHaveBeenCalledWith(
       'location-1',
-      items,
+      items.map((item) => ({ ...item, timing: null })),
       dto.from,
       dto.to,
       [],
@@ -119,7 +120,10 @@ describe('CalendarViewFacade', () => {
     );
     expect(calendar.getManualRescheduleSlots).toHaveBeenCalledWith(
       'location',
-      [items[0], { ...items[1], staffId: 'replacement' }],
+      [
+        { ...items[0], timing: null },
+        { ...items[1], staffId: 'replacement', timing: null },
+      ],
       dto.from,
       dto.to,
       [],

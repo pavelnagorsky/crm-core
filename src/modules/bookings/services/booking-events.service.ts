@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { durationText } from '../../../shared/time/duration-text.js';
 import {
   BookingStatus as BookingStatusValue,
   CancelledBy,
@@ -117,6 +118,9 @@ export class BookingEventsService {
         updated,
         'staffName',
         (item) => item.staffName,
+      ),
+      ...this.itemValueChanges(old, updated, 'serviceDuration', (item) =>
+        durationText(item.serviceDuration),
       ),
       ...this.itemValueChanges(old, updated, 'customPrice', (item) =>
         item.customPrice == null ? null : MoneyUtils.format(item.customPrice),

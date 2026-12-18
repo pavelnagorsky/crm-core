@@ -1,3 +1,4 @@
+import { customTimeTimingsStub } from '../testing/custom-time-timings.stub.js';
 import { AnyStaffRule, BookingChannel, Prisma } from '@prisma/client';
 import { CalendarSlotOffers } from '../../calendar/interfaces/calendar-slot-offers.interface.js';
 import {
@@ -52,7 +53,9 @@ type Options = {
   roundingStep?: number;
 };
 
-const cutItems = [{ serviceId: 'cut', stage: 0, durationMinutes: 60 }];
+const cutItems = [
+  { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
+];
 
 function setup(options: Options = {}) {
   const offers: CalendarSlotOffers = {
@@ -96,6 +99,7 @@ function setup(options: Options = {}) {
     pricing,
     locations as never,
     staffLoad as never,
+    customTimeTimingsStub(),
   );
   return { service, calendar, open, staffLoad, context };
 }
@@ -184,8 +188,8 @@ describe('PublicSlotPricingService', () => {
 
   describe('several services', () => {
     const items = [
-      { serviceId: 'cut', stage: 0, durationMinutes: 60 },
-      { serviceId: 'color', stage: 1, durationMinutes: 60 },
+      { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
+      { serviceId: 'color', stage: 1, serviceMinutes: 60, bufferMinutes: 0 },
     ];
     const parallelItems = items.map((item) => ({ ...item, stage: 0 }));
 
@@ -364,7 +368,14 @@ describe('PublicSlotPricingService', () => {
 
   it('rejects a selection the price book does not hold', async () => {
     const { service } = setup({
-      items: [{ serviceId: 'unknown', stage: 0, durationMinutes: 30 }],
+      items: [
+        {
+          serviceId: 'unknown',
+          stage: 0,
+          serviceMinutes: 30,
+          bufferMinutes: 0,
+        },
+      ],
     });
 
     await expect(
@@ -539,6 +550,7 @@ describe('PublicSlotPricingService.getRescheduleSlots', () => {
       pricing,
       locations as never,
       {} as never,
+      customTimeTimingsStub(),
     );
     const visit = booking({
       channel: BookingChannel.PUBLIC_PAGE,
@@ -564,7 +576,7 @@ describe('PublicSlotPricingService.getRescheduleSlots', () => {
     );
     expect(calendar.getRescheduleSlots).toHaveBeenCalledWith(
       visit.locationId,
-      visit.items,
+      visit.items.map((item) => ({ ...item, timing: null })),
       '2026-11-10',
       '2026-11-10',
     );

@@ -120,7 +120,12 @@ function setup(
     billing as never,
     options.pricing ?? createPricingFacadeStub(),
     {
-      listForBookingSetup: vi.fn().mockResolvedValue({ promotions: options.promotions ?? [], hasPromoCodes: false }),
+      listForBookingSetup: vi
+        .fn()
+        .mockResolvedValue({
+          promotions: options.promotions ?? [],
+          hasPromoCodes: false,
+        }),
     } as never,
   );
   return { service, location, billing, catalog };
@@ -522,6 +527,38 @@ describe('BookingSetupService.resolveBookingSelection prices', () => {
     expect(prices(result.availableStaff)).toEqual(expected);
     expect(prices(result.staffByService[0].availableStaff)).toEqual(expected);
     expect(result.totalPrice).toBeNull();
+  });
+
+  it('prices an hourly service for the length the guest picked', async () => {
+    const pricing = createPricingFacadeStub(
+      pricingSnapshot({
+        services: { court: 4000 },
+        hourly: { court: 60 },
+        staff: [pricingStaff('anna')],
+      }),
+    );
+    const court = {
+      ...catalogService('court', '40'),
+      durationMode: 'RANGE',
+      durationMinutes: 60,
+      durationMinMinutes: 60,
+      durationMaxMinutes: 180,
+      durationStepMinutes: 30,
+    };
+    const { service } = setup({
+      pricing,
+      catalog: { services: [court], bundles: [] },
+      directory: [directoryStaff('anna', ['court'])],
+    });
+
+    const result = await service.resolveBookingSelection('location-1', {
+      serviceIds: ['court'],
+      durations: [{ serviceId: 'court', minutes: 90 }],
+    });
+
+    expect(format(result.totalListPrice)).toBe('60.00');
+    expect(prices(result.availableStaff)).toEqual({ anna: '60.00' });
+    expect(result.totalDuration).toBe(90);
   });
 
   it('gives every staff member the package price of a FIXED bundle', async () => {

@@ -11,4 +11,6 @@ export interface BookingSelectionQuote {
   lines: PartyLine[];
   window: BookingPriceWindow;
   context: QuoteContext | null;
+  /** Length per line the guest picked for an hourly service; null: its default length. */
+  minutes: (number | null)[];
 }

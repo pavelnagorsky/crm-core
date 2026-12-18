@@ -33,6 +33,7 @@ import {
   PRICE_RULE_NAME_MAX_LENGTH,
   PRICE_RULE_NOTE_MAX_LENGTH,
   PROMOTION_MAX_BIRTHDAY_WINDOW_DAYS,
+  PROMOTION_MAX_DURATION_MINUTES,
   PROMOTION_MAX_LEAD_MINUTES,
   PROMOTION_MAX_STAFF,
   PROMOTION_MAX_USAGE_LIMIT,
@@ -414,4 +415,17 @@ export class PriceRuleInputDto {
   @IsOptional()
   @IsString()
   minVisitTotal?: string | null;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    nullable: true,
+    example: 180,
+    description: 'Promotions only: the service line lasts at least this many minutes (an hourly game from 3 hours).',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(PROMOTION_MAX_DURATION_MINUTES)
+  minDurationMinutes?: number | null;
 }

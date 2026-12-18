@@ -13,6 +13,8 @@ import { SlotCheckRequestDto } from './dto/slot-check-request.dto.js';
 import { SlotCheckResult } from './interfaces/slot-check-result.interface.js';
 import { UpdateCalendarEventDto } from './dto/update-calendar-event.dto.js';
 import { CalendarBookingFeed } from './interfaces/calendar-booking-feed.interface.js';
+import { LinePlacement } from './interfaces/line-placement.interface.js';
+import { LineTiming } from './interfaces/line-timing.interface.js';
 import { CalendarRescheduleItem } from './interfaces/calendar-reschedule-item.interface.js';
 import { CalendarSlotOffers } from './interfaces/calendar-slot-offers.interface.js';
 import { PublicSlotRange } from './interfaces/public-slot-range.interface.js';
@@ -160,22 +162,36 @@ export class CalendarFacade {
     );
   }
 
-  filterAvailableStaff(
+  /**
+   * The candidates free for a line at `startAt` (the service in the shift, the buffer cut by
+   * its end). With `tx`: read in the booking transaction, under the staff-day locks.
+   */
+  filterAvailableStaff<T extends { id: string }>(
     locationId: string,
-    candidates: { id: string }[],
-    dateStr: string,
+    candidates: readonly T[],
     startAt: Date,
-    endAt: Date,
+    timing: LineTiming,
     timezone: string,
-  ): Promise<{ id: string }[]> {
+    tx?: Prisma.TransactionClient,
+  ): Promise<T[]> {
     return this.availability.filterAvailableStaff(
       locationId,
       candidates,
-      dateStr,
       startAt,
-      endAt,
+      timing,
       timezone,
+      tx,
     );
+  }
+
+  /** The end each line stores: the service, then the buffer cut by its staff member's shift. */
+  lineEnds(
+    locationId: string,
+    lines: readonly LinePlacement[],
+    timezone: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Date[]> {
+    return this.availability.lineEnds(locationId, lines, timezone, tx);
   }
 
   /**

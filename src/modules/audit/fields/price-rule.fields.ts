@@ -37,4 +37,5 @@ export const PRICE_RULE_AUDIT_FIELDS: FieldDescriptor<PriceRuleAuditSnapshot>[] 
     { key: 'usageLimitPerClient' },
     { key: 'usageLimitPeriod', i18n: 'promotionLimitPeriod' },
     { key: 'minVisitTotal' },
+    { key: 'minDurationMinutes' },
   ];

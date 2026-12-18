@@ -44,7 +44,9 @@ describe('SlotEngine starts', () => {
       shiftOf('boris', '10:30', '12:00'),
     ];
     const request = (earliestMinute = 0) => ({
-      items: [{ serviceId: 'cut', stage: 0, durationMinutes: 60 }],
+      items: [
+        { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
+      ],
       candidatesByLine,
       earliestMinute,
       interval: 30,
@@ -97,8 +99,8 @@ describe('SlotEngine starts', () => {
 
   describe('several services', () => {
     const items = [
-      { serviceId: 'cut', stage: 0, durationMinutes: 60 },
-      { serviceId: 'color', stage: 1, durationMinutes: 60 },
+      { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
+      { serviceId: 'color', stage: 1, serviceMinutes: 60, bufferMinutes: 0 },
     ];
     const candidatesByLine = [
       [{ id: 'anna' }, { id: 'boris' }],
@@ -112,7 +114,9 @@ describe('SlotEngine starts', () => {
     const starts = (mode: string, bookings = busy(), earliestMinute = 0) =>
       engine.starts(windowOf(shifts, bookings), date, {
         items:
-          mode === 'PARALLEL' ? items.map((item) => ({ ...item, stage: 0 })) : items,
+          mode === 'PARALLEL'
+            ? items.map((item) => ({ ...item, stage: 0 }))
+            : items,
         candidatesByLine,
         earliestMinute,
         interval: 60,
@@ -161,28 +165,64 @@ describe('SlotEngine conflict', () => {
     busy(['anna', 900, 960]),
   );
 
+  const line = (minutes: number, buffer = 0) => ({
+    serviceMinutes: minutes,
+    bufferMinutes: buffer,
+  });
+
   it('names a visit, a block, working hours and a missing shift', () => {
-    expect(engine.conflict(window, 'anna', date, 690, 750)).toEqual({
+    expect(
+      engine.conflict(window, 'anna', date, 690, line(60)).conflict,
+    ).toEqual({
       reason: SlotConflictReason.BOOKING,
       start: 720,
       end: 780,
     });
-    expect(engine.conflict(window, 'anna', date, 880, 920)).toEqual({
+    expect(
+      engine.conflict(window, 'anna', date, 880, line(40)).conflict,
+    ).toEqual({
       reason: SlotConflictReason.BLOCK,
       start: 900,
       end: 960,
     });
-    expect(engine.conflict(window, 'anna', date, 1050, 1110)).toEqual({
+    expect(
+      engine.conflict(window, 'anna', date, 1050, line(60)).conflict,
+    ).toEqual({
       reason: SlotConflictReason.OUTSIDE_SCHEDULE,
       start: 1080,
       end: 1110,
     });
-    expect(engine.conflict(window, 'boris', date, 600, 660)).toEqual({
+    expect(
+      engine.conflict(window, 'boris', date, 600, line(60)).conflict,
+    ).toEqual({
       reason: SlotConflictReason.NO_SHIFT,
       start: 600,
       end: 660,
     });
-    expect(engine.conflict(window, 'anna', date, 600, 660)).toBeNull();
+    expect(engine.conflict(window, 'anna', date, 600, line(60))).toEqual({
+      conflict: null,
+      end: 660,
+    });
+  });
+
+  it('cuts the buffer at the shift end: only the service must fit in the shift', () => {
+    // 16:00-18:00 with a 10 minute cleanup ends at 18:00, the end of the shift.
+    expect(engine.conflict(window, 'anna', date, 960, line(120, 10))).toEqual({
+      conflict: null,
+      end: 1080,
+    });
+    // 16:30-18:30: the service itself runs past the shift.
+    expect(
+      engine.conflict(window, 'anna', date, 990, line(120, 10)).conflict,
+    ).toEqual({
+      reason: SlotConflictReason.OUTSIDE_SCHEDULE,
+      start: 1080,
+      end: 1110,
+    });
+    // Inside the shift the buffer still has to be clear: 11:00-12:00 + 10 runs into the 12:00 visit.
+    expect(
+      engine.conflict(window, 'anna', date, 660, line(60, 10)).conflict,
+    ).toEqual({ reason: SlotConflictReason.BOOKING, start: 720, end: 780 });
   });
 });
 
@@ -206,5 +246,63 @@ describe('SlotEngine isFree', () => {
     expect(engine.isFree(window, 'anna', at('13:00'), at('13:00'), 'UTC')).toBe(
       false,
     );
+  });
+});
+
+describe('SlotEngine at the close (docs/resources-rental-tech.md, 5.1)', () => {
+  // A club open till midnight, a game of 2 hours with a 10 minute cleanup.
+  const window = windowOf([shiftOf('table', '10:00', '24:00')]);
+  const game = { serviceMinutes: 120, bufferMinutes: 10 };
+  const timezone = 'Europe/Minsk';
+  const at = (time: string) =>
+    TimeUtils.localToUtc(`${date}T${time}:00`, timezone);
+
+  it('offers 22:00-24:00 and not 22:30-24:30', () => {
+    const starts = engine.starts(window, date, {
+      items: [{ serviceId: 'pool', stage: 0, ...game }],
+      candidatesByLine: [[{ id: 'table' }]],
+      earliestMinute: 1260,
+      interval: 30,
+    });
+    expect(starts.map((start) => start.minute)).toEqual([1260, 1290, 1320]);
+  });
+
+  it('the check under the locks takes the 22:00 game with the end it stores', () => {
+    const end = engine.lineEnd(window, 'table', at('22:00'), game, timezone);
+    expect(end).toEqual(TimeUtils.localToUtc('2026-11-11T00:00:00', timezone));
+    expect(engine.isFree(window, 'table', at('22:00'), end, timezone)).toBe(
+      true,
+    );
+    const late = engine.lineEnd(window, 'table', at('22:30'), game, timezone);
+    expect(engine.isFree(window, 'table', at('22:30'), late, timezone)).toBe(
+      false,
+    );
+  });
+
+  it('gives the cleanup back away from the close', () => {
+    expect(
+      engine.lineEnd(window, 'table', at('18:00'), game, timezone),
+    ).toEqual(at('20:10'));
+  });
+
+  it('moves a game to the close with its buffer cut, and back with it whole', () => {
+    const booked = {
+      id: 'item',
+      serviceId: 'pool',
+      staffId: 'table',
+      startAt: at('18:00'),
+      endAt: at('20:10'),
+      timing: game,
+    };
+    const starts = engine.rescheduleStarts(
+      window,
+      date,
+      [booked],
+      at('00:00'),
+      60,
+      timezone,
+    );
+    expect(starts).toContain(1320);
+    expect(starts).not.toContain(1380);
   });
 });

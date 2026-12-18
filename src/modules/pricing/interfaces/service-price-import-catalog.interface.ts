@@ -2,10 +2,10 @@ import { ServicePriceImportItemType } from '../enums/service-price-import-item-t
 
 /** What the file is checked against: the catalog, levels and staff of the location. */
 export interface ServicePriceImportCatalog {
-  /** Services and bundles by id; a bundle that is not FIXED is marked. */
+  /** Services and bundles by id; a bundle that is not FIXED is marked, a service is hourly or not. */
   items: ReadonlyMap<
     string,
-    { type: ServicePriceImportItemType; fixed: boolean }
+    { type: ServicePriceImportItemType; fixed: boolean; hourly: boolean }
   >;
   /** Normalized "category|title" keys of the existing services. */
   serviceKeys: ReadonlySet<string>;

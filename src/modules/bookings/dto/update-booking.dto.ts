@@ -36,6 +36,7 @@ import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.j
 import { BookingItemStaffAssignmentDto } from './booking-item-staff-assignment.dto.js';
 import { PaymentInputDto } from '../../payments/dto/payment-input.dto.js';
 import { AddBookingItemDto } from './add-booking-item.dto.js';
+import { editsComposition } from '../rules/booking-composition.rules.js';
 
 export class UpdateBookingDto {
   @ApiProperty({
@@ -87,7 +88,7 @@ export class UpdateBookingDto {
     example: '2026-09-20T10:30:00',
     required: false,
     description:
-      'Local datetime in location timezone. When present, updates the booking as a manual interval without requiring an available slot.',
+      'Local datetime in location timezone. When present, updates the booking as a manual interval without requiring an available slot. An hourly line lasts its interval (a multiple of 5 minutes, else 400 BOOKING_DURATION_INVALID): a new length is priced again, drops the custom price (warning CUSTOM_PRICE_RESET) and is checked against expectedTotal when given.',
   })
   @IsOptional()
   @IsLocalDateTime()
@@ -225,12 +226,11 @@ export class UpdateBookingDto {
   @ApiPrice({
     required: false,
     description:
-      'Required with pricing RECALCULATE, addItems or removeItemIds, ignored otherwise: the services total the administrator saw (serviceTotal of POST pricing with bookingId). A higher total after the edit (sum of customPrice ?? chargedPrice of every item) is 409 PRICE_CHANGED { expectedTotal, total, items, promoCode }; a lower one is taken.',
+      'Required with pricing RECALCULATE, addItems, removeItemIds or a new items[].durationMinutes, checked when given with an endAt that gives an hourly line a new length, ignored otherwise: the services total the administrator saw (serviceTotal of POST pricing with bookingId). A higher total after the edit (sum of customPrice ?? chargedPrice of every item) is 409 PRICE_CHANGED { expectedTotal, total, items, promoCode }; a lower one is taken.',
   })
   @ValidateIf(
     (dto: UpdateBookingDto) =>
-      dto.pricing === BookingRepricingMode.RECALCULATE ||
-      Boolean(dto.addItems?.length || dto.removeItemIds?.length),
+      dto.pricing === BookingRepricingMode.RECALCULATE || editsComposition(dto),
   )
   @CanonicalAmount()
   @Matches(regularExpressions.moneyAmount, {

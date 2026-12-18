@@ -9,6 +9,7 @@ import {
   fixedBundle,
   pricingSnapshot,
   pricingStaff,
+  surchargeRule,
 } from '../../pricing/engine/testing/pricing-snapshot.factory.js';
 import { buildBookingSetupPrices } from './booking-setup-prices.rules.js';
 
@@ -93,5 +94,38 @@ describe('buildBookingSetupPrices with a scheduled change', () => {
     const { services } = prices(['2026-12-02', '2026-12-03']);
     expect(services.get('cut')?.priceFrom.toString()).toBe('66');
     expect(services.get('cut')?.priceTo.toString()).toBe('66');
+  });
+});
+
+describe('buildBookingSetupPrices of an hourly service', () => {
+  it('«от» is the lowest price of an hour in the window, listPrice the base hour price', () => {
+    const book = new PriceBook(
+      pricingSnapshot({
+        services: { pool: 2500 },
+        hourly: { pool: 120 },
+        staff: [pricingStaff('table')],
+        rules: [
+          surchargeRule('evening', {
+            value: 3000,
+            intervals: [{ start: 1080, end: 1440 }],
+          }),
+        ],
+      }),
+      PRICING_TODAY,
+    );
+    const { services } = buildBookingSetupPrices(
+      book,
+      {
+        services: [{ id: 'pool', price: new Prisma.Decimal('25.00') }],
+        bundles: [],
+      } as never,
+      [{ id: 'table', staffServices: [{ serviceId: 'pool' }] }] as never,
+      ['2026-12-02'],
+    );
+    expect(services.get('pool')).toEqual({
+      priceFrom: new Prisma.Decimal('25.00'),
+      priceTo: new Prisma.Decimal('33.00'),
+      listPrice: new Prisma.Decimal('25.00'),
+    });
   });
 });

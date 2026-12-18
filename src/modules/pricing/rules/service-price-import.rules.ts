@@ -1,3 +1,5 @@
+import { DurationMode } from '@prisma/client';
+import { isServiceDurationValid } from '../../services/rules/service-duration.rules.js';
 import {
   baseKey,
   bundleKey,
@@ -12,6 +14,7 @@ import {
   SERVICE_PRICE_CATEGORY_MAX,
   SERVICE_PRICE_DESCRIPTION_MAX,
   SERVICE_PRICE_DURATION_MAX,
+  SERVICE_PRICE_HOURLY_YES,
   SERVICE_PRICE_TITLE_MAX,
 } from '../constants/service-price-import.constants.js';
 import { ServicePriceBook } from '../interfaces/service-price-book.interface.js';
@@ -21,6 +24,7 @@ import { ServicePriceImportErrorEntry } from '../interfaces/service-price-import
 import { ServicePriceImportPlan } from '../interfaces/service-price-import-plan.interface.js';
 import { ServicePriceNewService } from '../interfaces/service-price-new-service.interface.js';
 import { ServicePriceSheetRow } from '../interfaces/service-price-sheet-row.interface.js';
+import { ServiceDuration } from '../../services/interfaces/service-duration.interface.js';
 import { ServicePriceStaffEdit } from '../interfaces/service-price-staff-edit.interface.js';
 import { parsePriceCell } from './price-cell.rules.js';
 import { isUntouchedPrice } from './price-export-snapshot.rules.js';
@@ -28,6 +32,8 @@ import { isUntouchedPrice } from './price-export-snapshot.rules.js';
 const SPACES = /[\s ]+/g;
 const DURATION_TEXT = /^\d+(\.0+)?$/;
 const BUNDLE_TYPES = new Set(['комплекс', 'bundle']);
+const HOURLY_YES = new Set([SERVICE_PRICE_HOURLY_YES, 'yes', 'true', '1', '+']);
+const HOURLY_NO = new Set(['', 'нет', 'no', 'false', '0', '-']);
 
 type LevelRef = { levelId: string; levelName: string } | null;
 
@@ -55,6 +61,13 @@ export function parseDurationCell(text: string): number | null | undefined {
   return minutes >= 1 && minutes <= SERVICE_PRICE_DURATION_MAX
     ? minutes
     : undefined;
+}
+
+/** The «Почасовая» cell: true for «да», false for empty or «нет», undefined for anything else. */
+export function parseHourlyCell(text: string): boolean | undefined {
+  const value = normalizeName(text);
+  if (HOURLY_YES.has(value)) return true;
+  return HOURLY_NO.has(value) ? false : undefined;
 }
 
 /**
@@ -159,11 +172,21 @@ function planEdit(
       isUntouchedPrice(snapshot, levelKey(id, level.levelId), row.levels[index] ?? '')
     );
   });
+  const item = catalog.items.get(id);
+  // The mode of a service never changes: a changed «Почасовая» cell is an error even if the prices are as exported.
+  const hourly = row.hourly === null ? undefined : parseHourlyCell(row.hourly);
+  const hourlyMismatch =
+    item?.type === ServicePriceImportItemType.SERVICE &&
+    hourly !== undefined &&
+    hourly !== item.hourly;
   // A row exported and left as is: nothing to check, nothing changes.
-  if (baseUntouched && (exportedAsBundle || levelUntouched.every(Boolean)))
+  if (
+    !hourlyMismatch &&
+    baseUntouched &&
+    (exportedAsBundle || levelUntouched.every(Boolean))
+  )
     return null;
 
-  const item = catalog.items.get(id);
   if (seenIds.has(id)) {
     fail(ServicePriceSheetColumn.ID, ServicePriceImportRowError.DUPLICATE_ID);
     return null;
@@ -183,6 +206,21 @@ function planEdit(
   }
 
   let failed = false;
+  if (row.hourly !== null && !isBundle) {
+    if (hourly === undefined) {
+      fail(
+        ServicePriceSheetColumn.HOURLY,
+        ServicePriceImportRowError.HOURLY_INVALID,
+      );
+      failed = true;
+    } else if (hourlyMismatch) {
+      fail(
+        ServicePriceSheetColumn.HOURLY,
+        ServicePriceImportRowError.HOURLY_MODE_MISMATCH,
+      );
+      failed = true;
+    }
+  }
   const basePrice = baseUntouched ? null : parsePriceCell(row.price);
   if (basePrice === undefined) {
     fail(
@@ -260,6 +298,8 @@ function planNewService(
       ServicePriceImportRowError.DURATION_INVALID,
     );
 
+  const duration = planNewDuration(row, durationMinutes, reject);
+
   const price = parsePriceCell(row.price);
   if (price === null)
     reject(
@@ -306,7 +346,8 @@ function planNewService(
       );
     seenKeys.add(key);
   }
-  if (failed || durationMinutes == null || price == null) return null;
+  if (failed || durationMinutes == null || price == null || !duration)
+    return null;
 
   const categoryKey = normalizeName(category);
   const existingName = category ? catalog.categories.get(categoryKey) : null;
@@ -319,11 +360,67 @@ function planNewService(
       : null,
     categoryWillBeCreated: Boolean(category && !existingName),
     title,
-    durationMinutes,
+    ...duration,
     price,
     description: description || null,
     levelPrices,
   };
+}
+
+/**
+ * The length fields of a new service. Hourly: min, max and step are filled and the default length lies
+ * on the grid. Not hourly: the grid cells stay empty.
+ */
+function planNewDuration(
+  row: ServicePriceSheetRow,
+  durationMinutes: number | null | undefined,
+  reject: Fail,
+): ServiceDuration | null {
+  const hourly = row.hourly === null ? false : parseHourlyCell(row.hourly);
+  if (hourly === undefined) {
+    reject(
+      ServicePriceSheetColumn.HOURLY,
+      ServicePriceImportRowError.HOURLY_INVALID,
+    );
+    return null;
+  }
+  const cells = [row.durationMin, row.durationMax, row.durationStep].map(
+    parseDurationCell,
+  );
+  if (!hourly) {
+    if (cells.some((cell) => cell !== null))
+      reject(
+        ServicePriceSheetColumn.DURATION_MIN,
+        ServicePriceImportRowError.HOURLY_GRID_INVALID,
+      );
+    return durationMinutes == null
+      ? null
+      : {
+          durationMode: DurationMode.FIXED,
+          durationMinutes,
+          durationMinMinutes: null,
+          durationMaxMinutes: null,
+          durationStepMinutes: null,
+        };
+  }
+  const [min, max, step] = cells;
+  const grid = {
+    durationMode: DurationMode.RANGE,
+    durationMinutes: durationMinutes ?? 0,
+    durationMinMinutes: min ?? null,
+    durationMaxMinutes: max ?? null,
+    durationStepMinutes: step ?? null,
+  };
+  if (durationMinutes == null || !isServiceDurationValid(grid)) {
+    // The default length has its own errors above.
+    if (durationMinutes != null)
+      reject(
+        ServicePriceSheetColumn.DURATION_MIN,
+        ServicePriceImportRowError.HOURLY_GRID_INVALID,
+      );
+    return null;
+  }
+  return grid;
 }
 
 function planStaffEdits(

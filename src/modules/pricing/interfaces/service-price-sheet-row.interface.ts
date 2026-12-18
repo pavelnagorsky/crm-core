@@ -6,6 +6,11 @@ export interface ServicePriceSheetRow {
   type: string;
   title: string;
   duration: string;
+  /** The «Почасовая» cell; null when the file has no such column. */
+  hourly: string | null;
+  durationMin: string;
+  durationMax: string;
+  durationStep: string;
   price: string;
   description: string;
   /** Aligned with `ServicePricesSheet.levelColumns`. */

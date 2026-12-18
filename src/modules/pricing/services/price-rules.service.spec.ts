@@ -132,6 +132,47 @@ describe('PriceRulesService', () => {
 
   afterEach(() => vi.useRealTimers());
 
+  describe('createStarterSurcharge', () => {
+    it('writes the disabled «Вечер» rule in the given transaction and audits it', async () => {
+      await service.createStarterSurcharge(
+        tx as never,
+        'location',
+        {
+          name: 'Вечер',
+          percent: '30.00',
+          weekdays: [1, 2, 3, 4, 5],
+          start: '18:00',
+          end: '24:00',
+          serviceIds: ['pool'],
+          enabled: false,
+        },
+        actor,
+      );
+      const { data } = tx.priceRule.create.mock.calls[0][0];
+      expect(data).toMatchObject({
+        locationId: 'location',
+        kind: 'SURCHARGE',
+        name: 'Вечер',
+        enabled: false,
+        valueType: 'PERCENT',
+        value: '30.00',
+        weekdaysMask: 0b11111,
+        appliesToAllServices: false,
+        createdById: 'owner',
+      });
+      expect(data.intervals.create).toEqual([{ startMinute: 1080, endMinute: 1440 }]);
+      expect(data.targets.create).toEqual([
+        { targetType: 'SERVICE', targetId: 'pool', excluded: false },
+      ]);
+      expect(emitted()).toEqual([
+        expect.objectContaining({
+          eventType: AuditEvent.PRICE_RULE_CREATED,
+          payload: { name: 'Вечер', kind: 'SURCHARGE' },
+        }),
+      ]);
+    });
+  });
+
   describe('create', () => {
     it('stores a normalized rule under the location lock and clears the price cache', async () => {
       const view = await service.create('location', input(), actor);

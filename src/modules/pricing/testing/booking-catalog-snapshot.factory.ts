@@ -1,8 +1,10 @@
 import {
   BookingExecutionMode,
   BundlePricingMode,
+  DurationMode,
   Prisma,
   ServiceStatus,
+  StaffKind,
 } from '@prisma/client';
 import { BookingCatalogSnapshot } from '../../services/catalog/interfaces/booking-catalog-snapshot.interface.js';
 import { CatalogSnapshotOptions } from './interfaces/catalog-snapshot-options.interface.js';
@@ -36,8 +38,13 @@ export function bookingCatalogSnapshot(
       categoryId: null,
       title: id,
       description: null,
+      performerKind: StaffKind.PERSON,
       price: new Prisma.Decimal(price),
+      durationMode: DurationMode.FIXED,
       durationMinutes: 60,
+      durationMinMinutes: null,
+      durationMaxMinutes: null,
+      durationStepMinutes: null,
       bufferMinutes: 0,
       maxPartySize: null,
       sortOrder,

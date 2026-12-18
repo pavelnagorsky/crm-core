@@ -17,4 +17,9 @@ export interface PromotionCheck {
    * by client never hold (NOT_CLIENT_SHARE). Missing: the contact's own line.
    */
   clientShare?: boolean;
+  /**
+   * Service time of the line (of every line of a FIXED bundle) for minDurationMinutes; null - not
+   * known (a product line, the price of an hour).
+   */
+  serviceMinutes: number | null;
 }

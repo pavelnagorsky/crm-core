@@ -1,3 +1,5 @@
+import { Prisma } from '@prisma/client';
+import { customTimeTimingsStub } from '../../testing/custom-time-timings.stub.js';
 import { booking } from '../../testing/factories/booking.factory.js';
 import { BookingSlotLockService } from '../booking-slot-lock.service.js';
 import { UpdateBookingDto } from '../../dto/update-booking.dto.js';
@@ -49,6 +51,8 @@ function setup() {
     {} as never,
     {} as never,
     { write: vi.fn() } as never,
+    customTimeTimingsStub(),
+    calendar as never,
   );
   /** A staff move as the booking update runs it: planned, then applied in the transaction. */
   const move = async (dto: UpdateBookingDto) => {
@@ -173,6 +177,39 @@ describe('Parallel booking rescheduling', () => {
         staffAssignments: [{ bookingItemId: 'second', staffId: 'anna' }],
       }),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_STAFF_ASSIGNMENT_OVERLAP' });
+  });
+
+  it('gives an hourly line the length of its custom interval and drops its custom price', async () => {
+    const { service, old } = setup();
+    const composition = customTimeTimingsStub();
+    vi.mocked(composition.lineServices).mockResolvedValue(
+      new Map([
+        ['a', { durationMode: 'RANGE' }],
+        ['b', { durationMode: 'FIXED' }],
+      ]) as never,
+    );
+    Object.assign(service, { composition });
+    const priced = {
+      ...old,
+      items: old.items.map((item) => ({
+        ...item,
+        customPrice: new Prisma.Decimal('30.00'),
+      })),
+    };
+    const { items } = await service.planMove(priced, {
+      startAt: '2026-11-10T12:00:00',
+      endAt: '2026-11-10T14:30:00',
+    });
+    const [hourly, fixed] = items;
+    expect(hourly).toMatchObject({ serviceDuration: 150, customPrice: null });
+    expect(fixed.serviceDuration).toBe(old.items[1].serviceDuration);
+    expect(fixed.customPrice?.toFixed(2)).toBe('30.00');
+    await expect(
+      service.planMove(old, {
+        startAt: '2026-11-10T12:00:00',
+        endAt: '2026-11-10T14:32:00',
+      }),
+    ).rejects.toMatchObject({ errorCode: 'BOOKING_DURATION_INVALID' });
   });
 
   it('plans the items at their new staff and time before the transaction, writing nothing', async () => {

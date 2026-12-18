@@ -7,4 +7,6 @@ export interface ServiceCreatedPayload {
   imageName?: string;
   /** Up to how many people at once; absent for one. */
   maxPartySize?: number;
+  /** An hourly service: the price is per hour, the length goes on this grid. */
+  hourly?: { min: number; max: number; step: number };
 }

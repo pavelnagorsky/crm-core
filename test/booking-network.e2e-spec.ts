@@ -128,6 +128,7 @@ async function makeOpen(tx: Tx, locationId: string): Promise<void> {
   const service = await tx.service.create({
     data: {
       performerKind: 'PERSON',
+      durationMode: 'FIXED',
       locationId,
       title: 'Стрижка',
       price: 40,

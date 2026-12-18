@@ -97,6 +97,7 @@ describe.skipIf(!url)('Booking composition on PostgreSQL', () => {
       db.service.create({
         data: {
           performerKind: 'PERSON',
+          durationMode: 'FIXED',
           locationId: location.id,
           title,
           price,

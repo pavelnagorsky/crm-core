@@ -63,6 +63,7 @@ describe('normalizePriceRuleInput: promotions (docs/pricing-stage4-api.md)', () 
         usageLimitPerClient: 1,
         usageLimitPeriod: PromotionLimitPeriod.YEAR,
         minVisitTotal: '40.5',
+        minDurationMinutes: 180,
       }),
     );
     expect(rule).toMatchObject({
@@ -87,6 +88,7 @@ describe('normalizePriceRuleInput: promotions (docs/pricing-stage4-api.md)', () 
         usageLimitPerClient: 1,
         usageLimitPeriod: PromotionLimitPeriod.YEAR,
         minVisitTotal: '40.50',
+        minDurationMinutes: 180,
       },
     });
   });
@@ -133,6 +135,9 @@ describe('normalizePriceRuleInput: promotions (docs/pricing-stage4-api.md)', () 
     ['a period without a per-client limit', { usageLimitPeriod: PromotionLimitPeriod.MONTH }, 'usageLimitPerClient'],
     ['zero minimum total', { minVisitTotal: '0.00' }, 'minVisitTotal'],
     ['minimum total with 3 decimals', { minVisitTotal: '1.005' }, 'minVisitTotal'],
+    ['zero minimum length', { minDurationMinutes: 0 }, 'minDurationMinutes'],
+    ['minimum length above a day', { minDurationMinutes: 1441 }, 'minDurationMinutes'],
+    ['fractional minimum length', { minDurationMinutes: 90.5 }, 'minDurationMinutes'],
   ] as const)('rejects %s', (_name, over, field) => {
     expect(invalidField(promotion({ ...over } as Partial<PriceRuleInputDto>))).toBe(field);
   });
@@ -145,6 +150,7 @@ describe('normalizePriceRuleInput: promotions (docs/pricing-stage4-api.md)', () 
     ['clientFilter', { clientFilter: PromotionClientFilter.ANY }],
     ['showAsPromotion', { showAsPromotion: true }],
     ['minVisitTotal', { minVisitTotal: '10.00' }],
+    ['minDurationMinutes', { minDurationMinutes: 180 }],
   ] as const)('rejects a surcharge with %s', (field, over) => {
     expect(
       invalidField({

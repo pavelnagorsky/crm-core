@@ -171,7 +171,11 @@ export class ServicePriceImportService {
             title: item.title,
             description: item.description,
             price: item.price,
+            durationMode: item.durationMode,
             durationMinutes: item.durationMinutes,
+            durationMinMinutes: item.durationMinMinutes,
+            durationMaxMinutes: item.durationMaxMinutes,
+            durationStepMinutes: item.durationStepMinutes,
             categoryName: item.categoryName,
           })),
         );

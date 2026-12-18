@@ -301,6 +301,7 @@ export class PriceRulePreviewService {
               this.matchTargets(snapshot),
               context.timezone,
               snapshot.roundingStep,
+              new PriceBook(withDraft, today),
               saleLines,
             ),
     };

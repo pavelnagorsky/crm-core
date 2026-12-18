@@ -27,4 +27,6 @@ export interface NormalizedPromotion {
   usageLimitPerClient: number | null;
   usageLimitPeriod: PromotionLimitPeriod | null;
   minVisitTotal: string | null;
+  /** The service line lasts at least this many minutes. */
+  minDurationMinutes: number | null;
 }

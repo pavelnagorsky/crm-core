@@ -32,4 +32,6 @@ export interface PricingPromotionEntry {
   usageLimitPeriod: PromotionLimitPeriod | null;
   /** Visit list total (sum of line list prices) must be at least this. */
   minVisitTotal: number | null;
+  /** The service line lasts at least this many minutes (an hourly game, docs/resources-rental-tech.md 5.2). */
+  minDurationMinutes: number | null;
 }

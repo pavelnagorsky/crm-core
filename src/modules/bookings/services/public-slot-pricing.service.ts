@@ -12,6 +12,7 @@ import { QuoteContext } from '../../pricing/engine/interfaces/quote-context.inte
 import { QuoteLineRequest } from '../../pricing/engine/interfaces/quote-line-request.interface.js';
 import { VisitTime } from '../../pricing/engine/interfaces/visit-time.interface.js';
 import { PriceBook } from '../../pricing/engine/price-book.js';
+import { LineSpan } from '../../pricing/engine/interfaces/line-span.interface.js';
 import { PricingMode } from '../../pricing/enums/pricing-mode.enum.js';
 import { QuoteSubjectKind } from '../../pricing/enums/quote-subject-kind.enum.js';
 import { PricingFacade } from '../../pricing/pricing.facade.js';
@@ -28,6 +29,9 @@ import { servicesTotal } from '../rules/booking-services-total.rules.js';
 import { visitTimeOfSlot } from '../rules/booking-visit-time.rules.js';
 import { rankStaff } from '../rules/staff-ranking.rules.js';
 import { BookingStaffLoadService } from './booking-staff-load.service.js';
+import { BookingCompositionService } from './booking-composition.service.js';
+import { stageLayout } from '../../calendar/rules/stage-layout.js';
+import { lineSpan } from '../rules/line-duration.rules.js';
 
 /**
  * Public slots with prices. The calendar lists who is free for each item at each start; this
@@ -57,6 +61,7 @@ export class PublicSlotPricingService {
     private readonly pricing: PricingFacade,
     private readonly locations: LocationService,
     private readonly staffLoad: BookingStaffLoadService,
+    private readonly composition: BookingCompositionService,
   ) {}
 
   async getSlots(
@@ -85,6 +90,20 @@ export class PublicSlotPricingService {
     this.pricing.assertPriceable(book, bundleId, serviceIds);
 
     const rule = location.anyStaffRule;
+    // Hourly lines are priced by their span at the slot (docs/resources-rental-tech.md, 5.3).
+    const { offsets } = stageLayout(offers.items);
+    const spanAt = (date: string, time: string, index: number) => {
+      const startMs =
+        TimeUtils.localToUtc(
+          `${date}T${time}:00`,
+          location.timezone,
+        ).getTime() +
+        offsets[offers.items[index].stage] * 60_000;
+      return {
+        startMs,
+        endMs: startMs + offers.items[index].serviceMinutes * 60_000,
+      };
+    };
     const staffIds = [
       ...new Set(
         offers.days.flatMap((day) =>
@@ -119,14 +138,18 @@ export class PublicSlotPricingService {
     // Without promotions a candidate costs the same at every start.
     const priceCache = new Map<string, number>();
     const priceOf = (
-      serviceId: string,
+      index: number,
       staffId: string,
       visit: VisitTime,
       atSlot: QuoteContext | null,
+      span: LineSpan,
     ): number => {
-      const key = atSlot
-        ? `${serviceId}:${staffId}:${visit.date}:${visit.minute}`
-        : `${serviceId}:${staffId}`;
+      const serviceId = serviceIds[index];
+      // An hourly line costs by its span: the price depends on the start.
+      const key =
+        atSlot || book.isHourly(serviceId)
+          ? `${serviceId}:${staffId}:${visit.date}:${visit.minute}:${index}`
+          : `${serviceId}:${staffId}`;
       let price = priceCache.get(key);
       if (price === undefined) {
         price = book.candidatePrice(
@@ -135,6 +158,7 @@ export class PublicSlotPricingService {
           bundleId,
           visit,
           atSlot,
+          { span },
         );
         priceCache.set(key, price);
       }
@@ -154,7 +178,13 @@ export class PublicSlotPricingService {
               free.map((id): StaffRankCandidate => ({
                 id,
                 busy: false,
-                price: priceOf(serviceIds[index], id, visit, atSlot),
+                price: priceOf(
+                  index,
+                  id,
+                  visit,
+                  atSlot,
+                  spanAt(day.date, slot.time, index),
+                ),
                 dayLoad: loads.get(id)?.get(day.date) ?? 0,
                 lastAssignedAt: lastAssigned.get(id) ?? null,
               })),
@@ -175,6 +205,7 @@ export class PublicSlotPricingService {
                 serviceId,
                 staffId: assigned[index],
                 customPrice: null,
+                span: spanAt(day.date, slot.time, index),
               })),
               visit,
               atSlot,
@@ -216,10 +247,15 @@ export class PublicSlotPricingService {
       bookingId: booking.id,
       bookedAt: booking.createdAt,
     });
+    // The lines keep their lengths from the booking; ends are laid again at each start.
+    const timings = await this.composition.timings(booking);
     const [days, location, book] = await Promise.all([
       this.calendar.getRescheduleSlots(
         booking.locationId,
-        booking.items,
+        booking.items.map((item) => ({
+          ...item,
+          timing: timings.get(item.id) ?? null,
+        })),
         from,
         to,
       ),
@@ -243,8 +279,12 @@ export class PublicSlotPricingService {
       !this.pricing.canPrice(
         book,
         booking.bundleId,
-        lines.filter((line) => !line.outsideBundle).map((line) => line.serviceId),
-        lines.filter((line) => line.outsideBundle).map((line) => line.serviceId),
+        lines
+          .filter((line) => !line.outsideBundle)
+          .map((line) => line.serviceId),
+        lines
+          .filter((line) => line.outsideBundle)
+          .map((line) => line.serviceId),
       )
     ) {
       const price = servicesTotal(items);
@@ -260,6 +300,19 @@ export class PublicSlotPricingService {
       }));
     }
     const context = (await pricing.context())!;
+    const visitStartMs = Math.min(
+      ...items.map((item) => item.startAt.getTime()),
+    );
+    // Every line moves with the visit start and keeps its length.
+    const linesAt = (startMs: number): QuoteLineRequest[] =>
+      lines.map((line, index) => {
+        const span = lineSpan(items[index]);
+        const delta = startMs - visitStartMs;
+        return {
+          ...line,
+          span: { startMs: span.startMs + delta, endMs: span.endMs + delta },
+        };
+      });
     return days.map((day) => ({
       date: day.date,
       slots: day.slots.map((slot) => ({
@@ -267,7 +320,12 @@ export class PublicSlotPricingService {
         ...this.visitPrice(
           book,
           booking.bundleId,
-          lines,
+          linesAt(
+            TimeUtils.localToUtc(
+              `${day.date}T${slot.time}:00`,
+              location.timezone,
+            ).getTime(),
+          ),
           visitTimeOfSlot(day.date, slot.time),
           {
             ...context,

@@ -193,6 +193,13 @@ export class PriceRuleResponseDto {
 
   @ApiProperty({
     type: Number,
+    nullable: true,
+    description: 'Promotions: the service line lasts at least this many minutes; null for surcharges.',
+  })
+  minDurationMinutes: number | null;
+
+  @ApiProperty({
+    type: Number,
     description:
       'Uses of the promotion, all time ("34 of 100"): live bookings and separate sales with it, each once; 0 for surcharges.',
   })
@@ -265,6 +272,7 @@ export class PriceRuleResponseDto {
     dto.usageLimitPeriod = rule.usageLimitPeriod;
     dto.minVisitTotal =
       rule.minVisitTotal === null ? null : MoneyUtils.format(rule.minVisitTotal);
+    dto.minDurationMinutes = rule.minDurationMinutes;
     const promotion = rule.kind === PriceRuleKind.PROMOTION;
     dto.usageCount = promotion
       ? (sales?.usageCount ?? stats?.usageCount ?? 0)

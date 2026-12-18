@@ -37,6 +37,7 @@ import { PricingSettingsController } from './controllers/pricing-settings.contro
 import { PublicPromotionsController } from './controllers/public-promotions.controller.js';
 import { ServicePricesController } from './controllers/service-prices.controller.js';
 import { PricingFacade } from './pricing.facade.js';
+import { PriceRulesFacade } from './price-rules.facade.js';
 import { PriceLevelFillService } from './services/price-level-fill.service.js';
 import { PriceLevelMatrixService } from './services/price-level-matrix.service.js';
 import { PriceLevelReadService } from './services/price-level-read.service.js';
@@ -86,6 +87,7 @@ import { PriceRuleTargetCleanupSubscriber } from './subscribers/price-rule-targe
   ],
   providers: [
     PricingFacade,
+    PriceRulesFacade,
     PricingContextService,
     PricingSnapshotService,
     ScheduledPriceChangeReadService,
@@ -124,6 +126,7 @@ import { PriceRuleTargetCleanupSubscriber } from './subscribers/price-rule-targe
   ],
   exports: [
     PricingFacade,
+    PriceRulesFacade,
     PriceRulesService,
     PriceRulePreviewService,
     PromotionExportService,

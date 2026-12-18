@@ -55,6 +55,7 @@ export class AbonementMatcher {
 
   /** Decides the line and, when an abonement pays for it, takes one visit of its counter. */
   match(line: AbonementLineRequest): LineAbonementMatch {
+    if (line.hourly) return AbonementMatcher.none(line.choice);
     const covering = this.covering(line.serviceId);
     const options = covering.map((item) => this.option(item, line));
     const usable = (index: number) => options[index].usable;

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { DurationMode } from '@prisma/client';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -87,6 +88,8 @@ export class PricingSnapshotService {
         categoryId: service.categoryId,
         price: MoneyUtils.toMinor(service.price),
         levelPrices: levelPricesByService.get(service.id) ?? {},
+        hourly: service.durationMode === DurationMode.RANGE,
+        durationMinutes: service.durationMinutes,
       })),
       bundles: catalog.bundles.map((bundle) => ({
         id: bundle.id,

@@ -1,8 +1,10 @@
-import { StaffKind } from '@prisma/client';
+import { DurationMode, StaffKind } from '@prisma/client';
 import { ApiProperty } from '@nestjs/swagger';
 import { ApiPrice } from '../../../../shared/decorators/api-decimal.decorator.js';
 import { FileResponseDto } from '../../../../shared/dto/file-response.dto.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
+import { PriceUnit } from '../../enums/price-unit.enum.js';
+import { servicePriceUnit } from '../../rules/service-price-unit.rules.js';
 import { ServiceStatus } from '../../enums/service-status.enum.js';
 import { ServiceWithStaffCount } from '../interfaces/service-with-staff-count.interface.js';
 
@@ -65,6 +67,42 @@ export class ServiceResponseDto {
   })
   performerKind: StaffKind;
 
+  @ApiProperty({
+    enum: DurationMode,
+    enumName: 'DurationMode',
+    description:
+      'FIXED: one length, price per visit. RANGE: the guest picks the length, price per hour. Never changes.',
+  })
+  durationMode: DurationMode;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'RANGE: the shortest length in minutes; null for FIXED.',
+  })
+  durationMinMinutes: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'RANGE: the longest length in minutes; null for FIXED.',
+  })
+  durationMaxMinutes: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'RANGE: the step of the length in minutes; null for FIXED.',
+  })
+  durationStepMinutes: number | null;
+
+  @ApiProperty({
+    enum: PriceUnit,
+    enumName: 'PriceUnit',
+    description: 'What the price is for: HOUR for RANGE, VISIT otherwise.',
+  })
+  priceUnit: PriceUnit;
+
   @ApiProperty({ type: Date })
   createdAt: Date;
 
@@ -90,6 +128,11 @@ export class ServiceResponseDto {
     dto.repeatIntervalDays = service.repeatIntervalDays;
     dto.maxPartySize = service.maxPartySize;
     dto.performerKind = service.performerKind;
+    dto.durationMode = service.durationMode;
+    dto.durationMinMinutes = service.durationMinMinutes;
+    dto.durationMaxMinutes = service.durationMaxMinutes;
+    dto.durationStepMinutes = service.durationStepMinutes;
+    dto.priceUnit = servicePriceUnit(service.durationMode);
     dto.createdAt = service.createdAt;
     dto.updatedAt = service.updatedAt;
     return dto;

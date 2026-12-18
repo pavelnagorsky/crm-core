@@ -13,6 +13,8 @@ export interface PricingSnapshotOptions {
   staff?: PricingStaffEntry[];
   /** Level prices by service id, then level id, in minor units. */
   levelPrices?: Record<string, Record<string, number>>;
+  /** Hourly (RANGE) services: their default length in minutes by id; the others are FIXED, 60 minutes. */
+  hourly?: Record<string, number>;
   /** Category id by service id; missing = uncategorized. */
   categories?: Record<string, string>;
   rules?: PricingRuleEntry[];

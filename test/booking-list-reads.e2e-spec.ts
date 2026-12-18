@@ -63,6 +63,7 @@ describe.skipIf(!url)('Bookings list reads on PostgreSQL', () => {
     const service = await tx.service.create({
       data: {
         performerKind: 'PERSON',
+        durationMode: 'FIXED',
         locationId: location.id,
         title: 'Haircut',
         price: 40,

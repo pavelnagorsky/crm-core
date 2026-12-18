@@ -53,6 +53,7 @@ type PriceRulePromotionColumns = Pick<
   | 'usageLimitPerClient'
   | 'usageLimitPeriod'
   | 'minVisitTotal'
+  | 'minDurationMinutes'
 >;
 
 /** A stored rule: by default a weekly +20% on every service, enabled, every day. */
@@ -97,6 +98,7 @@ export function priceRuleRecord(
     usageLimitPerClient: null,
     usageLimitPeriod: null,
     minVisitTotal: null,
+    minDurationMinutes: null,
     ...columns,
     createdById: null,
     createdAt: options.createdAt ?? new Date('2026-11-01T10:00:00.000Z'),

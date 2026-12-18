@@ -18,7 +18,8 @@ const PRICE_FIELDS = [
 
 function same(a: Value, b: Value): boolean {
   if (a === null || b === null) return a === b;
-  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+  if (a instanceof Date && b instanceof Date)
+    return a.getTime() === b.getTime();
   if (a instanceof Prisma.Decimal && b instanceof Prisma.Decimal)
     return a.equals(b);
   return a === b;
@@ -32,7 +33,8 @@ function anyDiffers<T>(a: T, b: T, keys: readonly (keyof T)[]): boolean {
 function adjustmentsKey(layers: NonNullable<Item['priceAdjustments']>): string {
   return layers
     .map(
-      (layer) => `${layer.kind}:${layer.ruleId ?? ''}:${layer.amount.toFixed(2)}`,
+      (layer) =>
+        `${layer.kind}:${layer.ruleId ?? ''}:${layer.amount.toFixed(2)}`,
     )
     .join('|');
 }
@@ -73,9 +75,7 @@ export function bookingChanges(
   );
   if (
     oldItems.length !== updated.items.length ||
-    oldItems.some(
-      (item) => nextById.get(item.id)?.serviceId !== item.serviceId,
-    )
+    oldItems.some((item) => nextById.get(item.id)?.serviceId !== item.serviceId)
   )
     changes.add(BookingChange.SERVICES);
   for (const item of oldItems) {
@@ -83,6 +83,8 @@ export function bookingChanges(
     if (!next) continue;
     if (anyDiffers(item, next, ['startAt', 'endAt']))
       changes.add(BookingChange.TIME);
+    if (anyDiffers(item, next, ['serviceDuration']))
+      changes.add(BookingChange.DURATION);
     if (anyDiffers(item, next, ['staffId', 'staffName']))
       changes.add(BookingChange.STAFF);
     if (anyDiffers(item, next, PRICE_FIELDS)) changes.add(BookingChange.PRICE);

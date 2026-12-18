@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { DurationMode, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { withTransactionRetry } from '../../../../shared/database/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
@@ -17,6 +17,10 @@ import { UpdateBookingDto } from '../../dto/update-booking.dto.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { BookingMove } from '../../interfaces/booking-move.interface.js';
 import { BookingSlotLockService } from '../booking-slot-lock.service.js';
+import { BookingCompositionService } from '../booking-composition.service.js';
+import { CalendarFacade } from '../../../calendar/calendar.facade.js';
+import { LineTiming } from '../../../calendar/interfaces/line-timing.interface.js';
+import { cabinetDuration } from '../../rules/line-duration.rules.js';
 import {
   assertClientCanManageBooking,
   assertClientRescheduleTime,
@@ -44,6 +48,8 @@ export class BookingRescheduleService {
     private readonly repricing: BookingRepricingService,
     private readonly events: BookingEventsService,
     private readonly statusSteps: BookingStatusStepWriter,
+    private readonly composition: BookingCompositionService,
+    private readonly calendar: CalendarFacade,
   ) {}
 
   /**
@@ -109,14 +115,22 @@ export class BookingRescheduleService {
       assertClientRescheduleTime(startAt, location);
     // The services after the edit go where the move puts the visit.
     const composed = composition ? { ...old, items: composition.items } : old;
+    // Custom time is booked over the schedule: added services are not checked either.
+    const manualInterval =
+      dto.endAt !== undefined ||
+      (composition !== null && (dto.isCustomTime ?? old.isCustomTime));
     return {
       location,
       startAt,
-      items: await this.movedItems(composed, dto, startAt, location.timezone),
-      // Custom time is booked over the schedule: added services are not checked either.
-      manualInterval:
-        dto.endAt !== undefined ||
-        (composition !== null && (dto.isCustomTime ?? old.isCustomTime)),
+      items: await this.movedItems(
+        composed,
+        dto,
+        startAt,
+        location.timezone,
+        composition?.timings ?? (await this.composition.timings(old)),
+        manualInterval,
+      ),
+      manualInterval,
       clientInitiated,
       removedIds: composition?.removedIds ?? [],
     };
@@ -181,12 +195,18 @@ export class BookingRescheduleService {
       );
   }
 
-  /** The items at their new staff and time: shifted with the start, or spread over [start, end]. */
+  /**
+   * The items at their new staff and time: shifted with the start, or spread over [start, end].
+   * A shifted line lays its end again (docs/resources-rental-tech.md, 5.1): the service, then the
+   * buffer cut by the shift of its staff member, so it returns when the line moves off the close.
+   */
   private async movedItems(
     old: BookingWithItems,
     dto: UpdateBookingDto,
     startAt: Date,
     timezone: string,
+    timings: ReadonlyMap<string, LineTiming | null>,
+    manualInterval: boolean,
   ): Promise<BookingWithItems['items']> {
     const endAt =
       dto.endAt !== undefined
@@ -200,8 +220,15 @@ export class BookingRescheduleService {
     }
     const assigned = await this.assignItemStaff(old, dto);
     const items = endAt
-      ? this.manualIntervalItems(assigned, startAt, endAt)
-      : this.shiftItems(assigned, startAt);
+      ? await this.customLengths(
+          this.manualIntervalItems(assigned, startAt, endAt),
+        )
+      : await this.shiftItems(
+          assigned,
+          startAt,
+          timings,
+          manualInterval ? null : timezone,
+        );
     if (hasStaffOverlap(items)) {
       throw new AppException(
         ErrorCode.BOOKING_STAFF_ASSIGNMENT_OVERLAP,
@@ -258,18 +285,48 @@ export class BookingRescheduleService {
     return { ...old, items };
   }
 
-  private shiftItems(
+  /**
+   * Every item by the same amount. A line with its timing ends after its service and whole
+   * buffer, cut by the shift of its staff member when `timezone` is given (null: booked over
+   * the schedule, nothing is cut); a custom time line keeps its length.
+   */
+  private async shiftItems(
     old: BookingWithItems,
     startAt: Date,
-  ): BookingWithItems['items'] {
+    timings: ReadonlyMap<string, LineTiming | null>,
+    timezone: string | null,
+  ): Promise<BookingWithItems['items']> {
     const delta = startAt.getTime() - old.startAt.getTime();
-    return old.items.map((item) => {
+    const shifted = old.items.map((item) => {
+      const start = new Date(item.startAt.getTime() + delta);
+      const timing = timings.get(item.id) ?? null;
       return {
         ...item,
-        startAt: new Date(item.startAt.getTime() + delta),
-        endAt: new Date(item.endAt.getTime() + delta),
+        startAt: start,
+        endAt: timing
+          ? new Date(
+              start.getTime() +
+                (timing.serviceMinutes + timing.bufferMinutes) * 60_000,
+            )
+          : new Date(item.endAt.getTime() + delta),
       };
     });
+    const timed = shifted.filter((item) => timings.get(item.id));
+    if (!timezone || timed.length === 0) return shifted;
+    const ends = await this.calendar.lineEnds(
+      old.locationId,
+      timed.map((item) => ({
+        staffId: item.staffId,
+        startAt: item.startAt,
+        ...timings.get(item.id)!,
+      })),
+      timezone,
+    );
+    const cut = new Map(timed.map((item, index) => [item.id, ends[index]]));
+    return shifted.map((item) => ({
+      ...item,
+      endAt: cut.get(item.id) ?? item.endAt,
+    }));
   }
 
   private async assertStaffCanPerform(
@@ -305,9 +362,34 @@ export class BookingRescheduleService {
           stage: item.stage,
           startAt: item.startAt,
           endAt: item.endAt,
+          serviceDuration: item.serviceDuration,
         },
       });
     }
+  }
+
+  /**
+   * An hourly line laid over a custom interval lasts that interval (docs/resources-rental-tech.md,
+   * 5.1), any multiple of 5 like a length the cabinet picks. A new length drops the custom price:
+   * it was set for the old one, the line is priced again.
+   */
+  private async customLengths(
+    items: BookingWithItems['items'],
+  ): Promise<BookingWithItems['items']> {
+    const services = await this.composition.lineServices(
+      items[0].locationId,
+      items,
+    );
+    return items.map((item) => {
+      if (services.get(item.serviceId)?.durationMode !== DurationMode.RANGE)
+        return item;
+      const minutes = cabinetDuration(
+        (item.endAt.getTime() - item.startAt.getTime()) / 60_000,
+      );
+      return minutes === item.serviceDuration
+        ? item
+        : { ...item, serviceDuration: minutes, customPrice: null };
+    });
   }
 
   /** A custom end: stages share the interval by their length (docs/booking-stages-api.md). */
@@ -320,7 +402,8 @@ export class BookingRescheduleService {
     const intervals = stageIntervals(
       items.map((item) => ({
         stage: item.stage,
-        durationMinutes: this.itemSpanMs(item) / 60_000,
+        serviceMinutes: this.itemSpanMs(item) / 60_000,
+        bufferMinutes: 0,
       })),
       startAt,
       endAt,

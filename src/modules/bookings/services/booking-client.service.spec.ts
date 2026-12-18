@@ -1,3 +1,4 @@
+import { customTimeTimingsStub } from '../testing/custom-time-timings.stub.js';
 import { bookingAbonementStub } from '../testing/booking-abonement.stub.js';
 import { Prisma } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
@@ -78,6 +79,8 @@ function setup() {
     repricing,
     events as never,
     statusSteps as never,
+    customTimeTimingsStub(),
+    {} as never,
   );
   const service = new BookingClientService(
     reschedule,
@@ -108,16 +111,7 @@ describe('Client booking changes', () => {
   afterEach(() => vi.useRealTimers());
 
   it('moves in the location timezone without changing staff, prices or duration, and publishes the change in its transaction', async () => {
-    const {
-      service,
-      old,
-      tx,
-      slots,
-      write,
-      events,
-      calendar,
-      staff,
-    } = setup();
+    const { service, old, tx, slots, write, events, calendar, staff } = setup();
     await service.rescheduleByClient(old, {
       startAt: '2026-10-29T14:00:00',
       expectedTotal: '42.00',
@@ -147,6 +141,7 @@ describe('Client booking changes', () => {
           stage: 0,
           startAt: new Date('2026-10-29T11:00:00Z'),
           endAt: new Date('2026-10-29T12:00:00Z'),
+          serviceDuration: 60,
         },
       }),
     );

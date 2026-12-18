@@ -1,3 +1,5 @@
+import { LineSpan } from './line-span.interface.js';
+
 /** One service line to price. Money is in integer minor units. */
 export interface QuoteLineRequest {
   serviceId: string;
@@ -16,4 +18,16 @@ export interface QuoteLineRequest {
    * per-client limit). Missing: true.
    */
   clientShare?: boolean;
+  /**
+   * An hourly (RANGE) line: the moments of its start and end without the buffer, UTC ms
+   * (docs/resources-rental-tech.md, 5.2). The price is the hour price over the local segments of this span.
+   * Missing on FIXED lines and on RANGE previews without a time: the default length from the visit start.
+   */
+  span?: LineSpan;
+  /**
+   * An hourly line without a span: its length in minutes. A quote prices it from the visit start,
+   * priceRange from every start that may change the price. Missing: the default length in a quote,
+   * the price of an hour in priceRange and daySegments. Ignored on FIXED lines.
+   */
+  minutes?: number;
 }

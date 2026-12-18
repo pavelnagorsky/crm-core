@@ -4,7 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { ServiceStatus } from '@prisma/client';
+import { DurationMode, ServiceStatus } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
@@ -316,7 +316,16 @@ export class ServiceBundleWriteService {
     const uniqueServiceIds = [
       ...new Set(dto.items.map((item) => item.serviceId)),
     ];
-    await this.catalog.resolveServicesForBooking(locationId, uniqueServiceIds);
+    const services = await this.catalog.resolveServicesForBooking(
+      locationId,
+      uniqueServiceIds,
+    );
+    // The length of an hourly service is chosen per visit, a bundle has no fixed length.
+    if (services.some((service) => service.durationMode === DurationMode.RANGE))
+      throw new AppException(
+        ErrorCode.SERVICE_BUNDLE_HOURLY,
+        HttpStatus.CONFLICT,
+      );
   }
 
   private async assertPricingValid(

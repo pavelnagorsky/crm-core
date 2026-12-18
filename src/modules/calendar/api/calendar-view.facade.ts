@@ -69,7 +69,12 @@ export class CalendarViewFacade {
         HttpStatus.BAD_REQUEST,
       );
     }
-    if (!dto.bookingId && (dto.addServiceIds?.length || dto.removeItemIds?.length))
+    if (
+      !dto.bookingId &&
+      (dto.addServiceIds?.length ||
+        dto.removeItemIds?.length ||
+        dto.itemDurations?.length)
+    )
       throw new AppException(
         ErrorCode.VALIDATION_ERROR,
         HttpStatus.BAD_REQUEST,
@@ -80,20 +85,24 @@ export class CalendarViewFacade {
         dto.bookingId,
         participantStaffId,
       );
-      // The services the edit window holds: added ones go where the edit would put them.
-      const booking =
-        dto.addServiceIds?.length || dto.removeItemIds?.length
-          ? {
-              ...saved,
-              items: (
-                await this.composition.plan(
-                  saved,
-                  (dto.addServiceIds ?? []).map((serviceId) => ({ serviceId })),
-                  dto.removeItemIds ?? [],
-                )
-              ).items,
-            }
-          : saved;
+      // The services the edit window holds: added ones go where the edit would put them, and
+      // lines with a new length move the ones after them.
+      const composition =
+        dto.addServiceIds?.length ||
+        dto.removeItemIds?.length ||
+        dto.itemDurations?.length
+          ? await this.composition.plan(
+              saved,
+              this.addedItems(dto),
+              dto.removeItemIds ?? [],
+              dto.itemDurations ?? [],
+            )
+          : null;
+      const booking = composition
+        ? { ...saved, items: composition.items }
+        : saved;
+      const timings =
+        composition?.timings ?? (await this.composition.timings(saved));
       const requested = lineStaffRequest(
         booking.items,
         dto.staffId,
@@ -110,6 +119,7 @@ export class CalendarViewFacade {
           ...item,
           staffId:
             itemAssignments.get(item.id) ?? requested[index] ?? item.staffId,
+          timing: timings.get(item.id) ?? null,
         })),
         dto.from,
         dto.to,
@@ -117,5 +127,28 @@ export class CalendarViewFacade {
       );
     }
     return this.calendar.getManualAvailableSlots(locationId, dto);
+  }
+
+  /**
+   * The services the edit adds, with the lengths `durations` chose for them. A length for a
+   * service the edit does not add, or named twice: 400 BOOKING_DURATION_INVALID.
+   */
+  private addedItems(
+    dto: ManualAvailableSlotsRequestDto,
+  ): { serviceId: string; durationMinutes?: number }[] {
+    const added = new Set(dto.addServiceIds ?? []);
+    const minutes = new Map<string, number>();
+    for (const entry of dto.durations ?? []) {
+      if (!added.has(entry.serviceId) || minutes.has(entry.serviceId))
+        throw new AppException(
+          ErrorCode.BOOKING_DURATION_INVALID,
+          HttpStatus.BAD_REQUEST,
+        );
+      minutes.set(entry.serviceId, entry.minutes);
+    }
+    return (dto.addServiceIds ?? []).map((serviceId) => ({
+      serviceId,
+      durationMinutes: minutes.get(serviceId),
+    }));
   }
 }

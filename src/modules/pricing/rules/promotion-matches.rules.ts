@@ -17,6 +17,20 @@ import { PromotionMatchItem } from '../interfaces/promotion-match-item.interface
 import { PromotionMatchTarget } from '../interfaces/promotion-match-target.interface.js';
 import { PromotionMatches } from '../interfaces/promotion-matches.interface.js';
 import { PromotionSaleLine } from '../interfaces/promotion-sale-line.interface.js';
+import { QuoteClient } from '../engine/interfaces/quote-client.interface.js';
+import { PriceBook } from '../engine/price-book.js';
+
+const MS_PER_MINUTE = 60_000;
+const UNKNOWN_CLIENT: QuoteClient = {
+  known: false,
+  isNew: false,
+  birthday: null,
+  servicesDiscountBp: null,
+  productsDiscountBp: null,
+  servicesDiscountSource: null,
+  productsDiscountSource: null,
+  levelName: null,
+};
 
 /** Discount of a promotion on a list price, rounded down like the engine does; minor units. */
 export function promotionDiscount(
@@ -83,11 +97,52 @@ function coversMoment(rule: CompiledRule, at: Date, timezone: string): boolean {
 }
 
 /**
- * Past items the draft would have reached by schedule (visit start in the location zone),
- * service, channel and staff; client conditions, lead time, promo code and limits are left
- * out (docs/pricing-stage4-api.md, preview matches30d). Separate sales count by the lines
- * the draft reaches by product, sale moment, the ADMIN channel and the seller
- * (docs/pricing-stage7-api.md). The discount is by the list price.
+ * Discount of the draft on a past hourly item, priced by `book` over the item's time
+ * (docs/resources-rental-tech.md, 5.2): the same coverage, surcharges and minDurationMinutes as a
+ * new booking, at the current prices. 0 when the draft does not reach it.
+ */
+function hourlyDiscount(
+  book: PriceBook,
+  draftId: string,
+  item: PromotionMatchItem,
+  timezone: string,
+): number {
+  const startMs = item.lineStartAt.getTime();
+  const [line] = book.quote({
+    bundleId: null,
+    lines: [
+      {
+        serviceId: item.serviceId,
+        staffId: item.staffId,
+        customPrice: null,
+        span: { startMs, endMs: startMs + item.serviceDuration * MS_PER_MINUTE },
+      },
+    ],
+    visit: {
+      date: TimeUtils.zonedDateStr(item.visitStartAt, timezone),
+      minute: TimeUtils.dateToMinutes(item.visitStartAt, timezone),
+    },
+    context: {
+      channel: PromotionChannel.ADMIN,
+      nowMs: startMs,
+      today: TimeUtils.zonedDateStr(item.visitStartAt, timezone),
+      visitStartMs: startMs,
+      client: UNKNOWN_CLIENT,
+      promoCode: null,
+      usage: {},
+    },
+  }).lines;
+  return line.discount?.ruleId === draftId ? line.discountTotal : 0;
+}
+
+/**
+ * Past items the draft would have reached by schedule (visit start in the location zone; an
+ * hourly item by the segments it covers), service, channel, staff and the line length; client
+ * conditions, lead time, promo code and limits are left out (docs/pricing-stage4-api.md,
+ * preview matches30d). Separate sales count by the lines the draft reaches by product, sale
+ * moment, the ADMIN channel and the seller (docs/pricing-stage7-api.md). The discount is by the
+ * list price; an hourly item is priced again by `book` (its surcharges and the draft without
+ * conditions) over its own time.
  */
 export function promotionMatches(
   draft: PricingRuleEntry,
@@ -95,6 +150,7 @@ export function promotionMatches(
   targets: ReadonlyMap<string, PromotionMatchTarget>,
   timezone: string,
   roundingStep: number,
+  book: PriceBook,
   saleLines: readonly PromotionSaleLine[] = [],
 ): PromotionMatches {
   const promotion = draft.promotion;
@@ -129,6 +185,18 @@ export function promotionMatches(
       ) !== null
     )
       continue;
+    if (
+      promotion.minDurationMinutes !== null &&
+      item.serviceDuration < promotion.minDurationMinutes
+    )
+      continue;
+    if (book.hasService(item.serviceId) && book.isHourly(item.serviceId)) {
+      const amount = hourlyDiscount(book, draft.id, item, timezone);
+      if (amount === 0) continue;
+      bookings.add(item.bookingId);
+      discount += amount;
+      continue;
+    }
     if (!coversMoment(rule, item.visitStartAt, timezone)) continue;
     bookings.add(item.bookingId);
     discount += promotionDiscount(

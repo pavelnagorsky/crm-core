@@ -19,6 +19,8 @@ import { AvailabilityWindow } from '../../interfaces/availability-window.interfa
 import { CalendarRescheduleItem } from '../../interfaces/calendar-reschedule-item.interface.js';
 import { CalendarSlotOffers } from '../../interfaces/calendar-slot-offers.interface.js';
 import { CalendarSlotSelection } from '../../interfaces/calendar-slot-selection.interface.js';
+import { LinePlacement } from '../../interfaces/line-placement.interface.js';
+import { LineTiming } from '../../interfaces/line-timing.interface.js';
 import { PublicSlotRange } from '../../interfaces/public-slot-range.interface.js';
 import { SlotCheckItem } from '../../interfaces/slot-check-item.interface.js';
 import { SlotCheckResult } from '../../interfaces/slot-check-result.interface.js';
@@ -184,17 +186,13 @@ export class CalendarAvailabilityService {
     const date = dto.startAt.slice(0, 10);
     const startMinute = TimeUtils.hhmmToMinutes(dto.startAt.slice(11, 16));
     const { offsets, envelope } = stageLayout(slotItems);
-    const items = slotItems.map((item, index) => {
-      const start = startMinute + offsets[item.stage];
-      return {
-        itemId: String(index),
-        stage: item.stage,
-        start,
-        end: start + item.durationMinutes,
-        candidates: candidatesByLine[index] ?? [],
-      };
-    });
-    const endMinute = startMinute + envelope;
+    const items = slotItems.map((item, index) => ({
+      itemId: String(index),
+      stage: item.stage,
+      start: startMinute + offsets[item.stage],
+      timing: item,
+      candidates: candidatesByLine[index] ?? [],
+    }));
     const staffIds = [
       ...new Set(
         items.flatMap((item) => item.candidates.map((staff) => staff.id)),
@@ -211,12 +209,12 @@ export class CalendarAvailabilityService {
       ...item,
       conflicts: item.candidates.map((staff) => ({
         staffId: staff.id,
-        conflict: this.engine.conflict(
+        ...this.engine.conflict(
           window,
           staff.id,
           date,
           item.start,
-          item.end,
+          item.timing,
         ),
       })),
     }));
@@ -231,7 +229,7 @@ export class CalendarAvailabilityService {
       conflictStart: null,
       conflictEnd: null,
       startAt: local(startMinute),
-      endAt: local(endMinute),
+      endAt: local(startMinute + envelope),
     };
     const team = assignStaff(
       checked.map((item) => ({
@@ -242,7 +240,22 @@ export class CalendarAvailabilityService {
           .map((entry) => entry.staffId),
       })),
     );
-    if (team) return { ...result, available: true };
+    // The visit ends where the lines of the team end, buffers cut by their shifts.
+    if (team)
+      return {
+        ...result,
+        available: true,
+        endAt: local(
+          Math.max(
+            ...checked.map(
+              (item) =>
+                item.conflicts.find(
+                  (entry) => entry.staffId === team.get(item.itemId),
+                )!.end,
+            ),
+          ),
+        ),
+      };
     // Report the first service nobody can take; a single possible staff member gives a precise reason.
     const blocked = checked.find((item) =>
       item.conflicts.every((entry) => entry.conflict),
@@ -286,30 +299,67 @@ export class CalendarAvailabilityService {
     );
   }
 
-  /** The candidates free for [startAt, endAt) on `dateStr`, the local date of the start. */
-  async filterAvailableStaff(
+  /**
+   * The candidates free for a line at `startAt`: the service inside the shift, the service and
+   * the buffer cut by the shift end clear of visits and blocks (docs/resources-rental-tech.md
+   * 5.1). With `tx`: read in the booking transaction, under the staff-day locks.
+   */
+  async filterAvailableStaff<T extends { id: string }>(
     locationId: string,
-    candidates: { id: string }[],
-    dateStr: string,
+    candidates: readonly T[],
     startAt: Date,
-    endAt: Date,
+    timing: LineTiming,
     timezone: string,
-  ): Promise<{ id: string }[]> {
-    if (
-      !candidates.length ||
-      TimeUtils.zonedDateStr(startAt, timezone) !== dateStr
-    )
-      return [];
+    tx?: Prisma.TransactionClient,
+  ): Promise<T[]> {
+    if (!candidates.length) return [];
+    const date = TimeUtils.zonedDateStr(startAt, timezone);
     const window = await this.loader.load({
       locationId,
       timezone,
       staffIds: [...new Set(candidates.map((candidate) => candidate.id))],
-      from: dateStr,
-      to: dateStr,
+      from: date,
+      to: date,
       freshShifts: true,
+      tx,
     });
     return candidates.filter((candidate) =>
-      this.engine.isFree(window, candidate.id, startAt, endAt, timezone),
+      this.engine.isFree(
+        window,
+        candidate.id,
+        startAt,
+        this.engine.lineEnd(window, candidate.id, startAt, timing, timezone),
+        timezone,
+      ),
+    );
+  }
+
+  /**
+   * Where each line ends at its staff member and start: the service, then the buffer cut by the
+   * end of that member's shift (docs/resources-rental-tech.md 5.1). The end a booking stores,
+   * so the re-check under the locks sees the interval the slot list offered.
+   */
+  async lineEnds(
+    locationId: string,
+    lines: readonly LinePlacement[],
+    timezone: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Date[]> {
+    if (lines.length === 0) return [];
+    const dates = lines
+      .map((line) => TimeUtils.zonedDateStr(line.startAt, timezone))
+      .sort();
+    const window = await this.loader.load({
+      locationId,
+      timezone,
+      staffIds: [...new Set(lines.map((line) => line.staffId))],
+      from: dates[0],
+      to: dates[dates.length - 1],
+      freshShifts: true,
+      tx,
+    });
+    return lines.map((line) =>
+      this.engine.lineEnd(window, line.staffId, line.startAt, line, timezone),
     );
   }
 

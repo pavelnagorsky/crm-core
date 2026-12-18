@@ -72,5 +72,6 @@ export function priceRuleAuditSnapshot(
     usageLimitPeriod: rule.usageLimitPeriod,
     minVisitTotal:
       rule.minVisitTotal === null ? null : MoneyUtils.format(rule.minVisitTotal),
+    minDurationMinutes: rule.minDurationMinutes,
   };
 }

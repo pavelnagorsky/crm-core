@@ -207,6 +207,57 @@ describe('PriceExplainService', () => {
     ).rejects.toMatchObject({ errorCode: 'BOOKING_STAFF_NOT_FOUND' });
   });
 
+  describe('an hourly service (docs/resources-rental-tech.md, 5.3)', () => {
+    beforeEach(() => {
+      snapshots.load.mockResolvedValue(
+        pricingSnapshot({
+          services: { pool: 2500, cut: 6000 },
+          hourly: { pool: 120 },
+          bundles: [],
+          staff: [pricingStaff('boris', null, {}, 'Boris')],
+          rules: [
+            surchargeRule('evening', {
+              name: 'Evening',
+              value: 3000,
+              intervals: [{ start: 1080, end: 1440 }],
+            }),
+          ],
+        }),
+      );
+    });
+
+    it('prices the asked length from the time and returns its segments', async () => {
+      const result = await service.explain('location', {
+        ...base,
+        time: '17:00',
+        serviceId: 'pool',
+        durationMinutes: 90,
+      });
+      // 17-18 25.00, 18-18:30 16.25: 41.25, then the step.
+      expect(result.line).toMatchObject({ staffPrice: 3750, listPrice: 4100 });
+      expect(result.segments).toEqual([
+        { date: '2026-12-04', startMinute: 1020, minutes: 60, hourPrice: 2500, rate: 2500, ruleIds: [] },
+        { date: '2026-12-04', startMinute: 1080, minutes: 30, hourPrice: 2500, rate: 3250, ruleIds: ['evening'] },
+      ]);
+    });
+
+    it('takes the default length without one', async () => {
+      const result = await service.explain('location', {
+        ...base,
+        time: '12:00',
+        serviceId: 'pool',
+      });
+      expect(result.total).toBe(5000);
+      expect(result.segments.map((segment) => segment.minutes)).toEqual([120]);
+    });
+
+    it('rejects a length for a FIXED service', async () => {
+      await expect(
+        service.explain('location', { ...base, serviceId: 'cut', durationMinutes: 60 }),
+      ).rejects.toMatchObject({ errorCode: 'BOOKING_DURATION_INVALID' });
+    });
+  });
+
   describe('promotions and the client discount (docs/pricing-stage4-api.md)', () => {
     const tenOff = promotionRule('ten', { name: 'Ten', value: 1000 });
     const newcomers = promotionRule(

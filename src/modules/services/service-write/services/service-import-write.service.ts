@@ -12,6 +12,7 @@ import { LocationService } from '../../../location/services/location.service.js'
 import { ServiceCategoryCreated } from '../../events/service-category.events.js';
 import { ServiceCreated } from '../../events/service.events.js';
 import { ServiceCategoriesService } from '../../categories/services/service-categories.service.js';
+import { serviceHourlyPayload } from '../../rules/service-hourly-payload.rules.js';
 import { ImportedCatalogCreation } from '../interfaces/imported-catalog-creation.interface.js';
 import { ImportedServiceInput } from '../interfaces/imported-service-input.interface.js';
 
@@ -66,7 +67,11 @@ export class ServiceImportWriteService {
         title: input.title,
         description: input.description,
         price: input.price,
+        durationMode: input.durationMode,
         durationMinutes: input.durationMinutes,
+        durationMinMinutes: input.durationMinMinutes,
+        durationMaxMinutes: input.durationMaxMinutes,
+        durationStepMinutes: input.durationStepMinutes,
         bufferMinutes: 0,
         status: ServiceStatus.ACTIVE,
         performerKind: StaffKind.PERSON,
@@ -129,6 +134,7 @@ export class ServiceImportWriteService {
             title: service.title,
             price: service.price.toString(),
             durationMinutes: service.durationMinutes,
+            ...serviceHourlyPayload(service),
             currency,
             ...(categoryName ? { categoryName } : {}),
           },

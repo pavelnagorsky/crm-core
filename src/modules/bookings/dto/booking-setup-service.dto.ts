@@ -1,8 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { DurationMode, StaffKind } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { FileResponseDto } from '../../../shared/dto/file-response.dto.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingServiceCatalog } from '../../services/catalog/interfaces/booking-service-catalog.interface.js';
+import { PriceUnit } from '../../services/enums/price-unit.enum.js';
+import { servicePriceUnit } from '../../services/rules/service-price-unit.rules.js';
 import { ServiceCatalogKind } from '../../services/enums/service-catalog-kind.enum.js';
 import { BookingPriceRange } from '../interfaces/booking-price-range.interface.js';
 import { BookingPromotionLabelDto } from './booking-promotion-label.dto.js';
@@ -59,6 +62,50 @@ export class BookingSetupServiceDto {
   durationMinutes: number;
 
   @ApiProperty({
+    enum: StaffKind,
+    enumName: 'StaffKind',
+    description:
+      'Who performs the service: people or resources. Never changes.',
+  })
+  performerKind: StaffKind;
+
+  @ApiProperty({
+    enum: DurationMode,
+    enumName: 'DurationMode',
+    description:
+      'FIXED: one length, price per visit. RANGE: the guest picks the length, price per hour (price, priceFrom and priceTo are per hour). Never changes.',
+  })
+  durationMode: DurationMode;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'RANGE: the shortest length in minutes; null for FIXED.',
+  })
+  durationMinMinutes: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'RANGE: the longest length in minutes; null for FIXED.',
+  })
+  durationMaxMinutes: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'RANGE: the step of the length in minutes; null for FIXED.',
+  })
+  durationStepMinutes: number | null;
+
+  @ApiProperty({
+    enum: PriceUnit,
+    enumName: 'PriceUnit',
+    description: 'What the price is for: HOUR for RANGE, VISIT otherwise.',
+  })
+  priceUnit: PriceUnit;
+
+  @ApiProperty({
     type: Number,
     nullable: true,
     description:
@@ -98,6 +145,12 @@ export class BookingSetupServiceDto {
       : null;
     dto.promotion = BookingPromotionLabelDto.fromLabel(range.promotion);
     dto.durationMinutes = service.durationMinutes;
+    dto.performerKind = service.performerKind;
+    dto.durationMode = service.durationMode;
+    dto.durationMinMinutes = service.durationMinMinutes;
+    dto.durationMaxMinutes = service.durationMaxMinutes;
+    dto.durationStepMinutes = service.durationStepMinutes;
+    dto.priceUnit = servicePriceUnit(service.durationMode);
     dto.maxPartySize = service.maxPartySize;
     return dto;
   }

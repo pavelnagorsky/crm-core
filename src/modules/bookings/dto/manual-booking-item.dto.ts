@@ -41,6 +41,20 @@ export class ManualBookingItemDto {
   @IsUUID()
   staffId?: string;
 
+  @ApiProperty({
+    type: Number,
+    required: false,
+    minimum: 5,
+    maximum: 1440,
+    description:
+      'Length of an hourly line (docs/resources-rental-tech.md, 8.6): in the cabinet any multiple of 5, online on the service grid. Missing: the default length of the service. Another length of a fixed service: 400 BOOKING_DURATION_INVALID. With isCustomTime an hourly line takes the length of its interval instead',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(5)
+  @Max(1440)
+  durationMinutes?: number;
+
   @ApiProperty({ type: String, required: false, nullable: true })
   @IsOptionalPrice()
   customPrice?: string;

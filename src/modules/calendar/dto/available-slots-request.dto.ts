@@ -11,6 +11,8 @@ import {
 } from 'class-validator';
 import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';
 import { ToArray } from '../../../shared/transforms/to-array.transform.js';
+import { KeyedMinutes } from '../decorators/keyed-minutes.decorator.js';
+import { ServiceDurationDto } from './service-duration.dto.js';
 
 export class AvailableSlotsRequestDto {
   @StaffAssignments(true)
@@ -62,4 +64,11 @@ export class AvailableSlotsRequestDto {
 
   @PartySize()
   partySize?: number;
+
+  @KeyedMinutes(
+    ServiceDurationDto,
+    'serviceId',
+    'Lengths of hourly services of the selection (docs/resources-rental-tech.md, 8.6): serviceId:minutes, separated by commas. Online on the service grid, in the cabinet any multiple of 5 up to 1440. Missing: the default length of the service. A service named twice, not in the selection or not hourly, or a length off the grid: 400 BOOKING_DURATION_INVALID',
+  )
+  durations?: ServiceDurationDto[];
 }

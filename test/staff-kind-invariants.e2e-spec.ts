@@ -63,6 +63,7 @@ describe.skipIf(!url)('performer kind invariants on PostgreSQL', () => {
         data: {
           locationId: location.id,
           performerKind,
+          durationMode: 'FIXED',
           title,
           price: 40,
           durationMinutes: 60,

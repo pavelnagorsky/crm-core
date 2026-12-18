@@ -7,8 +7,11 @@ import { PriceRuleTargetType } from '../engine/enums/price-rule-target-type.enum
 import { PriceValueType } from '../engine/enums/price-value-type.enum.js';
 import { ProductUnit } from '../engine/enums/product-unit.enum.js';
 import { PromotionChannel } from '../engine/enums/promotion-channel.enum.js';
+import { PriceBook } from '../engine/price-book.js';
 import {
+  pricingSnapshot,
   promotionRule,
+  surchargeRule,
   weekdays,
 } from '../engine/testing/pricing-snapshot.factory.js';
 import { PriceRuleStatus } from '../enums/price-rule-status.enum.js';
@@ -25,6 +28,8 @@ import { promotionSummary } from './promotion-summary.rules.js';
 
 // Monday 23 November 2026.
 const TODAY = '2026-11-23';
+/** A book without hourly services: every item goes by its visit start. */
+const fixedBook = new PriceBook(pricingSnapshot(), TODAY);
 const scopes = [
   {
     context: serviceTargetContext('cut', 'hair', null),
@@ -163,6 +168,8 @@ describe('promotionMatches', () => {
     bundleId: null,
     // 10:00 in Minsk (UTC+3).
     visitStartAt: new Date('2026-11-16T07:00:00.000Z'),
+    lineStartAt: new Date('2026-11-16T07:00:00.000Z'),
+    serviceDuration: 60,
     channel: BookingChannel.WIDGET,
     listPrice: new Prisma.Decimal('43.00'),
     ...over,
@@ -199,10 +206,106 @@ describe('promotionMatches', () => {
       targets,
       'Europe/Minsk',
       100,
+      fixedBook,
     );
     // 43.00 - 15% = 36.55 -> 36.00: 7.00 each, two items of b1.
     expect(matches.bookingsCount).toBe(1);
     expect(matches.discount.toFixed(2)).toBe('14.00');
+  });
+
+  describe('an hourly item (test 22)', () => {
+    // «Пул» 25.00 an hour, +30% from 18:00; the draft -20% from 18:00 on the pool only.
+    const evening = [{ start: 1080, end: 1440 }];
+    const pool = promotionRule(
+      'draft',
+      {
+        appliesToAllServices: false,
+        targets: [{ type: PriceRuleTargetType.SERVICE, id: 'pool', excluded: false }],
+        value: 2000,
+        intervals: evening,
+      },
+      { minDurationMinutes: 120 },
+    );
+    const snapshot = pricingSnapshot({
+      services: { pool: 2500 },
+      hourly: { pool: 120 },
+      timezone: 'Europe/Minsk',
+      rules: [surchargeRule('evening', { value: 3000, intervals: evening }), pool],
+    });
+    const hourly = (minutes: number) =>
+      item({
+        serviceId: 'pool',
+        staffId: 'table',
+        // 17:00 in Minsk.
+        visitStartAt: new Date('2026-11-16T14:00:00.000Z'),
+        lineStartAt: new Date('2026-11-16T14:00:00.000Z'),
+        serviceDuration: minutes,
+      });
+
+    it('matches the price a booking of the same line gets', () => {
+      const book = new PriceBook(snapshot, TODAY);
+      const matches = promotionMatches(
+        pool,
+        [hourly(120)],
+        new Map(),
+        'Europe/Minsk',
+        100,
+        book,
+      );
+      const [line] = book.quote({
+        bundleId: null,
+        lines: [
+          {
+            serviceId: 'pool',
+            staffId: 'table',
+            customPrice: null,
+            span: {
+              startMs: Date.parse('2026-11-16T14:00:00.000Z'),
+              endMs: Date.parse('2026-11-16T16:00:00.000Z'),
+            },
+          },
+        ],
+        visit: { date: '2026-11-16', minute: 1020 },
+        context: {
+          channel: PromotionChannel.ONLINE,
+          nowMs: 0,
+          today: '2026-11-16',
+          visitStartMs: null,
+          client: {
+            known: false,
+            isNew: false,
+            birthday: null,
+            servicesDiscountBp: null,
+            productsDiscountBp: null,
+            servicesDiscountSource: null,
+            productsDiscountSource: null,
+            levelName: null,
+          },
+          promoCode: null,
+          usage: {},
+        },
+      }).lines;
+      // 18-19 costs 32.50: -20% = 6.50; 58.00 - 6.50 = 51.50 -> 51.00.
+      expect(line.discountTotal).toBe(700);
+      expect(matches).toEqual({
+        bookingsCount: 1,
+        salesCount: 0,
+        discount: new Prisma.Decimal('7.00'),
+      });
+    });
+
+    it('skips a line shorter than minDurationMinutes', () => {
+      expect(
+        promotionMatches(
+          pool,
+          [hourly(60)],
+          new Map(),
+          'Europe/Minsk',
+          100,
+          new PriceBook(snapshot, TODAY),
+        ).bookingsCount,
+      ).toBe(0);
+    });
   });
 
   it('honours staff limits', () => {
@@ -212,7 +315,8 @@ describe('promotionMatches', () => {
       { staffIds: ['boris'] },
     );
     expect(
-      promotionMatches(staffOnly, [item()], targets, 'UTC', 100).bookingsCount,
+      promotionMatches(staffOnly, [item()], targets, 'UTC', 100, fixedBook)
+        .bookingsCount,
     ).toBe(0);
   });
 
@@ -331,6 +435,7 @@ describe('promotionMatches: separate sales (docs/pricing-stage7-api.md)', () => 
       new Map(),
       'Europe/Minsk',
       1,
+      fixedBook,
       [
         line(),
         line({ productId: 'mask' }),
@@ -352,7 +457,7 @@ describe('promotionMatches: separate sales (docs/pricing-stage7-api.md)', () => 
       channels: [PromotionChannel.ONLINE],
     });
     expect(
-      promotionMatches(draft, [], new Map(), 'UTC', 1, [line()]).salesCount,
+      promotionMatches(draft, [], new Map(), 'UTC', 1, fixedBook, [line()]).salesCount,
     ).toBe(0);
   });
 
@@ -362,7 +467,7 @@ describe('promotionMatches: separate sales (docs/pricing-stage7-api.md)', () => 
       staffIds: ['anna'],
     });
     expect(
-      promotionMatches(draft, [], new Map(), 'UTC', 1, [
+      promotionMatches(draft, [], new Map(), 'UTC', 1, fixedBook, [
         line({ sellerStaffId: null }),
         line({ orderId: 'o2', sellerStaffId: 'boris' }),
       ]).salesCount,
@@ -374,7 +479,7 @@ describe('promotionMatches: separate sales (docs/pricing-stage7-api.md)', () => 
       channels: [PromotionChannel.ADMIN],
     });
     expect(
-      promotionMatches(draft, [], new Map(), 'UTC', 1, [line()]).salesCount,
+      promotionMatches(draft, [], new Map(), 'UTC', 1, fixedBook, [line()]).salesCount,
     ).toBe(0);
   });
 

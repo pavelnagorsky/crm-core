@@ -65,6 +65,7 @@ describe.skipIf(!url)('staff performance on PostgreSQL', () => {
     const service = await tx.service.create({
       data: {
         performerKind: 'PERSON',
+        durationMode: 'FIXED',
         locationId: location.id,
         title: 'Стрижка',
         price: 40,

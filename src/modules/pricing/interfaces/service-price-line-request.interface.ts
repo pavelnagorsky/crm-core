@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { QuoteLineRequest } from '../engine/interfaces/quote-line-request.interface.js';
 
 export interface ServicePriceLineRequest {
   serviceId: string;
@@ -12,4 +13,7 @@ export interface ServicePriceLineRequest {
    * abonement and no promotions by client (new client, birthday, per-client limit). Missing: true.
    */
   clientShare?: boolean;
+  /** An hourly line: its span, or its length without a time (QuoteLineRequest.span, minutes). */
+  span?: QuoteLineRequest['span'];
+  minutes?: number;
 }

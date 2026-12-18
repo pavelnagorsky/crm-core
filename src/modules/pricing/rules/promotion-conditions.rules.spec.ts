@@ -33,6 +33,7 @@ const base: PromotionConditionsInput = {
   staffGroups: [],
   channels: [PromotionChannel.ONLINE, PromotionChannel.ADMIN],
   minVisitTotal: null,
+  minDurationMinutes: null,
   usageLimitTotal: null,
   usageLimitPerClient: null,
   usageLimitPeriod: null,
@@ -263,6 +264,8 @@ describe('buildPromotionConditions (docs/pricing-stage4-api.md, «Условия
     ['online only', { channels: [PromotionChannel.ONLINE] }, ['Только при онлайн-записи']],
     ['admin only', { channels: [PromotionChannel.ADMIN] }, ['Только при записи через администратора']],
     ['minimum total', { minVisitTotal: '40.00' }, ['При записи от 40 BYN']],
+    ['long game', { minDurationMinutes: 180 }, ['Длительность от 3 часов']],
+    ['ninety minutes', { minDurationMinutes: 90 }, ['Длительность от 90 минут']],
     [
       'once per client',
       { usageLimitPerClient: 1, usageLimitPeriod: PromotionLimitPeriod.ALL_TIME },

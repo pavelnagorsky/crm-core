@@ -85,7 +85,7 @@ describe('CalendarAvailabilityService.getPublicSlotOffers', () => {
     });
 
     expect(offers.items).toEqual([
-      { serviceId: 'cut', stage: 0, durationMinutes: 60 },
+      { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
     ]);
     expect(offers.days).toEqual([
       {

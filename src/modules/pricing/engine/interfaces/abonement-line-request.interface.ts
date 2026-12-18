@@ -12,4 +12,6 @@ export interface AbonementLineRequest {
   hasCustomPrice: boolean;
   /** False: a guest's line of a company booking, no abonement goes by it (NOT_CLIENT_SHARE). */
   clientShare: boolean;
+  /** An hourly (RANGE) line: no abonement covers it (docs/resources-rental-tech.md, 5.4). */
+  hourly: boolean;
 }

@@ -1399,6 +1399,7 @@
       "chargedPrice": 8800,
       "total": 8800
     },
+    "segments": [],
     "candidates": [
       {
         "staffId": "staff:Анна",
@@ -1500,6 +1501,7 @@
       "chargedPrice": 5500,
       "total": 5500
     },
+    "segments": [],
     "candidates": [
       {
         "staffId": "staff:Анна",
@@ -1598,6 +1600,7 @@
       "chargedPrice": 1500,
       "total": 1500
     },
+    "segments": [],
     "candidates": [],
     "notApplied": [
       {

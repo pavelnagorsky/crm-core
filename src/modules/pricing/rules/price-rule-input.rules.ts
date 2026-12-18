@@ -19,6 +19,7 @@ import {
   PRICE_RULE_MAX_PERCENT,
   PRICE_RULE_MAX_TARGETS,
   PROMOTION_MAX_BIRTHDAY_WINDOW_DAYS,
+  PROMOTION_MAX_DURATION_MINUTES,
   PROMOTION_MAX_LEAD_MINUTES,
   PROMOTION_MAX_PERCENT,
   PROMOTION_MAX_STAFF,
@@ -53,6 +54,7 @@ const PROMOTION_FIELDS = [
   'usageLimitPerClient',
   'usageLimitPeriod',
   'minVisitTotal',
+  'minDurationMinutes',
 ] as const satisfies readonly (keyof PriceRuleInputDto)[];
 
 const CHANNEL_ORDER: readonly PromotionChannel[] = [
@@ -339,6 +341,13 @@ function normalizePromotion(input: PriceRuleInputDto): NormalizedPromotion {
       )
     : null;
 
+  const minDurationMinutes = optionalInt(
+    input.minDurationMinutes,
+    1,
+    PROMOTION_MAX_DURATION_MINUTES,
+    'minDurationMinutes',
+  );
+
   return {
     scenario: input.scenario ?? null,
     publicName,
@@ -357,6 +366,7 @@ function normalizePromotion(input: PriceRuleInputDto): NormalizedPromotion {
     usageLimitPerClient,
     usageLimitPeriod,
     minVisitTotal,
+    minDurationMinutes,
   };
 }
 

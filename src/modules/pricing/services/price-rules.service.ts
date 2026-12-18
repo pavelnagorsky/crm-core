@@ -4,6 +4,8 @@ import {
   Prisma,
   PriceRuleKind,
   PriceRuleTargetType,
+  PriceScheduleType,
+  PriceValueType,
   StaffStatus,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
@@ -42,6 +44,7 @@ import {
 } from '../events/price-rule.events.js';
 import { PriceRuleInputDto } from '../dto/price-rule-input.dto.js';
 import { NormalizedPriceRule } from '../interfaces/normalized-price-rule.interface.js';
+import { StarterSurchargeInput } from '../interfaces/starter-surcharge-input.interface.js';
 import { PriceRuleHolidayFacts } from '../interfaces/price-rule-holiday-facts.interface.js';
 import { PriceRuleRecord } from '../interfaces/price-rule-record.interface.js';
 import { PriceRuleTargetRef } from '../interfaces/price-rule-target-ref.interface.js';
@@ -160,6 +163,41 @@ export class PriceRulesService {
     );
     await this.cache.invalidate(CacheDependency.pricing(locationId));
     return this.viewOf(locationId, created);
+  }
+
+  /**
+   * A surcharge of a location created in `tx` with its starter catalog (onboarding): validated like
+   * a save, with its audit. The location is new, so no other rule or cached price can conflict.
+   */
+  async createStarterSurcharge(
+    tx: Prisma.TransactionClient,
+    locationId: string,
+    input: StarterSurchargeInput,
+    actor: AuditActor,
+  ): Promise<void> {
+    const rule = normalizePriceRuleInput({
+      kind: PriceRuleKind.SURCHARGE,
+      scheduleType: PriceScheduleType.WEEKLY,
+      name: input.name,
+      enabled: input.enabled,
+      valueType: PriceValueType.PERCENT,
+      value: input.percent,
+      weekdays: input.weekdays,
+      intervals: [{ start: input.start, end: input.end }],
+      appliesToAllServices: false,
+      targets: input.serviceIds.map((id) => ({
+        type: PriceRuleTargetType.SERVICE,
+        id,
+      })),
+    });
+    const saved = await tx.priceRule.create({
+      data: createData(locationId, rule, input.enabled, actor.id ?? null),
+    });
+    await this.publish(tx, PriceRuleCreated, locationId, saved.id, actor, {
+      eventType: AuditEvent.PRICE_RULE_CREATED,
+      actionType: AuditActionType.CREATE,
+      payload: { name: saved.name, kind: saved.kind },
+    });
   }
 
   /**
@@ -420,6 +458,7 @@ export class PriceRulesService {
           usageLimitPerClient: source.usageLimitPerClient,
           usageLimitPeriod: source.usageLimitPeriod,
           minVisitTotal: source.minVisitTotal,
+          minDurationMinutes: source.minDurationMinutes,
           createdById: actor.id ?? null,
           targets: {
             create: source.targets.map(

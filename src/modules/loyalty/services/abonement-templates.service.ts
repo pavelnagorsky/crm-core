@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  DurationMode,
   LoyaltyAccountStatus,
   OrderStatus,
   Prisma,
@@ -455,7 +456,12 @@ export class AbonementTemplatesService {
         id: { in: serviceIds },
         location: { brandId, ...ACTIVE_LOCATION_WHERE },
       },
-      select: { id: true, locationId: true, status: true },
+      select: {
+        id: true,
+        locationId: true,
+        status: true,
+        durationMode: true,
+      },
     });
     const byId = new Map(services.map((service) => [service.id, service]));
     const had = new Set(
@@ -470,6 +476,12 @@ export class AbonementTemplatesService {
     for (const line of plan.lines)
       for (const serviceId of line.serviceIds) {
         const service = byId.get(serviceId);
+        // An hourly service is paid by the hour: no visit counter covers it.
+        if (service?.durationMode === DurationMode.RANGE)
+          throw new AppException(
+            ErrorCode.ABONEMENT_HOURLY_SERVICE,
+            HttpStatus.CONFLICT,
+          );
         const kept = line.id !== null && had.has(`${line.id}:${serviceId}`);
         if (!service || (!kept && service.status !== ServiceStatus.ACTIVE))
           throw new AppException(

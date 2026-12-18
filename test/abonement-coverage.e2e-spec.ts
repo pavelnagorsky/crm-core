@@ -80,6 +80,7 @@ describe.skipIf(!url)('abonement coverage on PostgreSQL', () => {
       tx.service.create({
         data: {
           performerKind: 'PERSON',
+          durationMode: 'FIXED',
           locationId: location.id,
           title,
           price: 40,

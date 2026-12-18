@@ -168,6 +168,22 @@ describe('PricingFacade', () => {
     });
   });
 
+  it('hands the span and the length of an hourly line to the engine', async () => {
+    const { facade } = pricingFacade();
+    const book = await facade.open('biz', PricingMode.PREVIEW).book();
+    const quote = vi.spyOn(book, 'quote');
+    const span = { startMs: 1_800_000_000_000, endMs: 1_800_000_000_000 + 50 * 60_000 };
+    facade.quoteWithBook(book, {
+      bundleId: null,
+      lines: [{ ...lineWith('cut', null), span }, { ...lineWith('color', null), minutes: 90 }],
+      visit: null,
+    });
+    expect(quote.mock.calls[0][0].lines).toEqual([
+      expect.objectContaining({ serviceId: 'cut', span }),
+      expect.objectContaining({ serviceId: 'color', minutes: 90 }),
+    ]);
+  });
+
   it('keeps cents through the minor-unit round trip', async () => {
     const { facade } = pricingFacade(
       bookingCatalogSnapshot({

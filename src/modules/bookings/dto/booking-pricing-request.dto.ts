@@ -13,6 +13,7 @@ import {
 import { IsOptionalPhone } from '../../../shared/decorators/is-phone.decorator.js';
 import { StaffAssignments } from '../../calendar/decorators/staff-assignments.decorator.js';
 import { StaffAssignmentDto } from '../../calendar/dto/staff-assignment.dto.js';
+import { ServiceDurationDto } from '../../calendar/dto/service-duration.dto.js';
 import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
 import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';
 import { ManualBookingItemDto } from './manual-booking-item.dto.js';
@@ -65,6 +66,20 @@ export class BookingPricingRequestDto {
 
   @StaffAssignments()
   staffAssignments?: StaffAssignmentDto[];
+
+  @ApiProperty({
+    type: () => ServiceDurationDto,
+    isArray: true,
+    required: false,
+    description:
+      'Lengths of hourly services of serviceIds (docs/resources-rental-tech.md, 8.6), as durations of available-slots; the price is for that length. With items use items[].durationMinutes instead (400 BOOKING_SELECTION_CONFLICT). A service named twice, not in serviceIds or not hourly, or a length off the grid: 400 BOOKING_DURATION_INVALID',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ValidateNested({ each: true })
+  @Type(() => ServiceDurationDto)
+  durations?: ServiceDurationDto[];
 
   @ApiProperty({
     type: String,

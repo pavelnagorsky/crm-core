@@ -27,6 +27,8 @@ import { PricingFacade } from '../pricing.facade.js';
 import { PricingSession } from '../session/pricing-session.js';
 
 const QUANTITY_MILLI = 1000;
+/** The cabinet sets a line length in steps of 5 minutes. */
+const DURATION_STEP = 5;
 
 /**
  * The price check: why a service, bundle or product costs what it costs at a given local
@@ -62,6 +64,14 @@ export class PriceExplainService {
       throw new BadRequestException(
         'Exactly one of serviceId, bundleId and productId is required',
       );
+    if (
+      dto.durationMinutes !== undefined &&
+      (dto.serviceId === undefined || dto.durationMinutes % DURATION_STEP !== 0)
+    )
+      throw new AppException(
+        ErrorCode.BOOKING_DURATION_INVALID,
+        HttpStatus.BAD_REQUEST,
+      );
     if (dto.productId !== undefined)
       return this.explainProduct(
         locationId,
@@ -78,6 +88,14 @@ export class PriceExplainService {
         ? [dto.serviceId as string]
         : (book.bundle(bundleId)?.serviceIds ?? []);
     this.pricing.assertPriceable(book, bundleId, serviceIds);
+    if (
+      dto.durationMinutes !== undefined &&
+      !book.isHourly(dto.serviceId as string)
+    )
+      throw new AppException(
+        ErrorCode.BOOKING_DURATION_INVALID,
+        HttpStatus.BAD_REQUEST,
+      );
     if (dto.staffId && !snapshot.staff.some((item) => item.id === dto.staffId))
       throw new AppException(
         ErrorCode.BOOKING_STAFF_NOT_FOUND,
@@ -91,6 +109,7 @@ export class PriceExplainService {
       staffId: dto.staffId,
       date: dto.date,
       time: dto.time,
+      durationMinutes: dto.durationMinutes,
       pricing,
       context,
     });
@@ -98,12 +117,25 @@ export class PriceExplainService {
       date: dto.date,
       minute: TimeUtils.hhmmToMinutes(dto.time),
     };
+    // An hourly line lasts the asked length (its default one) from the visit start.
+    const spanOf = (serviceId: string) =>
+      book.isHourly(serviceId)
+        ? {
+            span: book.spanAt(
+              visit,
+              dto.durationMinutes ??
+                snapshot.services.find((item) => item.id === serviceId)!
+                  .durationMinutes,
+            ),
+          }
+        : {};
     const quoteFor = (staffId: string | null) => ({
       bundleId,
       lines: serviceIds.map((serviceId) => ({
         serviceId,
         staffId,
         customPrice: null,
+        ...spanOf(serviceId),
       })),
       visit,
       context,
@@ -135,10 +167,12 @@ export class PriceExplainService {
     return {
       kind: PriceExplainKind.SERVICE,
       staffId,
-      staffName: snapshot.staff.find((item) => item.id === staffId)?.name ?? null,
+      staffName:
+        snapshot.staff.find((item) => item.id === staffId)?.name ?? null,
       levelName: levelNameOf(snapshot, staffId),
       total: explanation.quote.total,
       line: sumLines(explanation.quote.lines),
+      segments: explanation.segments.flatMap((segments) => segments ?? []),
       candidates,
       notApplied: explanation.notApplied.map((item) => ({
         ...item,
@@ -215,6 +249,7 @@ export class PriceExplainService {
         chargedPrice: quoted.lineTotal,
         total: quoted.lineTotal,
       },
+      segments: [],
       candidates: [],
       notApplied: explanation.notApplied.map((item) => ({
         ...item,

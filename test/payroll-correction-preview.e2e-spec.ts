@@ -119,6 +119,7 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
       {} as never,
       repricing,
       new BookingClientLinkService({} as never, {} as never),
+      {} as never,
     );
     return { sources, previews, drafts, repricing };
   }
@@ -150,6 +151,7 @@ describe.skipIf(!url)('Payroll correction preview on PostgreSQL', () => {
     const service = await tx.service.create({
       data: {
         performerKind: 'PERSON',
+        durationMode: 'FIXED',
         locationId: location.id,
         title: 'Стрижка',
         price: 50,

@@ -29,6 +29,7 @@ import { ServiceIntervalCoverage } from './interfaces/service-interval-coverage.
 import { ServiceTitle } from './interfaces/service-title.interface.js';
 import { ServiceReadService } from './services/service-read.service.js';
 import { ServiceMediaCounts } from './interfaces/service-media-counts.interface.js';
+import { ServiceLineTiming } from './interfaces/service-line-timing.interface.js';
 
 @Injectable()
 export class ServiceCatalogFacade {
@@ -164,6 +165,14 @@ export class ServiceCatalogFacade {
     return this.services.findById(locationId, serviceId);
   }
 
+  /** Length rules and buffers of the services of saved booking lines, in any status. */
+  findLineTimings(
+    locationId: string,
+    serviceIds: readonly string[],
+  ): Promise<ServiceLineTiming[]> {
+    return this.services.findLineTimings(locationId, serviceIds);
+  }
+
   findBundleById(
     locationId: string,
     bundleId: string,
@@ -249,7 +258,9 @@ export class ServiceCatalogFacade {
   }
 
   /** Active services of the locations, and how many of them have «Напомнить о повторе». */
-  intervalCoverage(locationIds: readonly string[]): Promise<ServiceIntervalCoverage> {
+  intervalCoverage(
+    locationIds: readonly string[],
+  ): Promise<ServiceIntervalCoverage> {
     return this.intervals.coverage(locationIds);
   }
 
@@ -259,7 +270,10 @@ export class ServiceCatalogFacade {
   }
 
   /** Services of the locations by id with their titles; ids outside them are absent. */
-  serviceTitlesIn(locationIds: readonly string[], ids: readonly string[]): Promise<ServiceTitle[]> {
+  serviceTitlesIn(
+    locationIds: readonly string[],
+    ids: readonly string[],
+  ): Promise<ServiceTitle[]> {
     return this.intervals.titles(locationIds, ids);
   }
 }

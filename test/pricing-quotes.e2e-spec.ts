@@ -129,6 +129,7 @@ describe.skipIf(!url)('Price quotes on PostgreSQL', () => {
           await db.service.create({
             data: {
               performerKind: 'PERSON',
+              durationMode: 'FIXED',
               locationId: location.id,
               title,
               price,

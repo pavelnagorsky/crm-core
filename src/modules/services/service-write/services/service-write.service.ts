@@ -4,7 +4,12 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, Service, ServiceStatus, StaffKind } from '@prisma/client';
+import {
+  Prisma,
+  Service,
+  ServiceStatus,
+  StaffKind,
+} from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
@@ -30,6 +35,8 @@ import {
   ServiceStatusChanged,
   ServiceUpdated,
 } from '../../events/service.events.js';
+import { serviceHourlyPayload } from '../../rules/service-hourly-payload.rules.js';
+import { isServiceDurationValid } from '../../rules/service-duration.rules.js';
 import { ServiceWithImage } from '../../catalog/interfaces/service-with-image.interface.js';
 import { CreateServiceDto } from '../dto/create-service.dto.js';
 import { UpdateServiceDto } from '../dto/update-service.dto.js';
@@ -53,7 +60,6 @@ export class ServiceWriteService {
         ...service,
         locationId,
         status: ServiceStatus.INACTIVE,
-        performerKind: StaffKind.PERSON,
       })),
     });
   }
@@ -72,6 +78,19 @@ export class ServiceWriteService {
     dto: CreateServiceDto,
     actor: AuditActor,
   ): Promise<ServiceWithImage> {
+    if (
+      !isServiceDurationValid({
+        durationMode: dto.durationMode,
+        durationMinutes: dto.durationMinutes,
+        durationMinMinutes: dto.durationMinMinutes ?? null,
+        durationMaxMinutes: dto.durationMaxMinutes ?? null,
+        durationStepMinutes: dto.durationStepMinutes ?? null,
+      })
+    )
+      throw new AppException(
+        ErrorCode.SERVICE_DURATION_RANGE_INVALID,
+        HttpStatus.BAD_REQUEST,
+      );
     const { currency } = await this.locationService.getLocale(locationId);
     const forResources = dto.performerKind === StaffKind.RESOURCE;
     const resources = forResources
@@ -87,7 +106,11 @@ export class ServiceWriteService {
           title: dto.title,
           description: dto.description ?? null,
           price: dto.price,
+          durationMode: dto.durationMode,
           durationMinutes: dto.durationMinutes,
+          durationMinMinutes: dto.durationMinMinutes ?? null,
+          durationMaxMinutes: dto.durationMaxMinutes ?? null,
+          durationStepMinutes: dto.durationStepMinutes ?? null,
           bufferMinutes: dto.bufferMinutes ?? 0,
           status: dto.status ?? ServiceStatus.ACTIVE,
           sortOrder: dto.sortOrder ?? 0,
@@ -110,6 +133,7 @@ export class ServiceWriteService {
             title: created.title,
             price: created.price.toString(),
             durationMinutes: created.durationMinutes,
+            ...serviceHourlyPayload(created),
             currency,
             ...(created.category?.name
               ? { categoryName: created.category.name }
@@ -150,7 +174,25 @@ export class ServiceWriteService {
         ErrorCode.SERVICE_PERFORMER_KIND_LOCKED,
         HttpStatus.BAD_REQUEST,
       );
+    if (dto.durationMode !== undefined)
+      throw new AppException(
+        ErrorCode.SERVICE_DURATION_MODE_LOCKED,
+        HttpStatus.BAD_REQUEST,
+      );
     const old = await this.findInLocation(locationId, serviceId);
+    if (
+      !isServiceDurationValid({
+        durationMode: old.durationMode,
+        durationMinutes: dto.durationMinutes ?? old.durationMinutes,
+        durationMinMinutes: dto.durationMinMinutes ?? old.durationMinMinutes,
+        durationMaxMinutes: dto.durationMaxMinutes ?? old.durationMaxMinutes,
+        durationStepMinutes: dto.durationStepMinutes ?? old.durationStepMinutes,
+      })
+    )
+      throw new AppException(
+        ErrorCode.SERVICE_DURATION_RANGE_INVALID,
+        HttpStatus.BAD_REQUEST,
+      );
     // The currency goes into the journal line of a price change only.
     const currency =
       dto.price === undefined
@@ -166,6 +208,9 @@ export class ServiceWriteService {
           description: dto.description,
           price: dto.price,
           durationMinutes: dto.durationMinutes,
+          durationMinMinutes: dto.durationMinMinutes,
+          durationMaxMinutes: dto.durationMaxMinutes,
+          durationStepMinutes: dto.durationStepMinutes,
           bufferMinutes: dto.bufferMinutes,
           sortOrder: dto.sortOrder,
           repeatIntervalDays: dto.repeatIntervalDays,

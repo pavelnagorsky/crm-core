@@ -18,14 +18,29 @@ const BUNDLE_ID = '22222222-2222-4222-8222-222222222222';
 const FLOATING_BUNDLE_ID = '33333333-3333-4333-8333-333333333333';
 const STAFF_ID = '44444444-4444-4444-8444-444444444444';
 const LEVEL_ID = '55555555-5555-4555-8555-555555555555';
+const HOURLY_ID = '66666666-6666-4666-8666-666666666666';
 
 const catalog: ServicePriceImportCatalog = {
   items: new Map([
-    [SERVICE_ID, { type: ServicePriceImportItemType.SERVICE, fixed: false }],
-    [BUNDLE_ID, { type: ServicePriceImportItemType.BUNDLE, fixed: true }],
+    [
+      SERVICE_ID,
+      {
+        type: ServicePriceImportItemType.SERVICE,
+        fixed: false,
+        hourly: false,
+      },
+    ],
+    [
+      HOURLY_ID,
+      { type: ServicePriceImportItemType.SERVICE, fixed: false, hourly: true },
+    ],
+    [
+      BUNDLE_ID,
+      { type: ServicePriceImportItemType.BUNDLE, fixed: true, hourly: false },
+    ],
     [
       FLOATING_BUNDLE_ID,
-      { type: ServicePriceImportItemType.BUNDLE, fixed: false },
+      { type: ServicePriceImportItemType.BUNDLE, fixed: false, hourly: false },
     ],
   ]),
   serviceKeys: new Set([serviceKey('Стрижки', 'Женская стрижка')]),
@@ -48,6 +63,10 @@ const row = (
   type: '',
   title: '',
   duration: '',
+  hourly: null,
+  durationMin: '',
+  durationMax: '',
+  durationStep: '',
   price: '',
   description: '',
   levels: [''],
@@ -224,6 +243,89 @@ describe('planServicePriceImport', () => {
       description: 'Быстро',
       levelPrices: [{ levelId: LEVEL_ID, levelName: 'Топ', price: '35.00' }],
     });
+  });
+
+  it('creates an hourly service from the grid cells and an ordinary one without them', () => {
+    const plan = planServicePriceImport(
+      book([
+        row(2, {
+          title: 'Пул',
+          hourly: 'Да',
+          duration: '120',
+          durationMin: '60',
+          durationMax: '240',
+          durationStep: '30',
+          price: '25',
+        }),
+        row(3, { title: 'Укладка', hourly: '', duration: '30', price: '5' }),
+      ]),
+      catalog,
+    );
+    expect(plan.errors).toEqual([]);
+    expect(plan.newServices[0]).toMatchObject({
+      durationMode: 'RANGE',
+      durationMinutes: 120,
+      durationMinMinutes: 60,
+      durationMaxMinutes: 240,
+      durationStepMinutes: 30,
+      price: '25.00',
+    });
+    expect(plan.newServices[1]).toMatchObject({
+      durationMode: 'FIXED',
+      durationMinMinutes: null,
+      durationMaxMinutes: null,
+      durationStepMinutes: null,
+    });
+  });
+
+  it('rejects a bad grid of a new service and grid cells of an ordinary one', () => {
+    const hourly = { hourly: 'да', duration: '120', price: '25' };
+    const plan = planServicePriceImport(
+      book([
+        row(2, { title: 'A', ...hourly }),
+        row(3, {
+          title: 'B',
+          ...hourly,
+          durationMin: '60',
+          durationMax: '240',
+          durationStep: '45',
+        }),
+        row(4, {
+          title: 'C',
+          ...hourly,
+          duration: '100',
+          durationMin: '60',
+          durationMax: '240',
+          durationStep: '30',
+        }),
+        row(5, { title: 'D', hourly: '', duration: '30', price: '5', durationStep: '30' }),
+        row(6, { title: 'E', ...hourly, hourly: 'maybe' }),
+      ]),
+      catalog,
+    );
+    expect(codes(plan)).toEqual([
+      `2:${ServicePriceImportRowError.HOURLY_GRID_INVALID}`,
+      `3:${ServicePriceImportRowError.HOURLY_GRID_INVALID}`,
+      `4:${ServicePriceImportRowError.HOURLY_GRID_INVALID}`,
+      `5:${ServicePriceImportRowError.HOURLY_GRID_INVALID}`,
+      `6:${ServicePriceImportRowError.HOURLY_INVALID}`,
+    ]);
+    expect(plan.newServices).toEqual([]);
+  });
+
+  it('keeps the mode of an existing service: a different «Почасовая» cell is a row error', () => {
+    const plan = (cells: Partial<ServicePriceSheetRow>) =>
+      codes(planServicePriceImport(book([row(2, { price: '30', ...cells })]), catalog));
+    expect(plan({ id: HOURLY_ID, hourly: 'да' })).toEqual([]);
+    expect(plan({ id: HOURLY_ID })).toEqual([]);
+    expect(plan({ id: SERVICE_ID, hourly: '' })).toEqual([]);
+    expect(plan({ id: SERVICE_ID, hourly: 'нет' })).toEqual([]);
+    const mismatch = [`2:${ServicePriceImportRowError.HOURLY_MODE_MISMATCH}`];
+    expect(plan({ id: HOURLY_ID, hourly: '' })).toEqual(mismatch);
+    expect(plan({ id: SERVICE_ID, hourly: 'да' })).toEqual(mismatch);
+    expect(plan({ id: SERVICE_ID, hourly: 'maybe' })).toEqual([
+      `2:${ServicePriceImportRowError.HOURLY_INVALID}`,
+    ]);
   });
 
   it('checks the required cells of a new service', () => {

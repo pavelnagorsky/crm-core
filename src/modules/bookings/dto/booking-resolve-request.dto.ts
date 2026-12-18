@@ -9,7 +9,10 @@ import {
   IsArray,
   IsOptional,
   IsUUID,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
+import { ServiceDurationDto } from '../../calendar/dto/service-duration.dto.js';
 import { IsOptionalPhone } from '../../../shared/decorators/is-phone.decorator.js';
 import { PromoCodeField } from '../decorators/promo-code-field.decorator.js';
 import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';
@@ -84,4 +87,18 @@ export class BookingResolveRequestDto {
 
   @PartySize()
   partySize?: number;
+
+  @ApiProperty({
+    type: () => ServiceDurationDto,
+    isArray: true,
+    required: false,
+    description:
+      'Lengths of hourly services of serviceIds (docs/resources-rental-tech.md, 8.6), as durations of available-slots; staff prices and the preview are for that length. A service named twice, not in serviceIds or not hourly, or a length off the grid: 400 BOOKING_DURATION_INVALID',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MULTI_SERVICE_MAX_ITEMS)
+  @ValidateNested({ each: true })
+  @Type(() => ServiceDurationDto)
+  durations?: ServiceDurationDto[];
 }

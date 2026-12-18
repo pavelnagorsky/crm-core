@@ -65,6 +65,7 @@ describe.skipIf(!url)('BookingHistoryReadService on PostgreSQL', () => {
       tx.service.create({
         data: {
           performerKind: 'PERSON',
+          durationMode: 'FIXED',
           locationId,
           title,
           price: 40,

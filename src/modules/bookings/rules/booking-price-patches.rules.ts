@@ -5,6 +5,7 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { UpdateBookingItemPriceDto } from '../dto/update-booking-item-price.dto.js';
 import { UpdateBookingDto } from '../dto/update-booking.dto.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
+import { BookingWriteWarning } from '../enums/booking-write-warning.enum.js';
 
 /**
  * The item price patches of an edit. The dialog sends every price back: the price of an item
@@ -35,7 +36,10 @@ export function bookingPricePatches(
 
 /** The edit moves the booking: another start, end or staff member. */
 export function editMovesBooking(
-  dto: Pick<UpdateBookingDto, 'startAt' | 'endAt' | 'staffId' | 'staffAssignments'>,
+  dto: Pick<
+    UpdateBookingDto,
+    'startAt' | 'endAt' | 'staffId' | 'staffAssignments'
+  >,
 ): boolean {
   return (
     dto.endAt !== undefined ||
@@ -43,4 +47,28 @@ export function editMovesBooking(
     dto.staffId !== undefined ||
     Boolean(dto.staffAssignments?.length)
   );
+}
+
+/**
+ * A new length (items[].durationMinutes or a custom end of an hourly line) drops the custom
+ * price of the line unless the same patch sets one.
+ */
+export function customPriceResetWarnings(
+  old: BookingWithItems,
+  updated: Pick<BookingWithItems, 'items'>,
+  dto: Pick<UpdateBookingDto, 'items'>,
+): BookingWriteWarning[] {
+  const reset = updated.items.some((item) => {
+    const before = old.items.find((entry) => entry.id === item.id);
+    return (
+      before !== undefined &&
+      before.customPrice !== null &&
+      item.customPrice === null &&
+      before.serviceDuration !== item.serviceDuration &&
+      !dto.items?.some(
+        (patch) => patch.id === item.id && patch.customPrice !== undefined,
+      )
+    );
+  });
+  return reset ? [BookingWriteWarning.CUSTOM_PRICE_RESET] : [];
 }

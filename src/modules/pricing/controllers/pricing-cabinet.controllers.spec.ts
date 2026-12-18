@@ -359,6 +359,16 @@ describe('Pricing cabinet controllers', () => {
         chargedPrice: 6600,
         total: 6600,
       },
+      segments: [
+        {
+          date: '2026-12-04',
+          startMinute: 1080,
+          minutes: 60,
+          hourPrice: 2500,
+          rate: 3250,
+          ruleIds: ['r'],
+        },
+      ],
       promoCode: null,
       candidates: [
         {
@@ -407,6 +417,16 @@ describe('Pricing cabinet controllers', () => {
       { start: '08:00', end: '24:00' },
     ]);
     expect(result?.candidates[0].price).toBe('66.00');
+    expect(result?.segments).toEqual([
+      {
+        date: '2026-12-04',
+        startMinute: 1080,
+        minutes: 60,
+        hourPrice: '25.00',
+        rate: '32.50',
+        ruleIds: ['r'],
+      },
+    ]);
   });
 
   it('maps the week map to HH:mm segments', async () => {

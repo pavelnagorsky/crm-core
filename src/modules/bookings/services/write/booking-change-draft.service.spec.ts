@@ -13,14 +13,17 @@ function setup() {
     plan: vi.fn().mockResolvedValue(null),
     // The real write builder: the draft applies exactly what the edit would store.
     bookingWrite: BookingRepricingService.prototype.bookingWrite,
+    addedItems: BookingRepricingService.prototype['addedItems'],
   };
   const clientLink = { resolve: vi.fn().mockResolvedValue(null) };
+  const composition = { plan: vi.fn() };
   const service = new BookingChangeDraftService(
     reschedule as never,
     repricing as never,
     clientLink as never,
+    composition as never,
   );
-  return { service, reschedule, repricing, clientLink };
+  return { service, reschedule, repricing, clientLink, composition };
 }
 
 function errorCode(error: unknown): unknown {
@@ -41,7 +44,9 @@ describe('BookingChangeDraftService', () => {
 
   it('an edit of a price gives the item the custom price, without writing', async () => {
     const { service, repricing, clientLink } = setup();
-    const dto = { items: [{ id: item.id, customPrice: '35.00' }] } as UpdateBookingDto;
+    const dto = {
+      items: [{ id: item.id, customPrice: '35.00' }],
+    } as UpdateBookingDto;
 
     const draft = await service.update(completed, dto);
 
@@ -54,6 +59,7 @@ describe('BookingChangeDraftService', () => {
       { items: [{ id: item.id, customPrice: '35.00' }] },
       completed.items,
       completed.clientId,
+      null,
     );
   });
 
@@ -96,16 +102,73 @@ describe('BookingChangeDraftService', () => {
       visitStartAt: moved[0].startAt,
       abonementHold: null,
     });
-    const dto = { startAt: '2026-12-02T13:00:00', staffId: 'olga' } as UpdateBookingDto;
+    const dto = {
+      startAt: '2026-12-02T13:00:00',
+      staffId: 'olga',
+    } as UpdateBookingDto;
 
     const draft = await service.update(completed, dto);
 
-    expect(reschedule.planMove).toHaveBeenCalledWith(completed, dto);
+    expect(reschedule.planMove).toHaveBeenCalledWith(
+      completed,
+      dto,
+      false,
+      null,
+    );
     expect(draft.items[0].staffId).toBe('olga');
     expect(draft.items[0].chargedPrice.toFixed(2)).toBe('70.00');
     expect(draft.startAt).toEqual(moved[0].startAt);
     expect(draft.endAt).toEqual(moved[0].endAt);
     expect(draft.promoCode).toBe('AUTUMN');
+  });
+
+  it('a new length is laid out and priced as the edit does', async () => {
+    const { service, reschedule, repricing, composition } = setup();
+    const planned = { items: [{ ...item, serviceDuration: 90 }] };
+    composition.plan.mockResolvedValue(planned);
+    const longer = [
+      { ...item, serviceDuration: 90, endAt: new Date('2026-11-28T11:30:00Z') },
+    ];
+    reschedule.planMove.mockResolvedValue({ items: longer });
+    repricing.plan.mockResolvedValue({
+      itemIds: [item.id],
+      itemUpdates: [
+        {
+          where: { id: item.id },
+          data: {
+            chargedPrice: new Prisma.Decimal('75.00'),
+            customPrice: null,
+          },
+        },
+      ],
+      promoCode: null,
+      ruleIds: [],
+      clientId: completed.clientId,
+      visitStartAt: item.startAt,
+      abonementHold: null,
+    });
+    const dto = {
+      items: [{ id: item.id, durationMinutes: 90 }],
+      expectedTotal: '75.00',
+    } as UpdateBookingDto;
+
+    const draft = await service.update(completed, dto);
+
+    expect(composition.plan).toHaveBeenCalledWith(
+      completed,
+      [],
+      [],
+      [{ itemId: item.id, minutes: 90 }],
+    );
+    expect(reschedule.planMove).toHaveBeenCalledWith(
+      completed,
+      dto,
+      false,
+      planned,
+    );
+    expect(draft.items[0].serviceDuration).toBe(90);
+    expect(draft.items[0].chargedPrice.toFixed(2)).toBe('75.00');
+    expect(draft.endAt).toEqual(longer[0].endAt);
   });
 
   it('a payment completes a visit that has started, as the edit does', async () => {

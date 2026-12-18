@@ -8,6 +8,7 @@ function setup(parallel = false) {
     staffId: 'anna',
     startAt: new Date('2026-10-28T10:00:00Z'),
     endAt: new Date('2026-10-28T10:30:00Z'),
+    timing: null,
   };
   const items = [
     first,
@@ -19,6 +20,7 @@ function setup(parallel = false) {
         parallel ? '2026-10-28T10:00:00Z' : '2026-10-28T10:30:00Z',
       ),
       endAt: new Date('2026-10-28T11:00:00Z'),
+      timing: null,
     },
   ];
   const shifts = ['anna', 'boris'].map((staffId) => ({

@@ -75,6 +75,7 @@ describe.skipIf(!url)('abonement reserve on PostgreSQL', () => {
       tx.service.create({
         data: {
           performerKind: 'PERSON',
+          durationMode: 'FIXED',
           locationId: location.id,
           title,
           price: 40,

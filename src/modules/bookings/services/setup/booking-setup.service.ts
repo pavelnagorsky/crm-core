@@ -28,6 +28,7 @@ import { BookingSelectionQuote } from '../../interfaces/booking-selection-quote.
 import { BookingServiceStaff } from '../../interfaces/booking-service-staff.interface.js';
 import { ClientBookingWindow } from '../../interfaces/client-booking-window.interface.js';
 import { assertSingleSelectionKind } from '../../rules/booking-selection.rules.js';
+import { chosenDurations } from '../../rules/line-duration.rules.js';
 import { BookingServiceCatalog } from '../../../services/catalog/interfaces/booking-service-catalog.interface.js';
 import { BookingStaff } from '../../../staff/interfaces/booking-staff.interface.js';
 import {
@@ -45,6 +46,7 @@ import { PriceAdjustmentKind } from '../../../pricing/engine/enums/price-adjustm
 import { PromotionChannel } from '../../../pricing/engine/enums/promotion-channel.enum.js';
 import { QuoteContext } from '../../../pricing/engine/interfaces/quote-context.interface.js';
 import { PriceBook } from '../../../pricing/engine/price-book.js';
+import { RangeUnitsCalculator } from '../../../pricing/engine/calculators/range-units.calculator.js';
 import { ResolvedBookingItem } from '../../interfaces/resolved-booking-item.interface.js';
 import { PricingMode } from '../../../pricing/enums/pricing-mode.enum.js';
 import { QuoteSubjectKind } from '../../../pricing/enums/quote-subject-kind.enum.js';
@@ -178,8 +180,17 @@ export class BookingSetupService {
       services,
       bundles,
     );
-    const lines = this.selectionLines(dto, bundle, selected ?? [], executionMode);
-    const requested = lineStaffRequest(lines, dto.staffId, dto.staffAssignments);
+    const lines = this.selectionLines(
+      dto,
+      bundle,
+      selected ?? [],
+      executionMode,
+    );
+    const requested = lineStaffRequest(
+      lines,
+      dto.staffId,
+      dto.staffAssignments,
+    );
     // Public only: the cabinet does not resolve selections here.
     const directory =
       await this.staffService.listOnlineWithServices(locationId);
@@ -195,6 +206,15 @@ export class BookingSetupService {
     const selectedIds = selected.map((service) => service.id);
     const priceBundleId = bundle?.id ?? null;
     this.pricing.assertPriceable(book, priceBundleId, selectedIds);
+    // Lengths the guest picked for hourly services; the rest keep their default.
+    const chosen = chosenDurations(
+      new Map(selected.map((service) => [service.id, service])),
+      dto.durations?.map((entry) => ({
+        key: entry.serviceId,
+        minutes: entry.minutes,
+      })),
+      'online',
+    );
     const { pricing, quote } = await this.selectionQuote(
       prices,
       book,
@@ -202,6 +222,7 @@ export class BookingSetupService {
       dto,
       priceBundleId,
       lines,
+      lines.map((line) => chosen.get(line.serviceId) ?? null),
     );
     const staff = this.selectionStaff(directory, selected, quote, requested);
     const preview = dto.startAt
@@ -210,7 +231,12 @@ export class BookingSetupService {
     const resolvedItems = preview?.items ?? [];
     const metricsSelection = {
       executionMode,
-      items: selected.map((service) => ({ service })),
+      items: selected.map((service) => ({
+        service: {
+          ...service,
+          durationMinutes: chosen.get(service.id) ?? service.durationMinutes,
+        },
+      })),
     };
 
     return {
@@ -222,7 +248,14 @@ export class BookingSetupService {
       staffSelection: staff.staffSelection,
       totalDuration: BundleMetrics.durationMinutes(metricsSelection),
       clientDuration: BundleMetrics.clientDurationMinutes(metricsSelection),
-      totalListPrice: this.totalListPrice(quote),
+      totalListPrice: this.totalListPrice(
+        quote,
+        lines.map(
+          (line) =>
+            chosen.get(line.serviceId) ??
+            selected[line.service].durationMinutes,
+        ),
+      ),
       totalPrice: dto.startAt
         ? resolvedItems.reduce(
             (sum, item) => sum.plus(item.chargedPrice),
@@ -380,6 +413,7 @@ export class BookingSetupService {
     dto: BookingResolveRequestDto,
     bundleId: string | null,
     lines: PartyLine[],
+    minutes: (number | null)[],
   ): Promise<{ pricing: PricingSession; quote: BookingSelectionQuote }> {
     // Exact prices at the requested start, else ranges over the online booking window.
     const window: BookingPriceWindow = dto.startAt
@@ -408,7 +442,7 @@ export class BookingSetupService {
     );
     return {
       pricing,
-      quote: { book, bundleId, lines, window, context },
+      quote: { book, bundleId, lines, window, context, minutes },
     };
   }
 
@@ -471,6 +505,7 @@ export class BookingSetupService {
             member.id,
             quote.window,
             quote.context,
+            quote.minutes,
           ),
         ),
       );
@@ -501,6 +536,7 @@ export class BookingSetupService {
               member.id,
               quote.window,
               quote.context,
+              quote.minutes,
             ),
           ),
         ),
@@ -533,18 +569,25 @@ export class BookingSetupService {
     return assignStaff(candidates) !== null;
   }
 
-  /** Catalog prices of the visit day (the location today without a start), before rules. */
-  private totalListPrice({
-    book,
-    bundleId,
-    lines,
-    window,
-  }: BookingSelectionQuote): Prisma.Decimal {
+  /**
+   * Catalog prices of the visit day (the location today without a start), before rules; an
+   * hourly line costs its hour price for its length.
+   */
+  private totalListPrice(
+    { book, bundleId, lines, window }: BookingSelectionQuote,
+    lengths: readonly number[],
+  ): Prisma.Decimal {
     const priceDate = window.visit?.date ?? book.today;
+    const linePrice = (serviceId: string, minutes: number) => {
+      const base = book.basePriceAt(serviceId, priceDate);
+      return book.isHourly(serviceId)
+        ? RangeUnitsCalculator.perHour(base, minutes)
+        : base;
+    };
     return MoneyUtils.fromMinor(
       (bundleId === null ? null : book.fixedPriceAt(bundleId, priceDate)) ??
         lines.reduce(
-          (sum, line) => sum + book.basePriceAt(line.serviceId, priceDate),
+          (sum, line, index) => sum + linePrice(line.serviceId, lengths[index]),
           0,
         ),
     );

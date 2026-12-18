@@ -18,6 +18,8 @@ import { BookingItemStaffAssignmentDto } from '../../bookings/dto/booking-item-s
 import { IsDateRangeValid } from '../../staff/decorators/is-date-range-valid.decorator.js';
 import { AvailableSlotsRequestDto } from './available-slots-request.dto.js';
 import { ToArray } from '../../../shared/transforms/to-array.transform.js';
+import { KeyedMinutes } from '../decorators/keyed-minutes.decorator.js';
+import { ItemDurationDto } from './item-duration.dto.js';
 
 @IsDateRangeValid()
 export class ManualAvailableSlotsRequestDto extends AvailableSlotsRequestDto {
@@ -93,4 +95,11 @@ export class ManualAvailableSlotsRequestDto extends AvailableSlotsRequestDto {
   @ArrayUnique()
   @IsUUID(undefined, { each: true })
   removeItemIds?: string[];
+
+  @KeyedMinutes(
+    ItemDurationDto,
+    'itemId',
+    'With bookingId: new lengths of saved hourly lines, itemId:minutes separated by commas, as PUT bookings/:id items[].durationMinutes (the lines after them move by the difference). Lengths of added services go in durations. An item named twice, unknown or not hourly, or a length that is not a multiple of 5 up to 1440: 400 BOOKING_DURATION_INVALID',
+  )
+  itemDurations?: ItemDurationDto[];
 }

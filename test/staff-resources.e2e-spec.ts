@@ -118,6 +118,7 @@ describe.skipIf(!url)('resources on PostgreSQL', () => {
         data: {
           locationId: location.id,
           performerKind,
+          durationMode: 'FIXED',
           title,
           price: 20,
           durationMinutes: 60,
@@ -263,6 +264,7 @@ describe.skipIf(!url)('resources on PostgreSQL', () => {
       const snooker = await tx.service.create({
         data: {
           locationId: w.locationId,
+          durationMode: 'FIXED',
           performerKind: StaffKind.RESOURCE,
           title: 'Снукер',
           price: 30,

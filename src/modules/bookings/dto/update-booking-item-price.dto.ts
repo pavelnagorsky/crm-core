@@ -1,7 +1,14 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsOptional, IsUUID, ValidateNested } from 'class-validator';
-import { IsNullablePrice } from '../../../shared/decorators/is-price.decorator.js';
+import {
+  IsInt,
+  IsOptional,
+  IsUUID,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { IsOptionalPrice } from '../../../shared/decorators/is-price.decorator.js';
 import { PromotionChoiceDto } from '../../pricing/dto/promotion-choice.dto.js';
 import { AbonementChoiceDto } from './abonement-choice.dto.js';
 
@@ -10,8 +17,24 @@ export class UpdateBookingItemPriceDto {
   @IsUUID()
   id: string;
 
-  @IsNullablePrice()
-  customPrice: string | null;
+  @IsOptionalPrice(
+    'The custom price of the item; null removes it. Missing: kept, except with a new durationMinutes, which resets it',
+  )
+  customPrice?: string | null;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    minimum: 5,
+    maximum: 1440,
+    description:
+      'A new length of an hourly line, any multiple of 5 (docs/resources-rental-tech.md, 5.1): allowed on a COMPLETED visit too. The line is priced again (needs expectedTotal); its custom price goes unless customPrice comes in the same request (the response then has warnings CUSTOM_PRICE_RESET). The lines after it move by the difference; a time that is not free is 409 BOOKING_SLOT_UNAVAILABLE. Not hourly, or off 5..1440: 400 BOOKING_DURATION_INVALID',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(5)
+  @Max(1440)
+  durationMinutes?: number;
 
   @ApiProperty({
     type: () => PromotionChoiceDto,

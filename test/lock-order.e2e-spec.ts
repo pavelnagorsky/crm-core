@@ -127,6 +127,7 @@ describe.skipIf(!url)('Lock order on PostgreSQL', () => {
         await db.service.create({
           data: {
             performerKind: 'PERSON',
+            durationMode: 'FIXED',
             locationId: location.id,
             title,
             price,

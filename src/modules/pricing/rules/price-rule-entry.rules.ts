@@ -84,5 +84,6 @@ function toPricingPromotionEntry(rule: PriceRuleRecord): PricingPromotionEntry {
       rule.minVisitTotal === null
         ? null
         : MoneyUtils.toMinor(rule.minVisitTotal),
+    minDurationMinutes: rule.minDurationMinutes,
   };
 }

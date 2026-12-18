@@ -11,7 +11,10 @@ import { BookingPriceWindow } from '../interfaces/booking-price-window.interface
  * else the lowest and highest total over the window dates. The selection must be covered by
  * the book (PricingFacade.assertPriceable). A FIXED bundle costs the package price whoever
  * takes it. A context adds promotions and the client discount (docs/pricing-stage4-api.md).
- * The member takes the contact's lines; guests of a company go unassigned.
+ * The member takes the contact's lines; guests of a company go unassigned. `minutes` are the
+ * chosen lengths of hourly lines by selection index (docs/resources-rental-tech.md, 5.3): the price
+ * is for that length; without one an hourly line costs its default length at a visit start and
+ * the price of an hour over the window.
  */
 export function staffVisitPrice(
   book: PriceBook,
@@ -20,15 +23,15 @@ export function staffVisitPrice(
   staffId: string,
   window: BookingPriceWindow,
   context: QuoteContext | null = null,
+  minutes: readonly (number | null)[] = [],
 ): PriceRange {
-  const lines = selection.map(
-    (line): QuoteLineRequest => ({
-      serviceId: line.serviceId,
-      staffId: line.clientShare ? staffId : null,
-      customPrice: null,
-      ...(!line.clientShare && { clientShare: false }),
-    }),
-  );
+  const lines = selection.map((line, index): QuoteLineRequest => ({
+    serviceId: line.serviceId,
+    staffId: line.clientShare ? staffId : null,
+    customPrice: null,
+    ...(!line.clientShare && { clientShare: false }),
+    ...lengthOf(minutes, index),
+  }));
   if (window.visit === null)
     return book.priceRange({ bundleId, lines, context }, window.dates);
   const { total } = book.quote({
@@ -42,7 +45,7 @@ export function staffVisitPrice(
 
 /**
  * What a staff member would charge for one line of a selection, the other lines unassigned:
- * exact at the visit start, else the range over the window dates.
+ * exact at the visit start, else the range over the window dates. `minutes` as in staffVisitPrice.
  */
 export function staffLinePrice(
   book: PriceBook,
@@ -52,20 +55,18 @@ export function staffLinePrice(
   staffId: string,
   window: BookingPriceWindow,
   context: QuoteContext | null = null,
+  minutes: readonly (number | null)[] = [],
 ): PriceRange {
-  const lines = selection.map(
-    (line, index): QuoteLineRequest => ({
-      serviceId: line.serviceId,
-      staffId: index === lineIndex ? staffId : null,
-      customPrice: null,
-      ...(!line.clientShare && { clientShare: false }),
-    }),
-  );
+  const lines = selection.map((line, index): QuoteLineRequest => ({
+    serviceId: line.serviceId,
+    staffId: index === lineIndex ? staffId : null,
+    customPrice: null,
+    ...(!line.clientShare && { clientShare: false }),
+    ...lengthOf(minutes, index),
+  }));
   if (window.visit !== null) {
     const total = book.quote({ bundleId, lines, visit: window.visit, context })
-      .lines[
-      lineIndex
-    ].total;
+      .lines[lineIndex].total;
     return { min: total, max: total };
   }
   const fixed =
@@ -81,8 +82,7 @@ export function staffLinePrice(
   if (window.dates.length === 0) {
     const total = book.quote({ bundleId, lines, visit: null, context }).lines[
       lineIndex
-    ]
-      .total;
+    ].total;
     return { min: total, max: total };
   }
   let min = Number.POSITIVE_INFINITY;
@@ -97,4 +97,13 @@ export function staffLinePrice(
       max = Math.max(max, total);
     }
   return { min, max };
+}
+
+/** The chosen length of an hourly line; the engine ignores it on a FIXED one. */
+function lengthOf(
+  minutes: readonly (number | null)[],
+  index: number,
+): Pick<QuoteLineRequest, 'minutes'> {
+  const chosen = minutes[index] ?? null;
+  return chosen === null ? {} : { minutes: chosen };
 }

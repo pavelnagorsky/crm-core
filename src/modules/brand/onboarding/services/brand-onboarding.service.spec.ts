@@ -1,11 +1,19 @@
-import { BusinessType, Prisma, ServiceStatus } from '@prisma/client';
+import {
+  BusinessType,
+  DurationMode,
+  Prisma,
+  ServiceStatus,
+  StaffKind,
+} from '@prisma/client';
 import { BUSINESS_TYPES } from '../../../location/constants/business-types.constants.js';
 import { COUNTRY_DEFAULTS } from '../../../../shared/geo/country-defaults.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { ServiceCategoriesService } from '../../../services/categories/services/service-categories.service.js';
 import { ServiceWriteService } from '../../../services/service-write/services/service-write.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
+import { isServiceDurationValid } from '../../../services/rules/service-duration.rules.js';
 import { BrandOnboardingService } from './brand-onboarding.service.js';
+import { StarterEveningRuleWriter } from './starter-evening-rule.writer.js';
 import { createBillingFacadeStub } from '../../../billing/testing/billing-facade.stub.js';
 
 describe('BrandOnboardingService', () => {
@@ -20,6 +28,7 @@ describe('BrandOnboardingService', () => {
   const cache = { invalidate: vi.fn() };
   const publisher = { publish: vi.fn() };
   const access = { invalidateUsers: vi.fn() };
+  const pricing = { createStarterSurcharge: vi.fn() };
   const categories = new ServiceCategoriesService(
     {} as never,
     cache as never,
@@ -51,6 +60,7 @@ describe('BrandOnboardingService', () => {
     publisher as never,
     access as never,
     { firstBookingSlug: () => 'salon' } as never,
+    new StarterEveningRuleWriter(pricing as never),
   );
   const actor = { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER };
   const location = {
@@ -171,9 +181,85 @@ describe('BrandOnboardingService', () => {
         expect(Number(service.price)).toBeGreaterThan(0);
         expect(service.durationMinutes).toBeGreaterThan(0);
         expect(service.categoryId).toBeTruthy();
+        expect(
+          isServiceDurationValid({
+            durationMode: service.durationMode,
+            durationMinutes: service.durationMinutes,
+            durationMinMinutes: service.durationMinMinutes ?? null,
+            durationMaxMinutes: service.durationMaxMinutes ?? null,
+            durationStepMinutes: service.durationStepMinutes ?? null,
+          }),
+        ).toBe(true);
       }
     },
   );
+
+  it.each([
+    BusinessType.BILLIARDS,
+    BusinessType.KARAOKE,
+    BusinessType.SAUNA,
+    BusinessType.GAMING_CLUB,
+    BusinessType.SPORTS_COURTS,
+    BusinessType.PHOTO_STUDIO,
+  ])(
+    'gives %s hourly resource services and a disabled evening surcharge',
+    async (businessType) => {
+      withLocation({ businessType });
+      await createBrand();
+      const data = tx.service.createManyAndReturn.mock.calls[0][0].data;
+      const hourly = data.filter(
+        (service: Prisma.ServiceCreateManyInput) =>
+          service.durationMode === DurationMode.RANGE,
+      );
+      expect(hourly.length).toBeGreaterThanOrEqual(1);
+      for (const service of hourly)
+        expect(service.performerKind).toBe(StaffKind.RESOURCE);
+      const ids = data.flatMap(
+        (service: Prisma.ServiceCreateManyInput, i: number) =>
+          service.performerKind === StaffKind.PERSON ? [`service-${i}`] : [],
+      );
+      expect(tx.staff.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          staffServices: {
+            create: ids.map((serviceId: string) => ({ serviceId })),
+          },
+        }),
+      });
+      const [ruleTx, locationId, rule, ruleActor] =
+        pricing.createStarterSurcharge.mock.calls[0];
+      expect(ruleTx).toBe(tx);
+      expect(locationId).toBe(location.id);
+      expect(ruleActor).toBe(actor);
+      expect(rule).toMatchObject({
+        name: 'Вечер',
+        percent: '30.00',
+        weekdays: [1, 2, 3, 4, 5],
+        start: '18:00',
+        end: '24:00',
+        enabled: false,
+      });
+      expect(rule.serviceIds).toHaveLength(hourly.length);
+    },
+  );
+
+  it('creates the hourly services of billiards with the example grid', async () => {
+    withLocation({ businessType: BusinessType.BILLIARDS });
+    await createBrand();
+    const data = tx.service.createManyAndReturn.mock.calls[0][0].data;
+    expect(data[0]).toMatchObject({
+      title: 'Русский бильярд',
+      durationMode: DurationMode.RANGE,
+      durationMinutes: 120,
+      durationMinMinutes: 60,
+      durationMaxMinutes: 240,
+      durationStepMinutes: 30,
+    });
+  });
+
+  it('writes no surcharge when no service is hourly', async () => {
+    await createBrand();
+    expect(pricing.createStarterSurcharge).not.toHaveBeenCalled();
+  });
 
   it.each([null, undefined])(
     'creates only the owner when the business type is %s',

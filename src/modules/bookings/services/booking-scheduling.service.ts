@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { AnyStaffRule, Prisma } from '@prisma/client';
+import { AnyStaffRule, DurationMode, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -25,6 +25,8 @@ import { storedAbonement } from '../rules/booking-abonement-choice.rules.js';
 import { QuoteContext } from '../../pricing/engine/interfaces/quote-context.interface.js';
 import { visitTimeAt } from '../rules/booking-visit-time.rules.js';
 import { rankStaff } from '../rules/staff-ranking.rules.js';
+import { cabinetDuration, lineSpan } from '../rules/line-duration.rules.js';
+import { LineTiming } from '../../calendar/interfaces/line-timing.interface.js';
 import { BookingStaffLoadService } from './booking-staff-load.service.js';
 
 @Injectable()
@@ -70,6 +72,7 @@ export class BookingSchedulingService {
       tx,
     );
     if (!staffIds || !intervals || !visit) return null;
+    const placed = await this.placedLines(request, intervals, staffIds, tx);
     const context = request.pricingContext ?? null;
     const performers = new Map(
       await Promise.all(
@@ -93,6 +96,7 @@ export class BookingSchedulingService {
             staffId: staffIdAt(index),
             customPrice:
               customPrice == null ? null : new Prisma.Decimal(customPrice),
+            span: lineSpan(placed[index]),
             ...(service.outsideBundle && { outsideBundle: true }),
             ...(!service.clientShare && { clientShare: false }),
           };
@@ -110,10 +114,10 @@ export class BookingSchedulingService {
           sortOrder: index,
           stage: service.stage,
           clientShare: service.clientShare,
-          startAt: intervals[index].startAt,
-          endAt: intervals[index].endAt,
+          startAt: placed[index].startAt,
+          endAt: placed[index].endAt,
           serviceTitle: service.title,
-          serviceDuration: service.durationMinutes,
+          serviceDuration: placed[index].serviceDuration,
           basePrice: price.basePrice,
           staffPrice: price.staffPrice,
           listPrice: price.listPrice,
@@ -225,6 +229,7 @@ export class BookingSchedulingService {
       request,
       book,
       visit,
+      intervals,
       staffIds,
       countByStaff,
     );
@@ -271,16 +276,15 @@ export class BookingSchedulingService {
     if (!intervals)
       return qualified.map((staff) => ({ id: staff.id, busy: false }));
     const interval = intervals[index];
-    const free = tx
-      ? await this.freeUnderLock(locationId, qualified, interval, timezone, tx)
-      : await this.calendar.filterAvailableStaff(
-          locationId,
-          qualified,
-          TimeUtils.zonedDateStr(interval.startAt, timezone),
-          interval.startAt,
-          interval.endAt,
-          timezone,
-        );
+    // Under the locks the time is read in the booking transaction.
+    const free = await this.calendar.filterAvailableStaff(
+      locationId,
+      qualified,
+      interval.startAt,
+      this.timing(request, index, interval),
+      timezone,
+      tx,
+    );
     if (!request.allowConflicts)
       return free.map((staff) => ({ id: staff.id, busy: false }));
     const freeIds = new Set(free.map((staff) => staff.id));
@@ -294,6 +298,7 @@ export class BookingSchedulingService {
     request: BookingTeamRequest,
     book: PriceBook,
     visit: VisitTime | null,
+    intervals: { startAt: Date; endAt: Date }[] | null,
     staffIds: string[],
     countByStaff: ReadonlyMap<string, number>,
   ): Promise<BookingStaffRanking> {
@@ -310,6 +315,14 @@ export class BookingSchedulingService {
           request.services[index].outsideBundle ? null : request.bundleId,
           visit,
           context,
+          intervals
+            ? {
+                span: lineSpan({
+                  startAt: intervals[index].startAt,
+                  serviceDuration: request.services[index].durationMinutes,
+                }),
+              }
+            : { minutes: request.services[index].durationMinutes },
         ),
       rank: (group, priceOf, preferredStaffId) =>
         rankStaff(
@@ -376,27 +389,6 @@ export class BookingSchedulingService {
       : null;
   }
 
-  /** The candidates free at the interval, read in the booking transaction. */
-  private async freeUnderLock(
-    locationId: string,
-    candidates: { id: string }[],
-    interval: { startAt: Date; endAt: Date },
-    timezone: string,
-    tx: Prisma.TransactionClient,
-  ): Promise<{ id: string }[]> {
-    const free: { id: string }[] = [];
-    for (const candidate of candidates) {
-      const taken = await this.calendar.findUnavailableSlot(
-        locationId,
-        [{ staffId: candidate.id, ...interval }],
-        timezone,
-        tx,
-      );
-      if (!taken) free.push(candidate);
-    }
-    return free;
-  }
-
   /** Booking items of each staff member on the location day of the start. */
   private async dayCounts(
     locationId: string,
@@ -425,7 +417,10 @@ export class BookingSchedulingService {
     return new Map(counts.map((row) => [row.staffId, row._count.id]));
   }
 
-  /** Line intervals by stages (docs/booking-stages-api.md); a custom end splits the visit. */
+  /**
+   * Line intervals by stages (docs/booking-stages-api.md), each line with its whole buffer; a
+   * custom end splits the visit.
+   */
   private intervals(
     services: BookingLineSnapshot[],
     startAt: Date,
@@ -434,10 +429,71 @@ export class BookingSchedulingService {
     return stageIntervals(
       services.map((service) => ({
         stage: service.stage,
-        durationMinutes: service.durationMinutes + service.bufferMinutes,
+        serviceMinutes: service.durationMinutes,
+        bufferMinutes: service.bufferMinutes,
       })),
       startAt,
       customEndAt,
     ).map(({ startAt: start, endAt }) => ({ startAt: start, endAt }));
+  }
+
+  /** What a line must fit: its service and buffer, or the whole custom interval. */
+  private timing(
+    request: BookingTeamRequest,
+    index: number,
+    interval: { startAt: Date; endAt: Date },
+  ): LineTiming {
+    const service = request.services[index];
+    return request.customEndAt
+      ? {
+          serviceMinutes:
+            (interval.endAt.getTime() - interval.startAt.getTime()) / 60_000,
+          bufferMinutes: 0,
+        }
+      : {
+          serviceMinutes: service.durationMinutes,
+          bufferMinutes: service.bufferMinutes,
+        };
+  }
+
+  /**
+   * The lines at their staff (docs/resources-rental-tech.md, 5.1): the end is the service and the
+   * buffer cut by the shift of the line's staff member. A custom time keeps its intervals, and an
+   * hourly line then lasts its interval (a multiple of 5).
+   */
+  private async placedLines(
+    request: BookingScheduleRequest,
+    intervals: { startAt: Date; endAt: Date }[],
+    staffIds: string[],
+    tx: Prisma.TransactionClient | undefined,
+  ): Promise<{ startAt: Date; endAt: Date; serviceDuration: number }[]> {
+    const { services } = request;
+    if (request.customEndAt)
+      return intervals.map((interval, index) => ({
+        ...interval,
+        serviceDuration:
+          services[index].durationMode === DurationMode.RANGE
+            ? cabinetDuration(
+                (interval.endAt.getTime() - interval.startAt.getTime()) /
+                  60_000,
+              )
+            : services[index].durationMinutes,
+      }));
+    const ends = await this.calendar.lineEnds(
+      request.locationId,
+      services.map((service, index) => ({
+        staffId: staffIds[index],
+        startAt: intervals[index].startAt,
+        serviceMinutes: service.durationMinutes,
+        bufferMinutes: service.bufferMinutes,
+      })),
+      request.timezone,
+      tx,
+    );
+    return services.map((service, index) => ({
+      startAt: intervals[index].startAt,
+      endAt: ends[index],
+      serviceDuration: service.durationMinutes,
+    }));
   }
 }

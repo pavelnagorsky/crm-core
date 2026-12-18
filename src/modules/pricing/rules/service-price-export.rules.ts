@@ -1,5 +1,6 @@
-import { BundlePricingMode, PriceLevel } from '@prisma/client';
+import { BundlePricingMode, DurationMode, PriceLevel } from '@prisma/client';
 import {
+  SERVICE_PRICE_HOURLY_YES,
   SERVICE_PRICE_LEVEL_HEADER_PREFIX,
   SERVICE_PRICE_SHEET_HEADERS,
   SERVICE_PRICE_STAFF_HEADERS,
@@ -41,6 +42,22 @@ function priceColumns(levels: readonly PriceLevel[]) {
       header: h[ServicePriceSheetColumn.DURATION],
       key: 'duration',
       width: 20,
+    },
+    { header: h[ServicePriceSheetColumn.HOURLY], key: 'hourly', width: 12 },
+    {
+      header: h[ServicePriceSheetColumn.DURATION_MIN],
+      key: 'durationMin',
+      width: 10,
+    },
+    {
+      header: h[ServicePriceSheetColumn.DURATION_MAX],
+      key: 'durationMax',
+      width: 10,
+    },
+    {
+      header: h[ServicePriceSheetColumn.DURATION_STEP],
+      key: 'durationStep',
+      width: 10,
     },
     { header: h[ServicePriceSheetColumn.PRICE], key: 'price', width: 14 },
     ...levels.map((level) => ({
@@ -109,6 +126,13 @@ export function buildServicePriceExport(
         type: SERVICE_PRICE_TYPE_SERVICE,
         title: service.title,
         duration: service.durationMinutes,
+        hourly:
+          service.durationMode === DurationMode.RANGE
+            ? SERVICE_PRICE_HOURLY_YES
+            : '',
+        durationMin: service.durationMinMinutes ?? '',
+        durationMax: service.durationMaxMinutes ?? '',
+        durationStep: service.durationStepMinutes ?? '',
         price: cell(service.price),
         description: service.description ?? '',
       };

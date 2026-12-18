@@ -2,34 +2,22 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { partySizeOf } from '../../../calendar/rules/booking-lines.js';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import {
-  withTransactionRetry,
-} from '../../../../shared/database/transaction-retry.js';
+import { withTransactionRetry } from '../../../../shared/database/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { AddOrderItemsDto } from '../../../orders/dto/add-order-items.dto.js';
-import {
-  OrderWithItems,
-} from '../../../orders/interfaces/order-with-items.interface.js';
+import { OrderWithItems } from '../../../orders/interfaces/order-with-items.interface.js';
 import { LoyaltyFacade } from '../../../loyalty/loyalty.facade.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { stockOptions } from '../../../orders/rules/stock-options.rules.js';
-import {
-  bookingWithItemsInclude,
-} from '../../constants/booking-with-items.include.js';
+import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { UpdateBookingDto } from '../../dto/update-booking.dto.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingChannel } from '../../enums/booking-channel.enum.js';
-import {
-  BookingWithItems,
-} from '../../interfaces/booking-with-items.interface.js';
-import {
-  TrafficSource,
-} from '../../../booking-traffic/enums/traffic-source.enum.js';
-import {
-  editTrafficSource,
-} from '../../../booking-traffic/rules/traffic-source-edit.rules.js';
+import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
+import { TrafficSource } from '../../../booking-traffic/enums/traffic-source.enum.js';
+import { editTrafficSource } from '../../../booking-traffic/rules/traffic-source-edit.rules.js';
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
 import { BookingReadService } from '../read/booking-read.service.js';
@@ -113,6 +101,11 @@ export class BookingMutationService {
           old,
           dto.addItems ?? [],
           dto.removeItemIds ?? [],
+          pricePatches.flatMap((patch) =>
+            patch.durationMinutes === undefined
+              ? []
+              : [{ itemId: patch.id, minutes: patch.durationMinutes }],
+          ),
         )
       : null;
     const move =

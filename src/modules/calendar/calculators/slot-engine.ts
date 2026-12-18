@@ -1,15 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { lineInterval } from '../../bookings/rules/line-duration.rules.js';
 import { SlotConflictReason } from '../enums/slot-conflict-reason.enum.js';
 import { AvailabilityWindow } from '../interfaces/availability-window.interface.js';
 import { CalendarRescheduleItem } from '../interfaces/calendar-reschedule-item.interface.js';
 import { CalendarSlotStart } from '../interfaces/calendar-slot-start.interface.js';
 import { Interval } from '../interfaces/calendar-types.interface.js';
+import { LineTiming } from '../interfaces/line-timing.interface.js';
 import { SlotConflict } from '../interfaces/slot-conflict.interface.js';
 import { SlotStartRequest } from '../interfaces/slot-start-request.interface.js';
 import { assignStaff } from '../rules/assign-staff.js';
 import { hasStaffOverlap } from '../rules/has-staff-overlap.js';
 import { stageLayout } from '../rules/stage-layout.js';
+
+const MINUTE_MS = 60_000;
 
 /** A staff member's working day: shift bounds and the time already taken. */
 interface StaffDay {
@@ -52,10 +56,10 @@ export class SlotEngine {
       minStart = Math.min(minStart, day.start);
       maxEnd = Math.max(maxEnd, day.end);
     }
-    const { offsets, envelope } = stageLayout(items);
+    const { offsets, serviceEnvelope } = stageLayout(items);
     const placed = items.map((item, index) => ({
       start: offsets[item.stage],
-      duration: item.durationMinutes,
+      timing: item,
       candidates: candidatesByLine[index] ?? [],
     }));
 
@@ -65,16 +69,16 @@ export class SlotEngine {
         Math.max(minStart, earliestMinute),
         interval,
       );
-      minute + envelope <= maxEnd && starts.length < limit;
+      minute + serviceEnvelope <= maxEnd && starts.length < limit;
       minute += interval
     ) {
       const freeStaffIds = placed.map((item) => {
         const from = minute + item.start;
-        const to = from + item.duration;
         const free: string[] = [];
         for (const candidate of item.candidates) {
           const day = days.get(candidate.id);
-          if (day && this.fits(day, from, to)) free.push(candidate.id);
+          if (day && this.lineFits(day, from, item.timing))
+            free.push(candidate.id);
         }
         return free;
       });
@@ -93,7 +97,9 @@ export class SlotEngine {
   /**
    * Starts on a date where a booking keeps its staff and the gaps between its items: every
    * item moves by the same amount and must stay inside its day and its staff member's free
-   * time. Starts before `earliestStart` are skipped.
+   * time. A line with its timing gets its end laid again at the new start (the buffer cut by the
+   * shift, docs/resources-rental-tech.md 5.1); a custom time line keeps its length. Starts before
+   * `earliestStart` are skipped.
    */
   rescheduleStarts(
     window: AvailabilityWindow,
@@ -120,15 +126,13 @@ export class SlotEngine {
       )
         continue;
       const delta = startAt.getTime() - originalStart;
-      const fits = items.every((item) =>
-        this.isFree(
-          window,
-          item.staffId,
-          new Date(item.startAt.getTime() + delta),
-          new Date(item.endAt.getTime() + delta),
-          timezone,
-        ),
-      );
+      const fits = items.every((item) => {
+        const start = new Date(item.startAt.getTime() + delta);
+        const end = item.timing
+          ? this.lineEnd(window, item.staffId, start, item.timing, timezone)
+          : new Date(item.endAt.getTime() + delta);
+        return this.isFree(window, item.staffId, start, end, timezone);
+      });
       if (fits) result.push(minute);
     }
     return result;
@@ -162,18 +166,49 @@ export class SlotEngine {
   }
 
   /**
-   * The earliest obstacle to a staff member taking [start, end) on the date, in minutes from
-   * local midnight; null when the time is free. An end past 1440 runs past midnight.
+   * Where a line started at `startAt` ends for the staff member: the service, then the buffer
+   * cut by the end of the shift of that local date (docs/resources-rental-tech.md 5.1). No
+   * shift: the buffer stays whole, the line is not free anyway.
+   */
+  lineEnd(
+    window: AvailabilityWindow,
+    staffId: string,
+    startAt: Date,
+    timing: LineTiming,
+    timezone: string,
+  ): Date {
+    const date = TimeUtils.zonedDateStr(startAt, timezone);
+    const shift = window.shifts.get(staffId)?.get(date);
+    const shiftEndMs = shift
+      ? this.shiftEndMs(date, shift.endMinute, timezone)
+      : null;
+    return new Date(
+      lineInterval(
+        startAt.getTime(),
+        timing.serviceMinutes,
+        timing.bufferMinutes,
+        shiftEndMs,
+      ).endMs,
+    );
+  }
+
+  /**
+   * The earliest obstacle to a staff member taking a line that starts at `start` on the date,
+   * in minutes from local midnight; null when the time is free. The service must fit in the
+   * shift; the service and the buffer cut by the shift end must be clear of visits and blocks.
+   * `end` of the result is where the line ends. An end past 1440 runs past midnight.
    */
   conflict(
     window: AvailabilityWindow,
     staffId: string,
     date: string,
     start: number,
-    end: number,
-  ): SlotConflict | null {
+    timing: LineTiming,
+  ): { conflict: SlotConflict | null; end: number } {
     const conflicts: SlotConflict[] = [];
     const shift = window.shifts.get(staffId)?.get(date);
+    const serviceEnd = start + timing.serviceMinutes;
+    const end = this.lineEndMinute(start, timing, shift?.endMinute ?? null);
     if (!shift) {
       conflicts.push({ reason: SlotConflictReason.NO_SHIFT, start, end });
     } else {
@@ -183,13 +218,13 @@ export class SlotEngine {
         conflicts.push({
           reason: SlotConflictReason.OUTSIDE_SCHEDULE,
           start,
-          end: Math.min(shiftStart, end),
+          end: Math.min(shiftStart, serviceEnd),
         });
-      if (end > shiftEnd)
+      if (serviceEnd > shiftEnd)
         conflicts.push({
           reason: SlotConflictReason.OUTSIDE_SCHEDULE,
           start: Math.max(shiftEnd, start),
-          end,
+          end: serviceEnd,
         });
     }
     const overlapping = (
@@ -204,7 +239,7 @@ export class SlotEngine {
       ...overlapping(window.blocks, SlotConflictReason.BLOCK),
     );
     conflicts.sort((a, b) => a.start - b.start || a.end - b.end);
-    return conflicts[0] ?? null;
+    return { conflict: conflicts[0] ?? null, end };
   }
 
   private staffDay(
@@ -222,6 +257,43 @@ export class SlotEngine {
         ...(window.blocks.get(staffId)?.get(date) ?? []),
       ],
     };
+  }
+
+  /** The rule of the line (lineInterval) in minutes of a local day: the service inside the shift, its time free. */
+  private lineFits(day: StaffDay, start: number, timing: LineTiming): boolean {
+    if (start + timing.serviceMinutes > day.end) return false;
+    return this.fits(day, start, this.lineEndMinute(start, timing, day.end));
+  }
+
+  private lineEndMinute(
+    start: number,
+    timing: LineTiming,
+    shiftEnd: number | null,
+  ): number {
+    const { endMs } = lineInterval(
+      start * MINUTE_MS,
+      timing.serviceMinutes,
+      timing.bufferMinutes,
+      shiftEnd === null ? null : shiftEnd * MINUTE_MS,
+    );
+    return endMs / MINUTE_MS;
+  }
+
+  /** The shift end of a local date as an instant; 1440 is the next midnight. */
+  private shiftEndMs(
+    date: string,
+    endMinute: number,
+    timezone: string,
+  ): number {
+    return endMinute >= 1440
+      ? TimeUtils.localToUtc(
+          `${TimeUtils.addDaysStr(date, 1)}T00:00:00`,
+          timezone,
+        ).getTime()
+      : TimeUtils.localToUtc(
+          `${date}T${TimeUtils.minutesToHHmm(endMinute)}:00`,
+          timezone,
+        ).getTime();
   }
 
   private fits(day: StaffDay, start: number, end: number): boolean {

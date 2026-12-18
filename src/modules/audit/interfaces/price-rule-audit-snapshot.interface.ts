@@ -34,4 +34,5 @@ export interface PriceRuleAuditSnapshot {
   usageLimitPerClient: number | null;
   usageLimitPeriod: string | null;
   minVisitTotal: string | null;
+  minDurationMinutes: number | null;
 }

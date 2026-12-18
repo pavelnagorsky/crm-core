@@ -159,6 +159,21 @@ describe('Booking events', () => {
     });
   });
 
+  it('journals a new line length in hours and minutes', async () => {
+    const { service, published } = setup();
+    await service.edited(
+      tx,
+      booking({ item: { serviceDuration: 120 } }),
+      booking({ item: { serviceDuration: 150 } }),
+      actor,
+    );
+    const [event] = published();
+    expect(event.input.data.changed).toEqual([BookingChange.DURATION]);
+    expect(event.input.audit.payload.changes).toEqual([
+      { field: 'serviceDuration', from: '2 ч', to: '2 ч 30 мин' },
+    ]);
+  });
+
   it.each([
     [BookingStatus.CANCELLED, BookingStatus.CONFIRMED, BookingRestored],
     [BookingStatus.CANCELLED, BookingStatus.COMPLETED, BookingRestored],

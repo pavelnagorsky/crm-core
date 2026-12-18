@@ -14,6 +14,8 @@ export const SERVICE_PRICE_TEMPLATE_FILE = 'prices-template.xlsx';
 export const SERVICE_PRICE_LEVEL_HEADER_PREFIX = 'Цена: ';
 export const SERVICE_PRICE_TYPE_SERVICE = 'Услуга';
 export const SERVICE_PRICE_TYPE_BUNDLE = 'Комплекс';
+/** The «Почасовая» cell of an hourly service. */
+export const SERVICE_PRICE_HOURLY_YES = 'да';
 
 export const SERVICE_PRICE_TITLE_MAX = 150;
 export const SERVICE_PRICE_DESCRIPTION_MAX = 2000;
@@ -31,6 +33,10 @@ export const SERVICE_PRICE_SHEET_HEADERS: Record<
   [ServicePriceSheetColumn.TYPE]: 'Тип',
   [ServicePriceSheetColumn.TITLE]: 'Название',
   [ServicePriceSheetColumn.DURATION]: 'Длительность (мин)',
+  [ServicePriceSheetColumn.HOURLY]: 'Почасовая',
+  [ServicePriceSheetColumn.DURATION_MIN]: 'От (мин)',
+  [ServicePriceSheetColumn.DURATION_MAX]: 'До (мин)',
+  [ServicePriceSheetColumn.DURATION_STEP]: 'Шаг (мин)',
   [ServicePriceSheetColumn.PRICE]: 'Базовая цена',
   [ServicePriceSheetColumn.DESCRIPTION]: 'Описание',
 };
@@ -67,6 +73,10 @@ export const SERVICE_PRICE_SHEET_ALIASES: Record<
     'длительность, мин',
     'duration',
   ],
+  [ServicePriceSheetColumn.HOURLY]: ['почасовая', 'hourly'],
+  [ServicePriceSheetColumn.DURATION_MIN]: ['от (мин)', 'от, мин', 'min'],
+  [ServicePriceSheetColumn.DURATION_MAX]: ['до (мин)', 'до, мин', 'max'],
+  [ServicePriceSheetColumn.DURATION_STEP]: ['шаг (мин)', 'шаг, мин', 'step'],
   [ServicePriceSheetColumn.PRICE]: [
     'базовая цена',
     'цена',

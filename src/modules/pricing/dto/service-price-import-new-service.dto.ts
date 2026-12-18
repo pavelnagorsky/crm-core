@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { DurationMode } from '@prisma/client';
 import { ApiPrice } from '../../../shared/decorators/api-decimal.decorator.js';
 import { ServicePriceNewService } from '../interfaces/service-price-new-service.interface.js';
 import { ServicePriceImportLevelPriceDto } from './service-price-import-level-price.dto.js';
@@ -20,7 +21,19 @@ export class ServicePriceImportNewServiceDto {
   @ApiProperty({ type: Number })
   durationMinutes: number;
 
-  @ApiPrice()
+  @ApiProperty({ enum: DurationMode, enumName: 'DurationMode' })
+  durationMode: DurationMode;
+
+  @ApiProperty({ type: Number, nullable: true })
+  durationMinMinutes: number | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  durationMaxMinutes: number | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  durationStepMinutes: number | null;
+
+  @ApiPrice({ description: 'For an hourly service the price of an hour.' })
   price: string;
 
   @ApiProperty({ type: String, nullable: true })
@@ -42,6 +55,10 @@ export class ServicePriceImportNewServiceDto {
     dto.categoryWillBeCreated = item.categoryWillBeCreated;
     dto.title = item.title;
     dto.durationMinutes = item.durationMinutes;
+    dto.durationMode = item.durationMode;
+    dto.durationMinMinutes = item.durationMinMinutes;
+    dto.durationMaxMinutes = item.durationMaxMinutes;
+    dto.durationStepMinutes = item.durationStepMinutes;
     dto.price = item.price;
     dto.description = item.description;
     dto.levelPrices = item.levelPrices.map((level) => ({ ...level }));

@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { StaffKind } from '@prisma/client';
+import { DurationMode, StaffKind } from '@prisma/client';
 import {
   IsEnum,
   IsInt,
@@ -22,6 +22,15 @@ export class CreateServiceDto {
   })
   @IsEnum(StaffKind)
   performerKind: StaffKind;
+
+  @ApiProperty({
+    enum: DurationMode,
+    enumName: 'DurationMode',
+    description:
+      'FIXED: one length and a price per visit. RANGE: the guest picks the length, the price is per hour. Never changes.',
+  })
+  @IsEnum(DurationMode)
+  durationMode: DurationMode;
 
   @ApiProperty({ type: String, maxLength: 150 })
   @IsString()
@@ -52,10 +61,44 @@ export class CreateServiceDto {
   @IsPrice()
   price: string;
 
-  @ApiProperty({ type: Number, description: 'Duration in minutes' })
+  @ApiProperty({
+    type: Number,
+    description: 'Duration in minutes; for RANGE the default length',
+  })
   @IsInt()
   @Min(1)
   durationMinutes: number;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    description: 'RANGE only: the shortest length in minutes, a multiple of 5',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  durationMinMinutes?: number;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    description: 'RANGE only: the longest length in minutes, up to 1440',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  durationMaxMinutes?: number;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    enum: [15, 30, 60],
+    description: 'RANGE only: the step of the length in minutes',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  durationStepMinutes?: number;
 
   @ApiProperty({
     type: Number,

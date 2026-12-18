@@ -10,7 +10,9 @@ import { StaffService } from '../../staff/services/staff.service.js';
 import { StaffingPreview } from '../interfaces/staffing-preview.interface.js';
 import { StaffingPreviewRequest } from '../interfaces/staffing-preview-request.interface.js';
 import { BookingLineSnapshot } from '../interfaces/booking-line-snapshot.interface.js';
+import { LineTiming } from '../../calendar/interfaces/line-timing.interface.js';
 import { BookingSchedulingService } from './booking-scheduling.service.js';
+import { lineDuration } from '../rules/line-duration.rules.js';
 
 /**
  * Staffing of a visit at a given local start, for the cabinet price check. The staff member
@@ -35,7 +37,12 @@ export class BookingStaffingPreviewService {
     const { serviceIds, bundleId, date, time } = request;
     const [location, visit] = await Promise.all([
       this.locations.getBookingSettings(locationId),
-      this.visitShape(locationId, serviceIds, bundleId),
+      this.visitShape(
+        locationId,
+        serviceIds,
+        bundleId,
+        request.durationMinutes,
+      ),
     ]);
     const qualified =
       serviceIds.length === 1
@@ -46,13 +53,12 @@ export class BookingStaffingPreviewService {
       `${date}T${time}:00`,
       location.timezone,
     );
-    const endAt = new Date(startAt.getTime() + visit.minutes * 60_000);
+    // One staff member takes the whole visit: its services must fit in the shift, the last buffer is cut.
     const free = await this.calendar.filterAvailableStaff(
       locationId,
       qualified,
-      date,
       startAt,
-      endAt,
+      visit.timing,
       location.timezone,
     );
     const freeStaffIds = free.map((member) => member.id);
@@ -81,12 +87,16 @@ export class BookingStaffingPreviewService {
     };
   }
 
-  /** Minutes the visit takes, buffers included. */
+  /**
+   * The visit as one line: until its last service ends, then the rest of its length. A single
+   * hourly service lasts the asked length.
+   */
   private async visitShape(
     locationId: string,
     serviceIds: readonly string[],
     bundleId: string | null,
-  ): Promise<{ minutes: number; services: BookingLineSnapshot[] }> {
+    durationMinutes: number | undefined,
+  ): Promise<{ timing: LineTiming; services: BookingLineSnapshot[] }> {
     const found = await this.catalog.resolveServicesForAvailability(
       locationId,
       [...serviceIds],
@@ -96,19 +106,28 @@ export class BookingStaffingPreviewService {
       (await this.catalog.resolveBundleForAvailability(locationId, bundleId))
         .executionMode === BookingExecutionMode.PARALLEL;
     // One person: buildLines keeps the services in order, a line each.
-    const services = buildLines(found.length, together, 1).map((line) => ({
-      ...found[line.service],
-      stage: line.stage,
-      clientShare: true,
-    }));
+    const services = buildLines(found.length, together, 1).map((line) => {
+      const service = found[line.service];
+      return {
+        ...service,
+        durationMinutes: lineDuration(service, durationMinutes, 'cabinet'),
+        stage: line.stage,
+        clientShare: true,
+      };
+    });
+    const { envelope, serviceEnvelope } = stageLayout(
+      services.map((service) => ({
+        stage: service.stage,
+        serviceMinutes: service.durationMinutes,
+        bufferMinutes: service.bufferMinutes,
+      })),
+    );
     return {
       services,
-      minutes: stageLayout(
-        services.map((service) => ({
-          stage: service.stage,
-          durationMinutes: service.durationMinutes + service.bufferMinutes,
-        })),
-      ).envelope,
+      timing: {
+        serviceMinutes: serviceEnvelope,
+        bufferMinutes: envelope - serviceEnvelope,
+      },
     };
   }
 }

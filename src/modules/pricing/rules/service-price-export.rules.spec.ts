@@ -1,4 +1,9 @@
-import { BundlePricingMode, Prisma, ServiceStatus } from '@prisma/client';
+import {
+  BundlePricingMode,
+  DurationMode,
+  Prisma,
+  ServiceStatus,
+} from '@prisma/client';
 import {
   buildServicePriceExport,
   buildServicePriceTemplate,
@@ -28,7 +33,11 @@ describe('buildServicePriceExport', () => {
           id: 's1',
           title: 'Женская',
           description: null,
+          durationMode: DurationMode.FIXED,
           durationMinutes: 60,
+          durationMinMinutes: null,
+          durationMaxMinutes: null,
+          durationStepMinutes: null,
           price: d('50'),
           categoryId: 'c1',
           sortOrder: 0,
@@ -38,7 +47,11 @@ describe('buildServicePriceExport', () => {
           id: 's2',
           title: 'Без категории',
           description: 'Описание',
-          durationMinutes: 15,
+          durationMode: DurationMode.RANGE,
+          durationMinutes: 60,
+          durationMinMinutes: 30,
+          durationMaxMinutes: 120,
+          durationStepMinutes: 30,
           price: d('5.5'),
           categoryId: null,
           sortOrder: 0,
@@ -82,6 +95,10 @@ describe('buildServicePriceExport', () => {
       'Тип',
       'Название',
       'Длительность (мин)',
+      'Почасовая',
+      'От (мин)',
+      'До (мин)',
+      'Шаг (мин)',
       'Базовая цена',
       'Цена: Топ',
       'Описание',
@@ -94,6 +111,8 @@ describe('buildServicePriceExport', () => {
       category: 'Стрижки',
       type: 'Услуга',
       duration: 60,
+      hourly: '',
+      durationMin: '',
       price: 50,
       'level:top': 60,
     });
@@ -104,6 +123,11 @@ describe('buildServicePriceExport', () => {
     });
     expect(sheets.priceRows[2]).toMatchObject({
       category: '',
+      duration: 60,
+      hourly: 'да',
+      durationMin: 30,
+      durationMax: 120,
+      durationStep: 30,
       price: 5.5,
       'level:top': '',
       description: 'Описание',
@@ -143,6 +167,6 @@ describe('buildServicePriceTemplate', () => {
     expect(sheets.priceRows[0].id).toBeUndefined();
     expect(sheets.priceRows[1]['level:top']).toBeUndefined();
     expect(sheets.staffRows).toEqual([]);
-    expect(sheets.priceColumns).toHaveLength(8);
+    expect(sheets.priceColumns).toHaveLength(12);
   });
 });

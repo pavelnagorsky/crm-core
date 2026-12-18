@@ -151,6 +151,13 @@ enum StaffKind {
   RESOURCE
 }
 
+/// How long a visit lasts (docs/resources-rental-tech.md, 5): the catalog duration, or one chosen on a grid with the
+/// price per hour. Set on creation, never changes (trigger).
+enum DurationMode {
+  FIXED
+  RANGE
+}
+
 /// How the booking texts name people of a location (docs/resources-rental-tech.md, 1.2); forms live in
 /// `location/terms/term-forms.constants.ts`.
 enum PersonTerm {
@@ -2310,8 +2317,18 @@ model Service {
   description     String?       @db.VarChar(2000)
   /// Who performs it: people or resources, never mixed; set on creation, never changes (trigger).
   performerKind   StaffKind
+  /// FIXED - per visit; RANGE - per hour.
   price           Decimal       @db.Decimal(10, 2)
+  /// FIXED - the visit length; RANGE - the default length, on the min-max-step grid.
   durationMinutes Int
+  /// Set on creation, never changes (trigger); RANGE needs the three grid fields (CHECK).
+  durationMode    DurationMode
+  /// RANGE: from, a multiple of 5.
+  durationMinMinutes  Int?      @db.SmallInt
+  /// RANGE: up to, at most 1440.
+  durationMaxMinutes  Int?      @db.SmallInt
+  /// RANGE: 15, 30 or 60.
+  durationStepMinutes Int?      @db.SmallInt
   bufferMinutes   Int           @default(0)
   /// «Сколько человек: несколько, до N» (docs/booking-party-api.md): 2-20 (CHECK); null - one person.
   maxPartySize    Int?          @db.SmallInt
@@ -2395,6 +2412,8 @@ model PriceRule {
   /// From the moment of pricing to the visit start, minutes.
   minLeadMinutes       Int?
   maxLeadMinutes       Int?
+  /// Promotions only: the line lasts at least this long (CHECK).
+  minDurationMinutes   Int?                  @db.SmallInt
   channels             PromotionChannel[]    @default([])
   clientFilter         PromotionClientFilter @default(ANY)
   birthdayWindowDays   Int?

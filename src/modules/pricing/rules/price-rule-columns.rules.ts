@@ -28,5 +28,6 @@ export function promotionColumns(rule: NormalizedPriceRule) {
     usageLimitPerClient: promotion?.usageLimitPerClient ?? null,
     usageLimitPeriod: promotion?.usageLimitPeriod ?? null,
     minVisitTotal: promotion?.minVisitTotal ?? null,
+    minDurationMinutes: promotion?.minDurationMinutes ?? null,
   };
 }

@@ -4,56 +4,31 @@ import {
   BookingExecutionMode,
   CalendarEventRepeatType,
   CalendarEventType,
+  DurationMode,
   Prisma,
 } from '@prisma/client';
-import {
-  CalendarEventWithCancellations,
-} from '../calendar/interfaces/calendar-types.interface.js';
-import {
-  availabilityServiceOf,
-} from '../calendar/testing/availability-service.testing.js';
+import { CalendarEventWithCancellations } from '../calendar/interfaces/calendar-types.interface.js';
+import { availabilityServiceOf } from '../calendar/testing/availability-service.testing.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
 import { BookingCommands } from './booking-commands.js';
-import {
-  bookingCommandsOf,
-} from './testing/factories/booking-commands.factory.js';
-import {
-  BookingScheduleRequest,
-} from './interfaces/booking-schedule-request.interface.js';
-import {
-  BookingSelectionService,
-} from './services/booking-selection.service.js';
-import {
-  BookingSchedulingService,
-} from './services/booking-scheduling.service.js';
-import {
-  BookingStaffLoadService,
-} from './services/booking-staff-load.service.js';
+import { bookingCommandsOf } from './testing/factories/booking-commands.factory.js';
+import { BookingScheduleRequest } from './interfaces/booking-schedule-request.interface.js';
+import { BookingSelectionService } from './services/booking-selection.service.js';
+import { BookingSchedulingService } from './services/booking-scheduling.service.js';
+import { BookingStaffLoadService } from './services/booking-staff-load.service.js';
 import { BookingSetupService } from './services/setup/booking-setup.service.js';
 import { StaffSelectionMode } from './enums/staff-selection-mode.enum.js';
-import {
-  BookingLineStaffSource,
-} from './enums/booking-line-staff-source.enum.js';
-import {
-  BookingCalendarReadService,
-} from './services/read/booking-calendar-read.service.js';
-import {
-  createBillingFacadeStub,
-} from '../billing/testing/billing-facade.stub.js';
+import { BookingLineStaffSource } from './enums/booking-line-staff-source.enum.js';
+import { BookingCalendarReadService } from './services/read/booking-calendar-read.service.js';
+import { createBillingFacadeStub } from '../billing/testing/billing-facade.stub.js';
 import { PricingFacade } from '../pricing/pricing.facade.js';
 import { PricingMode } from '../pricing/enums/pricing-mode.enum.js';
-import {
-  PricingSnapshotService,
-} from '../pricing/services/pricing-snapshot.service.js';
-import {
-  ReadConsistency,
-} from '../../shared/cache/enums/read-consistency.enum.js';
+import { PricingSnapshotService } from '../pricing/services/pricing-snapshot.service.js';
+import { ReadConsistency } from '../../shared/cache/enums/read-consistency.enum.js';
 import { phoneGuardStub } from './testing/phone-guard.stub.js';
 import { pricingContextStub } from '../pricing/testing/pricing-context.stub.js';
 import { loyaltyStub } from './testing/loyalty.stub.js';
-import {
-  clientNotificationsStub,
-} from './testing/client-notifications.stub.js';
+import { clientNotificationsStub } from './testing/client-notifications.stub.js';
 
 /** The staff and prices booking creation assigns. */
 async function teamOf(
@@ -68,14 +43,22 @@ function setup() {
     {
       id: 'a',
       title: 'A',
+      durationMode: DurationMode.FIXED,
       durationMinutes: 60,
+      durationMinMinutes: null,
+      durationMaxMinutes: null,
+      durationStepMinutes: null,
       bufferMinutes: 10,
       price: new Prisma.Decimal(60),
     },
     {
       id: 'b',
       title: 'B',
+      durationMode: DurationMode.FIXED,
       durationMinutes: 90,
+      durationMinMinutes: null,
+      durationMaxMinutes: null,
+      durationStepMinutes: null,
       bufferMinutes: 0,
       price: new Prisma.Decimal(90),
     },
@@ -254,6 +237,7 @@ function setup() {
     findUnavailableSlot: vi.fn(
       availability.findUnavailableSlot.bind(availability),
     ),
+    lineEnds: vi.fn(availability.lineEnds.bind(availability)),
   };
   const scheduling = new BookingSchedulingService(
     db as never,
@@ -390,9 +374,9 @@ describe('Parallel bundle booking', () => {
     async ({ staffAssignments }) => {
       const { scheduling, request } = setup();
       expect(
-        (
-          await teamOf(scheduling, { ...request, staffAssignments })
-        ).map((item) => item.staffId),
+        (await teamOf(scheduling, { ...request, staffAssignments })).map(
+          (item) => item.staffId,
+        ),
       ).toEqual(['y', 'x']);
     },
   );
@@ -727,10 +711,14 @@ describe('Parallel bundle booking', () => {
   it('preserves bundle price protection and legacy manual staff choices', async () => {
     const { selection, scheduling, request } = setup();
     await expect(
-      selection.resolveForBooking('location', {
-        bundleId: 'bundle',
-        items: [{ serviceId: 'a', customPrice: '1' }],
-      }, true),
+      selection.resolveForBooking(
+        'location',
+        {
+          bundleId: 'bundle',
+          items: [{ serviceId: 'a', customPrice: '1' }],
+        },
+        true,
+      ),
     ).rejects.toMatchObject({ errorCode: 'BOOKING_SELECTION_CONFLICT' });
     const items = await teamOf(scheduling, {
       ...request,
@@ -829,7 +817,11 @@ describe('Parallel bundle booking', () => {
           service: {
             id: `tiny-${index}`,
             title: `Tiny ${index}`,
+            durationMode: DurationMode.FIXED,
             durationMinutes: 30,
+            durationMinMinutes: null,
+            durationMaxMinutes: null,
+            durationStepMinutes: null,
             bufferMinutes: 0,
             price: new Prisma.Decimal(price),
           },

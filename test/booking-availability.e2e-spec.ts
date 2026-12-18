@@ -100,6 +100,7 @@ describe.skipIf(!url)('Availability by booking items on PostgreSQL', () => {
     const service = await db.service.create({
       data: {
         performerKind: 'PERSON',
+        durationMode: 'FIXED',
         locationId: location.id,
         title: 'haircut',
         price: 40,

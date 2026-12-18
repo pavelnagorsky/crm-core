@@ -9,6 +9,8 @@ import { AvailableSlotsRequestDto } from '../../dto/available-slots-request.dto.
 import { CalendarSlotCandidate } from '../../interfaces/calendar-slot-candidate.interface.js';
 import { CalendarSlotSelection } from '../../interfaces/calendar-slot-selection.interface.js';
 import { PlannedLine } from '../../interfaces/planned-line.interface.js';
+import { chosenDurations } from '../../../bookings/rules/line-duration.rules.js';
+import { ServiceDuration } from '../../../services/interfaces/service-duration.interface.js';
 import { planLines } from '../../rules/booking-lines.js';
 import { lineStaffRequest } from '../../rules/line-staff-request.js';
 
@@ -88,7 +90,12 @@ export class SlotSelectionService {
     return {
       candidateStaff: candidates,
       slotItems: [
-        { serviceId: START_ONLY_ITEM, stage: 0, durationMinutes: stepMinutes },
+        {
+          serviceId: START_ONLY_ITEM,
+          stage: 0,
+          serviceMinutes: stepMinutes,
+          bufferMinutes: 0,
+        },
       ],
       candidatesByLine: [candidates],
     };
@@ -143,18 +150,28 @@ export class SlotSelectionService {
     return this.selection(locationId, dto, manual, ordered, lines);
   }
 
-  /** The lines with their lengths and who may take each of them. */
+  /**
+   * The lines with their lengths and who may take each of them. An hourly service takes the
+   * length `durations` chose for it (docs/resources-rental-tech.md, 8.6).
+   */
   private async selection(
     locationId: string,
     dto: AvailableSlotsRequestDto,
     manual: boolean,
-    services: readonly {
+    services: readonly (ServiceDuration & {
       id: string;
-      durationMinutes: number;
       bufferMinutes: number;
-    }[],
+    })[],
     lines: readonly PlannedLine[],
   ): Promise<CalendarSlotSelection> {
+    const chosen = chosenDurations(
+      new Map(services.map((service) => [service.id, service])),
+      dto.durations?.map((entry) => ({
+        key: entry.serviceId,
+        minutes: entry.minutes,
+      })),
+      manual ? 'cabinet' : 'online',
+    );
     const staffLines = lines.map((line) => ({
       serviceId: services[line.service].id,
       stage: line.stage,
@@ -194,7 +211,8 @@ export class SlotSelectionService {
         return {
           serviceId: service.id,
           stage: line.stage,
-          durationMinutes: service.durationMinutes + service.bufferMinutes,
+          serviceMinutes: chosen.get(service.id) ?? service.durationMinutes,
+          bufferMinutes: service.bufferMinutes,
         };
       }),
       candidatesByLine,

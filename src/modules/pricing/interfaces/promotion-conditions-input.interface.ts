@@ -39,6 +39,7 @@ export interface PromotionConditionsInput {
   staffGroups: PromotionStaffGroup[];
   channels: PromotionChannel[];
   minVisitTotal: string | null;
+  minDurationMinutes: number | null;
   usageLimitTotal: number | null;
   usageLimitPerClient: number | null;
   usageLimitPeriod: PromotionLimitPeriod | null;

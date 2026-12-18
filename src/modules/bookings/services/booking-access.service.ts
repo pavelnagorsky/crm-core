@@ -116,11 +116,13 @@ export class BookingAccessService {
         dto,
         await this.assertManageParticipant(token, current),
       );
+    // A missing custom price keeps it (a new length resets it to the computed price).
     const priceChanged = dto.items?.some((patch) => {
+      if (patch.customPrice === undefined) return false;
       const previous = current.items.find(
         (item) => item.id === patch.id,
       )?.customPrice;
-      return patch.customPrice == null
+      return patch.customPrice === null
         ? previous != null
         : previous == null || !previous.equals(patch.customPrice);
     });

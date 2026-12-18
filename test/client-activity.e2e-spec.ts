@@ -131,6 +131,7 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
     const service = await tx.service.create({
       data: {
         performerKind: 'PERSON',
+        durationMode: 'FIXED',
         locationId: location.id,
         title: 'Стрижка',
         price: 40,

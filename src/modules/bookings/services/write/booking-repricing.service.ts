@@ -31,6 +31,7 @@ import {
 } from '../../rules/booking-discount-choice.rules.js';
 import { servicesTotal } from '../../rules/booking-services-total.rules.js';
 import { visitTimeAt } from '../../rules/booking-visit-time.rules.js';
+import { lineSpan } from '../../rules/line-duration.rules.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import {
   abonementChoiceMap,
@@ -113,7 +114,21 @@ export class BookingRepricingService {
             before.startAt.getTime() !== item.startAt.getTime()
           );
         }));
-    const priced = recalculate || picked || codeChanged || composition !== null;
+    // A line given a new length (a custom end of an hourly line) is priced for it.
+    const lengthChanged = new Set(
+      items
+        .filter((item) => {
+          const before = old.items.find((other) => other.id === item.id);
+          return before && before.serviceDuration !== item.serviceDuration;
+        })
+        .map((item) => item.id),
+    );
+    const priced =
+      recalculate ||
+      picked ||
+      codeChanged ||
+      composition !== null ||
+      lengthChanged.size > 0;
     if (!priced && !abonementsChanged) return null;
 
     // A bundle is priced as a whole: a discount picked on one of its lines takes them all.
@@ -126,8 +141,9 @@ export class BookingRepricingService {
       promoCode,
       customPrice: (item) => {
         const patch = patches.get(item.id);
-        if (!patch) return item.customPrice;
-        return patch.customPrice == null
+        // A new length has reset the custom price of the composed item already.
+        if (!patch || patch.customPrice === undefined) return item.customPrice;
+        return patch.customPrice === null
           ? null
           : new Prisma.Decimal(patch.customPrice);
       },
@@ -140,6 +156,7 @@ export class BookingRepricingService {
       repriced: (item) =>
         (priced && all) ||
         Boolean(composition?.pricedIds.has(item.id)) ||
+        lengthChanged.has(item.id) ||
         Boolean(patches.get(item.id)?.promotion) ||
         Boolean(patches.get(item.id)?.abonement),
       abonementChoice: finished
@@ -153,7 +170,9 @@ export class BookingRepricingService {
       // An unchanged code stays as it was booked, unless everything is recalculated.
       keepPromoCode: !recalculate && !codeChanged,
       expectedTotal:
-        recalculate || composition !== null ? dto.expectedTotal : undefined,
+        recalculate || composition !== null || lengthChanged.size > 0
+          ? dto.expectedTotal
+          : undefined,
     });
     // A move alone of a booking that cannot be priced any more keeps its prices.
     if (!repricing && !priced && !abonementPicked) return null;
@@ -384,6 +403,7 @@ export class BookingRepricingService {
         serviceId: item.serviceId,
         staffId: item.staffId,
         customPrice: customPrices[index],
+        span: lineSpan(item),
         ...(outside(item) && { outsideBundle: true }),
         ...(!item.clientShare && { clientShare: false }),
       })),

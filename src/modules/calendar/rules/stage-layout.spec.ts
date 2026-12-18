@@ -54,12 +54,12 @@ describe('stageLayout', () => {
   it('starts each stage when the longest line of the one before ends', () => {
     expect(
       stageLayout([
-        { stage: 0, durationMinutes: 60 },
-        { stage: 0, durationMinutes: 90 },
-        { stage: 1, durationMinutes: 30 },
-        { stage: 2, durationMinutes: 45 },
+        { stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
+        { stage: 0, serviceMinutes: 90, bufferMinutes: 0 },
+        { stage: 1, serviceMinutes: 30, bufferMinutes: 0 },
+        { stage: 2, serviceMinutes: 45, bufferMinutes: 0 },
       ]),
-    ).toEqual({ offsets: [0, 90, 120], envelope: 165 });
+    ).toEqual({ offsets: [0, 90, 120], envelope: 165, serviceEnvelope: 165 });
   });
 
   it('makes stage numbers dense and refuses gaps in a request', () => {
@@ -77,8 +77,18 @@ describe('Staff by stage', () => {
   it('needs different staff for two lines of one stage: two people, one master - no time', () => {
     const starts = new SlotEngine().starts(window({ anna: [] }), DATE, {
       items: [
-        { serviceId: 'manicure', stage: 0, durationMinutes: 60 },
-        { serviceId: 'manicure', stage: 0, durationMinutes: 60 },
+        {
+          serviceId: 'manicure',
+          stage: 0,
+          serviceMinutes: 60,
+          bufferMinutes: 0,
+        },
+        {
+          serviceId: 'manicure',
+          stage: 0,
+          serviceMinutes: 60,
+          bufferMinutes: 0,
+        },
       ],
       candidatesByLine: [[{ id: 'anna' }], [{ id: 'anna' }]],
       earliestMinute: 0,
@@ -90,8 +100,18 @@ describe('Staff by stage', () => {
   it('company of two on one service with one free master: no slots', () => {
     const starts = new SlotEngine().starts(window({ anna: [] }), DATE, {
       items: [
-        { serviceId: 'manicure', stage: 0, durationMinutes: 60 },
-        { serviceId: 'manicure', stage: 0, durationMinutes: 60 },
+        {
+          serviceId: 'manicure',
+          stage: 0,
+          serviceMinutes: 60,
+          bufferMinutes: 0,
+        },
+        {
+          serviceId: 'manicure',
+          stage: 0,
+          serviceMinutes: 60,
+          bufferMinutes: 0,
+        },
       ],
       candidatesByLine: [[{ id: 'anna' }], [{ id: 'anna' }]],
       earliestMinute: 0,
@@ -102,15 +122,29 @@ describe('Staff by stage', () => {
 
   it('company of two on one service with two masters: slots exist and the people get different staff', () => {
     const both = [{ id: 'anna' }, { id: 'olga' }];
-    const starts = new SlotEngine().starts(window({ anna: [], olga: [] }), DATE, {
-      items: [
-        { serviceId: 'manicure', stage: 0, durationMinutes: 60 },
-        { serviceId: 'manicure', stage: 0, durationMinutes: 60 },
-      ],
-      candidatesByLine: [both, both],
-      earliestMinute: 0,
-      interval: 30,
-    });
+    const starts = new SlotEngine().starts(
+      window({ anna: [], olga: [] }),
+      DATE,
+      {
+        items: [
+          {
+            serviceId: 'manicure',
+            stage: 0,
+            serviceMinutes: 60,
+            bufferMinutes: 0,
+          },
+          {
+            serviceId: 'manicure',
+            stage: 0,
+            serviceMinutes: 60,
+            bufferMinutes: 0,
+          },
+        ],
+        candidatesByLine: [both, both],
+        earliestMinute: 0,
+        interval: 30,
+      },
+    );
     expect(starts.length).toBeGreaterThan(0);
     for (const start of starts) {
       const team = assignStaff(
@@ -141,10 +175,10 @@ describe('Staff by stage', () => {
 
 describe('Order of lines inside a stage', () => {
   const lines = [
-    { id: 'a', stage: 0, durationMinutes: 60 },
-    { id: 'b', stage: 0, durationMinutes: 40 },
-    { id: 'c', stage: 0, durationMinutes: 45 },
-    { id: 'd', stage: 1, durationMinutes: 30 },
+    { id: 'a', stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
+    { id: 'b', stage: 0, serviceMinutes: 40, bufferMinutes: 0 },
+    { id: 'c', stage: 0, serviceMinutes: 45, bufferMinutes: 0 },
+    { id: 'd', stage: 1, serviceMinutes: 30, bufferMinutes: 0 },
   ];
   const startAt = new Date('2026-12-21T07:00:00.000Z');
   const intervalsById = (order: typeof lines, endAt: Date | null) => {
@@ -157,7 +191,9 @@ describe('Order of lines inside a stage', () => {
     for (const customEndAt of [null, customEnd]) {
       const expected = intervalsById(lines, customEndAt);
       for (const order of permutations(lines.slice(0, 3)))
-        expect(intervalsById([...order, lines[3]], customEndAt)).toEqual(expected);
+        expect(intervalsById([...order, lines[3]], customEndAt)).toEqual(
+          expected,
+        );
     }
   });
 
@@ -173,7 +209,8 @@ describe('Order of lines inside a stage', () => {
         items: order.map((serviceId) => ({
           serviceId,
           stage: 0,
-          durationMinutes: 60,
+          serviceMinutes: 60,
+          bufferMinutes: 0,
         })),
         candidatesByLine: order.map((serviceId) => candidates.get(serviceId)!),
         earliestMinute: 0,
@@ -209,15 +246,16 @@ describe('Order of lines inside a stage', () => {
 
 describe('stageIntervals', () => {
   const startAt = new Date('2026-12-21T07:00:00.000Z');
-  const at = (minutes: number) => new Date(startAt.getTime() + minutes * 60_000);
+  const at = (minutes: number) =>
+    new Date(startAt.getTime() + minutes * 60_000);
 
   it('makes sparse stages dense and keeps line lengths', () => {
     expect(
       stageIntervals(
         [
-          { stage: 0, durationMinutes: 60 },
-          { stage: 0, durationMinutes: 30 },
-          { stage: 3, durationMinutes: 45 },
+          { stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
+          { stage: 0, serviceMinutes: 30, bufferMinutes: 0 },
+          { stage: 3, serviceMinutes: 45, bufferMinutes: 0 },
         ],
         startAt,
         null,
@@ -233,9 +271,9 @@ describe('stageIntervals', () => {
     expect(
       stageIntervals(
         [
-          { stage: 0, durationMinutes: 60 },
-          { stage: 0, durationMinutes: 30 },
-          { stage: 2, durationMinutes: 60 },
+          { stage: 0, serviceMinutes: 60, bufferMinutes: 0 },
+          { stage: 0, serviceMinutes: 30, bufferMinutes: 0 },
+          { stage: 2, serviceMinutes: 60, bufferMinutes: 0 },
         ],
         startAt,
         at(60),
@@ -249,7 +287,11 @@ describe('stageIntervals', () => {
 
   it('refuses an end not after the start', () => {
     expect(() =>
-      stageIntervals([{ stage: 0, durationMinutes: 60 }], startAt, startAt),
+      stageIntervals(
+        [{ stage: 0, serviceMinutes: 60, bufferMinutes: 0 }],
+        startAt,
+        startAt,
+      ),
     ).toThrow();
   });
 });

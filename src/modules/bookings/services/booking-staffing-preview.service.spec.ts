@@ -84,11 +84,27 @@ describe('BookingStaffingPreviewService', () => {
       freeStaffIds: ['anna', 'boris'],
       assignedStaffId: 'boris',
     });
-    const [, , date, startAt, endAt] =
-      calendar.filterAvailableStaff.mock.calls[0];
-    expect(date).toBe('2026-12-04');
+    const [, , startAt, timing] = calendar.filterAvailableStaff.mock.calls[0];
     expect(startAt.toISOString()).toBe('2026-12-04T18:00:00.000Z');
-    expect(endAt.toISOString()).toBe('2026-12-04T19:00:00.000Z');
+    expect(timing).toEqual({ serviceMinutes: 50, bufferMinutes: 10 });
+  });
+
+  it('checks a single hourly service for the asked length', async () => {
+    catalog.resolveServicesForAvailability.mockResolvedValue([
+      {
+        id: 'cut',
+        title: 'Court',
+        durationMode: 'RANGE',
+        durationMinutes: 60,
+        durationMinMinutes: 60,
+        durationMaxMinutes: 180,
+        durationStepMinutes: 30,
+        bufferMinutes: 10,
+      },
+    ]);
+    await service.preview('location', { ...request, durationMinutes: 125 });
+    const [, , , timing] = calendar.filterAvailableStaff.mock.calls[0];
+    expect(timing).toEqual({ serviceMinutes: 125, bufferMinutes: 10 });
   });
 
   it('ranks only the free staff and reports nobody when none is free', async () => {
@@ -125,17 +141,20 @@ describe('BookingStaffingPreviewService', () => {
     });
     const bundle = { ...request, serviceIds: ['cut', 'color'], bundleId: 'b' };
     await service.preview('location', bundle);
-    expect(calendar.filterAvailableStaff.mock.calls[0][4].toISOString()).toBe(
-      '2026-12-04T19:30:00.000Z',
-    );
+    // The last buffer is cut by the shift end: only the services must fit.
+    expect(calendar.filterAvailableStaff.mock.calls[0][3]).toEqual({
+      serviceMinutes: 75,
+      bufferMinutes: 15,
+    });
     catalog.resolveBundleForAvailability.mockResolvedValue({
       executionMode: 'PARALLEL',
     });
     calendar.filterAvailableStaff.mockClear();
     await service.preview('location', bundle);
-    expect(calendar.filterAvailableStaff.mock.calls[0][4].toISOString()).toBe(
-      '2026-12-04T19:00:00.000Z',
-    );
+    expect(calendar.filterAvailableStaff.mock.calls[0][3]).toEqual({
+      serviceMinutes: 45,
+      bufferMinutes: 15,
+    });
   });
 
   it('gives a bundle one staff member, ranked by the price of the whole visit', async () => {

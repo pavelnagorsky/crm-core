@@ -27,7 +27,10 @@ function layer(
 
 function withLayers(layers: BookingItemPriceAdjustment[]) {
   const value = booking();
-  return { ...value, items: value.items.map((item) => ({ ...item, priceAdjustments: layers })) };
+  return {
+    ...value,
+    items: value.items.map((item) => ({ ...item, priceAdjustments: layers })),
+  };
 }
 
 describe('bookingChanges', () => {
@@ -42,7 +45,9 @@ describe('bookingChanges', () => {
 
   it('sees the same discounts written again as no change, another rule as a discount change', () => {
     const old = withLayers([layer()]);
-    expect(bookingChanges(old, withLayers([layer({ id: 'layer-2' })]))).toEqual([]);
+    expect(bookingChanges(old, withLayers([layer({ id: 'layer-2' })]))).toEqual(
+      [],
+    );
     expect(
       bookingChanges(old, withLayers([layer({ ruleId: 'rule-2' })])),
     ).toEqual([BookingChange.DISCOUNT]);
@@ -63,5 +68,11 @@ describe('bookingChanges', () => {
       BookingChange.CLIENT,
       BookingChange.NOTES,
     ]);
+  });
+
+  it('sees a new line length as a duration change even at the same price', () => {
+    const old = booking();
+    const longer = booking({ item: { serviceDuration: 90 } });
+    expect(bookingChanges(old, longer)).toEqual([BookingChange.DURATION]);
   });
 });

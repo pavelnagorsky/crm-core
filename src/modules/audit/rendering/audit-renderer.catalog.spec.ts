@@ -40,7 +40,12 @@ describe('AuditRenderer catalog and booking labels', () => {
         log({
           entityType: AuditEntity.BOOKING,
           eventType: AuditEvent.BOOKING_CREATED,
-          payload: { serviceName: 'Стрижка', price: '28.00', currency: 'BYN', ...payload },
+          payload: {
+            serviceName: 'Стрижка',
+            price: '28.00',
+            currency: 'BYN',
+            ...payload,
+          },
         }),
         'ru',
         'Europe/Minsk',
@@ -149,6 +154,22 @@ describe('AuditRenderer catalog and booking labels', () => {
     expect(html).toContain('Стрижка: Борис');
     expect(html).toContain('Цена');
     expect(html).toContain('Окрашивание: 60,00 BYN');
+  });
+
+  it('renders a new length of a booking line', () => {
+    const html = renderer.render(
+      log({
+        entityType: AuditEntity.BOOKING,
+        eventType: AuditEvent.BOOKING_UPDATED,
+        payload: {
+          changes: [
+            { field: 'serviceDuration', from: '2 ч', to: '2 ч 30 мин' },
+          ],
+        },
+      }),
+    );
+
+    expect(html).toContain('Длительность: <s>2 ч</s> → 2 ч 30 мин');
   });
 
   it('renders service category, image and sort order changes', () => {

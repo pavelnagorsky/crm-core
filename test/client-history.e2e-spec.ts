@@ -136,6 +136,7 @@ describe.skipIf(!url)('Client card history on PostgreSQL', () => {
         await tx.service.create({
           data: {
             performerKind: 'PERSON',
+            durationMode: 'FIXED',
             locationId,
             title: 'Haircut',
             price: 40,

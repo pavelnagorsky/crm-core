@@ -12,6 +12,8 @@ export interface StaffingPreviewRequest {
   date: string;
   /** Local start HH:mm. */
   time: string;
+  /** Length of a single hourly service, any multiple of 5; missing: its default length. */
+  durationMinutes?: number;
   /** Prices the candidates for the "any staff" ranking (its price book). */
   pricing: PricingSession;
   /** Discounts may depend on the staff member: candidates rank by the discounted price. */

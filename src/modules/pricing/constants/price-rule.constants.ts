@@ -34,6 +34,8 @@ export const PROMOTION_MAX_BIRTHDAY_WINDOW_DAYS = 30;
 
 /** Largest lead time of a promotion: a year, in minutes. */
 export const PROMOTION_MAX_LEAD_MINUTES = 525_600;
+/** «Игра от N минут»: at most one line of a day. */
+export const PROMOTION_MAX_DURATION_MINUTES = 1440;
 
 /** Largest usage limit of a promotion. */
 export const PROMOTION_MAX_USAGE_LIMIT = 1_000_000;
