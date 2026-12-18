@@ -805,7 +805,7 @@
   },
   "staffKind": {
     "PERSON": "Сотрудник",
-    "RESOURCE": "Место"
+    "RESOURCE": "Ресурс"
   },
   "serviceStatus": {
     "ACTIVE": "Активна",

@@ -35,7 +35,7 @@ export class CreateStaffDto {
     minimum: 1,
     maximum: 50,
     description:
-      'Resources only: how many to create at once. «Пул» and 3 create «Пул 4», «Пул 5», «Пул 6» after the taken numbers.',
+      'Resources only (a person with more than 1: 400 STAFF_PERSON_COUNT): how many to create at once. «Пул» and 3 create «Пул 4», «Пул 5», «Пул 6» after the taken numbers.',
   })
   @IsOptional()
   @IsInt()

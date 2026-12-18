@@ -295,7 +295,7 @@ describe.skipIf(!url)('resources on PostgreSQL', () => {
           ACTOR,
         ),
       ).rejects.toMatchObject({
-        errorCode: ErrorCode.STAFF_RESOURCE_FIELDS.code,
+        errorCode: ErrorCode.STAFF_PERSON_COUNT.code,
       });
     });
   });

@@ -61,7 +61,7 @@
 
 | Запрос | Что нового |
 | --- | --- |
-| `POST locations/:id/staff` | `kind` обязателен; `count?: 1..50` только у ресурса: «Пул» и 3 создают «Пул 4», «Пул 5», «Пул 6» после занятых номеров. Ответ `{ ids: string[] }` |
+| `POST locations/:id/staff` | `kind` обязателен; `count?: 1..50` только у ресурса (у человека больше 1 - 400 `STAFF_PERSON_COUNT`): «Пул» и 3 создают «Пул 4», «Пул 5», «Пул 6» после занятых номеров. Ответ `{ ids: string[] }` |
 | `GET locations/:id/staff`, `GET .../staff/export`, `GET .../staff/directory`, `GET .../staff/status-counts` | `kind` обязателен: список людей и список ресурсов - разные экраны |
 | `StaffResponseDto`, `StaffDirectoryItemDto` | `kind` |
 | `PUT locations/:id/staff/:staffId` | вида нет; у ресурса поля человека - 400 |

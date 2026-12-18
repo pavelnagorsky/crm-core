@@ -1,11 +1,9 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Prisma, ServiceStatus, StaffKind, StaffStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
-import { AppException } from '../../../shared/exceptions/app.exception.js';
-import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
@@ -22,7 +20,10 @@ import {
   numberedResourceNames,
   splitNumberedName,
 } from '../rules/resource-names.rules.js';
-import { assertKindFields } from '../rules/staff-kind.rules.js';
+import {
+  assertKindCount,
+  assertKindFields,
+} from '../rules/staff-kind.rules.js';
 import { staffScopeWhere } from '../rules/staff-scope.rules.js';
 import { resolvePriceLevelId } from '../utils/price-level-id.js';
 import { normalizeStaffDescription } from '../utils/staff-description.js';
@@ -54,11 +55,7 @@ export class StaffCreationService {
     actor: AuditActor,
   ): Promise<StaffWithAvatar[]> {
     assertKindFields(dto.kind, dto);
-    if (dto.kind === StaffKind.PERSON && (dto.count ?? 1) > 1)
-      throw new AppException(
-        ErrorCode.STAFF_RESOURCE_FIELDS,
-        HttpStatus.BAD_REQUEST,
-      );
+    assertKindCount(dto.kind, dto.count);
     const location = await this.locationService.findById(locationId);
     // The word of the location for a resource, kept in the audit: «Пул 3, стол».
     const resourceTerm =

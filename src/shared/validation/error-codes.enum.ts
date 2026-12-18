@@ -143,6 +143,10 @@ export const ErrorCode = {
     message:
       'A resource has no contacts, job title, payroll fields or personal prices',
   },
+  STAFF_PERSON_COUNT: {
+    code: 'STAFF_PERSON_COUNT',
+    message: 'People are created one at a time: count is for resources',
+  },
   STAFF_RESOURCE_NO_ACCESS: {
     code: 'STAFF_RESOURCE_NO_ACCESS',
     message: 'A resource cannot get a login',

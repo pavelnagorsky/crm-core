@@ -28,6 +28,12 @@ export function assertKindFields(kind: StaffKind, fields: PersonOnlyFields): voi
     throw new AppException(ErrorCode.STAFF_RESOURCE_FIELDS, HttpStatus.BAD_REQUEST);
 }
 
+/** 400 STAFF_PERSON_COUNT: only resources are created several at once. */
+export function assertKindCount(kind: StaffKind, count: number | undefined): void {
+  if (kind === StaffKind.PERSON && (count ?? 1) > 1)
+    throw new AppException(ErrorCode.STAFF_PERSON_COUNT, HttpStatus.BAD_REQUEST);
+}
+
 /** 409 STAFF_RESOURCE_NO_PAYROLL: a resource gets no pay plan and no earnings. */
 export function assertStaffHasPayroll(kind: StaffKind): void {
   if (kind === StaffKind.RESOURCE)
