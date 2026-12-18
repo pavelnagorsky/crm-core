@@ -12,7 +12,8 @@ import { StaffingPreviewRequest } from '../interfaces/staffing-preview-request.i
 import { BookingLineSnapshot } from '../interfaces/booking-line-snapshot.interface.js';
 import { LineTiming } from '../../calendar/interfaces/line-timing.interface.js';
 import { BookingSchedulingService } from './booking-scheduling.service.js';
-import { lineDuration } from '../rules/line-duration.rules.js';
+import { lineDuration } from '../../services/rules/booking-line.rules.js';
+import { LineDurationChannel } from '../../services/enums/line-duration-channel.enum.js';
 
 /**
  * Staffing of a visit at a given local start, for the cabinet price check. The staff member
@@ -111,7 +112,7 @@ export class BookingStaffingPreviewService {
         const service = found[line.service];
         return {
           ...service,
-          durationMinutes: lineDuration(service, durationMinutes, 'cabinet'),
+          durationMinutes: lineDuration(service, durationMinutes, LineDurationChannel.CABINET),
           stage: line.stage,
           clientShare: true,
           people: line.people,

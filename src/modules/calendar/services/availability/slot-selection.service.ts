@@ -9,10 +9,11 @@ import { AvailableSlotsRequestDto } from '../../dto/available-slots-request.dto.
 import { CalendarSlotCandidate } from '../../interfaces/calendar-slot-candidate.interface.js';
 import { CalendarSlotSelection } from '../../interfaces/calendar-slot-selection.interface.js';
 import { PlannedLine } from '../../interfaces/planned-line.interface.js';
-import { chosenDurations } from '../../../bookings/rules/line-duration.rules.js';
+import { chosenDurations } from '../../../services/rules/booking-line.rules.js';
 import { ServiceDuration } from '../../../services/interfaces/service-duration.interface.js';
 import { planLines } from '../../rules/booking-lines.js';
 import { lineStaffRequest } from '../../rules/line-staff-request.js';
+import { LineDurationChannel } from '../../../services/enums/line-duration-channel.enum.js';
 
 /** Item key of a request without services (free starts only). */
 const START_ONLY_ITEM = 'start';
@@ -171,7 +172,7 @@ export class SlotSelectionService {
         key: entry.serviceId,
         minutes: entry.minutes,
       })),
-      manual ? 'cabinet' : 'online',
+      manual ? LineDurationChannel.CABINET : LineDurationChannel.ONLINE,
     );
     const staffLines = lines.map((line) => ({
       serviceId: services[line.service].id,

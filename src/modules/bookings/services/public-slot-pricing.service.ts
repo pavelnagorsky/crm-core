@@ -31,7 +31,7 @@ import { rankStaff } from '../rules/staff-ranking.rules.js';
 import { BookingStaffLoadService } from './booking-staff-load.service.js';
 import { BookingCompositionService } from './booking-composition.service.js';
 import { stageLayout } from '../../calendar/rules/stage-layout.js';
-import { lineSpan } from '../rules/line-duration.rules.js';
+import { lineSpan } from '../rules/line-span.rules.js';
 
 /**
  * Public slots with prices. The calendar lists who is free for each item at each start; this

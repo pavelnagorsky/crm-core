@@ -29,7 +29,7 @@ import { BookingSelectionQuote } from '../../interfaces/booking-selection-quote.
 import { BookingServiceStaff } from '../../interfaces/booking-service-staff.interface.js';
 import { ClientBookingWindow } from '../../interfaces/client-booking-window.interface.js';
 import { assertSingleSelectionKind } from '../../rules/booking-selection.rules.js';
-import { chosenDurations } from '../../rules/line-duration.rules.js';
+import { chosenDurations } from '../../../services/rules/booking-line.rules.js';
 import { BookingServiceCatalog } from '../../../services/catalog/interfaces/booking-service-catalog.interface.js';
 import { BookingStaff } from '../../../staff/interfaces/booking-staff.interface.js';
 import {
@@ -58,6 +58,7 @@ import {
   staffLinePrice,
   staffVisitPrice,
 } from '../../rules/booking-staff-price.rules.js';
+import { LineDurationChannel } from '../../../services/enums/line-duration-channel.enum.js';
 
 @Injectable()
 export class BookingSetupService {
@@ -214,7 +215,7 @@ export class BookingSetupService {
         key: entry.serviceId,
         minutes: entry.minutes,
       })),
-      'online',
+      LineDurationChannel.ONLINE,
     );
     const { pricing, quote } = await this.selectionQuote(
       prices,

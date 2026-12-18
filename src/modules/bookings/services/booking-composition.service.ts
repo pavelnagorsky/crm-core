@@ -14,12 +14,14 @@ import {
   ComposedAddition,
   composeBookingItems,
 } from '../rules/booking-composition.rules.js';
-import { chosenDurations, lineDuration } from '../rules/line-duration.rules.js';
 import {
-  assertPartyAllowed,
   assertPeopleAllowed,
-} from '../../calendar/rules/booking-lines.js';
+  chosenDurations,
+  lineDuration,
+} from '../../services/rules/booking-line.rules.js';
+import { assertPartyAllowed } from '../../calendar/rules/booking-lines.js';
 import { BookingLineEdit } from '../interfaces/booking-line-edit.interface.js';
+import { LineDurationChannel } from '../../services/enums/line-duration-channel.enum.js';
 
 type Item = BookingWithItems['items'][number];
 
@@ -73,7 +75,7 @@ export class BookingCompositionService {
           ? []
           : [{ key: edit.itemId, minutes: edit.durationMinutes }],
       ),
-      'cabinet',
+      LineDurationChannel.CABINET,
     );
     const durations = new Map(
       [...chosen].filter(
@@ -195,7 +197,7 @@ export class BookingCompositionService {
         id: service.id,
         title: service.title,
         durationMode: service.durationMode,
-        durationMinutes: lineDuration(service, item.durationMinutes, 'cabinet'),
+        durationMinutes: lineDuration(service, item.durationMinutes, LineDurationChannel.CABINET),
         bufferMinutes: service.bufferMinutes,
       },
       staffId,

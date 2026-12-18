@@ -25,10 +25,12 @@ import { PriceExplainCandidate } from '../interfaces/price-explain-candidate.int
 import { PriceExplainLine } from '../interfaces/price-explain-line.interface.js';
 import { PricingFacade } from '../pricing.facade.js';
 import { PricingSession } from '../session/pricing-session.js';
+import {
+  assertPeopleAllowed,
+  cabinetDuration,
+} from '../../services/rules/booking-line.rules.js';
 
 const QUANTITY_MILLI = 1000;
-/** The cabinet sets a line length in steps of 5 minutes. */
-const DURATION_STEP = 5;
 
 /**
  * The price check: why a service, bundle or product costs what it costs at a given local
@@ -64,10 +66,7 @@ export class PriceExplainService {
       throw new BadRequestException(
         'Exactly one of serviceId, bundleId and productId is required',
       );
-    if (
-      dto.durationMinutes !== undefined &&
-      (dto.serviceId === undefined || dto.durationMinutes % DURATION_STEP !== 0)
-    )
+    if (dto.durationMinutes !== undefined && dto.serviceId === undefined)
       throw new AppException(
         ErrorCode.BOOKING_DURATION_INVALID,
         HttpStatus.BAD_REQUEST,
@@ -93,26 +92,18 @@ export class PriceExplainService {
         ? [dto.serviceId as string]
         : (book.bundle(bundleId)?.serviceIds ?? []);
     this.pricing.assertPriceable(book, bundleId, serviceIds);
-    if (
-      dto.durationMinutes !== undefined &&
-      !book.isHourly(dto.serviceId as string)
-    )
-      throw new AppException(
-        ErrorCode.BOOKING_DURATION_INVALID,
-        HttpStatus.BAD_REQUEST,
-      );
-    const peopleMax =
-      snapshot.services.find((item) => item.id === dto.serviceId)?.peopleMax ??
-      null;
-    if (
-      dto.people !== undefined &&
-      dto.people > 1 &&
-      (peopleMax === null || dto.people > peopleMax)
-    )
-      throw new AppException(
-        ErrorCode.BOOKING_PEOPLE_INVALID,
-        HttpStatus.BAD_REQUEST,
-      );
+    const service = snapshot.services.find((item) => item.id === dto.serviceId);
+    // The rules of a booking line, as the cabinet books it.
+    if (dto.durationMinutes !== undefined) {
+      if (!book.isHourly(dto.serviceId as string))
+        throw new AppException(
+          ErrorCode.BOOKING_DURATION_INVALID,
+          HttpStatus.BAD_REQUEST,
+        );
+      cabinetDuration(dto.durationMinutes);
+    }
+    if (dto.people !== undefined)
+      assertPeopleAllowed(dto.people, service?.peopleMax ?? null);
     if (dto.staffId && !snapshot.staff.some((item) => item.id === dto.staffId))
       throw new AppException(
         ErrorCode.BOOKING_STAFF_NOT_FOUND,

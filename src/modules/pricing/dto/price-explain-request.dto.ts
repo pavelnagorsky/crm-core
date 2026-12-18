@@ -113,7 +113,7 @@ export class PriceExplainRequestDto {
     required: false,
     example: 6,
     description:
-      'A service of resources with guests: guests on the line, 1 up to its maximum. Missing: 1. Another service, a bundle or a product: 400 BOOKING_PEOPLE_INVALID.',
+      'A service of resources with guests: guests on the line, 1 up to its maximum. Missing: 1. As in a booking, 1 is allowed on any service; more than 1 on a service without guests, or any value with a bundle or a product: 400 BOOKING_PEOPLE_INVALID.',
   })
   @IsOptional()
   @IsInt()

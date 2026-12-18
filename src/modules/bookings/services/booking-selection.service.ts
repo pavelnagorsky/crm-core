@@ -14,7 +14,6 @@ import {
 } from '../../calendar/rules/stage-layout.js';
 import {
   assertLinesAllowed,
-  assertPeopleAllowed,
   clientShares,
   partyModeOf,
   planLines,
@@ -49,11 +48,12 @@ import { repeatedDiscountChoice } from '../rules/booking-discount-choice.rules.j
 import { assertSingleSelectionKind } from '../rules/booking-selection.rules.js';
 import { visitTimeAt } from '../rules/booking-visit-time.rules.js';
 import {
+  assertPeopleAllowed,
   chosenDurations,
   lineDuration,
-  LineDurationChannel,
-  lineSpan,
-} from '../rules/line-duration.rules.js';
+} from '../../services/rules/booking-line.rules.js';
+import { LineDurationChannel } from '../../services/enums/line-duration-channel.enum.js';
+import { lineSpan } from '../rules/line-span.rules.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { BookingLineStaffSource } from '../enums/booking-line-staff-source.enum.js';
 import { BookingTeamRequest } from '../interfaces/booking-team-request.interface.js';
@@ -220,7 +220,7 @@ export class BookingSelectionService {
     cabinet: boolean,
   ): Promise<ResolvedBookingSelection> {
     assertSingleSelectionKind(dto);
-    const channel: LineDurationChannel = cabinet ? 'cabinet' : 'online';
+    const channel: LineDurationChannel = cabinet ? LineDurationChannel.CABINET : LineDurationChannel.ONLINE;
     if (dto.bundleId) {
       const bundle = await this.serviceCatalog.resolveBundleForBooking(
         locationId,
@@ -428,7 +428,7 @@ export class BookingSelectionService {
             durationMinutes: lineDuration(
               service,
               item.durationMinutes,
-              'cabinet',
+              LineDurationChannel.CABINET,
             ),
             bufferMinutes: service.bufferMinutes,
             outsideBundle: true,

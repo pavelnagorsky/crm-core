@@ -31,7 +31,7 @@ import {
 } from '../../rules/booking-discount-choice.rules.js';
 import { servicesTotal } from '../../rules/booking-services-total.rules.js';
 import { visitTimeAt } from '../../rules/booking-visit-time.rules.js';
-import { lineSpan } from '../../rules/line-duration.rules.js';
+import { lineSpan } from '../../rules/line-span.rules.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import {
   abonementChoiceMap,

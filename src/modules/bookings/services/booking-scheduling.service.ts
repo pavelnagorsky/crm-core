@@ -25,7 +25,8 @@ import { storedAbonement } from '../rules/booking-abonement-choice.rules.js';
 import { QuoteContext } from '../../pricing/engine/interfaces/quote-context.interface.js';
 import { visitTimeAt } from '../rules/booking-visit-time.rules.js';
 import { rankStaff } from '../rules/staff-ranking.rules.js';
-import { cabinetDuration, lineSpan } from '../rules/line-duration.rules.js';
+import { cabinetDuration } from '../../services/rules/booking-line.rules.js';
+import { lineSpan } from '../rules/line-span.rules.js';
 import { LineTiming } from '../../calendar/interfaces/line-timing.interface.js';
 import { BookingStaffLoadService } from './booking-staff-load.service.js';
 

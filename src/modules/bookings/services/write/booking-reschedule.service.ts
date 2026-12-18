@@ -20,7 +20,7 @@ import { BookingSlotLockService } from '../booking-slot-lock.service.js';
 import { BookingCompositionService } from '../booking-composition.service.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
 import { LineTiming } from '../../../calendar/interfaces/line-timing.interface.js';
-import { cabinetDuration } from '../../rules/line-duration.rules.js';
+import { cabinetDuration } from '../../../services/rules/booking-line.rules.js';
 import {
   assertClientCanManageBooking,
   assertClientRescheduleTime,

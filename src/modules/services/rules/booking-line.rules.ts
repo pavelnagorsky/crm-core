@@ -2,16 +2,14 @@ import { HttpStatus } from '@nestjs/common';
 import { DurationMode } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
-import { ServiceDuration } from '../../services/interfaces/service-duration.interface.js';
+import {
+  LINE_MAX_MINUTES,
+  LINE_MINUTES_STEP,
+} from '../constants/line-duration.constants.js';
+import { LineDurationChannel } from '../enums/line-duration-channel.enum.js';
+import { ServiceDuration } from '../interfaces/service-duration.interface.js';
 
-const CABINET_STEP = 5;
-const MAX_LINE_MINUTES = 1440;
-const MINUTE_MS = 60_000;
-
-/** Who asks for the length: the cabinet sets any multiple of 5, a guest picks from the service grid. */
-export type LineDurationChannel = 'cabinet' | 'online';
-
-function invalid(): never {
+function invalidDuration(): never {
   throw new AppException(
     ErrorCode.BOOKING_DURATION_INVALID,
     HttpStatus.BAD_REQUEST,
@@ -31,16 +29,16 @@ export function lineDuration(
   if (requested === null || requested === undefined)
     return service.durationMinutes;
   if (service.durationMode === DurationMode.FIXED) {
-    if (requested !== service.durationMinutes) invalid();
+    if (requested !== service.durationMinutes) invalidDuration();
     return requested;
   }
-  if (!Number.isInteger(requested)) invalid();
-  if (channel === 'cabinet') return cabinetDuration(requested);
+  if (!Number.isInteger(requested)) invalidDuration();
+  if (channel === LineDurationChannel.CABINET) return cabinetDuration(requested);
   const min = service.durationMinMinutes!;
   const max = service.durationMaxMinutes!;
   const step = service.durationStepMinutes!;
   if (requested < min || requested > max || (requested - min) % step !== 0)
-    invalid();
+    invalidDuration();
   return requested;
 }
 
@@ -50,34 +48,12 @@ export function lineDuration(
 export function cabinetDuration(minutes: number): number {
   if (
     !Number.isInteger(minutes) ||
-    minutes < CABINET_STEP ||
-    minutes > MAX_LINE_MINUTES ||
-    minutes % CABINET_STEP !== 0
+    minutes < LINE_MINUTES_STEP ||
+    minutes > LINE_MAX_MINUTES ||
+    minutes % LINE_MINUTES_STEP !== 0
   )
-    invalid();
+    invalidDuration();
   return minutes;
-}
-
-/**
- * The interval a line takes (docs/resources-rental-tech.md, 5.1): the service, then the buffer cut by the end of the
- * shift. Only the service has to fit in the shift; a game 22:00-24:00 with a 10 minute cleanup ends at 24:00.
- * `shiftEndMs` null - no shift bound (a custom time line), the buffer stays whole.
- */
-export function lineInterval(
-  startMs: number,
-  serviceMinutes: number,
-  bufferMinutes: number,
-  shiftEndMs: number | null,
-): { startMs: number; serviceEndMs: number; endMs: number } {
-  const serviceEndMs = startMs + serviceMinutes * MINUTE_MS;
-  const bufferMs = bufferMinutes * MINUTE_MS;
-  const room =
-    shiftEndMs === null ? bufferMs : Math.max(0, shiftEndMs - serviceEndMs);
-  return {
-    startMs,
-    serviceEndMs,
-    endMs: serviceEndMs + Math.min(bufferMs, room),
-  };
 }
 
 /**
@@ -98,21 +74,23 @@ export function chosenDurations(
       service.durationMode !== DurationMode.RANGE ||
       chosen.has(key)
     )
-      invalid();
+      invalidDuration();
     chosen.set(key, lineDuration(service, minutes, channel));
   }
   return chosen;
 }
 
 /**
- * The span the price engine reads for an hourly line (docs/resources-rental-tech.md, 5.2): the start and
- * the end of the service, without the buffer. Sent with every line that has a time; the engine reads it
- * only for RANGE services.
+ * People on one line of a service (docs/resources-rental-tech.md, 6): 1 without guests, up to
+ * peopleMax with them. Else 400 BOOKING_PEOPLE_INVALID.
  */
-export function lineSpan(line: { startAt: Date; serviceDuration: number }): {
-  startMs: number;
-  endMs: number;
-} {
-  const startMs = line.startAt.getTime();
-  return { startMs, endMs: startMs + line.serviceDuration * MINUTE_MS };
+export function assertPeopleAllowed(
+  people: number,
+  peopleMax: number | null,
+): void {
+  if (!Number.isInteger(people) || people < 1 || people > (peopleMax ?? 1))
+    throw new AppException(
+      ErrorCode.BOOKING_PEOPLE_INVALID,
+      HttpStatus.BAD_REQUEST,
+    );
 }

@@ -5,7 +5,6 @@ import { PUBLIC_PARTY_MAX } from '../constants/party.constants.js';
 import {
   assertLineCount,
   assertPartyAllowed,
-  assertPeopleAllowed,
   buildLines,
   bundlePartySize,
   clientShares,
@@ -406,11 +405,4 @@ describe('resources (docs/resources-rental-tech.md, 6)', () => {
     expect(partySizeOf([line('pool', 0), line('pool', 0)])).toBe(2);
   });
 
-  it('assertPeopleAllowed: 1..peopleMax, 1 without guests', () => {
-    expect(() => assertPeopleAllowed(8, 8)).not.toThrow();
-    expect(() => assertPeopleAllowed(1, null)).not.toThrow();
-    expect(() => assertPeopleAllowed(9, 8)).toThrow(invalidPeople);
-    expect(() => assertPeopleAllowed(2, null)).toThrow(invalidPeople);
-    expect(() => assertPeopleAllowed(0, 8)).toThrow(invalidPeople);
-  });
 });

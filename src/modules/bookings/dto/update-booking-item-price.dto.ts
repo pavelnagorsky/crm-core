@@ -28,7 +28,7 @@ export class UpdateBookingItemPriceDto {
     minimum: 5,
     maximum: 1440,
     description:
-      'A new length of an hourly line, any multiple of 5 (docs/resources-rental-tech.md, 5.1): allowed on a COMPLETED visit too. The line is priced again (needs expectedTotal); its custom price goes unless customPrice comes in the same request (the response then has warnings CUSTOM_PRICE_RESET). The lines after it move by the difference; a time that is not free is 409 BOOKING_SLOT_UNAVAILABLE. Not hourly, or off 5..1440: 400 BOOKING_DURATION_INVALID',
+      'A new length of an hourly line, any multiple of 5 (docs/resources-rental-tech.md, 5.1): allowed on a COMPLETED visit too. The line is priced again (needs expectedTotal); its custom price goes unless customPrice comes in the same request (the response then has warnings CUSTOM_PRICE_RESET). The lines after it move by the difference; a time that is not free is 409 BOOKING_SLOT_UNAVAILABLE. Not hourly or not a multiple of 5: 400 BOOKING_DURATION_INVALID; below 5 or above 1440: 400 VALIDATION_ERROR',
   })
   @IsOptional()
   @IsInt()

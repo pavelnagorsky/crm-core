@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
-import { lineInterval } from '../../bookings/rules/line-duration.rules.js';
+import { lineInterval } from '../rules/line-interval.js';
 import { SlotConflictReason } from '../enums/slot-conflict-reason.enum.js';
 import { AvailabilityWindow } from '../interfaces/availability-window.interface.js';
 import { CalendarRescheduleItem } from '../interfaces/calendar-reschedule-item.interface.js';

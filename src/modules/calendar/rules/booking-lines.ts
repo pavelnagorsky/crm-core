@@ -11,6 +11,7 @@ import { LinePartyMode } from '../enums/line-party-mode.enum.js';
 import { LinePlanRequest } from '../interfaces/line-plan-request.interface.js';
 import { PartyLine } from '../interfaces/party-line.interface.js';
 import { PlannedLine } from '../interfaces/planned-line.interface.js';
+import { assertPeopleAllowed } from '../../services/rules/booking-line.rules.js';
 
 /**
  * How a service takes several people (docs/resources-rental-tech.md, 6): guests on one resource,
@@ -95,21 +96,6 @@ export function planLines(request: LinePlanRequest): PartyLine[] {
   if (bundle) assertLineCount(lines.length, lineLimit(cabinet));
   else assertLinesAllowed(lines, services, cabinet);
   return lines;
-}
-
-/**
- * People on one line of a service (docs/resources-rental-tech.md, 6): 1 without guests, up to
- * peopleMax with them. Else 400 BOOKING_PEOPLE_INVALID.
- */
-export function assertPeopleAllowed(
-  people: number,
-  peopleMax: number | null,
-): void {
-  if (!Number.isInteger(people) || people < 1 || people > (peopleMax ?? 1))
-    throw new AppException(
-      ErrorCode.BOOKING_PEOPLE_INVALID,
-      HttpStatus.BAD_REQUEST,
-    );
 }
 
 /** The cabinet's own lines, or planned ones: line count and people per service for the channel. */
