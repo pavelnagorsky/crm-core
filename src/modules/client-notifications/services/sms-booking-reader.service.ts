@@ -1,13 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { clientVisitEnd } from '../../bookings/rules/client-visit-time.rules.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 import { SmsBooking } from '../interfaces/sms-booking.interface.js';
-import { personNames } from '../../notifications/rules/performer-rows.rules.js';
+import { performerNames } from '../../staff/rules/performer-lines.rules.js';
 import { SMS_REMINDED_STATUSES } from '../rules/sms-reminder.rules.js';
-import { BOOKING_ITEM_HOURLY_SELECT, isHourlyItem } from '../../bookings/utils/booking-item-hourly.js';
+import {
+  BOOKING_ITEM_HOURLY_SELECT,
+  isHourlyItem,
+} from '../../bookings/utils/booking-item-hourly.js';
 
 const SMS_BOOKING_SELECT = {
   id: true,
@@ -19,7 +22,10 @@ const SMS_BOOKING_SELECT = {
   clientFirstName: true,
   clientLastName: true,
   deletedAt: true,
-  items: { select: { staffName: true, staffKind: true }, orderBy: { sortOrder: 'asc' } },
+  items: {
+    select: { staffName: true, staffKind: true },
+    orderBy: { sortOrder: 'asc' },
+  },
 } satisfies Prisma.BookingSelect;
 
 const NOTICE_BOOKING_SELECT = {
@@ -149,6 +155,6 @@ function toSmsBooking(row: SmsBookingRow): SmsBooking {
     clientPhone: row.clientPhone,
     clientFirstName: row.clientFirstName,
     clientLastName: row.clientLastName,
-    staffNames: personNames(row.items),
+    staffNames: performerNames(row.items, StaffKind.PERSON),
   };
 }

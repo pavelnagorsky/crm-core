@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { MailingScenario, MailingScenarioType, Prisma } from '@prisma/client';
+import { MailingScenario, MailingScenarioType, Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
 import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
@@ -28,7 +28,7 @@ import {
   mailingWindow,
 } from '../rules/mailing-occasion.rules.js';
 import { livePromotionSets, promotionForLocation } from '../rules/mailing-promotions.rules.js';
-import { firstPersonItem } from '../rules/mailing-visit-names.rules.js';
+import { linesOfKind } from '../../staff/rules/performer-lines.rules.js';
 import { MailingBrandService } from './mailing-brand.service.js';
 import { MailingDispatchService } from './mailing-dispatch.service.js';
 import { MailingPromotionsService } from './mailing-promotions.service.js';
@@ -205,7 +205,8 @@ export class MailingScenarioPassService {
     return rows.map((row) => {
       const lines = row.bookingId ? (items.get(row.bookingId) ?? []) : [];
       const first = lines[0];
-      const master = firstPersonItem(lines);
+      // `{staff}` and the repeat link: the first person; a visit only on a table has none.
+      const [master] = linesOfKind(lines, StaffKind.PERSON);
       return {
         clientId: row.clientId,
         occasionKey: row.occasionKey,

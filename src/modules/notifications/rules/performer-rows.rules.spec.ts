@@ -1,6 +1,6 @@
 import { StaffKind } from '@prisma/client';
 import { describe, expect, it } from 'vitest';
-import { performerRows, personNames } from './performer-rows.rules.js';
+import { performerRows } from './performer-rows.rules.js';
 
 const LABELS = { [StaffKind.PERSON]: 'Мастер', [StaffKind.RESOURCE]: 'Стол' };
 const LINES = [
@@ -25,12 +25,3 @@ describe('performerRows', () => {
   });
 });
 
-describe('personNames', () => {
-  it('lists people once and skips resources', () => {
-    expect(personNames(LINES)).toEqual(['Анна', 'Мария']);
-  });
-
-  it('is empty for a booking only on a resource', () => {
-    expect(personNames([LINES[1]])).toEqual([]);
-  });
-});

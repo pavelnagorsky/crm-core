@@ -1,5 +1,6 @@
 import { StaffKind } from '@prisma/client';
 import { groupLinesForText } from '../../bookings/rules/booking-lines-text.rules.js';
+import { performerNames } from '../../staff/rules/performer-lines.rules.js';
 import { StaffNotificationLinkType } from '../enums/staff-notification-link-type.enum.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
 import { StaffNotificationBookingData } from '../interfaces/staff-notification-booking-data.interface.js';
@@ -35,8 +36,7 @@ export function visitFields(booking: StaffNoticeBooking): {
     ),
     // A company «Маникюр · 2 человека», tables «Пул · 2 ч · 2 стола».
     serviceTitle:
-      groupLinesForText(booking.items, booking.resourceTerm).join(', ') ||
-      null,
+      groupLinesForText(booking.items, booking.resourceTerm).join(', ') || null,
     staffName: kindNames(booking, StaffKind.PERSON),
     resourceName: kindNames(booking, StaffKind.RESOURCE),
     startAt: booking.startAt.toISOString(),
@@ -71,16 +71,11 @@ export function staffUserIds(
   return [...new Set(items.flatMap((item) => item.staffUserId ?? []))];
 }
 
-function kindNames(booking: StaffNoticeBooking, kind: StaffKind): string | null {
-  return (
-    unique(
-      booking.items.filter((item) => item.staffKind === kind).map((item) => item.staffName),
-    ).join(', ') || null
-  );
-}
-
-function unique(values: string[]): string[] {
-  return [...new Set(values.filter((value) => value.trim()))];
+function kindNames(
+  booking: StaffNoticeBooking,
+  kind: StaffKind,
+): string | null {
+  return performerNames(booking.items, kind).join(', ') || null;
 }
 
 /** «Анна К.» from a full name as one string («Анна Козлова»); null for an empty one. */
