@@ -1,3 +1,4 @@
+import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ApiProperty } from '@nestjs/swagger';
 import { WaitlistGuestStatus } from '../../bookings/enums/waitlist-guest-status.enum.js';
 import { WaitlistGuestView } from '../../bookings/interfaces/waitlist-guest-view.interface.js';
@@ -107,8 +108,10 @@ export class WaitlistGuestResponseDto {
       timezone: view.timezone,
       serviceTitle: view.serviceTitle,
       staffName: view.staffName,
-      price: view.price.price.toFixed(2),
-      listPrice: view.price.listPrice?.toFixed(2) ?? null,
+      price: MoneyUtils.format(view.price.price),
+      listPrice: view.price.listPrice
+        ? MoneyUtils.format(view.price.listPrice)
+        : null,
       waitlistUntil: view.waitlistUntil,
       bookingManageUrl,
       bookingPagePath: channel.bookingPagePath,

@@ -1,5 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsInt, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { GROUP_SESSION_REASON_MAX } from '../constants/group-sessions.constants.js';
 import { GroupSessionScope } from '../enums/group-session-scope.enum.js';
 

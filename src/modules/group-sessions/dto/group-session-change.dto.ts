@@ -13,6 +13,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+import regularExpressions from '../../../shared/regular-expressions.js';
 import { IsCalendarDate } from '../../../shared/time/decorators/is-calendar-date.validator.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { GROUP_SESSION_SEATS_MAX } from '../constants/group-sessions.constants.js';
@@ -24,7 +25,8 @@ export class GroupSessionChangeDto {
   @ApiProperty({
     enum: GroupSessionScope,
     enumName: 'GroupSessionScope',
-    description: 'FOLLOWING takes this session and the later ones of its series',
+    description:
+      'FOLLOWING takes this session and the later ones of its series',
   })
   @IsEnum(GroupSessionScope)
   scope: GroupSessionScope;
@@ -32,10 +34,11 @@ export class GroupSessionChangeDto {
   @ApiPropertyOptional({
     type: String,
     example: '19:30',
-    description: 'New start, HH:mm in the time zone of the location; the day is kept',
+    description:
+      'New start, HH:mm in the time zone of the location; the day is kept',
   })
   @IsOptional()
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
+  @Matches(regularExpressions.time)
   startTime?: string;
 
   @ApiPropertyOptional({ type: Number, minimum: 1, maximum: 1440 })
@@ -94,8 +97,15 @@ export class GroupSessionChangeDto {
   endsOn?: string | null;
 
   toChange(): SessionChange {
-    const { startTime, scope, durationMinutes, staffId, seats, weekdays, endsOn } =
-      this;
+    const {
+      startTime,
+      scope,
+      durationMinutes,
+      staffId,
+      seats,
+      weekdays,
+      endsOn,
+    } = this;
     return {
       scope,
       startMinute:

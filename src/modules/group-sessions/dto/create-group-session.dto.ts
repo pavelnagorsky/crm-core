@@ -5,10 +5,12 @@ import {
   IsISO8601,
   IsOptional,
   IsUUID,
+  Matches,
   Max,
   Min,
   ValidateNested,
 } from 'class-validator';
+import regularExpressions from '../../../shared/regular-expressions.js';
 import { GROUP_SESSION_SEATS_MAX } from '../constants/group-sessions.constants.js';
 import { GroupSessionRepeatDto } from './group-session-repeat.dto.js';
 
@@ -27,6 +29,8 @@ export class CreateGroupSessionDto {
     description: 'Start of the first session, an instant with an offset',
   })
   @IsISO8601({ strict: true })
+  // Without an offset the server would read it in its own zone.
+  @Matches(regularExpressions.isoZonedDateTime)
   startAt: string;
 
   @ApiPropertyOptional({

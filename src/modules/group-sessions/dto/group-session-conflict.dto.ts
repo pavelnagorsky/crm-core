@@ -18,7 +18,8 @@ export class GroupSessionConflictDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    description: 'The service of the booking or session, the title of the block',
+    description:
+      'The service of the booking or session, the title of the block',
   })
   label: string | null;
 
