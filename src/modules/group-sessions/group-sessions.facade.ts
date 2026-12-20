@@ -43,18 +43,24 @@ export class GroupSessionsFacade {
    * Scheduled sessions opened for guests, by start time. Whether the booking window is still open
    * for each is the caller's rule (`isSessionOpenOnline`).
    */
-  async listOpened({
-    locationId,
-    startAt,
-    endAt,
-    serviceId,
-    staffId,
-  }: OnlineSessionQuery): Promise<SessionForOnline[]> {
+  listOpened(query: OnlineSessionQuery): Promise<SessionForOnline[]> {
+    return this.listScheduled(query, { openedAt: { not: null } });
+  }
+
+  /** Scheduled sessions staff can move a booking to, opened or not, by start time. */
+  listForStaff(query: OnlineSessionQuery): Promise<SessionForOnline[]> {
+    return this.listScheduled(query, {});
+  }
+
+  private async listScheduled(
+    { locationId, startAt, endAt, serviceId, staffId }: OnlineSessionQuery,
+    where: Prisma.GroupSessionWhereInput,
+  ): Promise<SessionForOnline[]> {
     const rows = await this.db.groupSession.findMany({
       where: {
+        ...where,
         locationId,
         status: GroupSessionStatus.SCHEDULED,
-        openedAt: { not: null },
         startAt: { gte: startAt, lt: endAt },
         ...(serviceId && { serviceId }),
         ...(staffId && { staffId }),

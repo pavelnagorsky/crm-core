@@ -1,12 +1,14 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -16,6 +18,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
+import { ApiResponseArray } from '../../../shared/dto/api-response-array.dto.js';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { Claim } from '../../access/enums/claim.enum.js';
@@ -29,12 +32,15 @@ import { BookingWriteResponseDto } from '../dto/booking-write-response.dto.js';
 import { BulkBookingIdsDto } from '../dto/bulk-booking-ids.dto.js';
 import { BulkBookingResultDto } from '../dto/bulk-booking-result.dto.js';
 import { BulkPayBookingsDto } from '../dto/bulk-pay-bookings.dto.js';
+import { ClientBookingSlotsRequestDto } from '../dto/client-booking-slots-request.dto.js';
 import { MoveToSessionDto } from '../dto/move-to-session.dto.js';
+import { StaffMoveSessionDto } from '../dto/staff-move-session.dto.js';
 import { UpdateBookingSeatsDto } from '../dto/update-booking-seats.dto.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { atShownVersion } from '../rules/at-shown-version.rules.js';
 import { BookingAccessService } from '../services/booking-access.service.js';
 import { BookingReadService } from '../services/read/booking-read.service.js';
+import { StaffMoveSessionsService } from '../services/read/staff-move-sessions.service.js';
 import { BookingBulkActionsService } from '../services/write/booking-bulk-actions.service.js';
 import { GroupParticipantService } from '../services/write/group-participant.service.js';
 
@@ -48,6 +54,7 @@ export class GroupParticipantsController {
     private readonly participants: GroupParticipantService,
     private readonly bulk: BookingBulkActionsService,
     private readonly clientNotifications: ClientNotificationsFacade,
+    private readonly moveTargets: StaffMoveSessionsService,
   ) {}
 
   @ApiOperation({
@@ -77,6 +84,29 @@ export class GroupParticipantsController {
     return this.edit(locationId, id, dto.expectedVersion, token, (booking) =>
       this.participants.changeSeats(booking, dto, actor),
     );
+  }
+
+  @ApiOperation({
+    summary: 'Group sessions a booking can move to',
+    description:
+      'Scheduled sessions of the same service in the local days from..to, full ones too, without the session of the booking. By start time.',
+  })
+  @ApiOkResponse({ type: ApiResponseArray(StaffMoveSessionDto) })
+  @ApiBadRequestResponse({ description: 'Invalid date range' })
+  @ApiNotFoundResponse({ description: 'Booking not found' })
+  @ApiConflictResponse({ description: 'BOOKING_NOT_IN_GROUP_SESSION' })
+  @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])
+  @Get(':id/move-sessions')
+  async moveSessions(
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() dto: ClientBookingSlotsRequestDto,
+    @TokenPayload() token: TokenPayloadDto,
+  ): Promise<BaseResponseDto<StaffMoveSessionDto[]>> {
+    const booking = await this.read.findByIdInLocation(locationId, id);
+    await this.access.assertEdit(token, booking);
+    const sessions = await this.moveTargets.list(booking, dto);
+    return BaseResponseDto.success(sessions.map(StaffMoveSessionDto.from));
   }
 
   @ApiOperation({

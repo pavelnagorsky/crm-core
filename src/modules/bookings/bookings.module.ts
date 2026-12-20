@@ -54,6 +54,7 @@ import { BookingStaffingPreviewService } from './services/booking-staffing-previ
 import { PublicGroupSessionsController } from './controllers/public-group-sessions.controller.js';
 import { BookingMovePricing } from './services/booking-move-pricing.service.js';
 import { PublicGroupSessionsService } from './services/read/public-group-sessions.service.js';
+import { StaffMoveSessionsService } from './services/read/staff-move-sessions.service.js';
 import { PublicSlotPricingService } from './services/public-slot-pricing.service.js';
 import { BookingWriteLockService } from './services/booking-write-lock.service.js';
 import { BookingAbonementReleaseService } from './services/write/booking-abonement-release.service.js';
@@ -179,6 +180,7 @@ import { JwtWaitlistClientStrategy } from './strategies/jwt-waitlist-client.stra
     PublicSlotPricingService,
     BookingMovePricing,
     PublicGroupSessionsService,
+    StaffMoveSessionsService,
     BookingStaffingPreviewService,
     BookingEventsService,
     BookingStatusStepWriter,
