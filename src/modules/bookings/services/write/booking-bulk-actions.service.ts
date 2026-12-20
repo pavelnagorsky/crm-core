@@ -4,16 +4,20 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { auditActorFromToken } from '../../../audit/utils/audit-actor-from-token.js';
 import { TokenPayloadDto } from '../../../auth/dto/token-payload.dto.js';
+import { PaymentInputMethod } from '../../../payments/enums/payment-input-method.enum.js';
 import { BulkCancelBookingsDto } from '../../dto/bulk-cancel-bookings.dto.js';
+import { BulkPayBookingsDto } from '../../dto/bulk-pay-bookings.dto.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
+import { ACTIVE_BOOKING_STATUSES } from '../../rules/booking-cron.rules.js';
 import { BulkBookingResult } from '../../interfaces/bulk-booking-result.interface.js';
 import { bulkSkipReason } from '../../rules/bulk-booking-skip.rules.js';
 import { BookingAccessService } from '../booking-access.service.js';
 import { BookingReadService } from '../read/booking-read.service.js';
 import { BookingLifecycleService } from './booking-lifecycle.service.js';
+import { BookingPaymentService } from './booking-payment.service.js';
 
 /**
- * Confirm or cancel several bookings of a location. Each booking is its own
+ * Confirm, complete, pay or cancel several bookings of a location. Each booking is its own
  * transaction: one refusal never rolls back the others.
  */
 @Injectable()
@@ -22,6 +26,7 @@ export class BookingBulkActionsService {
     private readonly read: BookingReadService,
     private readonly access: BookingAccessService,
     private readonly lifecycle: BookingLifecycleService,
+    private readonly payment: BookingPaymentService,
   ) {}
 
   confirm(
@@ -50,6 +55,65 @@ export class BookingBulkActionsService {
       await this.lifecycle.updateStatus(current, actor, {
         status: BookingStatus.CONFIRMED,
       });
+    });
+  }
+
+  /** «Все пришли»: started visits that still wait become completed; completed ones count as done. */
+  complete(
+    locationId: string,
+    ids: string[],
+    token: TokenPayloadDto,
+  ): Promise<BulkBookingResult> {
+    const actor = auditActorFromToken(token, locationId);
+    return this.each(ids, async (id) => {
+      const current = await this.read.findByIdInLocation(locationId, id);
+      await this.access.assertStatusChange(
+        token,
+        current,
+        BookingStatus.COMPLETED,
+      );
+      if (
+        current.status !== BookingStatus.COMPLETED &&
+        !ACTIVE_BOOKING_STATUSES.includes(current.status as BookingStatus)
+      )
+        throw new AppException(
+          ErrorCode.BOOKING_CANNOT_COMPLETE,
+          HttpStatus.CONFLICT,
+        );
+      await this.lifecycle.updateStatus(current, actor, {
+        status: BookingStatus.COMPLETED,
+      });
+    });
+  }
+
+  /**
+   * One way of payment for every booking, each for its whole amount due. A booking with a payment
+   * is skipped, not paid again; a retry with the same key returns the payments of the first one.
+   */
+  pay(
+    locationId: string,
+    dto: BulkPayBookingsDto,
+    token: TokenPayloadDto,
+  ): Promise<BulkBookingResult> {
+    const actor = auditActorFromToken(token, locationId);
+    return this.each(dto.bookingIds, async (id) => {
+      const current = await this.read.findByIdInLocation(locationId, id);
+      const ownStaffId = await this.access.assertManageParticipant(
+        token,
+        current,
+      );
+      await this.payment.pay(
+        current,
+        {
+          method: PaymentInputMethod[dto.method],
+          expectNoPayment: true,
+          expectedVersion: current.version,
+          idempotencyKey: `${dto.idempotencyKey}:${id}`,
+        },
+        actor,
+        false,
+        ownStaffId,
+      );
     });
   }
 

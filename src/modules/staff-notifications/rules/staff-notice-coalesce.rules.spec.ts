@@ -1,5 +1,9 @@
 import { RESOURCE_TERM_FORMS } from '../../location/terms/constants/term-forms.constants.js';
-import { BookingStatus, StaffNotificationKind, StaffKind } from '@prisma/client';
+import {
+  BookingStatus,
+  StaffNotificationKind,
+  StaffKind,
+} from '@prisma/client';
 import { BookingBefore } from '../../bookings/interfaces/booking-before.interface.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
 import { StaffNoticeState } from '../interfaces/staff-notice-state.interface.js';
@@ -151,6 +155,8 @@ describe('changeSnapshot and sameForStaff', () => {
     endAt: at('11:00').toISOString(),
     staffIds: ['s-olga'],
     serviceIds: ['haircut'],
+    groupSessionId: null,
+    partySize: 1,
   };
 
   it('a new booking has nothing before', () => {

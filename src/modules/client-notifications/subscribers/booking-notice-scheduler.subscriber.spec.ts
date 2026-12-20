@@ -40,9 +40,13 @@ function event(
       after: {
         status: options.status ?? BookingStatus.CONFIRMED,
         startAt: (options.startAt ?? START).toISOString(),
-        endAt: new Date((options.startAt ?? START).getTime() + 3_600_000).toISOString(),
+        endAt: new Date(
+          (options.startAt ?? START).getTime() + 3_600_000,
+        ).toISOString(),
         staffIds: [],
         serviceIds: [],
+        groupSessionId: null,
+        partySize: 1,
         servicesTotal: '45.00',
       },
     },
@@ -55,7 +59,9 @@ function setup() {
     store.db as never,
     store.inbox as never,
     store.notices,
-    { profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }) } as never,
+    {
+      profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
+    } as never,
   );
   return { store, scheduler };
 }

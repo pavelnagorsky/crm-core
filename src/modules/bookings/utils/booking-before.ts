@@ -10,5 +10,7 @@ export function toBookingBefore(booking: BookingWithItems): BookingBefore {
     endAt: booking.endAt.toISOString(),
     staffIds: [...new Set(booking.items.map((item) => item.staffId))],
     serviceIds: booking.items.map((item) => item.serviceId),
+    groupSessionId: booking.groupSessionId,
+    partySize: booking.partySize,
   };
 }

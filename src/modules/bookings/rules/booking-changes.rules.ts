@@ -68,6 +68,8 @@ export function bookingChanges(
     changes.add(BookingChange.PROMO_CODE);
   if (anyDiffers(old, updated, ['certificateCode']))
     changes.add(BookingChange.CERTIFICATE);
+  if (anyDiffers(old, updated, ['groupSessionId']))
+    changes.add(BookingChange.GROUP_SESSION);
 
   const oldItems: Item[] = old.items;
   const nextById = new Map<string, Item>(

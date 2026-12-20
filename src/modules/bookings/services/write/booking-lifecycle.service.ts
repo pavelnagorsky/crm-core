@@ -19,6 +19,7 @@ import { elapsedBookingSelect } from '../../constants/elapsed-booking.select.js'
 import { CancelBookingDto } from '../../dto/cancel-booking.dto.js';
 import { CancellationInitiator } from '../../enums/cancellation-initiator.enum.js';
 import { UpdateBookingStatusDto } from '../../dto/update-booking-status.dto.js';
+import { BookingEventOrigin } from '../../enums/booking-event-origin.enum.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { ElapsedBooking } from '../../interfaces/elapsed-booking.interface.js';
@@ -28,11 +29,13 @@ import {
   AUTO_COMPLETABLE_STATUSES,
   CRON_BATCH_SIZE,
 } from '../../rules/booking-cron.rules.js';
+import { isSessionParticipant } from '../../rules/group-participant.rules.js';
 import { assertClientCanManageBooking } from '../../rules/booking-client.rules.js';
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
 import { BookingStatusStepWriter } from './booking-status-step.writer.js';
+import { GroupSeatsService } from './group-seats.service.js';
 
 @Injectable()
 export class BookingLifecycleService {
@@ -46,6 +49,7 @@ export class BookingLifecycleService {
     private readonly reschedule: BookingRescheduleService,
     private readonly payments: PaymentsFacade,
     private readonly statusSteps: BookingStatusStepWriter,
+    private readonly seats: GroupSeatsService,
   ) {}
 
   /** A status set by staff; only staff confirm a booking. */
@@ -71,16 +75,30 @@ export class BookingLifecycleService {
       : null;
     const updated = await withTransactionRetry('booking.status', () =>
       this.db.$transaction(async (tx) => {
+        // A restored participant takes the seats again, at the time the session has now.
+        const session =
+          old.status === BookingStatus.CANCELLED && isSessionParticipant(old)
+            ? await this.seats.holdRestored(tx, old, dto.allowOverbook === true)
+            : null;
         await this.write.lockUnchangedBooking(tx, old);
         if (ACTIVE_BOOKING_STATUSES.includes(dto.status)) {
           await this.locationService.lockActive(tx, locationId);
           // A restored visit takes its time again: it must still be free.
-          if (old.status === BookingStatus.CANCELLED)
+          if (old.status === BookingStatus.CANCELLED && !session)
             await this.reschedule.assertRestorable(old, tx);
         }
+        const schedule = session
+          ? await this.seats.placeLine(
+              tx,
+              old.id,
+              await this.seats.lineAt(old.items, session),
+              session,
+            )
+          : {};
         const result = await tx.booking.update({
           where: { id: bookingId },
           data: {
+            ...schedule,
             status: dto.status,
             ...(old.status === BookingStatus.CANCELLED
               ? {
@@ -263,6 +281,23 @@ export class BookingLifecycleService {
     );
   }
 
+  /** The group session of the booking was cancelled (GroupParticipantsSyncService). */
+  async cancelWithSession(
+    booking: BookingWithItems,
+    reason: string | null,
+    origin: BookingEventOrigin,
+  ): Promise<void> {
+    await this.executeCancellation(
+      booking,
+      CancelledBy.STAFF,
+      CancellationInitiator.SALON,
+      reason ?? undefined,
+      SYSTEM_ACTOR,
+      null,
+      origin,
+    );
+  }
+
   async cancelByClient(
     booking: BookingWithItems,
     dto: CancelBookingDto,
@@ -334,6 +369,7 @@ export class BookingLifecycleService {
     reason: string | undefined,
     actor: AuditActor,
     payrollNote: string | null = null,
+    origin?: BookingEventOrigin,
   ): Promise<BookingWithItems> {
     if (booking.status === BookingStatus.CANCELLED) {
       throw new AppException(
@@ -382,6 +418,7 @@ export class BookingLifecycleService {
           removedDraftProductItems,
           payrollNote,
           initiator,
+          origin,
         );
         return result;
       }),

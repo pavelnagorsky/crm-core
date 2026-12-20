@@ -73,6 +73,7 @@ import { BookingPaymentService } from './services/write/booking-payment.service.
 import { BookingLifecycleService } from './services/write/booking-lifecycle.service.js';
 import { BookingMutationService } from './services/write/booking-mutation.service.js';
 import { BookingClientLinkService } from './services/write/booking-client-link.service.js';
+import { GroupSeatsService } from './services/write/group-seats.service.js';
 import { VisitGuards } from './services/write/visit-guards.service.js';
 import { ClientsService } from '../clients/services/clients.service.js';
 import { BookingRescheduleService } from './services/write/booking-reschedule.service.js';
@@ -224,6 +225,7 @@ describe('BookingLifecycleService.completeElapsed', () => {
           useValue: customTimeTimingsStub(),
         },
         BookingLifecycleService,
+        { provide: GroupSeatsService, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -426,6 +428,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
           useValue: customTimeTimingsStub(),
         },
         BookingLifecycleService,
+        { provide: GroupSeatsService, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -554,6 +557,7 @@ describe('BookingsFacade.search', () => {
           useValue: customTimeTimingsStub(),
         },
         BookingLifecycleService,
+        { provide: GroupSeatsService, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -1237,6 +1241,7 @@ describe('BookingsFacade catalog selection', () => {
           useValue: customTimeTimingsStub(),
         },
         BookingLifecycleService,
+        { provide: GroupSeatsService, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -1570,6 +1575,7 @@ describe('BookingsFacade.update details and item prices', () => {
           useValue: customTimeTimingsStub(),
         },
         BookingLifecycleService,
+        { provide: GroupSeatsService, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -2194,6 +2200,7 @@ describe('BookingsFacade.update manual interval', () => {
           useValue: customTimeTimingsStub(),
         },
         BookingLifecycleService,
+        { provide: GroupSeatsService, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -2553,6 +2560,7 @@ describe('BookingsFacade.addProduct', () => {
           useValue: customTimeTimingsStub(),
         },
         BookingLifecycleService,
+        { provide: GroupSeatsService, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -2708,6 +2716,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
           useValue: customTimeTimingsStub(),
         },
         BookingLifecycleService,
+        { provide: GroupSeatsService, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -2850,6 +2859,7 @@ function createMutationService(
     reschedule,
     { paidAmount: vi.fn() } as never,
     { write: vi.fn() } as never,
+    {} as never,
   );
   const mutation = new BookingMutationService(
     db,
@@ -2870,6 +2880,7 @@ function createMutationService(
       bookingClients as never,
       {} as never,
     ),
+    {} as never,
     {} as never,
   );
   return { mutation, lifecycle };

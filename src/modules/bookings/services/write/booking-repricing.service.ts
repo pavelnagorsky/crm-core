@@ -125,6 +125,15 @@ export class BookingRepricingService {
         })
         .map((item) => item.id),
     );
+    // A visit that is over keeps its abonement and the visits it took.
+    if (
+      finished &&
+      items.some((item) => lineChanged.has(item.id) && item.abonementCounterId)
+    )
+      throw new AppException(
+        ErrorCode.BOOKING_REPRICE_COMPLETED,
+        HttpStatus.BAD_REQUEST,
+      );
     const priced =
       recalculate ||
       picked ||
@@ -226,6 +235,30 @@ export class BookingRepricingService {
       );
     }
     return repricing;
+  }
+
+  /**
+   * A participant follows the session to another time or staff member (`items`): the client pays
+   * what was agreed. Only lines going by an abonement are looked at again, as in a client move:
+   * one it does not cover any more gets another abonement or a price. Null when nothing changes.
+   */
+  async planSessionSync(
+    old: BookingWithItems,
+    items: BookingWithItems['items'],
+  ): Promise<BookingRepricing | null> {
+    if (!old.items.some((item) => item.abonementCounterId)) return null;
+    const repricing = await this.reprice(old, {
+      items,
+      channel: promotionChannelOf(old.channel),
+      clientId: old.clientId,
+      promoCode: old.promoCode,
+      customPrice: (item) => item.customPrice,
+      choice: repeatedDiscountChoice,
+      repriced: () => false,
+      abonementChoice: (item) => repeatedAbonementChoice(item, true),
+      keepPromoCode: true,
+    });
+    return repricing?.itemIds.length ? repricing : null;
   }
 
   /**

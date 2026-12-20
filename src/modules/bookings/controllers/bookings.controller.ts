@@ -80,6 +80,7 @@ import { BulkBookingResultDto } from '../dto/bulk-booking-result.dto.js';
 import { BulkCancelBookingsDto } from '../dto/bulk-cancel-bookings.dto.js';
 import { servicesTotal } from '../rules/booking-services-total.rules.js';
 import { BookingReviewRequestReadService } from '../services/read/booking-review-request-read.service.js';
+import { atShownVersion } from '../rules/at-shown-version.rules.js';
 import { assertDiscountChoicePermission } from '../rules/discount-choice-permission.rules.js';
 import { BookingCommands } from '../booking-commands.js';
 import { BookingSummaryRequestDto } from '../dto/booking-summary-request.dto.js';
@@ -606,15 +607,4 @@ export class BookingsController {
       query.payrollNote?.trim() || null,
     );
   }
-}
-
-/**
- * The booking as the screen showed it: the write lock compares this version with the stored one,
- * so a change made after the screen was loaded ends in 409 BOOKING_CONCURRENT_UPDATE.
- */
-function atShownVersion(
-  booking: BookingWithItems,
-  shown: { expectedVersion: number },
-): BookingWithItems {
-  return { ...booking, version: shown.expectedVersion };
 }

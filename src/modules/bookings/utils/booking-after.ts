@@ -8,6 +8,8 @@ export const BOOKING_AFTER_SELECT = {
   status: true,
   startAt: true,
   endAt: true,
+  groupSessionId: true,
+  partySize: true,
   items: {
     select: {
       staffId: true,
@@ -30,6 +32,8 @@ export function toBookingAfter(booking: BookingAfterRow): BookingAfter {
     endAt: booking.endAt.toISOString(),
     staffIds: [...new Set(booking.items.map((item) => item.staffId))],
     serviceIds: booking.items.map((item) => item.serviceId),
+    groupSessionId: booking.groupSessionId,
+    partySize: booking.partySize,
     servicesTotal: servicesTotal(booking.items).toFixed(2),
   };
 }

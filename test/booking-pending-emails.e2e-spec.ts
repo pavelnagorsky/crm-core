@@ -37,6 +37,8 @@ const before = {
   endAt: '2026-12-20T11:00:00.000Z',
   staffIds: [],
   serviceIds: [],
+  groupSessionId: null,
+  partySize: 1,
 };
 
 describe.skipIf(!url)('Pending client emails on a booking change', () => {
@@ -80,7 +82,11 @@ describe.skipIf(!url)('Pending client emails on a booking change', () => {
     const publisher = new DomainEventPublisher({} as never);
     const subscriber = new BookingPendingEmailsSubscriber(
       inTx,
-      new NotificationsService({} as never, {} as never, new EmailLogService(inTx)),
+      new NotificationsService(
+        {} as never,
+        {} as never,
+        new EmailLogService(inTx),
+      ),
     );
     const bus = new DomainEventTestBus(tx, [subscriber]);
     const brand = await tx.brand.create({
@@ -97,7 +103,7 @@ describe.skipIf(!url)('Pending client emails on a booking change', () => {
     });
     const booking = await tx.booking.create({
       data: {
-          number: Math.floor(Math.random() * 1000000000) + 1,
+        number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         startAt: new Date(before.startAt),
         endAt: new Date(before.endAt),
@@ -107,7 +113,10 @@ describe.skipIf(!url)('Pending client emails on a booking change', () => {
         clientLastName: 'Test',
       },
     });
-    const email = (queuedAt: string, status: EmailStatus = EmailStatus.QUEUED) =>
+    const email = (
+      queuedAt: string,
+      status: EmailStatus = EmailStatus.QUEUED,
+    ) =>
       tx.emailMessage.create({
         data: {
           template: 'booking-reminder',
@@ -155,7 +164,10 @@ describe.skipIf(!url)('Pending client emails on a booking change', () => {
     await inRolledBackTransaction(async (tx) => {
       const { bus, email, publish, statusOf } = await world(tx);
       const queued = await email('2026-12-05T09:00:00Z');
-      const retrying = await email('2026-12-05T09:01:00Z', EmailStatus.RETRYING);
+      const retrying = await email(
+        '2026-12-05T09:01:00Z',
+        EmailStatus.RETRYING,
+      );
       const sent = await email('2026-12-05T09:02:00Z', EmailStatus.SENT);
       const later = await email('2026-12-05T11:00:00Z');
       await publish(BookingCancelled, '2026-12-05T10:00:00Z', {});

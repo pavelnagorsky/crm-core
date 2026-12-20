@@ -8,6 +8,13 @@ import { TrafficSource } from '../src/modules/booking-traffic/enums/traffic-sour
 import { BookingCommands } from '../src/modules/bookings/booking-commands.js';
 import { ManualCreateBookingDto } from '../src/modules/bookings/dto/manual-create-booking.dto.js';
 import { PublicCreateBookingDto } from '../src/modules/bookings/dto/public-create-booking.dto.js';
+import { BookingsFacade } from '../src/modules/bookings/bookings.facade.js';
+import { BookingStatus } from '../src/modules/bookings/enums/booking-status.enum.js';
+import { BookingLifecycleService } from '../src/modules/bookings/services/write/booking-lifecycle.service.js';
+import { GroupParticipantService } from '../src/modules/bookings/services/write/group-participant.service.js';
+import { GroupParticipantsSyncService } from '../src/modules/bookings/services/write/group-participants-sync.service.js';
+import { GroupSessionScope } from '../src/modules/group-sessions/enums/group-session-scope.enum.js';
+import { GroupSessionUpdateService } from '../src/modules/group-sessions/services/write/group-session-update.service.js';
 import { BookingChannel } from '../src/modules/bookings/enums/booking-channel.enum.js';
 import { GroupSessionCancelService } from '../src/modules/group-sessions/services/write/group-session-cancel.service.js';
 import { GroupSessionCreateService } from '../src/modules/group-sessions/services/write/group-session-create.service.js';
@@ -367,5 +374,215 @@ describe.skipIf(!url)('Group participants on PostgreSQL', () => {
       booking.startAt.toISOString(),
       booking.groupSessionVersion,
     ]);
+  });
+
+  const fresh = (id: string) => app.get(BookingsFacade).findById(id);
+  const participants = () => app.get(GroupParticipantService);
+  const sync = () => app.get(GroupParticipantsSyncService);
+  const priceOf = (booking: { items: { chargedPrice: unknown }[] }) =>
+    Number(booking.items[0].chargedPrice);
+
+  it('changes the seats of a booking: the price follows, the room is checked', async () => {
+    const session = await openSession(4);
+    const booking = await bookManual(session.id, 3);
+    const fewer = await participants().changeSeats(
+      await fresh(booking.id),
+      { seats: 2 },
+      actor,
+    );
+    expect(fewer).toMatchObject({ partySize: 2, items: [{ people: 2 }] });
+    expect(priceOf(fewer)).toBe(50);
+    await bookManual(session.id, 2);
+    await expect(
+      participants().changeSeats(await fresh(booking.id), { seats: 3 }, actor),
+    ).rejects.toMatchObject({
+      errorCode: 'GROUP_SESSION_FULL',
+      payload: { seats: 4, taken: 4 },
+    });
+    await expect(
+      participants().changeSeats(
+        await fresh(booking.id),
+        { seats: 6, allowOverbook: true },
+        actor,
+      ),
+    ).rejects.toMatchObject({ errorCode: 'BOOKING_PARTY_NOT_ALLOWED' });
+    const more = await participants().changeSeats(
+      await fresh(booking.id),
+      { seats: 3, allowOverbook: true },
+      actor,
+    );
+    expect(priceOf(more)).toBe(75);
+    expect(await seatsTaken(session.id)).toBe(5);
+  });
+
+  it('moves a booking to another session: time, trainer, freed and taken seats', async () => {
+    const [from, to] = [await openSession(2), await openSession(2)];
+    const booking = await bookManual(from.id, 2);
+    const moved = await participants().moveToSession(
+      await fresh(booking.id),
+      { groupSessionId: to.id, allowOverbook: false, expectedTotal: null },
+      actor,
+    );
+    expect(moved).toMatchObject({
+      groupSessionId: to.id,
+      groupSessionVersion: to.version,
+      startAt: to.startAt,
+      endAt: to.endAt,
+      items: [{ staffId: to.staffId, startAt: to.startAt, endAt: to.endAt }],
+    });
+    expect([await seatsTaken(from.id), await seatsTaken(to.id)]).toEqual([
+      0, 2,
+    ]);
+    const other = await bookManual(from.id, 1);
+    await expect(
+      participants().moveToSession(
+        await fresh(other.id),
+        { groupSessionId: to.id, allowOverbook: false, expectedTotal: null },
+        actor,
+      ),
+    ).rejects.toMatchObject({ errorCode: 'GROUP_SESSION_FULL' });
+  });
+
+  it('two bookings change places at once without a deadlock', async () => {
+    const [a, b] = [await openSession(12), await openSession(12)];
+    for (let round = 0; round < 5; round++) {
+      const first = await bookManual(a.id, 1);
+      const second = await bookManual(b.id, 1);
+      const move = async (id: string, groupSessionId: string) =>
+        participants().moveToSession(
+          await fresh(id),
+          { groupSessionId, allowOverbook: false, expectedTotal: null },
+          actor,
+        );
+      await Promise.all([move(first.id, b.id), move(second.id, a.id)]);
+    }
+    expect([await seatsTaken(a.id), await seatsTaken(b.id)]).toEqual([5, 5]);
+  });
+
+  it('brings a cancelled participant back only to a free seat, at the time the session has now', async () => {
+    const session = await openSession(1);
+    const lifecycle = app.get(BookingLifecycleService);
+    const booking = await bookManual(session.id, 1);
+    await lifecycle.cancel(await fresh(booking.id), actor, 'STAFF', {});
+    const taker = await bookManual(session.id, 1);
+    const restore = async () =>
+      lifecycle.updateStatus(await fresh(booking.id), actor, {
+        status: BookingStatus.CONFIRMED,
+      });
+    await expect(restore()).rejects.toMatchObject({
+      errorCode: 'GROUP_SESSION_FULL',
+    });
+    await lifecycle.cancel(await fresh(taker.id), actor, 'STAFF', {});
+    await app
+      .get(GroupSessionUpdateService)
+      .update(
+        locationId,
+        session.id,
+        { scope: GroupSessionScope.THIS, startMinute: 6 * 60 + 15 },
+        session.version,
+        actor,
+      );
+    const now = await db.groupSession.findUniqueOrThrow({
+      where: { id: session.id },
+    });
+    const restored = await restore();
+    expect(now.startAt).not.toEqual(session.startAt);
+    expect(restored).toMatchObject({
+      status: 'CONFIRMED',
+      startAt: now.startAt,
+      groupSessionVersion: now.version,
+      items: [{ startAt: now.startAt, endAt: now.endAt }],
+    });
+  });
+
+  it('participants follow the session; a repeat changes nothing', async () => {
+    const session = await openSession(12);
+    const booking = await bookManual(session.id, 2);
+    const cancelled = await bookManual(session.id, 1);
+    await app
+      .get(BookingLifecycleService)
+      .cancel(await fresh(cancelled.id), actor, 'STAFF', {});
+    const spare = await openSession(12);
+    await app.get(GroupSessionUpdateService).update(
+      locationId,
+      session.id,
+      {
+        scope: GroupSessionScope.THIS,
+        startMinute: 5 * 60 + 30,
+        staffId: spare.staffId,
+      },
+      session.version,
+      actor,
+    );
+    expect(await sync().sessionsBehind()).toContain(session.id);
+    expect(await sync().syncSession(session.id)).toBe(1);
+    const now = await db.groupSession.findUniqueOrThrow({
+      where: { id: session.id },
+    });
+    const followed = await fresh(booking.id);
+    expect(followed).toMatchObject({
+      startAt: now.startAt,
+      endAt: now.endAt,
+      groupSessionVersion: now.version,
+      items: [{ staffId: spare.staffId, startAt: now.startAt }],
+    });
+    expect(priceOf(followed)).toBe(50);
+    expect((await fresh(cancelled.id)).startAt).toEqual(session.startAt);
+    expect(await sync().syncSession(session.id)).toBe(0);
+    expect((await fresh(booking.id)).version).toBe(followed.version);
+    const event = await db.domainEvent.findFirstOrThrow({
+      where: { subjectId: booking.id, type: 'booking.rescheduled' },
+    });
+    expect(event.data).toMatchObject({ origin: 'SESSION' });
+  });
+
+  it('a cancelled session cancels its bookings with the reason', async () => {
+    const session = await openSession(12);
+    const booking = await bookManual(session.id, 1);
+    await app.get(GroupSessionCancelService).cancel(
+      locationId,
+      session.id,
+      {
+        scope: 'THIS',
+        reason: 'Тренер заболел',
+        expectedVersion: session.version,
+      } as never,
+      actor,
+    );
+    expect(await sync().syncSession(session.id)).toBe(1);
+    expect(await fresh(booking.id)).toMatchObject({
+      status: 'CANCELLED',
+      cancellationReason: 'Тренер заболел',
+      cancellationInitiator: 'SALON',
+    });
+    expect(await sync().syncSession(session.id)).toBe(0);
+    await expect(
+      app
+        .get(BookingLifecycleService)
+        .updateStatus(await fresh(booking.id), actor, {
+          status: BookingStatus.CONFIRMED,
+        }),
+    ).rejects.toMatchObject({ errorCode: 'GROUP_SESSION_CLOSED' });
+  });
+
+  it('the general edit leaves time and staff to the session and keeps one booking per client', async () => {
+    const session = await openSession(12);
+    const bookings = app.get(BookingsFacade);
+    const first = await bookManual(session.id, 1);
+    const second = await bookManual(session.id, 1);
+    await expect(
+      bookings.update(await fresh(first.id), actor, {
+        startAt: `${date}T21:00:00`,
+      }),
+    ).rejects.toMatchObject({ errorCode: 'BOOKING_GROUP_PARTICIPANT_LOCKED' });
+    await expect(
+      bookings.update(await fresh(second.id), actor, {
+        clientId: first.clientId!,
+      }),
+    ).rejects.toMatchObject({ errorCode: 'BOOKING_GROUP_CLIENT_EXISTS' });
+    const noted = await bookings.update(await fresh(first.id), actor, {
+      notes: 'Коврик',
+    });
+    expect(noted.notes).toBe('Коврик');
   });
 });

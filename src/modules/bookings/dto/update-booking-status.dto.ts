@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { PayrollNoteField } from '../../../shared/decorators/payroll-note-field.decorator.js';
 import {
+  IsBoolean,
   IsEnum,
   IsNotEmpty,
   IsOptional,
@@ -23,6 +24,17 @@ export class UpdateBookingStatusDto {
   @IsNotEmpty()
   @MaxLength(1000)
   reason?: string;
+
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    default: false,
+    description:
+      'Bringing a cancelled participant of a group session back: over its seats, confirmed by the person after 409 GROUP_SESSION_FULL',
+  })
+  @IsOptional()
+  @IsBoolean()
+  allowOverbook?: boolean;
 
   @PayrollNoteField()
   payrollNote?: string;

@@ -25,6 +25,7 @@ function setup() {
     loyalty,
     {} as never,
     {} as never,
+    {} as never,
   );
   const write = (
     service as unknown as { certificateWrite: CertificateWrite }

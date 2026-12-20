@@ -8,4 +8,7 @@ export interface BookingBefore {
   endAt: string;
   staffIds: string[];
   serviceIds: string[];
+  /** The group session the booking takes seats in; null for a visit of its own. */
+  groupSessionId: string | null;
+  partySize: number;
 }

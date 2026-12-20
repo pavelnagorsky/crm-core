@@ -1,4 +1,8 @@
-import { ForbiddenException, HttpStatus, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  HttpStatus,
+  NotFoundException,
+} from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,9 +12,7 @@ import { BulkBookingIdsDto } from '../../dto/bulk-booking-ids.dto.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingBulkActionsService } from './booking-bulk-actions.service.js';
 
-const ids = [1, 2, 3, 4].map(
-  (n) => `00000000-0000-4000-8000-00000000000${n}`,
-);
+const ids = [1, 2, 3, 4].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
 const token = { locationMemberships: [], brandMemberships: [] } as never;
 
 function setup(statuses: Record<string, BookingStatus | 'missing'>) {
@@ -27,17 +29,20 @@ function setup(statuses: Record<string, BookingStatus | 'missing'>) {
   const access = {
     assertStatusChange: vi.fn().mockResolvedValue(undefined),
     assertCancel: vi.fn().mockResolvedValue(undefined),
+    assertManageParticipant: vi.fn().mockResolvedValue('own-staff'),
   };
   const lifecycle = {
     updateStatus: vi.fn().mockResolvedValue(undefined),
     cancel: vi.fn().mockResolvedValue(undefined),
   };
+  const payment = { pay: vi.fn().mockResolvedValue(undefined) };
   const service = new BookingBulkActionsService(
     read as never,
     access as never,
     lifecycle as never,
+    payment as never,
   );
-  return { service, access, lifecycle };
+  return { service, access, lifecycle, payment };
 }
 
 describe('BookingBulkActionsService', () => {
@@ -57,13 +62,59 @@ describe('BookingBulkActionsService', () => {
     expect(lifecycle.updateStatus).toHaveBeenCalledTimes(2);
   });
 
+  it('completes the visits that wait and skips cancelled and missed ones', async () => {
+    const { service, lifecycle } = setup({
+      [ids[0]]: BookingStatus.CONFIRMED,
+      [ids[1]]: BookingStatus.COMPLETED,
+      [ids[2]]: BookingStatus.CANCELLED,
+      [ids[3]]: BookingStatus.NO_SHOW,
+    });
+    const result = await service.complete('loc', ids, token);
+    expect(result.done).toEqual([ids[0], ids[1]]);
+    const reason = ErrorCode.BOOKING_CANNOT_COMPLETE.code;
+    expect(result.skipped).toEqual([
+      { id: ids[2], reason },
+      { id: ids[3], reason },
+    ]);
+    expect(lifecycle.updateStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('pays every visit with its own key and only when it has no payment', async () => {
+    const { service, payment } = setup({
+      [ids[0]]: BookingStatus.COMPLETED,
+      [ids[1]]: BookingStatus.COMPLETED,
+    });
+    payment.pay.mockRejectedValueOnce(
+      new AppException(ErrorCode.PAYMENT_ALREADY_RECORDED, HttpStatus.CONFLICT),
+    );
+    const result = await service.pay(
+      'loc',
+      { bookingIds: [ids[0], ids[1]], method: 'CASH', idempotencyKey: 'key' },
+      token,
+    );
+    expect(result).toEqual({
+      done: [ids[1]],
+      skipped: [
+        { id: ids[0], reason: ErrorCode.PAYMENT_ALREADY_RECORDED.code },
+      ],
+    });
+    expect(payment.pay.mock.calls.map((call) => call[1])).toMatchObject([
+      { expectNoPayment: true, idempotencyKey: `key:${ids[0]}` },
+      { expectNoPayment: true, idempotencyKey: `key:${ids[1]}` },
+    ]);
+    expect(payment.pay.mock.calls[0].slice(3)).toEqual([false, 'own-staff']);
+  });
+
   it('keeps going after a failed booking', async () => {
     const { service, lifecycle } = setup({
       [ids[0]]: BookingStatus.PENDING,
       [ids[1]]: BookingStatus.PENDING,
     });
     lifecycle.cancel.mockRejectedValueOnce(
-      new AppException(ErrorCode.BOOKING_ALREADY_CANCELLED, HttpStatus.CONFLICT),
+      new AppException(
+        ErrorCode.BOOKING_ALREADY_CANCELLED,
+        HttpStatus.CONFLICT,
+      ),
     );
     const result = await service.cancel(
       'loc',

@@ -1,4 +1,10 @@
-import { BookingChannel, BookingStatus, Prisma, SmsMessageKind, StaffKind } from '@prisma/client';
+import {
+  BookingChannel,
+  BookingStatus,
+  Prisma,
+  SmsMessageKind,
+  StaffKind,
+} from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { BookingChange } from '../../bookings/enums/booking-change.enum.js';
@@ -24,6 +30,8 @@ const BEFORE = {
   endAt: '2026-12-05T11:00:00.000Z',
   staffIds: ['s1'],
   serviceIds: ['sv1'],
+  groupSessionId: null,
+  partySize: 1,
 };
 
 const AFTER = {
@@ -32,6 +40,8 @@ const AFTER = {
   endAt: '2026-12-06T11:00:00.000Z',
   staffIds: ['s1'],
   serviceIds: ['sv1'],
+  groupSessionId: null,
+  partySize: 1,
   servicesTotal: '40.00',
 };
 
@@ -424,7 +434,8 @@ describe('BookingEventsSubscriber', () => {
       from: BookingStatus,
       to: BookingStatus = BookingStatus.CONFIRMED,
       role = AuditActorRole.STAFF,
-    ) => event(
+    ) =>
+      event(
         'booking.status-changed',
         { bookingId: 'b1', from, to, after: { ...AFTER, status: to } },
         role,

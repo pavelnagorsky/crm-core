@@ -355,6 +355,11 @@ export const ErrorCode = {
     code: 'BOOKING_CANNOT_CONFIRM',
     message: 'Only an upcoming pending booking can be confirmed',
   },
+  BOOKING_CANNOT_COMPLETE: {
+    code: 'BOOKING_CANNOT_COMPLETE',
+    message:
+      'A cancelled or missed visit cannot be completed together with others',
+  },
   BOOKING_LINK_NOT_FOUND: {
     code: 'BOOKING_LINK_NOT_FOUND',
     message: 'Booking link not found',

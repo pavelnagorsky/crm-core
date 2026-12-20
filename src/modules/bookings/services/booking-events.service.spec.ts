@@ -132,6 +132,8 @@ describe('Booking events', () => {
         endAt: old.endAt.toISOString(),
         staffIds: ['anna'],
         serviceIds: ['haircut'],
+        groupSessionId: null,
+        partySize: 1,
       },
       changed: [BookingChange.TIME],
       previousServicesTotal: '50.00',

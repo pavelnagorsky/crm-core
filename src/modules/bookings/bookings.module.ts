@@ -79,6 +79,12 @@ import { BookingSummaryReadService } from './services/read/booking-summary-read.
 import { BookingSetupService } from './services/setup/booking-setup.service.js';
 import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strategy.js';
 
+import { GroupParticipantsController } from './controllers/group-participants.controller.js';
+import { GroupParticipantsCron } from './services/group-participants.cron.js';
+import { GroupParticipantService } from './services/write/group-participant.service.js';
+import { GroupParticipantsSyncService } from './services/write/group-participants-sync.service.js';
+import { GroupParticipantsSubscriber } from './subscribers/group-participants.subscriber.js';
+
 @Module({
   imports: [
     BookingClientTokenModule,
@@ -112,6 +118,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingsController,
     BookingSetupController,
     BookingPaymentController,
+    GroupParticipantsController,
     BookingLinkController,
     PublicSlotsController,
   ],
@@ -123,6 +130,10 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingStore,
     VisitGuards,
     GroupSeatsService,
+    GroupParticipantService,
+    GroupParticipantsSyncService,
+    GroupParticipantsSubscriber,
+    GroupParticipantsCron,
     BookingPhoneGuardService,
     BookingPhoneCronService,
     BookingRepricingService,

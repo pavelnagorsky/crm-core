@@ -394,6 +394,8 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
               endAt: booking.endAt.toISOString(),
               staffIds: [],
               serviceIds: [],
+              groupSessionId: null,
+              partySize: 1,
               servicesTotal: '0.00',
             },
           },

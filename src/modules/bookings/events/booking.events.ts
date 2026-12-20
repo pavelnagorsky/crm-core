@@ -2,6 +2,7 @@ import { BookingStatus } from '@prisma/client';
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { BookingChange } from '../enums/booking-change.enum.js';
+import { BookingEventOrigin } from '../enums/booking-event-origin.enum.js';
 import { CancellationInitiator } from '../enums/cancellation-initiator.enum.js';
 import { AbonementReleaseRequest } from '../interfaces/abonement-release-request.interface.js';
 import { BookingAfter } from '../interfaces/booking-after.interface.js';
@@ -31,6 +32,8 @@ export const BookingRescheduled = defineDomainEvent<{
   changed: BookingChange[];
   /** Services total before the move, decimal string; for the client's price change line. */
   previousServicesTotal: string;
+  /** The booking followed its group session; absent when a person moved it. */
+  origin?: BookingEventOrigin;
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;
 }>('booking.rescheduled', 2);
@@ -48,6 +51,8 @@ export const BookingUpdated = defineDomainEvent<{
   before: BookingBefore;
   changed: BookingChange[];
   abonementRelease?: AbonementReleaseRequest['reason'];
+  /** The booking followed its group session; absent when a person changed it. */
+  origin?: BookingEventOrigin;
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;
 }>('booking.updated', 2);
@@ -70,6 +75,8 @@ export const BookingCancelled = defineDomainEvent<{
   reason: string | null;
   /** Who decided to cancel; absent in events published before it was recorded. */
   initiator?: CancellationInitiator;
+  /** The group session was cancelled; absent when a person cancelled the booking. */
+  origin?: BookingEventOrigin;
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;
 }>('booking.cancelled', 2);

@@ -15,6 +15,7 @@ import {
   editMovesBooking,
 } from '../../rules/booking-price-patches.rules.js';
 import { assertRepricingAllowed } from '../../rules/booking-repricing.rules.js';
+import { assertParticipantEdit } from '../../rules/group-participant.rules.js';
 import { completesOnPayment } from '../../rules/visit-payment-due.rules.js';
 import { BookingClientLinkService } from './booking-client-link.service.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
@@ -50,6 +51,7 @@ export class BookingChangeDraftService {
         ErrorCode.BOOKING_CUSTOM_TIME_MANUAL_ONLY,
         HttpStatus.BAD_REQUEST,
       );
+    assertParticipantEdit(old, dto);
     assertRepricingAllowed(old, dto.pricing);
     const patches = bookingPricePatches(old, dto);
     // Added, removed and resized lines are laid out first, as the update does.

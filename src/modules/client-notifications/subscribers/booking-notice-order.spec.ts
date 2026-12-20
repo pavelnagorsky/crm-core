@@ -54,6 +54,8 @@ function message(step: Step) {
         endAt: new Date(step.startAt.getTime() + 3_600_000).toISOString(),
         staffIds: [],
         serviceIds: [],
+        groupSessionId: null,
+        partySize: 1,
         servicesTotal: '45.00',
       },
     },
@@ -114,7 +116,9 @@ function scenario(options: {
     store.db as never,
     store.inbox as never,
     store.notices,
-    { profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }) } as never,
+    {
+      profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
+    } as never,
   );
   const emails = { queueCreated: vi.fn(), queueStatus: vi.fn() };
   const sms = { queueEvent: vi.fn() };
@@ -125,7 +129,9 @@ function scenario(options: {
     store.notices,
     emails as never,
     sms as never,
-    { get: vi.fn().mockResolvedValue(defaultClientNotifications('l1')) } as never,
+    {
+      get: vi.fn().mockResolvedValue(defaultClientNotifications('l1')),
+    } as never,
   );
 
   return {
@@ -148,7 +154,9 @@ function scenario(options: {
       return {
         sent: [
           ...emails.queueCreated.mock.calls.map(() => 'email:CREATED'),
-          ...emails.queueStatus.mock.calls.map((call) => `email:${String(call[2])}`),
+          ...emails.queueStatus.mock.calls.map(
+            (call) => `email:${String(call[2])}`,
+          ),
           ...sms.queueEvent.mock.calls.map((call) => `sms:${String(call[2])}`),
         ].sort(),
         known: row && {
@@ -195,8 +203,22 @@ describe('client notices do not depend on the order of events', () => {
     await expectOrderIndependent(
       scenario({
         steps: [
-          { id: 'move', type: BookingRescheduled, version: 2, status: BookingStatus.CONFIRMED, startAt: MOVED, minute: 1 },
-          { id: 'cancel', type: BookingCancelled, version: 3, status: BookingStatus.CANCELLED, startAt: MOVED, minute: 2 },
+          {
+            id: 'move',
+            type: BookingRescheduled,
+            version: 2,
+            status: BookingStatus.CONFIRMED,
+            startAt: MOVED,
+            minute: 1,
+          },
+          {
+            id: 'cancel',
+            type: BookingCancelled,
+            version: 3,
+            status: BookingStatus.CANCELLED,
+            startAt: MOVED,
+            minute: 2,
+          },
         ],
         current: booking(BookingStatus.CANCELLED, MOVED, 3),
         initial: knownRow(START, 1),
@@ -208,8 +230,22 @@ describe('client notices do not depend on the order of events', () => {
     await expectOrderIndependent(
       scenario({
         steps: [
-          { id: 'cancel', type: BookingCancelled, version: 2, status: BookingStatus.CANCELLED, startAt: START, minute: 1 },
-          { id: 'restore', type: BookingRestored, version: 3, status: BookingStatus.CONFIRMED, startAt: START, minute: 2 },
+          {
+            id: 'cancel',
+            type: BookingCancelled,
+            version: 2,
+            status: BookingStatus.CANCELLED,
+            startAt: START,
+            minute: 1,
+          },
+          {
+            id: 'restore',
+            type: BookingRestored,
+            version: 3,
+            status: BookingStatus.CONFIRMED,
+            startAt: START,
+            minute: 2,
+          },
         ],
         current: booking(BookingStatus.CONFIRMED, START, 3),
         initial: knownRow(START, 1),
@@ -221,8 +257,22 @@ describe('client notices do not depend on the order of events', () => {
     await expectOrderIndependent(
       scenario({
         steps: [
-          { id: 'create', type: BookingCreated, version: 1, status: BookingStatus.CONFIRMED, startAt: START, minute: 1 },
-          { id: 'move', type: BookingRescheduled, version: 2, status: BookingStatus.CONFIRMED, startAt: MOVED, minute: 2 },
+          {
+            id: 'create',
+            type: BookingCreated,
+            version: 1,
+            status: BookingStatus.CONFIRMED,
+            startAt: START,
+            minute: 1,
+          },
+          {
+            id: 'move',
+            type: BookingRescheduled,
+            version: 2,
+            status: BookingStatus.CONFIRMED,
+            startAt: MOVED,
+            minute: 2,
+          },
         ],
         current: booking(BookingStatus.CONFIRMED, MOVED, 2),
       }),
@@ -233,8 +283,23 @@ describe('client notices do not depend on the order of events', () => {
     await expectOrderIndependent(
       scenario({
         steps: [
-          { id: 'client-move', type: BookingRescheduled, version: 2, role: AuditActorRole.CLIENT, status: BookingStatus.CONFIRMED, startAt: MOVED, minute: 1 },
-          { id: 'staff-move', type: BookingRescheduled, version: 3, status: BookingStatus.CONFIRMED, startAt: MOVED_AGAIN, minute: 2 },
+          {
+            id: 'client-move',
+            type: BookingRescheduled,
+            version: 2,
+            role: AuditActorRole.CLIENT,
+            status: BookingStatus.CONFIRMED,
+            startAt: MOVED,
+            minute: 1,
+          },
+          {
+            id: 'staff-move',
+            type: BookingRescheduled,
+            version: 3,
+            status: BookingStatus.CONFIRMED,
+            startAt: MOVED_AGAIN,
+            minute: 2,
+          },
         ],
         current: booking(BookingStatus.CONFIRMED, MOVED_AGAIN, 3),
         initial: knownRow(START, 1),
@@ -246,10 +311,30 @@ describe('client notices do not depend on the order of events', () => {
     await expectOrderIndependent(
       scenario({
         steps: [
-          { id: 'online', type: BookingCreated, version: 1, role: AuditActorRole.CLIENT, status: BookingStatus.CONFIRMED, startAt: START, minute: 1 },
-          { id: 'staff-move', type: BookingRescheduled, version: 2, status: BookingStatus.CONFIRMED, startAt: MOVED, minute: 2 },
+          {
+            id: 'online',
+            type: BookingCreated,
+            version: 1,
+            role: AuditActorRole.CLIENT,
+            status: BookingStatus.CONFIRMED,
+            startAt: START,
+            minute: 1,
+          },
+          {
+            id: 'staff-move',
+            type: BookingRescheduled,
+            version: 2,
+            status: BookingStatus.CONFIRMED,
+            startAt: MOVED,
+            minute: 2,
+          },
         ],
-        current: booking(BookingStatus.CONFIRMED, MOVED, 2, BookingChannel.PUBLIC_PAGE),
+        current: booking(
+          BookingStatus.CONFIRMED,
+          MOVED,
+          2,
+          BookingChannel.PUBLIC_PAGE,
+        ),
       }),
     );
   });

@@ -23,6 +23,7 @@ import { DomainEventAudit } from '../../domain-events/interfaces/domain-event-au
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../location/services/location.service.js';
+import { BookingEventOrigin } from '../enums/booking-event-origin.enum.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { CancellationInitiator } from '../enums/cancellation-initiator.enum.js';
 import {
@@ -117,6 +118,7 @@ export class BookingEventsService {
     updated: BookingWithItems,
     actor: AuditActor,
     payrollNote: string | null = null,
+    origin?: BookingEventOrigin,
   ): Promise<void> {
     const changed = bookingChanges(old, updated);
     if (changed.length === 0) return;
@@ -166,6 +168,7 @@ export class BookingEventsService {
           before,
           changed,
           previousServicesTotal: servicesTotal(old.items).toFixed(2),
+          ...(origin && { origin }),
           ...noteOf(payrollNote),
         },
         audit,
@@ -176,7 +179,13 @@ export class BookingEventsService {
         old,
         actor,
         BookingUpdated,
-        { bookingId: old.id, before, changed, ...noteOf(payrollNote) },
+        {
+          bookingId: old.id,
+          before,
+          changed,
+          ...(origin && { origin }),
+          ...noteOf(payrollNote),
+        },
         audit,
       );
   }
@@ -325,6 +334,7 @@ export class BookingEventsService {
     removedDraftProductItems: Record<string, unknown>[],
     payrollNote: string | null = null,
     initiator?: CancellationInitiator,
+    origin?: BookingEventOrigin,
   ): Promise<void> {
     return this.publish(
       tx,
@@ -336,6 +346,7 @@ export class BookingEventsService {
         before: toBookingBefore(old),
         reason,
         ...(initiator ? { initiator } : {}),
+        ...(origin && { origin }),
         ...noteOf(payrollNote),
       },
       this.audit(old, AuditEvent.BOOKING_CANCELLED, AuditActionType.MODIFY, {

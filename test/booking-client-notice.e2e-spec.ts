@@ -117,7 +117,7 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
     });
     const booking = await tx.booking.create({
       data: {
-          number: Math.floor(Math.random() * 1000000000) + 1,
+        number: Math.floor(Math.random() * 1000000000) + 1,
         locationId: location.id,
         startAt: A,
         endAt: new Date(A.getTime() + HOUR),
@@ -158,6 +158,8 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
             endAt: written.endAt.toISOString(),
             staffIds: [],
             serviceIds: [],
+            groupSessionId: null,
+            partySize: 1,
             servicesTotal: '40.00',
           },
         } as unknown as T,
@@ -170,6 +172,8 @@ describe.skipIf(!url)('Client notice of staff changes', () => {
       endAt: new Date(startAt.getTime() + HOUR).toISOString(),
       staffIds: [],
       serviceIds: [],
+      groupSessionId: null,
+      partySize: 1,
     });
 
     /** What bookings do: the write, then its event; the scheduler handles it at once. */

@@ -96,6 +96,7 @@ function lifecycleSetup(stored: BookingWithItems) {
     { assertRestorable: vi.fn() } as never,
     { paidAmount: vi.fn() } as never,
     new BookingStatusStepWriter(),
+    {} as never,
   );
   const steps = () =>
     tx.bookingStatusStep.create.mock.calls.map(
@@ -286,6 +287,13 @@ describe('Every bookings path publishes an event', () => {
         'certificate code',
         { certificateCode: 'ABC1234' },
         BookingChange.CERTIFICATE,
+        BookingUpdated,
+        false,
+      ],
+      [
+        'another group session at the same time',
+        { groupSessionId: 'session-2' },
+        BookingChange.GROUP_SESSION,
         BookingUpdated,
         false,
       ],

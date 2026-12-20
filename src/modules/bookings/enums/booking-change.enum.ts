@@ -19,6 +19,8 @@ export enum BookingChange {
   ABONEMENT = 'abonement',
   PROMO_CODE = 'promoCode',
   CERTIFICATE = 'certificate',
+  /** A participant moved to another group session. */
+  GROUP_SESSION = 'groupSession',
   /** The booking moved to another client (or became anonymous). */
   CLIENT = 'client',
   /** The client contact snapshot: name, phone, email. */

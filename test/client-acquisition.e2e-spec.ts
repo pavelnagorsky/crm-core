@@ -37,6 +37,8 @@ const before = {
   endAt: '2026-12-10T11:00:00.000Z',
   staffIds: [],
   serviceIds: [],
+  groupSessionId: null,
+  partySize: 1,
 };
 
 describe.skipIf(!url)('Client acquisition projection on PostgreSQL', () => {
@@ -81,7 +83,11 @@ describe.skipIf(!url)('Client acquisition projection on PostgreSQL', () => {
     const publisher = new DomainEventPublisher({} as never);
     const subscriber = new ClientAcquisitionSubscriber(
       inTx,
-      new ClientsService(inTx, publisher, new ClientAcquisitionReadService(inTx)),
+      new ClientsService(
+        inTx,
+        publisher,
+        new ClientAcquisitionReadService(inTx),
+      ),
       new ClientAcquisitionReadService(inTx),
     );
     const bus = new DomainEventTestBus(tx, [subscriber]);
@@ -375,7 +381,12 @@ describe.skipIf(!url)('Client acquisition projection on PostgreSQL', () => {
       const anna = await client();
       const olga = await client();
       const maria = await client();
-      await booking(maria.id, '2026-11-01T09:00:00Z', TrafficSource.REFERRAL, anna.id);
+      await booking(
+        maria.id,
+        '2026-11-01T09:00:00Z',
+        TrafficSource.REFERRAL,
+        anna.id,
+      );
       await bus.drain();
       expect(
         await tx.client.findUniqueOrThrow({
@@ -385,9 +396,17 @@ describe.skipIf(!url)('Client acquisition projection on PostgreSQL', () => {
       ).toEqual({ referredById: anna.id, referralRewardState: 'PENDING' });
 
       // A later booking with another referrer does not move it.
-      await booking(maria.id, '2026-11-05T09:00:00Z', TrafficSource.REFERRAL, olga.id);
+      await booking(
+        maria.id,
+        '2026-11-05T09:00:00Z',
+        TrafficSource.REFERRAL,
+        olga.id,
+      );
       await bus.drain();
-      expect((await tx.client.findUniqueOrThrow({ where: { id: maria.id } })).referredById).toBe(anna.id);
+      expect(
+        (await tx.client.findUniqueOrThrow({ where: { id: maria.id } }))
+          .referredById,
+      ).toBe(anna.id);
     });
   });
 });

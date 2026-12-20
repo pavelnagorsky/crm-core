@@ -29,9 +29,14 @@ import {
 import { BookingPaymentService } from './booking-payment.service.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
+import { GroupSeatsService } from './group-seats.service.js';
 import { VisitGuards } from './visit-guards.service.js';
 import { BookingCompositionService } from '../booking-composition.service.js';
 import { assertRepricingAllowed } from '../../rules/booking-repricing.rules.js';
+import {
+  assertParticipantEdit,
+  isSessionParticipant,
+} from '../../rules/group-participant.rules.js';
 import { editsComposition } from '../../rules/booking-composition.rules.js';
 import {
   bookingPricePatches,
@@ -57,6 +62,7 @@ export class BookingMutationService {
     private readonly loyalty: LoyaltyFacade,
     private readonly guards: VisitGuards,
     private readonly composition: BookingCompositionService,
+    private readonly seats: GroupSeatsService,
   ) {}
 
   async update(
@@ -71,6 +77,7 @@ export class BookingMutationService {
         ErrorCode.BOOKING_CUSTOM_TIME_MANUAL_ONLY,
         HttpStatus.BAD_REQUEST,
       );
+    assertParticipantEdit(old, dto);
     assertRepricingAllowed(old, dto.pricing);
 
     const trafficWrite = this.trafficWrite(old, dto);
@@ -139,8 +146,16 @@ export class BookingMutationService {
       ...(composition && { partySize: partySizeOf(composition.items) }),
     } satisfies Prisma.BookingUpdateInput;
 
-    // Lock order (CLAUDE.md): payment key, limited promotions and abonements, the booking, the
-    // staff-day slots of a move. A deadlock retry runs it all again: nothing is kept between runs.
+    // Another client of a participant must not be in the session yet: checked under its lock.
+    const seatedIn =
+      clientDraft &&
+      isSessionParticipant(old) &&
+      old.status !== BookingStatus.CANCELLED
+        ? old.groupSessionId
+        : null;
+
+    // Lock order (CLAUDE.md): payment key, limited promotions and abonements, the group session, the
+    // booking, the staff-day slots of a move. A deadlock retry runs it all again: nothing is kept between runs.
     return withTransactionRetry('booking.update', () =>
       this.db.$transaction(
         async (tx) => {
@@ -149,6 +164,7 @@ export class BookingMutationService {
             : null;
           // The promotions the new layers use still have room, counted under their lock.
           await this.repricing.holdLimits(tx, old, repricing);
+          if (seatedIn) await this.seats.lock(tx, seatedIn);
           await this.write.lockUnchangedBooking(tx, old);
           const schedule = move
             ? await this.reschedule.applyMove(tx, old, move)
@@ -162,6 +178,13 @@ export class BookingMutationService {
                 ),
               )
             : clientDraft;
+          if (seatedIn)
+            await this.seats.assertClientFree(
+              tx,
+              seatedIn,
+              link?.clientId ?? null,
+              old.id,
+            );
           const updated = await tx.booking.update({
             where: { id: old.id },
             data: {

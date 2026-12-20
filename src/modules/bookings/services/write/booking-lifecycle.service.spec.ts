@@ -74,6 +74,7 @@ function setup() {
     reschedule as never,
     payments as never,
     new BookingStatusStepWriter(),
+    {} as never,
   );
   return {
     old,
