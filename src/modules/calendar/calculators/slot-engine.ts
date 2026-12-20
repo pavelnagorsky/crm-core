@@ -8,7 +8,9 @@ import { CalendarSlotStart } from '../interfaces/calendar-slot-start.interface.j
 import { Interval } from '../interfaces/calendar-types.interface.js';
 import { LineTiming } from '../interfaces/line-timing.interface.js';
 import { SlotConflict } from '../interfaces/slot-conflict.interface.js';
+import { StaffTimeItem } from '../interfaces/staff-time-item.interface.js';
 import { SlotStartRequest } from '../interfaces/slot-start-request.interface.js';
+import { DayBounds } from './day-bounds.js';
 import { assignStaff } from '../rules/assign-staff.js';
 import { hasStaffOverlap } from '../rules/has-staff-overlap.js';
 import { stageLayout } from '../rules/stage-layout.js';
@@ -227,6 +229,52 @@ export class SlotEngine {
           end: serviceEnd,
         });
     }
+    conflicts.push(...this.busyDuring(window, staffId, date, start, end));
+    conflicts.sort((a, b) => a.start - b.start || a.end - b.end);
+    return { conflict: conflicts[0] ?? null, end };
+  }
+
+  /**
+   * What takes the staff member's time in [startAt, endAt), or null. The shift does not matter:
+   * a group session is working time by itself (docs/companies-groups-tech.md, 4.2).
+   */
+  busyReason(
+    window: AvailabilityWindow,
+    item: StaffTimeItem,
+    timezone: string,
+  ): SlotConflictReason | null {
+    const bounds = new DayBounds(timezone);
+    const dates = new Set(
+      TimeUtils.enumerateDates(
+        TimeUtils.zonedDateStr(item.startAt, timezone),
+        TimeUtils.zonedDateStr(item.endAt, timezone),
+      ),
+    );
+    for (const { date, interval } of bounds.pieces(
+      item.startAt,
+      item.endAt,
+      dates,
+    )) {
+      const [first] = this.busyDuring(
+        window,
+        item.staffId,
+        date,
+        interval.start,
+        interval.end,
+      ).sort((a, b) => a.start - b.start);
+      if (first) return first.reason;
+    }
+    return null;
+  }
+
+  /** Visits, group sessions and blocks of a staff member that overlap [start, end) of the date. */
+  private busyDuring(
+    window: AvailabilityWindow,
+    staffId: string,
+    date: string,
+    start: number,
+    end: number,
+  ): SlotConflict[] {
     const overlapping = (
       intervals: Map<string, Map<string, Interval[]>>,
       reason: SlotConflictReason,
@@ -234,13 +282,11 @@ export class SlotEngine {
       (intervals.get(staffId)?.get(date) ?? [])
         .filter((interval) => start < interval.end && end > interval.start)
         .map((interval) => ({ reason, ...interval }));
-    conflicts.push(
+    return [
       ...overlapping(window.bookings, SlotConflictReason.BOOKING),
       ...overlapping(window.sessions, SlotConflictReason.GROUP_SESSION),
       ...overlapping(window.blocks, SlotConflictReason.BLOCK),
-    );
-    conflicts.sort((a, b) => a.start - b.start || a.end - b.end);
-    return { conflict: conflicts[0] ?? null, end };
+    ];
   }
 
   private staffDay(

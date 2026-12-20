@@ -22,6 +22,8 @@ import { CalendarSlotSelection } from '../../interfaces/calendar-slot-selection.
 import { LinePlacement } from '../../interfaces/line-placement.interface.js';
 import { LineTiming } from '../../interfaces/line-timing.interface.js';
 import { PublicSlotRange } from '../../interfaces/public-slot-range.interface.js';
+import { StaffTimeConflict } from '../../interfaces/staff-time-conflict.interface.js';
+import { StaffTimeItem } from '../../interfaces/staff-time-item.interface.js';
 import { SlotCheckItem } from '../../interfaces/slot-check-item.interface.js';
 import { SlotCheckResult } from '../../interfaces/slot-check-result.interface.js';
 import { assignStaff } from '../../rules/assign-staff.js';
@@ -399,6 +401,39 @@ export class CalendarAvailabilityService {
           ),
       ) ?? null
     );
+  }
+
+  /**
+   * Items whose staff member is busy with a visit, another group session or a block; their shift
+   * is not asked for. One read for the whole range. With `tx`: under the staff-day locks.
+   */
+  async staffTimeConflicts<T extends StaffTimeItem>(
+    locationId: string,
+    items: readonly T[],
+    timezone: string,
+    options: {
+      excludeSessionIds?: readonly string[];
+      tx?: Prisma.TransactionClient;
+    } = {},
+  ): Promise<StaffTimeConflict<T>[]> {
+    if (items.length === 0) return [];
+    const dates = items
+      .flatMap((item) => [item.startAt, item.endAt])
+      .map((instant) => TimeUtils.zonedDateStr(instant, timezone))
+      .sort();
+    const window = await this.loader.load({
+      locationId,
+      timezone,
+      staffIds: [...new Set(items.map((item) => item.staffId))],
+      from: dates[0],
+      to: dates[dates.length - 1],
+      excludeSessionIds: options.excludeSessionIds,
+      tx: options.tx,
+    });
+    return items.flatMap((item) => {
+      const reason = this.engine.busyReason(window, item, timezone);
+      return reason ? [{ item, reason }] : [];
+    });
   }
 
   private async collectRescheduleSlots(

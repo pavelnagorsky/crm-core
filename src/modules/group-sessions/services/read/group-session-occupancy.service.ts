@@ -26,6 +26,9 @@ export class GroupSessionOccupancyService {
         // (staffId, endAt) index: only sessions that end after the range starts are scanned.
         endAt: { gt: query.startAt },
         startAt: { lt: query.endAt },
+        ...(query.excludeSessionIds?.length
+          ? { id: { notIn: [...query.excludeSessionIds] } }
+          : {}),
       },
       select: { id: true, staffId: true, startAt: true, endAt: true },
     });

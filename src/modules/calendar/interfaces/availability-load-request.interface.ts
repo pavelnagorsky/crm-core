@@ -19,4 +19,6 @@ export interface AvailabilityLoadRequest {
    * day for a few staff needs one query, not the location settings plus the cached window.
    */
   freshShifts?: boolean;
+  /** Group sessions being moved: they do not block themselves. */
+  excludeSessionIds?: readonly string[];
 }

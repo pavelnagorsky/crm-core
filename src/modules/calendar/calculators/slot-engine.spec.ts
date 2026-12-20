@@ -238,6 +238,30 @@ describe('SlotEngine conflict', () => {
     expect(engine.conflict(led, 'anna', date, 780, line(60)).conflict).toBeNull();
   });
 
+  it('finds what takes the time of a group session, with or without a shift', () => {
+    const held = windowOf(
+      [],
+      busy(['anna', 720, 780]),
+      busy(['boris', 720, 780]),
+      busy(['vera', 720, 780]),
+    );
+    const at = (staffId: string, from: string, to: string) =>
+      engine.busyReason(
+        held,
+        {
+          staffId,
+          startAt: TimeUtils.localToUtc(`${date}T${from}:00`, 'Europe/Minsk'),
+          endAt: TimeUtils.localToUtc(`${date}T${to}:00`, 'Europe/Minsk'),
+        },
+        'Europe/Minsk',
+      );
+    expect(at('anna', '12:30', '13:30')).toBe(SlotConflictReason.BOOKING);
+    expect(at('boris', '11:30', '12:30')).toBe(SlotConflictReason.BLOCK);
+    expect(at('vera', '11:00', '14:00')).toBe(SlotConflictReason.GROUP_SESSION);
+    expect(at('anna', '11:00', '12:00')).toBeNull();
+    expect(at('anna', '13:00', '14:00')).toBeNull();
+  });
+
   it('cuts the buffer at the shift end: only the service must fit in the shift', () => {
     // 16:00-18:00 with a 10 minute cleanup ends at 18:00, the end of the shift.
     expect(engine.conflict(window, 'anna', date, 960, line(120, 10))).toEqual({

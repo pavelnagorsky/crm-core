@@ -18,6 +18,8 @@ import { LineTiming } from './interfaces/line-timing.interface.js';
 import { CalendarRescheduleItem } from './interfaces/calendar-reschedule-item.interface.js';
 import { CalendarSlotOffers } from './interfaces/calendar-slot-offers.interface.js';
 import { PublicSlotRange } from './interfaces/public-slot-range.interface.js';
+import { StaffTimeConflict } from './interfaces/staff-time-conflict.interface.js';
+import { StaffTimeItem } from './interfaces/staff-time-item.interface.js';
 import { SlotCheckItem } from './interfaces/slot-check-item.interface.js';
 import { CalendarAvailabilityService } from './services/availability/calendar-availability.service.js';
 import { CalendarEventService } from './services/events/calendar-event.service.js';
@@ -210,6 +212,24 @@ export class CalendarFacade {
       items,
       timezone,
       tx,
+    );
+  }
+
+  /** Group sessions whose staff member is busy with a visit, another session or a block. */
+  staffTimeConflicts<T extends StaffTimeItem>(
+    locationId: string,
+    items: readonly T[],
+    timezone: string,
+    options?: {
+      excludeSessionIds?: readonly string[];
+      tx?: Prisma.TransactionClient;
+    },
+  ): Promise<StaffTimeConflict<T>[]> {
+    return this.availability.staffTimeConflicts(
+      locationId,
+      items,
+      timezone,
+      options,
     );
   }
 }

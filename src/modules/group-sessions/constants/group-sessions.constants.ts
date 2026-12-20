@@ -1,0 +1,5 @@
+/** Sessions of a series exist this many days ahead; the nightly generator adds the rest. */
+export const GROUP_SERIES_HORIZON_DAYS = 84;
+
+/** Seats of a session at most (CHECK GroupSession_seats_check). */
+export const GROUP_SESSION_SEATS_MAX = 200;

@@ -64,7 +64,13 @@ export class AvailabilityLoader {
         tx,
       ),
       this.groupSessions.listHeld(
-        { locationId, staffIds: ids, startAt, endAt },
+        {
+          locationId,
+          staffIds: ids,
+          startAt,
+          endAt,
+          excludeSessionIds: request.excludeSessionIds,
+        },
         tx,
       ),
     ]);
