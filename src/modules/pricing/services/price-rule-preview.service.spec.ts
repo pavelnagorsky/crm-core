@@ -118,6 +118,7 @@ describe('PriceRulePreviewService', () => {
         serviceId: 'cut',
         serviceTitle: 'Haircut',
         levelName: 'Standard',
+        minutes: null,
         before: 6000,
         raw: 6600,
         after: 6600,
@@ -127,6 +128,7 @@ describe('PriceRulePreviewService', () => {
         serviceId: 'cut',
         serviceTitle: 'Haircut',
         levelName: 'Top',
+        minutes: null,
         before: 8000,
         raw: 8800,
         after: 8800,
@@ -136,6 +138,7 @@ describe('PriceRulePreviewService', () => {
         serviceId: 'color',
         serviceTitle: 'Color',
         levelName: 'Standard',
+        minutes: null,
         before: 9000,
         raw: 9900,
         after: 9900,
@@ -177,6 +180,7 @@ describe('PriceRulePreviewService', () => {
         serviceId: 'wash',
         serviceTitle: 'Wash',
         levelName: 'Standard',
+        minutes: null,
         before: 1500,
         raw: 1650,
         after: 1700,
@@ -359,18 +363,16 @@ describe('PriceRulePreviewService', () => {
           listPrice: new Prisma.Decimal('60.00'),
         },
       ]);
-      const preview = await service.preview(
-        'location',
-        request(promo()),
-        NOW,
-        { loadMatchItems: loader },
-      );
+      const preview = await service.preview('location', request(promo()), NOW, {
+        loadMatchItems: loader,
+      });
       expect(preview.nextDate).toBe('2026-11-23');
       // Client and total conditions are left out of the example: 60.00 - 15% = 51.00.
       expect(preview.examples[0]).toEqual({
         serviceId: 'cut',
         serviceTitle: 'Haircut',
         levelName: 'Standard',
+        minutes: null,
         before: 6000,
         raw: 5100,
         after: 5100,
@@ -397,6 +399,50 @@ describe('PriceRulePreviewService', () => {
       );
       expect(preview.matches30d?.bookingsCount).toBe(1);
       expect(preview.matches30d?.discount.toFixed(2)).toBe('9.00');
+    });
+
+    it('prices an hourly service for the length the promotion starts from', async () => {
+      const FIXED = { status: 'ACTIVE', categoryId: null, durationMinutes: 60 };
+      snapshots.load.mockResolvedValue(
+        pricingSnapshot({
+          services: { cut: 6000, pool: 2500 },
+          hourly: { pool: 60 },
+          roundingStep: 100,
+        }),
+      );
+      serviceCatalog.loadCatalogSnapshot.mockResolvedValue({
+        services: [
+          { ...FIXED, id: 'cut', title: 'Haircut', durationMode: 'FIXED' },
+          {
+            ...FIXED,
+            id: 'pool',
+            title: 'Pool',
+            durationMode: 'RANGE',
+            durationMinMinutes: 60,
+            durationMaxMinutes: 180,
+            durationStepMinutes: 30,
+          },
+        ],
+        bundles: [],
+      });
+      const preview = await service.preview(
+        'location',
+        request(promo({ intervals: undefined, minDurationMinutes: 180 })),
+        NOW,
+      );
+      // 3 hours by 25.00 = 75.00, 63.75 after the discount is rounded down; a haircut is too short.
+      expect(preview.examples).toEqual([
+        {
+          serviceId: 'pool',
+          serviceTitle: 'Pool',
+          levelName: null,
+          minutes: 180,
+          before: 7500,
+          raw: 6300,
+          after: 6300,
+          amount: 1200,
+        },
+      ]);
     });
 
     it('lists an enabled promotion that meets it', async () => {
@@ -439,9 +485,7 @@ describe('PriceRulePreviewService', () => {
       const productPromo = (over: Partial<PriceRuleInputDto> = {}) =>
         promo({
           appliesToAllServices: false,
-          targets: [
-            { type: PriceRuleTargetType.PRODUCT_CATEGORY, id: 'care' },
-          ],
+          targets: [{ type: PriceRuleTargetType.PRODUCT_CATEGORY, id: 'care' }],
           channels: [PromotionChannel.ADMIN],
           clientFilter: PromotionClientFilter.ANY,
           minVisitTotal: null,
@@ -484,7 +528,8 @@ describe('PriceRulePreviewService', () => {
             before: example.before.toFixed(2),
             after: example.after.toFixed(2),
             amount: example.amount.toFixed(2),
-            lastPurchaseUnitCost: example.lastPurchaseUnitCost?.toFixed(2) ?? null,
+            lastPurchaseUnitCost:
+              example.lastPurchaseUnitCost?.toFixed(2) ?? null,
           })),
         ).toEqual([
           {
@@ -528,7 +573,9 @@ describe('PriceRulePreviewService', () => {
           {
             loadPurchaseCosts: vi
               .fn()
-              .mockResolvedValue(new Map([['pl-mask', new Prisma.Decimal('9')]])),
+              .mockResolvedValue(
+                new Map([['pl-mask', new Prisma.Decimal('9')]]),
+              ),
           },
         );
         expect(preview.belowCostCount).toBe(1);
@@ -584,7 +631,10 @@ describe('PriceRulePreviewService', () => {
           'location',
           request(productPromo()),
           NOW,
-          { loadMatchItems: vi.fn().mockResolvedValue([]), loadSaleLines: saleLines },
+          {
+            loadMatchItems: vi.fn().mockResolvedValue([]),
+            loadSaleLines: saleLines,
+          },
         );
         expect(saleLines).toHaveBeenCalledWith(
           new Date('2026-10-24T10:00:00.000Z'),
@@ -598,7 +648,11 @@ describe('PriceRulePreviewService', () => {
       });
 
       it('a surcharge has no product part', async () => {
-        const preview = await service.preview('location', request(input()), NOW);
+        const preview = await service.preview(
+          'location',
+          request(input()),
+          NOW,
+        );
         expect(preview).toMatchObject({
           productCount: 0,
           totalProductCount: 4,

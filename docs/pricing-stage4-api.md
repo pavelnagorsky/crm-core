@@ -161,7 +161,7 @@ PriceRuleInputDto + { kind (по умолчанию SURCHARGE), scenario?, publi
 - `GET price-rules/summary?kind=PROMOTION` -> `{ activeCount, scheduledCount, nextStartDate: string | null,
   revenue30d, revenuePrev30d, discount30d, bookings30d, newClients30d }` (карточки над списком).
 - `POST price-rules/preview` для акции -> `{ status, nextDate, conditions: string[], serviceCount,
-  totalServiceCount, examples: [{ serviceId, serviceTitle, levelName, before, after, amount }],
+  totalServiceCount, examples: [{ serviceId, serviceTitle, levelName, minutes, before, after, amount }],
   overlaps: [{ ruleId, name, publicName, valueType, value, example: string }],
   matches30d: { bookingsCount, discount } }`. `overlaps` - включённые акции, у которых пересекаются услуги,
   каналы, мастера и время; `example` - короткий текст пересечения: общая услуга («Все услуги»,

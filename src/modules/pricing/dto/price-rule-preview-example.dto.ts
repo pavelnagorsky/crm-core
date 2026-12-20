@@ -18,6 +18,15 @@ export class PriceRulePreviewExampleDto {
   })
   levelName: string | null;
 
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 180,
+    description:
+      'Hourly service: the length the prices are for, minutes (the usual one, or the shortest a promotion with minDurationMinutes takes). Null - the price of a visit.',
+  })
+  minutes: number | null;
+
   @ApiPrice({
     description: 'Price before the surcharges; for a promotion the list price.',
   })
@@ -42,6 +51,7 @@ export class PriceRulePreviewExampleDto {
     dto.serviceId = example.serviceId;
     dto.serviceTitle = example.serviceTitle;
     dto.levelName = example.levelName;
+    dto.minutes = example.minutes;
     dto.before = minorToApi(example.before);
     dto.raw = minorToApi(example.raw);
     dto.after = minorToApi(example.after);

@@ -36,6 +36,7 @@ import { PriceBook } from '../engine/price-book.js';
 import { PriceRulePreviewRequestDto } from '../dto/price-rule-preview-request.dto.js';
 import { PriceRulePreview } from '../interfaces/price-rule-preview.interface.js';
 import { PriceRulePreviewExample } from '../interfaces/price-rule-preview-example.interface.js';
+import { PriceRulePreviewExampleService } from '../interfaces/price-rule-preview-example-service.interface.js';
 import { PriceRulePreviewExampleRow } from '../interfaces/price-rule-preview-example-row.interface.js';
 import { PriceRulePreviewReplaced } from '../interfaces/price-rule-preview-replaced.interface.js';
 import { PriceRulePreviewContext } from '../interfaces/price-rule-preview-context.interface.js';
@@ -51,6 +52,7 @@ import {
   DRAFT_PRICE_RULE_ID,
   draftPriceRuleRecord,
 } from '../rules/price-rule-draft.rules.js';
+import { exampleDuration } from '../rules/price-rule-example.rules.js';
 import { toPricingRuleEntry } from '../rules/price-rule-entry.rules.js';
 import {
   findHolidayConflicts,
@@ -139,12 +141,7 @@ export class PriceRulePreviewService {
       others: live.filter((item) => item.id !== draft.id),
       snapshot,
       catalog,
-      titles: new Map(
-        this.activeServices(catalog).map((service) => [
-          service.id,
-          service.title,
-        ]),
-      ),
+      exampleServices: this.exampleServices(catalog, draft),
       today,
       nextDate: nextRuleDate(entry, today),
       now,
@@ -198,7 +195,7 @@ export class PriceRulePreviewService {
       entry,
       others,
       snapshot,
-      titles,
+      exampleServices,
       nextDate,
     }: PriceRulePreviewContext,
     base: PreviewBase,
@@ -212,7 +209,7 @@ export class PriceRulePreviewService {
       examples:
         nextDate === null
           ? []
-          : this.examples(withDraft, entry, titles, nextDate, null),
+          : this.examples(withDraft, entry, exampleServices, nextDate, null),
       replaces: this.replaces(draft, others, withDraft),
       conflicts: isExclusiveHoliday(draft)
         ? findHolidayConflicts(
@@ -274,7 +271,7 @@ export class PriceRulePreviewService {
           : this.examples(
               withDraft,
               exampleEntry,
-              context.titles,
+              context.exampleServices,
               nextDate,
               exampleContext,
             ),
@@ -453,6 +450,24 @@ export class PriceRulePreviewService {
     );
   }
 
+  /** The active services long enough for the rule, with the length an example prices. */
+  private exampleServices(
+    catalog: BookingCatalogSnapshot,
+    draft: PriceRuleRecord,
+  ): Map<string, PriceRulePreviewExampleService> {
+    return new Map(
+      this.activeServices(catalog).flatMap((service) => {
+        const durationMinutes = exampleDuration(
+          service,
+          draft.minDurationMinutes,
+        );
+        return durationMinutes === null
+          ? []
+          : [[service.id, { title: service.title, durationMinutes }] as const];
+      }),
+    );
+  }
+
   private targetRefs(draft: PriceRuleRecord): PriceRuleTargetRef[] {
     return draft.targets.map((target) => ({
       type: target.targetType,
@@ -522,11 +537,11 @@ export class PriceRulePreviewService {
   private examples(
     snapshot: PricingSnapshot,
     entry: PricingRuleEntry,
-    titles: ReadonlyMap<string, string>,
+    services: ReadonlyMap<string, PriceRulePreviewExampleService>,
     date: string,
     context: QuoteContext | null,
   ): PriceRulePreviewExample[] {
-    const rows = this.exampleRows(snapshot, entry, titles);
+    const rows = this.exampleRows(snapshot, entry, services);
     const minute = entry.intervals.length
       ? Math.min(...entry.intervals.map((interval) => interval.start))
       : WHOLE_DAY_EXAMPLE_MINUTE;
@@ -544,6 +559,7 @@ export class PriceRulePreviewService {
             serviceId: row.serviceId,
             staffId: scoped?.staffId ?? null,
             customPrice: null,
+            minutes: row.minutes ?? undefined,
           },
         ],
         visit: { date, minute },
@@ -562,7 +578,7 @@ export class PriceRulePreviewService {
   private exampleRows(
     snapshot: PricingSnapshot,
     entry: PricingRuleEntry,
-    titles: ReadonlyMap<string, string>,
+    services: ReadonlyMap<string, PriceRulePreviewExampleService>,
   ): PriceRulePreviewExampleRow[] {
     const compiled = new CompiledRule(entry);
     const otherLevelOf = (service: PricingServiceEntry) =>
@@ -573,7 +589,7 @@ export class PriceRulePreviewService {
     const affected = snapshot.services
       .filter(
         (service) =>
-          titles.has(service.id) &&
+          services.has(service.id) &&
           compiled.targetReason(
             serviceTargetContext(service.id, service.categoryId, null),
           ) === null,
@@ -586,12 +602,16 @@ export class PriceRulePreviewService {
     const baseLevel = snapshot.levels.find((level) => level.isDefault);
     const rows: PriceRulePreviewExampleRow[] = [];
     affected.slice(0, EXAMPLE_LIMIT).forEach((service, index) => {
-      const serviceTitle = titles.get(service.id) as string;
+      const { title: serviceTitle, durationMinutes } = services.get(
+        service.id,
+      )!;
+      const minutes = service.hourly ? durationMinutes : null;
       rows.push({
         serviceId: service.id,
         serviceTitle,
         levelId: null,
         levelName: baseLevel?.name ?? null,
+        minutes,
       });
       const other = otherLevelOf(service);
       if (index === 0 && other)
@@ -600,6 +620,7 @@ export class PriceRulePreviewService {
           serviceTitle,
           levelId: other.id,
           levelName: other.name,
+          minutes,
         });
     });
     return rows;
@@ -614,6 +635,7 @@ export class PriceRulePreviewService {
       serviceId: row.serviceId,
       serviceTitle: row.serviceTitle,
       levelName: row.levelName,
+      minutes: row.minutes,
       before: line.listPrice,
       raw: line.chargedPrice,
       after: line.chargedPrice,
@@ -633,6 +655,7 @@ export class PriceRulePreviewService {
       serviceId: row.serviceId,
       serviceTitle: row.serviceTitle,
       levelName: row.levelName,
+      minutes: row.minutes,
       before: line.staffPrice,
       raw: line.staffPrice + surcharge,
       after: line.listPrice,

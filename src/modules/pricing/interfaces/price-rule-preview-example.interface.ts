@@ -4,6 +4,8 @@ export interface PriceRulePreviewExample {
   serviceTitle: string;
   /** Null: the location has no levels. */
   levelName: string | null;
+  /** Length of an hourly line the prices are for, minutes; null - the price of a visit. */
+  minutes: number | null;
   /** Surcharge: staff or level price. Promotion: the list price. */
   before: number;
   /** Surcharge: before plus the surcharges, not rounded. Promotion: the discounted price. */

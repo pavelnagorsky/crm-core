@@ -228,6 +228,9 @@ HoursConflict { bookingId, date: 'YYYY-MM-DD', start: 'HH:mm', end: 'HH:mm', per
 - `PriceRuleInputDto.minDurationMinutes` (1-1440, только акции, иначе 400 `PRICE_RULE_INVALID`): строка не короче
   N минут. В условиях акции для гостя - «Длительность от 3 часов». Причина отказа в «Проверке цены» -
   `DURATION_TOO_SHORT`.
+- `price-rules/preview`: `examples[].minutes` - на сколько минут посчитан пример почасовой услуги (обычная
+  длительность или первая, с которой действует `minDurationMinutes`); `null` - цена за визит. Услуга короче условия
+  в примеры не попадает.
 - «Проверка цены»: `durationMinutes?` во входе (только почасовая услуга, кратно 5, иначе 400
   `BOOKING_DURATION_INVALID`); в ответе `segments[]`: `date`, `startMinute`, `minutes`, `hourPrice`, `rate`, `ruleIds`.
 - Карта цен недели: `hourly: boolean`, у почасовой услуги показывает цену часа.
