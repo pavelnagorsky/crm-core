@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DurationMode } from '@prisma/client';
+import { DurationMode, ServiceKind } from '@prisma/client';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -90,6 +90,7 @@ export class PricingSnapshotService {
         levelPrices: levelPricesByService.get(service.id) ?? {},
         hourly: service.durationMode === DurationMode.RANGE,
         durationMinutes: service.durationMinutes,
+        group: service.kind === ServiceKind.GROUP,
         peopleMax: service.peopleMax,
         peopleIncluded: service.peopleIncluded,
         extraPersonPrice:

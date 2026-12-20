@@ -11,6 +11,8 @@ export interface PricingServiceEntry {
   durationMinutes: number;
   /** Price by non-default level id; a missing level costs the base price. */
   levelPrices: Record<string, number>;
+  /** A group service: its line is priced by the seat (never part of a bundle). */
+  group: boolean;
   /** Guests on a resource (docs/resources-rental-tech.md, 6); null - one guest. */
   peopleMax: number | null;
   /** Guests in the price; null - all up to peopleMax. */

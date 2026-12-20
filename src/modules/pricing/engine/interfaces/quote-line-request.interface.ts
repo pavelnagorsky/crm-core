@@ -33,6 +33,7 @@ export interface QuoteLineRequest {
   /**
    * Guests on a resource line (docs/resources-rental-tech.md, 6), 1 by default: over the included ones each adds
    * the extra price per hour (RANGE) or per visit (FIXED) as the PEOPLE layer. The line is the client's share.
+   * On a group service - its seats (docs/companies-groups-tech.md, 7.1): the first is the client's, the rest guests'.
    */
   people?: number;
 }

@@ -3,6 +3,7 @@ import { BundleAllocationCalculator } from './calculators/bundle-allocation.calc
 import { GuestExtraCalculator } from './calculators/guest-extra.calculator.js';
 import { HourlyLinePricer } from './calculators/hourly-line.pricer.js';
 import { RangeUnitsCalculator } from './calculators/range-units.calculator.js';
+import { SeatLinesCalculator } from './calculators/seat-lines.calculator.js';
 import { RoundingCalculator } from './calculators/rounding.calculator.js';
 import { CalendarDayParser } from './compile/calendar-day.parser.js';
 import { CompiledRule } from './compile/compiled-rule.js';
@@ -664,7 +665,17 @@ export class PriceBook {
     hourRate = false,
   ): VisitQuote {
     if (request.bundleId !== null) this.requireBundle(request.bundleId);
-    const lines = this.isFixedBundle(request.bundleId)
+    const seats = SeatLinesCalculator.split(
+      request,
+      (serviceId) => this.requireService(serviceId).group,
+    );
+    const lines = seats
+      ? SeatLinesCalculator.join(
+          this.separateLines(seats.request, active, date, hourRate),
+          seats.owners,
+          request.lines,
+        )
+      : this.isFixedBundle(request.bundleId)
       ? this.fixedBundleVisitLines(request, active, date, hourRate)
       : this.separateLines(request, active, date, hourRate);
     const quote: VisitQuote = {

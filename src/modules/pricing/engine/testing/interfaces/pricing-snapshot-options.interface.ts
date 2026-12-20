@@ -15,6 +15,8 @@ export interface PricingSnapshotOptions {
   levelPrices?: Record<string, Record<string, number>>;
   /** Hourly (RANGE) services: their default length in minutes by id; the others are FIXED, 60 minutes. */
   hourly?: Record<string, number>;
+  /** Ids of group services, priced by the seat. */
+  groups?: string[];
   /** Guests on a resource by service id: peopleMax, peopleIncluded, extraPersonPrice (minor units). */
   people?: Record<string, { max: number; included?: number; extra?: number }>;
   /** Category id by service id; missing = uncategorized. */
