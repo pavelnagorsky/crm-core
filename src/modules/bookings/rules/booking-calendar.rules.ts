@@ -42,7 +42,7 @@ function fold(line: string): string {
 export function bookingCalendarFile(event: BookingCalendarEvent, now: Date): string {
   const description = [
     event.services.join(', '),
-    event.phone ? `Телефон салона: ${event.phone}` : null,
+    event.phone ? `Телефон: ${event.phone}` : null,
     `Ваша запись: ${event.url}`,
   ].filter((line): line is string => line !== null);
   const lines = [

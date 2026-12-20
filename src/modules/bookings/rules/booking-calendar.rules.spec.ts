@@ -40,7 +40,7 @@ describe('bookingCalendarFile', () => {
       ]),
     );
     expect(lines(file)).toContain(
-      'DESCRIPTION:Стрижка\\, Укладка\\nТелефон салона: +375291112233\\nВаша запись: https://klendo.by/v/Ab3dE7k',
+      'DESCRIPTION:Стрижка\\, Укладка\\nТелефон: +375291112233\\nВаша запись: https://klendo.by/v/Ab3dE7k',
     );
   });
 
