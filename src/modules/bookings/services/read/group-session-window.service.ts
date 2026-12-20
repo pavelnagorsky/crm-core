@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { GroupSession } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
+import { ServiceCatalogFacade } from '../../../services/catalog/service-catalog.facade.js';
 import { GroupSeriesFacade } from '../../../group-sessions/group-series.facade.js';
 import { GroupWaitlistFacade } from '../../../group-sessions/group-waitlist.facade.js';
 import { LocationService } from '../../../location/services/location.service.js';
@@ -22,16 +23,14 @@ export class GroupSessionWindowService {
     private readonly seatsReader: SessionSeatsReader,
     private readonly payments: BookingPaymentReadService,
     private readonly staff: StaffService,
+    private readonly catalog: ServiceCatalogFacade,
   ) {}
 
   async window(session: GroupSession): Promise<GroupSessionWindow> {
     const { id, seriesId } = session;
     const [service, staffNames, series, members, seats, bookings, waitlist] =
       await Promise.all([
-        this.db.service.findUniqueOrThrow({
-          where: { id: session.serviceId },
-          select: { title: true, seatsPerBooking: true },
-        }),
+        this.catalog.findServiceById(session.locationId, session.serviceId),
         this.staff.namesByIds([session.staffId]),
         seriesId ? this.series.findSeries(seriesId) : null,
         seriesId ? this.series.activeMembers(seriesId) : [],
