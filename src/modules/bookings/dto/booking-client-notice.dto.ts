@@ -7,7 +7,7 @@ export class BookingClientNoticeDto {
   @ApiProperty({
     enum: BookingClientNoticeType,
     description:
-      'CREATED: the booking confirmation; RESCHEDULED: the new time after staff moved it; CANCELLED: staff cancelled it',
+      'CREATED: the booking confirmation; RESCHEDULED: the new time after staff moved it; CANCELLED: staff cancelled it; STAFF_CHANGED: another person leads the group session',
   })
   type: BookingClientNoticeType;
 

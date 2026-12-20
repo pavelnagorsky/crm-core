@@ -32,11 +32,15 @@ function visit(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     clientLastName: 'Петрова',
     notifyClient: true,
     cancellationReason: null,
+    groupSessionId: null,
+    sessionCancelled: false,
+    serviceTitle: 'Стрижка',
     staffNames: ['Ольга'],
     items: [
       {
         serviceTitle: 'Стрижка',
         stage: 0,
+        staffId: 's1',
         staffName: 'Ольга',
         staffKind: StaffKind.PERSON,
         people: 1,
@@ -64,9 +68,8 @@ const due = (sendAt: Date = NOW) => ({
 });
 
 function setup({
-  row = { bookingId: 'b1', dueAt: NOW } as Parameters<
-    ReturnType<typeof fakeNoticeStore>['seed']
-  >[0] | null,
+  row = { bookingId: 'b1', dueAt: NOW } as
+    Parameters<ReturnType<typeof fakeNoticeStore>['seed']>[0] | null,
   booking = visit() as NoticeBooking | null,
   settings = defaultClientNotifications('l1') as ClientNotificationsRow,
 } = {}) {
@@ -229,5 +232,50 @@ describe('BookingNoticeSender', () => {
     await ctx.sender.onDue(event, NOW);
     await ctx.sender.onDue(event, NOW);
     expect(ctx.emails.queueCreated).toHaveBeenCalledOnce();
+  });
+});
+
+describe('BookingNoticeSender: a group session', () => {
+  it('cancelled with its session: the texts of the session', async () => {
+    const ctx = setup({
+      row: { ...knownRow(START, 2), dueAt: NOW },
+      booking: visit({
+        status: BookingStatus.CANCELLED,
+        cancellationReason: 'Тренер заболел',
+        groupSessionId: 'gs1',
+        sessionCancelled: true,
+      }),
+    });
+    await ctx.sender.onDue(due(), NOW);
+    expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
+      ctx.store.tx,
+      expect.anything(),
+      'SESSION_CANCELLED',
+      { cancellationReason: 'Тренер заболел' },
+    );
+    expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
+      ctx.store.tx,
+      expect.anything(),
+      SmsMessageKind.SESSION_CANCELLED,
+    );
+  });
+
+  it('another trainer: told once, afterwards the client knows them', async () => {
+    const ctx = setup({
+      row: { ...knownRow(START, 2), knownStaffIds: ['old'], dueAt: NOW },
+      booking: visit({ groupSessionId: 'gs1' }),
+    });
+    await ctx.sender.onDue(due(), NOW);
+    expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
+      ctx.store.tx,
+      expect.anything(),
+      'STAFF_CHANGED',
+    );
+    expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
+      ctx.store.tx,
+      expect.anything(),
+      SmsMessageKind.SESSION_STAFF_CHANGED,
+    );
+    expect(ctx.store.rows.get('b1')?.knownStaffIds).toEqual(['s1']);
   });
 });

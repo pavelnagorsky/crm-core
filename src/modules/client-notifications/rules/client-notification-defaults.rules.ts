@@ -49,5 +49,17 @@ export function defaultClientNotifications(
     textBonusExpiring: null,
     textLevelUp: null,
     textLevelExpiring: null,
+    smsSessionStaffChanged: false,
+    textSessionStaffChanged: null,
+    smsSessionCancelled: false,
+    textSessionCancelled: null,
+    smsSeriesEnrolled: false,
+    textSeriesEnrolled: null,
+    smsSeriesChanged: false,
+    textSeriesChanged: null,
+    smsSeriesEnded: false,
+    textSeriesEnded: null,
+    smsSeriesLeft: false,
+    textSeriesLeft: null,
   };
 }

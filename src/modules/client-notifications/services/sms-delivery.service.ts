@@ -19,6 +19,7 @@ import {
   SMS_ERROR_NO_SENDER,
   SMS_ERROR_UNAVAILABLE,
 } from '../constants/sms-queue.constants.js';
+import { SMS_CANCELLATION_KINDS } from '../constants/sms-default-texts.js';
 import { SMS_REMINDED_STATUSES } from '../rules/sms-reminder.rules.js';
 import { SmsJobContext } from '../interfaces/sms-job-context.interface.js';
 import { SmsBookingReader } from './sms-booking-reader.service.js';
@@ -205,14 +206,11 @@ export class SmsDeliveryService {
         )
       );
     if (booking.startAt <= new Date()) return false;
-    switch (message.kind) {
-      case SmsMessageKind.STAFF_CANCELLED:
-        return booking.status === BookingStatus.CANCELLED;
-      case SmsMessageKind.REMINDER:
-        return SMS_REMINDED_STATUSES.includes(booking.status);
-      default:
-        return booking.status === BookingStatus.CONFIRMED;
-    }
+    if (SMS_CANCELLATION_KINDS.includes(message.kind))
+      return booking.status === BookingStatus.CANCELLED;
+    return message.kind === SmsMessageKind.REMINDER
+      ? SMS_REMINDED_STATUSES.includes(booking.status)
+      : booking.status === BookingStatus.CONFIRMED;
   }
 
   /**

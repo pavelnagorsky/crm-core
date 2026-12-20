@@ -46,10 +46,18 @@ export function noticeFor(
   if (!isActive(known.status)) return null;
   if (now.status === BookingStatus.CANCELLED)
     return BookingClientNoticeType.CANCELLED;
-  if (!isActive(now.status)) return null;
-  return known.startAt.getTime() !== now.startAt.getTime() &&
-    now.notifyClient &&
-    canReachClient(now)
-    ? BookingClientNoticeType.RESCHEDULED
+  if (!isActive(now.status) || !now.notifyClient || !canReachClient(now))
+    return null;
+  if (known.startAt.getTime() !== now.startAt.getTime())
+    return BookingClientNoticeType.RESCHEDULED;
+  return ledByAnother(known, now)
+    ? BookingClientNoticeType.STAFF_CHANGED
     : null;
+}
+
+/** A group is joined for the person who leads it; a visit of its own changes staff silently. */
+function ledByAnother(known: KnownBooking, now: BookingNoticeSubject): boolean {
+  if (!now.groupSessionId || !known.staffIds) return false;
+  const { staffIds } = known;
+  return now.items.some(({ staffId }) => !staffIds.includes(staffId));
 }

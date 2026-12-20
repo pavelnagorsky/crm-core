@@ -3,13 +3,19 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { SmsConnectionFacade } from '../../sms-connection/sms-connection.facade.js';
 import { SMS_DEFAULT_TEXTS } from '../constants/sms-default-texts.js';
 import { UpdateClientNotificationsDto } from '../dto/update-client-notifications.dto.js';
-import { smsLength, worstCaseAbonementText } from '../rules/sms-length.rules.js';
+import {
+  smsLength,
+  worstCaseAbonementText,
+} from '../rules/sms-length.rules.js';
 import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
 import { ClientNotificationSettingsService } from './client-notification-settings.service.js';
 import { ClientNotificationsService } from './client-notifications.service.js';
 import { SmsLocationService } from './sms-location.service.js';
 
-const event = (text: string | null = null, enabled = false) => ({ enabled, text });
+const event = (text: string | null = null, enabled = false) => ({
+  enabled,
+  text,
+});
 
 function dto(
   overrides: Partial<UpdateClientNotificationsDto> = {},
@@ -35,6 +41,12 @@ function dto(
       staffCreated: event(),
       staffRescheduled: event(),
       staffCancelled: event(),
+      sessionStaffChanged: event(),
+      sessionCancelled: event(),
+      seriesEnrolled: event(),
+      seriesChanged: event(),
+      seriesEnded: event(),
+      seriesLeft: event(),
       reviewRequest: event(),
       certificateRedeemed: event(),
       certificateExpiring: event(),
@@ -46,7 +58,13 @@ function dto(
       levelExpiring: event(),
     },
     reminders: [
-      { enabled: true, kind: SmsReminderKind.DAYS_AT_TIME, days: 1, time: '12:00', hours: 5 },
+      {
+        enabled: true,
+        kind: SmsReminderKind.DAYS_AT_TIME,
+        days: 1,
+        time: '12:00',
+        hours: 5,
+      },
       { enabled: false, kind: SmsReminderKind.HOURS_BEFORE, hours: 1 },
     ],
     reminderText: null,
@@ -98,7 +116,12 @@ describe('ClientNotificationsService.update', () => {
     const { service, settings } = setup();
     await service.update(
       'l1',
-      dto({ sms: { ...dto().sms, staffCancelled: event(' {salon}: отмена {date} ', true) } }),
+      dto({
+        sms: {
+          ...dto().sms,
+          staffCancelled: event(' {salon}: отмена {date} ', true),
+        },
+      }),
     );
     const [, row, reminders] = settings.save.mock.calls[0];
     expect(row).toMatchObject({
@@ -110,8 +133,20 @@ describe('ClientNotificationsService.update', () => {
       textReminder: null,
     });
     expect(reminders).toEqual([
-      { enabled: true, kind: SmsReminderKind.DAYS_AT_TIME, days: 1, time: '12:00', hours: null },
-      { enabled: false, kind: SmsReminderKind.HOURS_BEFORE, days: null, time: null, hours: 1 },
+      {
+        enabled: true,
+        kind: SmsReminderKind.DAYS_AT_TIME,
+        days: 1,
+        time: '12:00',
+        hours: null,
+      },
+      {
+        enabled: false,
+        kind: SmsReminderKind.HOURS_BEFORE,
+        days: null,
+        time: null,
+        hours: 1,
+      },
     ]);
   });
 
@@ -146,7 +181,10 @@ describe('ClientNotificationsService.update', () => {
 
   it('a text equal to the default is stored as null', async () => {
     const { service, settings } = setup();
-    await service.update('l1', dto({ reminderText: SMS_DEFAULT_TEXTS.REMINDER }));
+    await service.update(
+      'l1',
+      dto({ reminderText: SMS_DEFAULT_TEXTS.REMINDER }),
+    );
     expect(settings.save.mock.calls[0][1].textReminder).toBeNull();
   });
 
@@ -157,14 +195,21 @@ describe('ClientNotificationsService.update', () => {
     ).toEqual({ code: 'SMS_TEXT_EMPTY', payload: { field: 'reminderText' } });
     expect(
       await codeOf(
-        service.update('l1', dto({ sms: { ...dto().sms, selfBooked: event('{service}') } })),
+        service.update(
+          'l1',
+          dto({ sms: { ...dto().sms, selfBooked: event('{service}') } }),
+        ),
       ),
     ).toEqual({
       code: 'SMS_TEXT_UNKNOWN_VARIABLE',
       payload: { field: 'sms.selfBooked' },
     });
     expect(
-      (await codeOf(service.update('l1', dto({ reminderText: 'я'.repeat(135) })))).code,
+      (
+        await codeOf(
+          service.update('l1', dto({ reminderText: 'я'.repeat(135) })),
+        )
+      ).code,
     ).toBe('SMS_TEXT_TOO_LONG');
   });
 
@@ -192,7 +237,10 @@ describe('ClientNotificationsService.update', () => {
         dto({
           sms: {
             ...dto().sms,
-            abonementExpiring: event(' {salon}: осталось {visits}, ждём до {validUntil} ', true),
+            abonementExpiring: event(
+              ' {salon}: осталось {visits}, ждём до {validUntil} ',
+              true,
+            ),
           },
         }),
       );
@@ -204,7 +252,10 @@ describe('ClientNotificationsService.update', () => {
         dto({
           sms: {
             ...dto().sms,
-            abonementExpiring: event(SMS_DEFAULT_TEXTS.ABONEMENT_EXPIRING, true),
+            abonementExpiring: event(
+              SMS_DEFAULT_TEXTS.ABONEMENT_EXPIRING,
+              true,
+            ),
           },
         }),
       );
@@ -218,7 +269,9 @@ describe('ClientNotificationsService.update', () => {
           'l1',
           dto({ sms: { ...dto().sms, abonementExpiring: event(text, true) } }),
         );
-      await expect(field('{salon}: {name}, {visits}, {validUntil} {link}')).resolves.toBeDefined();
+      await expect(
+        field('{salon}: {name}, {visits}, {validUntil} {link}'),
+      ).resolves.toBeDefined();
       expect(await codeOf(field('{salon}: {balance}'))).toEqual({
         code: 'SMS_TEXT_UNKNOWN_VARIABLE',
         payload: { field: 'sms.abonementExpiring' },
@@ -234,7 +287,10 @@ describe('ClientNotificationsService.update', () => {
         service.update(
           'l1',
           dto({
-            sms: { ...dto().sms, abonementExpiring: event('я'.repeat(135) + '{name}', true) },
+            sms: {
+              ...dto().sms,
+              abonementExpiring: event('я'.repeat(135) + '{name}', true),
+            },
           }),
         ),
       );
@@ -261,9 +317,20 @@ describe('ClientNotificationsService.update', () => {
 
   it('rejects the same reminder twice', async () => {
     const { service, settings } = setup();
-    const same = { enabled: true, kind: SmsReminderKind.HOURS_BEFORE, hours: 2 };
+    const same = {
+      enabled: true,
+      kind: SmsReminderKind.HOURS_BEFORE,
+      hours: 2,
+    };
     expect(
-      (await codeOf(service.update('l1', dto({ reminders: [same, { ...same, enabled: false }] })))).code,
+      (
+        await codeOf(
+          service.update(
+            'l1',
+            dto({ reminders: [same, { ...same, enabled: false }] }),
+          ),
+        )
+      ).code,
     ).toBe('SMS_REMINDER_DUPLICATE');
     expect(settings.save).not.toHaveBeenCalled();
   });

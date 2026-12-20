@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { BookingStatus, Prisma, SmsMessageKind } from '@prisma/client';
-import { SMS_DEFAULT_TEXTS } from '../constants/sms-default-texts.js';
+import {
+  SMS_CANCELLATION_KINDS,
+  SMS_DEFAULT_TEXTS,
+} from '../constants/sms-default-texts.js';
 import { smsEventSetting } from '../constants/sms-event-settings.constants.js';
 import { SmsBooking } from '../interfaces/sms-booking.interface.js';
 import { SmsSelfEventKind } from '../interfaces/sms-self-event-kind.interface.js';
@@ -39,10 +42,9 @@ export class BookingSmsService {
     booking: SmsBooking,
     kind: SmsSelfEventKind | SmsStaffNoticeKind,
   ): Promise<void> {
-    const status =
-      kind === SmsMessageKind.STAFF_CANCELLED
-        ? BookingStatus.CANCELLED
-        : BookingStatus.CONFIRMED;
+    const status = SMS_CANCELLATION_KINDS.includes(kind)
+      ? BookingStatus.CANCELLED
+      : BookingStatus.CONFIRMED;
     const now = new Date();
     if (
       booking.status !== status ||

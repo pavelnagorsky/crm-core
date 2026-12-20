@@ -82,7 +82,8 @@ defineStaffNotification({
 | `client-booking-requested` | `booking.created` | клиент, статус `PENDING` | `BOOKING_REQUESTED` | `REQUESTED` | мастера + «Все записи» |
 | `client-booking-rescheduled` | `booking.rescheduled` | клиент | `BOOKING_CHANGED` | `CHANGED` | мастера + «Все записи» |
 | `client-booking-cancelled` | `booking.cancelled` | клиент | `BOOKING_CANCELLED` | `CANCELLED` | мастера + «Все записи» |
-| `colleague-booking-change` | `booking.created`, `rescheduled`, `updated`, `confirmed`, `cancelled`, `restored`, `deleted`, `status-changed` | не клиент | склейка | `NEW`, `CHANGED`, `CANCELLED` | мастера до и после, кроме автора |
+| `colleague-booking-change` | `booking.created`, `rescheduled`, `updated`, `confirmed`, `cancelled`, `restored`, `deleted`, `status-changed` | не клиент, изменение не пришло вместе с занятием или серией (нет `origin`) | склейка | `NEW`, `CHANGED`, `CANCELLED` | мастера до и после, кроме автора |
+| `member-abonement-ended` | `booking.created` | `abonementRanOut`: система записала постоянного участника группы по обычной цене, прошлую запись покрывал абонемент | `MEMBER_ABONEMENT_ENDED` | `NEW` | «Все записи»; только колокольчик |
 | `review-created` | `review.created` | не импорт | `REVIEW_CREATED` | `REVIEW` | мастера отзыва + «Все записи» |
 | `sms-failed` | `sms.message-failed` | не `TEST`, есть запись | `SMS_FAILED` | `SMS_FAILED` | «Все записи» |
 | `sms-service-failed` | `sms.service-failed` | | `SMS_SERVICE_FAILED` | `SMS_SERVICE` | `location.settings` write |
@@ -199,10 +200,11 @@ enum StaffNotificationKind {      // бывший StaffNotificationEvent, зна
   TRANSFER_CANCELLED
   INVITATION_ACCEPTED
   CERTIFICATES_EXPIRING
+  MEMBER_ABONEMENT_ENDED
 }
 
 enum StaffNotificationTopic {     // строки настроек
-  NEW              // BOOKING_CREATED
+  NEW              // BOOKING_CREATED, MEMBER_ABONEMENT_ENDED
   REQUESTED        // BOOKING_REQUESTED
   REQUESTS_UNANSWERED // с booking или booking.own read
   CHANGED          // BOOKING_CHANGED
@@ -329,7 +331,7 @@ type StaffNotificationLink =
 type StaffNotificationData =
   | {
       kind: 'BOOKING_CREATED' | 'BOOKING_REQUESTED' | 'BOOKING_CHANGED' | 'BOOKING_CANCELLED'
-        | 'BOOKING_UNASSIGNED';
+        | 'BOOKING_UNASSIGNED' | 'MEMBER_ABONEMENT_ENDED';
       clientName: string | null;      // «Анна К.»
       serviceTitle: string | null;    // «Стрижка, укладка»
       staffName: string | null;       // мастера через запятую
@@ -389,7 +391,7 @@ type StaffNotificationData =
     };
 ```
 
-В OpenAPI `link` и `data` - `oneOf` с `discriminator` и `mapping` (все шесть видов записи ведут на одну схему
+В OpenAPI `link` и `data` - `oneOf` с `discriminator` и `mapping` (все виды записи ведут на одну схему
 `StaffNotificationBookingDataDto`). Текст собирает фронт по `kind`, `byClient` и `data`, время - по часам филиала.
 
 ### Непрочитанное

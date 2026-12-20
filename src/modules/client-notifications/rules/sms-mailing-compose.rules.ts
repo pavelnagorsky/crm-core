@@ -1,18 +1,7 @@
-import {
-  SMS_RENDERED_MAX_LENGTH,
-  SMS_SERVICE_NAME_RESERVE,
-} from '../constants/sms-text.constants.js';
+import { SMS_RENDERED_MAX_LENGTH } from '../constants/sms-text.constants.js';
 import { MailingSmsDraft } from '../interfaces/mailing-sms-draft.interface.js';
 import { NewSmsMessage } from '../interfaces/new-sms-message.interface.js';
-import { renderSmsText } from './sms-text.rules.js';
-
-/** A service title longer than the reserve is cut to it, the last character being «…». */
-export function mailingServiceName(title: string): string {
-  const trimmed = title.trim();
-  return trimmed.length > SMS_SERVICE_NAME_RESERVE
-    ? `${trimmed.slice(0, SMS_SERVICE_NAME_RESERVE - 1).trimEnd()}…`
-    : trimmed;
-}
+import { renderSmsText, smsServiceName } from './sms-text.rules.js';
 
 /**
  * A mailing SMS rendered with the values of the moment (docs/mailings-api.md, section 4). An empty
@@ -23,7 +12,7 @@ export function composeMailingSms(draft: MailingSmsDraft): NewSmsMessage {
   const rendered = renderSmsText(input.template, {
     salon: draft.salon,
     clientName: input.values.clientName.trim(),
-    service: mailingServiceName(input.values.service),
+    service: smsServiceName(input.values.service),
     staff: input.values.staff.trim(),
     link: draft.link,
   }).trim();

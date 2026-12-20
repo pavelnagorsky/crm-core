@@ -1,5 +1,10 @@
 import { locationTerms } from '../../location/terms/rules/location-terms.rules.js';
-import { BookingChannel, BookingStatus, Prisma, StaffKind } from '@prisma/client';
+import {
+  BookingChannel,
+  BookingStatus,
+  Prisma,
+  StaffKind,
+} from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { BookingClientTokenService } from '../../bookings/services/booking-client-token.service.js';
 import { EmailTemplate } from '../../notifications/enums/email-template.enum.js';
@@ -27,11 +32,15 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     clientLastName: 'Петрова',
     notifyClient: true,
     cancellationReason: null,
+    groupSessionId: null,
+    sessionCancelled: false,
+    serviceTitle: 'Стрижка',
     staffNames: ['Ольга', 'Ольга'],
     items: [
       {
         serviceTitle: 'Стрижка',
         stage: 0,
+        staffId: 's1',
         staffName: 'Ольга',
         staffKind: StaffKind.PERSON,
         people: 1,
@@ -43,6 +52,7 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
       {
         serviceTitle: 'Укладка',
         stage: 0,
+        staffId: 's1',
         staffName: 'Ольга',
         staffKind: StaffKind.PERSON,
         people: 1,
@@ -65,17 +75,15 @@ function setup() {
       .mockReturnValue('https://klendo.by/booking/manage#token=t1'),
   };
   const locations = {
-    profile: vi
-      .fn()
-      .mockResolvedValue({
-        timezone: 'Europe/Minsk',
-        currency: 'BYN',
-        terms: locationTerms({
-          businessType: null,
-          personTerm: null,
-          resourceTerm: null,
-        }),
+    profile: vi.fn().mockResolvedValue({
+      timezone: 'Europe/Minsk',
+      currency: 'BYN',
+      terms: locationTerms({
+        businessType: null,
+        personTerm: null,
+        resourceTerm: null,
       }),
+    }),
   };
   const settings = {
     getBookingSettings: vi.fn().mockResolvedValue({

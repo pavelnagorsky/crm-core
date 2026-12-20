@@ -11,4 +11,7 @@ export interface SmsBooking {
   clientFirstName: string;
   clientLastName: string;
   staffNames: string[];
+  /** Title of the first service: the only one of a group session participant. */
+  serviceTitle: string;
+  cancellationReason: string | null;
 }

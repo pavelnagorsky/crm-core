@@ -76,6 +76,7 @@ describe('resolveEmailSender', () => {
     EmailTemplate.BOOKING_CONFIRMED,
     EmailTemplate.BOOKING_PENDING,
     EmailTemplate.BOOKING_STATUS_CHANGED,
+    EmailTemplate.GROUP_SERIES,
     EmailTemplate.REVIEW_REQUEST,
     EmailTemplate.ADMIN_SUBSCRIPTION_PAYMENT_REQUESTED,
     EmailTemplate.ADMIN_CUSTOM_PLAN_REQUESTED,

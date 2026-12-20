@@ -2936,18 +2936,20 @@ model BookingTrafficTouch {
 /// A delayed `client-notifications.booking-notice-due` event carries `dueAt`; only the event of the
 /// current `dueAt` sends.
 model BookingClientNotice {
-  bookingId    String         @id
+  bookingId     String         @id
   /// What the client knows of the booking: null status - the client has not heard of it. Moves only
   /// forward by `knownVersion` (domain-events advanceMark), so events may come in any order.
-  knownStatus  BookingStatus?
-  knownStartAt DateTime?
+  knownStatus   BookingStatus?
+  knownStartAt  DateTime?
   /// Services total (customPrice ?? chargedPrice) the client knows, for the "was" price.
-  knownTotal   Decimal?       @db.Decimal(10, 2)
+  knownTotal    Decimal?       @db.Decimal(10, 2)
+  /// Staff ids the client knows; null - unknown (older rows): a change of the staff member is not told.
+  knownStaffIds Json?
   /// Version of the booking that known* describes; -1 for a state taken over from the old notice rows.
-  knownVersion Int?
+  knownVersion  Int?
   /// When to check the booking and tell the client; null - nothing planned. Only moves forward.
-  dueAt        DateTime?
-  updatedAt    DateTime       @updatedAt
+  dueAt         DateTime?
+  updatedAt     DateTime       @updatedAt
 
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 }
@@ -2968,6 +2970,8 @@ enum BookingClientNoticeType {
   CREATED
   RESCHEDULED
   CANCELLED
+  /// Another person leads the group session, at the same time.
+  STAFF_CHANGED
 }
 
 // Client SMS through the salon's own SMS service account (docs/client-notifications-api.md).
@@ -2991,6 +2995,14 @@ enum SmsMessageKind {
   STAFF_CANCELLED
   REMINDER
   REVIEW_REQUEST
+  /// About one group session: another person leads it, it is cancelled.
+  SESSION_STAFF_CHANGED
+  SESSION_CANCELLED
+  /// One message about a whole series: joined, new schedule, ended, left.
+  SERIES_ENROLLED
+  SERIES_CHANGED
+  SERIES_ENDED
+  SERIES_LEFT
   CERTIFICATE_LINK
   CERTIFICATE_REDEEMED
   CERTIFICATE_EXPIRING
@@ -3126,6 +3138,18 @@ model LocationClientNotifications {
   textBonusExpiring        String?  @db.VarChar(300)
   textLevelUp              String?  @db.VarChar(300)
   textLevelExpiring        String?  @db.VarChar(300)
+  smsSessionStaffChanged   Boolean  @default(false)
+  textSessionStaffChanged  String?  @db.VarChar(300)
+  smsSessionCancelled      Boolean  @default(false)
+  textSessionCancelled     String?  @db.VarChar(300)
+  smsSeriesEnrolled        Boolean  @default(false)
+  textSeriesEnrolled       String?  @db.VarChar(300)
+  smsSeriesChanged         Boolean  @default(false)
+  textSeriesChanged        String?  @db.VarChar(300)
+  smsSeriesEnded           Boolean  @default(false)
+  textSeriesEnded          String?  @db.VarChar(300)
+  smsSeriesLeft            Boolean  @default(false)
+  textSeriesLeft           String?  @db.VarChar(300)
   updatedAt                DateTime @updatedAt
 
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
@@ -3162,6 +3186,8 @@ enum StaffNotificationKind {
   CERTIFICATES_EXPIRING
   /// Abonements sold by the location with free visits expire in 14 days.
   ABONEMENTS_EXPIRING
+  /// The abonement of a permanent member ran out: the next sessions are at the usual price.
+  MEMBER_ABONEMENT_ENDED
 }
 
 /// Rows of the «Мои» settings: CANCELLED covers BOOKING_CANCELLED and BOOKING_UNASSIGNED.
@@ -3284,7 +3310,7 @@ model SmsMessage {
   bookingId         String?
   /// The certificate of a CERTIFICATE_* message.
   accountId         String?
-  /// The client of a MAILING_* message: the delivery checks the opt-out and the ban before sending.
+  /// The client of a SERIES_* or MAILING_* message; before a mailing the delivery checks the opt-out and the ban.
   clientId          String?
   phone             String           @db.VarChar(30)
   clientName        String?          @db.VarChar(201)
@@ -4697,10 +4723,10 @@ model GroupSession {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
-  location Location     @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  service  Service      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  staff    Staff        @relation(fields: [staffId], references: [id], onDelete: Restrict)
-  series   GroupSeries? @relation(fields: [seriesId], references: [id], onDelete: Restrict)
+  location Location       @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  service  Service        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  staff    Staff          @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  series   GroupSeries?   @relation(fields: [seriesId], references: [id], onDelete: Restrict)
   bookings Booking[]
   earnings StaffEarning[]
 

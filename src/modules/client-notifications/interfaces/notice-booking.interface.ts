@@ -11,6 +11,8 @@ export interface NoticeBooking extends SmsBooking {
   channel: BookingChannel;
   clientEmail: string | null;
   notifyClient: boolean;
-  cancellationReason: string | null;
+  groupSessionId: string | null;
+  /** The group session of the booking was cancelled, not the booking alone. */
+  sessionCancelled: boolean;
   items: NoticeBookingItem[];
 }

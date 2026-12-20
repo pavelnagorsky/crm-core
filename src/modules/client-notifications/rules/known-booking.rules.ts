@@ -8,7 +8,7 @@ import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 export function knownOf(
   row: Pick<
     BookingClientNotice,
-    'knownStatus' | 'knownStartAt' | 'knownTotal'
+    'knownStatus' | 'knownStartAt' | 'knownTotal' | 'knownStaffIds'
   > | null,
 ): KnownBooking | null {
   if (!row?.knownStatus || !row.knownStartAt || !row.knownTotal) return null;
@@ -16,6 +16,7 @@ export function knownOf(
     status: row.knownStatus,
     startAt: row.knownStartAt,
     total: row.knownTotal,
+    staffIds: row.knownStaffIds as string[] | null,
   };
 }
 
@@ -25,6 +26,7 @@ export function knownFrom(booking: NoticeBooking): KnownMark {
     status: booking.status,
     startAt: booking.startAt,
     total: servicesTotal(booking.items),
+    staffIds: booking.items.map((item) => item.staffId),
     version: booking.version,
   };
 }
@@ -34,7 +36,5 @@ export function awaitsClientCreation(
   booking: Pick<NoticeBooking, 'channel'>,
   row: Pick<BookingClientNotice, 'knownVersion'>,
 ): boolean {
-  return (
-    booking.channel !== BookingChannel.MANUAL && row.knownVersion === null
-  );
+  return booking.channel !== BookingChannel.MANUAL && row.knownVersion === null;
 }

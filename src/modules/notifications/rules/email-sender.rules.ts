@@ -53,6 +53,7 @@ export const EMAIL_SENDER_RULES: Record<EmailTemplate, EmailSenderRule> = {
   [EmailTemplate.BOOKING_CONFIRMED]: NOREPLY,
   [EmailTemplate.BOOKING_PENDING]: NOREPLY,
   [EmailTemplate.BOOKING_STATUS_CHANGED]: NOREPLY,
+  [EmailTemplate.GROUP_SERIES]: NOREPLY,
   [EmailTemplate.REVIEW_REQUEST]: NOREPLY,
   [EmailTemplate.CERTIFICATE_LINK]: NOREPLY,
   [EmailTemplate.CERTIFICATE_REDEEMED]: NOREPLY,

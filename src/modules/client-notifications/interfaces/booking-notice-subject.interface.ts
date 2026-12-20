@@ -5,4 +5,6 @@ import { BookingNoticeContact } from './booking-notice-contact.interface.js';
 export interface BookingNoticeSubject extends BookingNoticeContact {
   status: BookingStatus;
   notifyClient: boolean;
+  groupSessionId: string | null;
+  items: readonly { staffId: string }[];
 }

@@ -126,6 +126,7 @@
 | `knownStatus` | BookingStatus? | статус, который знает клиент; null - клиент о записи не знает |
 | `knownStartAt` | DateTime? | время, которое знает клиент |
 | `knownTotal` | Decimal(10,2)? | сумма услуг, которую знает клиент |
+| `knownStaffIds` | Json? | кто ведёт, как знает клиент (с 2026-12-20, нужно занятиям: `STAFF_CHANGED`) |
 | `knownVersion` | Int? | версия записи, которую знает клиент (пометка из части 2) |
 | `dueAt` | DateTime? | когда проверить и отправить; null - не запланировано |
 | `updatedAt` | DateTime @updatedAt | как сейчас |
@@ -147,7 +148,8 @@ noticeFor(known: KnownBooking | null, now: NoticeBooking, at: Date): BookingClie
 5. Клиент знал неактивную запись, а сейчас она активна (восстановили): то же, что шлётся сейчас при
    восстановлении. Если его уже шлёт `BookingEventsSubscriber`, здесь null.
 6. Обе активны и `known.startAt !== now.startAt`: `RESCHEDULED`, если `notifyClient`.
-7. Иначе null.
+7. Обе активны, запись на групповое занятие и ведёт другой человек: `STAFF_CHANGED`, если `notifyClient`.
+8. Иначе null.
 
 Активные статусы - `NOTICE_ACTIVE_STATUSES`. `PENDING → CONFIRMED` не уведомление этого модуля (его шлёт
 `BookingEventsSubscriber.onConfirmed`). Строки «было» в тексте переноса берутся из known.
@@ -175,7 +177,8 @@ noticeFor(known: KnownBooking | null, now: NoticeBooking, at: Date): BookingClie
 tx:
   inbox.claim(event); повтор - выход
   withSubjectLock(BOOKING, bookingId)
-  событие клиента - advance(known из after, subject.version)
+  событие клиента или изменение вместе с серией (origin SERIES, SERIES_MEMBER) -
+    advance(known из after, subject.version); о серии говорит одно сообщение GroupSeriesNoticeSender
   dueAt = max(row.dueAt, noticeSendAt(event.occurredAt, timezone))   # только вперёд
   если dueAt изменился - сохранить и опубликовать BookingNoticeDue { bookingId, sendAt: dueAt } с deliverAt
 ```

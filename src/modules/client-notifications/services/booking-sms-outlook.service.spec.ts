@@ -15,6 +15,8 @@ function smsBooking(overrides: Partial<SmsBooking> = {}): SmsBooking {
     clientFirstName: 'Анна',
     clientLastName: 'Петрова',
     staffNames: ['Ольга'],
+    serviceTitle: 'Хатха-йога',
+    cancellationReason: null,
     ...overrides,
   };
 }
@@ -31,7 +33,9 @@ function setup({
   };
   const service = new BookingSmsOutlookService(
     { findForReminder: vi.fn().mockResolvedValue(current) } as never,
-    { find: vi.fn().mockResolvedValue(connected ? { id: 'c1' } : null) } as never,
+    {
+      find: vi.fn().mockResolvedValue(connected ? { id: 'c1' } : null),
+    } as never,
     {
       get: vi.fn().mockResolvedValue({
         smsSelfBooked: true,
@@ -40,7 +44,9 @@ function setup({
         ...row,
       }),
     } as never,
-    { profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }) } as never,
+    {
+      profile: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
+    } as never,
     reminders as never,
   );
   return { service, reminders };
@@ -79,14 +85,13 @@ describe('BookingSmsOutlookService', () => {
   });
 
   it('promises nothing without a ready connection, a phone or an upcoming visit', async () => {
-    expect(await setup({ connected: false }).service.outlook('b1', NOW)).toEqual(
-      NONE,
-    );
     expect(
-      await setup({ current: smsBooking({ clientPhone: ' ' }) }).service.outlook(
-        'b1',
-        NOW,
-      ),
+      await setup({ connected: false }).service.outlook('b1', NOW),
+    ).toEqual(NONE);
+    expect(
+      await setup({
+        current: smsBooking({ clientPhone: ' ' }),
+      }).service.outlook('b1', NOW),
     ).toEqual(NONE);
     expect(
       await setup({ current: smsBooking({ startAt: NOW }) }).service.outlook(
@@ -101,7 +106,9 @@ describe('BookingSmsOutlookService', () => {
 
   it('no link promised when the booking SMS is off, its text has no link or it waits past the visit', async () => {
     const off = setup({ row: { smsSelfBooked: false } });
-    expect((await off.service.outlook('b1', NOW)).bookedSmsWithLink).toBe(false);
+    expect((await off.service.outlook('b1', NOW)).bookedSmsWithLink).toBe(
+      false,
+    );
     const custom = setup({ row: { textSelfBooked: '{salon}: ждём вас' } });
     expect((await custom.service.outlook('b1', NOW)).bookedSmsWithLink).toBe(
       false,

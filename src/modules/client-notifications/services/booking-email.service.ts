@@ -19,6 +19,12 @@ import {
 } from '../rules/booking-email.rules.js';
 import { SmsLocationService } from './sms-location.service.js';
 
+const CANCELLED_STATUSES: readonly BookingStatusChangedStatus[] = [
+  'CANCELLED',
+  'CANCELLED_BY_CLIENT',
+  'SESSION_CANCELLED',
+];
+
 /**
  * Client emails about a booking, queued in the transaction that handles the event. Each needs
  * the client's address; the texts follow the booking as it is now.
@@ -43,8 +49,15 @@ export class BookingEmailService {
       booking.status !== BookingStatus.CONFIRMED
     )
       return;
-    const { timezone, terms } = await this.locations.profile(booking.locationId);
-    const data = bookingEmailData(booking, booking.clientEmail, timezone, terms);
+    const { timezone, terms } = await this.locations.profile(
+      booking.locationId,
+    );
+    const data = bookingEmailData(
+      booking,
+      booking.clientEmail,
+      timezone,
+      terms,
+    );
     const link = this.manageLink(booking.id);
     await this.notifications.enqueue(
       booking.status === BookingStatus.PENDING
@@ -66,7 +79,7 @@ export class BookingEmailService {
     details: BookingStatusEmailDetails = {},
   ): Promise<void> {
     if (!booking.clientEmail) return;
-    const cancelled = status === 'CANCELLED' || status === 'CANCELLED_BY_CLIENT';
+    const cancelled = CANCELLED_STATUSES.includes(status);
     const { timezone, currency, terms } = await this.locations.profile(
       booking.locationId,
     );
@@ -97,7 +110,9 @@ export class BookingEmailService {
     booking: NoticeBooking,
   ): Promise<void> {
     if (!booking.clientEmail) return;
-    const { timezone, terms } = await this.locations.profile(booking.locationId);
+    const { timezone, terms } = await this.locations.profile(
+      booking.locationId,
+    );
     await this.notifications.enqueue(
       new ReviewRequestNotification(
         bookingEmailData(booking, booking.clientEmail, timezone, terms),

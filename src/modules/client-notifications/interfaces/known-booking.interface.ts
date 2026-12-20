@@ -6,4 +6,6 @@ export interface KnownBooking {
   startAt: Date;
   /** Services total (customPrice ?? chargedPrice), for the "was" price. */
   total: Prisma.Decimal;
+  /** Null: not recorded (older rows), a change of the staff member is not told. */
+  staffIds: string[] | null;
 }

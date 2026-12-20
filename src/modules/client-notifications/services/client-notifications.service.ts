@@ -8,6 +8,8 @@ import {
   SMS_BONUS_KINDS,
   SMS_CERTIFICATE_KINDS,
   SMS_DEFAULT_TEXTS,
+  SMS_SERIES_KINDS,
+  SMS_SESSION_KINDS,
   SmsTextKind,
 } from '../constants/sms-default-texts.js';
 import { SMS_EVENT_SETTINGS } from '../constants/sms-event-settings.constants.js';
@@ -110,6 +112,18 @@ export class ClientNotificationsService {
       textBonusExpiring: null,
       textLevelUp: null,
       textLevelExpiring: null,
+      smsSessionStaffChanged: false,
+      textSessionStaffChanged: null,
+      smsSessionCancelled: false,
+      textSessionCancelled: null,
+      smsSeriesEnrolled: false,
+      textSeriesEnrolled: null,
+      smsSeriesChanged: false,
+      textSeriesChanged: null,
+      smsSeriesEnded: false,
+      textSeriesEnded: null,
+      smsSeriesLeft: false,
+      textSeriesLeft: null,
       textReminder: storedText(
         dto.reminderText,
         SmsMessageKind.REMINDER,
@@ -154,11 +168,7 @@ function storedText(
   if (text === null || text === undefined) return null;
   const trimmed = text.trim();
   if (trimmed === SMS_DEFAULT_TEXTS[kind]) return null;
-  const problem = smsTextProblem(
-    trimmed,
-    context,
-    textFamily(kind),
-  );
+  const problem = smsTextProblem(trimmed, context, textFamily(kind));
   if (problem)
     throw new AppException(TEXT_ERRORS[problem], HttpStatus.BAD_REQUEST, {
       field,
@@ -170,5 +180,7 @@ function textFamily(kind: SmsTextKind): SmsTextFamily {
   if (SMS_CERTIFICATE_KINDS.includes(kind)) return SmsTextFamily.CERTIFICATE;
   if (SMS_ABONEMENT_KINDS.includes(kind)) return SmsTextFamily.ABONEMENT;
   if (SMS_BONUS_KINDS.includes(kind)) return SmsTextFamily.BONUS;
+  if (SMS_SESSION_KINDS.includes(kind)) return SmsTextFamily.SESSION;
+  if (SMS_SERIES_KINDS.includes(kind)) return SmsTextFamily.SERIES;
   return SmsTextFamily.BOOKING;
 }

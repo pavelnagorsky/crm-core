@@ -111,10 +111,28 @@ export class BookingNoticeSender {
         return;
       case BookingClientNoticeType.CANCELLED:
         if (settings.emailStaffCancelled)
-          await this.emails.queueStatus(tx, booking, 'CANCELLED', {
-            cancellationReason: booking.cancellationReason,
-          });
-        await this.sms.queueEvent(tx, booking, SmsMessageKind.STAFF_CANCELLED);
+          await this.emails.queueStatus(
+            tx,
+            booking,
+            booking.sessionCancelled ? 'SESSION_CANCELLED' : 'CANCELLED',
+            { cancellationReason: booking.cancellationReason },
+          );
+        await this.sms.queueEvent(
+          tx,
+          booking,
+          booking.sessionCancelled
+            ? SmsMessageKind.SESSION_CANCELLED
+            : SmsMessageKind.STAFF_CANCELLED,
+        );
+        return;
+      case BookingClientNoticeType.STAFF_CHANGED:
+        if (settings.emailStaffRescheduled)
+          await this.emails.queueStatus(tx, booking, 'STAFF_CHANGED');
+        await this.sms.queueEvent(
+          tx,
+          booking,
+          SmsMessageKind.SESSION_STAFF_CHANGED,
+        );
         return;
     }
   }

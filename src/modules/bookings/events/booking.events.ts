@@ -23,6 +23,8 @@ export const BookingCreated = defineDomainEvent<{
   status: BookingStatus;
   /** Booked as a permanent member of a series; absent for a booking of its own. */
   origin?: BookingEventOrigin;
+  /** The system booked a permanent member at the usual price: the abonement paid the session before. */
+  abonementRanOut?: true;
 }>('booking.created', 2);
 
 /** Moved to another time (and maybe masters); `changed` has TIME and whatever else the edit changed. */

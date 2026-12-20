@@ -10,7 +10,9 @@ import {
   BookingCreated,
   BookingRescheduled,
   BookingRestored,
+  BookingUpdated,
 } from '../../bookings/events/booking.events.js';
+import { BookingEventOrigin } from '../../bookings/enums/booking-event-origin.enum.js';
 import { expectOrderIndependent } from '../../domain-events/testing/expect-order-independent.js';
 import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';
 import { fakeNoticeStore, knownRow } from '../testing/fake-notice-store.js';
@@ -34,6 +36,8 @@ type Step = {
   status: BookingStatus;
   startAt: Date;
   minute: number;
+  origin?: BookingEventOrigin;
+  staffId?: string;
 };
 
 function message(step: Step) {
@@ -48,11 +52,12 @@ function message(step: Step) {
     subject: { type: 'BOOKING', id: 'b1', version: step.version },
     data: {
       bookingId: 'b1',
+      ...(step.origin && { origin: step.origin }),
       after: {
         status: step.status,
         startAt: step.startAt.toISOString(),
         endAt: new Date(step.startAt.getTime() + 3_600_000).toISOString(),
-        staffIds: [],
+        staffIds: [step.staffId ?? 's1'],
         serviceIds: [],
         groupSessionId: null,
         partySize: 1,
@@ -83,11 +88,15 @@ function booking(
     clientLastName: 'Петрова',
     notifyClient: true,
     cancellationReason: null,
+    groupSessionId: null,
+    sessionCancelled: false,
+    serviceTitle: 'Стрижка',
     staffNames: ['Ольга'],
     items: [
       {
         serviceTitle: 'Стрижка',
         stage: 0,
+        staffId: 's1',
         staffName: 'Ольга',
         staffKind: StaffKind.PERSON,
         people: 1,
@@ -337,5 +346,106 @@ describe('client notices do not depend on the order of events', () => {
         ),
       }),
     );
+  });
+
+  it('a new trainer, then a new time of a group session: one message, about the move', async () => {
+    const moved = booking(BookingStatus.CONFIRMED, MOVED, 3);
+    const run = scenario({
+      steps: [
+        {
+          id: 'trainer',
+          type: BookingUpdated,
+          version: 2,
+          status: BookingStatus.CONFIRMED,
+          startAt: START,
+          minute: 1,
+          origin: BookingEventOrigin.SESSION,
+          staffId: 's2',
+        },
+        {
+          id: 'move',
+          type: BookingRescheduled,
+          version: 3,
+          status: BookingStatus.CONFIRMED,
+          startAt: MOVED,
+          minute: 2,
+          origin: BookingEventOrigin.SESSION,
+          staffId: 's2',
+        },
+      ],
+      current: {
+        ...moved,
+        groupSessionId: 'gs1',
+        items: [{ ...moved.items[0], staffId: 's2' }],
+      },
+      initial: knownRow(START, 1),
+    });
+    await expectOrderIndependent(run);
+    expect((await run.read()).sent).toEqual([
+      'email:RESCHEDULED',
+      'sms:STAFF_RESCHEDULED',
+    ]);
+  });
+
+  it('booked and moved with a series: nothing of its own is sent', async () => {
+    const run = scenario({
+      steps: [
+        {
+          id: 'create',
+          type: BookingCreated,
+          version: 1,
+          status: BookingStatus.CONFIRMED,
+          startAt: START,
+          minute: 1,
+          origin: BookingEventOrigin.SERIES_MEMBER,
+        },
+        {
+          id: 'move',
+          type: BookingRescheduled,
+          version: 2,
+          status: BookingStatus.CONFIRMED,
+          startAt: MOVED,
+          minute: 2,
+          origin: BookingEventOrigin.SERIES,
+        },
+      ],
+      current: {
+        ...booking(BookingStatus.CONFIRMED, MOVED, 2),
+        groupSessionId: 'gs1',
+      },
+    });
+    await expectOrderIndependent(run);
+    expect((await run.read()).sent).toEqual([]);
+  });
+
+  it('moved with a series, then alone: only the last move is told', async () => {
+    const run = scenario({
+      steps: [
+        {
+          id: 'series-move',
+          type: BookingRescheduled,
+          version: 2,
+          status: BookingStatus.CONFIRMED,
+          startAt: MOVED,
+          minute: 1,
+          origin: BookingEventOrigin.SERIES,
+        },
+        {
+          id: 'own-move',
+          type: BookingRescheduled,
+          version: 3,
+          status: BookingStatus.CONFIRMED,
+          startAt: MOVED_AGAIN,
+          minute: 2,
+        },
+      ],
+      current: booking(BookingStatus.CONFIRMED, MOVED_AGAIN, 3),
+      initial: knownRow(START, 1),
+    });
+    await expectOrderIndependent(run);
+    expect((await run.read()).sent).toEqual([
+      'email:RESCHEDULED',
+      'sms:STAFF_RESCHEDULED',
+    ]);
   });
 });

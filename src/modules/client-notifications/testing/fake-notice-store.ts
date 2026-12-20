@@ -32,6 +32,7 @@ export function fakeNoticeStore() {
     knownStatus: null,
     knownStartAt: null,
     knownTotal: null,
+    knownStaffIds: null,
     knownVersion: null,
     dueAt: null,
     updatedAt: new Date(0),
@@ -126,12 +127,14 @@ export function fakeNoticeStore() {
     }),
   };
   const inbox = {
-    claim: vi.fn(async (_tx: unknown, message: { id: string }, queue: string) => {
-      const key = `${queue}:${message.id}`;
-      if (handled.has(key)) return false;
-      handled.add(key);
-      return true;
-    }),
+    claim: vi.fn(
+      async (_tx: unknown, message: { id: string }, queue: string) => {
+        const key = `${queue}:${message.id}`;
+        if (handled.has(key)) return false;
+        handled.add(key);
+        return true;
+      },
+    ),
   };
   const notices = new BookingNoticeService(db as never, publisher.publisher);
 
@@ -165,6 +168,7 @@ export function knownRow(
     knownStatus: BookingStatus.CONFIRMED,
     knownStartAt: startAt,
     knownTotal: new Prisma.Decimal('45.00'),
+    knownStaffIds: ['s1'],
     knownVersion: version,
     ...overrides,
   };

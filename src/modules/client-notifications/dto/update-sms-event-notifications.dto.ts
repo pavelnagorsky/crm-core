@@ -44,6 +44,42 @@ export class UpdateSmsEventNotificationsDto {
   @IsDefined()
   @ValidateNested()
   @Type(() => UpdateSmsEventNotificationDto)
+  sessionStaffChanged: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  sessionCancelled: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  seriesEnrolled: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  seriesChanged: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  seriesEnded: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
+  seriesLeft: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
   reviewRequest: UpdateSmsEventNotificationDto;
 
   @ApiProperty({ type: () => UpdateSmsEventNotificationDto })

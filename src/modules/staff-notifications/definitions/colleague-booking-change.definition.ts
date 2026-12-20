@@ -19,7 +19,8 @@ import { byClientActor } from './staff-notification-sources.js';
  * A colleague created, moved, changed, cancelled, restored or deleted a booking. Each master before
  * and after gets one row that later changes fold into, delivered 2 minutes after the last of them;
  * the author is never told. Changes that touch neither the time, the services, the masters nor
- * whether the booking is live (price, comment, confirming a request) tell nobody.
+ * whether the booking is live (price, comment, confirming a request) tell nobody. Neither does what
+ * came with a group session or a series: the master would hear of every participant.
  */
 export const colleagueBookingChange = defineStaffNotification({
   name: 'colleague-booking-change',
@@ -33,7 +34,9 @@ export const colleagueBookingChange = defineStaffNotification({
     BookingDeleted,
     BookingStatusChanged,
   ],
-  when: (event) => !byClientActor(event),
+  when: (event) =>
+    !byClientActor(event) &&
+    !('origin' in event.data && event.data.origin !== undefined),
   coalesce: true,
   bookingId: (event) => event.data.bookingId,
   before: (event, booking) => changeSnapshot(event.data, booking),

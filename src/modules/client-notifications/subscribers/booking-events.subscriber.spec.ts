@@ -61,11 +61,15 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     clientLastName: 'Петрова',
     notifyClient: true,
     cancellationReason: null,
+    groupSessionId: null,
+    sessionCancelled: false,
+    serviceTitle: 'Стрижка',
     staffNames: ['Ольга'],
     items: [
       {
         serviceTitle: 'Стрижка',
         stage: 0,
+        staffId: 's1',
         staffName: 'Ольга',
         staffKind: StaffKind.PERSON,
         people: 1,

@@ -27,6 +27,24 @@ export class SmsDefaultTextsDto {
   REVIEW_REQUEST: string;
 
   @ApiProperty({ type: String })
+  SESSION_STAFF_CHANGED: string;
+
+  @ApiProperty({ type: String })
+  SESSION_CANCELLED: string;
+
+  @ApiProperty({ type: String })
+  SERIES_ENROLLED: string;
+
+  @ApiProperty({ type: String })
+  SERIES_CHANGED: string;
+
+  @ApiProperty({ type: String })
+  SERIES_ENDED: string;
+
+  @ApiProperty({ type: String })
+  SERIES_LEFT: string;
+
+  @ApiProperty({ type: String })
   CERTIFICATE_LINK: string;
 
   @ApiProperty({ type: String })

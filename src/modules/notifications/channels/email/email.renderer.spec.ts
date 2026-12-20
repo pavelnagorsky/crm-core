@@ -431,6 +431,87 @@ describe('EmailRenderer', () => {
       expect(email.html).toContain('>Перенести или отменить</a>');
     });
 
+    it('names the new trainer of a group session at the same time', () => {
+      const email = renderer.render(EmailTemplate.BOOKING_STATUS_CHANGED, {
+        ...client,
+        status: 'STAFF_CHANGED',
+        variant: 'STAFF_CHANGED',
+        struck: false,
+        previousStartAt: null,
+        cancellationReason: null,
+        canChange: true,
+      });
+      expect(email.subject).toBe(
+        'Салон - Занятие проведёт Мария - сб, 14 ноября в 15:00',
+      );
+      expect(email.html).toContain('>Занятие проведёт Мария</h1>');
+      expect(email.html).not.toContain('line-through');
+    });
+
+    it('a session cancelled with everybody in it: apologises, names the reason, strikes the time', () => {
+      const email = renderer.render(EmailTemplate.BOOKING_STATUS_CHANGED, {
+        ...client,
+        status: 'SESSION_CANCELLED',
+        variant: 'SESSION_CANCELLED',
+        struck: true,
+        previousStartAt: null,
+        cancellationReason: 'Тренер заболел',
+        manageLink: null,
+      });
+      expect(email.subject).toBe(
+        'Салон - Занятие отменено - сб, 14 ноября в 15:00',
+      );
+      expect(text(email.html)).toContain('Извините, занятие не состоится.');
+      expect(email.html).toContain('Тренер заболел');
+      expect(email.html).toContain('line-through');
+    });
+
+    it('a series: the schedule, the first day, who leads it and the last day when there is one', () => {
+      const series = {
+        brandName: 'Салон',
+        variant: 'SERIES_ENROLLED',
+        locationId: 'loc',
+        clientFirstName: 'Вера',
+        serviceTitle: 'Хатха-йога',
+        schedule: 'по четвергам в 19:00',
+        fromStartAt: new Date('2026-12-17T16:00:00Z'),
+        endsOn: new Date('2027-03-03T21:00:00Z'),
+        staffLabel: 'Тренер',
+        staffName: 'Анна Соколова',
+        reason: null,
+        link: 'https://example.test/b/studio',
+        timezone: 'Europe/Minsk',
+        over: false,
+      };
+      const enrolled = renderer.render(EmailTemplate.GROUP_SERIES, series);
+      expect(enrolled.subject).toBe('Салон - Вы записаны на «Хатха-йога»');
+      expect(text(enrolled.html)).toContain('По четвергам в 19:00');
+      expect(text(enrolled.html)).toMatch(/С какого дня Четверг, 17 декабря/i);
+      expect(text(enrolled.html)).toContain('До какого дня 4 марта');
+      expect(text(enrolled.html)).toContain('Тренер Анна Соколова');
+      expect(enrolled.html).not.toContain(series.link);
+
+      const ended = renderer.render(EmailTemplate.GROUP_SERIES, {
+        ...series,
+        variant: 'SERIES_ENDED',
+        over: true,
+        endsOn: null,
+        reason: 'Тренер уезжает',
+      });
+      expect(ended.subject).toBe('Салон - Занятия отменены: «Хатха-йога»');
+      expect(text(ended.html)).toContain('Тренер уезжает');
+      expect(text(ended.html)).not.toContain('Анна Соколова');
+      expect(ended.html).toContain('>Выбрать другое время</a>');
+      const noPage = renderer.render(EmailTemplate.GROUP_SERIES, {
+        ...series,
+        variant: 'SERIES_LEFT',
+        over: true,
+        endsOn: null,
+        link: null,
+      });
+      expect(text(noPage.html)).not.toContain('Записаться снова');
+    });
+
     it('confirms a guest cancellation without anything to manage', () => {
       const email = renderer.render(EmailTemplate.BOOKING_STATUS_CHANGED, {
         ...client,

@@ -31,6 +31,8 @@ function booking(overrides: Partial<SmsBooking> = {}): SmsBooking {
     clientFirstName: 'Анна',
     clientLastName: 'Петрова',
     staffNames: ['Ольга'],
+    serviceTitle: 'Хатха-йога',
+    cancellationReason: null,
     ...overrides,
   };
 }
@@ -109,7 +111,9 @@ describe('BookingSmsService', () => {
     expect(outbox.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: SmsMessageKind.SELF_BOOKED,
-        text: expect.stringMatching(/^Лотос: вы записаны на 05\.12 в 15:00 \S+$/),
+        text: expect.stringMatching(
+          /^Лотос: вы записаны на 05\.12 в 15:00 \S+$/,
+        ),
         clientName: 'Анна Петрова',
         sendAt: minsk('2026-12-02T12:00'),
         sender: 'Lotos',

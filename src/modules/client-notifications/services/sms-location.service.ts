@@ -12,6 +12,7 @@ import {
   mailingLinkSample,
   mailingLinkUrl,
   shortLinkHost,
+  shortLinkOrigin,
 } from '../rules/sms-link.rules.js';
 import { smsAddress } from '../rules/sms-text.rules.js';
 import { BOOKING_PAGE_PATH } from '../loyalty/constants/loyalty-notices.constants.js';
@@ -70,12 +71,32 @@ export class SmsLocationService {
       longestStaff,
       link,
       bookingPageLink:
-        bookingPageLink(this.host, BOOKING_PAGE_PATH, links.get(locationId)?.path) ?? link,
+        bookingPageLink(
+          this.host,
+          BOOKING_PAGE_PATH,
+          links.get(locationId)?.path,
+        ) ?? link,
       certificateLink: certificatePublicUrl(
         this.frontendDomain,
         CERTIFICATE_LINK_SAMPLE_TOKEN,
       ),
       currency: profile.currency,
+    };
+  }
+
+  /** The booking page of the location for a message about a series; empty and null without one. */
+  async bookingPage(
+    locationId: string,
+  ): Promise<{ sms: string; email: string | null }> {
+    const links = await this.bookingLinks.pathsByLocation([locationId]);
+    const path = links.get(locationId)?.path;
+    return {
+      sms: bookingPageLink(this.host, BOOKING_PAGE_PATH, path) ?? '',
+      email: bookingPageLink(
+        shortLinkOrigin(this.frontendDomain),
+        BOOKING_PAGE_PATH,
+        path,
+      ),
     };
   }
 

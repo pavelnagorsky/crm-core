@@ -76,15 +76,12 @@ export class BookingNoticeService {
    * only forward by version: the marks of different events can arrive in any order. True when
    * the mark moved.
    */
-  advanceKnown(
-    tx: Db,
-    bookingId: string,
-    known: KnownMark,
-  ): Promise<boolean> {
+  advanceKnown(tx: Db, bookingId: string, known: KnownMark): Promise<boolean> {
     const data = {
       knownStatus: known.status,
       knownStartAt: known.startAt,
       knownTotal: known.total,
+      knownStaffIds: known.staffIds ?? Prisma.DbNull,
       knownVersion: known.version,
     };
     return advanceMark({

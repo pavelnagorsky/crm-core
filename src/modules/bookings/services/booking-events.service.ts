@@ -75,7 +75,7 @@ export class BookingEventsService {
     actor: AuditActor,
     currency: string,
     bundleTitle: string | null,
-    origin?: BookingEventOrigin,
+    member?: { abonementRanOut: boolean },
   ): Promise<void> {
     await this.publish(
       tx,
@@ -86,7 +86,8 @@ export class BookingEventsService {
         bookingId: booking.id,
         number: booking.number,
         status: booking.status,
-        ...(origin && { origin }),
+        ...(member && { origin: BookingEventOrigin.SERIES_MEMBER }),
+        ...(member?.abonementRanOut && { abonementRanOut: true }),
       },
       this.audit(booking, AuditEvent.BOOKING_CREATED, AuditActionType.CREATE, {
         number: booking.number,

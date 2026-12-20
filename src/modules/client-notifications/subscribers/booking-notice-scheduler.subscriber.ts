@@ -7,6 +7,7 @@ import {
   BOOKING_STATE_EVENTS,
   BookingDeleted,
 } from '../../bookings/events/booking.events.js';
+import { BookingEventOrigin } from '../../bookings/enums/booking-event-origin.enum.js';
 import { BookingAfter } from '../../bookings/interfaces/booking-after.interface.js';
 import {
   DomainEventSubscriber,
@@ -21,14 +22,24 @@ import { noticeSendAt } from '../rules/booking-notice.rules.js';
 import { BookingNoticeService } from '../services/booking-notice.service.js';
 import { SmsLocationService } from '../services/sms-location.service.js';
 
-type Message = DomainEventMessage<{ bookingId: string; after: BookingAfter }>;
+type Message = DomainEventMessage<{
+  bookingId: string;
+  after: BookingAfter;
+  origin?: BookingEventOrigin;
+}>;
+
+/** The client hears of the series in one message (`GroupSeriesNoticeSender`), not of every booking. */
+const TOLD_BY_SERIES: readonly (BookingEventOrigin | undefined)[] = [
+  BookingEventOrigin.SERIES,
+  BookingEventOrigin.SERIES_MEMBER,
+];
 
 /**
  * Keeps `BookingClientNotice` in step with the booking events (docs/client-notice-state-plan.md,
  * 4.4). It decides nothing about what to say: a change by staff only plans a check after the undo
  * window, and what the client is told is worked out then, from what they know and the booking as it
  * is (`BookingNoticeSender`). A change by the client tells us what they saw, which is what they
- * know now. Both are monotone, so the events may come in any order and more than once.
+ * know now; so does a change that came with a whole series. Both are monotone, so the events may come in any order and more than once.
  */
 @Injectable()
 @DomainEventSubscriber(CLIENT_BOOKING_NOTICE_QUEUE)
@@ -42,7 +53,7 @@ export class BookingNoticeScheduler {
 
   @OnDomainEvent(...BOOKING_STATE_EVENTS)
   async onBookingChanged(event: Message): Promise<void> {
-    const { bookingId, after } = event.data;
+    const { bookingId, after, origin } = event.data;
     // Not read inside the transaction: the zone of a location is stable.
     const timezone = event.locationId
       ? (await this.locations.profile(event.locationId)).timezone
@@ -55,11 +66,15 @@ export class BookingNoticeScheduler {
         await this.notices.remove(tx, bookingId);
         return;
       }
-      if (event.actor.role === AuditActorRole.CLIENT) {
+      if (
+        event.actor.role === AuditActorRole.CLIENT ||
+        TOLD_BY_SERIES.includes(origin)
+      ) {
         await this.notices.advanceKnown(tx, bookingId, {
           status: after.status,
           startAt: new Date(after.startAt),
           total: new Prisma.Decimal(after.servicesTotal),
+          staffIds: after.staffIds,
           version: subjectVersionOf(event),
         });
         return;

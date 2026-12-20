@@ -7,7 +7,6 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
-import { BookingEventOrigin } from '../../enums/booking-event-origin.enum.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingCreationRequest } from '../../interfaces/booking-creation-request.interface.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
@@ -162,7 +161,9 @@ export class BookingStore {
       creator,
       prepared.currency,
       prepared.bundleTitle,
-      prepared.seriesMemberId ? BookingEventOrigin.SERIES_MEMBER : undefined,
+      prepared.seriesMemberId
+        ? { abonementRanOut: await this.abonementRanOut(tx, booking, write) }
+        : undefined,
     );
     const operationActor = actor ?? {
       name: 'System',
@@ -188,5 +189,35 @@ export class BookingStore {
       operationActor,
     );
     return payment.booking;
+  }
+
+  /**
+   * The system books a permanent member at the usual price while the session before was by an
+   * abonement: staff are told once (docs/companies-groups-tech.md, 6.3). A person who enrolls the
+   * client sees it at once.
+   */
+  private async abonementRanOut(
+    tx: Prisma.TransactionClient,
+    booking: BookingWithItems,
+    { prepared, session }: NewBookingWrite,
+  ): Promise<boolean> {
+    if (
+      prepared.actor?.role !== AuditActorRole.SYSTEM ||
+      !session?.seriesId ||
+      booking.items.some((item) => item.abonementAccountId !== null)
+    )
+      return false;
+    const previous = await tx.booking.findFirst({
+      where: {
+        clientId: booking.clientId,
+        deletedAt: null,
+        status: { not: BookingStatus.CANCELLED },
+        startAt: { lt: booking.startAt },
+        groupSession: { seriesId: session.seriesId },
+      },
+      select: { items: { select: { abonementAccountId: true } } },
+      orderBy: { startAt: 'desc' },
+    });
+    return !!previous?.items.some((item) => item.abonementAccountId !== null);
   }
 }

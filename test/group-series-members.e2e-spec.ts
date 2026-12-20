@@ -34,6 +34,7 @@ describe.skipIf(!url)('Permanent members of a series on PostgreSQL', () => {
   let locationId: string;
   let yogaId: string;
   let phones = 0;
+  let serial = 0;
   const appRole = process.env.APP_ROLE;
   const today = TimeUtils.zonedDateStr(new Date(), TIMEZONE);
   const first = TimeUtils.addDaysStr(today, 2);
@@ -255,12 +256,12 @@ describe.skipIf(!url)('Permanent members of a series on PostgreSQL', () => {
         brandId,
         type: 'ABONEMENT',
         clientId,
-        serialNumber: 1,
+        serialNumber: ++serial,
         name: template.name,
         initialAmount: visits,
         balance: visits,
         currency: 'BYN',
-        validUntil: TimeUtils.dateOnly(TimeUtils.addDaysStr(today, 60)),
+        validUntil: TimeUtils.dateOnly(TimeUtils.addDaysStr(today, 180)),
         timezone: TIMEZONE,
         soldLocationId: locationId,
         orderId: order.id,
@@ -411,6 +412,29 @@ describe.skipIf(!url)('Permanent members of a series on PostgreSQL', () => {
     // Back in the group: booked again, the cancelled bookings do not come in the way.
     const back = await enroll(sessions[1], { clientId });
     expect(back.skipped).toEqual([]);
+  });
+
+  it('the abonement ran out on a later session: staff are told once', async () => {
+    const { seriesId, sessions } = await openSeries(12, true);
+    const clientId = await client();
+    await abonement(clientId, sessions.length);
+    await enroll(sessions[0], { clientId });
+    const weeks = (count: number) =>
+      new Date(Date.now() + (7 * count + 1) * DAY_MS);
+    const generator = app.get(GroupSeriesGenerator);
+    await generator.extend(locationId, seriesId, weeks(4));
+    await fill(seriesId, (await sessionsOf(seriesId)).slice(sessions.length));
+    const ids = (await bookingsOf(clientId)).map((booking) => booking.id);
+    expect(ids.length).toBeGreaterThan(sessions.length + 1);
+    const created = await db.domainEvent.findMany({
+      where: { brandId, type: 'booking.created', subjectId: { in: ids } },
+    });
+    const ranOut = created.filter(
+      ({ data }) => (data as { abonementRanOut?: true }).abonementRanOut,
+    );
+    expect(ranOut.map((event) => event.subjectId)).toEqual([
+      ids[sessions.length],
+    ]);
   });
 
   it('joining while the generator runs books every session once', async () => {

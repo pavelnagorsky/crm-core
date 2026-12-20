@@ -24,6 +24,9 @@ export const CLIENT_BOOKING_NOTICE_QUEUE =
 export const CLIENT_BOOKING_NOTICE_DUE_QUEUE =
   'client-notifications.booking-notice-due';
 
+/** The pg-boss queue (and the inbox consumer) of the series events the client is told about in one message. */
+export const CLIENT_SERIES_NOTICES_QUEUE = 'client-notifications.group-series';
+
 /** The pg-boss queue that keeps the SMS reminder row of a booking in step with booking events. */
 export const CLIENT_BOOKING_REMINDER_QUEUE =
   'client-notifications.booking-reminder';

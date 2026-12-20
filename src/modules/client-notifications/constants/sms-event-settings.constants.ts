@@ -40,6 +40,42 @@ export const SMS_EVENT_SETTINGS: readonly SmsEventSetting[] = [
     text: 'textStaffCancelled',
   },
   {
+    key: 'sessionStaffChanged',
+    kind: SmsMessageKind.SESSION_STAFF_CHANGED,
+    toggle: 'smsSessionStaffChanged',
+    text: 'textSessionStaffChanged',
+  },
+  {
+    key: 'sessionCancelled',
+    kind: SmsMessageKind.SESSION_CANCELLED,
+    toggle: 'smsSessionCancelled',
+    text: 'textSessionCancelled',
+  },
+  {
+    key: 'seriesEnrolled',
+    kind: SmsMessageKind.SERIES_ENROLLED,
+    toggle: 'smsSeriesEnrolled',
+    text: 'textSeriesEnrolled',
+  },
+  {
+    key: 'seriesChanged',
+    kind: SmsMessageKind.SERIES_CHANGED,
+    toggle: 'smsSeriesChanged',
+    text: 'textSeriesChanged',
+  },
+  {
+    key: 'seriesEnded',
+    kind: SmsMessageKind.SERIES_ENDED,
+    toggle: 'smsSeriesEnded',
+    text: 'textSeriesEnded',
+  },
+  {
+    key: 'seriesLeft',
+    kind: SmsMessageKind.SERIES_LEFT,
+    toggle: 'smsSeriesLeft',
+    text: 'textSeriesLeft',
+  },
+  {
     key: 'reviewRequest',
     kind: SmsMessageKind.REVIEW_REQUEST,
     toggle: 'smsReviewRequest',

@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { StaffNotificationKind } from '@prisma/client';
 import type { StaffNotificationBookingKind } from '../interfaces/staff-notification-booking-kind.type.js';
 
-/** BOOKING_CREATED, BOOKING_REQUESTED, BOOKING_CHANGED, BOOKING_CANCELLED, BOOKING_UNASSIGNED. */
+/** BOOKING_CREATED, BOOKING_REQUESTED, BOOKING_CHANGED, BOOKING_CANCELLED, BOOKING_UNASSIGNED, MEMBER_ABONEMENT_ENDED. */
 export class StaffNotificationBookingDataDto {
   @ApiProperty({
     enum: [
@@ -11,6 +11,7 @@ export class StaffNotificationBookingDataDto {
       StaffNotificationKind.BOOKING_CHANGED,
       StaffNotificationKind.BOOKING_CANCELLED,
       StaffNotificationKind.BOOKING_UNASSIGNED,
+      StaffNotificationKind.MEMBER_ABONEMENT_ENDED,
     ],
   })
   kind: StaffNotificationBookingKind;

@@ -8,6 +8,7 @@ import { clientBookingRescheduled } from './client-booking-rescheduled.definitio
 import { colleagueBookingChange } from './colleague-booking-change.definition.js';
 import { invitationAccepted } from './invitation-accepted.definition.js';
 import { lowStock } from './low-stock.definition.js';
+import { memberAbonementEnded } from './member-abonement-ended.definition.js';
 import { reviewCreated } from './review-created.definition.js';
 import { scheduleEnding } from './schedule-ending.definition.js';
 import { smsBalanceLow } from './sms-balance-low.definition.js';
@@ -41,4 +42,5 @@ export const STAFF_NOTIFICATION_DEFINITIONS: readonly StaffNotificationDefinitio
     invitationAccepted,
     certificatesExpiring,
     abonementsExpiring,
+    memberAbonementEnded,
   ];

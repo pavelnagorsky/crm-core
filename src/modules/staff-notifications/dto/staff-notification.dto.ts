@@ -164,6 +164,7 @@ export class StaffNotificationDto {
         [StaffNotificationKind.BOOKING_CHANGED]: BOOKING_DATA,
         [StaffNotificationKind.BOOKING_CANCELLED]: BOOKING_DATA,
         [StaffNotificationKind.BOOKING_UNASSIGNED]: BOOKING_DATA,
+        [StaffNotificationKind.MEMBER_ABONEMENT_ENDED]: BOOKING_DATA,
         [StaffNotificationKind.REVIEW_CREATED]: getSchemaPath(
           StaffNotificationReviewDataDto,
         ),

@@ -23,6 +23,48 @@ export class SmsEventNotificationsDto {
   @ApiProperty({
     type: () => SmsEventNotificationDto,
     description:
+      'Another person leads a group session; off by default. The email goes with the staffRescheduled switch',
+  })
+  sessionStaffChanged: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description:
+      'A group session was cancelled with everybody in it; off by default. The email goes with the staffCancelled switch',
+  })
+  sessionCancelled: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description:
+      'The client was booked for every session of a series, one SMS for all; off by default. The email goes with the staffCreated switch',
+  })
+  seriesEnrolled: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description:
+      'A series got another time, days or staff member, one SMS for all the bookings; off by default. The email goes with the staffRescheduled switch',
+  })
+  seriesChanged: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description:
+      'The sessions of a series were cancelled from a day on, one SMS for all the bookings; off by default. The email goes with the staffCancelled switch',
+  })
+  seriesEnded: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description:
+      'The client was taken off a series, one SMS for all the bookings; off by default. The email goes with the staffCancelled switch',
+  })
+  seriesLeft: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description:
       'Review request after a completed visit; inactive while reviewsEnabled is false',
   })
   reviewRequest: SmsEventNotificationDto;
@@ -50,13 +92,15 @@ export class SmsEventNotificationsDto {
 
   @ApiProperty({
     type: () => SmsEventNotificationDto,
-    description: 'Bonuses for a purchase or the first visit; off by default (SMS cost money)',
+    description:
+      'Bonuses for a purchase or the first visit; off by default (SMS cost money)',
   })
   bonusEarned: SmsEventNotificationDto;
 
   @ApiProperty({
     type: () => SmsEventNotificationDto,
-    description: 'The referrer got bonuses for the first visit of a new client; off by default',
+    description:
+      'The referrer got bonuses for the first visit of a new client; off by default',
   })
   bonusReferral: SmsEventNotificationDto;
 
@@ -74,7 +118,8 @@ export class SmsEventNotificationsDto {
 
   @ApiProperty({
     type: () => SmsEventNotificationDto,
-    description: 'The level is reviewed in 14 days and the client still has to buy to keep it; off by default',
+    description:
+      'The level is reviewed in 14 days and the client still has to buy to keep it; off by default',
   })
   levelExpiring: SmsEventNotificationDto;
 }

@@ -36,10 +36,32 @@ export const SMS_BONUS_KINDS: readonly SmsMessageKind[] = [
   SmsMessageKind.LEVEL_EXPIRING,
 ];
 
+/** Kinds about one group session: their texts may name the service and the reason. */
+export const SMS_SESSION_KINDS: readonly SmsMessageKind[] = [
+  SmsMessageKind.SESSION_STAFF_CHANGED,
+  SmsMessageKind.SESSION_CANCELLED,
+];
+
+/** Kinds about a series of group sessions: one message for all its bookings (docs/companies-groups-tech.md, 8.3). */
+export const SMS_SERIES_KINDS: readonly SmsMessageKind[] = [
+  SmsMessageKind.SERIES_ENROLLED,
+  SmsMessageKind.SERIES_CHANGED,
+  SmsMessageKind.SERIES_ENDED,
+  SmsMessageKind.SERIES_LEFT,
+];
+
+/** Kinds that go about a cancelled booking; the others about a confirmed one. */
+export const SMS_CANCELLATION_KINDS: readonly SmsMessageKind[] = [
+  SmsMessageKind.STAFF_CANCELLED,
+  SmsMessageKind.SESSION_CANCELLED,
+];
+
 /** Texts used while a location keeps its own text null (docs/client-notifications-api.md, «Тексты»). */
 export const SMS_DEFAULT_TEXTS: Record<SmsTextKind, string> = {
-  [SmsMessageKind.SELF_BOOKED]: '{salon}: вы записаны на {date} в {time} {link}',
-  [SmsMessageKind.STAFF_CREATED]: '{salon}: вы записаны на {date} в {time} {link}',
+  [SmsMessageKind.SELF_BOOKED]:
+    '{salon}: вы записаны на {date} в {time} {link}',
+  [SmsMessageKind.STAFF_CREATED]:
+    '{salon}: вы записаны на {date} в {time} {link}',
   [SmsMessageKind.SELF_RESCHEDULED]:
     '{salon}: запись перенесена на {date} в {time}',
   [SmsMessageKind.STAFF_RESCHEDULED]:
@@ -48,6 +70,18 @@ export const SMS_DEFAULT_TEXTS: Record<SmsTextKind, string> = {
     '{salon}: запись на {date} в {time} подтверждена',
   [SmsMessageKind.STAFF_CANCELLED]:
     '{salon}: запись на {date} в {time} отменена',
+  [SmsMessageKind.SESSION_STAFF_CHANGED]:
+    '{salon}: занятие «{service}» {date} в {time} проведёт {staff}. Ждём вас!',
+  [SmsMessageKind.SESSION_CANCELLED]:
+    '{salon}: извините, занятие «{service}» {date} в {time} отменено. {reason}',
+  [SmsMessageKind.SERIES_ENROLLED]:
+    '{salon}: вы записаны на «{service}» {days} в {time}, с {date}',
+  [SmsMessageKind.SERIES_CHANGED]:
+    '{salon}: «{service}» теперь {days} в {time}, с {date}. Ведёт {staff}',
+  [SmsMessageKind.SERIES_ENDED]:
+    '{salon}: с {date} нет занятий «{service}». {reason} Запись: {link}',
+  [SmsMessageKind.SERIES_LEFT]:
+    '{salon}: с {date} вы больше не записаны на «{service}». Записаться снова: {link}',
   [SmsMessageKind.REMINDER]: '{salon}: ждём вас {date} в {time} {link}',
   [SmsMessageKind.REVIEW_REQUEST]:
     '{salon}: спасибо за визит! Оцените его: {link}',

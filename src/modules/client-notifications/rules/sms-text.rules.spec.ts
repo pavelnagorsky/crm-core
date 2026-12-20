@@ -3,8 +3,11 @@ import {
   renderSmsText,
   smsAddress,
   smsDateTime,
+  smsReason,
+  smsServiceName,
   smsStaff,
   smsTextVariables,
+  tidySmsText,
 } from './sms-text.rules.js';
 
 const VALUES: SmsTextValues = {
@@ -51,10 +54,12 @@ it('smsTextVariables lists the placeholders', () => {
 });
 
 it('smsDateTime reads the location zone', () => {
-  expect(smsDateTime(new Date('2026-12-04T21:30:00Z'), 'Europe/Minsk')).toEqual({
-    date: '05.12',
-    time: '00:30',
-  });
+  expect(smsDateTime(new Date('2026-12-04T21:30:00Z'), 'Europe/Minsk')).toEqual(
+    {
+      date: '05.12',
+      time: '00:30',
+    },
+  );
 });
 
 it('smsAddress joins what is set', () => {
@@ -65,4 +70,25 @@ it('smsAddress joins what is set', () => {
 
 it('smsStaff lists each name once', () => {
   expect(smsStaff(['Ольга', ' Ирина ', 'Ольга', ''])).toBe('Ольга, Ирина');
+});
+
+describe('smsServiceName', () => {
+  it('keeps a short title and cuts a long one to 30 with «…»', () => {
+    expect(smsServiceName(' Стрижка ')).toBe('Стрижка');
+    const cut = smsServiceName('Я'.repeat(40));
+    expect(cut).toHaveLength(30);
+    expect(cut.endsWith('…')).toBe(true);
+  });
+});
+
+describe('smsReason and tidySmsText', () => {
+  it('a reason becomes a sentence, an empty one leaves no trace', () => {
+    expect(smsReason('Тренер заболел')).toBe('Тренер заболел.');
+    expect(smsReason(' Тренер заболел! ')).toBe('Тренер заболел!');
+    expect(smsReason(null)).toBe('');
+    expect(tidySmsText('Занятие отменено.  ')).toBe('Занятие отменено.');
+    expect(tidySmsText('Не будет.  Другое время: x')).toBe(
+      'Не будет. Другое время: x',
+    );
+  });
 });

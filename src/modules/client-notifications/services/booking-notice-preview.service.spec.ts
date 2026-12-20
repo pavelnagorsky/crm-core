@@ -21,6 +21,8 @@ function booking(
     clientEmail: 'anna@example.com',
     clientPhone: '+375291112233',
     notifyClient: true,
+    groupSessionId: null,
+    items: [{ staffId: 's1' }],
     ...overrides,
   };
 }
@@ -44,6 +46,7 @@ describe('BookingNoticePreviewService', () => {
       status: BookingStatus.CONFIRMED,
       startAt: START,
       total: new Prisma.Decimal('45.00'),
+      staffIds: ['s1'],
     });
   });
 
@@ -61,6 +64,7 @@ describe('BookingNoticePreviewService', () => {
       status: BookingStatus.CONFIRMED,
       startAt: START,
       total: new Prisma.Decimal('45.00'),
+      staffIds: ['s1'],
     };
     expect(
       (await preview.expected(known, booking({ startAt: MOVED }), NOW))?.type,
@@ -82,14 +86,23 @@ describe('BookingNoticePreviewService', () => {
       status: BookingStatus.CONFIRMED,
       startAt: START,
       total: new Prisma.Decimal('45.00'),
+      staffIds: ['s1'],
     };
     expect(await preview.expected(known, booking(), NOW)).toBeNull();
   });
 
   it('pending: the notices of planned checks that still have something to say', async () => {
     const { store, preview } = setup();
-    store.seed({ ...knownRow(START, 2), bookingId: 'moved', dueAt: WINDOW_END });
-    store.seed({ ...knownRow(START, 2), bookingId: 'undone', dueAt: WINDOW_END });
+    store.seed({
+      ...knownRow(START, 2),
+      bookingId: 'moved',
+      dueAt: WINDOW_END,
+    });
+    store.seed({
+      ...knownRow(START, 2),
+      bookingId: 'undone',
+      dueAt: WINDOW_END,
+    });
     store.seed({ ...knownRow(START, 2), bookingId: 'idle' });
     store.seed({ bookingId: 'fresh', dueAt: WINDOW_END });
     const pending = await preview.pending(

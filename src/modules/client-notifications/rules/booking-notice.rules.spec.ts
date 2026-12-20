@@ -21,6 +21,8 @@ function booking(
     clientEmail: 'a@example.com',
     clientPhone: '+375291112233',
     notifyClient: true,
+    groupSessionId: null,
+    items: [{ staffId: 's1' }],
     ...overrides,
   };
 }
@@ -30,6 +32,7 @@ function known(overrides: Partial<KnownBooking> = {}): KnownBooking {
     status: BookingStatus.CONFIRMED,
     startAt: start,
     total: new Prisma.Decimal('45.00'),
+    staffIds: ['s1'],
     ...overrides,
   };
 }
@@ -145,7 +148,11 @@ describe('noticeFor: the visit has started', () => {
   ])('says nothing about a %s booking', (_name, knownBooking, current) => {
     const late = at('2026-09-20T09:30:00.000Z');
     expect(
-      noticeFor(knownBooking, { ...current, startAt: at('2026-09-20T09:00:00.000Z') }, late),
+      noticeFor(
+        knownBooking,
+        { ...current, startAt: at('2026-09-20T09:00:00.000Z') },
+        late,
+      ),
     ).toBeNull();
   });
 });
@@ -163,5 +170,41 @@ describe('noticeSendAt', () => {
     expect(noticeSendAt(at('2026-09-20T19:30:00Z'), 'Europe/Minsk')).toEqual(
       at('2026-09-21T06:00:00Z'),
     );
+  });
+});
+
+describe('noticeFor: another person leads the group session', () => {
+  const session = (overrides: Partial<BookingNoticeSubject> = {}) =>
+    booking({
+      groupSessionId: 'gs1',
+      items: [{ staffId: 's2' }],
+      ...overrides,
+    });
+
+  it('is told once the trainer is not the one the client knows', () => {
+    expect(noticeFor(known(), session(), now)).toBe(
+      BookingClientNoticeType.STAFF_CHANGED,
+    );
+    expect(noticeFor(known({ staffIds: ['s2'] }), session(), now)).toBeNull();
+  });
+
+  it('a move says it all, a cancellation too', () => {
+    const later = at('2026-09-22T10:00:00.000Z');
+    expect(noticeFor(known(), session({ startAt: later }), now)).toBe(
+      RESCHEDULED,
+    );
+    expect(
+      noticeFor(known(), session({ status: BookingStatus.CANCELLED }), now),
+    ).toBe(CANCELLED);
+  });
+
+  it('silent: not a session, the trainer the client knew is unknown, «Не уведомлять»', () => {
+    expect(
+      noticeFor(known(), session({ groupSessionId: null }), now),
+    ).toBeNull();
+    expect(noticeFor(known({ staffIds: null }), session(), now)).toBeNull();
+    expect(
+      noticeFor(known(), session({ notifyClient: false }), now),
+    ).toBeNull();
   });
 });

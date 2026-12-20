@@ -13,7 +13,11 @@ export type BookingStatusChangedStatus =
   | 'CANCELLED'
   | 'CANCELLED_BY_CLIENT'
   | 'RESCHEDULED'
-  | 'RESCHEDULED_PENDING';
+  | 'RESCHEDULED_PENDING'
+  /** Another person leads the group session, at the same time. */
+  | 'STAFF_CHANGED'
+  /** The group session was cancelled with everybody in it. */
+  | 'SESSION_CANCELLED';
 
 export class BookingStatusChangedNotification
   extends AbstractNotification
@@ -46,11 +50,14 @@ export class BookingStatusChangedNotification
         clientFirstName: this.booking.clientFirstName,
         serviceTitle: this.booking.serviceTitle,
         performers: this.booking.performers,
+        personNames: this.booking.personNames,
         startAt: this.booking.startAt,
         endAt: this.booking.endAt,
         timezone: this.booking.timezone,
         status: this.status,
         variant: this.status,
+        struck:
+          this.status === 'CANCELLED' || this.status === 'SESSION_CANCELLED',
         cancellationReason: this.details.cancellationReason ?? null,
         previousStartAt: this.details.previousStartAt ?? null,
         priceChange: this.details.priceChange ?? null,

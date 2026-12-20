@@ -360,3 +360,57 @@ SmsMessageDto { id; kind; status; errorCode; phone; clientName; bookingId; booki
   `string | null` в обновлении). Нет подключения SMS при отправке - `SMS_NOT_CONNECTED`.
 - Переменные текстов сертификата: `{salon}`, `{amount}`, `{balance}`, `{validUntil}`, `{code}`, `{link}`. Длина - теми же
   правилами (UCS-2 до 134, GSM-7 до 306), в худшем случае подставляются наибольший номинал, полная дата и реальная ссылка.
+
+## Групповые занятия (2026-12-20, миграции `20261220150000_group_notice_enums`, `20261220150100_group_notices`)
+
+План: [companies-groups-tech.md](./companies-groups-tech.md), 8.3.
+
+### О записи на одно занятие
+
+Запись участника - обычная запись: создание, перенос и отмену сообщает `BookingNoticeSender` через 2 минуты.
+Добавлено:
+
+| Что изменилось | `BookingClientNoticeType` | Письмо (`booking-status-changed`) | SMS |
+|---|---|---|---|
+| занятие ведёт другой человек, время то же | `STAFF_CHANGED` | вариант `STAFF_CHANGED`, по `emailStaffRescheduled` | `SESSION_STAFF_CHANGED` |
+| занятие отменили со всеми записями (`booking.sessionCancelled`) | `CANCELLED` | вариант `SESSION_CANCELLED`, по `emailStaffCancelled` | `SESSION_CANCELLED` |
+
+- Кого клиент знает ведущим, хранит `BookingClientNotice.knownStaffIds`. Null (строка до миграции) - замену не
+  сообщаем. У записи без занятия смена мастера, как и раньше, молчит.
+- Новое время и новый тренер вместе - одно сообщение о переносе.
+
+### О серии
+
+События записей с `origin = SERIES` или `SERIES_MEMBER` сами ничего не шлют: `BookingNoticeScheduler` только
+запоминает, что клиент знает. Вместо них `GroupSeriesNoticeSender` (очередь `CLIENT_SERIES_NOTICES_QUEUE`) шлёт одно
+сообщение на клиента.
+
+| Событие | Кому | SMS | Письмо (`group-series`) |
+|---|---|---|---|
+| `group-series.enrolled` | клиенту, если `notifyClient` | `SERIES_ENROLLED` | по `emailStaffCreated` |
+| `group-series.changed` | у кого есть будущая запись серии с `notifyClient` | `SERIES_CHANGED` | по `emailStaffRescheduled` |
+| `group-series.ended` | всем, у кого отменили записи | `SERIES_ENDED` | по `emailStaffCancelled` |
+| `group-series.left` | клиенту | `SERIES_LEFT` | по `emailStaffCancelled` |
+
+- Уходит сразу, без окна в 2 минуты; ночная SMS ждёт 9:00. Текст - по серии, какая она сейчас.
+- Отметка `DomainEventInbox` - на клиента; у записи в группу причина - членство (`memberId`), поэтому повторная запись
+  того же членства второй раз не сообщает.
+
+### Настройки и тексты
+
+`ClientNotificationsDto.sms` и обновление получают `sessionStaffChanged`, `sessionCancelled`, `seriesEnrolled`,
+`seriesChanged`, `seriesEnded`, `seriesLeft` (по умолчанию выключены, как остальные SMS о записи).
+
+| Kind | Текст по умолчанию |
+|---|---|
+| SESSION_STAFF_CHANGED | `{salon}: занятие «{service}» {date} в {time} проведёт {staff}. Ждём вас!` |
+| SESSION_CANCELLED | `{salon}: извините, занятие «{service}» {date} в {time} отменено. {reason}` |
+| SERIES_ENROLLED | `{salon}: вы записаны на «{service}» {days} в {time}, с {date}` |
+| SERIES_CHANGED | `{salon}: «{service}» теперь {days} в {time}, с {date}. Ведёт {staff}` |
+| SERIES_ENDED | `{salon}: с {date} нет занятий «{service}». {reason} Запись: {link}` |
+| SERIES_LEFT | `{salon}: с {date} вы больше не записаны на «{service}». Записаться снова: {link}` |
+
+- Тексты о занятии знают переменные записи и ещё `{service}`, `{reason}`. Тексты о серии: `{salon}`, `{service}`,
+  `{days}` («по четвергам», «вт, чт», «каждый день»), `{time}`, `{date}` («17.12» или «17.12 по 04.03»), `{staff}`,
+  `{reason}`, `{link}` (страница онлайн-записи).
+- Пустая причина и пустая ссылка пропадают вместе со словами, которые к ним ведут.

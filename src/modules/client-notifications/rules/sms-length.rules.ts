@@ -11,7 +11,10 @@ import {
   SMS_MAILING_TEXT_VARIABLES,
   SMS_MAX_GSM,
   SMS_MAX_UCS2,
+  SMS_REASON_RESERVE,
+  SMS_SERIES_TEXT_VARIABLES,
   SMS_SERVICE_NAME_RESERVE,
+  SMS_SESSION_TEXT_VARIABLES,
 } from '../constants/sms-text.constants.js';
 import { SmsEncoding } from '../enums/sms-encoding.enum.js';
 import { SmsTextFamily } from '../enums/sms-text-family.enum.js';
@@ -41,6 +44,11 @@ const CERTIFICATE_AMOUNT_WORST = '99999.99';
 /** Cyrillic, so a Latin text with a client name counts as UCS-2: the worst case. */
 const CLIENT_NAME_WORST = 'Ж'.repeat(SMS_CLIENT_NAME_RESERVE);
 
+const WORST_SESSION = {
+  service: 'Ж'.repeat(SMS_ABONEMENT_NAME_RESERVE),
+  reason: 'Ж'.repeat(SMS_REASON_RESERVE),
+};
+
 function gsmSeptets(text: string): number | null {
   let septets = 0;
   for (const char of text) {
@@ -67,6 +75,7 @@ export function worstCaseText(
   context: SmsLengthContext,
 ): string {
   return renderSmsText(template, {
+    ...WORST_SESSION,
     salon: context.salon,
     address: context.address ?? '',
     locationPhone: context.locationPhone ?? '',
@@ -75,6 +84,25 @@ export function worstCaseText(
     date: '00.00',
     time: '00:00',
     link: context.link,
+  });
+}
+
+/**
+ * The text about a series with the longest values it may get: a service name and a reason of their
+ * reserves, the longest days («пн, вт, ср, чт, пт, сб»), both days of the term, the real booking link.
+ */
+export function worstCaseSeriesText(
+  template: string,
+  context: SmsLengthContext,
+): string {
+  return renderSmsText(template, {
+    ...WORST_SESSION,
+    salon: context.salon,
+    days: 'пн, вт, ср, чт, пт, сб',
+    time: '00:00',
+    date: '00.00 по 00.00',
+    staff: context.longestStaff,
+    link: context.bookingPageLink,
   });
 }
 
@@ -130,7 +158,10 @@ export function worstCaseBonusText(
   context: SmsLengthContext,
 ): string {
   const bonuses = '100 000 бонусов';
-  const money = MoneyUtils.formatCurrencyShort(CERTIFICATE_AMOUNT_WORST, context.currency);
+  const money = MoneyUtils.formatCurrencyShort(
+    CERTIFICATE_AMOUNT_WORST,
+    context.currency,
+  );
   return renderSmsText(template, {
     salon: context.salon,
     amount: money.length > bonuses.length ? money : bonuses,
@@ -165,6 +196,8 @@ export function worstCaseMailingText(
 
 const KNOWN_VARIABLES: Record<SmsTextFamily, readonly string[]> = {
   [SmsTextFamily.BOOKING]: SMS_BOOKING_TEXT_VARIABLES,
+  [SmsTextFamily.SESSION]: SMS_SESSION_TEXT_VARIABLES,
+  [SmsTextFamily.SERIES]: SMS_SERIES_TEXT_VARIABLES,
   [SmsTextFamily.CERTIFICATE]: SMS_CERTIFICATE_TEXT_VARIABLES,
   [SmsTextFamily.ABONEMENT]: SMS_ABONEMENT_TEXT_VARIABLES,
   [SmsTextFamily.BONUS]: SMS_BONUS_TEXT_VARIABLES,
@@ -177,6 +210,8 @@ const WORST_CASE: Record<
   (template: string, context: SmsLengthContext) => string
 > = {
   [SmsTextFamily.BOOKING]: worstCaseText,
+  [SmsTextFamily.SESSION]: worstCaseText,
+  [SmsTextFamily.SERIES]: worstCaseSeriesText,
   [SmsTextFamily.CERTIFICATE]: worstCaseCertificateText,
   [SmsTextFamily.ABONEMENT]: worstCaseAbonementText,
   [SmsTextFamily.BONUS]: worstCaseBonusText,
@@ -194,9 +229,7 @@ export function smsTextProblem(
   const known: readonly string[] = KNOWN_VARIABLES[family];
   if (smsTextVariables(template).some((name) => !known.includes(name)))
     return SmsTextProblem.UNKNOWN_VARIABLE;
-  const { encoding, length } = smsLength(
-    WORST_CASE[family](template, context),
-  );
+  const { encoding, length } = smsLength(WORST_CASE[family](template, context));
   const max = encoding === SmsEncoding.GSM7 ? SMS_MAX_GSM : SMS_MAX_UCS2;
   return length > max ? SmsTextProblem.TOO_LONG : null;
 }

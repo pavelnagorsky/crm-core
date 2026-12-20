@@ -5,6 +5,7 @@ import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 import { bookingEmailData } from './booking-email.rules.js';
 
 const item = (staffName: string, staffKind: StaffKind) => ({
+  staffId: staffName,
   serviceTitle: 'Аренда',
   stage: 0,
   staffName,

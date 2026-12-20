@@ -33,6 +33,8 @@ function booking(overrides: Partial<SmsBooking> = {}): SmsBooking {
     clientFirstName: 'Анна',
     clientLastName: 'Петрова',
     staffNames: ['Ольга'],
+    serviceTitle: 'Хатха-йога',
+    cancellationReason: null,
     ...overrides,
   };
 }

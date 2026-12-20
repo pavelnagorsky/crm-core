@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, StaffKind } from '@prisma/client';
+import { GroupSessionStatus, Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { clientVisitEnd } from '../../bookings/rules/client-visit-time.rules.js';
@@ -22,8 +22,9 @@ const SMS_BOOKING_SELECT = {
   clientFirstName: true,
   clientLastName: true,
   deletedAt: true,
+  cancellationReason: true,
   items: {
-    select: { staffName: true, staffKind: true },
+    select: { staffName: true, staffKind: true, serviceTitle: true },
     orderBy: { sortOrder: 'asc' },
   },
 } satisfies Prisma.BookingSelect;
@@ -35,9 +36,11 @@ const NOTICE_BOOKING_SELECT = {
   channel: true,
   clientEmail: true,
   notifyClient: true,
-  cancellationReason: true,
+  groupSessionId: true,
+  groupSession: { select: { status: true } },
   items: {
     select: {
+      staffId: true,
       staffName: true,
       staffKind: true,
       serviceTitle: true,
@@ -89,8 +92,11 @@ export class SmsBookingReader {
       channel: row.channel,
       clientEmail: row.clientEmail,
       notifyClient: row.notifyClient,
-      cancellationReason: row.cancellationReason,
+      groupSessionId: row.groupSessionId,
+      sessionCancelled:
+        row.groupSession?.status === GroupSessionStatus.CANCELLED,
       items: row.items.map((item) => ({
+        staffId: item.staffId,
         staffName: item.staffName,
         staffKind: item.staffKind,
         serviceTitle: item.serviceTitle,
@@ -156,5 +162,7 @@ function toSmsBooking(row: SmsBookingRow): SmsBooking {
     clientFirstName: row.clientFirstName,
     clientLastName: row.clientLastName,
     staffNames: performerNames(row.items, StaffKind.PERSON),
+    serviceTitle: row.items[0]?.serviceTitle ?? '',
+    cancellationReason: row.cancellationReason,
   };
 }

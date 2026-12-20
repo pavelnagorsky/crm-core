@@ -11,6 +11,32 @@ export const SMS_BOOKING_TEXT_VARIABLES = [
 ] as const;
 
 /**
+ * Variables of the SMS about one group session: those of a booking, {service} the name of the
+ * service and {reason} why it was cancelled, a sentence with its full stop («Заболел тренер.»).
+ */
+export const SMS_SESSION_TEXT_VARIABLES = [
+  ...SMS_BOOKING_TEXT_VARIABLES,
+  'service',
+  'reason',
+] as const;
+
+/**
+ * Variables of the SMS about a series of group sessions: {days} is «по четвергам» or «вт, чт»,
+ * {date} the day it starts from, with the last day when the series has one («17.12 по 04.03»),
+ * {link} the booking page.
+ */
+export const SMS_SERIES_TEXT_VARIABLES = [
+  'salon',
+  'service',
+  'days',
+  'time',
+  'date',
+  'staff',
+  'reason',
+  'link',
+] as const;
+
+/**
  * Variables of the SMS about a certificate: {amount} is the face value or the payment
  * ("40 BYN"), {balance} the balance, {validUntil} is "ДД.ММ.ГГГГ", {code} is "K7M-4QX2",
  * {link} is the full link to the public page of the certificate.
@@ -89,6 +115,8 @@ export const SMS_TEXT_VARIABLES = [
   'reward',
   'friend',
   'service',
+  'days',
+  'reason',
 ] as const;
 
 export type SmsTextVariable = (typeof SMS_TEXT_VARIABLES)[number];
@@ -101,6 +129,9 @@ export const SMS_LEVEL_NAME_RESERVE = 15;
 
 /** Longest service name in a mailing: a longer one is cut to it with «…» when sent. */
 export const SMS_SERVICE_NAME_RESERVE = 30;
+
+/** Worst case of a cancellation reason when the length is checked; a longer one only makes a longer SMS. */
+export const SMS_REASON_RESERVE = 20;
 
 /** Worst case of the client name when the length is checked. */
 export const SMS_CLIENT_NAME_RESERVE = 20;

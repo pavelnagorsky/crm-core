@@ -19,6 +19,8 @@ import { BookingSmsService } from './services/booking-sms.service.js';
 import { ClientNotificationSettingsService } from './services/client-notification-settings.service.js';
 import { ClientNotificationsFacade } from './client-notifications.facade.js';
 import { ClientNotificationsService } from './services/client-notifications.service.js';
+import { SeriesNoticeReader } from './services/series-notice-reader.service.js';
+import { SeriesNoticeService } from './services/series-notice.service.js';
 import { SmsBookingReader } from './services/sms-booking-reader.service.js';
 import { SmsDeliveryService } from './services/sms-delivery.service.js';
 import { SmsFailureService } from './services/sms-failure.service.js';
@@ -36,6 +38,7 @@ import { BookingNoticeSender } from './subscribers/booking-notice-sender.subscri
 import { BookingPendingEmailsSubscriber } from './subscribers/booking-pending-emails.subscriber.js';
 import { BookingReminderScheduler } from './subscribers/booking-reminder-scheduler.subscriber.js';
 import { BookingReminderSender } from './subscribers/booking-reminder-sender.subscriber.js';
+import { GroupSeriesNoticeSender } from './subscribers/group-series-notice-sender.subscriber.js';
 
 /**
  * Client SMS and booking emails: settings, texts, night, reminders (a row and a delayed event per booking), queue, log and delivery
@@ -71,6 +74,9 @@ import { BookingReminderSender } from './subscribers/booking-reminder-sender.sub
     ClientNotificationSettingsService,
     ClientNotificationsService,
     ClientNotificationsFacade,
+    GroupSeriesNoticeSender,
+    SeriesNoticeReader,
+    SeriesNoticeService,
     SmsBookingReader,
     SmsDeliveryService,
     SmsFailureService,
