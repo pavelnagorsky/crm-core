@@ -4,4 +4,5 @@ export interface BookedInterval {
   staffId: string;
   startAt: Date;
   endAt: Date;
+  serviceTitle: string;
 }

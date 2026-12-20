@@ -77,12 +77,20 @@ export class AvailabilityLoader {
     const range = TimeUtils.enumerateDates(from, to);
     const rangeSet = new Set(range);
     const byStaffDay = (
-      items: readonly { staffId: string; startAt: Date; endAt: Date }[],
+      items: readonly {
+        staffId: string;
+        startAt: Date;
+        endAt: Date;
+        serviceTitle: string;
+      }[],
     ) => {
       const index = new Map<string, Map<string, Interval[]>>();
       for (const item of items)
         for (const piece of bounds.pieces(item.startAt, item.endAt, rangeSet))
-          this.push(index, item.staffId, piece.date, piece.interval);
+          this.push(index, item.staffId, piece.date, {
+            ...piece.interval,
+            label: item.serviceTitle,
+          });
       return index;
     };
     return {

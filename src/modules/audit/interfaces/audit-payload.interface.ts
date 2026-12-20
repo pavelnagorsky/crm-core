@@ -19,6 +19,7 @@ import { ClientMailingsOptOutPayload } from '../../clients/interfaces/client-mai
 import { MailingCampaignAuditPayload } from '../../mailings/interfaces/mailing-campaign-audit-payload.interface.js';
 import { MailingScenarioAuditPayload } from '../../mailings/interfaces/mailing-scenario-audit-payload.interface.js';
 import { MailingSettingsAuditPayload } from '../../mailings/interfaces/mailing-settings-audit-payload.interface.js';
+import { GroupSessionAuditPayload } from '../../group-sessions/interfaces/group-session-audit-payload.interface.js';
 import { PaymentAuditPayload } from '../../payments/interfaces/payment-audit-payload.interface.js';
 import { PayrollPeriodAuditPayload } from '../../payroll/periods/interfaces/payroll-period-audit-payload.interface.js';
 import { PriceLevelCreatedPayload } from './price-level-created-payload.interface.js';
@@ -104,5 +105,6 @@ export type AuditPayload =
   | LocationDeletedPayload
   | PayrollPeriodAuditPayload
   | PaymentAuditPayload
+  | GroupSessionAuditPayload
   | ReviewImportCompletedPayload
   | ProductsImportedPayload;

@@ -53,6 +53,7 @@ describe('LocationService locale and business type', () => {
     assertLocationDeletionAllowed: vi.fn(),
     countUpcomingBookings: vi.fn().mockResolvedValue(0),
   };
+  const groupSessions = { countUpcoming: vi.fn().mockResolvedValue(0) };
   const events = { publish: vi.fn() };
   const actor = { id: 'user-1', name: 'Anna', role: AuditActorRole.OWNER };
   const service = new LocationService(
@@ -63,6 +64,7 @@ describe('LocationService locale and business type', () => {
     events as never,
     createBillingFacadeStub(),
     {} as never,
+    groupSessions as never,
   );
 
   beforeEach(() => {
@@ -206,6 +208,23 @@ describe('LocationService locale and business type', () => {
         expect(db.location.update).not.toHaveBeenCalled();
       },
     );
+
+    it('refuses to turn groups off while group sessions are scheduled', async () => {
+      stored([LocationFeature.PEOPLE, LocationFeature.GROUPS]);
+      groupSessions.countUpcoming.mockResolvedValueOnce(3);
+      await expect(
+        service.update(
+          'location-1',
+          { features: [LocationFeature.PEOPLE] },
+          {},
+          actor,
+        ),
+      ).rejects.toMatchObject({
+        errorCode: ErrorCode.LOCATION_FEATURE_IN_USE.code,
+        payload: { feature: LocationFeature.GROUPS, count: 3 },
+      });
+      expect(db.location.update).not.toHaveBeenCalled();
+    });
 
     it('locks the row, saves the set in enum order and audits each switch', async () => {
       stored([LocationFeature.PEOPLE]);

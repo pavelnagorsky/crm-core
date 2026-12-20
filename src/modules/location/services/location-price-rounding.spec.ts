@@ -30,6 +30,7 @@ describe('LocationService price rounding step', () => {
     events as never,
     createBillingFacadeStub(),
     {} as never,
+    {} as never,
   );
 
   beforeEach(() => {

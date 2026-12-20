@@ -139,6 +139,7 @@ export class CalendarCalculator {
         startHHmm,
         endHHmm,
       } = this.resolveEventTimes(event, timezone);
+      const label = event.title ?? event.reason;
       const targetStaffIds = event.staffId ? [event.staffId] : staffIds;
       if (event.repeatType === CalendarEventRepeatType.NONE) {
         if (this.buildCancelledSet(event).has(eventDate)) continue;
@@ -148,7 +149,7 @@ export class CalendarCalculator {
           requestedDates,
         )) {
           for (const staffId of targetStaffIds)
-            push(staffId, piece.date, piece.interval);
+            push(staffId, piece.date, { ...piece.interval, label });
         }
         continue;
       }
@@ -172,13 +173,13 @@ export class CalendarCalculator {
       )) {
         for (const staffId of targetStaffIds) {
           if (blockEnd > blockStart) {
-            push(staffId, date, { start: blockStart, end: blockEnd });
+            push(staffId, date, { start: blockStart, end: blockEnd, label });
           } else {
             if (requestedDates.has(date))
-              push(staffId, date, { start: blockStart, end: 1440 });
+              push(staffId, date, { start: blockStart, end: 1440, label });
             const nextDate = TimeUtils.addDaysStr(date, 1);
             if (requestedDates.has(nextDate))
-              push(staffId, nextDate, { start: 0, end: blockEnd });
+              push(staffId, nextDate, { start: 0, end: blockEnd, label });
           }
         }
       }

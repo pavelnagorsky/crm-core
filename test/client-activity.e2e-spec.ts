@@ -94,6 +94,7 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     const bookingStats = new ClientBookingStatsService(inTx, locations);
     const orderStats = new ClientOrderStatsService(

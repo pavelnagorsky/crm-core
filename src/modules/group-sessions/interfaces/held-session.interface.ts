@@ -4,4 +4,5 @@ export interface HeldSession {
   staffId: string;
   startAt: Date;
   endAt: Date;
+  serviceTitle: string;
 }

@@ -486,6 +486,27 @@ export const ErrorCode = {
     code: 'LOCATION_HOURS_OVERRIDE_NOT_FOUND',
     message: 'Special hours not found',
   },
+  GROUP_SESSION_SERVICE_NOT_GROUP: {
+    code: 'GROUP_SESSION_SERVICE_NOT_GROUP',
+    message: 'Only a group service has sessions',
+  },
+  GROUP_SESSION_STAFF_NO_SERVICE: {
+    code: 'GROUP_SESSION_STAFF_NO_SERVICE',
+    message: 'This staff member does not perform the service',
+  },
+  GROUP_SESSION_STAFF_BUSY: {
+    code: 'GROUP_SESSION_STAFF_BUSY',
+    message:
+      'The staff member is busy at this time; change the time or the staff member',
+  },
+  GROUP_SESSION_LOCATION_CLOSED: {
+    code: 'GROUP_SESSION_LOCATION_CLOSED',
+    message: 'The location is closed on this day',
+  },
+  GROUP_SERIES_RULE_INVALID: {
+    code: 'GROUP_SERIES_RULE_INVALID',
+    message: 'The repeat has no days: check the weekdays and the last day',
+  },
   LOCATION_FEATURE_DISABLED: {
     code: 'LOCATION_FEATURE_DISABLED',
     message: 'This feature is turned off in the location',

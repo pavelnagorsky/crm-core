@@ -8,6 +8,7 @@ import { CalendarSlotStart } from '../interfaces/calendar-slot-start.interface.j
 import { Interval } from '../interfaces/calendar-types.interface.js';
 import { LineTiming } from '../interfaces/line-timing.interface.js';
 import { SlotConflict } from '../interfaces/slot-conflict.interface.js';
+import { StaffTimeConflict } from '../interfaces/staff-time-conflict.interface.js';
 import { StaffTimeItem } from '../interfaces/staff-time-item.interface.js';
 import { SlotStartRequest } from '../interfaces/slot-start-request.interface.js';
 import { DayBounds } from './day-bounds.js';
@@ -229,7 +230,11 @@ export class SlotEngine {
           end: serviceEnd,
         });
     }
-    conflicts.push(...this.busyDuring(window, staffId, date, start, end));
+    conflicts.push(
+      ...this.busyDuring(window, staffId, date, start, end).map(
+        ({ reason, start, end }) => ({ reason, start, end }),
+      ),
+    );
     conflicts.sort((a, b) => a.start - b.start || a.end - b.end);
     return { conflict: conflicts[0] ?? null, end };
   }
@@ -238,11 +243,11 @@ export class SlotEngine {
    * What takes the staff member's time in [startAt, endAt), or null. The shift does not matter:
    * a group session is working time by itself (docs/companies-groups-tech.md, 4.2).
    */
-  busyReason(
+  busyWith(
     window: AvailabilityWindow,
     item: StaffTimeItem,
     timezone: string,
-  ): SlotConflictReason | null {
+  ): Pick<StaffTimeConflict<unknown>, 'reason' | 'label'> | null {
     const bounds = new DayBounds(timezone);
     const dates = new Set(
       TimeUtils.enumerateDates(
@@ -262,7 +267,7 @@ export class SlotEngine {
         interval.start,
         interval.end,
       ).sort((a, b) => a.start - b.start);
-      if (first) return first.reason;
+      if (first) return { reason: first.reason, label: first.label ?? null };
     }
     return null;
   }
@@ -274,7 +279,7 @@ export class SlotEngine {
     date: string,
     start: number,
     end: number,
-  ): SlotConflict[] {
+  ): (SlotConflict & Pick<Interval, 'label'>)[] {
     const overlapping = (
       intervals: Map<string, Map<string, Interval[]>>,
       reason: SlotConflictReason,

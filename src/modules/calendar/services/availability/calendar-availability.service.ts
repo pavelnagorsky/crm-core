@@ -431,8 +431,8 @@ export class CalendarAvailabilityService {
       tx: options.tx,
     });
     return items.flatMap((item) => {
-      const reason = this.engine.busyReason(window, item, timezone);
-      return reason ? [{ item, reason }] : [];
+      const busy = this.engine.busyWith(window, item, timezone);
+      return busy ? [{ item, ...busy }] : [];
     });
   }
 

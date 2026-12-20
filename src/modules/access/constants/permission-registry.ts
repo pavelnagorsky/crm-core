@@ -90,6 +90,15 @@ export const PERMISSION_REGISTRY: Readonly<
       ),
     },
   },
+  [Claim.GROUP_SESSION]: {
+    scope: PermissionScope.LOCATION,
+    actions: {
+      [PermissionAccess.WRITE]: action(
+        [BusinessRole.MANAGER],
+        [Read(Claim.BOOKING)],
+      ),
+    },
+  },
   [Claim.BOOKING]: {
     scope: PermissionScope.LOCATION,
     actions: {

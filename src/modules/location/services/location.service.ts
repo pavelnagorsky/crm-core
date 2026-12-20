@@ -15,6 +15,7 @@ import { BillingFacade } from '../../billing/billing.facade.js';
 import { UsageResource } from '../../billing/enums/usage-resource.enum.js';
 import { BookingDeletionPolicyService } from '../../bookings/deletion-policy/services/booking-deletion-policy.service.js';
 import { BrandService } from '../../brand/services/brand.service.js';
+import { GroupSessionOccupancyService } from '../../group-sessions/services/read/group-session-occupancy.service.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
@@ -54,7 +55,7 @@ type LocationOrigin = Pick<Location, 'countryCode' | 'timezone'>;
 import { LocationTerms } from '../terms/interfaces/location-terms.interface.js';
 import { locationTerms } from '../terms/rules/location-terms.rules.js';
 
-/** Whose booking lines keep a feature on; group classes have no bookings yet. */
+/** Whose booking lines keep a feature on; GROUPS is kept on by upcoming sessions. */
 const BOOKED_KIND: Partial<Record<LocationFeature, StaffKind>> = {
   [LocationFeature.PEOPLE]: StaffKind.PERSON,
   [LocationFeature.RESOURCES]: StaffKind.RESOURCE,
@@ -70,6 +71,7 @@ export class LocationService {
     private readonly publisher: DomainEventPublisher,
     private readonly billing: BillingFacade,
     private readonly hours: LocationHoursService,
+    private readonly groupSessions: GroupSessionOccupancyService,
   ) {}
 
   async create(
@@ -249,9 +251,10 @@ export class LocationService {
   /** Features of the active locations among `locationIds`; unknown and deleted ones are absent. */
   async findFeatures(
     locationIds: readonly string[],
+    db: Prisma.TransactionClient = this.db,
   ): Promise<Map<string, LocationFeature[]>> {
     if (locationIds.length === 0) return new Map();
-    const rows = await this.db.location.findMany({
+    const rows = await db.location.findMany({
       where: {
         id: { in: [...new Set(locationIds)] },
         ...ACTIVE_LOCATION_WHERE,
@@ -265,8 +268,9 @@ export class LocationService {
   async assertFeature(
     locationId: string,
     feature: LocationFeature,
+    tx?: Prisma.TransactionClient,
   ): Promise<void> {
-    const features = await this.findFeatures([locationId]);
+    const features = await this.findFeatures([locationId], tx);
     if (!features.get(locationId)?.includes(feature))
       throw new AppException(
         ErrorCode.LOCATION_FEATURE_DISABLED,
@@ -451,7 +455,7 @@ export class LocationService {
   /**
    * The location row FOR UPDATE, the only lock of this transaction: booking creation holds the row FOR SHARE, so no
    * booking is created between the check and the switch. 409 LOCATION_FEATURE_IN_USE with `{ feature, count }` when a feature to turn
-   * off still has upcoming bookings. Returns the features before the change.
+   * off still has upcoming bookings or group sessions. Returns the features before the change.
    */
   private async lockFeatures(
     tx: Prisma.TransactionClient,
@@ -467,12 +471,13 @@ export class LocationService {
     const before = rows[0].features;
     for (const feature of featureChanges(before, next).disabled) {
       const staffKind = BOOKED_KIND[feature];
-      if (!staffKind) continue;
-      const count = await this.bookingDeletionPolicy.countUpcomingBookings(
-        locationId,
-        staffKind,
-        tx,
-      );
+      const count = staffKind
+        ? await this.bookingDeletionPolicy.countUpcomingBookings(
+            locationId,
+            staffKind,
+            tx,
+          )
+        : await this.groupSessions.countUpcoming(locationId, tx);
       if (count > 0)
         throw new AppException(
           ErrorCode.LOCATION_FEATURE_IN_USE,

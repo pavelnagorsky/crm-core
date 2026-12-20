@@ -1,0 +1,19 @@
+<p>{{payload.serviceTitle}}, {{formatPeriod payload.startAt payload.endAt}}</p>
+{{#if payload.following}}<p>Это и следующие занятия</p>{{/if}}
+{{#if (eq eventType "GROUP_SESSION_CREATED")}}
+<ul>
+  <li>Сотрудник: {{payload.staffName}}</li>
+  <li>Мест: {{payload.seats}}</li>
+  {{#if payload.weekdays}}<li>Повтор: {{#each payload.weekdays}}{{#unless @first}}, {{/unless}}{{t "weekday" this}}{{/each}}{{#if payload.endsOn}}, до {{formatDays payload.endsOn}}{{/if}}</li>{{/if}}
+</ul>
+{{/if}}
+{{#if (eq eventType "GROUP_SESSION_UPDATED")}}
+<ul>
+  {{#each payload.changes}}
+  <li>{{t "fields" ../entityType this.field}}: <s>{{formatValue this.field this.from}}</s> → {{formatValue this.field this.to}}</li>
+  {{/each}}
+</ul>
+{{/if}}
+{{#if (eq eventType "GROUP_SESSION_CANCELLED")}}
+{{#if payload.reason}}<p>Причина: {{payload.reason}}</p>{{/if}}
+{{/if}}

@@ -324,6 +324,7 @@ describe('Cache invalidation through domain writes', () => {
       { publish: vi.fn() } as never,
       createBillingFacadeStub(),
       {} as never,
+      {} as never,
     );
     await locations.getBookingSettings('location');
     await expect(locations.delete('location', actor)).rejects.toThrow(

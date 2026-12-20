@@ -187,6 +187,28 @@
         }
       }
     },
+    "group-session": {
+      "scope": "L",
+      "group": "Записи и календарь",
+      "actions": {
+        "write": {
+          "label": "Расписание занятий",
+          "defaultRoles": [
+            "OWNER",
+            "MANAGER"
+          ],
+          "configurableRoles": [
+            "MANAGER"
+          ],
+          "dependencies": [
+            {
+              "claim": "booking",
+              "access": "read"
+            }
+          ]
+        }
+      }
+    },
     "booking": {
       "scope": "L",
       "group": "Записи и календарь",

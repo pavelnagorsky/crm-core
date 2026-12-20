@@ -43,7 +43,13 @@ export class BookingOccupancyService {
           status: { in: [...OCCUPYING_BOOKING_STATUSES] },
         },
       },
-      select: { id: true, staffId: true, startAt: true, endAt: true },
+      select: {
+        id: true,
+        staffId: true,
+        startAt: true,
+        endAt: true,
+        serviceTitle: true,
+      },
     });
   }
 

@@ -38,7 +38,7 @@ describe('Calendar blocking intervals', () => {
       ['staff'],
       'UTC',
     );
-    expect(index.get('staff')?.get('2026-10-17')).toEqual([
+    expect(index.get('staff')?.get('2026-10-17')).toMatchObject([
       { start: 0, end: 120 },
     ]);
   });
@@ -49,7 +49,7 @@ describe('Calendar blocking intervals', () => {
       ['staff'],
       'UTC',
     );
-    expect(index.get('staff')?.get('2026-10-18')).toEqual([
+    expect(index.get('staff')?.get('2026-10-18')).toMatchObject([
       { start: 0, end: 1440 },
     ]);
   });
@@ -65,7 +65,7 @@ describe('Calendar blocking intervals', () => {
       ['staff'],
       'UTC',
     );
-    expect(index.get('staff')?.get('2026-10-24')).toEqual([
+    expect(index.get('staff')?.get('2026-10-24')).toMatchObject([
       { start: 0, end: 120 },
     ]);
   });
@@ -91,7 +91,7 @@ describe('Calendar blocking intervals', () => {
       ['staff'],
       'Europe/Moscow',
     );
-    expect(index.get('staff')?.get('2026-10-17')).toEqual([
+    expect(index.get('staff')?.get('2026-10-17')).toMatchObject([
       { start: 120, end: 300 },
     ]);
   });

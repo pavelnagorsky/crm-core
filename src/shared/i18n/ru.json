@@ -613,6 +613,9 @@
     "CALENDAR_BLOCK_UPDATED": "Перерыв изменён",
     "CALENDAR_BLOCK_MOVED": "Перерыв перенесён",
     "CALENDAR_BLOCK_DELETED": "Перерыв удалён",
+    "GROUP_SESSION_CREATED": "Занятие создано",
+    "GROUP_SESSION_UPDATED": "Занятие изменено",
+    "GROUP_SESSION_CANCELLED": "Занятие отменено",
     "BOOKING_PAGE_CREATED": "Страница записи создана",
     "BOOKING_PAGE_UPDATED": "Страница записи изменена",
     "BOOKING_PAGE_STATUS_CHANGED": "Статус страницы записи изменён",
@@ -1390,6 +1393,13 @@
       "hourlyRate": "Почасовая ставка",
       "salaryMode": "Режим оклада",
       "loyaltySaleCommissionPercent": "Процент с сертификатов и абонементов"
+    },
+    "GROUP_SESSION": {
+      "time": "Время",
+      "staffName": "Сотрудник",
+      "seats": "Мест",
+      "weekdays": "Дни недели",
+      "endsOn": "Повторять до"
     },
     "PRICE_LEVEL": {
       "name": "Название",

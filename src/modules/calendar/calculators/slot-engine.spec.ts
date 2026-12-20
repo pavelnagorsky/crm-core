@@ -246,7 +246,7 @@ describe('SlotEngine conflict', () => {
       busy(['vera', 720, 780]),
     );
     const at = (staffId: string, from: string, to: string) =>
-      engine.busyReason(
+      engine.busyWith(
         held,
         {
           staffId,
@@ -255,9 +255,15 @@ describe('SlotEngine conflict', () => {
         },
         'Europe/Minsk',
       );
-    expect(at('anna', '12:30', '13:30')).toBe(SlotConflictReason.BOOKING);
-    expect(at('boris', '11:30', '12:30')).toBe(SlotConflictReason.BLOCK);
-    expect(at('vera', '11:00', '14:00')).toBe(SlotConflictReason.GROUP_SESSION);
+    expect(at('anna', '12:30', '13:30')?.reason).toBe(
+      SlotConflictReason.BOOKING,
+    );
+    expect(at('boris', '11:30', '12:30')?.reason).toBe(
+      SlotConflictReason.BLOCK,
+    );
+    expect(at('vera', '11:00', '14:00')?.reason).toBe(
+      SlotConflictReason.GROUP_SESSION,
+    );
     expect(at('anna', '11:00', '12:00')).toBeNull();
     expect(at('anna', '13:00', '14:00')).toBeNull();
   });

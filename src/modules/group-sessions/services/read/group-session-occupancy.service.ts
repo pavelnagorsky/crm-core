@@ -18,7 +18,7 @@ export class GroupSessionOccupancyService {
     tx?: Prisma.TransactionClient,
   ): Promise<HeldSession[]> {
     if (query.staffIds.length === 0) return [];
-    return (tx ?? this.db).groupSession.findMany({
+    const rows = await (tx ?? this.db).groupSession.findMany({
       where: {
         locationId: query.locationId,
         staffId: { in: [...query.staffIds] },
@@ -30,7 +30,31 @@ export class GroupSessionOccupancyService {
           ? { id: { notIn: [...query.excludeSessionIds] } }
           : {}),
       },
-      select: { id: true, staffId: true, startAt: true, endAt: true },
+      select: {
+        id: true,
+        staffId: true,
+        startAt: true,
+        endAt: true,
+        service: { select: { title: true } },
+      },
+    });
+    return rows.map(({ service, ...session }) => ({
+      ...session,
+      serviceTitle: service.title,
+    }));
+  }
+
+  /** Scheduled sessions of the location that are not over yet. */
+  countUpcoming(
+    locationId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<number> {
+    return tx.groupSession.count({
+      where: {
+        locationId,
+        status: GroupSessionStatus.SCHEDULED,
+        endAt: { gt: new Date() },
+      },
     });
   }
 }

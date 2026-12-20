@@ -29,6 +29,7 @@ import { BillingOwnerModule } from './modules/billing/owner/billing-owner.module
 import { BillingJobsModule } from './modules/billing/jobs/billing-jobs.module.js';
 import { FeedbackModule } from './modules/feedback/feedback.module.js';
 import { SupportModule } from './modules/support/support.module.js';
+import { GroupSessionsModule } from './modules/group-sessions/group-sessions.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { LocationModule } from './modules/location/location.module.js';
@@ -106,6 +107,7 @@ import { LocationSetupModule } from './modules/location-setup/location-setup.mod
     ClientStatsModule,
     ClientHistoryModule,
     BookingsModule,
+    GroupSessionsModule,
     PricingCabinetModule,
     BookingChannelsModule,
     BookingsAnalyticsModule,
