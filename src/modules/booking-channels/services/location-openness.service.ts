@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BookingVisibility } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { GroupSessionOccupancyService } from '../../group-sessions/services/read/group-session-occupancy.service.js';
 import { LocationHoursService } from '../../location/hours/services/location-hours.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
@@ -13,7 +14,8 @@ import { isLocationOpen, publishBlocker } from '../rules/location-open.js';
  * Whether guests can book locations online now (docs/booking-network-tech.md, 2.2): publishing, the
  * location lists of network channels and the launch screen read this one rule. A few queries for any
  * number of locations; no cache.
- * A location works when someone has a shift from today on, or a bookable resource has location hours.
+ * A location works when someone has a shift from today on, a bookable resource has location hours, or a group
+ * session is ahead: a studio with classes only has no shifts.
  */
 @Injectable()
 export class LocationOpennessService {
@@ -22,6 +24,7 @@ export class LocationOpennessService {
     private readonly catalog: ServiceCatalogFacade,
     private readonly staff: StaffService,
     private readonly hours: LocationHoursService,
+    private readonly groupSessions: GroupSessionOccupancyService,
   ) {}
 
   /** The open locations among `locationIds`; deleted ones are never open. */
@@ -53,12 +56,14 @@ export class LocationOpennessService {
         TimeUtils.zonedDateStr(now, location.timezone),
       ]),
     );
-    const [bookable, withShifts, withResources, withHours] = await Promise.all([
-      this.catalog.bookableLocationIds(ids),
-      this.staff.locationIdsWithShiftsFrom(todayByLocation),
-      this.staff.locationIdsWithBookableResources(ids),
-      this.hours.locationIdsWithHoursFrom(todayByLocation),
-    ]);
+    const [bookable, withShifts, withResources, withHours, withSessions] =
+      await Promise.all([
+        this.catalog.bookableLocationIds(ids),
+        this.staff.locationIdsWithShiftsFrom(todayByLocation),
+        this.staff.locationIdsWithBookableResources(ids),
+        this.hours.locationIdsWithHoursFrom(todayByLocation),
+        this.groupSessions.locationIdsWithUpcoming(ids, now),
+      ]);
     return new Map(
       locations.map((location) => [
         location.id,
@@ -67,6 +72,7 @@ export class LocationOpennessService {
           hasBookableServices: bookable.has(location.id),
           hasWork:
             withShifts.has(location.id) ||
+            withSessions.has(location.id) ||
             (withResources.has(location.id) && withHours.has(location.id)),
         },
       ]),

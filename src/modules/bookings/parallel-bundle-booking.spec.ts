@@ -258,11 +258,15 @@ function setup() {
     lineEnds: vi.fn(availability.lineEnds.bind(availability)),
   };
   const scheduling = new BookingSchedulingService(
-    db as never,
     staff as never,
     calendar as never,
     pricing,
-    new BookingStaffLoadService(db as never),
+    new BookingStaffLoadService(
+      db as never,
+      {
+        listHeld: vi.fn(async () => []),
+      } as never,
+    ),
   );
   const selection = new BookingSelectionService(
     locations as never,
@@ -551,7 +555,7 @@ describe('Parallel bundle booking', () => {
       result.endAt,
     );
     expect(
-      feed.bookings.map((card) => ({
+      feed.map((card) => ({
         entityId: card.entityId,
         staffId: card.staffId,
         price: card.price,
@@ -790,8 +794,8 @@ describe('Parallel bundle booking', () => {
     const { scheduling, request, directory, db } = setup();
     directory.push({ id: 'z', name: 'Z', staffServices: [{ serviceId: 'b' }] });
     db.bookingItem.groupBy.mockResolvedValue([
-      { staffId: 'y', _count: { id: 100 } },
-      { staffId: 'z', _count: { id: 1 } },
+      { staffId: 'y', startAt: request.startAt, _count: { id: 100 } },
+      { staffId: 'z', startAt: request.startAt, _count: { id: 1 } },
     ] as never);
     expect(
       (await teamOf(scheduling, request)).map((item) => item.staffId),
@@ -919,7 +923,7 @@ describe('Price-dependent staff assignment', () => {
   it('ranks by day load before price under LESS_LOADED', async () => {
     const { scheduling, request, db } = priced(AnyStaffRule.LESS_LOADED);
     db.bookingItem.groupBy.mockResolvedValue([
-      { staffId: 'y', _count: { id: 3 } },
+      { staffId: 'y', startAt: request.startAt, _count: { id: 3 } },
     ] as never);
     const [item] = await teamOf(scheduling, request);
     expect(item.staffId).toBe('x');

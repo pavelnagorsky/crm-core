@@ -163,7 +163,7 @@ describe.skipIf(!url)('Pay for a group session on PostgreSQL', () => {
       } as never,
       payroll,
       {} as never,
-      new GroupSessionsFacade(inTest as never, {} as never),
+      new GroupSessionsFacade(inTest as never, {} as never, {} as never),
     );
   }
 

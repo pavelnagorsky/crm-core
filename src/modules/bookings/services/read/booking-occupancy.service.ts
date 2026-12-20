@@ -161,6 +161,7 @@ export class BookingOccupancyService {
         endAt: true,
         customPrice: true,
         chargedPrice: true,
+        booking: { select: { groupSessionId: true } },
       },
     });
     return rows.map((item) => ({
@@ -170,6 +171,7 @@ export class BookingOccupancyService {
       startAt: item.startAt,
       endAt: item.endAt,
       serviceAmount: item.customPrice ?? item.chargedPrice,
+      groupSessionId: item.booking.groupSessionId,
     }));
   }
 
@@ -185,6 +187,8 @@ export class BookingOccupancyService {
         startAt: { gte: from, lt: to },
         booking: {
           deletedAt: null,
+          // Sessions are listed as sessions, not as a visit per participant.
+          groupSessionId: null,
           status: { in: [...ACTIVE_BOOKING_STATUSES] },
         },
       },

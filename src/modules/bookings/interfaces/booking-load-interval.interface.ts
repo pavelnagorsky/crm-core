@@ -8,4 +8,6 @@ export interface BookingLoadInterval {
   startAt: Date;
   endAt: Date;
   serviceAmount: Prisma.Decimal;
+  /** The line of a participant brings revenue; the time is of the session. */
+  groupSessionId: string | null;
 }

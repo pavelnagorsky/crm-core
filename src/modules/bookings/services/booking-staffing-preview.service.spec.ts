@@ -20,11 +20,9 @@ describe('BookingStaffingPreviewService', () => {
     resolveServicesForAvailability: vi.fn(),
     resolveBundleForAvailability: vi.fn(),
   };
-  const staffLoad = { lastAssignedAt: vi.fn() };
-  const db = { bookingItem: { groupBy: vi.fn() } };
+  const staffLoad = { lastAssignedAt: vi.fn(), dayLoads: vi.fn() };
   // Ranking is the one booking creation uses.
   const scheduling = new BookingSchedulingService(
-    db as never,
     staff as never,
     calendar as never,
     { assertPriceable: vi.fn() } as never,
@@ -73,7 +71,7 @@ describe('BookingStaffingPreviewService', () => {
       { id: 'anna' },
       { id: 'boris' },
     ]);
-    db.bookingItem.groupBy.mockResolvedValue([]);
+    staffLoad.dayLoads.mockResolvedValue(new Map());
     staffLoad.lastAssignedAt.mockResolvedValue(new Map());
   });
 

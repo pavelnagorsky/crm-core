@@ -12,7 +12,7 @@ import { MoveCalendarEventDto } from './dto/move-calendar-event.dto.js';
 import { SlotCheckRequestDto } from './dto/slot-check-request.dto.js';
 import { SlotCheckResult } from './interfaces/slot-check-result.interface.js';
 import { UpdateCalendarEventDto } from './dto/update-calendar-event.dto.js';
-import { CalendarBookingFeed } from './interfaces/calendar-booking-feed.interface.js';
+import { CalendarFeed } from './interfaces/calendar-feed.interface.js';
 import { LinePlacement } from './interfaces/line-placement.interface.js';
 import { LineTiming } from './interfaces/line-timing.interface.js';
 import { CalendarRescheduleItem } from './interfaces/calendar-reschedule-item.interface.js';
@@ -90,7 +90,7 @@ export class CalendarFacade {
   getCalendar(
     locationId: string,
     dto: GetCalendarRequestDto,
-    feed: CalendarBookingFeed,
+    feed: CalendarFeed,
   ): Promise<GetCalendarResponseDto> {
     return this.viewBuilder.getCalendar(locationId, dto, feed);
   }

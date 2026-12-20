@@ -5,12 +5,13 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { CalendarItemType } from '../enums/calendar-item-type.enum.js';
 import { PaymentStatus } from '../../payments/enums/payment-status.enum.js';
 import { CalendarBookingView } from '../interfaces/calendar-booking-view.interface.js';
+import { CalendarSessionView } from '../interfaces/calendar-session-view.interface.js';
 
 export class CalendarEventItemDto {
   @ApiProperty({
     type: String,
     description:
-      'Card key in this response. A block occurrence is {eventId}:{date}.',
+      'Card key in this response. A block occurrence is {eventId}:{date}, a group session its id.',
   })
   id: string;
 
@@ -21,7 +22,7 @@ export class CalendarEventItemDto {
     enum: BookingStatus,
     nullable: true,
     description:
-      'Booking status. Included for every calendar reader regardless of role. Null for blocks and integration events.',
+      'Booking status. Included for every calendar reader regardless of role. Null for blocks, integration events and group sessions (only scheduled ones are shown).',
   })
   status: BookingStatus | null;
 
@@ -37,7 +38,8 @@ export class CalendarEventItemDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    description: 'Id for GET by id. Null when that endpoint does not exist.',
+    description:
+      'Id for GET by id: the booking, the block or the group session. Null when that endpoint does not exist.',
   })
   entityId: string | null;
 
@@ -45,7 +47,7 @@ export class CalendarEventItemDto {
     type: Number,
     nullable: true,
     description:
-      'Version of the booking; staff changes send it back as expectedVersion. Null for blocks and integration events.',
+      'Version of the booking or of the group session; staff changes send it back as expectedVersion. Null for blocks and integration events.',
   })
   version: number | null;
 
@@ -111,7 +113,7 @@ export class CalendarEventItemDto {
     type: String,
     nullable: true,
     description:
-      'Explicit event name. Null when the card should fall back to the type label.',
+      'Explicit event name; the service of a group session. Null when the card should fall back to the type label.',
   })
   title: string | null;
 
@@ -163,6 +165,31 @@ export class CalendarEventItemDto {
       'People of the booking (docs/booking-party-api.md): «Макарова Е. · 2 чел.» in every master column. 1 for blocks and integration events.',
   })
   partySize: number;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'Seats of a group session: «Хатха-йога · 8/12». Null for other cards.',
+  })
+  seats: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'Seats taken by the bookings of a group session; more than `seats` when staff went over the limit. Null for other cards.',
+  })
+  seatsTaken: number | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'The weekly series of a group session. Null for a single session and other cards.',
+  })
+  seriesId: string | null;
 
   @ApiProperty({ type: Boolean })
   editable: boolean;
@@ -223,9 +250,7 @@ export class CalendarEventItemDto {
     booking: CalendarBookingView,
     timezone: string,
   ): CalendarEventItemDto {
-    const start = TimeUtils.toZonedParts(booking.startAt, timezone);
-    const end = TimeUtils.toZonedParts(booking.endAt, timezone);
-    const dto = new CalendarEventItemDto();
+    const dto = CalendarEventItemDto.timed(booking, timezone);
     dto.id = booking.id;
     dto.type = CalendarItemType.BOOKING;
     dto.status = booking.status;
@@ -241,17 +266,30 @@ export class CalendarEventItemDto {
     dto.hasClientComment = booking.hasClientComment;
     dto.isOnline = booking.isOnline;
     dto.smsProblem = booking.smsProblem;
-    dto.title = null;
     dto.subtitle = serviceSubtitle(booking.serviceLines);
     dto.price = booking.price;
     dto.hasAbonement = booking.hasAbonement;
     dto.hourlyItemId = booking.hourlyItemId;
     dto.partySize = booking.partySize;
-    dto.date = TimeUtils.zonedDateStr(booking.startAt, timezone);
-    dto.startTime = TimeUtils.minutesToHHmm(start.hour * 60 + start.minute);
-    dto.endTime = TimeUtils.minutesToHHmm(end.hour * 60 + end.minute);
-    dto.editable = false;
-    dto.repeating = false;
+    return dto;
+  }
+
+  static session(
+    session: CalendarSessionView,
+    timezone: string,
+  ): CalendarEventItemDto {
+    const dto = CalendarEventItemDto.timed(session, timezone);
+    dto.id = session.id;
+    dto.type = CalendarItemType.GROUP_SESSION;
+    dto.entityId = session.id;
+    dto.version = session.version;
+    dto.staffId = session.staffId;
+    dto.staffName = session.staffName;
+    dto.title = session.serviceTitle;
+    dto.seats = session.seats;
+    dto.seatsTaken = session.seatsTaken;
+    dto.seriesId = session.seriesId;
+    dto.repeating = session.seriesId !== null;
     return dto;
   }
 
@@ -267,34 +305,65 @@ export class CalendarEventItemDto {
     endTime: string,
     staffName: string | null,
   ): CalendarEventItemDto {
-    const dto = new CalendarEventItemDto();
+    const dto = CalendarEventItemDto.empty(date, startTime, endTime);
     dto.id = `${event.id}:${date}`;
     dto.type = type;
-    dto.status = null;
-    dto.paymentStatus = null;
     dto.entityId = event.id;
-    dto.version = null;
-    dto.number = null;
     dto.staffId = event.staffId;
     dto.staffName = event.staffId ? staffName : null;
-    dto.clientName = null;
-    dto.clientPhone = null;
-    dto.isNewClient = false;
-    dto.hasClientComment = false;
-    dto.isOnline = false;
-    dto.smsProblem = false;
-    dto.title = null;
-    dto.subtitle = null;
-    dto.price = null;
-    dto.hasAbonement = false;
-    dto.hourlyItemId = null;
-    dto.partySize = 1;
-    dto.date = date;
-    dto.startTime = startTime;
-    dto.endTime = endTime;
     dto.editable = true;
     dto.repeating = event.repeatType === CalendarEventRepeatType.WEEKLY;
     return dto;
+  }
+
+  private static timed(
+    { startAt, endAt }: { startAt: Date; endAt: Date },
+    timezone: string,
+  ): CalendarEventItemDto {
+    const start = TimeUtils.toZonedParts(startAt, timezone);
+    const end = TimeUtils.toZonedParts(endAt, timezone);
+    return CalendarEventItemDto.empty(
+      TimeUtils.zonedDateStr(startAt, timezone),
+      TimeUtils.minutesToHHmm(start.hour * 60 + start.minute),
+      TimeUtils.minutesToHHmm(end.hour * 60 + end.minute),
+    );
+  }
+
+  /** A card at its time with nothing on it: each kind fills in what it has. */
+  private static empty(
+    date: string,
+    startTime: string,
+    endTime: string,
+  ): CalendarEventItemDto {
+    return Object.assign(new CalendarEventItemDto(), {
+      status: null,
+      paymentStatus: null,
+      entityId: null,
+      version: null,
+      number: null,
+      staffId: null,
+      staffName: null,
+      clientName: null,
+      clientPhone: null,
+      isNewClient: false,
+      hasClientComment: false,
+      isOnline: false,
+      smsProblem: false,
+      title: null,
+      subtitle: null,
+      price: null,
+      date,
+      startTime,
+      endTime,
+      hasAbonement: false,
+      hourlyItemId: null,
+      partySize: 1,
+      seats: null,
+      seatsTaken: null,
+      seriesId: null,
+      editable: false,
+      repeating: false,
+    } satisfies Omit<CalendarEventItemDto, 'id' | 'type'>);
   }
 }
 

@@ -10,6 +10,7 @@ import { CalendarModule } from '../calendar/calendar.module.js';
 import { OccupancyModule } from '../occupancy/occupancy.module.js';
 import { ClientsModule } from '../clients/clients.module.js';
 import { LocationModule } from '../location/location.module.js';
+import { GroupSessionOccupancyModule } from '../group-sessions/group-session-occupancy.module.js';
 import { GroupSessionsModule } from '../group-sessions/group-sessions.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
@@ -105,6 +106,7 @@ import { GroupParticipantsSubscriber } from './subscribers/group-participants.su
     LoyaltyModule,
     CalendarModule,
     OccupancyModule,
+    GroupSessionOccupancyModule,
     GroupSessionsModule,
     ClientsModule,
     StaffModule,

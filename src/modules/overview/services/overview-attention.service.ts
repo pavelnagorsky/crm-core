@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
+import { GroupSessionsFacade } from '../../group-sessions/group-sessions.facade.js';
 import { InventoryFacade } from '../../inventory/inventory.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
@@ -23,20 +24,46 @@ export class OverviewAttentionService {
     private readonly loyalty: LoyaltyFacade,
     private readonly billing: BillingFacade,
     private readonly locations: LocationService,
+    private readonly groupSessions: GroupSessionsFacade,
   ) {}
 
-  async attention(locationId: string, scope: AttentionScope, now = new Date()): Promise<AttentionItemDto[]> {
+  async attention(
+    locationId: string,
+    scope: AttentionScope,
+    now = new Date(),
+  ): Promise<AttentionItemDto[]> {
     const location = await this.locations.findById(locationId);
     const day = TimeUtils.zonedDateStr(now, location.timezone);
     const dayStart = TimeUtils.zonedDateStart(day, location.timezone);
     const items: AttentionItemDto[] = [];
     if (scope.booking) {
-      const requests = await this.bookings.pendingRequests(locationId, dayStart, now);
+      const requests = await this.bookings.pendingRequests(
+        locationId,
+        dayStart,
+        now,
+      );
       if (requests.count)
         items.push({
           kind: AttentionKind.REQUESTS_PENDING,
           count: requests.count,
           overdueCount: requests.overdueCount,
+        });
+    }
+    if (scope.groupSession) {
+      const { count, first } = await this.groupSessions.attention(
+        locationId,
+        location.timezone,
+        now,
+      );
+      if (first)
+        items.push({
+          kind: AttentionKind.GROUP_SESSION_STAFF,
+          count,
+          groupSessionId: first.sessionId,
+          title: first.serviceTitle,
+          staffName: first.staffName,
+          startAt: first.startAt.toISOString(),
+          staffProblem: first.problem,
         });
     }
     if (scope.locationSettings) {
@@ -76,7 +103,12 @@ export class OverviewAttentionService {
         now,
       );
       if (certificates || abonements)
-        items.push({ kind: AttentionKind.LOYALTY_EXPIRING, count: certificates + abonements, certificates, abonements });
+        items.push({
+          kind: AttentionKind.LOYALTY_EXPIRING,
+          count: certificates + abonements,
+          certificates,
+          abonements,
+        });
     }
     if (scope.billing) {
       const ending = await this.billing.endingNotice(location.brandId, now);

@@ -3,18 +3,46 @@ import { BookingLoadInterval } from '../../bookings/interfaces/booking-load-inte
 import { WorkingIntervals } from '../../calendar/interfaces/working-intervals.interface.js';
 import { DayBounds } from '../../calendar/calculators/day-bounds.js';
 import { Interval } from '../../calendar/interfaces/calendar-types.interface.js';
+import { GroupLoad } from '../interfaces/group-load.interface.js';
+import { LoadAmount } from '../interfaces/load-amount.interface.js';
 import { OccupancyCalculationResult } from '../interfaces/occupancy-calculation-result.interface.js';
 import { OccupancyDayMetrics } from '../interfaces/occupancy-day-metrics.interface.js';
 import { OccupancyMetrics } from '../interfaces/occupancy-metrics.interface.js';
 import { OccupancyStaffDay } from '../interfaces/occupancy-staff-day.interface.js';
+import { SessionLoad } from '../interfaces/session-load.interface.js';
+import { SessionPiece } from '../interfaces/session-piece.interface.js';
+import {
+  intersectIntervals,
+  mergeIntervals,
+  subtractIntervals,
+  totalMinutes,
+} from '../utils/interval-sets.js';
+import {
+  addLoad,
+  addLoadTo,
+  HourLoads,
+  noLoad,
+  sessionAmount,
+  toMetrics,
+} from './load-accumulators.js';
 
-type MetricAccumulator = { capacityMinutes: number; bookedMinutes: number };
+type DayTotals = {
+  ids: Set<string>;
+  amount: number;
+  sessions: number;
+  seats: number;
+  seatsTaken: number;
+};
 
-/** Pure time calculation shared by operational load and analytics reports. */
+/**
+ * Pure load calculation shared by operational load and analytics reports. Visits load the shift by time; a group
+ * session is working time of its own, loaded by the seats taken (docs/companies-groups-tech.md, 4.2).
+ */
 export class OccupancyCalculator {
   calculate(
     working: WorkingIntervals,
     bookings: readonly BookingLoadInterval[],
+    groups: GroupLoad,
     from: string,
     to: string,
     timezone: string,
@@ -22,360 +50,218 @@ export class OccupancyCalculator {
     const dates = TimeUtils.enumerateDates(from, to);
     const requestedDates = new Set(dates);
     const bounds = new DayBounds(timezone);
-    const staffIds = [
-      ...new Set([
-        ...working.keys(),
-        ...bookings.map((booking) => booking.staffId),
-      ]),
-    ];
-    const bookedByStaffDate = this.indexBookings(
-      bookings,
+    const visits = bookings.filter((item) => item.groupSessionId === null);
+    const staffIds = new Set([
+      ...working.keys(),
+      ...bookings.map((booking) => booking.staffId),
+      ...groups.sessions.map((session) => session.staffId),
+    ]);
+    const visitPieces = this.pieces(
+      visits,
       requestedDates,
       bounds,
+      (_, interval) => interval,
     );
-    const bookingAmountsByDate = this.indexBookingAmounts(
+    const sessionPieces = this.pieces<SessionLoad, SessionPiece>(
+      groups.sessions,
+      requestedDates,
+      bounds,
+      ({ seats, seatsTaken }, interval) => ({ interval, seats, seatsTaken }),
+    );
+    const dayTotals = this.totals(
       bookings,
-      dates,
+      groups.sessions,
+      requestedDates,
       timezone,
-    );
-    const bookingAmountsByStaffDate = this.indexBookingAmountsByStaff(
+      () => '',
+    ).get('');
+    const staffTotals = this.totals(
       bookings,
-      dates,
+      groups.sessions,
+      requestedDates,
       timezone,
+      (item) => item.staffId,
     );
-    const dayAccumulators = new Map<string, MetricAccumulator>();
-    const weekAccumulators = new Map<string, MetricAccumulator>();
-    const monthAccumulators = new Map<string, MetricAccumulator>();
-    const hourAccumulators = new Map<string, MetricAccumulator>();
-    const hourOfWeekAccumulators = this.emptyHoursOfWeek();
-    const staffAccumulators = new Map<string, MetricAccumulator>();
-    const staffWeekAccumulators = new Map<string, Map<string, MetricAccumulator>>();
-    const staffDays: Record<string, Record<string, OccupancyStaffDay>> = {};
 
+    const days = new Map<string, LoadAmount>();
+    const weeks = new Map<string, LoadAmount>();
+    const months = new Map<string, LoadAmount>();
+    const staff = new Map<string, LoadAmount>();
+    const staffWeeks = new Map<string, Map<string, LoadAmount>>();
+    const hours = new HourLoads();
+    const staffDays: Record<string, Record<string, OccupancyStaffDay>> = {};
     for (const date of dates) {
-      this.add(dayAccumulators, date, 0, 0);
-      this.add(weekAccumulators, weekStart(date), 0, 0);
-      this.add(monthAccumulators, date.slice(0, 7), 0, 0);
+      addLoadTo(days, date, noLoad());
+      addLoadTo(weeks, weekStart(date), noLoad());
+      addLoadTo(months, date.slice(0, 7), noLoad());
     }
 
     for (const staffId of staffIds) {
-      const byDate: Record<string, OccupancyStaffDay> = {};
-      const workByDate = working.get(staffId);
-      const bookingsByDate = bookedByStaffDate.get(staffId);
+      const groupOnly = groups.groupOnlyStaffIds.has(staffId);
+      const byWeek = new Map<string, LoadAmount>();
+      staffDays[staffId] = {};
       for (const date of dates) {
-        const workingIntervals = mergeIntervals(workByDate?.get(date) ?? []);
-        const bookedIntervals = mergeIntervals(bookingsByDate?.get(date) ?? []);
-        const busyIntervals = intersectSets(workingIntervals, bookedIntervals);
-        const freeIntervals = subtractSets(workingIntervals, busyIntervals);
-        const workingMinutes = totalMinutes(workingIntervals);
-        const bookedMinutes = totalMinutes(busyIntervals);
-        const bookingAmount = bookingAmountsByStaffDate
-          .get(staffId)
-          ?.get(date);
-        const bookingIds = bookingAmount?.ids ?? new Set<string>();
-        const servicesTotal = bookingAmount?.amount ?? 0;
-        const metric = this.metric(workingMinutes, bookedMinutes);
-        const staffDay: OccupancyStaffDay = {
-          ...metric,
-          bookingCount: bookingIds.size,
-          servicesTotal,
-          workingIntervals,
-          busyIntervals,
-          freeIntervals,
-        };
-        byDate[date] = staffDay;
-
-        this.add(dayAccumulators, date, workingMinutes, bookedMinutes);
-        this.add(weekAccumulators, weekStart(date), workingMinutes, bookedMinutes);
-        this.add(monthAccumulators, date.slice(0, 7), workingMinutes, bookedMinutes);
-        this.add(staffAccumulators, staffId, workingMinutes, bookedMinutes);
-        this.addStaffWeek(
-          staffWeekAccumulators,
-          staffId,
-          weekStart(date),
-          workingMinutes,
-          bookedMinutes,
+        const shift = mergeIntervals(working.get(staffId)?.get(date) ?? []);
+        const visited = intersectIntervals(
+          shift,
+          mergeIntervals(visitPieces.get(staffId)?.get(date) ?? []),
         );
-        this.addHourBuckets(
-          hourAccumulators,
-          hourOfWeekAccumulators,
+        const sessions = sessionPieces.get(staffId)?.get(date) ?? [];
+        const inSessions = mergeIntervals(
+          sessions.map((session) => session.interval),
+        );
+        const visitTime = groupOnly ? [] : subtractIntervals(shift, inSessions);
+        const load = this.dayLoad(
+          hours,
           date,
-          workingIntervals,
-          busyIntervals,
+          visitTime,
+          intersectIntervals(visitTime, visited),
+          sessions,
         );
+        addLoadTo(days, date, load);
+        addLoadTo(weeks, weekStart(date), load);
+        addLoadTo(months, date.slice(0, 7), load);
+        addLoadTo(staff, staffId, load);
+        addLoadTo(byWeek, weekStart(date), load);
+        staffDays[staffId][date] = {
+          ...dayMetrics(load, staffTotals.get(staffId)?.get(date)),
+          workingIntervals: shift,
+          freeIntervals: subtractIntervals(
+            shift,
+            mergeIntervals([...visited, ...inSessions]),
+          ),
+        };
       }
-      staffDays[staffId] = byDate;
+      staffWeeks.set(staffId, byWeek);
     }
 
-    const byDay: Record<string, OccupancyDayMetrics> = {};
-    for (const date of dates) {
-      const metric = this.toMetric(dayAccumulators.get(date));
-      const totals = bookingAmountsByDate.get(date);
-      byDay[date] = {
-        ...metric,
-        bookingCount: totals?.ids.size ?? 0,
-        servicesTotal: totals?.amount ?? 0,
-      };
-    }
-
+    const summary = noLoad();
+    for (const value of days.values()) addLoad(summary, value);
     return {
-      summary: this.toMetric(this.sum(dayAccumulators.values())),
-      byDay,
-      byWeek: this.toRecord(weekAccumulators),
-      byMonth: this.toRecord(monthAccumulators),
-      byHour: this.toRecord(hourAccumulators),
-      byHourOfWeek: this.toRecord(hourOfWeekAccumulators),
-      byStaff: this.toRecord(staffAccumulators),
-      byStaffWeek: this.staffWeekRecord(staffWeekAccumulators),
+      summary: toMetrics(summary),
+      byDay: Object.fromEntries(
+        dates.map((date) => [
+          date,
+          dayMetrics(days.get(date), dayTotals?.get(date)),
+        ]),
+      ),
+      byWeek: toRecord(weeks),
+      byMonth: toRecord(months),
+      byHour: toRecord(hours.byHour),
+      byHourOfWeek: toRecord(hours.byHourOfWeek),
+      byStaff: toRecord(staff),
+      byStaffWeek: Object.fromEntries(
+        [...staffWeeks].map(([staffId, byWeek]) => [staffId, toRecord(byWeek)]),
+      ),
       staffDays,
     };
   }
 
-  private indexBookings(
-    bookings: readonly BookingLoadInterval[],
-    requestedDates: ReadonlySet<string>,
+  /** The load of one staff member on one day, also spread over its hours. */
+  private dayLoad(
+    hours: HourLoads,
+    date: string,
+    visitTime: Interval[],
+    visited: Interval[],
+    sessions: readonly SessionPiece[],
+  ): LoadAmount {
+    const load = noLoad();
+    const add = (
+      intervals: Interval[],
+      amountOf: (minutes: number) => LoadAmount,
+    ) => {
+      addLoad(load, amountOf(totalMinutes(intervals)));
+      hours.add(date, intervals, amountOf);
+    };
+    add(visitTime, (capacityMinutes) => ({ ...noLoad(), capacityMinutes }));
+    add(visited, (bookedMinutes) => ({ ...noLoad(), bookedMinutes }));
+    for (const { interval, seats, seatsTaken } of sessions)
+      add([interval], (minutes) => sessionAmount(minutes, seats, seatsTaken));
+    return load;
+  }
+
+  /** The parts of each item on the requested days, by staff member and day. */
+  private pieces<T extends { staffId: string; startAt: Date; endAt: Date }, P>(
+    items: readonly T[],
+    dates: ReadonlySet<string>,
     bounds: DayBounds,
-  ): Map<string, Map<string, Interval[]>> {
-    const index = new Map<string, Map<string, Interval[]>>();
-    for (const booking of bookings) {
-      const byDate = index.get(booking.staffId) ?? new Map<string, Interval[]>();
-      for (const piece of bounds.pieces(
-        booking.startAt,
-        booking.endAt,
-        requestedDates,
-      )) {
-        const intervals = byDate.get(piece.date) ?? [];
-        intervals.push(piece.interval);
-        byDate.set(piece.date, intervals);
+    toPiece: (item: T, interval: Interval) => P,
+  ): Map<string, Map<string, P[]>> {
+    const index = new Map<string, Map<string, P[]>>();
+    for (const item of items) {
+      const byDate = index.get(item.staffId) ?? new Map<string, P[]>();
+      for (const piece of bounds.pieces(item.startAt, item.endAt, dates)) {
+        const list = byDate.get(piece.date) ?? [];
+        list.push(toPiece(item, piece.interval));
+        byDate.set(piece.date, list);
       }
-      index.set(booking.staffId, byDate);
+      index.set(item.staffId, byDate);
     }
     return index;
   }
 
-  private indexBookingAmounts(
+  /** Bookings, their money and the seats of sessions by the day they start, under the key of `keyOf`. */
+  private totals(
     bookings: readonly BookingLoadInterval[],
-    dates: string[],
+    sessions: readonly SessionLoad[],
+    dates: ReadonlySet<string>,
     timezone: string,
-  ): Map<string, { ids: Set<string>; amount: number }> {
-    const amounts = new Map<string, { ids: Set<string>; amount: number }>();
-    const requestedDates = new Set(dates);
-    for (const booking of bookings) {
-      const date = TimeUtils.zonedDateStr(booking.startAt, timezone);
-      if (!requestedDates.has(date)) continue;
-      const totals = amounts.get(date) ?? { ids: new Set<string>(), amount: 0 };
-      totals.ids.add(booking.bookingId);
-      totals.amount += Number(booking.serviceAmount.toString());
-      amounts.set(date, totals);
-    }
-    return amounts;
-  }
-
-  private indexBookingAmountsByStaff(
-    bookings: readonly BookingLoadInterval[],
-    dates: string[],
-    timezone: string,
-  ): Map<string, Map<string, { ids: Set<string>; amount: number }>> {
-    const amounts = new Map<
-      string,
-      Map<string, { ids: Set<string>; amount: number }>
-    >();
-    const requestedDates = new Set(dates);
-    for (const booking of bookings) {
-      const date = TimeUtils.zonedDateStr(booking.startAt, timezone);
-      if (!requestedDates.has(date)) continue;
-      const byDate = amounts.get(booking.staffId) ?? new Map();
-      const totals = byDate.get(date) ?? { ids: new Set<string>(), amount: 0 };
-      totals.ids.add(booking.bookingId);
-      totals.amount += Number(booking.serviceAmount.toString());
+    keyOf: (item: { staffId: string }) => string,
+  ): Map<string, Map<string, DayTotals>> {
+    const result = new Map<string, Map<string, DayTotals>>();
+    const of = (item: { staffId: string; startAt: Date }): DayTotals | null => {
+      const date = TimeUtils.zonedDateStr(item.startAt, timezone);
+      if (!dates.has(date)) return null;
+      const byDate = result.get(keyOf(item)) ?? new Map<string, DayTotals>();
+      const totals = byDate.get(date) ?? noTotals();
       byDate.set(date, totals);
-      amounts.set(booking.staffId, byDate);
+      result.set(keyOf(item), byDate);
+      return totals;
+    };
+    for (const booking of bookings) {
+      const totals = of(booking);
+      if (!totals) continue;
+      totals.ids.add(booking.bookingId);
+      totals.amount += Number(booking.serviceAmount.toString());
     }
-    return amounts;
-  }
-
-  private addHourBuckets(
-    byHour: Map<string, MetricAccumulator>,
-    byHourOfWeek: Map<string, MetricAccumulator>,
-    date: string,
-    working: Interval[],
-    busy: Interval[],
-  ): void {
-    const [year, month, day] = date.split('-').map(Number);
-    const weekday = TimeUtils.isoWeekday(year, month, day);
-    this.addIntervalsToHours(
-      byHour,
-      byHourOfWeek,
-      date,
-      weekday,
-      working,
-      'capacityMinutes',
-    );
-    this.addIntervalsToHours(
-      byHour,
-      byHourOfWeek,
-      date,
-      weekday,
-      busy,
-      'bookedMinutes',
-    );
-  }
-
-  private addIntervalsToHours(
-    byHour: Map<string, MetricAccumulator>,
-    byHourOfWeek: Map<string, MetricAccumulator>,
-    date: string,
-    weekday: number,
-    intervals: Interval[],
-    field: 'capacityMinutes' | 'bookedMinutes',
-  ): void {
-    for (const interval of intervals) {
-      let minute = interval.start;
-      while (minute < interval.end) {
-        const hour = Math.floor(minute / 60);
-        const end = Math.min(interval.end, (hour + 1) * 60);
-        const hourMetric = byHour.get(`${date}-${hour}`) ?? {
-          capacityMinutes: 0,
-          bookedMinutes: 0,
-        };
-        hourMetric[field] += end - minute;
-        byHour.set(`${date}-${hour}`, hourMetric);
-        const weekMetric = byHourOfWeek.get(`${weekday}-${hour}`);
-        if (weekMetric) weekMetric[field] += end - minute;
-        minute = end;
-      }
-    }
-  }
-
-  private emptyHoursOfWeek(): Map<string, MetricAccumulator> {
-    const result = new Map<string, MetricAccumulator>();
-    for (let weekday = 1; weekday <= 7; weekday++) {
-      for (let hour = 0; hour < 24; hour++) {
-        result.set(`${weekday}-${hour}`, { capacityMinutes: 0, bookedMinutes: 0 });
-      }
+    for (const session of sessions) {
+      const totals = of(session);
+      if (!totals) continue;
+      totals.sessions += 1;
+      totals.seats += session.seats;
+      totals.seatsTaken += session.seatsTaken;
     }
     return result;
   }
+}
 
-  private addStaffWeek(
-    accumulators: Map<string, Map<string, MetricAccumulator>>,
-    staffId: string,
-    week: string,
-    capacityMinutes: number,
-    bookedMinutes: number,
-  ): void {
-    const weeks = accumulators.get(staffId) ?? new Map<string, MetricAccumulator>();
-    this.add(weeks, week, capacityMinutes, bookedMinutes);
-    accumulators.set(staffId, weeks);
-  }
+function noTotals(): DayTotals {
+  return { ids: new Set(), amount: 0, sessions: 0, seats: 0, seatsTaken: 0 };
+}
 
-  private add(
-    accumulators: Map<string, MetricAccumulator>,
-    key: string,
-    capacityMinutes: number,
-    bookedMinutes: number,
-  ): void {
-    const current = accumulators.get(key) ?? {
-      capacityMinutes: 0,
-      bookedMinutes: 0,
-    };
-    current.capacityMinutes += capacityMinutes;
-    current.bookedMinutes += bookedMinutes;
-    accumulators.set(key, current);
-  }
+function dayMetrics(
+  load: LoadAmount | undefined,
+  totals: DayTotals = noTotals(),
+): OccupancyDayMetrics {
+  return {
+    ...toMetrics(load),
+    bookingCount: totals.ids.size,
+    servicesTotal: totals.amount,
+    sessionCount: totals.sessions,
+    seats: totals.seats,
+    seatsTaken: totals.seatsTaken,
+  };
+}
 
-  private sum(values: Iterable<MetricAccumulator>): MetricAccumulator {
-    const total = { capacityMinutes: 0, bookedMinutes: 0 };
-    for (const value of values) {
-      total.capacityMinutes += value.capacityMinutes;
-      total.bookedMinutes += value.bookedMinutes;
-    }
-    return total;
-  }
-
-  private toMetric(value?: MetricAccumulator): OccupancyMetrics {
-    const capacityMinutes = value?.capacityMinutes ?? 0;
-    const bookedMinutes = value?.bookedMinutes ?? 0;
-    return {
-      capacityMinutes,
-      bookedMinutes,
-      pct: capacityMinutes ? (bookedMinutes / capacityMinutes) * 100 : 0,
-      closed: capacityMinutes === 0,
-    };
-  }
-
-  private toRecord(
-    values: Map<string, MetricAccumulator>,
-  ): Record<string, OccupancyMetrics> {
-    return Object.fromEntries(
-      [...values].map(([key, value]) => [key, this.toMetric(value)]),
-    );
-  }
-
-  private staffWeekRecord(
-    values: Map<string, Map<string, MetricAccumulator>>,
-  ): Record<string, Record<string, OccupancyMetrics>> {
-    return Object.fromEntries(
-      [...values].map(([staffId, weeks]) => [staffId, this.toRecord(weeks)]),
-    );
-  }
-
-  private metric(capacityMinutes: number, bookedMinutes: number): OccupancyMetrics {
-    return this.toMetric({ capacityMinutes, bookedMinutes });
-  }
+function toRecord(
+  values: ReadonlyMap<string, LoadAmount>,
+): Record<string, OccupancyMetrics> {
+  return Object.fromEntries(
+    [...values].map(([key, value]) => [key, toMetrics(value)]),
+  );
 }
 
 function weekStart(date: string): string {
   const [year, month, day] = date.split('-').map(Number);
-  return TimeUtils.addDaysStr(
-    date,
-    1 - TimeUtils.isoWeekday(year, month, day),
-  );
-}
-
-function mergeIntervals(intervals: readonly Interval[]): Interval[] {
-  const sorted = [...intervals]
-    .filter((interval) => interval.start < interval.end)
-    .sort((left, right) => left.start - right.start);
-  const merged: Interval[] = [];
-  for (const interval of sorted) {
-    const previous = merged.at(-1);
-    if (!previous || interval.start > previous.end) {
-      merged.push({ ...interval });
-    } else {
-      previous.end = Math.max(previous.end, interval.end);
-    }
-  }
-  return merged;
-}
-
-function intersectSets(left: Interval[], right: Interval[]): Interval[] {
-  const intersections: Interval[] = [];
-  for (const a of left) {
-    for (const b of right) {
-      const start = Math.max(a.start, b.start);
-      const end = Math.min(a.end, b.end);
-      if (start < end) intersections.push({ start, end });
-    }
-  }
-  return mergeIntervals(intersections);
-}
-
-function subtractSets(working: Interval[], busy: Interval[]): Interval[] {
-  const free: Interval[] = [];
-  for (const shift of working) {
-    let cursor = shift.start;
-    for (const interval of busy) {
-      if (interval.end <= cursor || interval.start >= shift.end) continue;
-      if (interval.start > cursor) free.push({ start: cursor, end: interval.start });
-      cursor = Math.max(cursor, interval.end);
-      if (cursor >= shift.end) break;
-    }
-    if (cursor < shift.end) free.push({ start: cursor, end: shift.end });
-  }
-  return free;
-}
-
-function totalMinutes(intervals: Interval[]): number {
-  return intervals.reduce((total, interval) => total + interval.end - interval.start, 0);
+  return TimeUtils.addDaysStr(date, 1 - TimeUtils.isoWeekday(year, month, day));
 }

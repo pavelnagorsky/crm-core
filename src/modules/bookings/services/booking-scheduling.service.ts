@@ -5,8 +5,6 @@ import {
   GroupSession,
   Prisma,
 } from '@prisma/client';
-import { DatabaseService } from '../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -38,7 +36,6 @@ import { BookingStaffLoadService } from './booking-staff-load.service.js';
 @Injectable()
 export class BookingSchedulingService {
   constructor(
-    private readonly db: DatabaseService,
     private readonly staffService: StaffService,
     private readonly calendar: CalendarFacade,
     private readonly pricing: PricingFacade,
@@ -450,32 +447,24 @@ export class BookingSchedulingService {
       : null;
   }
 
-  /** Booking items of each staff member on the location day of the start. */
+  /** How busy each staff member is on the location day of the start. */
   private async dayCounts(
     locationId: string,
     staffIds: string[],
     startAt: Date,
     timezone: string,
   ): Promise<Map<string, number>> {
-    if (staffIds.length === 0) return new Map();
-    const dayStart = TimeUtils.localToUtc(
-      `${TimeUtils.zonedDateStr(startAt, timezone)}T00:00:00`,
+    const date = TimeUtils.zonedDateStr(startAt, timezone);
+    const loads = await this.staffLoad.dayLoads(
+      locationId,
+      staffIds,
+      date,
+      date,
       timezone,
     );
-    const counts = await this.db.bookingItem.groupBy({
-      by: ['staffId'],
-      where: {
-        location: ACTIVE_LOCATION_WHERE,
-        locationId,
-        staffId: { in: staffIds },
-        startAt: {
-          gte: dayStart,
-          lt: TimeUtils.addDaysInTz(dayStart, 1, timezone),
-        },
-      },
-      _count: { id: true },
-    });
-    return new Map(counts.map((row) => [row.staffId, row._count.id]));
+    return new Map(
+      [...loads].map(([staffId, byDate]) => [staffId, byDate.get(date) ?? 0]),
+    );
   }
 
   /**

@@ -2053,7 +2053,11 @@ describe('BookingCommands own bookings', () => {
     staff.resolveStaffForService.mockResolvedValue(both);
     calendar.filterAvailableStaff.mockResolvedValue(both);
     db.bookingItem.groupBy.mockResolvedValue([
-      { staffId: 'staff-1', _count: { id: 5 } },
+      {
+        staffId: 'staff-1',
+        startAt: new Date('2099-09-20T07:00:00Z'),
+        _count: { id: 5 },
+      },
     ]);
     const anyStaff = { ...dto, staffId: undefined };
 
@@ -2756,9 +2760,9 @@ function stubBookingWrites<T>(client: T): T {
 function createBookingService(
   db: unknown,
   calendar: ConstructorParameters<typeof BookingSlotLockService>[0] &
-    ConstructorParameters<typeof BookingSchedulingService>[2],
+    ConstructorParameters<typeof BookingSchedulingService>[1],
   clients: unknown,
-  staff: ConstructorParameters<typeof BookingSchedulingService>[1],
+  staff: ConstructorParameters<typeof BookingSchedulingService>[0],
   publisher: ConstructorParameters<typeof BookingEventsService>[0],
   limiter: unknown,
   orders: unknown,
@@ -2810,11 +2814,15 @@ function createBookingService(
     pricingContextStub(),
   );
   const scheduling = new BookingSchedulingService(
-    db as never,
     staff,
     calendar,
     pricing,
-    new BookingStaffLoadService(db as never),
+    new BookingStaffLoadService(
+      db as never,
+      {
+        listHeld: vi.fn(async () => []),
+      } as never,
+    ),
   );
   const selection = new BookingSelectionService(
     location as never,

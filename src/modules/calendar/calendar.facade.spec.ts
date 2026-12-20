@@ -499,7 +499,7 @@ describe('CalendarFacade.getCalendar', () => {
       timezone: 'Europe/Moscow',
       currency: 'RUB',
     });
-    bookings.listForCalendar.mockResolvedValue({ bookings: [] });
+    bookings.listForCalendar.mockResolvedValue({ bookings: [], sessions: [] });
     staff.namesByIds.mockResolvedValue(new Map());
     staff.listActiveWithServices.mockResolvedValue([]);
     const module = await Test.createTestingModule({
@@ -666,6 +666,7 @@ describe('CalendarFacade.getCalendar', () => {
       }),
     ]);
     bookings.listForCalendar.mockResolvedValue({
+      sessions: [],
       bookings: [
         {
           id: 'booking-1',
@@ -707,6 +708,9 @@ describe('CalendarFacade.getCalendar', () => {
         date: '2026-09-22',
         startTime: '10:00',
         endTime: '11:00',
+        seats: null,
+        seatsTaken: null,
+        seriesId: null,
         editable: false,
         repeating: false,
       },
@@ -721,7 +725,7 @@ describe('CalendarFacade.getCalendar', () => {
 
   it('drops a cancelled booking', async () => {
     db.calendarEvent.findMany.mockResolvedValue([]);
-    bookings.listForCalendar.mockResolvedValue({ bookings: [] });
+    bookings.listForCalendar.mockResolvedValue({ bookings: [], sessions: [] });
 
     const result = await getCalendar({
       from: '2026-09-21',
@@ -734,7 +738,12 @@ describe('CalendarFacade.getCalendar', () => {
   it('closes the column of a staff member without a shift on an open day', async () => {
     db.calendarEvent.findMany.mockResolvedValue([]);
     schedule.effectiveShifts.mockResolvedValue([
-      { staffId: 'david', date: '2026-11-20', startMinute: 600, endMinute: 1260 },
+      {
+        staffId: 'david',
+        date: '2026-11-20',
+        startMinute: 600,
+        endMinute: 1260,
+      },
     ]);
     staff.listActiveWithServices.mockResolvedValue([
       { id: 'artur', kind: StaffKind.RESOURCE, staffServices: [] },

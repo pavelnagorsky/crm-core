@@ -8,4 +8,6 @@ export interface LaunchStepFacts {
   resourcesWithServicesCount: number;
   /** The location has hours: the week or open special hours ahead. */
   hasHours: boolean;
+  /** A group session is ahead. */
+  hasUpcomingSessions: boolean;
 }

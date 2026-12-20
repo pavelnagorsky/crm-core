@@ -1,9 +1,9 @@
-import { BlockConflictView } from './block-conflict-view.interface.js';
+import { BlockVisitConflicts } from './block-visit-conflicts.interface.js';
+import { CalendarSessionView } from './calendar-session-view.interface.js';
 
-export interface BlockConflicts {
-  /** The first visits by start time, up to `BLOCK_CONFLICTS_MAX_ITEMS`. */
-  items: BlockConflictView[];
-  total: number;
-  /** Distinct visits inside the block, up to `BULK_BOOKINGS_MAX`: what the bulk cancellation takes. */
-  bookingIds: string[];
+/** Everything a block would cover: visits, and group sessions as sessions. */
+export interface BlockConflicts extends BlockVisitConflicts {
+  /** The first sessions by start time, up to `BLOCK_CONFLICTS_MAX_ITEMS`. */
+  sessions: CalendarSessionView[];
+  sessionTotal: number;
 }

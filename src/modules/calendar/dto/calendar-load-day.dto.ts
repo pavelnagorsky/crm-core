@@ -13,8 +13,25 @@ export class CalendarLoadDayDto {
   @ApiProperty({ type: Number })
   busyMinutes: number;
 
-  @ApiProperty({ type: Number })
+  @ApiProperty({
+    type: Number,
+    description:
+      'Visits load by time, group sessions by the seats taken. Only sessions in the capacity: seats taken of all seats',
+  })
   loadPercent: number;
+
+  @ApiProperty({ type: Number, description: 'Group sessions of the day' })
+  sessionCount: number;
+
+  @ApiProperty({ type: Number, description: 'Seats of those sessions' })
+  seats: number;
+
+  @ApiProperty({
+    type: Number,
+    description:
+      'Seats taken: «41 место из 66». More than `seats` when staff went over the limit',
+  })
+  seatsTaken: number;
 
   @ApiProperty({ type: Number })
   bookingCount: number;
@@ -35,7 +52,9 @@ export class CalendarLoadDayDto {
     return Object.assign(new CalendarLoadDayDto(), {
       ...day,
       servicesTotal:
-        day.servicesTotal === null ? null : MoneyUtils.format(day.servicesTotal),
+        day.servicesTotal === null
+          ? null
+          : MoneyUtils.format(day.servicesTotal),
       staff: day.staff.map(CalendarLoadStaffDto.fromResult),
     });
   }

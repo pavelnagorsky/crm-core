@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { LocationFeature, Prisma, ServiceKind } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { assignStaff } from '../../../calendar/rules/assign-staff.js';
 import { lineStaffRequest } from '../../../calendar/rules/line-staff-request.js';
@@ -106,6 +106,10 @@ export class BookingSetupService {
         ),
         pricing.book(),
       ]);
+    const groupsEnabled = location.features.includes(LocationFeature.GROUPS);
+    const shown = listPrices ? catalog : onlineCatalog(catalog, groupsEnabled);
+    const isGroup = ({ kind }: { kind: ServiceKind }) =>
+      kind === ServiceKind.GROUP;
     // "From" prices include the promotions every online client gets without a code.
     const context = await this.onlineContext(pricing, book, null, true);
     const dates = onlineBookingDates(location);
@@ -136,7 +140,10 @@ export class BookingSetupService {
           }
         : {};
     return {
-      catalog: listPrices ? catalog : onlineCatalog(catalog),
+      catalog: shown,
+      hasGroupSessions: groupsEnabled && shown.services.some(isGroup),
+      onlyGroupServices:
+        shown.services.length > 0 && shown.services.every(isGroup),
       staff,
       products,
       isOnlineBookingAvailable,
@@ -692,19 +699,33 @@ export class BookingSetupService {
 /**
  * Online a company is at most PUBLIC_PARTY_MAX people: service limits are capped, bigger
  * bundles are booked only in the cabinet. The cabinet sees every service's own limit.
+ * Group services are sold only while the location holds group sessions.
  */
-function onlineCatalog(catalog: BookingServiceCatalog): BookingServiceCatalog {
+function onlineCatalog(
+  catalog: BookingServiceCatalog,
+  groupsEnabled: boolean,
+): BookingServiceCatalog {
+  const services = (list: BookingServiceCatalog['services']) =>
+    list
+      .filter((service) => groupsEnabled || service.kind !== ServiceKind.GROUP)
+      .map((service) => ({
+        ...service,
+        maxPartySize:
+          service.maxPartySize === null
+            ? null
+            : Math.min(service.maxPartySize, PUBLIC_PARTY_MAX),
+      }));
+  const bundles = (list: BookingServiceCatalog['bundles']) =>
+    list.filter((bundle) => (bundle.people ?? 1) <= PUBLIC_PARTY_MAX);
   return {
-    ...catalog,
-    bundles: catalog.bundles.filter(
-      (bundle) => (bundle.people ?? 1) <= PUBLIC_PARTY_MAX,
-    ),
-    services: catalog.services.map((service) => ({
-      ...service,
-      maxPartySize:
-        service.maxPartySize === null
-          ? null
-          : Math.min(service.maxPartySize, PUBLIC_PARTY_MAX),
-    })),
+    categories: catalog.categories
+      .map((category) => ({
+        ...category,
+        services: services(category.services),
+        bundles: bundles(category.bundles),
+      }))
+      .filter(({ services, bundles }) => services.length + bundles.length > 0),
+    services: services(catalog.services),
+    bundles: bundles(catalog.bundles),
   };
 }

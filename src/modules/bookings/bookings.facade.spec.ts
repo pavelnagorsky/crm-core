@@ -961,7 +961,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
       'b2',
     ]);
     expect(
-      feed.bookings.map(({ entityId, clientPhone, smsProblem }) => ({
+      feed.map(({ entityId, clientPhone, smsProblem }) => ({
         entityId,
         clientPhone,
         smsProblem,
@@ -1020,7 +1020,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         startAt: { lt: rangeEnd },
         endAt: { gt: rangeStart },
         staffId: { in: ['anna'] },
-        booking: { deletedAt: null },
+        booking: { deletedAt: null, groupSessionId: null },
       },
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
       select: {
@@ -1056,13 +1056,13 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         },
       },
     });
-    expect(feed.bookings.map((item) => item.id)).toEqual(['visible', 'noshow']);
-    expect(feed.bookings.map((item) => item.status)).toEqual([
+    expect(feed.map((item) => item.id)).toEqual(['visible', 'noshow']);
+    expect(feed.map((item) => item.status)).toEqual([
       BookingStatus.CONFIRMED,
       BookingStatus.NO_SHOW,
     ]);
-    expect(feed.bookings[0].price).toBe('10.00');
-    expect(feed.bookings[0].entityId).toBe('visible');
+    expect(feed[0].price).toBe('10.00');
+    expect(feed[0].entityId).toBe('visible');
   });
 
   it('draws one card per staff stretch and sums its services', async () => {
@@ -1140,7 +1140,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
 
     const feed = await service.listForCalendar('biz', rangeStart, rangeEnd);
 
-    expect(feed.bookings).toEqual([
+    expect(feed).toEqual([
       {
         id: 'booking-1:anna',
         entityId: 'booking-1',
@@ -1312,7 +1312,7 @@ describe('BookingsFacade catalog selection', () => {
           useValue: {
             getBookingSettings: vi
               .fn()
-              .mockResolvedValue({ brandId: 'brand-1' }),
+              .mockResolvedValue({ brandId: 'brand-1', features: [] }),
           },
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
@@ -1635,7 +1635,9 @@ describe('BookingsFacade.update details and item prices', () => {
           provide: LocationService,
           useValue: {
             getLocale: vi.fn().mockResolvedValue({ currency: 'BYN' }),
-            getBookingSettings: vi.fn().mockResolvedValue({ brandId: 'brand' }),
+            getBookingSettings: vi
+              .fn()
+              .mockResolvedValue({ brandId: 'brand', features: [] }),
           },
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
@@ -2264,7 +2266,9 @@ describe('BookingsFacade.update manual interval', () => {
           provide: LocationService,
           useValue: {
             findById: vi.fn().mockResolvedValue({ timezone: 'UTC' }),
-            getBookingSettings: vi.fn().mockResolvedValue({ brandId: 'brand' }),
+            getBookingSettings: vi
+              .fn()
+              .mockResolvedValue({ brandId: 'brand', features: [] }),
           },
         },
         { provide: ServiceCatalogFacade, useValue: serviceCatalog },
@@ -2692,7 +2696,10 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
     vi.clearAllMocks();
     db.booking.findFirst.mockResolvedValue(sourceBooking);
     db.booking.update.mockResolvedValue(cancelledBooking);
-    db.location.findUnique.mockResolvedValue({ brandId: 'brand-1' });
+    db.location.findUnique.mockResolvedValue({
+      brandId: 'brand-1',
+      features: [],
+    });
     orders.syncForBooking.mockResolvedValue(removedDraftProductItems);
     const module = await Test.createTestingModule({
       providers: [

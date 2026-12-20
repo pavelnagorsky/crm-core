@@ -6,6 +6,10 @@ import { BookingSetupPrices } from './booking-setup-prices.interface.js';
 
 export interface BookingSetup {
   catalog: BookingServiceCatalog;
+  /** The location holds group sessions and has an active group service. */
+  hasGroupSessions: boolean;
+  /** Nothing but group services to book: the page opens with the schedule. */
+  onlyGroupServices: boolean;
   staff: BookingStaff[];
   products: PublicCatalogProduct[];
   /** False while the brand's subscription blocks online booking (plan section 6.2). */

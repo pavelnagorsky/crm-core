@@ -1,5 +1,6 @@
 export interface AttentionScope {
   booking: boolean;
+  groupSession: boolean;
   locationSettings: boolean;
   review: boolean;
   inventory: boolean;

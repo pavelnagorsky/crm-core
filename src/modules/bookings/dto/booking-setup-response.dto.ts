@@ -12,6 +12,20 @@ export class BookingSetupResponseDto {
   @ApiProperty({ type: () => BookingSetupCategoryDto, isArray: true })
   categories: BookingSetupCategoryDto[];
 
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'The location holds group sessions and has an active group service: show the schedule and, in the cabinet, the «Занятие» menu item.',
+  })
+  hasGroupSessions: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'Every service is a group one: the booking page opens with the schedule.',
+  })
+  onlyGroupServices: boolean;
+
   @ApiProperty({ type: () => BookingSetupStaffDto, isArray: true })
   staff: BookingSetupStaffDto[];
 
@@ -47,13 +61,16 @@ export class BookingSetupResponseDto {
 
   @ApiProperty({
     type: () => LocationTermsDto,
-    description: 'Words for people and resources of the location in booking texts',
+    description:
+      'Words for people and resources of the location in booking texts',
   })
   terms: LocationTermsDto;
 
   static fromEntity(
     {
       catalog,
+      hasGroupSessions,
+      onlyGroupServices,
       staff,
       products,
       isOnlineBookingAvailable,
@@ -92,6 +109,8 @@ export class BookingSetupResponseDto {
       ),
     );
     dto.products = PublicProductCatalogDto.fromEntities(products);
+    dto.hasGroupSessions = hasGroupSessions;
+    dto.onlyGroupServices = onlyGroupServices;
     dto.isOnlineBookingAvailable = isOnlineBookingAvailable;
     dto.anyStaffEnabled = anyStaffEnabled;
     dto.hasPromoCodes = hasPromoCodes;

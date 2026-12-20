@@ -45,6 +45,7 @@ describe('BookingCalendarReadService.visitsOverlapping', () => {
     const { where } = db.bookingItem.findMany.mock.calls[0][0];
     expect(where.booking).toEqual({
       deletedAt: null,
+      groupSessionId: null,
       status: { in: ['PENDING', 'CONFIRMED', 'COMPLETED', 'NO_SHOW'] },
     });
     expect(where.OR).toEqual([

@@ -9,6 +9,7 @@ import { GroupSessionsFacade } from './group-sessions.facade.js';
 import { GroupSessionsController } from './controllers/group-sessions.controller.js';
 import { GroupSessionsCron } from './jobs/group-sessions.cron.js';
 import { GroupSessionEventsService } from './services/events/group-session-events.service.js';
+import { GroupSessionAttentionService } from './services/read/group-session-attention.service.js';
 import { GroupSessionPreviewService } from './services/read/group-session-preview.service.js';
 import { GroupSeriesGenerator } from './services/write/group-series-generator.service.js';
 import { GroupSessionAudit } from './services/write/group-session-audit.service.js';
@@ -48,6 +49,7 @@ import { GroupSessionUpdateService } from './services/write/group-session-update
     GroupSessionUpdateService,
     GroupSessionCancelService,
     GroupSessionPreviewService,
+    GroupSessionAttentionService,
     GroupSeriesGenerator,
     GroupSessionsCron,
     GroupSessionsFacade,

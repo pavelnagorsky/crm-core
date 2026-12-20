@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { SessionStaffProblem } from '../../group-sessions/enums/session-staff-problem.enum.js';
 import { AttentionKind } from '../enums/attention-kind.enum.js';
 
 export class AttentionItemDto {
@@ -34,4 +35,26 @@ export class AttentionItemDto {
 
   @ApiProperty({ type: String, format: 'date-time', required: false })
   endsAt?: string;
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    required: false,
+    description:
+      'GROUP_SESSION_STAFF: the first of the sessions; `title` is its service, `startAt` its start.',
+  })
+  groupSessionId?: string;
+
+  @ApiProperty({ type: String, required: false })
+  staffName?: string;
+
+  @ApiProperty({ type: String, format: 'date-time', required: false })
+  startAt?: string;
+
+  @ApiProperty({
+    enum: SessionStaffProblem,
+    enumName: 'SessionStaffProblem',
+    required: false,
+  })
+  staffProblem?: SessionStaffProblem;
 }

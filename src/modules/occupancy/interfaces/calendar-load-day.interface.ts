@@ -5,6 +5,9 @@ export interface CalendarLoadDay {
   workMinutes: number;
   busyMinutes: number;
   loadPercent: number;
+  sessionCount: number;
+  seats: number;
+  seatsTaken: number;
   bookingCount: number;
   servicesTotal: number | null;
   freeMinutesFromNow: number;

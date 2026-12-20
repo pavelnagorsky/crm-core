@@ -4,14 +4,19 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { resolveItemStaffAssignments } from '../rules/resolve-item-staff-assignments.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { lineStaffRequest } from '../rules/line-staff-request.js';
+import { BookingOccupancyService } from '../../bookings/services/read/booking-occupancy.service.js';
 import { BookingCalendarReadService } from '../../bookings/services/read/booking-calendar-read.service.js';
+import { SessionStretch } from '../../group-sessions/interfaces/session-stretch.interface.js';
+import { GroupSessionOccupancyService } from '../../group-sessions/services/read/group-session-occupancy.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { BookingCompositionService } from '../../bookings/services/booking-composition.service.js';
 import { CalendarFacade } from '../calendar.facade.js';
+import { BLOCK_CONFLICTS_MAX_ITEMS } from '../constants/block-conflicts.constants.js';
 import { AvailableSlotsDayDto } from '../dto/available-slots-day.dto.js';
 import { BlockConflictsRequestDto } from '../dto/block-conflicts-request.dto.js';
 import { GetCalendarRequestDto } from '../dto/get-calendar-request.dto.js';
 import { BlockConflicts } from '../interfaces/block-conflicts.interface.js';
+import { CalendarSessionView } from '../interfaces/calendar-session-view.interface.js';
 import { GetCalendarResponseDto } from '../dto/get-calendar-response.dto.js';
 import { ManualAvailableSlotsRequestDto } from '../dto/manual-available-slots-request.dto.js';
 
@@ -22,6 +27,8 @@ export class CalendarViewFacade {
     private readonly bookings: BookingCalendarReadService,
     private readonly locationService: LocationService,
     private readonly composition: BookingCompositionService,
+    private readonly groupSessions: GroupSessionOccupancyService,
+    private readonly occupancy: BookingOccupancyService,
   ) {}
 
   async getCalendar(
@@ -34,22 +41,58 @@ export class CalendarViewFacade {
       `${TimeUtils.addDaysStr(dto.to, 1)}T00:00:00`,
       timezone,
     );
-    const feed = await this.bookings.listForCalendar(
-      locationId,
-      windowStart,
-      windowEnd,
-      dto.staffIds,
-    );
-    return this.calendar.getCalendar(locationId, dto, feed);
+    const staff = dto.staffIds?.length ? dto.staffIds : [null];
+    const [bookings, sessions] = await Promise.all([
+      this.bookings.listForCalendar(
+        locationId,
+        windowStart,
+        windowEnd,
+        dto.staffIds,
+      ),
+      this.sessions(
+        locationId,
+        staff.map((staffId) => ({
+          staffId,
+          startAt: windowStart,
+          endAt: windowEnd,
+        })),
+      ),
+    ]);
+    return this.calendar.getCalendar(locationId, dto, { bookings, sessions });
   }
 
-  /** Visits that would end up inside a block before it is saved (C1). */
+  /** Visits and group sessions that would end up inside a block before it is saved (C1). */
   async blockConflicts(
     locationId: string,
     dto: BlockConflictsRequestDto,
   ): Promise<BlockConflicts> {
     const intervals = await this.calendar.expandBlockIntervals(locationId, dto);
-    return this.bookings.visitsOverlapping(locationId, intervals);
+    const [visits, sessions] = await Promise.all([
+      this.bookings.visitsOverlapping(locationId, intervals),
+      this.sessions(locationId, intervals),
+    ]);
+    return {
+      ...visits,
+      sessions: sessions.slice(0, BLOCK_CONFLICTS_MAX_ITEMS),
+      sessionTotal: sessions.length,
+    };
+  }
+
+  private async sessions(
+    locationId: string,
+    stretches: readonly SessionStretch[],
+  ): Promise<CalendarSessionView[]> {
+    const sessions = await this.groupSessions.listScheduled(
+      locationId,
+      stretches,
+    );
+    const taken = await this.occupancy.sessionSeats(
+      sessions.map((session) => session.id),
+    );
+    return sessions.map((session) => ({
+      ...session,
+      seatsTaken: taken.get(session.id)?.seats ?? 0,
+    }));
   }
 
   async getManualAvailableSlots(

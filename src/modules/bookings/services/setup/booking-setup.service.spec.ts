@@ -1,4 +1,9 @@
-import { BookingExecutionMode, Prisma } from '@prisma/client';
+import {
+  BookingExecutionMode,
+  LocationFeature,
+  Prisma,
+  ServiceKind,
+} from '@prisma/client';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import {
   fixedBundle,
@@ -77,7 +82,12 @@ function setup(
   options: {
     isOnlineBookingOpen?: boolean;
     anyStaffEnabled?: boolean;
-    catalog?: { services: unknown[]; bundles: unknown[] };
+    catalog?: {
+      categories?: unknown[];
+      services: unknown[];
+      bundles: unknown[];
+    };
+    features?: LocationFeature[];
     directory?: unknown[];
     pricing?: ReturnType<typeof createPricingFacadeStub>;
     scheduling?: unknown;
@@ -86,10 +96,14 @@ function setup(
     promotions?: unknown[];
   } = {},
 ) {
-  const catalog = options.catalog ?? { services: [], bundles: [] };
+  const catalog = {
+    categories: [],
+    ...(options.catalog ?? { services: [], bundles: [] }),
+  };
   const location = {
     getBookingSettings: vi.fn().mockResolvedValue({
       brandId: 'brand-1',
+      features: options.features ?? [LocationFeature.PEOPLE],
       anyStaffEnabled: options.anyStaffEnabled ?? true,
       anyStaffRule: 'CHEAPER_AND_FREER',
       timezone: 'UTC',
@@ -120,12 +134,10 @@ function setup(
     billing as never,
     options.pricing ?? createPricingFacadeStub(),
     {
-      listForBookingSetup: vi
-        .fn()
-        .mockResolvedValue({
-          promotions: options.promotions ?? [],
-          hasPromoCodes: false,
-        }),
+      listForBookingSetup: vi.fn().mockResolvedValue({
+        promotions: options.promotions ?? [],
+        hasPromoCodes: false,
+      }),
     } as never,
   );
   return { service, location, billing, catalog };
@@ -181,6 +193,56 @@ afterEach(() => {
 });
 
 describe('BookingSetupService.getBookingSetup', () => {
+  describe('group services', () => {
+    const groupService = () => ({
+      ...catalogService('yoga', '25'),
+      kind: ServiceKind.GROUP,
+    });
+    const visit = () => ({
+      ...catalogService('cut', '60'),
+      kind: ServiceKind.INDIVIDUAL,
+    });
+    const groups = [LocationFeature.PEOPLE, LocationFeature.GROUPS];
+    const withCategory = (services: object[]) => ({
+      categories: [{ id: 'classes', name: 'Занятия', services, bundles: [] }],
+      services,
+      bundles: [],
+    });
+
+    it('opens the schedule at once when there is nothing else to book', async () => {
+      const { service } = setup({
+        features: groups,
+        catalog: withCategory([groupService()]),
+      });
+      expect(await service.getBookingSetup('l')).toMatchObject({
+        hasGroupSessions: true,
+        onlyGroupServices: true,
+      });
+    });
+
+    it('keeps the usual page next to visits', async () => {
+      const { service } = setup({
+        features: groups,
+        catalog: withCategory([groupService(), visit()]),
+      });
+      expect(await service.getBookingSetup('l')).toMatchObject({
+        hasGroupSessions: true,
+        onlyGroupServices: false,
+      });
+    });
+
+    it('sells no group service without the feature, nor shows its empty category', async () => {
+      const { service } = setup({ catalog: withCategory([groupService()]) });
+      const result = await service.getBookingSetup('l');
+      expect(result).toMatchObject({
+        hasGroupSessions: false,
+        onlyGroupServices: false,
+      });
+      expect(result.catalog.services).toEqual([]);
+      expect(result.catalog.categories).toEqual([]);
+    });
+  });
+
   it('reports online booking as unavailable when billing closes it', async () => {
     const { service, location, billing, catalog } = setup({
       isOnlineBookingOpen: false,

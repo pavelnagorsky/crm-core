@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import {
   Prisma,
+  ServiceKind,
   ServiceStatus,
   Staff,
   StaffKind,
@@ -311,6 +312,26 @@ export class StaffService {
       select: { locationId: true },
     });
     return new Set(rows.map((row) => row.locationId));
+  }
+
+  /** Active staff who perform group services and no individual one. */
+  async groupOnlyStaffIds(locationId: string): Promise<Set<string>> {
+    const performs = (kind: ServiceKind): Prisma.StaffServiceWhereInput => ({
+      service: { status: ServiceStatus.ACTIVE, kind },
+    });
+    const rows = await this.db.staff.findMany({
+      where: {
+        locationId,
+        status: StaffStatus.ACTIVE,
+        ...staffScopeWhere(StaffScope.PEOPLE),
+        staffServices: {
+          some: performs(ServiceKind.GROUP),
+          none: performs(ServiceKind.INDIVIDUAL),
+        },
+      },
+      select: { id: true },
+    });
+    return new Set(rows.map((row) => row.id));
   }
 
   async endingSchedules(
@@ -686,7 +707,11 @@ export class StaffService {
    */
   async listScheduleFlags(
     locationId: string,
-    members: ReadonlyArray<{ id: string; status: StaffStatus; kind: StaffKind }>,
+    members: ReadonlyArray<{
+      id: string;
+      status: StaffStatus;
+      kind: StaffKind;
+    }>,
     now = new Date(),
   ): Promise<Map<string, StaffListFlags>> {
     // A resource has no schedule to warn about: only active people get flags.

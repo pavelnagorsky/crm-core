@@ -3,6 +3,7 @@ import { BookingStaffLoadService } from './booking-staff-load.service.js';
 function setup(
   groups: { staffId: string; startAt: Date; count: number }[] = [],
   lastAssigned: { staffId: string; lastAssignedAt: Date }[] = [],
+  sessions: { staffId: string; startAt: Date }[] = [],
 ) {
   const db = {
     bookingItem: {
@@ -16,7 +17,11 @@ function setup(
     },
     $queryRaw: vi.fn(async () => lastAssigned),
   };
-  return { service: new BookingStaffLoadService(db as never), db };
+  const groupSessions = { listHeld: vi.fn(async () => sessions) };
+  return {
+    service: new BookingStaffLoadService(db as never, groupSessions as never),
+    db,
+  };
 }
 
 describe('BookingStaffLoadService.dayLoads', () => {
@@ -41,6 +46,36 @@ describe('BookingStaffLoadService.dayLoads', () => {
     expect(loads.get('anna')?.get('2026-11-11')).toBe(1);
     expect(loads.get('boris')?.get('2026-11-10')).toBe(4);
     expect(loads.get('boris')?.get('2026-11-11')).toBeUndefined();
+  });
+
+  it('counts a group session once, whoever comes, and not on the day after it started', async () => {
+    const { service, db } = setup(
+      [
+        {
+          staffId: 'anna',
+          startAt: new Date('2026-11-10T09:00:00Z'),
+          count: 1,
+        },
+      ],
+      [],
+      [
+        { staffId: 'anna', startAt: new Date('2026-11-10T17:00:00Z') },
+        // Runs over midnight into the range.
+        { staffId: 'boris', startAt: new Date('2026-11-09T23:30:00Z') },
+      ],
+    );
+    const loads = await service.dayLoads(
+      'location-1',
+      ['anna', 'boris'],
+      '2026-11-10',
+      '2026-11-10',
+      'UTC',
+    );
+    expect(loads).toEqual(new Map([['anna', new Map([['2026-11-10', 2]])]]));
+    const [{ where }] = db.bookingItem.groupBy.mock.calls[0] as unknown as [
+      { where: { booking: object } },
+    ];
+    expect(where.booking).toEqual({ groupSessionId: null });
   });
 
   it('assigns an item to the day of the location, not of UTC', async () => {

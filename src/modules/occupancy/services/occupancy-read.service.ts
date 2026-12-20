@@ -2,10 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BookingOccupancyService } from '../../bookings/services/read/booking-occupancy.service.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
+import { GroupSessionOccupancyService } from '../../group-sessions/services/read/group-session-occupancy.service.js';
 import { OccupancyCalculator } from '../calculators/occupancy.calculator.js';
 import { CalendarLoadDay } from '../interfaces/calendar-load-day.interface.js';
 import { CalendarLoadResult } from '../interfaces/calendar-load-result.interface.js';
 import { CalendarLoadStaffDay } from '../interfaces/calendar-load-staff-day.interface.js';
+import { GroupLoad } from '../interfaces/group-load.interface.js';
 import { CalendarLoadWindow } from '../interfaces/calendar-load-window.interface.js';
 import { OccupancyRangeResult } from '../interfaces/occupancy-range-result.interface.js';
 import { LocationService } from '../../location/services/location.service.js';
@@ -20,6 +22,7 @@ export class OccupancyReadService {
     private readonly locations: LocationService,
     private readonly calculator: OccupancyCalculator,
     private readonly staff: StaffService,
+    private readonly groupSessions: GroupSessionOccupancyService,
   ) {}
 
   /**
@@ -48,20 +51,47 @@ export class OccupancyReadService {
       `${TimeUtils.addDaysStr(to, 1)}T00:00:00`,
       locale.timezone,
     );
-    const [working, booked] = await Promise.all([
+    const [working, booked, groups] = await Promise.all([
       this.calendar.workingIntervals(locationId, from, to, scopedIds),
       this.bookings.listLoad(locationId, scopedIds, startAt, endAt),
+      this.groupLoad(locationId, scopedIds, startAt, endAt),
     ]);
     return {
       result: this.calculator.calculate(
         working,
         booked,
+        groups,
         from,
         to,
         locale.timezone,
       ),
       timezone: locale.timezone,
       slotIntervalMinutes: settings.slotIntervalMinutes,
+    };
+  }
+
+  private async groupLoad(
+    locationId: string,
+    staffIds: readonly string[] | undefined,
+    startAt: Date,
+    endAt: Date,
+  ): Promise<GroupLoad> {
+    const [sessions, groupOnlyStaffIds] = await Promise.all([
+      this.groupSessions.listScheduled(
+        locationId,
+        (staffIds ?? [null]).map((staffId) => ({ staffId, startAt, endAt })),
+      ),
+      this.staff.groupOnlyStaffIds(locationId),
+    ]);
+    const taken = await this.bookings.sessionSeats(
+      sessions.map((session) => session.id),
+    );
+    return {
+      sessions: sessions.map((session) => ({
+        ...session,
+        seatsTaken: taken.get(session.id)?.seats ?? 0,
+      })),
+      groupOnlyStaffIds,
     };
   }
 
@@ -74,8 +104,13 @@ export class OccupancyReadService {
     includeServicesTotal: boolean,
     scope: StaffScope = StaffScope.PEOPLE,
   ): Promise<CalendarLoadResult> {
-    const { result, timezone, slotIntervalMinutes } =
-      await this.calculateRange(locationId, from, to, staffIds, scope);
+    const { result, timezone, slotIntervalMinutes } = await this.calculateRange(
+      locationId,
+      from,
+      to,
+      staffIds,
+      scope,
+    );
     const today = TimeUtils.zonedDateStr(now, timezone);
     const currentMinute = TimeUtils.dateToMinutes(now, timezone);
     const dates = TimeUtils.enumerateDates(from, to);
@@ -85,7 +120,8 @@ export class OccupancyReadService {
         ([staffId, byDate]): CalendarLoadStaffDay => {
           const value = byDate[date];
           const working = value?.workingIntervals ?? [];
-          const freeCandidates = date < today ? [] : value?.freeIntervals ?? [];
+          const freeCandidates =
+            date < today ? [] : (value?.freeIntervals ?? []);
           const free = freeCandidates
             .map((interval) => ({
               start: Math.max(
@@ -109,6 +145,9 @@ export class OccupancyReadService {
             workMinutes: value?.capacityMinutes ?? 0,
             busyMinutes: value?.bookedMinutes ?? 0,
             loadPercent: Math.round(value?.pct ?? 0),
+            sessionCount: value?.sessionCount ?? 0,
+            seats: value?.seats ?? 0,
+            seatsTaken: value?.seatsTaken ?? 0,
             freeWindows: free.map((interval) => this.toWindow(interval)),
           };
         },
@@ -119,6 +158,9 @@ export class OccupancyReadService {
         workMinutes: metrics.capacityMinutes,
         busyMinutes: metrics.bookedMinutes,
         loadPercent: Math.round(metrics.pct),
+        sessionCount: metrics.sessionCount,
+        seats: metrics.seats,
+        seatsTaken: metrics.seatsTaken,
         bookingCount: metrics.bookingCount,
         servicesTotal: includeServicesTotal ? metrics.servicesTotal : null,
         freeMinutesFromNow: freeWindows.reduce(
@@ -135,7 +177,10 @@ export class OccupancyReadService {
     return { from, to, timezone, days };
   }
 
-  private toWindow(interval: { start: number; end: number }): CalendarLoadWindow {
+  private toWindow(interval: {
+    start: number;
+    end: number;
+  }): CalendarLoadWindow {
     return {
       start: TimeUtils.minutesToHHmm(interval.start),
       end: TimeUtils.minutesToHHmm(interval.end),

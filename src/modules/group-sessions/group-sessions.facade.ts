@@ -4,16 +4,19 @@ import { DatabaseService } from '../../database/database.service.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { SeatsAvailability } from './interfaces/seats-availability.interface.js';
+import { SessionAttention } from './interfaces/session-attention.interface.js';
 import { SessionForPayroll } from './interfaces/session-for-payroll.interface.js';
 import { seatsAvailability } from './rules/seats.rules.js';
+import { GroupSessionAttentionService } from './services/read/group-session-attention.service.js';
 import { GroupSessionLocks } from './services/write/group-session-locks.service.js';
 
-/** What bookings take from group sessions: a session, its lock and its free seats. */
+/** What other modules take from group sessions. */
 @Injectable()
 export class GroupSessionsFacade {
   constructor(
     private readonly db: DatabaseService,
     private readonly locks: GroupSessionLocks,
+    private readonly staffAttention: GroupSessionAttentionService,
   ) {}
 
   /** 404 GROUP_SESSION_NOT_FOUND for an unknown session or one of another location. */
@@ -59,6 +62,15 @@ export class GroupSessionsFacade {
     sessionIds: readonly string[],
   ): Promise<GroupSession[]> {
     return this.locks.lockSessions(tx, sessionIds);
+  }
+
+  /** Future sessions whose staff member is busy, dismissed or no longer performs the service. */
+  attention(
+    locationId: string,
+    timezone: string,
+    now: Date,
+  ): Promise<SessionAttention> {
+    return this.staffAttention.read(locationId, timezone, now);
   }
 
   /** Free seats of a session with `taken` seats in its active bookings. */

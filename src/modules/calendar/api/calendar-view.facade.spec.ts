@@ -4,11 +4,13 @@ import { CalendarViewFacade } from './calendar-view.facade.js';
 describe('CalendarViewFacade', () => {
   const calendar = {
     getCalendar: vi.fn(),
+    expandBlockIntervals: vi.fn(),
     getManualAvailableSlots: vi.fn(),
     getManualRescheduleSlots: vi.fn(),
   };
   const bookings = {
     listForCalendar: vi.fn(),
+    visitsOverlapping: vi.fn(),
     resolveForReschedule: vi.fn(),
   };
   const location = {
@@ -17,18 +19,39 @@ describe('CalendarViewFacade', () => {
       currency: 'BYN',
     }),
   };
+  const groupSessions = { listScheduled: vi.fn().mockResolvedValue([]) };
+  const occupancy = { sessionSeats: vi.fn().mockResolvedValue(new Map()) };
+  const session = (id: string) => ({
+    id,
+    staffId: 'anna',
+    staffName: 'Анна',
+    serviceTitle: 'Хатха-йога',
+    startAt: new Date('2026-10-01T16:00:00Z'),
+    endAt: new Date('2026-10-01T17:00:00Z'),
+    seats: 12,
+    seriesId: null,
+    version: 1,
+  });
   const service = new CalendarViewFacade(
     calendar as never,
     bookings as never,
     location as never,
     customTimeTimingsStub(),
+    groupSessions as never,
+    occupancy as never,
   );
 
   beforeEach(() => vi.clearAllMocks());
 
-  it('loads the booking feed before composing the calendar', async () => {
-    const feed = { bookings: [], linkedEventIds: ['event-1'] };
-    bookings.listForCalendar.mockResolvedValue(feed);
+  it('gives the calendar visits and sessions of the range, one read of each with their seats', async () => {
+    bookings.listForCalendar.mockResolvedValue([]);
+    groupSessions.listScheduled.mockResolvedValueOnce([
+      session('full'),
+      session('empty'),
+    ]);
+    occupancy.sessionSeats.mockResolvedValueOnce(
+      new Map([['full', { bookings: 5, seats: 8, abonementBookings: 0 }]]),
+    );
     calendar.getCalendar.mockResolvedValue({ events: [] });
     const dto = { from: '2026-10-01', to: '2026-10-02' };
 
@@ -40,7 +63,47 @@ describe('CalendarViewFacade', () => {
       new Date('2026-10-02T21:00:00.000Z'),
       undefined,
     );
-    expect(calendar.getCalendar).toHaveBeenCalledWith('location-1', dto, feed);
+    expect(groupSessions.listScheduled).toHaveBeenCalledExactlyOnceWith(
+      'location-1',
+      [
+        {
+          staffId: null,
+          startAt: new Date('2026-09-30T21:00:00.000Z'),
+          endAt: new Date('2026-10-02T21:00:00.000Z'),
+        },
+      ],
+    );
+    expect(occupancy.sessionSeats).toHaveBeenCalledExactlyOnceWith([
+      'full',
+      'empty',
+    ]);
+    expect(calendar.getCalendar).toHaveBeenCalledWith('location-1', dto, {
+      bookings: [],
+      sessions: [
+        { ...session('full'), seatsTaken: 8 },
+        { ...session('empty'), seatsTaken: 0 },
+      ],
+    });
+  });
+
+  it('a block names the sessions it covers apart from the visits', async () => {
+    const interval = {
+      staffId: null,
+      startAt: new Date('2026-10-01T00:00:00Z'),
+      endAt: new Date('2026-10-02T00:00:00Z'),
+    };
+    calendar.expandBlockIntervals.mockResolvedValue([interval]);
+    const visits = { items: [], total: 0, bookingIds: [] };
+    bookings.visitsOverlapping.mockResolvedValue(visits);
+    groupSessions.listScheduled.mockResolvedValueOnce(
+      Array.from({ length: 25 }, (_, index) => session(`s${index}`)),
+    );
+    const result = await service.blockConflicts('location-1', {} as never);
+    expect(groupSessions.listScheduled).toHaveBeenCalledWith('location-1', [
+      interval,
+    ]);
+    expect(result).toMatchObject({ ...visits, sessionTotal: 25 });
+    expect(result.sessions).toHaveLength(20);
   });
 
   it('excludes the edited booking events from manual availability', async () => {

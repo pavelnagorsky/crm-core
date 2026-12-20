@@ -6,7 +6,6 @@ import { groupLinesForText } from '../../rules/booking-lines-text.rules.js';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
-import { CalendarBookingFeed } from '../../../calendar/interfaces/calendar-booking-feed.interface.js';
 import { ClientNotificationsFacade } from '../../../client-notifications/client-notifications.facade.js';
 import { CalendarBookingView } from '../../../calendar/interfaces/calendar-booking-view.interface.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
@@ -14,7 +13,7 @@ import { BookingChannel } from '../../enums/booking-channel.enum.js';
 import { OCCUPYING_BOOKING_STATUSES } from '../../rules/booking-occupancy.rules.js';
 import { BLOCK_CONFLICTS_MAX_ITEMS } from '../../../calendar/constants/block-conflicts.constants.js';
 import { BlockConflictView } from '../../../calendar/interfaces/block-conflict-view.interface.js';
-import { BlockConflicts } from '../../../calendar/interfaces/block-conflicts.interface.js';
+import { BlockVisitConflicts } from '../../../calendar/interfaces/block-visit-conflicts.interface.js';
 import { BlockInterval } from '../../../calendar/interfaces/block-interval.interface.js';
 import { BULK_BOOKINGS_MAX } from '../../constants/bulk-bookings.constants.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
@@ -85,7 +84,7 @@ export class BookingCalendarReadService {
     rangeStart: Date,
     rangeEnd: Date,
     staffIds?: string[],
-  ): Promise<CalendarBookingFeed> {
+  ): Promise<CalendarBookingView[]> {
     const rows = await this.db.bookingItem.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
@@ -93,7 +92,8 @@ export class BookingCalendarReadService {
         startAt: { lt: rangeEnd },
         endAt: { gt: rangeStart },
         ...(staffIds?.length ? { staffId: { in: staffIds } } : {}),
-        booking: { deletedAt: null },
+        // Participants are on the card of their session.
+        booking: { deletedAt: null, groupSessionId: null },
       },
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
       select: calendarItemSelect,
@@ -115,9 +115,7 @@ export class BookingCalendarReadService {
         summary.problem ? [bookingId] : [],
       ),
     );
-    return {
-      bookings: this.toViews(visible, statuses, smsProblems, terms.resource),
-    };
+    return this.toViews(visible, statuses, smsProblems, terms.resource);
   }
 
   /**
@@ -128,7 +126,7 @@ export class BookingCalendarReadService {
   async visitsOverlapping(
     locationId: string,
     intervals: readonly BlockInterval[],
-  ): Promise<BlockConflicts> {
+  ): Promise<BlockVisitConflicts> {
     if (intervals.length === 0) return { items: [], total: 0, bookingIds: [] };
     const rows = await this.db.bookingItem.findMany({
       where: {
@@ -136,6 +134,7 @@ export class BookingCalendarReadService {
         locationId,
         booking: {
           deletedAt: null,
+          groupSessionId: null,
           status: { in: [...OCCUPYING_BOOKING_STATUSES] },
         },
         OR: intervals.map((interval) => ({
@@ -213,7 +212,10 @@ export class BookingCalendarReadService {
       },
       include: {
         acquiredClient: { select: { id: true } },
-        items: { orderBy: { sortOrder: 'asc' }, include: BOOKING_ITEM_HOURLY_SELECT },
+        items: {
+          orderBy: { sortOrder: 'asc' },
+          include: BOOKING_ITEM_HOURLY_SELECT,
+        },
       },
     });
     if (!booking) throw new NotFoundException('Booking not found');
@@ -380,10 +382,7 @@ export class BookingCalendarReadService {
       staffName:
         ordered.map((row) => row.staffName.trim()).find((name) => name) ?? '',
       // «Сауна · 2 ч · 6 человек»: the lines of this card as notices name them.
-      serviceLines: groupLinesForText(
-        ordered.map(withHourly),
-        resourceTerm,
-      ),
+      serviceLines: groupLinesForText(ordered.map(withHourly), resourceTerm),
       hourlyItemId: this.hourlyItemId(ordered),
       hasAbonement: ordered.some((row) => Boolean(row.abonementCounterId)),
       partySize: ordered[0].booking.partySize,

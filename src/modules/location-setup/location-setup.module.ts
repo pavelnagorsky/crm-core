@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AccessModule } from '../access/access.module.js';
 import { BookingChannelsModule } from '../booking-channels/booking-channels.module.js';
 import { ClientsModule } from '../clients/clients.module.js';
+import { GroupSessionOccupancyModule } from '../group-sessions/group-session-occupancy.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { PayrollModule } from '../payroll/payroll.module.js';
@@ -18,6 +19,7 @@ import { LocationSetupService } from './services/location-setup.service.js';
     AccessModule,
     BookingChannelsModule,
     ClientsModule,
+    GroupSessionOccupancyModule,
     LocationModule,
     LoyaltyModule,
     PayrollModule,

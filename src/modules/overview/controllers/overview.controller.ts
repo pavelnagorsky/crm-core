@@ -31,7 +31,18 @@ export class OverviewController {
     const location = await this.locations.findById(locationId);
     const scope = {
       booking: hasPermission(token, Read(Claim.BOOKING), locationId, true),
-      locationSettings: hasPermission(token, Write(Claim.LOCATION_SETTINGS), locationId, true),
+      groupSession: hasPermission(
+        token,
+        Write(Claim.GROUP_SESSION),
+        locationId,
+        true,
+      ),
+      locationSettings: hasPermission(
+        token,
+        Write(Claim.LOCATION_SETTINGS),
+        locationId,
+        true,
+      ),
       review: hasPermission(token, Read(Claim.REVIEW), locationId, true),
       inventory: hasPermission(token, Read(Claim.INVENTORY), locationId, true),
       staff: hasPermission(token, Write(Claim.STAFF), locationId, true),
@@ -39,7 +50,9 @@ export class OverviewController {
       billing: hasPermission(token, Read(Claim.BILLING), location.brandId),
     };
     return BaseResponseDto.success(
-      new AttentionResponseDto(await this.overview.attention(locationId, scope)),
+      new AttentionResponseDto(
+        await this.overview.attention(locationId, scope),
+      ),
     );
   }
 }

@@ -3,31 +3,42 @@ import { OccupancyReadService } from './occupancy-read.service.js';
 
 function setup() {
   const calendar = { workingIntervals: vi.fn().mockResolvedValue(new Map()) };
-  const bookings = { listLoad: vi.fn().mockResolvedValue([]) };
+  const bookings = {
+    listLoad: vi.fn().mockResolvedValue([]),
+    sessionSeats: vi.fn().mockResolvedValue(new Map()),
+  };
   const locations = {
     getLocale: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
     getBookingSettings: vi.fn().mockResolvedValue({ slotIntervalMinutes: 15 }),
   };
   const calculator = { calculate: vi.fn().mockReturnValue({ byDay: {} }) };
   const staff = {
+    groupOnlyStaffIds: vi.fn().mockResolvedValue(new Set()),
     idsInLocation: vi.fn(async (_id: string, scope: StaffScope) =>
       scope === StaffScope.RESOURCES ? ['r1'] : ['p1', 'p2'],
     ),
   };
+  const groupSessions = { listScheduled: vi.fn().mockResolvedValue([]) };
   const service = new OccupancyReadService(
     calendar as never,
     bookings as never,
     locations as never,
     calculator as never,
     staff as never,
+    groupSessions as never,
   );
-  return { service, calendar, bookings, staff };
+  return { service, calendar, bookings, staff, groupSessions };
 }
 
 describe('OccupancyReadService scope', () => {
   it('people by default: resources add no capacity and no load', async () => {
-    const { service, calendar, bookings, staff } = setup();
+    const { service, calendar, bookings, staff, groupSessions } = setup();
     await service.calculateRange('l1', '2026-12-01', '2026-12-07');
+    expect(
+      groupSessions.listScheduled.mock.calls[0][1].map(
+        (stretch: { staffId: string }) => stretch.staffId,
+      ),
+    ).toEqual(['p1', 'p2']);
     expect(staff.idsInLocation).toHaveBeenCalledWith('l1', StaffScope.PEOPLE);
     expect(calendar.workingIntervals.mock.calls[0][3]).toEqual(['p1', 'p2']);
     expect(bookings.listLoad.mock.calls[0][1]).toEqual(['p1', 'p2']);
@@ -68,14 +79,16 @@ describe('OccupancyReadService scope', () => {
 
   it('calendarLoad passes the scope on', async () => {
     const { service, staff } = setup();
-    await service.calendarLoad(
-      'l1',
-      '2026-12-01',
-      '2026-12-01',
-      undefined,
-      new Date('2026-12-01T09:00:00Z'),
-      false,
-    ).catch(() => undefined);
+    await service
+      .calendarLoad(
+        'l1',
+        '2026-12-01',
+        '2026-12-01',
+        undefined,
+        new Date('2026-12-01T09:00:00Z'),
+        false,
+      )
+      .catch(() => undefined);
     expect(staff.idsInLocation).toHaveBeenCalledWith('l1', StaffScope.PEOPLE);
   });
 });

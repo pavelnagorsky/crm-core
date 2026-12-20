@@ -18,6 +18,7 @@ const GROUPS = {
     'resolveForProductSale',
     'matchActiveByNames',
     'endingSchedules',
+    'groupOnlyStaffIds',
     'listScheduleFlags',
     'namesInLocations',
   ],

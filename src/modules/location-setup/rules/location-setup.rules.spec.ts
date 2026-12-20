@@ -30,6 +30,7 @@ describe('location setup rules', () => {
       scheduleUntil: '2026-12-31',
       resourcesWithServicesCount: 0,
       hasHours: false,
+      hasUpcomingSessions: false,
     };
     expect(isLaunchReady(ready)).toBe(true);
     expect(isLaunchReady({ ...ready, servicesCount: 0 })).toBe(false);
@@ -44,10 +45,28 @@ describe('location setup rules', () => {
       scheduleUntil: null,
       resourcesWithServicesCount: 2,
       hasHours: true,
+      hasUpcomingSessions: false,
     };
     expect(isLaunchReady(rental)).toBe(true);
     expect(isLaunchReady({ ...rental, hasHours: false })).toBe(false);
-    expect(isLaunchReady({ ...rental, resourcesWithServicesCount: 0 })).toBe(false);
+    expect(isLaunchReady({ ...rental, resourcesWithServicesCount: 0 })).toBe(
+      false,
+    );
+  });
+
+  it('launches a studio with classes only: a session ahead replaces shifts', () => {
+    const studio = {
+      servicesCount: 1,
+      staffWithServicesCount: 1,
+      scheduleUntil: null,
+      resourcesWithServicesCount: 0,
+      hasHours: false,
+      hasUpcomingSessions: true,
+    };
+    expect(isLaunchReady(studio)).toBe(true);
+    expect(isLaunchReady({ ...studio, hasUpcomingSessions: false })).toBe(
+      false,
+    );
   });
 
   it('shows a done recommendation as done even when dismissed', () => {

@@ -9,7 +9,7 @@ import { BookingSchedulingService } from '../services/booking-scheduling.service
 import { INestApplication, NotFoundException } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
-import { Prisma } from '@prisma/client';
+import { LocationFeature, Prisma } from '@prisma/client';
 import request from 'supertest';
 import { BonusProgramFacade } from '../../loyalty-bonuses/program/bonus-program.facade.js';
 import { PublicBookingChannelsController } from '../../booking-channels/controllers/public-booking-channels.controller.js';
@@ -232,6 +232,7 @@ describe('Public booking setup products (HTTP)', () => {
       id: locationId,
       reviewsEnabled: false,
       anyStaffEnabled: true,
+      features: [LocationFeature.PEOPLE],
     });
   });
 
@@ -249,6 +250,8 @@ describe('Public booking setup products (HTTP)', () => {
         products: expectedProducts,
         isOnlineBookingAvailable: true,
         anyStaffEnabled: true,
+        hasGroupSessions: false,
+        onlyGroupServices: false,
         promotions: [],
         hasPromoCodes: false,
         terms: LocationTermsDto.from(
@@ -287,6 +290,7 @@ describe('Public booking setup products (HTTP)', () => {
       id: locationId,
       reviewsEnabled: true,
       anyStaffEnabled: true,
+      features: [LocationFeature.PEOPLE],
     });
     staff.listOnlineWithServices.mockResolvedValueOnce([
       {

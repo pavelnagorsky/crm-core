@@ -22,14 +22,14 @@ export const RECOMMENDATION_LEVEL: Record<
 
 /**
  * The steps before the first booking: a service and someone to do it who works - a person with a service and shifts,
- * or a resource with a service while the location has hours. A rental location without people needs no shifts.
+ * a resource with a service while the location has hours, or a group session ahead. Rental and classes need no shifts.
  */
 export function isLaunchReady(steps: LaunchStepFacts): boolean {
   if (steps.servicesCount === 0) return false;
   const peopleWork =
     steps.staffWithServicesCount > 0 && steps.scheduleUntil !== null;
   const resourcesWork = steps.resourcesWithServicesCount > 0 && steps.hasHours;
-  return peopleWork || resourcesWork;
+  return peopleWork || resourcesWork || steps.hasUpcomingSessions;
 }
 
 /** Done wins: a recommendation done after a dismissal shows as done. */

@@ -21,6 +21,9 @@ function dayMetrics(capacityMinutes: number, bookedMinutes: number) {
     closed: capacityMinutes === 0,
     bookingCount: 0,
     servicesTotal: 0,
+    sessionCount: 0,
+    seats: 0,
+    seatsTaken: 0,
   };
 }
 
@@ -46,9 +49,18 @@ function period(from: Date, to: Date, factor: number): AnalyticsPeriodData {
       ],
       bookingSnapshot: {
         byStatus: new Map([
-          [BookingStatus.COMPLETED, { count: 2, revenue: services, duration: 0 }],
-          [BookingStatus.CONFIRMED, { count: 1, revenue: money('0'), duration: 0 }],
-          [BookingStatus.NO_SHOW, { count: 1, revenue: money('30'), duration: 0 }],
+          [
+            BookingStatus.COMPLETED,
+            { count: 2, revenue: services, duration: 0 },
+          ],
+          [
+            BookingStatus.CONFIRMED,
+            { count: 1, revenue: money('0'), duration: 0 },
+          ],
+          [
+            BookingStatus.NO_SHOW,
+            { count: 1, revenue: money('30'), duration: 0 },
+          ],
         ]),
         totalCount: 4,
         totalRevenue: services,
@@ -97,7 +109,7 @@ function period(from: Date, to: Date, factor: number): AnalyticsPeriodData {
           bucket: from,
           newVisits: 1,
           returningVisits: 3,
-            activeClients: 3,
+          activeClients: 3,
           revenue: money('0'),
         },
       ],
@@ -144,7 +156,9 @@ describe('AnalyticsOverviewFactory', () => {
     const { kpis } = factory.build(data(true));
     expect(kpis.revenue.previous).toBe(120);
     expect(kpis.revenue.deltaPct).toBe(100);
-    expect(kpis.revenue.previousPoints).toHaveLength(kpis.revenue.points.length);
+    expect(kpis.revenue.previousPoints).toHaveLength(
+      kpis.revenue.points.length,
+    );
     expect(kpis.revenue.previousPoints[0].from).toBe(day(8).toISOString());
   });
 

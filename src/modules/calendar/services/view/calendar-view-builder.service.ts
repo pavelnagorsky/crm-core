@@ -11,7 +11,7 @@ import { CALENDAR_VIEW_NEARBY_SHIFT_DAYS } from '../../constants/calendar-view.c
 import { CalendarEventItemDto } from '../../dto/calendar-event-item.dto.js';
 import { GetCalendarRequestDto } from '../../dto/get-calendar-request.dto.js';
 import { GetCalendarResponseDto } from '../../dto/get-calendar-response.dto.js';
-import { CalendarBookingFeed } from '../../interfaces/calendar-booking-feed.interface.js';
+import { CalendarFeed } from '../../interfaces/calendar-feed.interface.js';
 
 @Injectable()
 export class CalendarViewBuilderService {
@@ -26,7 +26,7 @@ export class CalendarViewBuilderService {
   async getCalendar(
     locationId: string,
     dto: GetCalendarRequestDto,
-    feed: CalendarBookingFeed,
+    feed: CalendarFeed,
   ): Promise<GetCalendarResponseDto> {
     const { timezone } = await this.locationService.getLocale(locationId);
 
@@ -101,7 +101,7 @@ export class CalendarViewBuilderService {
     const { minTime, maxTime, closedTime, staffClosedTime } =
       this.compute.computeViewAndClosedTime(dates, shifts, columns, {
         nearbyShifts,
-        visits: feed.bookings,
+        visits: [...feed.bookings, ...feed.sessions],
         timezone,
       });
     return {
@@ -121,6 +121,9 @@ export class CalendarViewBuilderService {
         ),
         ...feed.bookings.map((booking) =>
           CalendarEventItemDto.booking(booking, timezone),
+        ),
+        ...feed.sessions.map((session) =>
+          CalendarEventItemDto.session(session, timezone),
         ),
       ],
     };

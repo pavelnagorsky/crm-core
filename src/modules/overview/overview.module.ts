@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { BillingCoreModule } from '../billing/billing-core.module.js';
 import { BookingsModule } from '../bookings/bookings.module.js';
+import { GroupSessionsModule } from '../group-sessions/group-sessions.module.js';
 import { InventoryModule } from '../inventory/inventory.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
@@ -13,6 +14,7 @@ import { OverviewAttentionService } from './services/overview-attention.service.
 @Module({
   imports: [
     BookingsModule,
+    GroupSessionsModule,
     SmsConnectionModule,
     ReviewsModule,
     InventoryModule,
