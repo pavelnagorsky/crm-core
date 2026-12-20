@@ -62,6 +62,8 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
     isCustomTime: false,
     partySize: 1,
     bundleId: null,
+    groupSessionId: null,
+    groupSessionVersion: null,
     clientFirstName: 'A',
     clientLastName: 'B',
     clientPhone: '+79000000000',

@@ -29,6 +29,7 @@ import { UpdateCalendarEventDto } from './dto/update-calendar-event.dto.js';
 import { BookingOccupancyService } from '../bookings/services/read/booking-occupancy.service.js';
 import { SlotEngine } from './calculators/slot-engine.js';
 import { CalendarItemType } from './enums/calendar-item-type.enum.js';
+import { GroupSessionOccupancyService } from '../group-sessions/services/read/group-session-occupancy.service.js';
 import { AvailabilityLoader } from './services/availability/availability-loader.service.js';
 import { CalendarAvailabilityService } from './services/availability/calendar-availability.service.js';
 import { SlotSelectionService } from './services/availability/slot-selection.service.js';
@@ -98,6 +99,10 @@ describe('CalendarFacade.update', () => {
         CalendarAvailabilityService,
         SlotSelectionService,
         AvailabilityLoader,
+        {
+          provide: GroupSessionOccupancyService,
+          useValue: { listHeld: vi.fn().mockResolvedValue([]) },
+        },
         SlotEngine,
         {
           provide: BookingOccupancyService,
@@ -193,6 +198,10 @@ describe('CalendarFacade.moveOccurrence', () => {
         CalendarAvailabilityService,
         SlotSelectionService,
         AvailabilityLoader,
+        {
+          provide: GroupSessionOccupancyService,
+          useValue: { listHeld: vi.fn().mockResolvedValue([]) },
+        },
         SlotEngine,
         {
           provide: BookingOccupancyService,
@@ -360,6 +369,10 @@ describe('CalendarFacade.getManualAvailableSlots', () => {
         CalendarAvailabilityService,
         SlotSelectionService,
         AvailabilityLoader,
+        {
+          provide: GroupSessionOccupancyService,
+          useValue: { listHeld: vi.fn().mockResolvedValue([]) },
+        },
         SlotEngine,
         {
           provide: BookingOccupancyService,
@@ -496,6 +509,10 @@ describe('CalendarFacade.getCalendar', () => {
         CalendarAvailabilityService,
         SlotSelectionService,
         AvailabilityLoader,
+        {
+          provide: GroupSessionOccupancyService,
+          useValue: { listHeld: vi.fn().mockResolvedValue([]) },
+        },
         SlotEngine,
         {
           provide: BookingOccupancyService,

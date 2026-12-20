@@ -2,6 +2,8 @@
 export enum SlotConflictReason {
   /** Another booking of the staff member overlaps the visit. */
   BOOKING = 'BOOKING',
+  /** A group session of the staff member overlaps the visit. */
+  GROUP_SESSION = 'GROUP_SESSION',
   /** A block (break, day off, location-wide closure) overlaps the visit. */
   BLOCK = 'BLOCK',
   /** The staff member has no shift that day. */

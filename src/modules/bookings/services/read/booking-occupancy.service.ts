@@ -38,6 +38,8 @@ export class BookingOccupancyService {
           : {}),
         booking: {
           deletedAt: null,
+          // A participant holds no time: the session does (GroupSessionOccupancyService).
+          groupSessionId: null,
           status: { in: [...OCCUPYING_BOOKING_STATUSES] },
         },
       },

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BookingOccupancyModule } from '../bookings/booking-occupancy.module.js';
+import { GroupSessionOccupancyModule } from '../group-sessions/group-session-occupancy.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { ServiceCatalogModule } from '../services/catalog/service-catalog.module.js';
 import { StaffModule } from '../staff/staff.module.js';
@@ -18,6 +19,7 @@ import { WorkingTimeService } from './services/availability/working-time.service
 @Module({
   imports: [
     BookingOccupancyModule,
+    GroupSessionOccupancyModule,
     LocationModule,
     StaffModule,
     ServiceCatalogModule,

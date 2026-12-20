@@ -27,12 +27,14 @@ const windowOf = (
   shifts: ReturnType<typeof shiftOf>[],
   bookings = busy(),
   blocks = busy(),
+  sessions = busy(),
 ): AvailabilityWindow => ({
   dates: [date],
   shifts: new Map(
     shifts.map((shift) => [shift.staffId, new Map([[date, shift]])]),
   ),
   bookings,
+  sessions,
   blocks,
 });
 
@@ -63,6 +65,22 @@ describe('SlotEngine starts', () => {
         { minute: 630, freeStaffIds: [['anna', 'boris']] },
         { minute: 660, freeStaffIds: [['boris']] },
       ]);
+    });
+
+    it('treats a group session like a visit', () => {
+      expect(
+        engine.starts(
+          windowOf(shifts, busy(), busy(), busy(['anna', 690, 720])),
+          date,
+          request(),
+        ),
+      ).toEqual(
+        engine.starts(
+          windowOf(shifts, busy(['anna', 690, 720])),
+          date,
+          request(),
+        ),
+      );
     });
 
     it('treats a block like a visit', () => {
@@ -203,6 +221,21 @@ describe('SlotEngine conflict', () => {
       conflict: null,
       end: 660,
     });
+  });
+
+  it('names a group session the staff member leads', () => {
+    const led = windowOf(
+      [shiftOf('anna', '10:00', '18:00')],
+      busy(),
+      busy(),
+      busy(['anna', 720, 780]),
+    );
+    expect(engine.conflict(led, 'anna', date, 690, line(60)).conflict).toEqual({
+      reason: SlotConflictReason.GROUP_SESSION,
+      start: 720,
+      end: 780,
+    });
+    expect(engine.conflict(led, 'anna', date, 780, line(60)).conflict).toBeNull();
   });
 
   it('cuts the buffer at the shift end: only the service must fit in the shift', () => {

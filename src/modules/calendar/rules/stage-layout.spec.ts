@@ -37,6 +37,7 @@ function window(staff: Record<string, [number, number][]>): AvailabilityWindow {
         new Map([[DATE, staff[id].map(([start, end]) => ({ start, end }))]]),
       ]),
     ),
+    sessions: new Map(),
     blocks: new Map(),
   };
 }

@@ -15,6 +15,8 @@ export function availabilityServiceOf(deps: {
   locations: unknown;
   catalog?: unknown;
   occupancy?: unknown;
+  /** Group sessions (`listHeld`); none by default. */
+  groupSessions?: unknown;
 }): CalendarAvailabilityService {
   const occupancy = deps.occupancy ?? {
     listBooked: vi.fn().mockResolvedValue([]),
@@ -31,6 +33,9 @@ export function availabilityServiceOf(deps: {
       deps.db as never,
       deps.schedule as never,
       occupancy as never,
+      (deps.groupSessions ?? {
+        listHeld: vi.fn().mockResolvedValue([]),
+      }) as never,
       new CalendarCalculator(),
     ),
     new SlotEngine(),

@@ -236,6 +236,7 @@ export class SlotEngine {
         .map((interval) => ({ reason, ...interval }));
     conflicts.push(
       ...overlapping(window.bookings, SlotConflictReason.BOOKING),
+      ...overlapping(window.sessions, SlotConflictReason.GROUP_SESSION),
       ...overlapping(window.blocks, SlotConflictReason.BLOCK),
     );
     conflicts.sort((a, b) => a.start - b.start || a.end - b.end);
@@ -254,6 +255,7 @@ export class SlotEngine {
       end: shift.endMinute,
       busy: [
         ...(window.bookings.get(staffId)?.get(date) ?? []),
+        ...(window.sessions.get(staffId)?.get(date) ?? []),
         ...(window.blocks.get(staffId)?.get(date) ?? []),
       ],
     };
