@@ -120,14 +120,17 @@ describe('PayrollCalculator', () => {
       earning(StaffEarningType.CORRECTION, '-12.00'),
       earning(StaffEarningType.BONUS, '5.00'),
       earning(StaffEarningType.DEDUCTION, '-2.00'),
+      earning(StaffEarningType.GROUP_SESSION_RATE, '40.00'),
+      earning(StaffEarningType.GROUP_ATTENDEE_RATE, '35.00'),
     ]);
+    expect(MoneyUtils.format(totals.groupSessionTotal)).toBe('75.00');
     expect(MoneyUtils.format(totals.serviceCommissionTotal)).toBe('20.00');
     expect(MoneyUtils.format(totals.productCommissionTotal)).toBe('12.00');
     expect(MoneyUtils.format(totals.correctionTotal)).toBe('-32.00');
     expect(MoneyUtils.format(totals.bonusTotal)).toBe('5.00');
     expect(MoneyUtils.format(totals.deductionTotal)).toBe('-2.00');
-    expect(MoneyUtils.format(totals.totalAmount)).toBe('3.00');
-    expect(totals.earningsCount).toBe(6);
+    expect(MoneyUtils.format(totals.totalAmount)).toBe('78.00');
+    expect(totals.earningsCount).toBe(8);
   });
 
   it('counts a commission correction of the same type toward the guaranteed floor (B10)', () => {

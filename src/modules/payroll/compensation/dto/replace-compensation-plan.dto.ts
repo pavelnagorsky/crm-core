@@ -37,6 +37,16 @@ export class ReplaceCompensationPlanDto {
   @IsOptionalPercent()
   loyaltySaleCommissionPercent?: string;
 
+  @IsOptionalPrice(
+    'For a group session at least one participant came to. Empty - nothing. 409 LOCATION_FEATURE_DISABLED when the branch runs no group sessions.',
+  )
+  groupSessionRate?: string;
+
+  @IsOptionalPrice(
+    'For every person who came to a group session, on top of groupSessionRate. Empty - nothing. 409 LOCATION_FEATURE_DISABLED when the branch runs no group sessions.',
+  )
+  groupAttendeeRate?: string;
+
   @ApiProperty({
     enum: CompensationSalaryMode,
     enumName: 'CompensationSalaryMode',

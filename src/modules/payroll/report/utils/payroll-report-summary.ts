@@ -13,6 +13,7 @@ export function summarizePayrollReport(lines: readonly FundLine[]) {
     hourlyTotal: MoneyUtils.decimal(0),
     serviceCommissionTotal: MoneyUtils.decimal(0),
     productCommissionTotal: MoneyUtils.decimal(0),
+    groupSessionTotal: MoneyUtils.decimal(0),
     bonusTotal: MoneyUtils.decimal(0),
     deductionTotal: MoneyUtils.decimal(0),
     correctionTotal: MoneyUtils.decimal(0),

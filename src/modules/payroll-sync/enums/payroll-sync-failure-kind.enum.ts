@@ -2,4 +2,5 @@
 export enum PayrollSyncFailureKind {
   VISIT = 'VISIT',
   SALE = 'SALE',
+  GROUP_SESSION = 'GROUP_SESSION',
 }

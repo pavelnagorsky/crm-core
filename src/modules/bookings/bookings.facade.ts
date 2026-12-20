@@ -1,95 +1,44 @@
 import { Injectable } from '@nestjs/common';
-import {
-  Booking,
-  CancelledBy,
-  Prisma,
-} from '@prisma/client';
-import {
-  PaginatedResult,
-} from '../../shared/interfaces/paginated-result.interface.js';
+import { Booking, CancelledBy, Prisma } from '@prisma/client';
+import { PaginatedResult } from '../../shared/interfaces/paginated-result.interface.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { LocationService } from '../location/services/location.service.js';
 import { BookingSearchRequestDto } from './dto/booking-search-request.dto.js';
-import {
-  BookingExportRequestDto,
-} from './export/dto/booking-export-request.dto.js';
+import { BookingExportRequestDto } from './export/dto/booking-export-request.dto.js';
 import { BookingSetup } from './interfaces/booking-setup.interface.js';
 import { PendingBookingRequests } from './interfaces/pending-booking-requests.interface.js';
 import { CancelBookingDto } from './dto/cancel-booking.dto.js';
 import { UpdateBookingDto } from './dto/update-booking.dto.js';
 import { BookingStatus } from './enums/booking-status.enum.js';
 import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
-import {
-  BookingMutationService,
-} from './services/write/booking-mutation.service.js';
-import {
-  BookingLifecycleService,
-} from './services/write/booking-lifecycle.service.js';
+import { SessionAttendance } from './interfaces/session-attendance.interface.js';
+import { BookingMutationService } from './services/write/booking-mutation.service.js';
+import { BookingLifecycleService } from './services/write/booking-lifecycle.service.js';
 import { BookingReadService } from './services/read/booking-read.service.js';
 import { BookingSetupService } from './services/setup/booking-setup.service.js';
 import { PayBookingDto } from './dto/pay-booking.dto.js';
-import {
-  VisitPaymentResult,
-} from './interfaces/visit-payment-result.interface.js';
-import {
-  BookingPaymentService,
-} from './services/write/booking-payment.service.js';
-import {
-  BookingPriceRuleStatsService,
-} from './services/read/booking-price-rule-stats.service.js';
-import {
-  PriceRuleStats,
-} from '../pricing/interfaces/price-rule-stats.interface.js';
-import {
-  PromotionMatchItem,
-} from '../pricing/interfaces/promotion-match-item.interface.js';
-import {
-  PromotionNotReturnedRow,
-} from '../pricing/interfaces/promotion-not-returned-row.interface.js';
-import {
-  PromotionPeriodTotals,
-} from '../pricing/interfaces/promotion-period-totals.interface.js';
-import {
-  PromotionReport,
-} from '../pricing/interfaces/promotion-report.interface.js';
-import {
-  BookingPromotionReportService,
-} from './services/read/booking-promotion-report.service.js';
-import {
-  BookingPriceAnalyticsService,
-} from './services/read/booking-price-analytics.service.js';
-import {
-  PriceAnalyticsItem,
-} from '../pricing/interfaces/price-analytics-item.interface.js';
-import {
-  PriceAnalyticsQuery,
-} from '../pricing/interfaces/price-analytics-query.interface.js';
+import { VisitPaymentResult } from './interfaces/visit-payment-result.interface.js';
+import { BookingPaymentService } from './services/write/booking-payment.service.js';
+import { BookingPriceRuleStatsService } from './services/read/booking-price-rule-stats.service.js';
+import { PriceRuleStats } from '../pricing/interfaces/price-rule-stats.interface.js';
+import { PromotionMatchItem } from '../pricing/interfaces/promotion-match-item.interface.js';
+import { PromotionNotReturnedRow } from '../pricing/interfaces/promotion-not-returned-row.interface.js';
+import { PromotionPeriodTotals } from '../pricing/interfaces/promotion-period-totals.interface.js';
+import { PromotionReport } from '../pricing/interfaces/promotion-report.interface.js';
+import { BookingPromotionReportService } from './services/read/booking-promotion-report.service.js';
+import { BookingPriceAnalyticsService } from './services/read/booking-price-analytics.service.js';
+import { PriceAnalyticsItem } from '../pricing/interfaces/price-analytics-item.interface.js';
+import { PriceAnalyticsQuery } from '../pricing/interfaces/price-analytics-query.interface.js';
 
-import {
-  BookingStaffingPreviewService,
-} from './services/booking-staffing-preview.service.js';
+import { BookingStaffingPreviewService } from './services/booking-staffing-preview.service.js';
 import { StaffingPreview } from './interfaces/staffing-preview.interface.js';
-import {
-  StaffingPreviewRequest,
-} from './interfaces/staffing-preview-request.interface.js';
-import {
-  AbonementReleasePreviewItem,
-} from './interfaces/abonement-release-preview-item.interface.js';
-import {
-  AbonementReleaseRange,
-} from './interfaces/abonement-release-range.interface.js';
-import {
-  BookingAbonementReleaseService,
-} from './services/write/booking-abonement-release.service.js';
-import {
-  BookingAbonementReadService,
-} from './services/read/booking-abonement-read.service.js';
-import {
-  BookingAbonementItems,
-} from './interfaces/booking-abonement-items.interface.js';
-import {
-  BookingChangeDraftService,
-} from './services/write/booking-change-draft.service.js';
+import { StaffingPreviewRequest } from './interfaces/staffing-preview-request.interface.js';
+import { AbonementReleasePreviewItem } from './interfaces/abonement-release-preview-item.interface.js';
+import { AbonementReleaseRange } from './interfaces/abonement-release-range.interface.js';
+import { BookingAbonementReleaseService } from './services/write/booking-abonement-release.service.js';
+import { BookingAbonementReadService } from './services/read/booking-abonement-read.service.js';
+import { BookingAbonementItems } from './interfaces/booking-abonement-items.interface.js';
+import { BookingChangeDraftService } from './services/write/booking-change-draft.service.js';
 
 @Injectable()
 export class BookingsFacade {
@@ -274,6 +223,14 @@ export class BookingsFacade {
     bookingId: string,
   ): Promise<BookingWithItems | null> {
     return this.read.findIncludingDeleted(tx, bookingId);
+  }
+
+  /** Completed bookings of a group session: who came. */
+  sessionAttendance(
+    tx: Prisma.TransactionClient,
+    sessionId: string,
+  ): Promise<SessionAttendance[]> {
+    return this.read.sessionAttendance(tx, sessionId);
   }
 
   versionOf(bookingId: string): Promise<number> {

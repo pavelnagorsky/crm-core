@@ -14,9 +14,10 @@ export class PayrollSyncFailuresController {
   constructor(private readonly failures: PayrollSyncFailuresService) {}
 
   @ApiOperation({
-    summary: 'Visits and sales whose commissions could not be written',
+    summary:
+      'Visits, sales and group sessions whose commissions could not be written',
     description:
-      'Their events failed in the payroll sync after every retry. They do not block calculation or approval and are replayed automatically (on deploy and hourly); the commission then lands as usual: in its own day when that period is open, otherwise as a correction in the next open one. Oldest first, one item per visit or sale.',
+      'Their events failed in the payroll sync after every retry. They do not block calculation or approval and are replayed automatically (on deploy and hourly); the commission then lands as usual: in its own day when that period is open, otherwise as a correction in the next open one. Oldest first, one item per visit, sale or group session.',
   })
   @ApiOkResponse({ type: ApiResponseArray(PayrollSyncFailureDto) })
   @Permissions(Read(Claim.PAYROLL))
@@ -25,6 +26,8 @@ export class PayrollSyncFailuresController {
     @Param('locationId', ParseUUIDPipe) locationId: string,
   ): Promise<BaseResponseDto<PayrollSyncFailureDto[]>> {
     const failures = await this.failures.list(locationId);
-    return BaseResponseDto.success(failures.map(PayrollSyncFailureDto.fromEntity));
+    return BaseResponseDto.success(
+      failures.map(PayrollSyncFailureDto.fromEntity),
+    );
   }
 }

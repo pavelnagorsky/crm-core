@@ -873,7 +873,9 @@
     "BONUS": "Бонус",
     "DEDUCTION": "Удержание",
     "CORRECTION": "Корректировка",
-    "LOYALTY_SALE_COMMISSION": "Процент с сертификатов и абонементов"
+    "LOYALTY_SALE_COMMISSION": "Процент с сертификатов и абонементов",
+    "GROUP_SESSION_RATE": "За занятие",
+    "GROUP_ATTENDEE_RATE": "За пришедших на занятие"
   },
   "earningChangeReason": {
     "VISIT_EDITED": "визит изменён",
@@ -1392,7 +1394,9 @@
       "fixedSalaryAmount": "Оклад",
       "hourlyRate": "Почасовая ставка",
       "salaryMode": "Режим оклада",
-      "loyaltySaleCommissionPercent": "Процент с сертификатов и абонементов"
+      "loyaltySaleCommissionPercent": "Процент с сертификатов и абонементов",
+      "groupSessionRate": "За групповое занятие",
+      "groupAttendeeRate": "За каждого пришедшего на занятие"
     },
     "GROUP_SESSION": {
       "time": "Время",

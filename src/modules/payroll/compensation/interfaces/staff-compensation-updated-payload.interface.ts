@@ -3,6 +3,9 @@ export interface StaffCompensationUpdatedPayload {
   serviceCommissionPercent: string | null;
   productCommissionPercent: string | null;
   loyaltySaleCommissionPercent?: string | null;
+  /** Absent in entries written before group sessions had a pay. */
+  groupSessionRate?: string | null;
+  groupAttendeeRate?: string | null;
   fixedSalaryAmount: string | null;
   hourlyRate: string | null;
   salaryMode: string;

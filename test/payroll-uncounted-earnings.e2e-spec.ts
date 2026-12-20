@@ -183,6 +183,7 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       locations as never,
       payroll,
       {} as never,
+      {} as never,
     );
     const events = new DomainEventsFacade(inTest as never);
     // The period page asks about `payroll.earnings`; here that is the queue of the run.
@@ -197,6 +198,7 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       {} as never,
       locations as never,
       staff as never,
+      {} as never,
     );
     const deadLetters = new DomainEventDeadLetters(inTest as never, jobQueue);
     deadLetters.watch(queue);

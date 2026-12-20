@@ -62,6 +62,7 @@ describe('StaffCompensationService.replace commission base', () => {
       $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(tx)),
     };
     const publish = vi.fn();
+    const assertFeature = vi.fn();
     const service = new StaffCompensationService(
       db as never,
       {
@@ -70,10 +71,13 @@ describe('StaffCompensationService.replace commission base', () => {
           .mockResolvedValue({ id: 'staff-1', locationId: 'loc-1', kind }),
       } as never,
       { assertServiceIdsInLocation: vi.fn() } as never,
-      { getLocale: vi.fn().mockResolvedValue({ currency: 'RUB' }) } as never,
+      {
+        getLocale: vi.fn().mockResolvedValue({ currency: 'RUB' }),
+        assertFeature,
+      } as never,
       { publish } as never,
     );
-    return { service, create, publish, tx };
+    return { service, create, publish, tx, assertFeature };
   }
 
   it('answers 409 for a resource and writes nothing', async () => {
@@ -86,6 +90,23 @@ describe('StaffCompensationService.replace commission base', () => {
       ),
     ).rejects.toMatchObject({ status: 409 });
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('takes rates of group sessions only where the branch runs them', async () => {
+    const { service, create, assertFeature } = setup();
+    await service.replace('staff-1', { effectiveFrom: '2026-12-01' }, actor);
+    expect(assertFeature).not.toHaveBeenCalled();
+
+    assertFeature.mockRejectedValueOnce(new Error('LOCATION_FEATURE_DISABLED'));
+    await expect(
+      service.replace(
+        'staff-1',
+        { effectiveFrom: '2026-12-01', groupSessionRate: '20.00' },
+        actor,
+      ),
+    ).rejects.toThrow('LOCATION_FEATURE_DISABLED');
+    expect(assertFeature).toHaveBeenCalledWith('loc-1', 'GROUPS');
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it('defaults the commission base to CHARGED', async () => {

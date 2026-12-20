@@ -51,6 +51,12 @@ describe('PayrollSyncFailuresService', () => {
             ['olga', 'Ольга'],
           ]),
       } as never,
+      {
+        findForPayroll: async () => ({
+          startAt: new Date('2026-05-15T16:00:00Z'),
+          staffId: 'anna',
+        }),
+      } as never,
     );
     return { service, events };
   }
@@ -60,6 +66,7 @@ describe('PayrollSyncFailuresService', () => {
       message('e-1', { orderId: 'sale-1' }),
       message('e-2', { bookingId: 'visit-1' }),
       message('e-3', { bookingId: 'visit-1' }),
+      message('e-4', { sessionId: 'session-1' }),
     ]);
 
     await expect(service.list('loc')).resolves.toEqual([
@@ -74,6 +81,12 @@ describe('PayrollSyncFailuresService', () => {
         sourceId: 'sale-1',
         date: '2026-05-14',
         staffNames: ['Ольга'],
+      },
+      {
+        kind: PayrollSyncFailureKind.GROUP_SESSION,
+        sourceId: 'session-1',
+        date: '2026-05-15',
+        staffNames: ['Анна'],
       },
     ]);
     expect(events.failed).toHaveBeenCalledWith(PAYROLL_EARNINGS_QUEUE, 'loc');

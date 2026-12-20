@@ -828,6 +828,10 @@ enum StaffEarningType {
   CORRECTION
   /// Seller commission of a certificate or abonement sale (docs/loyalty-stage3-api.md, section 4).
   LOYALTY_SALE_COMMISSION
+  /// The rate of the trainer for a group session that took place (docs/companies-groups-tech.md, 7.3).
+  GROUP_SESSION_RATE
+  /// The rate of the trainer for every person who came to a group session.
+  GROUP_ATTENDEE_RATE
 }
 
 enum StaffEarningSource {
@@ -838,6 +842,7 @@ enum StaffEarningSource {
   PAYROLL
   IMPORT
   LOYALTY_SALE
+  GROUP_SESSION
 }
 
 /// Why the payroll sync wrote a commission correction (docs/refactoring-plan.md, D4).
@@ -850,6 +855,7 @@ enum EarningChangeReason {
   SALE_VOIDED
   LOYALTY_REFUNDED
   BONUS_PART_CHANGED
+  GROUP_SESSION_CHANGED
 }
 
 enum PayrollPeriodStatus {
@@ -3666,6 +3672,10 @@ model StaffCompensationPlan {
   productCommissionPercent     Decimal?               @db.Decimal(5, 2)
   /// «% с сертификатов и абонементов», 0-100; null - nothing for selling them.
   loyaltySaleCommissionPercent Decimal?               @db.Decimal(5, 2)
+  /// «За занятие»: a group session at least one participant came to; null - nothing.
+  groupSessionRate             Decimal?               @db.Decimal(10, 2)
+  /// «За пришедшего»: every person who came to a group session; null - nothing.
+  groupAttendeeRate            Decimal?               @db.Decimal(10, 2)
   salaryMode                   CompensationSalaryMode @default(GUARANTEED_MINIMUM)
   commissionBase               CommissionBase         @default(CHARGED)
   /// «Не платить процент с части, оплаченной бонусами» (docs/loyalty-stage2-api.md, section 13).
@@ -3726,9 +3736,10 @@ model StaffEarning {
   shiftId                 String?
   orderId                 String?
   orderItemId             String?
-  /// The commission source line of a BOOKING, PRODUCT_SALE or LOYALTY_SALE row:
-  /// `booking-item:<id>` or `order-item:<id>` (docs/refactoring-plan.md, D1). CHECK: set for those
-  /// sources (raw SQL, migration payroll_sync).
+  groupSessionId          String?
+  /// The source line of a BOOKING, PRODUCT_SALE, LOYALTY_SALE or GROUP_SESSION row: `booking-item:<id>`,
+  /// `order-item:<id>` or `group-session:<id>:session|attendees` (docs/refactoring-plan.md, D1). CHECK: set for
+  /// those sources (raw SQL, migration group_session_pay).
   lineKey                 String?
   /// A correction placed in an open period for a day of a closed one: that day. Null on a row
   /// dated its own day.
@@ -3751,6 +3762,7 @@ model StaffEarning {
   shift                 StaffShift?            @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   order                 Order?                 @relation(fields: [orderId], references: [id], onDelete: SetNull)
   orderItem             OrderItem?             @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  groupSession          GroupSession?          @relation(fields: [groupSessionId], references: [id], onDelete: SetNull)
   correctsPayrollResult PayrollResult?         @relation("PayrollCorrections", fields: [correctsPayrollResultId], references: [id], onDelete: SetNull)
   payrollResult         PayrollResult?         @relation("PayrollResultEarnings", fields: [payrollResultId], references: [id], onDelete: SetNull)
 
@@ -3763,6 +3775,7 @@ model StaffEarning {
   @@index([shiftId])
   @@index([orderId])
   @@index([orderItemId])
+  @@index([groupSessionId])
   @@index([payrollResultId])
 }
 
@@ -3808,6 +3821,8 @@ model PayrollResult {
   hourlyTotal            Decimal              @db.Decimal(12, 2)
   serviceCommissionTotal Decimal              @db.Decimal(12, 2)
   productCommissionTotal Decimal              @db.Decimal(12, 2)
+  /// The rates for group sessions and for the people who came.
+  groupSessionTotal      Decimal              @db.Decimal(12, 2)
   bonusTotal             Decimal              @db.Decimal(12, 2)
   deductionTotal         Decimal              @db.Decimal(12, 2)
   correctionTotal        Decimal              @db.Decimal(12, 2)
@@ -4687,6 +4702,7 @@ model GroupSession {
   staff    Staff        @relation(fields: [staffId], references: [id], onDelete: Restrict)
   series   GroupSeries? @relation(fields: [seriesId], references: [id], onDelete: Restrict)
   bookings Booking[]
+  earnings StaffEarning[]
 
   // Raw SQL: GroupSession_public_idx (locationId, startAt) WHERE status = 'SCHEDULED'.
   @@unique([seriesId, seriesDate])

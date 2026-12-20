@@ -17,6 +17,9 @@ export class PayrollReportTotalsDto {
   productCommissionTotal: string;
 
   @ApiPrice()
+  groupSessionTotal: string;
+
+  @ApiPrice()
   bonusTotal: string;
 
   @ApiSignedAmount()

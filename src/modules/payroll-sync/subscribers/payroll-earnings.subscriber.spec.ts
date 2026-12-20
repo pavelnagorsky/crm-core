@@ -18,6 +18,10 @@ import {
 } from '../../domain-events/domain-event-routes.js';
 import { DomainEventRoutes } from '../../domain-events/interfaces/domain-event-routes.interface.js';
 import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
+import {
+  GroupSessionCancelled,
+  GroupSessionChanged,
+} from '../../group-sessions/events/group-session.events.js';
 import { AbonementRefunded } from '../../loyalty-abonements/events/abonement.events.js';
 import { CertificateVoided } from '../../loyalty/events/loyalty.events.js';
 import {
@@ -35,6 +39,7 @@ const NOTE = 'Ошибка администратора';
 function setup() {
   const sync = {
     syncBooking: vi.fn(),
+    syncGroupSession: vi.fn(),
     syncOrder: vi.fn(),
     syncLoyaltyAccount: vi.fn(),
   };
@@ -89,6 +94,8 @@ describe('Every path publishes an event payroll listens to', () => {
         PaymentReplaced,
         PaymentVoided,
         PaymentRefunded,
+        GroupSessionChanged,
+        GroupSessionCancelled,
       ]
         .map(({ type }) => type)
         .sort(),
@@ -136,6 +143,35 @@ describe('Every path publishes an event payroll listens to', () => {
       expect(message.data.payrollNote).toBe(NOTE);
     }
     expect(sync.syncBooking.mock.calls[5][1].data).not.toHaveProperty('payrollNote');
+  });
+
+  it('a participant syncs its group session; moved to another one - both', async () => {
+    const { sync, events, bookingEvents, deliver } = setup();
+    const old = booking({
+      status: BookingStatus.COMPLETED,
+      groupSessionId: 'session-1',
+    });
+    const moved = { ...old, groupSessionId: 'session-2' };
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ version: 2 }]),
+      booking: { findUniqueOrThrow: vi.fn().mockResolvedValue(moved) },
+    } as never;
+
+    await bookingEvents.edited(tx, old, moved, actor, NOTE);
+    await events.publisher.publish({} as never, GroupSessionCancelled, {
+      locationId: null,
+      actor,
+      subject: null,
+      data: { sessionId: 'session-3', after: {} as never, reason: null },
+    });
+    await deliver();
+
+    expect(
+      sync.syncGroupSession.mock.calls.map(([sessionId]) => sessionId),
+    ).toEqual(['session-1', 'session-2', 'session-3']);
+    expect(
+      sync.syncGroupSession.mock.calls[0][1].data.payrollNote,
+    ).toBe(NOTE);
   });
 
   it('sale, return and void reach the order sync with the note', async () => {

@@ -5,6 +5,7 @@ import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BookingsFacade } from '../../bookings/bookings.facade.js';
 import { DomainEventsFacade } from '../../domain-events/domain-events.facade.js';
 import { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
+import { GroupSessionsFacade } from '../../group-sessions/group-sessions.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
 import { OrdersFacade } from '../../orders/orders.facade.js';
@@ -15,7 +16,7 @@ import { PayrollFailedSource } from '../interfaces/payroll-failed-source.interfa
 import { PayrollSyncFailure } from '../interfaces/payroll-sync-failure.interface.js';
 
 /**
- * Visits and sales whose commissions the payroll subscriber gave up on (their events wait in its
+ * Visits, sales and group sessions whose commissions the payroll subscriber gave up on (their events wait in its
  * dead-letter queue for the automatic replay), for the period page: «Не удалось посчитать
  * начисления по 2 визитам: 12 мая (Анна), 14 мая (Ольга)». Several events of one visit are one item.
  */
@@ -29,6 +30,7 @@ export class PayrollSyncFailuresService {
     private readonly loyalty: LoyaltyFacade,
     private readonly locations: LocationService,
     private readonly staff: StaffService,
+    private readonly groupSessions: GroupSessionsFacade,
   ) {}
 
   async list(locationId: string): Promise<PayrollSyncFailure[]> {
@@ -49,7 +51,9 @@ export class PayrollSyncFailuresService {
       }
     });
     const names = await this.staff.namesByIds([
-      ...new Set([...sources.values()].flatMap((source) => [...source.staffIds])),
+      ...new Set(
+        [...sources.values()].flatMap((source) => [...source.staffIds]),
+      ),
     ]);
     return [...sources.values()]
       .sort((a, b) => a.date.localeCompare(b.date))
@@ -71,6 +75,8 @@ export class PayrollSyncFailuresService {
     const data = (event.data ?? {}) as Record<string, unknown>;
     if (typeof data.bookingId === 'string')
       return this.visit(tx, data.bookingId, event, timezone);
+    if (typeof data.sessionId === 'string')
+      return this.groupSession(tx, data.sessionId, event, timezone);
     if (typeof data.orderId === 'string')
       return this.order(tx, data.orderId, event, timezone);
     if (typeof data.accountId === 'string') {
@@ -100,6 +106,26 @@ export class PayrollSyncFailuresService {
     };
   }
 
+  private async groupSession(
+    tx: Prisma.TransactionClient,
+    sessionId: string,
+    event: DomainEventMessage,
+    timezone: string,
+  ): Promise<PayrollFailedSource> {
+    const session = await this.groupSessions.findForPayroll(tx, sessionId);
+    if (!session)
+      return {
+        ...this.unknown(event, PayrollSyncFailureKind.GROUP_SESSION, timezone),
+        sourceId: sessionId,
+      };
+    return {
+      kind: PayrollSyncFailureKind.GROUP_SESSION,
+      sourceId: sessionId,
+      date: TimeUtils.zonedDateStr(session.startAt, timezone),
+      staffIds: new Set([session.staffId]),
+    };
+  }
+
   private async order(
     tx: Prisma.TransactionClient,
     orderId: string,
@@ -112,14 +138,18 @@ export class PayrollSyncFailuresService {
         ...this.unknown(event, PayrollSyncFailureKind.SALE, timezone),
         sourceId: orderId,
       };
-    if (order.bookingId) return this.visit(tx, order.bookingId, event, timezone);
+    if (order.bookingId)
+      return this.visit(tx, order.bookingId, event, timezone);
     const soldAt = order.lines
       .map((line) => line.occurredAt)
       .sort((a, b) => a.getTime() - b.getTime())[0];
     return {
       kind: PayrollSyncFailureKind.SALE,
       sourceId: orderId,
-      date: TimeUtils.zonedDateStr(soldAt ?? new Date(event.occurredAt), timezone),
+      date: TimeUtils.zonedDateStr(
+        soldAt ?? new Date(event.occurredAt),
+        timezone,
+      ),
       staffIds: new Set(
         order.lines
           .map((line) => line.sellerStaffId)

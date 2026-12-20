@@ -71,6 +71,15 @@ export class StaffEarningResponseDto {
   @ApiProperty({ type: String, format: 'uuid', nullable: true })
   orderItemId: string | null;
 
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'GROUP_SESSION_RATE and GROUP_ATTENDEE_RATE: the session. quantity - the people who came, rateAmount - the rate.',
+  })
+  groupSessionId: string | null;
+
   @ApiProperty({ type: String, nullable: true })
   shiftId: string | null;
 
@@ -88,7 +97,7 @@ export class StaffEarningResponseDto {
     enumName: 'EarningChangeReason',
     nullable: true,
     description:
-      'Why a commission row after the first one of its line exists: the visit was edited, cancelled, reopened or deleted, a product returned, a sale voided, a certificate or abonement refunded. Null on the first commission of a line and on rows that are not commissions.',
+      'Why a commission row after the first one of its line exists: the visit was edited, cancelled, reopened or deleted, a product returned, a sale voided, a certificate or abonement refunded, the attendance or the trainer of a group session changed. Null on the first commission of a line and on rows that are not commissions.',
   })
   changeReason: EarningChangeReason | null;
 
@@ -143,6 +152,7 @@ export class StaffEarningResponseDto {
     dto.bookingId = earning.bookingId;
     dto.orderId = earning.orderId;
     dto.orderItemId = earning.orderItemId;
+    dto.groupSessionId = earning.groupSessionId;
     dto.shiftId = earning.shiftId;
     dto.correctsEarnedOn = earning.correctsEarnedOn
       ? TimeUtils.dateOnlyStr(earning.correctsEarnedOn)

@@ -4,6 +4,7 @@ import { DatabaseService } from '../../database/database.service.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { SeatsAvailability } from './interfaces/seats-availability.interface.js';
+import { SessionForPayroll } from './interfaces/session-for-payroll.interface.js';
 import { seatsAvailability } from './rules/seats.rules.js';
 import { GroupSessionLocks } from './services/write/group-session-locks.service.js';
 
@@ -29,6 +30,24 @@ export class GroupSessionsFacade {
         HttpStatus.NOT_FOUND,
       );
     return session;
+  }
+
+  /** The session as it is now with the title of its service; null when unknown. */
+  findForPayroll(
+    tx: Prisma.TransactionClient,
+    sessionId: string,
+  ): Promise<SessionForPayroll | null> {
+    return tx.groupSession.findUnique({
+      where: { id: sessionId },
+      select: {
+        id: true,
+        locationId: true,
+        staffId: true,
+        startAt: true,
+        status: true,
+        service: { select: { title: true } },
+      },
+    });
   }
 
   /**

@@ -129,6 +129,46 @@ describe('CommissionTargetCalculator', () => {
     });
   });
 
+  describe('rates of a group session (docs/companies-groups-tech.md, 7.3)', () => {
+    const rates = plan({
+      groupSessionRate: d('40.00'),
+      groupAttendeeRate: d('5.00'),
+    });
+    const session = line({ type: StaffEarningType.GROUP_SESSION_RATE });
+    const attendees = line({
+      type: StaffEarningType.GROUP_ATTENDEE_RATE,
+      attendees: 7,
+    });
+
+    it('pays for the session once and for every person who came', () => {
+      expect(calculator.target(session, rates)).toMatchObject({
+        amount: d('40.00'),
+        rateAmount: d('40.00'),
+        quantity: d('1'),
+        base: null,
+        ratePercent: null,
+      });
+      expect(calculator.target(attendees, rates)).toMatchObject({
+        amount: d('35.00'),
+        rateAmount: d('5.00'),
+        quantity: d('7'),
+      });
+    });
+
+    it('keeps the rate the line already earns at', () => {
+      expect(calculator.target(attendees, rates, d('3.00'))).toMatchObject({
+        amount: d('21.00'),
+        rateAmount: d('3.00'),
+      });
+    });
+
+    it('earns nothing on an empty rate', () => {
+      const empty = plan({ groupSessionRate: null, groupAttendeeRate: null });
+      expect(calculator.target(session, empty)).toBeNull();
+      expect(calculator.target(attendees, empty)).toBeNull();
+    });
+  });
+
   it('earns nothing for an inactive line, a line without a master or without a plan', () => {
     expect(calculator.target(service({ active: false }), plan())).toBeNull();
     expect(calculator.target(service({ staffId: null }), plan())).toBeNull();
@@ -151,7 +191,7 @@ describe('CommissionTargetCalculator', () => {
         service({ customPrice: customPrice ? d(customPrice) : null }),
         plan({ commissionBase }),
       );
-      expect(target?.base.toFixed(2)).toBe(base);
+      expect(target?.base?.toFixed(2)).toBe(base);
       expect(target?.amount.toFixed(2)).toBe(amount);
       expect(target?.planId).toBe('plan-1');
     },
@@ -200,7 +240,7 @@ describe('CommissionTargetCalculator', () => {
       plan(),
     );
     expect(target?.amount.toFixed(2)).toBe('6.00');
-    expect(target?.base.toFixed(2)).toBe('60.00');
+    expect(target?.base?.toFixed(2)).toBe('60.00');
   });
 
   it('takes back the same share of a LIST base as of the quantity', () => {

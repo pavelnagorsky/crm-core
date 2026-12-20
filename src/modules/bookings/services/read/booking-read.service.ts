@@ -13,6 +13,7 @@ import { BookingSearchOrderBy } from '../../enums/booking-search-order-by.enum.j
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingItemChoiceRow } from '../../interfaces/booking-item-choice-row.interface.js';
 import { BookingPrices } from '../../interfaces/booking-prices.interface.js';
+import { SessionAttendance } from '../../interfaces/session-attendance.interface.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { BookingTrafficDetails } from '../../interfaces/booking-traffic-details.interface.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
@@ -38,7 +39,9 @@ export class BookingReadService {
     };
     const [count, overdueCount] = await Promise.all([
       this.db.booking.count({ where }),
-      this.db.booking.count({ where: { ...where, endAt: { gte: dayStart, lt: now } } }),
+      this.db.booking.count({
+        where: { ...where, endAt: { gte: dayStart, lt: now } },
+      }),
     ]);
     return { count, overdueCount };
   }
@@ -76,6 +79,22 @@ export class BookingReadService {
       where: { id: bookingId },
       include: bookingWithItemsInclude,
     });
+  }
+
+  /** Completed bookings of a group session: who came. */
+  async sessionAttendance(
+    tx: Prisma.TransactionClient,
+    sessionId: string,
+  ): Promise<SessionAttendance[]> {
+    const rows = await tx.booking.findMany({
+      where: {
+        groupSessionId: sessionId,
+        deletedAt: null,
+        status: BookingStatus.COMPLETED,
+      },
+      select: { id: true, partySize: true },
+    });
+    return rows.map((row) => ({ bookingId: row.id, people: row.partySize }));
   }
 
   /** The version of the booking after the write that just committed, for the response of that write. */
@@ -187,12 +206,7 @@ export class BookingReadService {
     after: BookingWithItems | null,
     take: number,
   ): Promise<BookingWithItems[]> {
-    const where = bookingSearchWhere(
-      locationId,
-      filter,
-      undefined,
-      timezone,
-    );
+    const where = bookingSearchWhere(locationId, filter, undefined, timezone);
     const direction = filter.orderDirection ?? OrderDirection.DESC;
     const order = filter.orderBy ?? BookingSearchOrderBy.START_AT;
     if (order === BookingSearchOrderBy.PRICE)

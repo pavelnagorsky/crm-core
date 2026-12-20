@@ -19,6 +19,7 @@ const FUND_FIELDS = [
   'hourlyTotal',
   'serviceCommissionTotal',
   'productCommissionTotal',
+  'groupSessionTotal',
   'bonusTotal',
   'deductionTotal',
   'correctionTotal',
@@ -29,6 +30,7 @@ const ZERO_TOTALS: PayrollReportTotalsDto = {
   hourlyTotal: '0.00',
   serviceCommissionTotal: '0.00',
   productCommissionTotal: '0.00',
+  groupSessionTotal: '0.00',
   bonusTotal: '0.00',
   deductionTotal: '0.00',
   correctionTotal: '0.00',
@@ -59,6 +61,7 @@ function result(
     hourlyTotal: new Prisma.Decimal(amounts.hourlyTotal),
     serviceCommissionTotal: new Prisma.Decimal(amounts.serviceCommissionTotal),
     productCommissionTotal: new Prisma.Decimal(amounts.productCommissionTotal),
+    groupSessionTotal: new Prisma.Decimal(amounts.groupSessionTotal),
     bonusTotal: new Prisma.Decimal(amounts.bonusTotal),
     deductionTotal: new Prisma.Decimal(amounts.deductionTotal),
     correctionTotal: new Prisma.Decimal(amounts.correctionTotal),
@@ -135,6 +138,7 @@ const MIXED = [
     hourlyTotal: '1500.5',
     serviceCommissionTotal: '8000',
     productCommissionTotal: '250',
+    groupSessionTotal: '75',
     bonusTotal: '1000',
     deductionTotal: '-500',
   }),
@@ -170,6 +174,7 @@ describe('PayrollReportService fund totals', () => {
       hourlyTotal: '1500.50',
       serviceCommissionTotal: '8000.00',
       productCommissionTotal: '250.00',
+      groupSessionTotal: '75.00',
       bonusTotal: '1000.00',
       deductionTotal: '-480.00',
       correctionTotal: '4.75',
@@ -178,7 +183,7 @@ describe('PayrollReportService fund totals', () => {
       staffWithDeductions: 2,
       staffWithCorrections: 2,
     });
-    expect(report.grandTotal).toBe('50275.25');
+    expect(report.grandTotal).toBe('50350.25');
     expectFundInvariant(report);
   });
 
@@ -199,7 +204,7 @@ describe('PayrollReportService fund totals', () => {
     const approved = await reports.build('period-1');
     const paid = await reports.build('period-1');
 
-    expect(before.grandTotal).toBe('50275.25');
+    expect(before.grandTotal).toBe('50350.25');
     expect(after.totals).toEqual({
       ...ZERO_TOTALS,
       fixedSalaryTotal: '100.00',

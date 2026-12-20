@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma, StaffCompensationPlan } from '@prisma/client';
+import { LocationFeature, Prisma, StaffCompensationPlan } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
 import { PrismaErrorCode } from '../../../../shared/database/prisma-error-codes.js';
@@ -33,7 +33,9 @@ export class StaffCompensationService {
   ) {}
 
   async hasAnyPlan(locationId: string): Promise<boolean> {
-    return (await this.db.staffCompensationPlan.count({ where: { locationId } })) > 0;
+    return (
+      (await this.db.staffCompensationPlan.count({ where: { locationId } })) > 0
+    );
   }
 
   async listHistory(staffId: string): Promise<CompensationPlanWithRates[]> {
@@ -112,6 +114,11 @@ export class StaffCompensationService {
   ): Promise<StaffCompensationPlan> {
     const staff = await this.staffService.findById(staffId);
     assertStaffHasPayroll(staff.kind);
+    if (dto.groupSessionRate != null || dto.groupAttendeeRate != null)
+      await this.locationService.assertFeature(
+        staff.locationId,
+        LocationFeature.GROUPS,
+      );
     const serviceIds = (dto.serviceRates ?? []).map((rate) => rate.serviceId);
     await this.serviceCatalog.assertServiceIdsInLocation(
       staff.locationId,
@@ -154,6 +161,8 @@ export class StaffCompensationService {
             productCommissionPercent: dto.productCommissionPercent ?? null,
             loyaltySaleCommissionPercent:
               dto.loyaltySaleCommissionPercent ?? null,
+            groupSessionRate: dto.groupSessionRate ?? null,
+            groupAttendeeRate: dto.groupAttendeeRate ?? null,
             salaryMode:
               dto.salaryMode ?? CompensationSalaryMode.GUARANTEED_MINIMUM,
             commissionBase: dto.commissionBase ?? CommissionBase.CHARGED,
@@ -194,6 +203,8 @@ export class StaffCompensationService {
             productCommissionPercent: dto.productCommissionPercent ?? null,
             loyaltySaleCommissionPercent:
               dto.loyaltySaleCommissionPercent ?? null,
+            groupSessionRate: dto.groupSessionRate ?? null,
+            groupAttendeeRate: dto.groupAttendeeRate ?? null,
             fixedSalaryAmount: dto.fixedSalaryAmount ?? null,
             hourlyRate: dto.hourlyRate ?? null,
             salaryMode: plan.salaryMode,

@@ -39,6 +39,8 @@ describe('AuditRenderer payroll labels', () => {
       ['BONUS', 'Бонус'],
       ['DEDUCTION', 'Удержание'],
       ['CORRECTION', 'Корректировка'],
+      ['GROUP_SESSION_RATE', 'За занятие'],
+      ['GROUP_ATTENDEE_RATE', 'За пришедших на занятие'],
     ] as const;
 
     for (const [type, label] of types) {
@@ -76,6 +78,8 @@ describe('AuditRenderer payroll labels', () => {
           productCommissionPercent: '5',
           fixedSalaryAmount: '40000',
           hourlyRate: '20',
+          groupSessionRate: '40',
+          groupAttendeeRate: '5',
           salaryMode: 'ADDITIVE',
           currency: 'RUB',
         },
@@ -87,6 +91,8 @@ describe('AuditRenderer payroll labels', () => {
     expect(html).toContain('Процент с товаров 5');
     expect(html).toContain('Оклад 40 000,00 ₽');
     expect(html).toContain('Почасовая ставка 20,00 ₽');
+    expect(html).toContain('За групповое занятие 40,00 ₽');
+    expect(html).toContain('За каждого пришедшего на занятие 5,00 ₽');
     expect(html).toContain('Режим оклада Оклад добавляется к начислениям');
     expect(html).not.toContain('ADDITIVE');
   });

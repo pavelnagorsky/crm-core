@@ -17,6 +17,8 @@ const FLOOR_TYPES: ReadonlySet<StaffEarningType> = new Set([
   StaffEarningType.SERVICE_COMMISSION,
   StaffEarningType.PRODUCT_COMMISSION,
   StaffEarningType.HOURLY,
+  StaffEarningType.GROUP_SESSION_RATE,
+  StaffEarningType.GROUP_ATTENDEE_RATE,
 ]);
 
 @Injectable()
@@ -121,6 +123,7 @@ export class PayrollCalculator {
       hourlyTotal: MoneyUtils.decimal(0),
       serviceCommissionTotal: MoneyUtils.decimal(0),
       productCommissionTotal: MoneyUtils.decimal(0),
+      groupSessionTotal: MoneyUtils.decimal(0),
       bonusTotal: MoneyUtils.decimal(0),
       deductionTotal: MoneyUtils.decimal(0),
       correctionTotal: MoneyUtils.decimal(0),
@@ -146,6 +149,10 @@ export class PayrollCalculator {
         case StaffEarningType.LOYALTY_SALE_COMMISSION:
           fields.productCommissionTotal =
             fields.productCommissionTotal.plus(amount);
+          break;
+        case StaffEarningType.GROUP_SESSION_RATE:
+        case StaffEarningType.GROUP_ATTENDEE_RATE:
+          fields.groupSessionTotal = fields.groupSessionTotal.plus(amount);
           break;
         case StaffEarningType.BONUS:
           fields.bonusTotal = fields.bonusTotal.plus(amount);

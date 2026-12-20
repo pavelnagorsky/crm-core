@@ -26,10 +26,12 @@ const SOURCE_OF: Partial<Record<StaffEarningType, StaffEarningSource>> = {
   [StaffEarningType.SERVICE_COMMISSION]: StaffEarningSource.BOOKING,
   [StaffEarningType.PRODUCT_COMMISSION]: StaffEarningSource.PRODUCT_SALE,
   [StaffEarningType.LOYALTY_SALE_COMMISSION]: StaffEarningSource.LOYALTY_SALE,
+  [StaffEarningType.GROUP_SESSION_RATE]: StaffEarningSource.GROUP_SESSION,
+  [StaffEarningType.GROUP_ATTENDEE_RATE]: StaffEarningSource.GROUP_SESSION,
 };
 
 /**
- * Brings the commission rows of a source (a visit, an order) to what its lines should earn now
+ * Brings the commission rows of a source (a visit, an order, a group session) to what its lines should earn now
  * (docs/refactoring-plan.md, D1). For every line, master and day the commission belongs to, it
  * writes `target - SUM(rows)` when that is not 0, so a repeated, late or reordered event changes
  * nothing. A row of a closed day goes to an open one (`EarningPlacementPolicy`); the sync never
@@ -117,7 +119,15 @@ export class StaffEarningSyncService {
           delta,
         });
         if (dryRun) continue;
-        await this.write(tx, source, trigger, line, rows.length > 0, cell, delta);
+        await this.write(
+          tx,
+          source,
+          trigger,
+          line,
+          rows.length > 0,
+          cell,
+          delta,
+        );
       }
     }
     return differences;
@@ -128,25 +138,13 @@ export class StaffEarningSyncService {
     tx: Prisma.TransactionClient,
     source: CommissionSyncSource,
   ): Promise<StaffEarning[]> {
-    const scope: Prisma.StaffEarningWhereInput =
-      'bookingId' in source.scope
-        ? {
-            bookingId: source.scope.bookingId,
-            source: StaffEarningSource.BOOKING,
-          }
-        : {
-            orderId: source.scope.orderId,
-            source: {
-              in: [StaffEarningSource.PRODUCT_SALE, StaffEarningSource.LOYALTY_SALE],
-            },
-          };
     return tx.staffEarning.findMany({
       where: {
         locationId: source.locationId,
         lineKey: { not: null },
         OR: [
           { lineKey: { in: source.lines.map((line) => line.lineKey) } },
-          scope,
+          scopeWhere(source.scope),
         ],
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -170,9 +168,15 @@ export class StaffEarningSyncService {
         (row) => row.staffId === line.staffId && row.compensationPlanId,
       );
       if (first)
-        fixedPlanIds.set(`${line.lineKey}|${line.staffId}`, first.compensationPlanId!);
+        fixedPlanIds.set(
+          `${line.lineKey}|${line.staffId}`,
+          first.compensationPlanId!,
+        );
     }
-    const fixed = await this.compensation.findByIds([...fixedPlanIds.values()], tx);
+    const fixed = await this.compensation.findByIds(
+      [...fixedPlanIds.values()],
+      tx,
+    );
     const plans = new Map<string, CompensationPlanWithRates | null>();
     for (const line of lines) {
       if (!line.active || !line.staffId) continue;
@@ -181,13 +185,17 @@ export class StaffEarningSyncService {
       plans.set(
         key,
         (planId ? fixed.get(planId) : undefined) ??
-          (await this.compensation.resolveForDate(line.staffId, line.originalOn, tx)),
+          (await this.compensation.resolveForDate(
+            line.staffId,
+            line.originalOn,
+            tx,
+          )),
       );
     }
     return plans;
   }
 
-  /** The rate each master already earns at on a line: the rate of the first row that has one. */
+  /** The percent or money rate each master already earns at on a line: of the first row that has one. */
   private ratesOf(
     lines: CommissionSourceLine[],
     rowsByLine: Map<string, StaffEarning[]>,
@@ -195,11 +203,11 @@ export class StaffEarningSyncService {
     const rates = new Map<string, Prisma.Decimal>();
     for (const line of lines) {
       if (!line.staffId) continue;
-      const first = (rowsByLine.get(line.lineKey) ?? []).find(
-        (row) => row.staffId === line.staffId && row.ratePercent !== null,
-      );
-      if (first?.ratePercent)
-        rates.set(`${line.lineKey}|${line.staffId}`, first.ratePercent);
+      const rate = (rowsByLine.get(line.lineKey) ?? [])
+        .filter((row) => row.staffId === line.staffId)
+        .map((row) => row.ratePercent ?? row.rateAmount)
+        .find((value) => value != null);
+      if (rate) rates.set(`${line.lineKey}|${line.staffId}`, rate);
     }
     return rates;
   }
@@ -211,7 +219,10 @@ export class StaffEarningSyncService {
     target: CommissionTarget | null,
   ): CommissionSyncCell[] {
     const cells = new Map<string, CommissionSyncCell>();
-    const cellOf = (staffId: string, originalOn: string): CommissionSyncCell => {
+    const cellOf = (
+      staffId: string,
+      originalOn: string,
+    ): CommissionSyncCell => {
       const key = `${staffId}|${originalOn}`;
       let cell = cells.get(key);
       if (!cell) {
@@ -236,7 +247,10 @@ export class StaffEarningSyncService {
       cell.sample ??= row;
     }
     if (target) {
-      const cell = cellOf(target.staffId, TimeUtils.dateOnlyStr(line.originalOn));
+      const cell = cellOf(
+        target.staffId,
+        TimeUtils.dateOnlyStr(line.originalOn),
+      );
       cell.target = target.amount;
       cell.targetOf = target;
     }
@@ -278,7 +292,11 @@ export class StaffEarningSyncService {
         bonusPaidAmount: cell.targetOf
           ? cell.targetOf.bonusPaidAmount
           : (cell.sample?.bonusPaidAmount ?? null),
-        ratePercent: cell.targetOf?.ratePercent ?? cell.sample?.ratePercent ?? null,
+        ratePercent:
+          cell.targetOf?.ratePercent ?? cell.sample?.ratePercent ?? null,
+        rateAmount:
+          cell.targetOf?.rateAmount ?? cell.sample?.rateAmount ?? null,
+        quantity: cell.targetOf?.quantity ?? cell.sample?.quantity ?? null,
         description: line.description,
         actorId: trigger.actor.id ?? null,
         actorName: trigger.actor.name,
@@ -295,6 +313,7 @@ export class StaffEarningSyncService {
         bookingItemId: line.refs.bookingItemId ?? null,
         orderId: line.refs.orderId ?? null,
         orderItemId: line.refs.orderItemId ?? null,
+        groupSessionId: line.refs.groupSessionId ?? null,
         lineKey: line.lineKey,
         changeReason: correction
           ? (trigger.changeReason ?? line.correctionReason)
@@ -307,7 +326,10 @@ export class StaffEarningSyncService {
   }
 
   /** A line known only by its rows: it earns nothing now. */
-  private orphanLine(lineKey: string, rows: StaffEarning[]): CommissionSourceLine {
+  private orphanLine(
+    lineKey: string,
+    rows: StaffEarning[],
+  ): CommissionSourceLine {
     const last = rows[rows.length - 1];
     return {
       lineKey,
@@ -315,17 +337,42 @@ export class StaffEarningSyncService {
       staffId: null,
       active: false,
       originalOn: last.correctsEarnedOn ?? last.earnedOn,
-      correctionReason:
-        last.source === StaffEarningSource.BOOKING
-          ? EarningChangeReason.VISIT_EDITED
-          : EarningChangeReason.SALE_VOIDED,
+      correctionReason: orphanReason(last.source),
       description: last.description ?? '',
       refs: {
         bookingId: last.bookingId,
         bookingItemId: last.bookingItemId,
         orderId: last.orderId,
         orderItemId: last.orderItemId,
+        groupSessionId: last.groupSessionId,
       },
     };
   }
+}
+
+/** The rows a source wrote before. */
+function scopeWhere(
+  scope: CommissionSyncSource['scope'],
+): Prisma.StaffEarningWhereInput {
+  if ('bookingId' in scope)
+    return { bookingId: scope.bookingId, source: StaffEarningSource.BOOKING };
+  if ('groupSessionId' in scope)
+    return {
+      groupSessionId: scope.groupSessionId,
+      source: StaffEarningSource.GROUP_SESSION,
+    };
+  return {
+    orderId: scope.orderId,
+    source: {
+      in: [StaffEarningSource.PRODUCT_SALE, StaffEarningSource.LOYALTY_SALE],
+    },
+  };
+}
+
+function orphanReason(source: StaffEarningSource): EarningChangeReason {
+  if (source === StaffEarningSource.BOOKING)
+    return EarningChangeReason.VISIT_EDITED;
+  if (source === StaffEarningSource.GROUP_SESSION)
+    return EarningChangeReason.GROUP_SESSION_CHANGED;
+  return EarningChangeReason.SALE_VOIDED;
 }

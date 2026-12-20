@@ -5,6 +5,7 @@ export interface PayrollTotals {
   hourlyTotal: Prisma.Decimal;
   serviceCommissionTotal: Prisma.Decimal;
   productCommissionTotal: Prisma.Decimal;
+  groupSessionTotal: Prisma.Decimal;
   bonusTotal: Prisma.Decimal;
   deductionTotal: Prisma.Decimal;
   correctionTotal: Prisma.Decimal;

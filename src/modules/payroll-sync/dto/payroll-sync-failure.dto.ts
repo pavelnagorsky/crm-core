@@ -9,20 +9,24 @@ export class PayrollSyncFailureDto {
   })
   kind: PayrollSyncFailureKind;
 
-  @ApiProperty({ type: String, description: 'The visit or the sale.' })
+  @ApiProperty({
+    type: String,
+    description: 'The visit, the sale or the group session.',
+  })
   sourceId: string;
 
   @ApiProperty({
     type: String,
     example: '2026-05-12',
-    description: 'The location day of the visit or the sale.',
+    description: 'The location day of the visit, the sale or the session.',
   })
   date: string;
 
   @ApiProperty({
     type: String,
     isArray: true,
-    description: 'Masters of the visit or sellers of the sale.',
+    description:
+      'Masters of the visit, sellers of the sale or the trainer of the session.',
   })
   staffNames: string[];
 

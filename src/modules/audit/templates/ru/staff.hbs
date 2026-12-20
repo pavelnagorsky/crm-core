@@ -24,7 +24,7 @@
 {{/if}}
 
 {{#if (eq eventType "STAFF_COMPENSATION_UPDATED")}}
-<p>{{t "fields" "STAFF" "compensation"}}: {{t "fields" "STAFF" "effectiveFrom"}} {{formatDays payload.effectiveFrom}}, {{t "fields" "STAFF" "serviceCommissionPercent"}} {{payload.serviceCommissionPercent}}, {{t "fields" "STAFF" "productCommissionPercent"}} {{payload.productCommissionPercent}}, {{t "fields" "STAFF" "fixedSalaryAmount"}} {{#if payload.fixedSalaryAmount}}{{money payload.fixedSalaryAmount}}{{else}}-{{/if}}, {{t "fields" "STAFF" "hourlyRate"}} {{#if payload.hourlyRate}}{{money payload.hourlyRate}}{{else}}-{{/if}}, {{t "fields" "STAFF" "salaryMode"}} {{t "salaryMode" payload.salaryMode}}{{#if payload.excludeBonusPaidPart}}, без процента с части, оплаченной бонусами{{/if}}</p>
+<p>{{t "fields" "STAFF" "compensation"}}: {{t "fields" "STAFF" "effectiveFrom"}} {{formatDays payload.effectiveFrom}}, {{t "fields" "STAFF" "serviceCommissionPercent"}} {{payload.serviceCommissionPercent}}, {{t "fields" "STAFF" "productCommissionPercent"}} {{payload.productCommissionPercent}}, {{t "fields" "STAFF" "fixedSalaryAmount"}} {{#if payload.fixedSalaryAmount}}{{money payload.fixedSalaryAmount}}{{else}}-{{/if}}, {{t "fields" "STAFF" "hourlyRate"}} {{#if payload.hourlyRate}}{{money payload.hourlyRate}}{{else}}-{{/if}}, {{#if payload.groupSessionRate}}{{t "fields" "STAFF" "groupSessionRate"}} {{money payload.groupSessionRate}}, {{/if}}{{#if payload.groupAttendeeRate}}{{t "fields" "STAFF" "groupAttendeeRate"}} {{money payload.groupAttendeeRate}}, {{/if}}{{t "fields" "STAFF" "salaryMode"}} {{t "salaryMode" payload.salaryMode}}{{#if payload.excludeBonusPaidPart}}, без процента с части, оплаченной бонусами{{/if}}</p>
 {{/if}}
 
 {{#if (eq eventType "STAFF_EARNING_ADDED")}}

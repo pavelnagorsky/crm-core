@@ -62,6 +62,11 @@ export class PayrollResultResponseDto {
   @ApiPrice()
   productCommissionTotal: string;
 
+  @ApiPrice({
+    description: 'The rates for group sessions and for the people who came.',
+  })
+  groupSessionTotal: string;
+
   @ApiPrice()
   bonusTotal: string;
 
@@ -98,6 +103,7 @@ export class PayrollResultResponseDto {
     dto.productCommissionTotal = MoneyUtils.format(
       result.productCommissionTotal,
     );
+    dto.groupSessionTotal = MoneyUtils.format(result.groupSessionTotal);
     dto.bonusTotal = MoneyUtils.format(result.bonusTotal);
     dto.deductionTotal = MoneyUtils.format(result.deductionTotal);
     dto.correctionTotal = MoneyUtils.format(result.correctionTotal);

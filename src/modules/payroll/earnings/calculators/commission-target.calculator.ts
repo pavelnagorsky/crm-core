@@ -13,7 +13,7 @@ import { EarningCalculator } from './earning.calculator.js';
  * not active, has no master, or the plan pays no commission for it.
  *
  * Returns and refunds take a cumulative share, so the rows of a line always add up to the target
- * to the kopeck (B11). `ratePercent`: the rate the line already earns at (its first row), kept
+ * to the kopeck (B11). `rate`: the percent or money rate the line already earns at (its first row), kept
  * over the plan's current one, so a later plan never rewrites an old line (B12). A plan with
  * `excludeBonusPaidPart` takes the bonus share of the line out of its base
  * (docs/loyalty-stage2-api.md, section 13).
@@ -25,16 +25,30 @@ export class CommissionTargetCalculator {
   target(
     line: CommissionSourceLine,
     plan: CompensationPlanWithRates | null,
-    ratePercent: Prisma.Decimal | null = null,
+    rate: Prisma.Decimal | null = null,
   ): CommissionTarget | null {
     if (!line.active || !line.staffId || !plan) return null;
     switch (line.type) {
       case StaffEarningType.SERVICE_COMMISSION:
-        return this.service(line, line.staffId, plan, ratePercent);
+        return this.service(line, line.staffId, plan, rate);
       case StaffEarningType.PRODUCT_COMMISSION:
-        return this.product(line, line.staffId, plan, ratePercent);
+        return this.product(line, line.staffId, plan, rate);
       case StaffEarningType.LOYALTY_SALE_COMMISSION:
-        return this.loyaltySale(line, line.staffId, plan, ratePercent);
+        return this.loyaltySale(line, line.staffId, plan, rate);
+      case StaffEarningType.GROUP_SESSION_RATE:
+        return this.perUnit(
+          line.staffId,
+          plan,
+          rate ?? plan.groupSessionRate,
+          1,
+        );
+      case StaffEarningType.GROUP_ATTENDEE_RATE:
+        return this.perUnit(
+          line.staffId,
+          plan,
+          rate ?? plan.groupAttendeeRate,
+          line.attendees ?? 0,
+        );
       default:
         return null;
     }
@@ -113,6 +127,8 @@ export class CommissionTargetCalculator {
       base: bonusBase,
       bonusPaidAmount: bonusPaid,
       ratePercent: MoneyUtils.decimal(percent),
+      rateAmount: null,
+      quantity: null,
       planId: plan.id,
     };
   }
@@ -145,6 +161,28 @@ export class CommissionTargetCalculator {
       base: price,
       bonusPaidAmount: null,
       ratePercent: MoneyUtils.decimal(percent),
+      rateAmount: null,
+      quantity: null,
+      planId: plan.id,
+    };
+  }
+
+  /** A rate of a group session: for the session itself or for each person who came. */
+  private perUnit(
+    staffId: string,
+    plan: CompensationPlanWithRates,
+    rate: Prisma.Decimal | null,
+    quantity: number,
+  ): CommissionTarget | null {
+    if (rate == null) return null;
+    return {
+      staffId,
+      amount: MoneyUtils.quantize(rate.mul(quantity)),
+      base: null,
+      bonusPaidAmount: null,
+      ratePercent: null,
+      rateAmount: rate,
+      quantity: MoneyUtils.decimal(quantity),
       planId: plan.id,
     };
   }
@@ -162,6 +200,8 @@ export class CommissionTargetCalculator {
       base: MoneyUtils.quantize(base),
       bonusPaidAmount,
       ratePercent: MoneyUtils.decimal(percent),
+      rateAmount: null,
+      quantity: null,
       planId: plan.id,
     };
   }
@@ -172,11 +212,16 @@ function bonusPartOf(
   line: CommissionSourceLine,
   plan: CompensationPlanWithRates,
 ): Prisma.Decimal | undefined {
-  return plan.excludeBonusPaidPart && line.bonusPart?.gt(0) ? line.bonusPart : undefined;
+  return plan.excludeBonusPaidPart && line.bonusPart?.gt(0)
+    ? line.bonusPart
+    : undefined;
 }
 
 /** What came off the base; null when nothing did. */
-function deducted(full: Prisma.Decimal, base: Prisma.Decimal): Prisma.Decimal | null {
+function deducted(
+  full: Prisma.Decimal,
+  base: Prisma.Decimal,
+): Prisma.Decimal | null {
   const taken = MoneyUtils.quantize(full.minus(base));
   return taken.gt(0) ? taken : null;
 }

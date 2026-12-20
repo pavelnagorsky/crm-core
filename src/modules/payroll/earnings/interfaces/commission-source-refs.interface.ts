@@ -4,4 +4,5 @@ export interface CommissionSourceRefs {
   bookingItemId?: string | null;
   orderId?: string | null;
   orderItemId?: string | null;
+  groupSessionId?: string | null;
 }
