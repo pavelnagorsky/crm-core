@@ -29,9 +29,29 @@
 - Выключение `PEOPLE` или `RESOURCES` при открытых записях, которые ещё не закончились (`PENDING`, `CONFIRMED`,
   `endAt > now`): 409 `LOCATION_FEATURE_IN_USE`, `responseValue: { feature, count }`. Считаются только записи своего
   вида: к людям для `PEOPLE`, на места для `RESOURCES`; запись и к человеку, и на место держит обе возможности.
-  Проверка `GROUPS` приходит с занятиями (этап 3).
+  Выключение `GROUPS` при будущих занятиях `SCHEDULED` - 409 `LOCATION_FEATURE_IN_USE`, `{ feature: 'GROUPS', count }` -
+  число занятий.
 - Каждое включение и выключение пишет аудит `LOCATION_FEATURE_ENABLED` / `LOCATION_FEATURE_DISABLED` с
   `payload: { feature }` («Возможность включена / выключена»).
+
+### 1.1a Что даёт `GROUPS`
+
+API занятий: `docs/group-sessions-api.md`.
+
+- Эндпоинты `group-sessions` (создание, правка, отмена, предпросмотр, постоянные участники, лист ожидания) помечены
+  `RequiresLocationFeature(GROUPS)`: выключено - 409 `LOCATION_FEATURE_DISABLED`. Окно занятия, места, перенос
+  записи и массовые действия работают с уже существующими занятиями и возможности не требуют.
+- Групповая услуга (`kind = GROUP`) и ставки занятия в схеме оплаты создаются только с `GROUPS`.
+- Публичный каталог не отдаёт групповые услуги филиала без `GROUPS`; публичное расписание занятий пусто.
+  `booking-setup.hasGroupSessions` = `GROUPS` и есть активная групповая услуга.
+- Ночное задание не создаёт занятия серий филиала без `GROUPS`; включение продолжает с того же места.
+
+### 1.1b Лист ожидания: `waitlistCutoffMinutes`
+
+Настройка записи филиала (`LocationResponseDto`, `CreateLocationDto`, `UpdateLocationDto`, `PUT locations/:locationId`,
+`location.settings:write`): за сколько минут до начала занятия лист ожидания перестаёт записывать гостей сам,
+свободные места открываются всем. Целое 0..1440, по умолчанию 120. До отсечки свободные места закреплены за листом
+(`heldForWaitlist`, `docs/group-sessions-api.md`, раздел 1).
 
 ### 1.2 Где фронтенд берёт набор
 

@@ -84,6 +84,7 @@ defineStaffNotification({
 | `client-booking-cancelled` | `booking.cancelled` | клиент | `BOOKING_CANCELLED` | `CANCELLED` | мастера + «Все записи» |
 | `colleague-booking-change` | `booking.created`, `rescheduled`, `updated`, `confirmed`, `cancelled`, `restored`, `deleted`, `status-changed` | не клиент, изменение не пришло вместе с занятием или серией (нет `origin`) | склейка | `NEW`, `CHANGED`, `CANCELLED` | мастера до и после, кроме автора |
 | `member-abonement-ended` | `booking.created` | `abonementRanOut`: система записала постоянного участника группы по обычной цене, прошлую запись покрывал абонемент | `MEMBER_ABONEMENT_ENDED` | `NEW` | «Все записи»; только колокольчик |
+| `waitlist-enrolled` | `booking.created` | `origin = WAITLIST`: система записала гостя из листа ожидания занятия | `WAITLIST_ENROLLED` | `NEW` | мастера записи (тренер занятия) + «Все записи»; только колокольчик |
 | `review-created` | `review.created` | не импорт | `REVIEW_CREATED` | `REVIEW` | мастера отзыва + «Все записи» |
 | `sms-failed` | `sms.message-failed` | не `TEST`, есть запись | `SMS_FAILED` | `SMS_FAILED` | «Все записи» |
 | `sms-service-failed` | `sms.service-failed` | | `SMS_SERVICE_FAILED` | `SMS_SERVICE` | `location.settings` write |
@@ -201,10 +202,11 @@ enum StaffNotificationKind {      // бывший StaffNotificationEvent, зна
   INVITATION_ACCEPTED
   CERTIFICATES_EXPIRING
   MEMBER_ABONEMENT_ENDED
+  WAITLIST_ENROLLED
 }
 
 enum StaffNotificationTopic {     // строки настроек
-  NEW              // BOOKING_CREATED, MEMBER_ABONEMENT_ENDED
+  NEW              // BOOKING_CREATED, MEMBER_ABONEMENT_ENDED, WAITLIST_ENROLLED
   REQUESTED        // BOOKING_REQUESTED
   REQUESTS_UNANSWERED // с booking или booking.own read
   CHANGED          // BOOKING_CHANGED
@@ -331,7 +333,7 @@ type StaffNotificationLink =
 type StaffNotificationData =
   | {
       kind: 'BOOKING_CREATED' | 'BOOKING_REQUESTED' | 'BOOKING_CHANGED' | 'BOOKING_CANCELLED'
-        | 'BOOKING_UNASSIGNED' | 'MEMBER_ABONEMENT_ENDED';
+        | 'BOOKING_UNASSIGNED' | 'MEMBER_ABONEMENT_ENDED' | 'WAITLIST_ENROLLED';
       clientName: string | null;      // «Анна К.»
       serviceTitle: string | null;    // «Стрижка, укладка»
       staffName: string | null;       // мастера через запятую

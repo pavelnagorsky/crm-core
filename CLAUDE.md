@@ -112,11 +112,15 @@ that publishes the event; `audit` keeps only the generic types and the renderer.
 
 Every write transaction takes its locks in this order. It may skip a step, never go back to an earlier one.
 
+0. The location row FOR SHARE (`LocationService.lockActive`), before any step below.
 1. Request keys (advisory, one per request): booking create, payment operation, order operation, manual bonus
    adjustment (`bonus-adjustment`). The payment key nested in a sale or a confirmation belongs to that request alone,
    so it may come later.
 2. Limited promotions of the location (`PricingFacade.lockLimits`, `PriceRule` FOR UPDATE).
 3. Abonement accounts of a booking (`LoyaltyFacade.lockAbonementAccounts`, id order).
+3a. Group series row, then group sessions (`GroupSessionsFacade.lockForSeats` / `GroupSessionLocks.lockSessions`,
+   FOR UPDATE in startAt, then id order), then the series member row. A booking write that adds, moves or restores a
+   participant takes the session before the booking row; the waitlist entries are written under the session lock.
 4. The booking row (FOR UPDATE; FOR SHARE in order money operations).
 5. Staff-day slot locks (`StaffDayLock`, calendar): visits and group sessions take the same ones.
 6. The phone of an online request (`phone-request-ip`, then `phone-request`).
@@ -136,6 +140,9 @@ Every write transaction takes its locks in this order. It may skip a step, never
 13. Bonus accounts (`BonusLedgerFacade.lockBonusAccounts`, FOR UPDATE in id order). An account created after this
     step is new and held by nobody; a bulk adjustment creates them in client id order.
 
+- A transaction never reads through `this.db` (a second pool connection) while it holds row locks: pass `tx`
+  (`LocationService.bookingWindowIn(tx)`, `StaffService.namesByIds(ids, tx)`). The group lock-order e2e
+  (`test/group-lock-order.e2e-spec.ts`) caught pool starvation from this.
 - Mailings take only their own advisory locks, after any of the steps above: `mailing-settings` (brand id) in a
   scenario or settings save, `mailing-client` (client id) per message. A campaign batch locks its clients in client
   id order; a scenario occasion is one client per transaction.

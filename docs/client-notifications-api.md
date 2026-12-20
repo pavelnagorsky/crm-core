@@ -396,21 +396,39 @@ SmsMessageDto { id; kind; status; errorCode; phone; clientName; bookingId; booki
 - Отметка `DomainEventInbox` - на клиента; у записи в группу причина - членство (`memberId`), поэтому повторная запись
   того же членства второй раз не сообщает.
 
+### Автозапись из листа ожидания
+
+Когда освободилось место, система записывает первого гостя листа (`booking.created` с `origin = WAITLIST`,
+`fromWaitlist`). `BookingClientNoticeType.WAITLIST_ENROLLED`: клиент не знал о записи, она `CONFIRMED`, `notifyClient`.
+
+| Канал | Правило |
+|---|---|
+| SMS `WAITLIST_ENROLLED` (`waitlistEnrolled`) | по настройке, как остальные; ночная SMS ждёт 9:00, визит до 9:00 ночью не шлётся |
+| Письмо `booking-status-changed`, вариант `WAITLIST_ENROLLED` | только если SMS не ушла (выключена, нет подключения или телефона); без своего переключателя, при email клиента |
+| Ни SMS, ни письма | остаётся страница гостя по ссылке листа |
+
+- Окна отмены в 2 минуты нет: систему отменить нельзя, занятие скоро. Сообщение уходит сразу.
+- Запись из листа в статусе `PENDING` (телефон не подтверждён или филиал подтверждает записи) получает обычное
+  сообщение о создании (`CREATED`), не это.
+- Запись гостя сотрудником «вне очереди» (`POST .../waitlist/:entryId/enroll`) - обычная запись сотрудником
+  (`STAFF_CREATED`), без этого типа.
+
 ### Настройки и тексты
 
-`ClientNotificationsDto.sms` и обновление получают `sessionStaffChanged`, `sessionCancelled`, `seriesEnrolled`,
-`seriesChanged`, `seriesEnded`, `seriesLeft` (по умолчанию выключены, как остальные SMS о записи).
+`ClientNotificationsDto.sms` и обновление получают `sessionStaffChanged`, `sessionCancelled`, `waitlistEnrolled`,
+`seriesEnrolled`, `seriesChanged`, `seriesEnded`, `seriesLeft` (по умолчанию выключены, как остальные SMS о записи).
 
 | Kind | Текст по умолчанию |
 |---|---|
 | SESSION_STAFF_CHANGED | `{salon}: занятие «{service}» {date} в {time} проведёт {staff}. Ждём вас!` |
 | SESSION_CANCELLED | `{salon}: извините, занятие «{service}» {date} в {time} отменено. {reason}` |
+| WAITLIST_ENROLLED | `{salon}: место освободилось, вы записаны на «{service}» {date} в {time}. Отменить: {link}` |
 | SERIES_ENROLLED | `{salon}: вы записаны на «{service}» {days} в {time}, с {date}` |
 | SERIES_CHANGED | `{salon}: «{service}» теперь {days} в {time}, с {date}. Ведёт {staff}` |
 | SERIES_ENDED | `{salon}: с {date} нет занятий «{service}». {reason} Запись: {link}` |
 | SERIES_LEFT | `{salon}: с {date} вы больше не записаны на «{service}». Записаться снова: {link}` |
 
-- Тексты о занятии знают переменные записи и ещё `{service}`, `{reason}`. Тексты о серии: `{salon}`, `{service}`,
+- Тексты о занятии знают переменные записи и ещё `{service}`, `{reason}`; у `WAITLIST_ENROLLED` есть `{link}` (страница записи, где гость может отменить). Тексты о серии: `{salon}`, `{service}`,
   `{days}` («по четвергам», «вт, чт», «каждый день»), `{time}`, `{date}` («17.12» или «17.12 по 04.03»), `{staff}`,
   `{reason}`, `{link}` (страница онлайн-записи).
 - Пустая причина и пустая ссылка пропадают вместе со словами, которые к ним ведут.
