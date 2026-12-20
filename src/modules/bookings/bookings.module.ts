@@ -79,6 +79,12 @@ import { BookingSummaryReadService } from './services/read/booking-summary-read.
 import { BookingSetupService } from './services/setup/booking-setup.service.js';
 import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strategy.js';
 
+import { GroupSeriesEnrollmentController } from './controllers/group-series-enrollment.controller.js';
+import { GroupSessionWindowController } from './controllers/group-session-window.controller.js';
+import { GroupSessionWindowService } from './services/read/group-session-window.service.js';
+import { GroupSeriesEnrollmentService } from './services/write/group-series-enrollment.service.js';
+import { GroupSeriesFillService } from './services/write/group-series-fill.service.js';
+import { MemberBookingsService } from './services/write/member-bookings.service.js';
 import { GroupParticipantsController } from './controllers/group-participants.controller.js';
 import { GroupParticipantsCron } from './services/group-participants.cron.js';
 import { GroupParticipantService } from './services/write/group-participant.service.js';
@@ -119,6 +125,8 @@ import { GroupParticipantsSubscriber } from './subscribers/group-participants.su
     BookingSetupController,
     BookingPaymentController,
     GroupParticipantsController,
+    GroupSeriesEnrollmentController,
+    GroupSessionWindowController,
     BookingLinkController,
     PublicSlotsController,
   ],
@@ -132,6 +140,10 @@ import { GroupParticipantsSubscriber } from './subscribers/group-participants.su
     GroupSeatsService,
     GroupParticipantService,
     GroupParticipantsSyncService,
+    MemberBookingsService,
+    GroupSeriesEnrollmentService,
+    GroupSeriesFillService,
+    GroupSessionWindowService,
     GroupParticipantsSubscriber,
     GroupParticipantsCron,
     BookingPhoneGuardService,

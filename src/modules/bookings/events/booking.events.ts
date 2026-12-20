@@ -21,6 +21,8 @@ export const BookingCreated = defineDomainEvent<{
   after: BookingAfter;
   number?: number;
   status: BookingStatus;
+  /** Booked as a permanent member of a series; absent for a booking of its own. */
+  origin?: BookingEventOrigin;
 }>('booking.created', 2);
 
 /** Moved to another time (and maybe masters); `changed` has TIME and whatever else the edit changed. */
@@ -75,7 +77,7 @@ export const BookingCancelled = defineDomainEvent<{
   reason: string | null;
   /** Who decided to cancel; absent in events published before it was recorded. */
   initiator?: CancellationInitiator;
-  /** The group session was cancelled; absent when a person cancelled the booking. */
+  /** The session was cancelled or the client left the series; absent for this booking alone. */
   origin?: BookingEventOrigin;
   /** The manager's note for the masters whose commission the change corrects. */
   payrollNote?: string | null;

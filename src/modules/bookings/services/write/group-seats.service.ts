@@ -87,6 +87,10 @@ export class GroupSeatsService {
       );
   }
 
+  hasClient(tx: Tx, sessionId: string, clientId: string): Promise<boolean> {
+    return this.occupancy.hasSessionClient(tx, sessionId, clientId);
+  }
+
   /** One client - one active booking in a session: 409 BOOKING_GROUP_CLIENT_EXISTS. */
   async assertClientFree(
     tx: Tx,

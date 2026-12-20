@@ -75,13 +75,19 @@ export class BookingEventsService {
     actor: AuditActor,
     currency: string,
     bundleTitle: string | null,
+    origin?: BookingEventOrigin,
   ): Promise<void> {
     await this.publish(
       tx,
       booking,
       actor,
       BookingCreated,
-      { bookingId: booking.id, number: booking.number, status: booking.status },
+      {
+        bookingId: booking.id,
+        number: booking.number,
+        status: booking.status,
+        ...(origin && { origin }),
+      },
       this.audit(booking, AuditEvent.BOOKING_CREATED, AuditActionType.CREATE, {
         number: booking.number,
         items: booking.items.map((item) => ({

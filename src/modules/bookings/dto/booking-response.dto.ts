@@ -37,6 +37,15 @@ export class BookingResponseDto {
   })
   partySize: number;
 
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'The group session of a participant (docs/group-sessions-api.md); null for a visit of its own',
+  })
+  groupSessionId: string | null;
+
   @ApiProperty({ type: String, nullable: true })
   bundleId: string | null;
 
@@ -190,6 +199,7 @@ export class BookingResponseDto {
     dto.startAt = booking.startAt;
     dto.endAt = booking.endAt;
     dto.partySize = booking.partySize;
+    dto.groupSessionId = booking.groupSessionId;
     dto.bundleId = booking.bundleId;
     dto.status = booking.status as BookingStatus;
     dto.channel = booking.channel as BookingChannel;

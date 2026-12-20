@@ -161,6 +161,7 @@ export class BookingCreatePreparation {
       scheduleRequest,
       scheduled,
       session: selection.session,
+      seriesMemberId: input.seriesMemberId ?? null,
       allowOverbook: manual?.allowOverbook === true,
       attribution,
       traffic: input.traffic,

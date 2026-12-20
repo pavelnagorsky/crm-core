@@ -19,11 +19,13 @@ import { BookingCreateInput } from './interfaces/booking-create-input.interface.
 import { BookingCreationRequest } from './interfaces/booking-creation-request.interface.js';
 import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
 import { ManualCreateOptions } from './interfaces/manual-create-options.interface.js';
+import { MemberSeat } from './interfaces/member-seat.interface.js';
 import { PreparedBookingCreate } from './interfaces/prepared-booking-create.interface.js';
 import { PublicBookingRequestContext } from './interfaces/public-booking-request-context.interface.js';
 import { ResolvedBookingChannel } from './interfaces/resolved-booking-channel.interface.js';
 import { bookingRequestHash } from './rules/booking-request-hash.js';
 import { manualTraffic } from './rules/booking-create-request.rules.js';
+import { memberBookingRequest } from './rules/member-booking-request.rules.js';
 import { manualBookingRequestHash } from './rules/manual-booking-request-hash.js';
 import { PublicBookingRateLimiter } from './services/public-booking-rate-limiter.js';
 import { BookingCreatePreparation } from './services/write/booking-create-preparation.service.js';
@@ -161,6 +163,48 @@ export class BookingCommands {
       this.logger.log(
         `booking created (manual): id=${booking.id} locationId=${locationId} channel=${booking.channel} items=${booking.items.length} bundleId=${booking.bundleId ?? '-'} actor=${actor.name}`,
       );
+    return booking;
+  }
+
+  /**
+   * Seats of a permanent member in one session of the series. Made once for the two of them:
+   * a repeat answers with the booking it made, also when it was cancelled since.
+   */
+  async createForMember(
+    locationId: string,
+    seat: MemberSeat,
+    actor: AuditActor,
+    ownStaffId?: string,
+  ): Promise<BookingWithItems> {
+    const request = memberBookingRequest(seat.memberId, seat.sessionId);
+    const replay = await this.store.findReplay(locationId, request);
+    if (replay) return replay;
+    const dto = Object.assign(new ManualCreateBookingDto(), {
+      groupSessionId: seat.sessionId,
+      clientId: seat.clientId,
+      partySize: seat.partySize,
+      allowOverbook: seat.allowOverbook,
+      notifyClient: seat.notifyClient,
+    });
+    const { booking } = await this.prepareAndWrite(
+      locationId,
+      {
+        attribution: {
+          channel: BookingChannel.MANUAL,
+          bookingPageId: null,
+          bookingWidgetId: null,
+        },
+        traffic: manualTraffic(dto),
+        actor,
+        dto,
+        ownStaffId,
+        seriesMemberId: seat.memberId,
+        paymentPlan: null,
+        canOverridePrice: false,
+        ip: 'unknown',
+      },
+      request,
+    );
     return booking;
   }
 

@@ -298,6 +298,22 @@ export class BookingLifecycleService {
     );
   }
 
+  /** The client left the series of the session (GroupSeriesEnrollmentService). */
+  async cancelForLeft(
+    booking: BookingWithItems,
+    actor: AuditActor,
+  ): Promise<void> {
+    await this.executeCancellation(
+      booking,
+      CancelledBy.STAFF,
+      CancellationInitiator.SALON,
+      undefined,
+      actor,
+      null,
+      BookingEventOrigin.SERIES_MEMBER,
+    );
+  }
+
   async cancelByClient(
     booking: BookingWithItems,
     dto: CancelBookingDto,

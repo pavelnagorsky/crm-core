@@ -524,6 +524,15 @@ export const ErrorCode = {
     code: 'GROUP_SERIES_ENDED',
     message: 'The series has ended',
   },
+  GROUP_SERIES_MEMBER_EXISTS: {
+    code: 'GROUP_SERIES_MEMBER_EXISTS',
+    message:
+      'The client is already in the group with another number of people; take the client off the group first',
+  },
+  GROUP_SERIES_MEMBER_LEFT: {
+    code: 'GROUP_SERIES_MEMBER_LEFT',
+    message: 'The client is not in the group',
+  },
   GROUP_SESSION_LOCATION_CLOSED: {
     code: 'GROUP_SESSION_LOCATION_CLOSED',
     message: 'The location is closed on this day',

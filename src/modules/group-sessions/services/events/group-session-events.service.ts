@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { AuditEntity, GroupSeries, GroupSession, Prisma } from '@prisma/client';
+import {
+  AuditEntity,
+  GroupSeries,
+  GroupSeriesMember,
+  GroupSession,
+  Prisma,
+} from '@prisma/client';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
 import { DomainEventAudit } from '../../../domain-events/interfaces/domain-event-audit.interface.js';
@@ -10,7 +16,9 @@ import { GroupSessionChangeKind } from '../../enums/group-session-change-kind.en
 import {
   GroupSeriesChanged,
   GroupSeriesEnded,
+  GroupSeriesEnrolled,
   GroupSeriesExtended,
+  GroupSeriesLeft,
   GroupSessionCancelled,
   GroupSessionChanged,
   GroupSessionCreated,
@@ -140,6 +148,49 @@ export class GroupSessionEventsService {
       actor: SYSTEM_ACTOR,
       subject: { type: 'GROUP_SERIES', id: seriesId },
       data: { seriesId, sessionIds },
+    });
+  }
+
+  async memberEnrolled(
+    tx: Tx,
+    locationId: string,
+    member: GroupSeriesMember,
+    fromStartAt: Date,
+    notifyClient: boolean,
+    actor: AuditActor,
+  ): Promise<void> {
+    await this.publisher.publish(tx, GroupSeriesEnrolled, {
+      locationId,
+      actor,
+      subject: { type: 'GROUP_SERIES', id: member.seriesId },
+      data: {
+        seriesId: member.seriesId,
+        memberId: member.id,
+        clientId: member.clientId,
+        partySize: member.partySize,
+        fromStartAt: fromStartAt.toISOString(),
+        notifyClient,
+      },
+    });
+  }
+
+  async memberLeft(
+    tx: Tx,
+    locationId: string,
+    member: GroupSeriesMember,
+    fromStartAt: Date,
+    actor: AuditActor,
+  ): Promise<void> {
+    await this.publisher.publish(tx, GroupSeriesLeft, {
+      locationId,
+      actor,
+      subject: { type: 'GROUP_SERIES', id: member.seriesId },
+      data: {
+        seriesId: member.seriesId,
+        memberId: member.id,
+        clientId: member.clientId,
+        fromStartAt: fromStartAt.toISOString(),
+      },
     });
   }
 

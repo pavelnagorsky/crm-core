@@ -44,6 +44,27 @@ export const GroupSeriesChanged = defineDomainEvent<{
   clientIds: string[];
 }>('group-series.changed');
 
+/** A client joined the group and is booked for its sessions; one for all of those bookings. */
+export const GroupSeriesEnrolled = defineDomainEvent<{
+  seriesId: string;
+  memberId: string;
+  clientId: string;
+  partySize: number;
+  /** The first session the client is booked for. */
+  fromStartAt: string;
+  /** Staff tell the client about it. */
+  notifyClient: boolean;
+}>('group-series.enrolled');
+
+/** A client was taken off the group; the bookings are cancelled after it. */
+export const GroupSeriesLeft = defineDomainEvent<{
+  seriesId: string;
+  memberId: string;
+  clientId: string;
+  /** The bookings from this session on are cancelled. */
+  fromStartAt: string;
+}>('group-series.left');
+
 /** «This and the following» was cancelled: the series makes no more sessions. */
 export const GroupSeriesEnded = defineDomainEvent<{
   seriesId: string;

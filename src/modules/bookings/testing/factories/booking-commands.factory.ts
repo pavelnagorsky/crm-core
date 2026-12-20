@@ -94,6 +94,7 @@ export function bookingCommandsOf(deps: {
     deps.scheduling,
     clients,
     {} as never,
+    {} as never,
   );
   const store = new BookingStore(
     deps.db as DatabaseService,

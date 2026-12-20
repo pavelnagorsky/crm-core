@@ -7,6 +7,7 @@ import { partySizeOf } from '../../../calendar/rules/booking-lines.js';
 import { hasStaffOverlap } from '../../../calendar/rules/has-staff-overlap.js';
 import { StaffDayLock } from '../../../calendar/services/availability/staff-day-lock.service.js';
 import { ClientsService } from '../../../clients/services/clients.service.js';
+import { GroupSeriesFacade } from '../../../group-sessions/group-series.facade.js';
 import { PricingFacade } from '../../../pricing/pricing.facade.js';
 import { BookingClientDraft } from '../../interfaces/booking-client-draft.interface.js';
 import { BookingSlot } from '../../interfaces/booking-slot.interface.js';
@@ -35,6 +36,7 @@ export class VisitGuards {
     private readonly scheduling: BookingSchedulingService,
     private readonly clients: ClientsService,
     private readonly seats: GroupSeatsService,
+    private readonly series: GroupSeriesFacade,
   ) {}
 
   /**
@@ -118,6 +120,8 @@ export class VisitGuards {
       held: 0,
       allowOverbook: prepared.allowOverbook,
     });
+    if (prepared.seriesMemberId)
+      await this.series.holdMember(tx, prepared.seriesMemberId);
     return session;
   }
 

@@ -7,6 +7,7 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
+import { BookingEventOrigin } from '../../enums/booking-event-origin.enum.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingCreationRequest } from '../../interfaces/booking-creation-request.interface.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
@@ -161,6 +162,7 @@ export class BookingStore {
       creator,
       prepared.currency,
       prepared.bundleTitle,
+      prepared.seriesMemberId ? BookingEventOrigin.SERIES_MEMBER : undefined,
     );
     const operationActor = actor ?? {
       name: 'System',

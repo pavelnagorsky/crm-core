@@ -67,6 +67,16 @@ export class BookingSearchFilterDto {
   clientId?: string;
 
   @ApiProperty({
+    type: String,
+    format: 'uuid',
+    required: false,
+    description: 'Participants of one group session',
+  })
+  @IsOptional()
+  @IsUUID()
+  groupSessionId?: string;
+
+  @ApiProperty({
     type: [String],
     format: 'uuid',
     required: false,

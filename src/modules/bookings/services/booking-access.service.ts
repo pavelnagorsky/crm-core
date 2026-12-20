@@ -1,4 +1,5 @@
 import { ForbiddenException, HttpStatus, Injectable } from '@nestjs/common';
+import { GroupSession } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import {
@@ -55,6 +56,29 @@ export class BookingAccessService {
       locationId,
       Write(Claim.BOOKING),
       Write(Claim.BOOKING_OWN),
+    );
+  }
+
+  /**
+   * A group session of the caller's own when they manage only bookings they take part in; returns
+   * their staff profile, as `assertManageParticipant` (docs/companies-groups-tech.md, 11.1).
+   */
+  async assertManageSession(
+    token: TokenPayloadDto,
+    session: Pick<GroupSession, 'locationId' | 'staffId'>,
+  ): Promise<string | undefined> {
+    const staffId = await this.createStaffId(token, session.locationId);
+    this.assertOwnSession(session, staffId);
+    return staffId;
+  }
+
+  async assertReadSession(
+    token: TokenPayloadDto,
+    session: Pick<GroupSession, 'locationId' | 'staffId'>,
+  ): Promise<void> {
+    this.assertOwnSession(
+      session,
+      await this.readStaffId(token, session.locationId),
     );
   }
 
@@ -209,6 +233,14 @@ export class BookingAccessService {
   ): void {
     if (current.status === BookingStatus.COMPLETED)
       assertPermission(token, Write(Claim.ORDER_RETURN), current.locationId);
+  }
+
+  private assertOwnSession(
+    session: Pick<GroupSession, 'staffId'>,
+    staffId: string | undefined,
+  ): void {
+    if (staffId && session.staffId !== staffId)
+      throw new ForbiddenException('Access denied');
   }
 
   private assertParticipant(

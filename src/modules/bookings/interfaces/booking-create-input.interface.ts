@@ -14,6 +14,8 @@ export interface BookingCreateInput {
   dto: PublicCreateBookingDto | ManualCreateBookingDto;
   /** A master booking for themselves (booking.own:write): one of the services is theirs. */
   ownStaffId?: string;
+  /** Booked as a permanent member of the series of the session. */
+  seriesMemberId?: string;
   paymentPlan: VisitPaymentPlan | null;
   canOverridePrice: boolean;
   ip: string;

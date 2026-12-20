@@ -21,6 +21,7 @@ export function bookingSearchWhere(
 
   if (dto.status) where.status = dto.status;
   if (dto.clientId) where.clientId = dto.clientId;
+  if (dto.groupSessionId) where.groupSessionId = dto.groupSessionId;
   const catalogFilter = catalogStaffFilter(dto.staffIds, dto.catalogItemIds);
   if (catalogFilter) and.push(catalogFilter);
   if (participantStaffId)

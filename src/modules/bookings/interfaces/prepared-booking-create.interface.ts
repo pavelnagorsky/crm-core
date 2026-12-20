@@ -32,6 +32,8 @@ export interface PreparedBookingCreate {
   scheduled: ScheduledBooking;
   /** The group session the booking takes seats in; null - a visit by appointment. */
   session: GroupSession | null;
+  /** Booked as a permanent member of the series: the membership is held with the seats. */
+  seriesMemberId: string | null;
   /** The cabinet confirmed more people than seats. */
   allowOverbook: boolean;
   attribution: ResolvedBookingChannel;
