@@ -6,10 +6,7 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { SlotEngine } from '../../calculators/slot-engine.js';
-import {
-  MANUAL_SLOT_RANGE_MAX_DAYS,
-  PUBLIC_SLOT_PAGE_DAYS,
-} from '../../constants/slot-limits.constants.js';
+import { MANUAL_SLOT_RANGE_MAX_DAYS } from '../../constants/slot-limits.constants.js';
 import { AvailableSlotsDayDto } from '../../dto/available-slots-day.dto.js';
 import { AvailableSlotsRequestDto } from '../../dto/available-slots-request.dto.js';
 import { ManualAvailableSlotsRequestDto } from '../../dto/manual-available-slots-request.dto.js';
@@ -27,6 +24,7 @@ import { StaffTimeItem } from '../../interfaces/staff-time-item.interface.js';
 import { SlotCheckItem } from '../../interfaces/slot-check-item.interface.js';
 import { SlotCheckResult } from '../../interfaces/slot-check-result.interface.js';
 import { assignStaff } from '../../rules/assign-staff.js';
+import { publicDatePage } from '../../rules/public-date-page.rules.js';
 import { stageLayout } from '../../rules/stage-layout.js';
 import { hasStaffOverlap } from '../../rules/has-staff-overlap.js';
 import { AvailabilityLoader } from './availability-loader.service.js';
@@ -67,7 +65,7 @@ export class CalendarAvailabilityService {
     };
     if (selection.candidateStaff.length === 0) return offers;
     const clock = this.publicClock(business);
-    const page = this.publicPage(range, clock.today, clock.windowEnd);
+    const page = publicDatePage(range, clock.today, clock.windowEnd);
     if (!page) return offers;
     const window = await this.loadFor(
       locationId,
@@ -531,24 +529,6 @@ export class CalendarAvailabilityService {
       ),
       earliestMinute: (date: string) => (date === today ? earliestToday : 0),
     };
-  }
-
-  /**
-   * The requested page clamped to [today, windowEnd]; null when nothing is left. A missing
-   * side makes a page of `PUBLIC_SLOT_PAGE_DAYS` with the other one.
-   */
-  private publicPage(
-    range: PublicSlotRange,
-    today: string,
-    windowEnd: string,
-  ): { from: string; to: string } | null {
-    const span = PUBLIC_SLOT_PAGE_DAYS - 1;
-    const from =
-      range.from ?? (range.to ? TimeUtils.addDaysStr(range.to, -span) : today);
-    const to = range.to ?? TimeUtils.addDaysStr(from, span);
-    const first = from < today ? today : from;
-    const last = to > windowEnd ? windowEnd : to;
-    return first <= last ? { from: first, to: last } : null;
   }
 
   private loadFor(

@@ -90,6 +90,8 @@ function setup() {
     calendar as never,
     {} as never,
     { getBookingSettings: vi.fn(async () => location) } as never,
+    {} as never,
+    {} as never,
   );
   return {
     service,
@@ -415,6 +417,8 @@ describe('Client booking reviews', () => {
       {} as never,
       reviews as never,
       locations as never,
+      {} as never,
+      {} as never,
     );
     return { service, reviews, locations };
   }

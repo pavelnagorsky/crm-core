@@ -23,6 +23,7 @@ import { BookingItemDiscountChoice } from '../../interfaces/booking-item-discoun
 import { BookingRepricingRequest } from '../../interfaces/booking-repricing-request.interface.js';
 import { BookingRepricing } from '../../interfaces/booking-repricing.interface.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
+import { byItemOrder } from '../../rules/booking-item-order.rules.js';
 import {
   discountChoiceHeld,
   promotionChannelOf,
@@ -584,9 +585,7 @@ export class BookingRepricingService {
 
   /** Items in booking order: the order of the price lines. */
   private ordered(items: BookingWithItems['items']): BookingWithItems['items'] {
-    return [...items].sort(
-      (a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id),
-    );
+    return [...items].sort(byItemOrder);
   }
 
   /**

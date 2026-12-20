@@ -16,6 +16,7 @@ import { DiscountChoiceMode } from '../../pricing/engine/enums/discount-choice-m
 import { PriceScheduleType } from '../../pricing/engine/enums/price-schedule-type.enum.js';
 import { PromotionChannel } from '../../pricing/engine/enums/promotion-channel.enum.js';
 import { PricingRuleEntry } from '../../pricing/engine/interfaces/pricing-rule-entry.interface.js';
+import { BookingMovePricing } from './booking-move-pricing.service.js';
 import { PublicSlotPricingService } from './public-slot-pricing.service.js';
 import {
   pricingContextStub,
@@ -54,7 +55,13 @@ type Options = {
 };
 
 const cutItems = [
-  { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0, people: 1 },
+  {
+    serviceId: 'cut',
+    stage: 0,
+    serviceMinutes: 60,
+    bufferMinutes: 0,
+    people: 1,
+  },
 ];
 
 function setup(options: Options = {}) {
@@ -100,6 +107,7 @@ function setup(options: Options = {}) {
     locations as never,
     staffLoad as never,
     customTimeTimingsStub(),
+    new BookingMovePricing(pricing, locations as never),
   );
   return { service, calendar, open, staffLoad, context };
 }
@@ -188,8 +196,20 @@ describe('PublicSlotPricingService', () => {
 
   describe('several services', () => {
     const items = [
-      { serviceId: 'cut', stage: 0, serviceMinutes: 60, bufferMinutes: 0, people: 1 },
-      { serviceId: 'color', stage: 1, serviceMinutes: 60, bufferMinutes: 0, people: 1 },
+      {
+        serviceId: 'cut',
+        stage: 0,
+        serviceMinutes: 60,
+        bufferMinutes: 0,
+        people: 1,
+      },
+      {
+        serviceId: 'color',
+        stage: 1,
+        serviceMinutes: 60,
+        bufferMinutes: 0,
+        people: 1,
+      },
     ];
     const parallelItems = items.map((item) => ({ ...item, stage: 0 }));
 
@@ -552,6 +572,7 @@ describe('PublicSlotPricingService.getRescheduleSlots', () => {
       locations as never,
       {} as never,
       customTimeTimingsStub(),
+      new BookingMovePricing(pricing, locations as never),
     );
     const visit = booking({
       channel: BookingChannel.PUBLIC_PAGE,

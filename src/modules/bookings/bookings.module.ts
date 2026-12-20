@@ -51,6 +51,9 @@ import { BookingSelectionService } from './services/booking-selection.service.js
 import { BookingSlotLockService } from './services/booking-slot-lock.service.js';
 import { BookingStaffLoadService } from './services/booking-staff-load.service.js';
 import { BookingStaffingPreviewService } from './services/booking-staffing-preview.service.js';
+import { PublicGroupSessionsController } from './controllers/public-group-sessions.controller.js';
+import { BookingMovePricing } from './services/booking-move-pricing.service.js';
+import { PublicGroupSessionsService } from './services/read/public-group-sessions.service.js';
 import { PublicSlotPricingService } from './services/public-slot-pricing.service.js';
 import { BookingWriteLockService } from './services/booking-write-lock.service.js';
 import { BookingAbonementReleaseService } from './services/write/booking-abonement-release.service.js';
@@ -131,6 +134,7 @@ import { GroupParticipantsSubscriber } from './subscribers/group-participants.su
     GroupSessionWindowController,
     BookingLinkController,
     PublicSlotsController,
+    PublicGroupSessionsController,
   ],
   providers: [
     BookingClientService,
@@ -156,6 +160,8 @@ import { GroupParticipantsSubscriber } from './subscribers/group-participants.su
     BookingSlotLockService,
     BookingStaffLoadService,
     PublicSlotPricingService,
+    BookingMovePricing,
+    PublicGroupSessionsService,
     BookingStaffingPreviewService,
     BookingEventsService,
     BookingStatusStepWriter,

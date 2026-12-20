@@ -37,6 +37,15 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
   @ApiProperty({ type: () => ClientBookingItemResponseDto, isArray: true })
   items: ClientBookingItemResponseDto[];
 
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'The group session the booking has seats in (docs/group-sessions-api.md); the time and the staff member are in its only item. Moving it then asks public/bookings/me/group-sessions. Null for an ordinary visit',
+  })
+  groupSessionId: string | null;
+
   @ApiProperty({ type: Boolean })
   canCancel: boolean;
 
@@ -145,7 +154,8 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
   @ApiProperty({
     type: () => ClientBookingMailingsDto,
     nullable: true,
-    description: 'Mailings consent of the client; null when the booking has no client',
+    description:
+      'Mailings consent of the client; null when the booking has no client',
   })
   mailings: ClientBookingMailingsDto | null;
 
@@ -163,6 +173,7 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
       startAt: booking.startAt,
       endAt,
       partySize: booking.partySize,
+      groupSessionId: booking.groupSessionId,
       status: booking.status,
       clientFirstName: booking.clientFirstName,
       clientLastName: booking.clientLastName,

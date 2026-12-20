@@ -35,6 +35,7 @@ import { ClientBooking } from '../../bookings/decorators/client-booking.decorato
 import { CancelBookingDto } from '../../bookings/dto/cancel-booking.dto.js';
 import { ClientBookingSlotsRequestDto } from '../../bookings/dto/client-booking-slots-request.dto.js';
 import { PublicAvailableSlotsDayDto } from '../../bookings/dto/public-available-slots-day.dto.js';
+import { PublicGroupSessionsDayDto } from '../../bookings/dto/public-group-sessions-day.dto.js';
 import { RescheduleClientBookingDto } from '../../bookings/dto/reschedule-client-booking.dto.js';
 import { JwtBookingClientGuard } from '../../bookings/guards/jwt-booking-client.guard.js';
 import type { BookingWithItems } from '../../bookings/interfaces/booking-with-items.interface.js';
@@ -123,7 +124,7 @@ export class PublicClientBookingController {
   })
   @ApiConflictResponse({
     description:
-      'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED: the location change deadline has passed or guest changes are off',
+      'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED: the location change deadline has passed or guest changes are off. BOOKING_GROUP_PARTICIPANT_LOCKED: the booking is in a group session, ask group-sessions',
   })
   @ApiOkResponse({ type: ApiResponseArray(PublicAvailableSlotsDayDto) })
   @Get('available-slots')
@@ -139,10 +140,37 @@ export class PublicClientBookingController {
   }
 
   @ApiOperation({
+    summary: 'Group sessions this booking can move to, by day',
+    description:
+      'Sessions of the same service with seats for the whole booking (partySize), and the session it is in now. Each has the price the booking would have there.',
+  })
+  @ApiBadRequestResponse({ description: 'Invalid date range' })
+  @ApiForbiddenResponse({
+    description:
+      'BOOKING_CLIENT_ACTION_UNAVAILABLE: this booking can no longer be rescheduled',
+  })
+  @ApiConflictResponse({
+    description:
+      'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED; BOOKING_NOT_IN_GROUP_SESSION: an ordinary visit, ask available-slots',
+  })
+  @ApiOkResponse({ type: ApiResponseArray(PublicGroupSessionsDayDto) })
+  @Get('group-sessions')
+  @Header('Cache-Control', 'no-store')
+  async getClientGroupSessions(
+    @ClientBooking() booking: BookingWithItems,
+    @Query() dto: ClientBookingSlotsRequestDto,
+  ): Promise<BaseResponseDto<PublicGroupSessionsDayDto[]>> {
+    const days = await this.bookings.availableSessions(booking, dto);
+    return BaseResponseDto.success(
+      days.map(PublicGroupSessionsDayDto.fromResult),
+    );
+  }
+
+  @ApiOperation({
     summary:
       'Reschedule this booking, keeping its staff, services and duration; the price is recalculated for the new time',
     description:
-      'The price follows the new time both ways, by the rules of available-slots (docs/pricing-stage5-api.md). expectedTotal is the price of the chosen slot.',
+      'The price follows the new time both ways, by the rules of available-slots (docs/pricing-stage5-api.md). expectedTotal is the price of the chosen slot. A booking in a group session moves with groupSessionId instead of startAt.',
   })
   @ApiBadRequestResponse({
     description: 'Invalid local datetime or expectedTotal',
@@ -153,7 +181,7 @@ export class PublicClientBookingController {
   })
   @ApiConflictResponse({
     description:
-      'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED: the location change deadline has passed or guest changes are off. The slot is unavailable or the booking changed concurrently. PRICE_CHANGED { expectedTotal, total, items: [{ serviceId, serviceTitle, staffId, staffName, price }], promoCode }: the price at this time differs, confirm and send again with expectedTotal = total. PROMOTION_NOT_APPLICABLE: a limited promotion ran out meanwhile, reload the times',
+      'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED: the location change deadline has passed or guest changes are off. The slot is unavailable or the booking changed concurrently. PRICE_CHANGED { expectedTotal, total, items: [{ serviceId, serviceTitle, staffId, staffName, price }], promoCode }: the price at this time differs, confirm and send again with expectedTotal = total. PROMOTION_NOT_APPLICABLE: a limited promotion ran out meanwhile, reload the times. A group session: BOOKING_GROUP_PARTICIPANT_LOCKED (startAt sent), GROUP_SESSION_FULL { seats, taken }, GROUP_SESSION_CLOSED, GROUP_SESSION_OTHER_SERVICE, GROUP_SESSION_CONCURRENT_UPDATE, BOOKING_GROUP_CLIENT_EXISTS',
   })
   @ApiOkResponse({ type: ApiResponse(ClientBookingResponseDto) })
   @Post('reschedule')

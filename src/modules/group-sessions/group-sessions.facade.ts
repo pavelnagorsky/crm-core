@@ -1,11 +1,13 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { GroupSession, Prisma } from '@prisma/client';
+import { GroupSession, GroupSessionStatus, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../database/database.service.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
+import { OnlineSessionQuery } from './interfaces/online-session-query.interface.js';
 import { SeatsAvailability } from './interfaces/seats-availability.interface.js';
 import { SessionAttention } from './interfaces/session-attention.interface.js';
 import { SessionForPayroll } from './interfaces/session-for-payroll.interface.js';
+import { SessionForOnline } from './interfaces/session-for-online.interface.js';
 import { seatsAvailability } from './rules/seats.rules.js';
 import { GroupSessionAttentionService } from './services/read/group-session-attention.service.js';
 import { GroupSessionLocks } from './services/write/group-session-locks.service.js';
@@ -33,6 +35,35 @@ export class GroupSessionsFacade {
         HttpStatus.NOT_FOUND,
       );
     return session;
+  }
+
+  /**
+   * Scheduled sessions opened for guests, by start time. Whether the booking window is still open
+   * for each is the caller's rule (`isSessionOpenOnline`).
+   */
+  async listOpened({
+    locationId,
+    startAt,
+    endAt,
+    serviceId,
+    staffId,
+  }: OnlineSessionQuery): Promise<SessionForOnline[]> {
+    const rows = await this.db.groupSession.findMany({
+      where: {
+        locationId,
+        status: GroupSessionStatus.SCHEDULED,
+        openedAt: { not: null },
+        startAt: { gte: startAt, lt: endAt },
+        ...(serviceId && { serviceId }),
+        ...(staffId && { staffId }),
+      },
+      include: { staff: { select: { name: true } } },
+      orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
+    });
+    return rows.map(({ staff, ...session }) => ({
+      ...session,
+      staffName: staff.name,
+    }));
   }
 
   /** The session as it is now with the title of its service; null when unknown. */

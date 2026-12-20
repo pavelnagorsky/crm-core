@@ -10,6 +10,8 @@ import { ManualCreateBookingDto } from '../src/modules/bookings/dto/manual-creat
 import { PublicCreateBookingDto } from '../src/modules/bookings/dto/public-create-booking.dto.js';
 import { BookingsFacade } from '../src/modules/bookings/bookings.facade.js';
 import { BookingStatus } from '../src/modules/bookings/enums/booking-status.enum.js';
+import { BookingClientService } from '../src/modules/bookings/services/booking-client.service.js';
+import { PublicGroupSessionsService } from '../src/modules/bookings/services/read/public-group-sessions.service.js';
 import { BookingLifecycleService } from '../src/modules/bookings/services/write/booking-lifecycle.service.js';
 import { GroupParticipantService } from '../src/modules/bookings/services/write/group-participant.service.js';
 import { GroupParticipantsSyncService } from '../src/modules/bookings/services/write/group-participants-sync.service.js';
@@ -584,5 +586,77 @@ describe.skipIf(!url)('Group participants on PostgreSQL', () => {
       notes: 'Коврик',
     });
     expect(noted.notes).toBe('Коврик');
+  });
+
+  it('shows guests the open sessions with the seats left', async () => {
+    const schedule = app.get(PublicGroupSessionsService);
+    const session = await openSession(3);
+    await bookOnline(session.id, 2);
+    const of = { staffId: session.staffId, serviceId: yogaId };
+    const [day] = await schedule.list(locationId, of);
+    expect(day).toMatchObject({
+      date,
+      sessions: [{ id: session.id, seatsLeft: 1, listPrice: null }],
+    });
+    expect(day.sessions[0].price.toFixed(2)).toBe('25.00');
+    await bookOnline(session.id, 1);
+    expect(await schedule.days(locationId, of)).toEqual([
+      { date, hasSeats: false },
+    ]);
+    // Permanent members are still being enrolled: guests wait.
+    await db.groupSession.update({
+      where: { id: session.id },
+      data: { openedAt: null },
+    });
+    expect(await schedule.list(locationId, of)).toEqual([]);
+    await expect(bookOnline(session.id, 1)).rejects.toMatchObject({
+      errorCode: 'GROUP_SESSION_CLOSED',
+    });
+  });
+
+  it('a guest moves their seats to another session by the link, not to a time', async () => {
+    const client = app.get(BookingClientService);
+    const [from, to, small] = [
+      await openSession(3),
+      await openSession(2),
+      await openSession(1),
+    ];
+    const { id } = await bookOnline(from.id, 2);
+    const offered = (
+      await client.availableSessions(await fresh(id), { from: date, to: date })
+    ).flatMap((day) => day.sessions);
+    const offer = offered.find((session) => session.id === to.id)!;
+    expect(offer.price.toFixed(2)).toBe('50.00');
+    expect(offered.some((session) => session.id === from.id)).toBe(true);
+    expect(offered.some((session) => session.id === small.id)).toBe(false);
+
+    await expect(
+      client.availableSlots(await fresh(id), { from: date, to: date }),
+    ).rejects.toMatchObject({ errorCode: 'BOOKING_GROUP_PARTICIPANT_LOCKED' });
+    await expect(
+      client.rescheduleByClient(await fresh(id), {
+        startAt: `${date}T21:00:00`,
+        expectedTotal: '50.00',
+      }),
+    ).rejects.toMatchObject({ errorCode: 'BOOKING_GROUP_PARTICIPANT_LOCKED' });
+    await expect(
+      client.rescheduleByClient(await fresh(id), {
+        groupSessionId: small.id,
+        expectedTotal: '50.00',
+      }),
+    ).rejects.toMatchObject({ errorCode: 'GROUP_SESSION_FULL' });
+
+    const moved = await client.rescheduleByClient(await fresh(id), {
+      groupSessionId: to.id,
+      expectedTotal: '50.00',
+    });
+    expect(moved).toMatchObject({
+      groupSessionId: to.id,
+      startAt: to.startAt,
+      partySize: 2,
+    });
+    expect([await seatsTaken(from.id), await seatsTaken(to.id)]).toEqual([
+      0, 2,
+    ]);
   });
 });

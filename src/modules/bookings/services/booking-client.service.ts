@@ -9,10 +9,14 @@ import { ClientBookingSlotsRequestDto } from '../dto/client-booking-slots-reques
 import { RescheduleClientBookingDto } from '../dto/reschedule-client-booking.dto.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { PricedSlotsDay } from '../interfaces/priced-slots-day.interface.js';
+import { PublicGroupSessionsDay } from '../interfaces/public-group-sessions-day.interface.js';
 import { assertClientCanManageBooking } from '../rules/booking-client.rules.js';
+import { assertNotInSession } from '../rules/group-participant.rules.js';
 import { PublicSlotPricingService } from './public-slot-pricing.service.js';
 import { BookingLifecycleService } from './write/booking-lifecycle.service.js';
+import { PublicGroupSessionsService } from './read/public-group-sessions.service.js';
 import { BookingRescheduleService } from './write/booking-reschedule.service.js';
+import { GroupParticipantService } from './write/group-participant.service.js';
 
 @Injectable()
 export class BookingClientService {
@@ -22,6 +26,8 @@ export class BookingClientService {
     private readonly slotPricing: PublicSlotPricingService,
     private readonly reviews: ReviewsFacade,
     private readonly locations: LocationService,
+    private readonly groupSessions: PublicGroupSessionsService,
+    private readonly participants: GroupParticipantService,
   ) {}
 
   async submitReview(
@@ -48,7 +54,16 @@ export class BookingClientService {
       booking,
       await this.locations.getBookingSettings(booking.locationId),
     );
+    assertNotInSession(booking);
     return this.slotPricing.getRescheduleSlots(booking, dto.from, dto.to);
+  }
+
+  /** Sessions the seats can move to, each with the price the booking would have there. */
+  availableSessions(
+    booking: BookingWithItems,
+    dto: ClientBookingSlotsRequestDto,
+  ): Promise<PublicGroupSessionsDay[]> {
+    return this.groupSessions.listForMove(booking, dto);
   }
 
   cancelByClient(
@@ -66,9 +81,21 @@ export class BookingClientService {
       name: `${booking.clientFirstName} ${booking.clientLastName}`.trim(),
       role: AuditActorRole.CLIENT,
     };
+    if (dto.groupSessionId)
+      return this.participants.moveToSession(
+        booking,
+        {
+          groupSessionId: dto.groupSessionId,
+          allowOverbook: false,
+          expectedTotal: dto.expectedTotal,
+        },
+        actor,
+      );
+    assertNotInSession(booking);
     return this.reschedule.rescheduleByClient(
       booking,
-      dto.startAt,
+      // Validated: required without a session.
+      dto.startAt!,
       dto.expectedTotal,
       actor,
     );

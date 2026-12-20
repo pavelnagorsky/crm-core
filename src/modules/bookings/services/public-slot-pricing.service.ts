@@ -1,37 +1,28 @@
 import { Injectable } from '@nestjs/common';
-import { AnyStaffRule, Prisma } from '@prisma/client';
-import { MoneyUtils } from '../../../shared/money/money.utils.js';
+import { AnyStaffRule } from '@prisma/client';
 import { assignStaff } from '../../calendar/rules/assign-staff.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { LocationService } from '../../location/services/location.service.js';
-import { PriceAdjustmentKind } from '../../pricing/engine/enums/price-adjustment-kind.enum.js';
 import { PromotionChannel } from '../../pricing/engine/enums/promotion-channel.enum.js';
-import { LineDiscountChoice } from '../../pricing/engine/interfaces/line-discount-choice.interface.js';
 import { QuoteContext } from '../../pricing/engine/interfaces/quote-context.interface.js';
-import { QuoteLineRequest } from '../../pricing/engine/interfaces/quote-line-request.interface.js';
 import { VisitTime } from '../../pricing/engine/interfaces/visit-time.interface.js';
-import { PriceBook } from '../../pricing/engine/price-book.js';
 import { LineSpan } from '../../pricing/engine/interfaces/line-span.interface.js';
 import { PricingMode } from '../../pricing/enums/pricing-mode.enum.js';
 import { QuoteSubjectKind } from '../../pricing/enums/quote-subject-kind.enum.js';
 import { PricingFacade } from '../../pricing/pricing.facade.js';
 import { PublicAvailableSlotsRequestDto } from '../dto/public-available-slots-request.dto.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
-import { PricedSlot } from '../interfaces/priced-slot.interface.js';
 import { PricedSlotsDay } from '../interfaces/priced-slots-day.interface.js';
 import { StaffRankCandidate } from '../interfaces/staff-rank-candidate.interface.js';
-import {
-  promotionChannelOf,
-  repeatedDiscountChoice,
-} from '../rules/booking-discount-choice.rules.js';
-import { servicesTotal } from '../rules/booking-services-total.rules.js';
 import { visitTimeOfSlot } from '../rules/booking-visit-time.rules.js';
+import { byItemOrder } from '../rules/booking-item-order.rules.js';
+import { publicVisitPrice } from '../rules/public-visit-price.rules.js';
 import { rankStaff } from '../rules/staff-ranking.rules.js';
+import { BookingMovePricing } from './booking-move-pricing.service.js';
 import { BookingStaffLoadService } from './booking-staff-load.service.js';
 import { BookingCompositionService } from './booking-composition.service.js';
 import { stageLayout } from '../../calendar/rules/stage-layout.js';
-import { lineSpan } from '../rules/line-span.rules.js';
 
 /**
  * Public slots with prices. The calendar lists who is free for each item at each start; this
@@ -62,6 +53,7 @@ export class PublicSlotPricingService {
     private readonly locations: LocationService,
     private readonly staffLoad: BookingStaffLoadService,
     private readonly composition: BookingCompositionService,
+    private readonly movePricing: BookingMovePricing,
   ) {}
 
   async getSlots(
@@ -198,7 +190,7 @@ export class PublicSlotPricingService {
         return [
           {
             time: slot.time,
-            ...this.visitPrice(
+            ...publicVisitPrice(
               book,
               bundleId,
               serviceIds.map((serviceId, index) => ({
@@ -220,37 +212,16 @@ export class PublicSlotPricingService {
 
   /**
    * Times a client can move a booking to (docs/pricing-stage5-api.md), each priced as the
-   * booking would be there: its services, staff and custom prices, its client, promo code and
-   * channel (MANUAL is ADMIN), the stored discount picks, promotions by the day it was booked,
-   * the lead time from now and the limits without this booking.
+   * booking would be there (`BookingMovePricing`).
    */
   async getRescheduleSlots(
     booking: BookingWithItems,
     from: string,
     to: string,
   ): Promise<PricedSlotsDay[]> {
-    const items = [...booking.items].sort(
-      (a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id),
-    );
-    const choice: Record<number, LineDiscountChoice> = {};
-    items.forEach((item, index) => {
-      const stored = repeatedDiscountChoice(item);
-      if (stored) choice[index] = stored;
-    });
-    // The per-client limit window is counted around the current start; the move re-checks it.
-    const pricing = this.pricing.open(booking.locationId, PricingMode.PREVIEW, {
-      kind: QuoteSubjectKind.VISIT,
-      channel: promotionChannelOf(booking.channel),
-      visitStartAt: booking.startAt,
-      clientId: booking.clientId,
-      promoCode: booking.promoCode,
-      choice,
-      bookingId: booking.id,
-      bookedAt: booking.createdAt,
-    });
     // The lines keep their lengths from the booking; ends are laid again at each start.
     const timings = await this.composition.timings(booking);
-    const [days, location, book] = await Promise.all([
+    const [days, location, quote] = await Promise.all([
       this.calendar.getRescheduleSlots(
         booking.locationId,
         booking.items.map((item) => ({
@@ -261,140 +232,23 @@ export class PublicSlotPricingService {
         to,
       ),
       this.locations.getBookingSettings(booking.locationId),
-      pricing.book(),
+      this.movePricing.open(booking),
     ]);
-    if (days.length === 0) return [];
-
-    const lines: QuoteLineRequest[] = items.map((item) => ({
-      serviceId: item.serviceId,
-      staffId: item.staffId,
-      customPrice:
-        item.customPrice === null ? null : MoneyUtils.toMinor(item.customPrice),
-      people: item.people,
-      ...(booking.bundleId !== null &&
-        item.outsideBundle && { outsideBundle: true }),
-      ...(!item.clientShare && { clientShare: false }),
-    }));
-    const staffIds = items.map((item) => item.staffId);
-    // A service deactivated or a bundle edited since booking: the move keeps the prices.
-    if (
-      !this.pricing.canPrice(
-        book,
-        booking.bundleId,
-        lines
-          .filter((line) => !line.outsideBundle)
-          .map((line) => line.serviceId),
-        lines
-          .filter((line) => line.outsideBundle)
-          .map((line) => line.serviceId),
-      )
-    ) {
-      const price = servicesTotal(items);
-      return days.map((day) => ({
-        date: day.date,
-        slots: day.slots.map((slot) => ({
-          time: slot.time,
-          price,
-          listPrice: null,
-          promotionId: null,
-          hourPrice: null,
-          staffIds,
-        })),
-      }));
-    }
-    const context = (await pricing.context())!;
-    const visitStartMs = Math.min(
-      ...items.map((item) => item.startAt.getTime()),
-    );
-    // Every line moves with the visit start and keeps its length.
-    const linesAt = (startMs: number): QuoteLineRequest[] =>
-      lines.map((line, index) => {
-        const span = lineSpan(items[index]);
-        const delta = startMs - visitStartMs;
-        return {
-          ...line,
-          span: { startMs: span.startMs + delta, endMs: span.endMs + delta },
-        };
-      });
+    const staffIds = [...booking.items]
+      .sort(byItemOrder)
+      .map((item) => item.staffId);
     return days.map((day) => ({
       date: day.date,
       slots: day.slots.map((slot) => ({
         time: slot.time,
-        ...this.visitPrice(
-          book,
-          booking.bundleId,
-          linesAt(
-            TimeUtils.localToUtc(
-              `${day.date}T${slot.time}:00`,
-              location.timezone,
-            ).getTime(),
+        ...quote({
+          startAt: TimeUtils.localToUtc(
+            `${day.date}T${slot.time}:00`,
+            location.timezone,
           ),
-          visitTimeOfSlot(day.date, slot.time),
-          {
-            ...context,
-            visitStartMs: TimeUtils.localToUtc(
-              `${day.date}T${slot.time}:00`,
-              location.timezone,
-            ).getTime(),
-          },
-        ),
+        }),
         staffIds,
       })),
     }));
-  }
-
-  private visitPrice(
-    book: PriceBook,
-    bundleId: string | null,
-    lines: QuoteLineRequest[],
-    visit: VisitTime,
-    context: QuoteContext | null,
-  ): Pick<PricedSlot, 'price' | 'listPrice' | 'promotionId' | 'hourPrice'> {
-    const { total, lines: quoted } = book.quote({
-      bundleId,
-      lines,
-      visit,
-      context,
-    });
-    // A promotion not shown as one is just the price; a shown one gets the old price.
-    const shown = quoted
-      .map((line) => line.discount)
-      .filter(
-        (discount) =>
-          discount !== null &&
-          discount.kind === PriceAdjustmentKind.PROMOTION &&
-          discount.publicTitle !== null,
-      );
-    const shownAmount = shown.reduce(
-      (sum, discount) => sum - (discount?.amount ?? 0),
-      0,
-    );
-    return {
-      price: MoneyUtils.fromMinor(total),
-      listPrice:
-        shownAmount > 0 ? MoneyUtils.fromMinor(total + shownAmount) : null,
-      promotionId: shown[0]?.ruleId ?? null,
-      hourPrice: this.hourPrice(book, bundleId, lines, visit),
-    };
-  }
-
-  /**
-   * The price of an hour for the hint «После 18:00 час стоит ...»: one copy of the line (several tables of
-   * «Несколько» are not added up); null without hourly lines or when they cost differently.
-   */
-  private hourPrice(
-    book: PriceBook,
-    bundleId: string | null,
-    lines: readonly QuoteLineRequest[],
-    visit: VisitTime,
-  ): Prisma.Decimal | null {
-    const rates = new Set(
-      lines
-        .map((line) =>
-          book.hourRateAt(line, line.outsideBundle ? null : bundleId, visit),
-        )
-        .filter((rate) => rate !== null),
-    );
-    return rates.size === 1 ? MoneyUtils.fromMinor([...rates][0]) : null;
   }
 }

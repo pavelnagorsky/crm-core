@@ -19,6 +19,13 @@ export function isSessionParticipant<
   return booking.groupSessionId !== null;
 }
 
+/** 409 BOOKING_GROUP_PARTICIPANT_LOCKED: a participant has no time of their own to choose. */
+export function assertNotInSession(booking: {
+  groupSessionId: string | null;
+}): void {
+  if (isSessionParticipant(booking)) throw participantLocked();
+}
+
 /** 409 BOOKING_GROUP_PARTICIPANT_LOCKED: an edit of what the session decides. */
 export function assertParticipantEdit(
   booking: { groupSessionId: string | null },
@@ -30,10 +37,14 @@ export function assertParticipantEdit(
       editsComposition(dto) ||
       dto.isCustomTime === true)
   )
-    throw new AppException(
-      ErrorCode.BOOKING_GROUP_PARTICIPANT_LOCKED,
-      HttpStatus.CONFLICT,
-    );
+    throw participantLocked();
+}
+
+function participantLocked(): AppException {
+  return new AppException(
+    ErrorCode.BOOKING_GROUP_PARTICIPANT_LOCKED,
+    HttpStatus.CONFLICT,
+  );
 }
 
 /** Seats of one booking: what the service allows, online also at most PUBLIC_SEATS_MAX. */
