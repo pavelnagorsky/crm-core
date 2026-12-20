@@ -6,6 +6,7 @@ import { BookingsModule } from '../bookings/bookings.module.js';
 import { BonusProgramModule } from '../loyalty-bonuses/program/bonus-program.module.js';
 import { FilesModule } from '../files/files.module.js';
 import { GroupSessionOccupancyModule } from '../group-sessions/group-session-occupancy.module.js';
+import { GroupSessionsModule } from '../group-sessions/group-sessions.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { ReviewsModule } from '../reviews/reviews.module.js';
 import { ServiceCatalogModule } from '../services/catalog/service-catalog.module.js';
@@ -43,6 +44,7 @@ import { MailingAvailabilityModule } from '../mailings/availability/mailing-avai
     AppCacheModule,
     LocationModule,
     GroupSessionOccupancyModule,
+    GroupSessionsModule,
     ServiceCatalogModule,
     FilesModule,
     BookingsModule,

@@ -249,7 +249,7 @@ GroupSessionWindowDto {
   `BOOKING_GROUP_CLIENT_EXISTS`, `PRICE_CHANGED` (цена изменилась, подтвердить и повторить с новой суммой).
 - `GET public/bookings/me/available-slots` для записи в занятии - 409 `BOOKING_GROUP_PARTICIPANT_LOCKED`.
 - `ClientBookingResponseDto.fromWaitlist` - гость получил места из листа ожидания, когда они освободились: страница
-  записи пишет «Место освободилось».
+  записи пишет «Место освободилось». После переноса на другое занятие флаг `false`: место там не освобождалось.
 - Отмена гостем - обычная отмена по ссылке.
 
 ## 5. Лист ожидания гостя

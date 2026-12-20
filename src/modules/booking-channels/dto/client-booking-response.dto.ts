@@ -49,7 +49,7 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
   @ApiProperty({
     type: Boolean,
     description:
-      'The waitlist booked the guest by itself when seats freed up: the page says «Место освободилось». False when staff booked the guest of the line',
+      'The waitlist booked the guest by itself when seats freed up: the page says «Место освободилось». False when staff booked the guest of the line and after a move to another session',
   })
   fromWaitlist: boolean;
 
@@ -181,7 +181,10 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
       endAt,
       partySize: booking.partySize,
       groupSessionId: booking.groupSessionId,
-      fromWaitlist: booking.fromWaitlist && booking.createdByUserId === null,
+      fromWaitlist:
+        booking.fromWaitlist &&
+        booking.createdByUserId === null &&
+        context.inWaitlistSession,
       status: booking.status,
       clientFirstName: booking.clientFirstName,
       clientLastName: booking.clientLastName,

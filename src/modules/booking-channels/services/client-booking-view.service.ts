@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { BookingWithItems } from '../../bookings/interfaces/booking-with-items.interface.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
+import { GroupWaitlistFacade } from '../../group-sessions/group-waitlist.facade.js';
 import { MailingAvailabilityFacade } from '../../mailings/availability/mailing-availability.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyFacade } from '../../loyalty/loyalty.facade.js';
@@ -28,6 +29,7 @@ export class ClientBookingViewService {
     private readonly channels: ClientBookingChannelService,
     private readonly clients: ClientsService,
     private readonly mailingAvailability: MailingAvailabilityFacade,
+    private readonly waitlist: GroupWaitlistFacade,
   ) {}
 
   async build(
@@ -38,7 +40,7 @@ export class ClientBookingViewService {
     const accountIds = booking.items.flatMap((item) =>
       item.abonementAccountId ? [item.abonementAccountId] : [],
     );
-    const [review, reserve, channel, sms, shortUrl, mailings] = await Promise.all([
+    const [review, reserve, channel, sms, shortUrl, mailings, inWaitlistSession] = await Promise.all([
       this.reviewContext(booking, settings),
       accountIds.length > 0
         ? this.loyalty.abonementReserve(accountIds)
@@ -47,6 +49,7 @@ export class ClientBookingViewService {
       this.notifications.bookingSmsOutlook(booking.id),
       this.notifications.shortLink(booking.id),
       this.mailings(booking.clientId, now),
+      this.inWaitlistSession(booking),
     ]);
     return ClientBookingResponseDto.fromBooking(booking, {
       policy: settings,
@@ -56,6 +59,7 @@ export class ClientBookingViewService {
       sms,
       shortUrl,
       mailings,
+      inWaitlistSession,
       now,
     });
   }
@@ -93,5 +97,11 @@ export class ClientBookingViewService {
           ? links
           : null,
     };
+  }
+
+  private async inWaitlistSession(booking: BookingWithItems): Promise<boolean> {
+    if (!booking.fromWaitlist || booking.groupSessionId === null) return false;
+    const sessionId = await this.waitlist.enrolledSessionId(booking.id);
+    return sessionId === booking.groupSessionId;
   }
 }

@@ -72,6 +72,15 @@ export class GroupWaitlistFacade {
     return entry;
   }
 
+  /** The session whose waitlist booked this booking; null when the waitlist did not. */
+  async enrolledSessionId(bookingId: string): Promise<string | null> {
+    const entry = await this.db.groupWaitlistEntry.findUnique({
+      where: { bookingId },
+      select: { sessionId: true },
+    });
+    return entry?.sessionId ?? null;
+  }
+
   find(entryId: string): Promise<GroupWaitlistEntry | null> {
     return this.db.groupWaitlistEntry.findUnique({ where: { id: entryId } });
   }

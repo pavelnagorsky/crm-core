@@ -943,7 +943,8 @@ export function buildLines(input: {
   Канал: SMS, без SMS - письмо, без него - только статус по ссылке. Тип выбирает `noticeFor` по записи:
   `fromWaitlist` и `createdByUserId === null`. `BookingNoticeScheduler` по `origin: WAITLIST` события создания шлёт
   его сразу, без окна отмены. Запись гостя из листа сотрудником вне очереди клиент получает как обычную запись
-  (`CREATED`), и `ClientBookingResponseDto.fromWaitlist` у неё `false`: флаг только у автозаписи.
+  (`CREATED`), и `ClientBookingResponseDto.fromWaitlist` у неё `false`: флаг только у автозаписи и только пока
+  запись на том занятии, лист которого её создал (`GroupWaitlistFacade.enrolledSessionId`).
 - `BookingClientNoticeType` получает `STAFF_CHANGED` и `WAITLIST_ENROLLED`; тексты по умолчанию - в
   `sms-default-texts.ts`; письма - статусы `STAFF_CHANGED`, `WAITLIST_ENROLLED` и `SESSION_CANCELLED` шаблона
   `booking-status-changed`.

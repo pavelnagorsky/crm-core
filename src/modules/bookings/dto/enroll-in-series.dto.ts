@@ -11,4 +11,9 @@ export class EnrollInSeriesDto extends PickType(ManualCreateBookingDto, [
   'partySize',
   'allowOverbook',
   'notifyClient',
-] as const) {}
+] as const) {
+  /** PickType builds a new class, so the staff rule is restated: a stored client needs no contacts. */
+  static requiresClientContacts(dto: EnrollInSeriesDto): boolean {
+    return !dto.clientId;
+  }
+}

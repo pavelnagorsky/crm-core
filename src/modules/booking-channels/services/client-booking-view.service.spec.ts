@@ -43,6 +43,7 @@ function setup(settings: Record<string, unknown> = {}) {
       .mockResolvedValue({ brandId: 'b1', optedOut: false }),
   };
   const mailingAvailability = { available: vi.fn().mockResolvedValue(true) };
+  const waitlist = { enrolledSessionId: vi.fn().mockResolvedValue('s1') };
   const service = new ClientBookingViewService(
     locations as never,
     reviews as never,
@@ -51,8 +52,9 @@ function setup(settings: Record<string, unknown> = {}) {
     channels as never,
     clients as never,
     mailingAvailability as never,
+    waitlist as never,
   );
-  return { service, reviews, loyalty, channels, clients };
+  return { service, reviews, loyalty, channels, clients, waitlist };
 }
 
 function byAbonement(): BookingWithItems {
@@ -105,14 +107,20 @@ describe('ClientBookingViewService', () => {
     expect(view.items[0].abonement).toBeNull();
   });
 
-  it('says the seats came from the waitlist', async () => {
-    const { service } = setup();
+  it('says the seats came from the waitlist while the booking stays in that session', async () => {
+    const { service, waitlist } = setup();
     expect((await service.build(booking(), NOW)).fromWaitlist).toBe(false);
-    expect(
-      (await service.build(booking({ fromWaitlist: true }), NOW)).fromWaitlist,
-    ).toBe(true);
-    const byStaff = booking({ fromWaitlist: true, createdByUserId: 'user-1' });
+    const enrolled = booking({ fromWaitlist: true, groupSessionId: 's1' });
+    expect((await service.build(enrolled, NOW)).fromWaitlist).toBe(true);
+    const byStaff = booking({
+      fromWaitlist: true,
+      groupSessionId: 's1',
+      createdByUserId: 'user-1',
+    });
     expect((await service.build(byStaff, NOW)).fromWaitlist).toBe(false);
+    const moved = booking({ fromWaitlist: true, groupSessionId: 's2' });
+    expect((await service.build(moved, NOW)).fromWaitlist).toBe(false);
+    expect(waitlist.enrolledSessionId).toHaveBeenCalledWith(moved.id);
   });
 
   it('shows the certificate code as the guest reads it', async () => {

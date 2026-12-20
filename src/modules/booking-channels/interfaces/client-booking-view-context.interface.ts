@@ -15,5 +15,7 @@ export interface ClientBookingViewContext {
   /** The short link of the booking with the scheme, `https://klendo.by/v/Ab3dE7k`. */
   shortUrl: string;
   mailings: ClientBookingMailings | null;
+  /** The booking still has the seats its session's waitlist gave it: moved elsewhere, it does not. */
+  inWaitlistSession: boolean;
   now: Date;
 }
