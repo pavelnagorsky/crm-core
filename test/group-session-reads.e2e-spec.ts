@@ -219,8 +219,8 @@ describe.skipIf(!url)('Reads of group sessions on PostgreSQL', () => {
 
   it('a block and a closed day name the sessions they cover, not the participants', async () => {
     const block = await app.get(CalendarViewFacade).blockConflicts(locationId, {
-      startDateTime: at('08:00').toISOString(),
-      endDateTime: at('12:00').toISOString(),
+      startDateTime: `${day}T08:00:00`,
+      endDateTime: `${day}T12:00:00`,
       repeatType: 'NONE',
     });
     expect(block).toMatchObject({

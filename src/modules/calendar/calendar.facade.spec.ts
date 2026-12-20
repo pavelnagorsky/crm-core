@@ -114,7 +114,10 @@ describe('CalendarFacade.update', () => {
         { provide: DatabaseService, useValue: db },
         { provide: StaffService, useValue: {} },
         { provide: StaffScheduleService, useValue: {} },
-        { provide: LocationService, useValue: {} },
+        {
+          provide: LocationService,
+          useValue: { getLocale: async () => ({ timezone: 'UTC' }) },
+        },
         { provide: ServiceCatalogFacade, useValue: {} },
         { provide: CalendarCalculator, useValue: {} },
         { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
@@ -150,8 +153,8 @@ describe('CalendarFacade.update', () => {
       data: expect.objectContaining({
         locationId: 'biz',
         staffId: 'staff-1',
-        startDateTime: new Date('2026-10-08T11:00:00'),
-        endDateTime: new Date('2026-10-08T12:00:00'),
+        startDateTime: new Date('2026-10-08T11:00:00Z'),
+        endDateTime: new Date('2026-10-08T12:00:00Z'),
         repeatType: CalendarEventRepeatType.NONE,
         daysMask: null,
         repeatUntil: null,
@@ -213,7 +216,10 @@ describe('CalendarFacade.moveOccurrence', () => {
         { provide: DatabaseService, useValue: db },
         { provide: StaffService, useValue: {} },
         { provide: StaffScheduleService, useValue: {} },
-        { provide: LocationService, useValue: {} },
+        {
+          provide: LocationService,
+          useValue: { getLocale: async () => ({ timezone: 'UTC' }) },
+        },
         { provide: ServiceCatalogFacade, useValue: {} },
         { provide: CalendarCalculator, useValue: {} },
         { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
@@ -240,8 +246,8 @@ describe('CalendarFacade.moveOccurrence', () => {
     expect(db.calendarEvent.update).toHaveBeenCalledWith({
       where: { id: 'event-1' },
       data: {
-        startDateTime: new Date('2026-10-02T11:00:00'),
-        endDateTime: new Date('2026-10-02T12:00:00'),
+        startDateTime: new Date('2026-10-02T11:00:00Z'),
+        endDateTime: new Date('2026-10-02T12:00:00Z'),
       },
     });
     expect(db.$transaction).toHaveBeenCalledOnce();
@@ -286,8 +292,8 @@ describe('CalendarFacade.moveOccurrence', () => {
         title: 'Обед',
         notes: 'кухня',
         repeatType: CalendarEventRepeatType.NONE,
-        startDateTime: new Date('2026-10-08T11:00:00'),
-        endDateTime: new Date('2026-10-08T12:00:00'),
+        startDateTime: new Date('2026-10-08T11:00:00Z'),
+        endDateTime: new Date('2026-10-08T12:00:00Z'),
         daysMask: null,
         repeatUntil: null,
       },

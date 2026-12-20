@@ -7,6 +7,7 @@ import {
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
+import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { AuditActionType } from '../../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../../audit/enums/audit-event.enum.js';
@@ -17,6 +18,7 @@ import {
 } from '../../../audit/utils/audit-snapshot.js';
 import { DomainEventType } from '../../../domain-events/interfaces/domain-event-type.interface.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
+import { LocationService } from '../../../location/services/location.service.js';
 import {
   CalendarBlockCreated,
   CalendarBlockDeleted,
@@ -34,6 +36,7 @@ export class CalendarEventService {
   constructor(
     private readonly db: DatabaseService,
     private readonly publisher: DomainEventPublisher,
+    private readonly locations: LocationService,
   ) {}
 
   async create(
@@ -42,11 +45,12 @@ export class CalendarEventService {
     actor: AuditActor,
   ): Promise<CalendarEvent[]> {
     const staffIds = dto.staffIds?.length ? dto.staffIds : [null];
+    const times = await this.instants(locationId, dto);
     return this.db.$transaction(async (tx) => {
       const events: CalendarEvent[] = [];
       for (const staffId of staffIds) {
         const event = await tx.calendarEvent.create({
-          data: this.buildEventData(locationId, dto, staffId),
+          data: this.buildEventData(locationId, dto, times, staffId),
         });
         await this.record(
           tx,
@@ -69,6 +73,7 @@ export class CalendarEventService {
     actor: AuditActor,
   ): Promise<CalendarEvent> {
     const event = await this.findInLocation(locationId, eventId);
+    const times = await this.instants(event.locationId, dto);
     if (!dto.thisOnly) {
       return this.db.$transaction(async (tx) => {
         const updated = await tx.calendarEvent.update({
@@ -76,6 +81,7 @@ export class CalendarEventService {
           data: this.buildEventData(
             event.locationId,
             dto,
+            times,
             dto.staffId !== undefined ? dto.staffId : event.staffId,
           ),
         });
@@ -102,6 +108,7 @@ export class CalendarEventService {
           ...this.buildEventData(
             event.locationId,
             dto,
+            times,
             dto.staffId !== undefined ? dto.staffId : event.staffId,
           ),
           repeatType: CalendarEventRepeatType.NONE,
@@ -182,8 +189,10 @@ export class CalendarEventService {
     actor: AuditActor,
   ): Promise<CalendarEvent> {
     const event = await this.findInLocation(locationId, eventId);
-    const startDateTime = new Date(dto.startDateTime);
-    const endDateTime = new Date(dto.endDateTime);
+    const { startDateTime, endDateTime } = await this.instants(
+      event.locationId,
+      dto,
+    );
     if (!dto.thisOnly) {
       return this.db.$transaction(async (tx) => {
         const updated = await tx.calendarEvent.update({
@@ -328,9 +337,22 @@ export class CalendarEventService {
       });
   }
 
+  /** The API takes the block in the location wall time; the table keeps instants. */
+  private async instants(
+    locationId: string,
+    dto: { startDateTime: string; endDateTime: string },
+  ): Promise<{ startDateTime: Date; endDateTime: Date }> {
+    const { timezone } = await this.locations.getLocale(locationId);
+    return {
+      startDateTime: TimeUtils.localToUtc(dto.startDateTime, timezone),
+      endDateTime: TimeUtils.localToUtc(dto.endDateTime, timezone),
+    };
+  }
+
   private buildEventData(
     locationId: string,
     dto: CreateCalendarEventDto | UpdateCalendarEventDto,
+    times: { startDateTime: Date; endDateTime: Date },
     staffId?: string | null,
   ): Prisma.CalendarEventUncheckedCreateInput {
     return {
@@ -341,8 +363,8 @@ export class CalendarEventService {
       title: dto.title ?? null,
       notes: dto.notes ?? null,
       repeatType: dto.repeatType,
-      startDateTime: new Date(dto.startDateTime),
-      endDateTime: new Date(dto.endDateTime),
+      startDateTime: times.startDateTime,
+      endDateTime: times.endDateTime,
       daysMask: dto.daysMask ?? null,
       repeatUntil: dto.repeatUntil ? new Date(dto.repeatUntil) : null,
     };

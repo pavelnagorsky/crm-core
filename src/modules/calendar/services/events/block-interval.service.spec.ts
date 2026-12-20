@@ -27,11 +27,11 @@ function setup(cancelled: Date[] = []) {
 const iso = (date: Date) => date.toISOString();
 
 describe('BlockIntervalService', () => {
-  it('takes a one-time block as given, per staff member', async () => {
+  it('reads a one-time block in the location wall time, per staff member', async () => {
     const { service, db } = setup();
     const intervals = await service.expand('location', {
-      startDateTime: '2026-12-10T11:00:00.000Z',
-      endDateTime: '2026-12-10T13:00:00.000Z',
+      startDateTime: '2026-12-10T14:00:00',
+      endDateTime: '2026-12-10T16:00:00',
       repeatType: CalendarEventRepeatType.NONE,
       staffIds: ['anna', 'ira'],
     } as BlockConflictsRequestDto);
@@ -54,8 +54,8 @@ describe('BlockIntervalService', () => {
     const { service } = setup();
     // Mondays and Wednesdays 14:00-15:00 in Minsk, from Monday 7 December.
     const intervals = await service.expand('location', {
-      startDateTime: '2026-12-07T11:00:00.000Z',
-      endDateTime: '2026-12-07T12:00:00.000Z',
+      startDateTime: '2026-12-07T14:00:00',
+      endDateTime: '2026-12-07T15:00:00',
       repeatType: CalendarEventRepeatType.WEEKLY,
       daysMask: '1010000',
     } as BlockConflictsRequestDto);
@@ -76,8 +76,8 @@ describe('BlockIntervalService', () => {
   it('stops a repeat at its end date', async () => {
     const { service } = setup();
     const intervals = await service.expand('location', {
-      startDateTime: '2026-12-07T11:00:00.000Z',
-      endDateTime: '2026-12-07T12:00:00.000Z',
+      startDateTime: '2026-12-07T14:00:00',
+      endDateTime: '2026-12-07T15:00:00',
       repeatType: CalendarEventRepeatType.WEEKLY,
       daysMask: '1111111',
       repeatUntil: '2026-12-09',
@@ -93,8 +93,8 @@ describe('BlockIntervalService', () => {
   it('keeps the dates the edited block already skips', async () => {
     const { service, db } = setup([new Date('2026-12-08T00:00:00.000Z')]);
     const intervals = await service.expand('location', {
-      startDateTime: '2026-12-07T11:00:00.000Z',
-      endDateTime: '2026-12-07T12:00:00.000Z',
+      startDateTime: '2026-12-07T14:00:00',
+      endDateTime: '2026-12-07T15:00:00',
       repeatType: CalendarEventRepeatType.WEEKLY,
       daysMask: '1111111',
       repeatUntil: '2026-12-09',

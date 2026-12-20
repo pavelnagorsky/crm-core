@@ -41,9 +41,18 @@ describe('Calendar block audit', () => {
     calendarEventCancelledOccurrence,
   };
   const events = { publish: vi.fn() };
-  const service = new CalendarEventService(db as never, events as never);
+  const locations = { getLocale: vi.fn() };
+  const service = new CalendarEventService(
+    db as never,
+    events as never,
+    locations as never,
+  );
+  // The API takes the location wall time: 12:00 in Minsk is the stored 09:00 UTC.
+  const wallStart = '2026-11-04T12:00:00';
+  const wallEnd = '2026-11-04T13:00:00';
   beforeEach(() => {
     vi.resetAllMocks();
+    locations.getLocale.mockResolvedValue({ timezone: 'Europe/Minsk' });
     db.calendarEvent.findFirst.mockResolvedValue(block);
     db.$transaction.mockImplementation((operation) =>
       typeof operation === 'function' ? operation(tx) : Promise.all(operation),
@@ -59,8 +68,8 @@ describe('Calendar block audit', () => {
       'location',
       {
         repeatType: CalendarEventRepeatType.WEEKLY,
-        startDateTime: block.startDateTime.toISOString(),
-        endDateTime: block.endDateTime.toISOString(),
+        startDateTime: wallStart,
+        endDateTime: wallEnd,
       },
       actor,
     );
@@ -79,6 +88,24 @@ describe('Calendar block audit', () => {
     );
   });
 
+  it('saves the wall time of the location as instants', async () => {
+    await service.create(
+      'location',
+      {
+        repeatType: CalendarEventRepeatType.WEEKLY,
+        startDateTime: wallStart,
+        endDateTime: wallEnd,
+      },
+      actor,
+    );
+    expect(tx.calendarEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        startDateTime: new Date('2026-11-04T09:00:00Z'),
+        endDateTime: new Date('2026-11-04T10:00:00Z'),
+      }),
+    });
+  });
+
   it('keeps staff-specific block events in the staff history', async () => {
     db.calendarEvent.create.mockResolvedValue({ ...block, staffId: 'staff' });
     await service.create(
@@ -86,8 +113,8 @@ describe('Calendar block audit', () => {
       {
         staffIds: ['staff'],
         repeatType: CalendarEventRepeatType.WEEKLY,
-        startDateTime: block.startDateTime.toISOString(),
-        endDateTime: block.endDateTime.toISOString(),
+        startDateTime: wallStart,
+        endDateTime: wallEnd,
       },
       actor,
     );
@@ -117,8 +144,8 @@ describe('Calendar block audit', () => {
       {
         thisOnly: true,
         occurrenceDate: '2026-11-11',
-        startDateTime: '2026-11-11T11:00:00Z',
-        endDateTime: '2026-11-11T12:00:00Z',
+        startDateTime: '2026-11-11T14:00:00',
+        endDateTime: '2026-11-11T15:00:00',
       },
       actor,
     );
@@ -177,8 +204,8 @@ describe('Calendar block audit', () => {
           thisOnly: true,
           occurrenceDate: '2026-11-11',
           repeatType: CalendarEventRepeatType.WEEKLY,
-          startDateTime: block.startDateTime.toISOString(),
-          endDateTime: block.endDateTime.toISOString(),
+          startDateTime: wallStart,
+          endDateTime: wallEnd,
         },
         actor,
       ),
@@ -215,8 +242,8 @@ describe('Calendar block audit', () => {
         thisOnly: false,
         staffId: 'next-staff',
         repeatType: CalendarEventRepeatType.WEEKLY,
-        startDateTime: block.startDateTime.toISOString(),
-        endDateTime: block.endDateTime.toISOString(),
+        startDateTime: wallStart,
+        endDateTime: wallEnd,
       },
       actor,
     );

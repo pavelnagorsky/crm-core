@@ -1,11 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
-import {
-  IsBoolean,
-  IsDateString,
-  IsISO8601,
-  ValidateIf,
-} from 'class-validator';
+import { IsBoolean, IsDateString, ValidateIf } from 'class-validator';
 import { ParseBoolean } from '../../../shared/transforms/parse-boolean.transform.js';
+import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
 
 export class MoveCalendarEventDto {
   @ApiProperty({
@@ -13,7 +9,7 @@ export class MoveCalendarEventDto {
     description: 'Local business time without an offset',
     example: '2026-10-01T10:00:00',
   })
-  @IsISO8601()
+  @IsLocalDateTime()
   startDateTime: string;
 
   @ApiProperty({
@@ -21,7 +17,7 @@ export class MoveCalendarEventDto {
     description: 'Local business time without an offset',
     example: '2026-10-01T11:00:00',
   })
-  @IsISO8601()
+  @IsLocalDateTime()
   endDateTime: string;
 
   @ApiProperty({

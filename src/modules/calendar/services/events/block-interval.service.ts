@@ -33,8 +33,10 @@ export class BlockIntervalService {
     locationId: string,
     dto: BlockConflictsRequestDto,
   ): Promise<BlockInterval[]> {
-    const startAt = new Date(dto.startDateTime);
-    const endAt = new Date(dto.endDateTime);
+    // The API takes the block in the location wall time, as it is saved (CalendarEventService).
+    const { timezone } = await this.locations.getLocale(locationId);
+    const startAt = TimeUtils.localToUtc(dto.startDateTime, timezone);
+    const endAt = TimeUtils.localToUtc(dto.endDateTime, timezone);
     const staffIds: (string | null)[] = dto.staffIds?.length
       ? dto.staffIds
       : [null];
@@ -43,7 +45,6 @@ export class BlockIntervalService {
         ? staffIds.map((staffId) => ({ staffId, startAt, endAt }))
         : [];
 
-    const { timezone } = await this.locations.getLocale(locationId);
     const cancelledOccurrences = dto.excludeEventId
       ? await this.db.calendarEventCancelledOccurrence.findMany({
           where: {

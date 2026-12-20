@@ -4,7 +4,6 @@ import {
   IsArray,
   IsDateString,
   IsEnum,
-  IsISO8601,
   IsOptional,
   IsString,
   IsUUID,
@@ -12,15 +11,22 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { ToArray } from '../../../shared/transforms/to-array.transform.js';
+import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
 
 /** The block as the editor would save it: the same fields as creating one. */
 export class BlockConflictsRequestDto {
-  @ApiProperty({ type: String, description: 'ISO 8601 datetime' })
-  @IsISO8601()
+  @ApiProperty({
+    type: String,
+    description: 'Location wall time without offset',
+  })
+  @IsLocalDateTime()
   startDateTime: string;
 
-  @ApiProperty({ type: String, description: 'ISO 8601 datetime' })
-  @IsISO8601()
+  @ApiProperty({
+    type: String,
+    description: 'Location wall time without offset',
+  })
+  @IsLocalDateTime()
   endDateTime: string;
 
   @ApiProperty({

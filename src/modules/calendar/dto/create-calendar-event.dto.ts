@@ -3,7 +3,6 @@ import {
   IsArray,
   IsDateString,
   IsEnum,
-  IsISO8601,
   IsOptional,
   IsString,
   IsUUID,
@@ -11,6 +10,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { CalendarEventRepeatType } from '@prisma/client';
+import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
 
 export class CreateCalendarEventDto {
   @ApiProperty({
@@ -48,18 +48,18 @@ export class CreateCalendarEventDto {
 
   @ApiProperty({
     type: String,
-    description: 'ISO 8601 datetime',
+    description: 'Location wall time without offset',
     example: '2026-10-01T09:00:00',
   })
-  @IsISO8601()
+  @IsLocalDateTime()
   startDateTime: string;
 
   @ApiProperty({
     type: String,
-    description: 'ISO 8601 datetime',
+    description: 'Location wall time without offset',
     example: '2026-10-01T18:00:00',
   })
-  @IsISO8601()
+  @IsLocalDateTime()
   endDateTime: string;
 
   @ApiProperty({
