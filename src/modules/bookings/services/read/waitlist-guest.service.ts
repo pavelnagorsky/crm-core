@@ -6,11 +6,8 @@ import {
   GroupWaitlistStatus,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
+import { GroupSessionsFacade } from '../../../group-sessions/group-sessions.facade.js';
 import { GroupWaitlistFacade } from '../../../group-sessions/group-waitlist.facade.js';
-import {
-  isWaitlistOpen,
-  waitlistClosesAt,
-} from '../../../group-sessions/rules/waitlist.rules.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { WaitlistGuestStatus } from '../../enums/waitlist-guest-status.enum.js';
@@ -32,6 +29,7 @@ export class WaitlistGuestService {
   constructor(
     private readonly db: DatabaseService,
     private readonly waitlists: GroupWaitlistFacade,
+    private readonly groupSessions: GroupSessionsFacade,
     private readonly sessions: PublicGroupSessionsService,
     private readonly locations: LocationService,
     private readonly staff: StaffService,
@@ -41,10 +39,7 @@ export class WaitlistGuestService {
     entry: GroupWaitlistEntry,
     now = new Date(),
   ): Promise<WaitlistGuestView> {
-    const session = await this.db.groupSession.findUniqueOrThrow({
-      where: { id: entry.sessionId },
-      include: { service: { select: { title: true } } },
-    });
+    const session = await this.groupSessions.findWithService(entry.sessionId);
     const settings = await this.locations.getBookingSettings(entry.locationId);
     const [staffNames, price, booking] = await Promise.all([
       this.staff.namesByIds([session.staffId]),
@@ -60,8 +55,12 @@ export class WaitlistGuestService {
           })
         : null,
     ]);
-    const open = isWaitlistOpen(session, settings.waitlistCutoffMinutes, now);
-    const status = this.status(entry, session, open, now);
+    const openUntil = this.waitlists.openUntil(
+      session,
+      settings.waitlistCutoffMinutes,
+      now,
+    );
+    const status = this.status(entry, session, openUntil !== null, now);
     return {
       entry,
       status,
@@ -75,10 +74,7 @@ export class WaitlistGuestService {
       serviceTitle: session.service.title,
       staffName: staffNames.get(session.staffId) ?? '',
       price,
-      waitlistUntil:
-        status === WaitlistGuestStatus.WAITING && open
-          ? waitlistClosesAt(session, settings.waitlistCutoffMinutes)
-          : null,
+      waitlistUntil: status === WaitlistGuestStatus.WAITING ? openUntil : null,
       bookingId: booking?.id ?? null,
     };
   }

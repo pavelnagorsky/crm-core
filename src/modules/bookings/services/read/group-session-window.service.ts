@@ -3,10 +3,6 @@ import { GroupSession } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { GroupSeriesFacade } from '../../../group-sessions/group-series.facade.js';
 import { GroupWaitlistFacade } from '../../../group-sessions/group-waitlist.facade.js';
-import {
-  isWaitlistOpen,
-  waitlistClosesAt,
-} from '../../../group-sessions/rules/waitlist.rules.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
@@ -74,9 +70,11 @@ export class GroupSessionWindowService {
       availability,
       // Past the cutoff nobody waits: the line is shown only while it may still get seats.
       waitlist: session.startAt > now ? waitlist : [],
-      waitlistClosesAt: isWaitlistOpen(session, waitlistCutoffMinutes, now)
-        ? waitlistClosesAt(session, waitlistCutoffMinutes)
-        : null,
+      waitlistClosesAt: this.waitlists.openUntil(
+        session,
+        waitlistCutoffMinutes,
+        now,
+      ),
       participants: bookings.map((booking) => ({
         booking,
         payment: payments.get(booking.id)!,

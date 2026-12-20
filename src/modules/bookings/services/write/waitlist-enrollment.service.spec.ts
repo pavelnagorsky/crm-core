@@ -3,6 +3,7 @@ import { GroupSessionStatus, GroupWaitlistStatus } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { WaitlistEnrollmentService } from './waitlist-enrollment.service.js';
+import { GroupWaitlistFacade } from '../../../group-sessions/group-waitlist.facade.js';
 
 const session = {
   id: 'gs1',
@@ -26,7 +27,9 @@ function setup(line: { id: string; seats: number }[], free: number) {
       },
     ),
   };
+  const facade = new GroupWaitlistFacade({} as never, {} as never, {} as never);
   const waitlists = {
+    isOpen: facade.isOpen.bind(facade),
     first: vi.fn(async () => waiting[0] ?? null),
     close: vi.fn(async (closed: { id: string }) => {
       waiting.splice(

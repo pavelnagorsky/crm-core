@@ -105,6 +105,7 @@ export function bookingCommandsOf(deps: {
     (deps.statusSteps ?? {
       write: vi.fn().mockResolvedValue(undefined),
     }) as BookingStatusStepWriter,
+    {} as never,
   );
   return new BookingCommands(
     deps.db as DatabaseService,

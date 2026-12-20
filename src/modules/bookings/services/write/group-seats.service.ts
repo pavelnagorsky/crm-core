@@ -4,7 +4,6 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { GroupSessionsFacade } from '../../../group-sessions/group-sessions.facade.js';
 import { GroupWaitlistFacade } from '../../../group-sessions/group-waitlist.facade.js';
-import { isWaitlistOpen } from '../../../group-sessions/rules/waitlist.rules.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
@@ -84,7 +83,7 @@ export class GroupSeatsService {
       );
   }
 
-  /** 409 GROUP_SESSION_FULL { seats, taken } when the locked session has no room for the claim. */
+  /** 409 GROUP_SESSION_FULL { seats, taken, heldForWaitlist } when the locked session has no room for the claim. */
   async assertRoom(
     tx: Tx,
     session: GroupSession,
@@ -129,7 +128,7 @@ export class GroupSeatsService {
       tx,
       session.locationId,
     );
-    if (!isWaitlistOpen(session, waitlistCutoffMinutes, now))
+    if (!this.waitlists.isOpen(session, waitlistCutoffMinutes, now))
       throw new AppException(ErrorCode.WAITLIST_CLOSED, HttpStatus.CONFLICT);
     const first = await this.waitlists.first(tx, session.id);
     if (first?.id !== entry.id)

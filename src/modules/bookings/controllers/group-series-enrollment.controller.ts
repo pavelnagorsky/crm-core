@@ -57,7 +57,7 @@ export class GroupSeriesEnrollmentController {
   })
   @ApiConflictResponse({
     description:
-      'GROUP_SESSION_FULL { seats, taken }: this session has no room, nothing is created; send allowOverbook to book over the seats everywhere. GROUP_SERIES_MEMBER_EXISTS { partySize }; GROUP_SERIES_ENDED; GROUP_SESSION_CLOSED; LOCATION_FEATURE_DISABLED',
+      'GROUP_SESSION_FULL { seats, taken, heldForWaitlist }: this session has no room, nothing is created; send allowOverbook to book over the seats everywhere. GROUP_SERIES_MEMBER_EXISTS { partySize }; GROUP_SERIES_ENDED; GROUP_SESSION_CLOSED; LOCATION_FEATURE_DISABLED',
   })
   @RequiresLocationFeature(LocationFeature.GROUPS)
   @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])

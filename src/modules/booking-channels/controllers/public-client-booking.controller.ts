@@ -181,7 +181,7 @@ export class PublicClientBookingController {
   })
   @ApiConflictResponse({
     description:
-      'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED: the location change deadline has passed or guest changes are off. The slot is unavailable or the booking changed concurrently. PRICE_CHANGED { expectedTotal, total, items: [{ serviceId, serviceTitle, staffId, staffName, price }], promoCode }: the price at this time differs, confirm and send again with expectedTotal = total. PROMOTION_NOT_APPLICABLE: a limited promotion ran out meanwhile, reload the times. A group session: BOOKING_GROUP_PARTICIPANT_LOCKED (startAt sent), GROUP_SESSION_FULL { seats, taken }, GROUP_SESSION_CLOSED, GROUP_SESSION_OTHER_SERVICE, GROUP_SESSION_CONCURRENT_UPDATE, BOOKING_GROUP_CLIENT_EXISTS',
+      'BOOKING_CLIENT_CHANGE_DEADLINE_PASSED: the location change deadline has passed or guest changes are off. The slot is unavailable or the booking changed concurrently. PRICE_CHANGED { expectedTotal, total, items: [{ serviceId, serviceTitle, staffId, staffName, price }], promoCode }: the price at this time differs, confirm and send again with expectedTotal = total. PROMOTION_NOT_APPLICABLE: a limited promotion ran out meanwhile, reload the times. A group session: BOOKING_GROUP_PARTICIPANT_LOCKED (startAt sent), GROUP_SESSION_FULL { seats, taken, heldForWaitlist }, GROUP_SESSION_CLOSED, GROUP_SESSION_OTHER_SERVICE, GROUP_SESSION_CONCURRENT_UPDATE, BOOKING_GROUP_CLIENT_EXISTS',
   })
   @ApiOkResponse({ type: ApiResponse(ClientBookingResponseDto) })
   @Post('reschedule')

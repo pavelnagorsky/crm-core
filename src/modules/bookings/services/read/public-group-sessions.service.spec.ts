@@ -1,4 +1,5 @@
 import { BookingVisibility, GroupSessionStatus } from '@prisma/client';
+import { GroupWaitlistFacade } from '../../../group-sessions/group-waitlist.facade.js';
 import { seatsAvailability } from '../../../group-sessions/rules/seats.rules.js';
 import { PricingRuleEntry } from '../../../pricing/engine/interfaces/pricing-rule-entry.interface.js';
 import {
@@ -76,12 +77,18 @@ function setup(
     pricingContextStub(),
   );
   const open = vi.spyOn(pricing, 'open');
+  const waitlists = new GroupWaitlistFacade(
+    {} as never,
+    {} as never,
+    {} as never,
+  );
   const service = new PublicGroupSessionsService(
     sessions as never,
     occupancy as never,
     locations as never,
     pricing,
     new BookingMovePricing(pricing, locations as never),
+    waitlists,
   );
   return { service, sessions, occupancy, open };
 }

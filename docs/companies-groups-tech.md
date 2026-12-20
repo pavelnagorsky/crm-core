@@ -476,10 +476,12 @@ export function buildLines(input: {
   `group-sessions/rules/seats.rules.ts`: отдаёт `free`, `heldForWaitlist`, `seatsLeft`. Её вызывают проверка
   под блокировкой, окно занятия и публичный список: правило 6.2 п. 5 живёт в одном месте.
 - Чтения, которые соединяют занятие и записи (окно занятия, публичный список занятий, дни с занятиями,
-  занятия для переноса по ссылке), собирает `bookings`: кабинетные - `bookings/queries/group-session-window`,
-  публичные - `booking-channels`. `group-sessions` отдаёт только свои таблицы.
-- `SERVICE_KIND_LOCKED` (смена типа услуги с будущими занятиями) проверяет `services` через
-  `group-session-occupancy.hasFutureSessions(serviceId)`: `services` не импортирует `group-sessions`.
+  занятия для переноса по ссылке), собирает `bookings`: кабинетные - `bookings/services/read/group-session-window.service.ts`,
+  публичные - `bookings/services/read/public-group-sessions.service.ts` (раздел 16). `group-sessions` отдаёт только
+  свои таблицы через `GroupSessionsFacade`, `GroupSeriesFacade` и `GroupWaitlistFacade`; правила
+  `group-sessions/rules` наружу не выходят (отсечка листа - `GroupWaitlistFacade.isOpen` и `openUntil`).
+- Тип услуги (индивидуальная или групповая) не меняется никогда: `PUT` услуги с `serviceKind` - 400
+  `SERVICE_KIND_LOCKED`. Проверка будущих занятий не нужна.
 - Блокировка «мастер + день» выносится из `BookingSlotLockService` в `calendar`: `StaffDayLock.lock(tx, pairs)`
   с тем же ключом `booking-slot`. Её берут и записи, и занятия: индивидуальная запись и занятие тренера не
   проскочат одновременно.
@@ -508,10 +510,11 @@ export function buildLines(input: {
   `isSessionParticipant(booking)` в `bookings/rules/group-participant.rules.ts`, его зовут: создание
   (`VisitGuardsService.holdTeam`: без `hasStaffOverlap`, `slotTaken`, `findUnavailableSlot`), восстановление
   (`assertRestorable`: без «мастер + день» и занятости, места проверяются по 6.2), пересчёт цены,
-  `validateLines` и проверка `BOOKING_STAFF_ASSIGNMENT_OVERLAP`, `syncToSession` (8.1). Общий `PUT` для
+  `validateLines` и проверка `BOOKING_STAFF_ASSIGNMENT_OVERLAP`, синхронизация участников `GroupParticipantsSyncService` (8.1). Общий `PUT` для
   участника запрещён (6.4). На каждый путь - тест (13.4).
-- Готовность к публикации и «Запуск филиала» - одно правило `LocationReadinessService.hasWorkFrom`
-  (`resources-rental-tech.md`, 4.2): смена человека, ресурс с услугой при часах филиала или будущее занятие.
+- Готовность к публикации и «Запуск филиала» - одно правило `hasWork` в `booking-channels/rules/location-open.ts`
+  (`resources-rental-tech.md`, 4.2): смена исполнителя, ресурс с услугой при часах филиала или будущее занятие.
+  Факты читает `LocationOpennessService`; экран запуска берёт готовый ответ у `LocationOpennessService.launchFacts`.
   Студия только с группами смен не заводит.
 
 ## 5. Компания: потоки
@@ -657,7 +660,7 @@ export function buildLines(input: {
   Создаёт `GroupSeriesMember` с `fromDate` = дате занятия и запись на это и каждое уже созданное будущее
   занятие серии. Занятия, которые генератор создаст позже, получат участника сами.
 - Занятия серии: тот же `seriesId`, `SCHEDULED`, `startAt >=` выбранного.
-- **Новые занятия.** `GroupSeriesEnrollment` (подписчик `group-series.extended`) записывает активных
+- **Новые занятия.** `GroupParticipantsSubscriber` (по `group-series.extended`, `GroupSeriesFillService`) записывает активных
   постоянных участников на каждое новое занятие обычным путём 6.2 с ключом `uuidv5(memberId, sessionId)` и
   флагом `memberEnrollment`: закрытое для онлайна занятие принимает такую запись, места не проверяются
   сверх `seats` (места участников - первые). Затем ставит `openedAt`. Пока занятие не открыто, онлайн его
@@ -713,7 +716,7 @@ export function buildLines(input: {
 - Восстановление отменённой записи участника и смена числа мест: `groupSessionId` читается до транзакции,
   занятие блокируется до строки записи, после блокировки записи `groupSessionId` сверяется. Не совпал -
   повтор транзакции.
-- Окно собирает `bookings/queries/group-session-window` (раздел 4.1), контроллер - в `bookings`.
+- Окно собирает `bookings/services/read/group-session-window.service.ts` (раздел 4.1), контроллер - в `bookings`.
 
 ### 6.5 Онлайн
 
@@ -845,7 +848,7 @@ export function buildLines(input: {
 | `group-session.cancelled` | `after`, `reason` |
 | `group-session.waitlist-changed` | гость вышел, администратор убрал, автозапись не удалась; версию занятия не поднимает |
 | `group-series.changed` | одно на правку «это и следующие»: `seriesId`, `fromStartAt`, что изменилось, `operationId` |
-| `group-series.enrolled` | одно на постоянную запись: `seriesId`, `clientId`, созданные и пропущенные даты, `operationId` |
+| `group-series.enrolled` | одно на постоянную запись: `seriesId`, `memberId`, `clientId`, `partySize`, `fromStartAt` (первое занятие с записью), `notifyClient` |
 | `group-series.left` | одно на выписку: `seriesId`, `clientId`, с какой даты, `operationId` |
 | `group-series.extended` | генератор создал занятия: `seriesId`, `sessionIds` |
 | `group-series.ended` | серия завершена: `seriesId`, `endsOn`, `operationId` |
@@ -857,22 +860,22 @@ export function buildLines(input: {
 
 | Подписчик | Модуль | Что делает |
 | --- | --- | --- |
-| `GroupParticipantsSync` | bookings | Приводит активные записи занятия к его состоянию: время и тренер строк, при `CANCELLED` - отмена записей (`SALON`). Публикует обычные события записей, от них идут SMS. |
-| `WaitlistEnrollment` | bookings | Места прибавились или очередь сменилась - автозапись (8.2). |
+| `GroupParticipantsSubscriber` | bookings | По `group-session.changed` и `group-session.cancelled` приводит активные записи занятия к его состоянию: время и тренер строк, при `CANCELLED` - отмена записей (`SALON`). Публикует обычные события записей, от них идут SMS. |
+| `WaitlistEnrollmentSubscriber` | bookings | Места прибавились или очередь сменилась - автозапись (8.2). |
 | `PayrollEarningsSubscriber` | payroll-sync | Ставки занятия (7.3). |
 | `StaffNotificationsSubscriber` | staff-notifications | Колокольчик: автозапись из листа ожидания. |
 | `GroupSeriesNoticeSender` | client-notifications | Одно сообщение клиенту на правку, завершение серии, постоянную запись и выписку (8.3). |
-| `GroupSeriesEnrollment` | bookings | Записывает постоянных участников на новые занятия и открывает их (6.3). |
+| `GroupParticipantsSubscriber` | bookings | По `group-series.extended` записывает постоянных участников на новые занятия и открывает их (6.3). |
 | аудит | audit | Создание, правка, отмена занятия. |
 
-- `GroupParticipantsSync` - синхронизация к состоянию, без `inbox` и `withSubjectLock`: advisory-блокировка
+- `GroupParticipantsSubscriber` - синхронизация к состоянию, без `inbox` и `withSubjectLock`: advisory-блокировка
   живёт до конца транзакции, а здесь транзакций несколько (у `BookingAbonementReleaseSubscriber` транзакция
   одна, поэтому он `withSubjectLock` берёт). Каждая транзакция сама берёт занятие `FOR UPDATE`, под ним находит следующую расходящуюся запись
   и правит её. Цикл идёт, пока есть что править. Повтор и любой порядок событий дают один результат.
-- Правит команда `BookingCommands.syncToSession(bookingId)`, не `BookingRescheduleService.applyMove`: перенос
-  взял бы блокировки «мастер + день» и проверил занятость тренера, а тренер занят этим самым занятием. Команда
-  меняет время и тренера строк, публикует событие записи и входит в `booking-event-paths.spec` и
-  `test/lock-order.e2e-spec.ts`.
+- Правит `GroupParticipantsSyncService` (`syncSession`, по записи - своя транзакция), не `BookingRescheduleService.applyMove`: перенос
+  взял бы блокировки «мастер + день» и проверил занятость тренера, а тренер занят этим самым занятием. Сервис
+  меняет время и тренера строк и публикует событие записи (`origin` `SESSION` или `SERIES`); гонки с правкой
+  занятия - `test/group-lock-order.e2e-spec.ts`, итог - `test/group-participants.e2e-spec.ts`.
 - Правила синхронизации:
   - трогает только записи `PENDING` и `CONFIRMED` занятия, которое ещё не началось;
   - время и тренер строк приводятся к занятию; цена не пересчитывается: гость платит то, на что записался;
@@ -890,8 +893,9 @@ export function buildLines(input: {
 - **Сверка.** Крон раз в час находит будущие занятия, у которых строки участников расходятся с занятием по
   времени или тренеру, отменённые занятия с активными записями и занятия, где есть `WAITING`, свободные места
   и отсечка не прошла. Для них вызываются та же синхронизация и автозапись. Это страховка на случай, когда
-  событие ушло в dead-letter, а не основной путь. Каждое исправление кроном - `warn` в логе и счётчик в
-  метриках: на ровном месте их быть не должно.
+  событие ушло в dead-letter, а не основной путь. Каждое исправление кроном - `warn` в логе (метрик нет): на ровном
+  месте их быть не должно. Поиск расходящихся занятий - один индексный запрос, который сам соединяет `Booking` и
+  `GroupSession` (`GroupParticipantsSyncService.sessionsBehind`): исключение из правила владения таблицами.
 - `BookingBefore` и `BookingAfter` получают `groupSessionId`, `partySize`, `fromWaitlist`: подписчики
   записей решают по ним, не читая базу.
 
@@ -936,18 +940,21 @@ export function buildLines(input: {
   только для записей с `groupSessionId`: «Йогу 17 декабря в 19:00 проведёт Олег. Ждём вас». Для индивидуальных записей смена
   мастера по-прежнему без сообщения.
 - **Автозапись.** Тип `WAITLIST_ENROLLED`: «Освободилось место: вы записаны на йогу 17 декабря в 19:00. Не получится прийти - отмените по ссылке {link}».
-  Канал: SMS, без SMS - письмо, без него - только статус по ссылке. Решает `BookingNoticeSender` по
-  `after.fromWaitlist` события создания.
+  Канал: SMS, без SMS - письмо, без него - только статус по ссылке. Тип выбирает `noticeFor` по записи:
+  `fromWaitlist` и `createdByUserId === null`. `BookingNoticeScheduler` по `origin: WAITLIST` события создания шлёт
+  его сразу, без окна отмены. Запись гостя из листа сотрудником вне очереди клиент получает как обычную запись
+  (`CREATED`), и `ClientBookingResponseDto.fromWaitlist` у неё `false`: флаг только у автозаписи.
 - `BookingClientNoticeType` получает `STAFF_CHANGED` и `WAITLIST_ENROLLED`; тексты по умолчанию - в
-  `sms-default-texts.ts`, письма - шаблоны `booking-staff-changed`, `booking-waitlist-enrolled`.
+  `sms-default-texts.ts`; письма - статусы `STAFF_CHANGED`, `WAITLIST_ENROLLED` и `SESSION_CANCELLED` шаблона
+  `booking-status-changed`.
 - Упорядоченность: оба новых типа - разница между `known*` и текущим состоянием, поэтому порядок событий не
   важен (тест 13.2). У существующих notice `knownStaffIds = null`.
 - Новые `SmsMessageKind`, переключатели в `sms-event-settings.constants.ts` и редактируемые тексты для
   `STAFF_CHANGED`, `WAITLIST_ENROLLED`, `SERIES_CHANGED`, `SERIES_ENROLLED`, как у остальных сообщений записи.
 - **Серия - одно сообщение.** `BookingClientNotice` хранится по записи, склеить в нём несколько записей
   нельзя. Поэтому:
-  - события записей с актором `GROUP_SYNC` (синхронизация по правке серии), созданные постоянной записью или
-    генератором и отменённые выпиской `BookingNoticeSender` не отправляет, а только сдвигает `known*` к текущему состоянию. Следующая разница
+  - события записей с `origin` `SERIES` (синхронизация по правке серии) и `SERIES_MEMBER` (созданные постоянной
+    записью или генератором и отменённые выпиской) `BookingNoticeScheduler` не планирует, а только сдвигает `known*` к текущему состоянию. Следующая разница
     считается от него, повторов нет;
   - сообщение уровня серии шлёт `GroupSeriesNoticeSender` по `group-series.changed` и `group-series.enrolled`:
     одно каждому клиенту с активными записями в задетых занятиях, inbox по `(operationId, clientId)`.
@@ -962,8 +969,8 @@ export function buildLines(input: {
 - `StaffNotificationKind.WAITLIST_ENROLLED`, тема `NEW`: «Иван Петров - из листа ожидания на йогу 17 декабря, 19:00».
   Определение `waitlist-enrolled.definition.ts`, аудитория как у новой записи (тренер и «все записи филиала»).
 - Новая онлайн-запись на занятие - обычный `BOOKING_CREATED`.
-- `colleagueBookingChange` получает фильтр `when`: события с актором `GROUP_SYNC` и создание автозаписью его не
-  вызывают. Иначе тренер получил бы колокольчик на каждого участника при правке занятия, а автозапись дала
+- `colleagueBookingChange` получает фильтр `when`: события записей с любым `origin` (`SESSION`, `SERIES`,
+  `SERIES_MEMBER`, `WAITLIST`) его не вызывают. Иначе тренер получил бы колокольчик на каждого участника при правке занятия, а автозапись дала
   бы два колокольчика.
 
 ## 9. Календарь и кабинетные чтения
@@ -975,7 +982,7 @@ export function buildLines(input: {
   `partySize` («Анна · 2 чел.»): поле `partySize` в `CalendarEventItemDto`.
 - Календарь собирает `CalendarViewFacade` (`calendar/api/calendar-view.facade.ts`, `CalendarApiModule`): занятия
   через `group-session-occupancy` вместе с местами (`BookingOccupancyService.seatsTaken`) и числом в листе
-  ожидания (`group-session-occupancy.waitlistCounts`), одним запросом на диапазон каждое. Тест числа
+  ожидания (`group-session-occupancy.waiting`), одним запросом на диапазон каждое. Тест числа
   запросов (13.4).
 - Блокировка времени поверх занятия предупреждает так же, как поверх записи (`blockConflicts`): «На это время есть
   5 занятий». Блокировка филиала на праздник - способ студии закрыть день (план 03, 4.2); занятия она не отменяет,
@@ -1030,7 +1037,7 @@ export function buildLines(input: {
 | Восстановление участника | абонементы → занятие → запись | 1 |
 | Отмена участника | абонементы → запись (занятие не нужно: места только освобождаются) | 1 |
 | Встать в лист ожидания | ключ запроса → занятие → телефон | 1 |
-| Синхронизация участника (`syncToSession`) | абонементы записи → занятие → запись, без «мастер + день» | 1 на запись |
+| Синхронизация участника (`GroupParticipantsSyncService`) | абонементы записи → занятие → запись, без «мастер + день» | 1 на запись |
 | Автозапись | как создание участника | 1 на запись листа |
 | Синхронизация участников | абонементы записи → занятие → запись | 1 на запись |
 | Создание занятий | «тренер + день» по тренеру и дате | 1 |
@@ -1152,8 +1159,8 @@ export function buildLines(input: {
 
 | Подписчик | События |
 | --- | --- |
-| `GroupParticipantsSync` | changed TIME, changed STAFF, cancelled - в любом порядке итог: записи отменены, время и тренер последние |
-| `WaitlistEnrollment` | две отмены участников + рост мест: ровно столько автозаписей, сколько мест, по очереди листа |
+| `GroupParticipantsSubscriber` | changed TIME, changed STAFF, cancelled - в любом порядке итог: записи отменены, время и тренер последние |
+| `WaitlistEnrollmentSubscriber` | две отмены участников + рост мест: ровно столько автозаписей, сколько мест, по очереди листа |
 | `PayrollEarningsSubscriber` (занятие) | завершение участников + отмена одного + смена тренера: одна строка у нового тренера с последним числом пришедших |
 | `BookingNoticeSender` | смена тренера + перенос + отмена: гость получает только отмену |
 | `BookingNoticeSender` | автозапись + отмена участником: «записаны», затем «отменена», без повторов |

@@ -72,7 +72,7 @@ export class GroupParticipantsController {
   @ApiNotFoundResponse({ description: 'Booking not found' })
   @ApiConflictResponse({
     description:
-      'GROUP_SESSION_FULL { seats, taken } without allowOverbook; BOOKING_NOT_IN_GROUP_SESSION; GROUP_SESSION_CLOSED: the session was cancelled; BOOKING_CONCURRENT_UPDATE',
+      'GROUP_SESSION_FULL { seats, taken, heldForWaitlist } without allowOverbook; BOOKING_NOT_IN_GROUP_SESSION; GROUP_SESSION_CLOSED: the session was cancelled; BOOKING_CONCURRENT_UPDATE',
   })
   @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])
   @Put(':id/seats')
@@ -127,7 +127,7 @@ export class GroupParticipantsController {
   })
   @ApiConflictResponse({
     description:
-      'GROUP_SESSION_FULL { seats, taken } without allowOverbook; GROUP_SESSION_OTHER_SERVICE; GROUP_SESSION_CLOSED; BOOKING_GROUP_CLIENT_EXISTS: the client is in that session already; GROUP_SESSION_CONCURRENT_UPDATE; BOOKING_NOT_IN_GROUP_SESSION; BOOKING_CONCURRENT_UPDATE',
+      'GROUP_SESSION_FULL { seats, taken, heldForWaitlist } without allowOverbook; GROUP_SESSION_OTHER_SERVICE; GROUP_SESSION_CLOSED; BOOKING_GROUP_CLIENT_EXISTS: the client is in that session already; GROUP_SESSION_CONCURRENT_UPDATE; BOOKING_NOT_IN_GROUP_SESSION; BOOKING_CONCURRENT_UPDATE',
   })
   @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])
   @Post(':id/move-to-session')

@@ -21,8 +21,9 @@
 - **Часы филиала** читает и пишет `LocationHoursService` (`location/hours`), а не `LocationService.workingHours`. У
   часов свой кэш `LOCATION_HOURS`; закрытые даты - `LocationHoursService.closedDates`.
 - **«Филиал принимает запись»** - `LocationOpennessService` в `booking-channels`, а не `LocationReadinessService` в
-  `OccupancyModule`: правило читает смены, услуги и часы, занятий в нём пока нет. Экран запуска берёт «есть часы с
-  сегодня» у `LocationHoursService.hasHoursFrom`.
+  `OccupancyModule`: правило читает смены, услуги, часы и будущие занятия (`GroupSessionOccupancyService`). «Филиал
+  работает» - одно правило `hasWork` (`booking-channels/rules/location-open.ts`) и для публикации, и для экрана
+  запуска: тот берёт блокер публикации, «есть часы» и «есть занятия» у `LocationOpennessService.launchFacts`.
 - **Обрезка уборки** концом смены - в `CalendarFacade.lineEnds` (по сменам исполнителя), правило `lineInterval` -
   в `calendar/rules`, а не в `bookings/rules`.
 - **Cron «график заканчивается»** оставил свой запрос к `staff` с фильтром людей (`StaffScope.PEOPLE`) и не перешёл на
@@ -497,7 +498,7 @@ effectiveShifts(locationId, staffIds, from, to, opts?: { tx?; fresh? }): Promise
 | `CalendarAvailabilityService.findUnavailableSlot` (проверка под блокировкой) | свежие смены в транзакции | `effectiveShifts({ tx, fresh: true })` |
 | `WorkingTimeService` → занятость, дашборд, неделя, отчёт сотрудников, аналитика цен | смены по датам | `WorkShift` минус блокировки; список исполнителей берётся по `scope`, а не из найденных смен (`working-time.service.ts:37-48`), иначе ресурс без своих смен выпадет |
 | `calendar-view-builder` + `CalendarCalculator.computeViewAndClosedTime` | `StaffShift[]` | `WorkShift[]`; закрытое время ресурса - вне часов |
-| `BookingChannelPublishService` | `hasShiftsFrom` | `LocationReadinessService.hasWorkFrom(locationId, today)`: смена человека, или ресурс с услугой при часах филиала, или будущее занятие `SCHEDULED`. Одно правило и для публикации, и для «Запуска филиала» (план 07, раздел 6); живёт в `OccupancyModule`, который видит и Staff, и занятия |
+| `BookingChannelPublishService` | `hasShiftsFrom` | `LocationOpennessService` с правилом `hasWork`: смена исполнителя, или ресурс с услугой при часах филиала, или будущее занятие `SCHEDULED`. Одно правило и для публикации, и для «Запуска филиала» (план 07, раздел 6; `launchFacts`) |
 | `location-setup` | `lastShiftDate` | `setupFacts` (раздел 3.4) |
 | `price-week-map.service.ts` | минимум и максимум смен | `WorkShift`; `endMinute` без `|| 1440` |
 | `staff-schedule-ending.cron`, `endingSchedules`, `listScheduleFlags` | смены людей, cron читает `prisma.staff` сам | cron переходит на `endingSchedules`; все три - `PEOPLE` |

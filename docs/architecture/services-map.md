@@ -1,6 +1,6 @@
 # Карта компонентов
 
-Актуализировано 2026-12-18. Начинай с публичного API домена, затем переходи к исполнителю конкретной операции. Экспортируемые провайдеры перечислены в соответствующем NestJS-модуле; расположение файла само по себе не делает его публичным.
+Актуализировано 2026-12-20. Начинай с публичного API домена, затем переходи к исполнителю конкретной операции. Экспортируемые провайдеры перечислены в соответствующем NestJS-модуле; расположение файла само по себе не делает его публичным.
 
 ## Бронирования и календарь
 
@@ -29,6 +29,24 @@
 | CalendarViewFacade | Сборка HTTP-представления календаря с данными бронирований через публичные API. |
 
 Подробности: [booking-write-flows.md](./booking-write-flows.md).
+
+## Групповые занятия
+
+`GroupSessionsModule` владеет занятиями, сериями, постоянными участниками и листом ожидания; записи участников - в
+bookings. План: [companies-groups-tech](../companies-groups-tech.md), контракт: [group-sessions-api](../group-sessions-api.md).
+
+| Компонент | Ответственность |
+| --- | --- |
+| [GroupSessionsFacade](../../src/modules/group-sessions/group-sessions.facade.ts) | Занятие для записи и по id, онлайн-список и список для переноса, данные для зарплаты, блокировка мест (`lockForSeats`, шаг 3a), свободные места, занятия, которые требуют внимания. |
+| [GroupSeriesFacade](../../src/modules/group-sessions/group-series.facade.ts) | Серия и её постоянные участники: вступление, выход, удержание участника на время записи, занятия серии (`sessionsFrom`, `sessionIds`), открытие занятий после записи участников, серия для сообщений клиенту. |
+| [GroupWaitlistFacade](../../src/modules/group-sessions/group-waitlist.facade.ts) | Лист ожидания: вступление, очередь, закрытие записи листа; отсечка автозаписи (`isOpen`, `openUntil`). |
+| GroupSessionOccupancyService | `GroupSessionOccupancyModule`, только чтение: время, которое держат занятия (`listHeld`), занятия для календаря (`listScheduled`), гости в листе (`waiting`), филиалы с будущими занятиями (`locationIdsWithUpcoming`), число будущих занятий филиала. |
+| GroupSessionCreateService / GroupSessionUpdateService / GroupSessionCancelService | Создание, правка и отмена занятий («только это» и «это и следующие»), с проверкой занятости тренера и событиями занятия. |
+| GroupSeriesGenerator / GroupSessionsCron | Новые занятия серий наперёд и событие `group-series.extended`. |
+| GroupParticipantsSubscriber / GroupParticipantsSyncService / GroupParticipantsCron | bookings: приводят активные записи занятия к его состоянию (время, тренер, отмена), записывают постоянных участников на новые занятия (`GroupSeriesFillService`); почасовая сверка - `warn` на каждое исправление. |
+| GroupSeatsService / GroupParticipantService / GroupSeriesEnrollmentService | bookings: места под блокировкой занятия, места и перенос участника, постоянная запись и выписка. |
+| WaitlistEnrollmentSubscriber / WaitlistEnrollmentService / GroupWaitlistJoinService | bookings: автозапись первого в листе, когда освобождаются места; вступление гостя в лист. |
+| GroupSessionWindowService / PublicGroupSessionsService / WaitlistGuestService | bookings: окно занятия в кабинете, публичное расписание по дням, страница гостя листа ожидания. |
 
 ## Заказы, склад и зарплата
 
@@ -78,7 +96,7 @@
 | StaffCreationService | `staff`: создание карточек - человек или несколько ресурсов с номерами («Пул 4», «Пул 5»), услуги нового ресурса по умолчанию, назначение новой услуги ресурсов всем ресурсам филиала (`assignAllResources`). |
 | StaffSeatsService | `staff`: места тарифа - активные карточки с услугами, проверка лимита при первой услуге. |
 | LocationHoursService | `location/hours`: неделя и особые часы филиала (таблицы `LocationHoursDay`, `LocationHoursOverride`), свой кэш `LOCATION_HOURS`, часы по датам (`byDate`), закрытые даты (`closedDates`), «есть часы с сегодня» (`hasHoursFrom`). |
-| LocationOpennessService | `booking-channels`: одно правило «филиал принимает запись» (смена человека с сегодня или ресурс с услугой при часах филиала) для публикации, списков филиалов сети и экрана запуска. |
+| LocationOpennessService | `booking-channels`: одно правило «филиал принимает запись» для публикации, списков филиалов сети и экрана запуска. «Филиал работает» - правило `hasWork`: смена исполнителя с сегодня, ресурс с услугой при часах филиала или будущее занятие; экран запуска берёт ответ у `launchFacts`. |
 | StaffStatusImpactService | `staff-insights`: что сделают деактивация, удаление и активация сотрудника. Только чтение; историю каждого домена отдаёт его владелец: `StaffBookingHistoryService` (bookings), `PayrollFacade.staffHasHistory`, `StaffSalesHistoryService` (orders), `LoyaltySellerHistoryService`, `ReviewsFacade.staffHasReviews`. |
 | StaffPerformanceService | `staff-insights`: показатели мастера по R9 редизайна - выручка (его услуги в завершённых визитах + товары, где он продавец), визиты, клиенты, повторные клиенты, сравнение с прошлым периодом. Визиты считает `BookingsAggregatesService.staffPerformance`, товары - `OrdersAggregatesService.productSalesByStaff`; без фильтра мастеров отдаёт и выручку «Без мастера», вместе со строками она равна выручке `AnalyticsRevenueService`. Одно определение для карточек сотрудников и аналитики «Мастера». |
 | ResourceInsightsService | `staff-insights`: загрузка и выручка ресурсов за период (`GET staff-insights/resources`). Загрузку считает `OccupancyReadService` со `scope: RESOURCES`, выручку и визиты - `ResourceAggregatesService` (строки вида RESOURCE, группировка по `bi."staffId"`). Выгрузка - `ResourceExportFactory` по образцу отчётов аналитики (`reportSheetFile`, лист «Отчёт»: период и блок «Ресурсы»), данные - `ResourceInsightsService.report`. |
@@ -95,7 +113,7 @@
 | ProductsService | Товары, категории и настройки товаров по филиалам. |
 | AnalyticsOverviewService / AnalyticsWeekService / AnalyticsDataSinceService / AnalyticsRevenueService / FinanceSummaryService / LocationLoyaltyAnalyticsService | `dashboard`: обзор, неделя, первый день с данными, выручка по видам, деньги по способам, сертификаты, абонементы и бонусы филиала. |
 | OverviewAttentionService | Сводит доступные пункты внимания через публичные API доменов. |
-| LocationSetupService | Экран запуска филиала: шаги до первой записи, страница записи и рекомендации с решениями. Выполненное берётся из данных. |
+| LocationSetupService | Экран запуска филиала: шаги до первой записи, страница записи и рекомендации с решениями. Выполненное берётся из данных; «филиал работает» и блокер публикации - у `LocationOpennessService.launchFacts`. |
 | DashboardRangeService / DashboardMetricFactory / DashboardBucketFactory | Период и список филиалов отчёта (с первого дня данных), метрики с ростом и календарные интервалы без обращений к БД. |
 | BookingsAggregatesService / OrdersAggregatesService | Read models аналитики принадлежащих им доменов. |
 | AuditService / AuditRenderer | Хранение/чтение аудита и локализованное представление событий. |

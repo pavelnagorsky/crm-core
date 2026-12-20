@@ -9,11 +9,14 @@ import {
   Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../database/database.service.js';
+import { ACTIVE_LOCATION_WHERE } from '../../shared/database/active-business.where.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../shared/time/time.utils.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
+import { SeriesForNotice } from './interfaces/series-for-notice.interface.js';
 import { SeriesMemberInput } from './interfaces/series-member-input.interface.js';
+import { SessionStartRange } from './interfaces/session-start-range.interface.js';
 import { GroupSessionEventsService } from './services/events/group-session-events.service.js';
 
 type Tx = Prisma.TransactionClient;
@@ -31,6 +34,40 @@ export class GroupSeriesFacade {
 
   findSeries(seriesId: string): Promise<GroupSeries | null> {
     return this.db.groupSeries.findUnique({ where: { id: seriesId } });
+  }
+
+  /** The series with its service and staff names; null for an unknown one or one of a deleted location. */
+  async findForNotice(seriesId: string): Promise<SeriesForNotice | null> {
+    const row = await this.db.groupSeries.findFirst({
+      where: { id: seriesId, location: ACTIVE_LOCATION_WHERE },
+      select: {
+        locationId: true,
+        weekdays: true,
+        startMinute: true,
+        endsOn: true,
+        service: { select: { title: true } },
+        staff: { select: { name: true } },
+      },
+    });
+    if (!row) return null;
+    const { service, staff, ...series } = row;
+    return { ...series, serviceTitle: service.title, staffName: staff.name };
+  }
+
+  /**
+   * Ids of the sessions of a series that start in `startAt`, any status. Pass `tx` inside a
+   * transaction that holds locks.
+   */
+  async sessionIds(
+    seriesId: string,
+    startAt: SessionStartRange,
+    tx: Tx = this.db,
+  ): Promise<string[]> {
+    const rows = await tx.groupSession.findMany({
+      where: { seriesId, startAt },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
   }
 
   /**

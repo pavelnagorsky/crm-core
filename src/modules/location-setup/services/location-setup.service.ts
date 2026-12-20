@@ -7,8 +7,6 @@ import { BookingPublishBlocker } from '../../booking-channels/enums/booking-publ
 import { BookingPagesService } from '../../booking-channels/services/booking-pages.service.js';
 import { LocationOpennessService } from '../../booking-channels/services/location-openness.service.js';
 import { ClientsService } from '../../clients/services/clients.service.js';
-import { GroupSessionOccupancyService } from '../../group-sessions/services/read/group-session-occupancy.service.js';
-import { LocationHoursService } from '../../location/hours/services/location-hours.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { LoyaltyTemplatesFacade } from '../../loyalty/loyalty-templates.facade.js';
 import { PayrollFacade } from '../../payroll/payroll.facade.js';
@@ -38,7 +36,6 @@ export class LocationSetupService {
   constructor(
     private readonly db: DatabaseService,
     private readonly locations: LocationService,
-    private readonly hours: LocationHoursService,
     private readonly staff: StaffService,
     private readonly catalog: ServiceCatalogFacade,
     private readonly bookingPages: BookingPagesService,
@@ -49,7 +46,6 @@ export class LocationSetupService {
     private readonly payroll: PayrollFacade,
     private readonly access: AccessService,
     private readonly sms: SmsConnectionFacade,
-    private readonly groupSessions: GroupSessionOccupancyService,
   ) {}
 
   async read(
@@ -64,7 +60,7 @@ export class LocationSetupService {
       staff,
       services,
       setupPage,
-      blockers,
+      openness,
       dismissed,
       clientsImport,
       teamAccess,
@@ -72,13 +68,11 @@ export class LocationSetupService {
       loyalty,
       payroll,
       sms,
-      hasHours,
-      withSessions,
     ] = await Promise.all([
       this.staff.setupFacts(locationId, today),
       this.catalog.mediaCounts(locationId),
       this.bookingPages.forSetup(locationId),
-      this.openness.publishBlockers([locationId]),
+      this.openness.launchFacts(locationId),
       this.dismissedRecommendations(brandId, locationId),
       this.clients.importSummary(brandId),
       this.access.hasAcceptedInvitation(brandId),
@@ -86,8 +80,6 @@ export class LocationSetupService {
       this.loyaltyTemplates.hasAnyTemplate(brandId),
       this.payroll.hasCompensationPlans(locationId),
       includeSms ? this.sms.health(locationId) : Promise.resolve(null),
-      this.hours.hasHoursFrom(locationId, today),
-      this.groupSessions.locationIdsWithUpcoming([locationId], now),
     ]);
     const page = setupPage?.page ?? null;
     const steps = {
@@ -97,8 +89,8 @@ export class LocationSetupService {
       scheduleUntil: staff.people.lastShiftDate,
       resourceCount: staff.resources.activeCount,
       resourcesWithServicesCount: staff.resources.withServicesCount,
-      hasHours,
-      hasUpcomingSessions: withSessions.has(locationId),
+      hasHours: openness?.hasHours ?? false,
+      hasUpcomingSessions: openness?.hasUpcomingSessions ?? false,
     };
     const done: Partial<Record<SetupRecommendation, boolean>> = {
       ...(sms
@@ -131,7 +123,10 @@ export class LocationSetupService {
     return {
       launchedAt:
         (
-          await this.launchedAt(locationId, isLaunchReady(steps))
+          await this.launchedAt(
+            locationId,
+            isLaunchReady(steps, openness?.hasWork ?? false),
+          )
         )?.toISOString() ?? null,
       steps,
       bookingPage:
@@ -142,8 +137,8 @@ export class LocationSetupService {
               scope: page.scope,
               path: setupPage.path,
               status: page.status,
-              publishBlocker: blockers.has(locationId)
-                ? blockers.get(locationId)!
+              publishBlocker: openness
+                ? openness.publishBlocker
                 : BookingPublishBlocker.CLOSED,
             }
           : null,

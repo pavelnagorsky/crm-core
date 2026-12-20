@@ -8,7 +8,6 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { ClassifiedTraffic } from '../../../booking-traffic/interfaces/classified-traffic.interface.js';
 import { ClientsService } from '../../../clients/services/clients.service.js';
 import { GroupWaitlistFacade } from '../../../group-sessions/group-waitlist.facade.js';
-import { isWaitlistOpen } from '../../../group-sessions/rules/waitlist.rules.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { BookingCommands } from '../../booking-commands.js';
 import { BookingChannel } from '../../enums/booking-channel.enum.js';
@@ -100,7 +99,11 @@ export class GroupWaitlistJoinService {
         if (session.locationId !== locationId) throw this.notFound();
         await this.seats.assertOpen(session, true, tx);
         if (
-          !isWaitlistOpen(session, settings.waitlistCutoffMinutes, new Date())
+          !this.waitlists.isOpen(
+            session,
+            settings.waitlistCutoffMinutes,
+            new Date(),
+          )
         )
           throw new AppException(
             ErrorCode.WAITLIST_CLOSED,

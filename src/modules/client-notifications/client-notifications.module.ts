@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { BookingPageLinksModule } from '../booking-channels/booking-page-links.module.js';
 import { BookingClientTokenModule } from '../bookings/booking-client-token.module.js';
 import { JobQueueModule } from '../../shared/queue/job-queue.module.js';
+import { GroupSessionsModule } from '../group-sessions/group-sessions.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { ReviewsModule } from '../reviews/reviews.module.js';
@@ -55,6 +56,7 @@ import { GroupSeriesNoticeSender } from './subscribers/group-series-notice-sende
     BookingClientTokenModule,
     JobQueueModule,
     BookingPageLinksModule,
+    GroupSessionsModule,
   ],
   controllers: [ClientNotificationsController],
   providers: [

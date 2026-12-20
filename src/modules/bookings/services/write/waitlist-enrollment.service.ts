@@ -10,7 +10,6 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
 import { GroupWaitlistFacade } from '../../../group-sessions/group-waitlist.facade.js';
-import { isWaitlistOpen } from '../../../group-sessions/rules/waitlist.rules.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { BookingCommands } from '../../booking-commands.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
@@ -126,7 +125,7 @@ export class WaitlistEnrollmentService {
         tx,
         session.locationId,
       );
-      if (!isWaitlistOpen(session, waitlistCutoffMinutes, new Date()))
+      if (!this.waitlists.isOpen(session, waitlistCutoffMinutes, new Date()))
         return null;
       const first = await this.waitlists.first(tx, sessionId);
       if (!first) return null;

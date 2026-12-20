@@ -7,15 +7,19 @@ import { LocationService } from '../../location/services/location.service.js';
 import { ServiceCatalogFacade } from '../../services/catalog/service-catalog.facade.js';
 import { StaffService } from '../../staff/services/staff.service.js';
 import { BookingPublishBlocker } from '../enums/booking-publish-blocker.enum.js';
+import { LocationLaunchFacts } from '../interfaces/location-launch-facts.interface.js';
 import { LocationOpennessFacts } from '../interfaces/location-openness-facts.interface.js';
-import { isLocationOpen, publishBlocker } from '../rules/location-open.js';
+import {
+  hasWork,
+  isLocationOpen,
+  publishBlocker,
+} from '../rules/location-open.js';
 
 /**
  * Whether guests can book locations online now (docs/booking-network-tech.md, 2.2): publishing, the
  * location lists of network channels and the launch screen read this one rule. A few queries for any
- * number of locations; no cache.
- * A location works when someone has a shift from today on, a bookable resource has location hours, or a group
- * session is ahead: a studio with classes only has no shifts.
+ * number of locations; no cache. Whether a location works is the one rule `hasWork` (docs/companies-groups-tech.md,
+ * 4.2), for publishing and «Запуск филиала» alike.
  */
 @Injectable()
 export class LocationOpennessService {
@@ -41,6 +45,18 @@ export class LocationOpennessService {
   ): Promise<Map<string, BookingPublishBlocker | null>> {
     const facts = await this.facts(locationIds);
     return new Map([...facts].map(([id, item]) => [id, publishBlocker(item)]));
+  }
+
+  /** The launch screen of an active location: its blocker and its work by the same rule; null for a deleted one. */
+  async launchFacts(locationId: string): Promise<LocationLaunchFacts | null> {
+    const facts = (await this.facts([locationId])).get(locationId);
+    if (!facts) return null;
+    return {
+      publishBlocker: publishBlocker(facts),
+      hasWork: hasWork(facts.work),
+      hasHours: facts.work.hasHours,
+      hasUpcomingSessions: facts.work.hasUpcomingSessions,
+    };
   }
 
   private async facts(
@@ -70,10 +86,12 @@ export class LocationOpennessService {
         {
           closed: location.bookingVisibility === BookingVisibility.PRIVATE,
           hasBookableServices: bookable.has(location.id),
-          hasWork:
-            withShifts.has(location.id) ||
-            withSessions.has(location.id) ||
-            (withResources.has(location.id) && withHours.has(location.id)),
+          work: {
+            hasShifts: withShifts.has(location.id),
+            hasBookableResources: withResources.has(location.id),
+            hasHours: withHours.has(location.id),
+            hasUpcomingSessions: withSessions.has(location.id),
+          },
         },
       ]),
     );

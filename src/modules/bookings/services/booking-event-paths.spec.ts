@@ -131,6 +131,7 @@ describe('Every bookings path publishes an event', () => {
           {} as never,
           events,
           new BookingStatusStepWriter(),
+          {} as never,
         );
         const client = {
           id: 'client',

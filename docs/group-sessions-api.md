@@ -142,7 +142,7 @@ GroupSessionWindowDto {
 `bundleId`, `staffId`, `staffAssignments`, своими длительностью и временем (400 `BOOKING_SELECTION_CONFLICT`).
 Групповая услуга без `groupSessionId` - 400 `GROUP_SERVICE_NEEDS_SESSION`. `allowOverbook` (только кабинет) - записать
 сверх мест после 409 `GROUP_SESSION_FULL`. Другие ошибки: 404 `GROUP_SESSION_NOT_FOUND`, 409 `GROUP_SESSION_CLOSED`,
-`GROUP_SESSION_FULL { seats, taken }`, `BOOKING_GROUP_CLIENT_EXISTS`, `GROUP_SESSION_CONCURRENT_UPDATE`. Список записей
+`GROUP_SESSION_FULL { seats, taken, heldForWaitlist }`, `BOOKING_GROUP_CLIENT_EXISTS`, `GROUP_SESSION_CONCURRENT_UPDATE`. Список записей
 `GET bookings` фильтруется по `groupSessionId`.
 
 ### 3.4 Места, перенос, массовые действия
@@ -151,7 +151,7 @@ GroupSessionWindowDto {
 
 | Запрос | Что делает |
 | --- | --- |
-| `PUT bookings/:id/seats` `{ seats: 1..50, allowOverbook?, expectedVersion }` | Меняет места записи в её занятии, цена пересчитывается за новое число мест, своя цена сбрасывается. 400 `BOOKING_PARTY_NOT_ALLOWED` (больше, чем позволяет услуга), `BOOKING_REPRICE_COMPLETED` (отменённая, неявка или завершённая по абонементу). 409 `GROUP_SESSION_FULL { seats, taken }` без `allowOverbook`, `BOOKING_NOT_IN_GROUP_SESSION`, `GROUP_SESSION_CLOSED`, `BOOKING_CONCURRENT_UPDATE`. |
+| `PUT bookings/:id/seats` `{ seats: 1..50, allowOverbook?, expectedVersion }` | Меняет места записи в её занятии, цена пересчитывается за новое число мест, своя цена сбрасывается. 400 `BOOKING_PARTY_NOT_ALLOWED` (больше, чем позволяет услуга), `BOOKING_REPRICE_COMPLETED` (отменённая, неявка или завершённая по абонементу). 409 `GROUP_SESSION_FULL { seats, taken, heldForWaitlist }` без `allowOverbook`, `BOOKING_NOT_IN_GROUP_SESSION`, `GROUP_SESSION_CLOSED`, `BOOKING_CONCURRENT_UPDATE`. |
 | `GET bookings/:id/move-sessions?from&to` | Занятия, куда можно перенести запись: запланированные занятия той же услуги в местные дни `from..to` (до 62 дней), полные тоже, без занятия самой записи. Элемент `{ id, staffId, staffName, startAt, endAt, seats, seatsTaken }`, по времени начала. Права как у переноса. 409 `BOOKING_NOT_IN_GROUP_SESSION`. |
 | `POST bookings/:id/move-to-session` `{ groupSessionId, allowOverbook?, expectedVersion }` | Переносит запись на другое занятие той же услуги: время и тренер из занятия, цена остаётся. 400 `BOOKING_STATUS_BEFORE_START` (завершённая запись на занятие, которое не началось), `BOOKING_REPRICE_COMPLETED`. 404 `GROUP_SESSION_NOT_FOUND`. 409 `GROUP_SESSION_FULL`, `GROUP_SESSION_OTHER_SERVICE`, `GROUP_SESSION_CLOSED`, `BOOKING_GROUP_CLIENT_EXISTS`, `GROUP_SESSION_CONCURRENT_UPDATE`, `BOOKING_NOT_IN_GROUP_SESSION`, `BOOKING_CONCURRENT_UPDATE`. |
 | `POST bookings/complete` `{ bookingIds }` | «Все пришли»: до 200 записей. Каждая - свой шаг; отказ попадает в `skipped` с причиной и не останавливает остальных. Ответ `{ done: string[], skipped: { id, reason }[] }`, `reason` - код ошибки, `NOT_FOUND` или `FORBIDDEN`. |
@@ -173,7 +173,7 @@ GroupSessionWindowDto {
   `BOOKING_ALREADY_CANCELLED` (запись раньше отменена). `byAbonement` - место идёт по абонементу.
   Ошибки: 400 `BOOKING_CLIENT_CONTACTS_REQUIRED` (без `clientId` нет имени или телефона), `BOOKING_PARTY_NOT_ALLOWED`,
   `GROUP_SERIES_RULE_INVALID` (занятие не в серии); 404 `GROUP_SESSION_NOT_FOUND`, `BOOKING_CLIENT_NOT_FOUND`;
-  409 `GROUP_SESSION_FULL { seats, taken }` (в выбранном занятии нет места, ничего не создано; `allowOverbook` -
+  409 `GROUP_SESSION_FULL { seats, taken, heldForWaitlist }` (в выбранном занятии нет места, ничего не создано; `allowOverbook` -
   записать сверх мест везде), `GROUP_SERIES_MEMBER_EXISTS { partySize }` (клиент уже в группе с другим числом
   мест), `GROUP_SERIES_ENDED`, `GROUP_SESSION_CLOSED`.
 - `POST .../:bookingId/leave-series` - «Выписать из группы». Будущие записи клиента в серии отменяются, начиная с
@@ -244,7 +244,7 @@ GroupSessionWindowDto {
 - `POST public/bookings/me/reschedule` `{ groupSessionId, expectedTotal }` - запись в занятии переезжает на другое
   занятие вместе со всеми местами, `startAt` не читается. Ответ `ClientBookingResponseDto` (`groupSessionId` в нём).
   Ошибки: 403 `BOOKING_CLIENT_ACTION_UNAVAILABLE`; 409 `BOOKING_CLIENT_CHANGE_DEADLINE_PASSED`,
-  `BOOKING_GROUP_PARTICIPANT_LOCKED` (прислан `startAt`, а не `groupSessionId`), `GROUP_SESSION_FULL { seats, taken }`,
+  `BOOKING_GROUP_PARTICIPANT_LOCKED` (прислан `startAt`, а не `groupSessionId`), `GROUP_SESSION_FULL { seats, taken, heldForWaitlist }`,
   `GROUP_SESSION_CLOSED`, `GROUP_SESSION_OTHER_SERVICE`, `GROUP_SESSION_CONCURRENT_UPDATE`,
   `BOOKING_GROUP_CLIENT_EXISTS`, `PRICE_CHANGED` (цена изменилась, подтвердить и повторить с новой суммой).
 - `GET public/bookings/me/available-slots` для записи в занятии - 409 `BOOKING_GROUP_PARTICIPANT_LOCKED`.
@@ -351,7 +351,7 @@ Bearer `waitlist-client-token` (токен из 5.1; не путать с ток
 | `GROUP_SESSION_CLOSED` | 409 | занятие отменено или началось |
 | `GROUP_SESSION_SEATS_BELOW_TAKEN` | 409 | `{ taken, startAt }` - мест меньше, чем занято |
 | `GROUP_SESSION_CONCURRENT_UPDATE` | 409 | занятие изменилось, обновить и повторить |
-| `GROUP_SESSION_FULL` | 409 | `{ seats, taken }` (в кабинете для листа ещё `heldForWaitlist`); повторить с `allowOverbook` можно только в кабинете |
+| `GROUP_SESSION_FULL` | 409 | `{ seats, taken, heldForWaitlist }` всегда: `heldForWaitlist` - свободные места, оставленные листу до отсечки (после неё 0); повторить с `allowOverbook` можно только в кабинете |
 | `GROUP_SESSION_HAS_SEATS` | 409 | `{ seatsLeft }` - в лист нельзя, есть места |
 | `GROUP_SESSION_OTHER_SERVICE` | 409 | перенос на занятие другой услуги |
 | `GROUP_SERIES_ENDED` | 409 | серия завершена |

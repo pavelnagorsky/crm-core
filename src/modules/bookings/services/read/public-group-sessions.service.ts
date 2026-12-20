@@ -9,10 +9,7 @@ import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { publicDatePage } from '../../../calendar/rules/public-date-page.rules.js';
 import { GroupSessionsFacade } from '../../../group-sessions/group-sessions.facade.js';
-import {
-  isWaitlistOpen,
-  waitlistClosesAt,
-} from '../../../group-sessions/rules/waitlist.rules.js';
+import { GroupWaitlistFacade } from '../../../group-sessions/group-waitlist.facade.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { PromotionChannel } from '../../../pricing/engine/enums/promotion-channel.enum.js';
 import { PricingMode } from '../../../pricing/enums/pricing-mode.enum.js';
@@ -22,6 +19,7 @@ import { ClientBookingSlotsRequestDto } from '../../dto/client-booking-slots-req
 import { PublicGroupSessionDaysRequestDto } from '../../dto/public-group-session-days-request.dto.js';
 import { PublicGroupSessionsRequestDto } from '../../dto/public-group-sessions-request.dto.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
+import { GroupSessionFilter } from '../../interfaces/group-session-filter.interface.js';
 import { OpenGroupSession } from '../../interfaces/open-group-session.interface.js';
 import { PublicGroupSessionDate } from '../../interfaces/public-group-session-date.interface.js';
 import { PublicGroupSession } from '../../interfaces/public-group-session.interface.js';
@@ -35,7 +33,6 @@ import { BookingMovePricing } from '../booking-move-pricing.service.js';
 import { SessionSeatsReader } from './session-seats.service.js';
 
 type Settings = Awaited<ReturnType<LocationService['getBookingSettings']>>;
-type Filter = { serviceId?: string; staffId?: string };
 
 /**
  * The online schedule of group sessions (docs/companies-groups-tech.md, 6.5). The reads do not
@@ -49,6 +46,7 @@ export class PublicGroupSessionsService {
     private readonly locations: LocationService,
     private readonly pricing: PricingFacade,
     private readonly movePricing: BookingMovePricing,
+    private readonly waitlists: GroupWaitlistFacade,
   ) {}
 
   /** A page of the schedule, full sessions too, each with the price of one seat. */
@@ -216,7 +214,7 @@ export class PublicGroupSessionsService {
     locationId: string,
     settings: Settings,
     { from, to }: { from: string; to: string },
-    { serviceId, staffId }: Filter,
+    { serviceId, staffId }: GroupSessionFilter,
     now: Date,
   ): Promise<OpenGroupSession[]> {
     const { timezone } = settings;
@@ -237,9 +235,12 @@ export class PublicGroupSessionsService {
         ...session,
         seatsLeft,
         waitlistUntil:
-          seatsLeft === 0 &&
-          isWaitlistOpen(session, settings.waitlistCutoffMinutes, now)
-            ? waitlistClosesAt(session, settings.waitlistCutoffMinutes)
+          seatsLeft === 0
+            ? this.waitlists.openUntil(
+                session,
+                settings.waitlistCutoffMinutes,
+                now,
+              )
             : null,
       };
     });

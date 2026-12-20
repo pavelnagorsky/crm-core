@@ -21,15 +21,15 @@ export const RECOMMENDATION_LEVEL: Record<
 };
 
 /**
- * The steps before the first booking: a service and someone to do it who works - a person with a service and shifts,
- * a resource with a service while the location has hours, or a group session ahead. Rental and classes need no shifts.
+ * The steps before the first booking: a service, and the location works. `hasWork` is the one rule of publishing
+ * and «Запуск филиала» (`LocationOpennessService.launchFacts`, docs/companies-groups-tech.md, 4.2): a shift, a
+ * resource with a service while the location has hours, or a group session ahead.
  */
-export function isLaunchReady(steps: LaunchStepFacts): boolean {
-  if (steps.servicesCount === 0) return false;
-  const peopleWork =
-    steps.staffWithServicesCount > 0 && steps.scheduleUntil !== null;
-  const resourcesWork = steps.resourcesWithServicesCount > 0 && steps.hasHours;
-  return peopleWork || resourcesWork || steps.hasUpcomingSessions;
+export function isLaunchReady(
+  steps: Pick<LaunchStepFacts, 'servicesCount'>,
+  hasWork: boolean,
+): boolean {
+  return steps.servicesCount > 0 && hasWork;
 }
 
 /** Done wins: a recommendation done after a dismissal shows as done. */

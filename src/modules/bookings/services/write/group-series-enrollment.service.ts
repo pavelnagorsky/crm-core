@@ -137,17 +137,17 @@ export class GroupSeriesEnrollmentService {
       actor,
     );
     const now = new Date();
+    const sessionIds = await this.series.sessionIds(
+      seriesId,
+      session.startAt > now ? { gte: session.startAt } : { gt: now },
+    );
     const coming = await this.db.booking.findMany({
       where: {
         locationId,
         clientId,
         deletedAt: null,
         status: { in: [...ACTIVE_BOOKING_STATUSES] },
-        groupSession: {
-          seriesId,
-          startAt:
-            session.startAt > now ? { gte: session.startAt } : { gt: now },
-        },
+        groupSessionId: { in: sessionIds },
       },
       include: bookingWithItemsInclude,
       orderBy: [{ startAt: 'asc' }, { id: 'asc' }],

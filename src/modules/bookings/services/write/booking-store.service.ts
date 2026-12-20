@@ -5,6 +5,7 @@ import { BrandCounterService } from '../../../brand/counters/brand-counter.servi
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
+import { GroupSeriesFacade } from '../../../group-sessions/group-series.facade.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
@@ -33,6 +34,7 @@ export class BookingStore {
     private readonly bookingPayment: BookingPaymentService,
     private readonly events: BookingEventsService,
     private readonly statusSteps: BookingStatusStepWriter,
+    private readonly series: GroupSeriesFacade,
   ) {}
 
   /**
@@ -217,7 +219,7 @@ export class BookingStore {
   /**
    * The system books a permanent member at the usual price while the session before was by an
    * abonement: staff are told once (docs/companies-groups-tech.md, 6.3). A person who enrolls the
-   * client sees it at once.
+   * client sees it at once. The sessions are read through `tx`: the transaction holds their locks.
    */
   private async abonementRanOut(
     tx: Prisma.TransactionClient,
@@ -230,13 +232,19 @@ export class BookingStore {
       booking.items.some((item) => item.abonementAccountId !== null)
     )
       return false;
+    const earlier = await this.series.sessionIds(
+      session.seriesId,
+      { lt: booking.startAt },
+      tx,
+    );
+    if (earlier.length === 0) return false;
     const previous = await tx.booking.findFirst({
       where: {
         clientId: booking.clientId,
         deletedAt: null,
         status: { not: BookingStatus.CANCELLED },
         startAt: { lt: booking.startAt },
-        groupSession: { seriesId: session.seriesId },
+        groupSessionId: { in: earlier },
       },
       select: { items: { select: { abonementAccountId: true } } },
       orderBy: { startAt: 'desc' },

@@ -13,6 +13,7 @@ import { UpdateBookingSeatsDto } from '../../dto/update-booking-seats.dto.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { ParticipantMove } from '../../interfaces/participant-move.interface.js';
+import { SessionParticipantBooking } from '../../interfaces/session-participant-booking.interface.js';
 import {
   assertClientCanManageBooking,
   statusAfterClientMove,
@@ -27,8 +28,6 @@ import { BookingWriteLockService } from '../booking-write-lock.service.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
 import { BookingStatusStepWriter } from './booking-status-step.writer.js';
 import { GroupSeatsService } from './group-seats.service.js';
-
-type Participant = BookingWithItems & { groupSessionId: string };
 
 /** Seats of a participant cannot change once the visit is cancelled or missed. */
 const HELD_STATUSES: readonly BookingStatus[] = [
@@ -203,7 +202,7 @@ export class GroupParticipantService {
 
   private assertHeld(
     booking: BookingWithItems,
-  ): asserts booking is Participant {
+  ): asserts booking is SessionParticipantBooking {
     if (!isSessionParticipant(booking))
       throw new AppException(
         ErrorCode.BOOKING_NOT_IN_GROUP_SESSION,

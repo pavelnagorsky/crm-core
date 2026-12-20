@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
+  GroupSession,
   GroupSessionStatus,
   GroupWaitlistEntry,
   GroupWaitlistStatus,
@@ -11,6 +12,7 @@ import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { WaitlistClose } from './interfaces/waitlist-close.interface.js';
 import { WaitlistJoin } from './interfaces/waitlist-join.interface.js';
+import { isWaitlistOpen, waitlistClosesAt } from './rules/waitlist.rules.js';
 import { GroupSessionEventsService } from './services/events/group-session-events.service.js';
 import { GroupSessionLocks } from './services/write/group-session-locks.service.js';
 
@@ -33,6 +35,26 @@ export class GroupWaitlistFacade {
     private readonly locks: GroupSessionLocks,
     private readonly events: GroupSessionEventsService,
   ) {}
+
+  /** Guests may join the line of the session and the system books them from it. */
+  isOpen(
+    session: Pick<GroupSession, 'startAt' | 'status'>,
+    cutoffMinutes: number,
+    now: Date,
+  ): boolean {
+    return isWaitlistOpen(session, cutoffMinutes, now);
+  }
+
+  /** When the line stops enrolling, while it is open; null once it is closed. */
+  openUntil(
+    session: Pick<GroupSession, 'startAt' | 'status'>,
+    cutoffMinutes: number,
+    now: Date,
+  ): Date | null {
+    return isWaitlistOpen(session, cutoffMinutes, now)
+      ? waitlistClosesAt(session, cutoffMinutes)
+      : null;
+  }
 
   /** 404 WAITLIST_ENTRY_NOT_FOUND for an unknown entry or one of another session. */
   async inSession(

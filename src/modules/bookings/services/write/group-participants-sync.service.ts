@@ -5,6 +5,7 @@ import { withTransactionRetry } from '../../../../shared/database/transaction-re
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
+import { GroupSessionsFacade } from '../../../group-sessions/group-sessions.facade.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
 import { BookingEventOrigin } from '../../enums/booking-event-origin.enum.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
@@ -36,6 +37,7 @@ export class GroupParticipantsSyncService {
 
   constructor(
     private readonly db: DatabaseService,
+    private readonly sessions: GroupSessionsFacade,
     private readonly seats: GroupSeatsService,
     private readonly repricing: BookingRepricingService,
     private readonly write: BookingWriteLockService,
@@ -46,9 +48,7 @@ export class GroupParticipantsSyncService {
 
   /** Returns how many bookings were behind. A booking that fails does not stop the others. */
   async syncSession(sessionId: string): Promise<number> {
-    const session = await this.db.groupSession.findUnique({
-      where: { id: sessionId },
-    });
+    const session = await this.sessions.find(sessionId);
     if (!session) return 0;
     const behind = await this.db.booking.findMany({
       where: this.behind(session),
@@ -72,7 +72,13 @@ export class GroupParticipantsSyncService {
     return behind.length;
   }
 
-  /** Sessions with active bookings that are behind: the hourly check of the events. */
+  /**
+   * Sessions with active bookings that are behind: the hourly check of the events.
+   * Exception to domain ownership (CLAUDE.md): it joins `GroupSession` itself. Plan 8.1
+   * (docs/companies-groups-tech.md) asks for the behind check as one indexed comparison
+   * `Booking.groupSessionVersion <> GroupSession.version`; through the facade it would read every
+   * session with active bookings. Read-only, no lock.
+   */
   async sessionsBehind(): Promise<string[]> {
     const rows = await this.db.$queryRaw<{ id: string }[]>`
       SELECT DISTINCT s."id"
@@ -98,12 +104,13 @@ export class GroupParticipantsSyncService {
   }
 
   private async syncOnce(bookingId: string): Promise<void> {
-    const found = await this.db.booking.findUnique({
+    const old = await this.db.booking.findUnique({
       where: { id: bookingId },
-      include: { ...bookingWithItemsInclude, groupSession: true },
+      include: bookingWithItemsInclude,
     });
-    if (!found?.groupSession) return;
-    const { groupSession: session, ...old } = found;
+    if (!old?.groupSessionId) return;
+    const session = await this.sessions.find(old.groupSessionId);
+    if (!session) return;
     if (old.deletedAt || !ACTIVE_BOOKING_STATUSES.includes(old.status as never))
       return;
     const origin = session.changedWithSeries

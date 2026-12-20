@@ -9,6 +9,7 @@ import { SeatsAvailability } from './interfaces/seats-availability.interface.js'
 import { SessionAttention } from './interfaces/session-attention.interface.js';
 import { SessionForPayroll } from './interfaces/session-for-payroll.interface.js';
 import { SessionForOnline } from './interfaces/session-for-online.interface.js';
+import { SessionWithService } from './interfaces/session-with-service.interface.js';
 import { isWaitlistOpen } from './rules/waitlist.rules.js';
 import { seatsAvailability } from './rules/seats.rules.js';
 import { GroupSessionAttentionService } from './services/read/group-session-attention.service.js';
@@ -37,6 +38,22 @@ export class GroupSessionsFacade {
         HttpStatus.NOT_FOUND,
       );
     return session;
+  }
+
+  /** The session as it is now; null when unknown. Pass `tx` inside a transaction that holds locks. */
+  find(
+    sessionId: string,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<GroupSession | null> {
+    return tx.groupSession.findUnique({ where: { id: sessionId } });
+  }
+
+  /** The session with the title of its service; throws for an unknown one. */
+  findWithService(sessionId: string): Promise<SessionWithService> {
+    return this.db.groupSession.findUniqueOrThrow({
+      where: { id: sessionId },
+      include: { service: { select: { title: true } } },
+    });
   }
 
   /**

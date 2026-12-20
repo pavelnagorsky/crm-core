@@ -23,50 +23,10 @@ const EMPTY_FACTS = {
 };
 
 describe('location setup rules', () => {
-  it('launches only with a service, a staff member with a service and shifts', () => {
-    const ready = {
-      servicesCount: 1,
-      staffWithServicesCount: 1,
-      scheduleUntil: '2026-12-31',
-      resourcesWithServicesCount: 0,
-      hasHours: false,
-      hasUpcomingSessions: false,
-    };
-    expect(isLaunchReady(ready)).toBe(true);
-    expect(isLaunchReady({ ...ready, servicesCount: 0 })).toBe(false);
-    expect(isLaunchReady({ ...ready, staffWithServicesCount: 0 })).toBe(false);
-    expect(isLaunchReady({ ...ready, scheduleUntil: null })).toBe(false);
-  });
-
-  it('launches a rental location without people and shifts: a resource with a service and location hours', () => {
-    const rental = {
-      servicesCount: 1,
-      staffWithServicesCount: 0,
-      scheduleUntil: null,
-      resourcesWithServicesCount: 2,
-      hasHours: true,
-      hasUpcomingSessions: false,
-    };
-    expect(isLaunchReady(rental)).toBe(true);
-    expect(isLaunchReady({ ...rental, hasHours: false })).toBe(false);
-    expect(isLaunchReady({ ...rental, resourcesWithServicesCount: 0 })).toBe(
-      false,
-    );
-  });
-
-  it('launches a studio with classes only: a session ahead replaces shifts', () => {
-    const studio = {
-      servicesCount: 1,
-      staffWithServicesCount: 1,
-      scheduleUntil: null,
-      resourcesWithServicesCount: 0,
-      hasHours: false,
-      hasUpcomingSessions: true,
-    };
-    expect(isLaunchReady(studio)).toBe(true);
-    expect(isLaunchReady({ ...studio, hasUpcomingSessions: false })).toBe(
-      false,
-    );
+  it('launches with a service while the location works', () => {
+    expect(isLaunchReady({ servicesCount: 1 }, true)).toBe(true);
+    expect(isLaunchReady({ servicesCount: 0 }, true)).toBe(false);
+    expect(isLaunchReady({ servicesCount: 1 }, false)).toBe(false);
   });
 
   it('shows a done recommendation as done even when dismissed', () => {
