@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import { DurationMode, ResourceTerm, StaffKind } from '@prisma/client';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { booking } from '../testing/factories/booking.factory.js';
 import { BookingLinkTokenService } from './booking-link-token.service.js';
@@ -14,6 +15,9 @@ function setup(bookingId: string | null = 'b1') {
       addressLine: 'ул. Ленина, 5',
       phone: null,
       brand: { name: 'Локон' },
+      businessType: null,
+      personTerm: null,
+      resourceTerm: ResourceTerm.TABLE,
     }),
   };
   const bookings = {
@@ -98,6 +102,27 @@ describe('BookingLinkTokenService.resolveToken', () => {
     expect(file).toContain('LOCATION:Минск\\, ул. Ленина\\, 5');
     expect(file).toContain('URL:https://klendo.by/v/Ab3dE7k');
     expect(file).toContain('STATUS:CANCELLED');
+  });
+
+  it('names several tables of an hourly service once in the calendar file', async () => {
+    const { service, bookings } = setup();
+    const [line] = booking({ id: 'b1' }).items;
+    const table = {
+      ...line,
+      serviceTitle: 'Пул',
+      serviceDuration: 120,
+      staffKind: StaffKind.RESOURCE,
+      stage: 0,
+      service: { durationMode: DurationMode.RANGE },
+    };
+    bookings.findById.mockResolvedValue(
+      booking({ id: 'b1', items: [table, { ...table, id: 'i2' }] }),
+    );
+    const file = await service.calendarFile(
+      'Ab3dE7k',
+      new Date('2026-09-23T10:00:00Z'),
+    );
+    expect(file).toContain('SUMMARY:Локон: Пул · 2 ч · 2 стола\r\n');
   });
 
   it('answers 404 for the calendar of an unknown code', async () => {

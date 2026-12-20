@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { durationText } from '../../../shared/time/duration-text.js';
-import { peopleText } from '../rules/booking-lines-text.rules.js';
+import {
+  groupLinesForText,
+  peopleText,
+} from '../rules/booking-lines-text.rules.js';
 import {
   BookingStatus as BookingStatusValue,
   CancelledBy,
@@ -47,6 +50,7 @@ import {
   toBookingAfter,
 } from '../utils/booking-after.js';
 import { toBookingBefore } from '../utils/booking-before.js';
+import { withHourly } from '../utils/booking-item-hourly.js';
 
 type Tx = Prisma.TransactionClient;
 type BookingRef = Pick<BookingWithItems, 'id' | 'locationId'>;
@@ -343,13 +347,17 @@ export class BookingEventsService {
     );
   }
 
-  deleted(
+  async deleted(
     tx: Tx,
     old: BookingWithItems,
     actor: AuditActor,
     removedDraftProductItems: Record<string, unknown>[],
     payrollNote: string | null = null,
   ): Promise<void> {
+    const { resource } = await this.locationService.getTerms(
+      old.locationId,
+      tx,
+    );
     return this.publish(
       tx,
       old,
@@ -361,7 +369,11 @@ export class BookingEventsService {
         ...noteOf(payrollNote),
       },
       this.audit(old, AuditEvent.BOOKING_DELETED, AuditActionType.DELETE, {
-        serviceTitles: old.items.map((item) => item.serviceTitle).join(', '),
+        // «Пул · 2 ч · 2 стола».
+        serviceTitles: groupLinesForText(
+          old.items.map(withHourly),
+          resource,
+        ).join(', '),
         removedDraftProductItems,
       }),
     );

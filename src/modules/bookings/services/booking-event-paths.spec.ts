@@ -44,6 +44,7 @@ function recorder() {
       clientChangeNoticeMinutes: 0,
     }),
     getLocale: vi.fn().mockResolvedValue({ timezone: 'UTC', currency: 'BYN' }),
+    getTerms: vi.fn().mockResolvedValue({ resource: {} }),
     getAutomaticProcessingCutoffs: vi
       .fn()
       .mockResolvedValue(new Map([['biz', null]])),

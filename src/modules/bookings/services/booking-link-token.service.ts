@@ -3,11 +3,14 @@ import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { LocationService } from '../../location/services/location.service.js';
+import { locationTerms } from '../../location/terms/rules/location-terms.rules.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 import { bookingCalendarFile } from '../rules/booking-calendar.rules.js';
 import { clientAccessExpiresAt } from '../rules/booking-client.rules.js';
+import { groupLinesForText } from '../rules/booking-lines-text.rules.js';
 import { clientVisitEnd } from '../rules/client-visit-time.rules.js';
+import { withHourly } from '../utils/booking-item-hourly.js';
 import { BookingReadService } from './read/booking-read.service.js';
 import { BookingClientTokenService } from './booking-client-token.service.js';
 
@@ -46,7 +49,10 @@ export class BookingLinkTokenService {
         updatedAt: booking.updatedAt,
         cancelled: booking.status === BookingStatus.CANCELLED,
         salon: profile.brand.name,
-        services: booking.items.map((item) => item.serviceTitle),
+        services: groupLinesForText(
+          booking.items.map(withHourly),
+          locationTerms(profile).resource,
+        ),
         address: address || null,
         phone: profile.phone,
         url,

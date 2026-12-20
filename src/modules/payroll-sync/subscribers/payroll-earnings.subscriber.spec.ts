@@ -44,6 +44,7 @@ function setup() {
   const events = new RecordingPublisher();
   const locations = {
     getLocale: vi.fn().mockResolvedValue({ timezone: 'UTC', currency: 'BYN' }),
+    getTerms: vi.fn().mockResolvedValue({ resource: {} }),
   };
   const bookingEvents = new BookingEventsService(
     events.publisher,

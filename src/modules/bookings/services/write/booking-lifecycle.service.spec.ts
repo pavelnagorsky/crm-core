@@ -49,6 +49,7 @@ function setup() {
     acquireActiveOperationLock: vi.fn().mockResolvedValue(true),
     lockActive: vi.fn(),
     getLocale: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
+    getTerms: vi.fn().mockResolvedValue({ resource: {} }),
   };
   const orders = {
     syncForBooking: vi.fn().mockResolvedValue([]),
