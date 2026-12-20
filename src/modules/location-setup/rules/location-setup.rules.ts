@@ -42,6 +42,7 @@ export function recommendationStatus(
   return SetupRecommendationStatus.OPEN;
 }
 
+/** What guests see on the booking page. Staff photos only where guests book people. */
 export function pageReadiness(facts: PageReadinessFacts): PageReadinessItem[] {
   return [
     item(PageReadinessKey.LOGO, [facts.hasLogo]),
@@ -51,11 +52,15 @@ export function pageReadiness(facts: PageReadinessFacts): PageReadinessItem[] {
       facts.hasCover,
       facts.hasDescription,
     ]),
-    counted(
-      PageReadinessKey.STAFF_PHOTOS,
-      facts.staffWithPhotoCount,
-      facts.staffCount,
-    ),
+    ...(facts.bookablePeople
+      ? [
+          counted(
+            PageReadinessKey.STAFF_PHOTOS,
+            facts.staffWithPhotoCount,
+            facts.staffCount,
+          ),
+        ]
+      : []),
     counted(
       PageReadinessKey.SERVICE_MEDIA,
       facts.servicesWithMediaCount,

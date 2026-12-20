@@ -6,6 +6,8 @@ export interface PageReadinessFacts {
   hasMap: boolean;
   hasCover: boolean;
   hasDescription: boolean;
+  /** Guests book people: a rental location does not show its staff. */
+  bookablePeople: boolean;
   staffCount: number;
   staffWithPhotoCount: number;
   servicesCount: number;

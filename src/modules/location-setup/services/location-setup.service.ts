@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { SmsConnectionStatus } from '@prisma/client';
+import { LocationFeature, SmsConnectionStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AccessService } from '../../access/services/access.service.js';
@@ -155,6 +155,7 @@ export class LocationSetupService {
         hasMap: location.latitude !== null,
         hasCover: Boolean(page?.coverFileId),
         hasDescription: Boolean(page && (page.tagline || page.html)),
+        bookablePeople: location.features.includes(LocationFeature.PEOPLE),
         staffCount: staff.people.activeCount,
         staffWithPhotoCount: staff.people.withPhotoCount,
         servicesCount: services.activeCount,

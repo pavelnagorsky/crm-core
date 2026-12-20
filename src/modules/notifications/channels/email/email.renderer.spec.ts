@@ -396,7 +396,7 @@ describe('EmailRenderer', () => {
       expect(email.html).toContain('Мастер заболел');
       expect(email.html).toContain('+375291234567');
       expect(email.html).not.toContain('Перенести или отменить');
-      expect(email.html).toContain('>Позвонить в салон</a>');
+      expect(email.html).toContain('>Позвонить нам</a>');
     });
 
     it('offers to move or cancel only while the guest can, else opens the booking', () => {
@@ -413,7 +413,7 @@ describe('EmailRenderer', () => {
       expect(locked.html).not.toContain('Перенести или отменить');
       expect(locked.html).toContain('>Открыть запись</a>');
       expect(text(locked.html)).toContain(
-        'Чтобы перенести или отменить запись, свяжитесь с салоном.',
+        'Чтобы перенести или отменить запись, свяжитесь с нами.',
       );
     });
 
@@ -427,7 +427,7 @@ describe('EmailRenderer', () => {
         canChange: true,
       });
       expect(email.html).toContain('Ожидает подтверждения');
-      expect(text(email.html)).toContain('Когда салон его подтвердит');
+      expect(text(email.html)).toContain('Когда подтвердим его');
       expect(email.html).toContain('>Перенести или отменить</a>');
     });
 

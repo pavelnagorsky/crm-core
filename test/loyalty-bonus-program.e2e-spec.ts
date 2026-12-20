@@ -73,7 +73,16 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
     adapter: new PrismaPg({ connectionString: url }),
   });
 
-  afterAll(() => db.$disconnect());
+  // The subscriber reads the clock itself: every case starts at NOW.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+
+  afterAll(async () => {
+    vi.useRealTimers();
+    await db.$disconnect();
+  });
 
   async function inRolledBackTransaction(
     run: (tx: Prisma.TransactionClient) => Promise<void>,
@@ -273,12 +282,16 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
     ...overrides,
   });
 
+  /** Events are read in the order of their time: a later step happens a second later. */
+  const tick = () => vi.setSystemTime(Date.now() + 1000);
+
   /** Delivers the brand's undelivered events to the subscriber, as the relay would. */
   async function deliver(
     tx: Prisma.TransactionClient,
     brandId: string,
     subscriber: BonusEventsSubscriber,
   ) {
+    tick();
     const rows = await tx.domainEvent.findMany({
       where: { brandId, type: BonusProgramUpdated.type, dispatchedAt: null },
       orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
@@ -289,6 +302,7 @@ describe.skipIf(!url)('loyalty bonus program on PostgreSQL', () => {
     });
     for (const row of rows)
       await subscriber.onProgramUpdated(toMessage(row) as never);
+    tick();
   }
 
   const levelEvents = (tx: Prisma.TransactionClient, brandId: string) =>

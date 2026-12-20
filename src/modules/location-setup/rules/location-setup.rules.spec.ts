@@ -15,6 +15,7 @@ const EMPTY_FACTS = {
   hasMap: false,
   hasCover: false,
   hasDescription: false,
+  bookablePeople: true,
   staffCount: 0,
   staffWithPhotoCount: 0,
   servicesCount: 0,
@@ -97,5 +98,15 @@ describe('location setup rules', () => {
       status: PageReadinessStatus.EMPTY,
       total: 0,
     });
+  });
+
+  it('leaves staff photos out where guests do not book people', () => {
+    const keys = pageReadiness({
+      ...EMPTY_FACTS,
+      bookablePeople: false,
+      staffCount: 1,
+    }).map((entry) => entry.key);
+    expect(keys).not.toContain(PageReadinessKey.STAFF_PHOTOS);
+    expect(keys).toContain(PageReadinessKey.SERVICE_MEDIA);
   });
 });

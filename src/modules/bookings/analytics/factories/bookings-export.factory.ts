@@ -88,7 +88,7 @@ export class BookingsExportFactory {
         header: ['Что случилось', 'Записей'],
         rows: [
           ['Отменил клиент', cancellations.byClient],
-          ['Отменил салон', cancellations.bySalon],
+          ['Отменил сотрудник', cancellations.bySalon],
           ['Отменили меньше чем за сутки', cancellations.lateCount],
           ['Не пришли', cancellations.noShow],
         ],
