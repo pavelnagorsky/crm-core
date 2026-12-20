@@ -105,6 +105,14 @@ describe('ClientBookingViewService', () => {
     expect(view.items[0].abonement).toBeNull();
   });
 
+  it('says the seats came from the waitlist', async () => {
+    const { service } = setup();
+    expect((await service.build(booking(), NOW)).fromWaitlist).toBe(false);
+    expect(
+      (await service.build(booking({ fromWaitlist: true }), NOW)).fromWaitlist,
+    ).toBe(true);
+  });
+
   it('shows the certificate code as the guest reads it', async () => {
     const { service } = setup();
     expect(
