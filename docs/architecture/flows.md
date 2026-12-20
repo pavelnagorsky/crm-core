@@ -17,7 +17,7 @@ sequenceDiagram
   participant Selection as BookingSelectionService
   participant Scheduling as BookingSchedulingService
   participant Clients as ClientsService
-  participant Slots as BookingSlotLockService
+  participant Slots as StaffDayLock
   participant Calendar as CalendarFacade
   participant Orders as OrdersFacade
   participant DB as DatabaseService
@@ -71,6 +71,7 @@ flowchart LR
   BookingMutationService --> OrdersFacade
   BookingLifecycleService --> OrdersFacade
   BookingLifecycleService --> BookingStatusStepWriter
+  BookingRescheduleService --> StaffDayLock
   BookingRescheduleService --> BookingSlotLockService
   BookingMutationService --> BookingEventsService
 ```

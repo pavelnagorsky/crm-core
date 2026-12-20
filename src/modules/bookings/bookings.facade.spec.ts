@@ -34,6 +34,7 @@ import { DomainEventPublisher } from '../domain-events/services/domain-event-pub
 import { SYSTEM_ACTOR } from '../domain-events/constants/system-actor.js';
 import { BookingCancelled, BookingCompleted } from './events/booking.events.js';
 import { BookingSlotLockService } from './services/booking-slot-lock.service.js';
+import { StaffDayLock } from '../calendar/services/availability/staff-day-lock.service.js';
 import { BookingWriteLockService } from './services/booking-write-lock.service.js';
 import { BookingCalendarReadService } from './services/read/booking-calendar-read.service.js';
 import { BookingAbonementReleaseService } from './services/write/booking-abonement-release.service.js';
@@ -221,6 +222,7 @@ describe('BookingLifecycleService.completeElapsed', () => {
         BookingEventsService,
         { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: publisher },
+        StaffDayLock,
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -421,6 +423,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         BookingEventsService,
         { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: { publish } },
+        StaffDayLock,
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -547,6 +550,7 @@ describe('BookingsFacade.search', () => {
         BookingEventsService,
         { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
+        StaffDayLock,
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -1228,6 +1232,7 @@ describe('BookingsFacade catalog selection', () => {
         BookingEventsService,
         { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
+        StaffDayLock,
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -1559,6 +1564,7 @@ describe('BookingsFacade.update details and item prices', () => {
         BookingEventsService,
         { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: publisher },
+        StaffDayLock,
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -2181,6 +2187,7 @@ describe('BookingsFacade.update manual interval', () => {
         BookingEventsService,
         { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
+        StaffDayLock,
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -2538,6 +2545,7 @@ describe('BookingsFacade.addProduct', () => {
         BookingEventsService,
         { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: { publish: vi.fn() } },
+        StaffDayLock,
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -2691,6 +2699,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         BookingEventsService,
         { provide: BookingStatusStepWriter, useValue: { write: vi.fn() } },
         { provide: DomainEventPublisher, useValue: publisher },
+        StaffDayLock,
         BookingSlotLockService,
         {
           provide: NotificationsService,
@@ -2810,6 +2819,7 @@ function createMutationService(
     location,
     orders,
     write,
+    new StaffDayLock(),
     slots,
     repricing,
     events,
@@ -2840,7 +2850,7 @@ function createMutationService(
     loyaltyStub(),
     new VisitGuards(
       {} as never,
-      slots,
+      new StaffDayLock(),
       {} as never,
       {} as never,
       bookingClients as never,

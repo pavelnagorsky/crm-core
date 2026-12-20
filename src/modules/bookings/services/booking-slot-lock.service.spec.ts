@@ -39,20 +39,6 @@ describe('BookingSlotLockService', () => {
     );
   });
 
-  it('locks each staff/day once in a stable order regardless of item order', async () => {
-    const service = new BookingSlotLockService({} as never);
-    const firstTx = { $executeRaw: vi.fn() };
-    const secondTx = { $executeRaw: vi.fn() };
-    await service.lockSlots(items, 'UTC', firstTx as never);
-    await service.lockSlots([...items].reverse(), 'UTC', secondTx as never);
-    const keys = firstTx.$executeRaw.mock.calls.map((call) => call[1]);
-    expect(keys).toHaveLength(2);
-    expect(keys[0] < keys[1]).toBe(true);
-    expect(keys).toEqual(
-      secondTx.$executeRaw.mock.calls.map((call) => call[1]),
-    );
-  });
-
   it('refuses a slot the re-check in the open transaction finds taken', async () => {
     const calendar = {
       findUnavailableSlot: vi.fn().mockResolvedValue(items[0]),

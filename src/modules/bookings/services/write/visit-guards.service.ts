@@ -4,6 +4,7 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
 import { hasStaffOverlap } from '../../../calendar/rules/has-staff-overlap.js';
+import { StaffDayLock } from '../../../calendar/services/availability/staff-day-lock.service.js';
 import { ClientsService } from '../../../clients/services/clients.service.js';
 import { PricingFacade } from '../../../pricing/pricing.facade.js';
 import { BookingClientDraft } from '../../interfaces/booking-client-draft.interface.js';
@@ -14,7 +15,6 @@ import { ResolvedBookingClient } from '../../interfaces/resolved-booking-client.
 import { isSelfBookingBlocked } from '../../rules/client-ban.rules.js';
 import { bookingClient } from '../../rules/resolved-booking-client.rules.js';
 import { BookingSchedulingService } from '../booking-scheduling.service.js';
-import { BookingSlotLockService } from '../booking-slot-lock.service.js';
 
 /**
  * The checks of a new visit inside its transaction, in the lock order of CLAUDE.md, after the
@@ -28,7 +28,7 @@ export class VisitGuards {
 
   constructor(
     private readonly pricing: PricingFacade,
-    private readonly slots: BookingSlotLockService,
+    private readonly staffDays: StaffDayLock,
     private readonly calendar: CalendarFacade,
     private readonly scheduling: BookingSchedulingService,
     private readonly clients: ClientsService,
@@ -50,10 +50,10 @@ export class VisitGuards {
     await prepared.holdLimits(tx, scheduled.items);
     const items =
       (await prepared.holdAbonements(tx, scheduled)) ?? scheduled.items;
-    await this.slots.lockSlots(
+    await this.staffDays.lock(
+      tx,
       this.slotsToLock(items, scheduled.anyStaff),
       timezone,
-      tx,
     );
     // Custom time books over the schedule, as a manual interval does on update; one staff
     // member still cannot do two services of this booking at once.

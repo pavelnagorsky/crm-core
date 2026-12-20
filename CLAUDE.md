@@ -118,7 +118,7 @@ Every write transaction takes its locks in this order. It may skip a step, never
 2. Limited promotions of the location (`PricingFacade.lockLimits`, `PriceRule` FOR UPDATE).
 3. Abonement accounts of a booking (`LoyaltyFacade.lockAbonementAccounts`, id order).
 4. The booking row (FOR UPDATE; FOR SHARE in order money operations).
-5. Staff-day slot locks (`BookingSlotLockService`).
+5. Staff-day slot locks (`StaffDayLock`, calendar): visits and group sessions take the same ones.
 6. The phone of an online request (`phone-request-ip`, then `phone-request`).
 7. The order (FOR UPDATE). A sale order (no visit) comes before the loyalty accounts it sold or pays back;
    booking writes never lock a sale order. A new booking or order takes its number here, right before its insert:

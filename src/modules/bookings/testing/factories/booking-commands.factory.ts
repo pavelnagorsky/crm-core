@@ -11,7 +11,7 @@ import { BookingEventsService } from '../../services/booking-events.service.js';
 import { BookingPhoneGuardService } from '../../services/booking-phone-guard.service.js';
 import { BookingSchedulingService } from '../../services/booking-scheduling.service.js';
 import { BookingSelectionService } from '../../services/booking-selection.service.js';
-import { BookingSlotLockService } from '../../services/booking-slot-lock.service.js';
+import { StaffDayLock } from '../../../calendar/services/availability/staff-day-lock.service.js';
 import { PublicBookingRateLimiter } from '../../services/public-booking-rate-limiter.js';
 import { BookingCreatePreparation } from '../../services/write/booking-create-preparation.service.js';
 import { BookingPaymentService } from '../../services/write/booking-payment.service.js';
@@ -88,7 +88,7 @@ export function bookingCommandsOf(deps: {
   );
   const guards = new VisitGuards(
     deps.pricing,
-    new BookingSlotLockService(deps.calendar as CalendarFacade),
+    new StaffDayLock(),
     deps.calendar as CalendarFacade,
     deps.scheduling,
     clients,

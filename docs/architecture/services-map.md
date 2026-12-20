@@ -20,7 +20,7 @@
 | BookingLifecycleService | Статусы, завершение, отмена и удаление с финансовыми последствиями. |
 | BookingStatusStepWriter | Шаг истории статусов в транзакции операции: создание, смена статуса, завершение, отмена. |
 | BookingSummaryReadService | Сводка списка записей: счётчики статусов, суммы, выручка по дням, следующий день и загрузка. |
-| BookingSlotLockService / BookingWriteLockService | Блокировки сотрудников/дней и защита от устаревших изменений. |
+| StaffDayLock (calendar) / BookingSlotLockService / BookingWriteLockService | Блокировка «сотрудник + день», перепроверка времени под ней и защита от устаревших изменений. |
 | BookingHistoryReadService | История клиента по бренду и популярные услуги сотрудников для окна ручной записи; названия комплексов через ServiceCatalogFacade. |
 | [CalendarFacade](../../src/modules/calendar/calendar.facade.ts) | Публичный API календарных событий и доступности. |
 | CalendarAvailabilityService | Загрузка смен/событий и проверка доступности через вычислитель, включая причину недоступности времени (slot-check). |

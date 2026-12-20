@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { customTimeTimingsStub } from '../../testing/custom-time-timings.stub.js';
 import { booking } from '../../testing/factories/booking.factory.js';
 import { BookingSlotLockService } from '../booking-slot-lock.service.js';
+import { StaffDayLock } from '../../../calendar/services/availability/staff-day-lock.service.js';
 import { UpdateBookingDto } from '../../dto/update-booking.dto.js';
 import { BookingRescheduleService } from './booking-reschedule.service.js';
 
@@ -47,6 +48,7 @@ function setup() {
     location as never,
     {} as never,
     { lockUnchangedBooking: vi.fn() } as never,
+    new StaffDayLock(),
     new BookingSlotLockService(calendar as never),
     {} as never,
     {} as never,

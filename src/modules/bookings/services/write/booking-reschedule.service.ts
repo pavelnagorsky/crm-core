@@ -17,6 +17,7 @@ import { UpdateBookingDto } from '../../dto/update-booking.dto.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { BookingMove } from '../../interfaces/booking-move.interface.js';
 import { BookingSlotLockService } from '../booking-slot-lock.service.js';
+import { StaffDayLock } from '../../../calendar/services/availability/staff-day-lock.service.js';
 import { BookingCompositionService } from '../booking-composition.service.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
 import { LineTiming } from '../../../calendar/interfaces/line-timing.interface.js';
@@ -42,6 +43,7 @@ export class BookingRescheduleService {
     private readonly locationService: LocationService,
     private readonly orders: OrdersFacade,
     private readonly write: BookingWriteLockService,
+    private readonly staffDays: StaffDayLock,
     private readonly slots: BookingSlotLockService,
     private readonly repricing: BookingRepricingService,
     private readonly events: BookingEventsService,
@@ -147,7 +149,7 @@ export class BookingRescheduleService {
     const { items, location } = move;
     if (items.some((item) => item.endAt.getTime() > Date.now()))
       await this.locationService.lockActive(tx, old.locationId);
-    await this.slots.lockSlots(items, location.timezone, tx);
+    await this.staffDays.lock(tx, items, location.timezone);
     // Removed services free their time before the added ones are checked against it.
     if (move.removedIds.length > 0)
       await tx.bookingItem.deleteMany({
@@ -244,7 +246,7 @@ export class BookingRescheduleService {
     const { timezone } = await this.locationService.getLocale(
       booking.locationId,
     );
-    await this.slots.lockSlots(booking.items, timezone, tx);
+    await this.staffDays.lock(tx, booking.items, timezone);
     await this.slots.assertSlotsAvailable(
       booking.locationId,
       booking.items,

@@ -12,7 +12,16 @@
 - Мастера гостей: `items[].staffId` в кабинете и `preferredStaffIds` онлайн, без `staffByLine`.
 - `Service.maxPartySize`, онлайн до 6 человек и 24 строк, в кабинете до 30 строк; комплекс на N человек
   (`ServiceBundle.people`) записывается ровно на N.
-- Проверка возможности филиала на ручках (`@RequiresLocationFeature`) перенесена на этап 2.
+- Проверки возможности филиала на ручках (`@RequiresLocationFeature`) в коде ещё нет: она строится вместе с
+  занятиями (раздел 9a).
+
+Сверка с кодом перед этапом 3 (2026-12-20), действует вместо текста ниже:
+
+- `BookingItem.people` уже есть (гости ресурса, цена с доплатой за гостя). У занятия `people` - места, цена строки
+  равна цене места, умноженной на `people` (раздел 7.1). Формулу выбирает `Service.kind`.
+- `BookingItemsWriter` и `staffByLine` не строятся: строки участника строит та же `planLines`.
+- `StaffDayLock` выносится из `BookingSlotLockService` первым коммитом этапа 3.
+- `LocationHoursService.closedDates` уже есть, серия и генератор берут закрытые дни из него.
 
 Продуктовый план: `crm-frontend/docs/verticals-plan/03-pary-i-gruppy.md` (главный) и `docs/group-sessions-plan.md`.
 Здесь только то, как это строить. Продуктовые решения не меняются; вопросы, которые меняют продукт, собраны в

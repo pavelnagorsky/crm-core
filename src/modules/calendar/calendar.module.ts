@@ -8,6 +8,7 @@ import { SlotEngine } from './calculators/slot-engine.js';
 import { CalendarFacade } from './calendar.facade.js';
 import { AvailabilityLoader } from './services/availability/availability-loader.service.js';
 import { CalendarAvailabilityService } from './services/availability/calendar-availability.service.js';
+import { StaffDayLock } from './services/availability/staff-day-lock.service.js';
 import { SlotSelectionService } from './services/availability/slot-selection.service.js';
 import { BlockIntervalService } from './services/events/block-interval.service.js';
 import { CalendarEventService } from './services/events/calendar-event.service.js';
@@ -32,7 +33,8 @@ import { WorkingTimeService } from './services/availability/working-time.service
     BlockIntervalService,
     CalendarViewBuilderService,
     WorkingTimeService,
+    StaffDayLock,
   ],
-  exports: [CalendarFacade],
+  exports: [CalendarFacade, StaffDayLock],
 })
 export class CalendarModule {}

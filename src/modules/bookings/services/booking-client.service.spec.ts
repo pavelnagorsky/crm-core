@@ -37,7 +37,8 @@ function setup() {
       .fn()
       .mockResolvedValue([{ date: '2026-10-29', slots: [{ time: '14:00' }] }]),
   };
-  const slots = { lockSlots: vi.fn(), assertSlotsAvailable: vi.fn() };
+  const staffDays = { lock: vi.fn() };
+  const slots = { assertSlotsAvailable: vi.fn() };
   const write = { lockUnchangedBooking: vi.fn() };
   const tx = {
     booking: {
@@ -75,6 +76,7 @@ function setup() {
     locations as never,
     { repriceBookingDrafts: vi.fn() } as never,
     write as never,
+    staffDays as never,
     slots as never,
     repricing,
     events as never,
@@ -93,6 +95,7 @@ function setup() {
     service,
     old,
     calendar,
+    staffDays,
     slots,
     write,
     tx,
@@ -296,8 +299,8 @@ describe('Client booking changes', () => {
   });
 
   it('rejects a booking that starts while waiting for the slot locks', async () => {
-    const { service, old, slots, tx } = setup();
-    slots.lockSlots.mockImplementation(() => {
+    const { service, old, staffDays, tx } = setup();
+    staffDays.lock.mockImplementation(() => {
       vi.setSystemTime(new Date('2026-10-28T10:00:00Z'));
     });
     await expect(
