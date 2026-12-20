@@ -12,6 +12,7 @@ export const EMAIL_CHIP_TONES: Record<string, EmailChipTone> = {
   'booking-status-changed.CANCELLED': EmailChipTone.ERROR,
   'booking-status-changed.CANCELLED_BY_CLIENT': EmailChipTone.ERROR,
   'booking-status-changed.STAFF_CHANGED': EmailChipTone.INFO,
+  'booking-status-changed.WAITLIST_ENROLLED': EmailChipTone.SUCCESS,
   'booking-status-changed.SESSION_CANCELLED': EmailChipTone.ERROR,
   'group-series.SERIES_ENROLLED': EmailChipTone.SUCCESS,
   'group-series.SERIES_CHANGED': EmailChipTone.INFO,

@@ -86,12 +86,17 @@ export class CalendarViewFacade {
       locationId,
       stretches,
     );
-    const taken = await this.occupancy.sessionSeats(
-      sessions.map((session) => session.id),
-    );
+    const ids = sessions.map((session) => session.id);
+    const [taken, waiting] = await Promise.all([
+      this.occupancy.sessionSeats(ids),
+      this.groupSessions.waiting(ids),
+    ]);
+    const now = new Date();
     return sessions.map((session) => ({
       ...session,
       seatsTaken: taken.get(session.id)?.seats ?? 0,
+      waitlistCount:
+        session.startAt > now ? (waiting.get(session.id)?.entries ?? 0) : 0,
     }));
   }
 

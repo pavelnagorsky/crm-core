@@ -3,6 +3,7 @@ import { ManualCreateBookingDto } from '../dto/manual-create-booking.dto.js';
 import { PublicCreateBookingDto } from '../dto/public-create-booking.dto.js';
 import { BookingTraffic } from './booking-traffic.interface.js';
 import { ResolvedBookingChannel } from './resolved-booking-channel.interface.js';
+import { WaitlistSeat } from './waitlist-seat.interface.js';
 import { VisitPaymentPlan } from './visit-payment-plan.interface.js';
 
 /** What a create request brings besides its body. */
@@ -16,6 +17,8 @@ export interface BookingCreateInput {
   ownStaffId?: string;
   /** Booked as a permanent member of the series of the session. */
   seriesMemberId?: string;
+  /** A guest of the waitlist: the contacts, the channel and the phone check come from the entry. */
+  waitlist?: WaitlistSeat;
   paymentPlan: VisitPaymentPlan | null;
   canOverridePrice: boolean;
   ip: string;

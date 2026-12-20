@@ -9,4 +9,6 @@ export enum BookingEventOrigin {
   SERIES = 'SERIES',
   /** A permanent member joined, left or was booked for a new session of the series. */
   SERIES_MEMBER = 'SERIES_MEMBER',
+  /** The system booked the first guest of the waitlist. */
+  WAITLIST = 'WAITLIST',
 }

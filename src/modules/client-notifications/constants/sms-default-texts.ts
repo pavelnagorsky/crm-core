@@ -40,6 +40,7 @@ export const SMS_BONUS_KINDS: readonly SmsMessageKind[] = [
 export const SMS_SESSION_KINDS: readonly SmsMessageKind[] = [
   SmsMessageKind.SESSION_STAFF_CHANGED,
   SmsMessageKind.SESSION_CANCELLED,
+  SmsMessageKind.WAITLIST_ENROLLED,
 ];
 
 /** Kinds about a series of group sessions: one message for all its bookings (docs/companies-groups-tech.md, 8.3). */
@@ -74,6 +75,8 @@ export const SMS_DEFAULT_TEXTS: Record<SmsTextKind, string> = {
     '{salon}: занятие «{service}» {date} в {time} проведёт {staff}. Ждём вас!',
   [SmsMessageKind.SESSION_CANCELLED]:
     '{salon}: извините, занятие «{service}» {date} в {time} отменено. {reason}',
+  [SmsMessageKind.WAITLIST_ENROLLED]:
+    '{salon}: место освободилось, вы записаны на «{service}» {date} в {time}. Отменить: {link}',
   [SmsMessageKind.SERIES_ENROLLED]:
     '{salon}: вы записаны на «{service}» {days} в {time}, с {date}',
   [SmsMessageKind.SERIES_CHANGED]:

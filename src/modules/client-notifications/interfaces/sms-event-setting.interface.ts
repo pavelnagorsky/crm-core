@@ -12,6 +12,7 @@ export interface SmsEventSetting {
     | 'staffCancelled'
     | 'sessionStaffChanged'
     | 'sessionCancelled'
+    | 'waitlistEnrolled'
     | 'seriesEnrolled'
     | 'seriesChanged'
     | 'seriesEnded'

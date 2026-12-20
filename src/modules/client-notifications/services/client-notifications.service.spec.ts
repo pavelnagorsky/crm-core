@@ -47,6 +47,7 @@ function dto(
       seriesChanged: event(),
       seriesEnded: event(),
       seriesLeft: event(),
+      waitlistEnrolled: event(),
       reviewRequest: event(),
       certificateRedeemed: event(),
       certificateExpiring: event(),

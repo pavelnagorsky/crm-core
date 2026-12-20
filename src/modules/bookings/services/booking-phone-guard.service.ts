@@ -10,6 +10,7 @@ import {
   OPEN_REQUESTS_PER_PHONE,
   REQUESTS_PER_IP_DAY,
 } from '../../phone-verification/constants/phone-verification.constants.js';
+import { GroupWaitlistFacade } from '../../group-sessions/group-waitlist.facade.js';
 import { PhoneRequestLimit } from '../../phone-verification/enums/phone-request-limit.enum.js';
 import { PhoneVerificationService } from '../../phone-verification/services/phone-verification.service.js';
 import { VerifiedPhoneService } from '../../phone-verification/services/verified-phone.service.js';
@@ -23,6 +24,7 @@ export class BookingPhoneGuardService {
     private readonly db: DatabaseService,
     private readonly phones: VerifiedPhoneService,
     private readonly verifications: PhoneVerificationService,
+    private readonly waitlists: GroupWaitlistFacade,
   ) {}
 
   async admit(
@@ -54,17 +56,18 @@ export class BookingPhoneGuardService {
     return { unverified: true, requestIp: ip };
   }
 
-  /** The IP of a request is kept only for its limit. */
+  /** The IP of a request is kept only for its limit; of a waitlist entry too. */
   async clearOldIps(now = new Date()): Promise<number> {
+    const before = new Date(now.getTime() - HISTORY_DAYS * DAY_MS);
     const { count } = await this.db.booking.updateMany({
       where: {
         phoneUnverified: true,
         requestIp: { not: null },
-        createdAt: { lt: new Date(now.getTime() - HISTORY_DAYS * DAY_MS) },
+        createdAt: { lt: before },
       },
       data: { requestIp: null },
     });
-    return count;
+    return count + (await this.waitlists.clearIpsBefore(before));
   }
 
   private async assertLimits(
@@ -76,6 +79,10 @@ export class BookingPhoneGuardService {
     await AdvisoryLock.xact(tx, 'phone-request-ip', ip);
     await AdvisoryLock.xact(tx, 'phone-request', phone);
     const now = new Date();
+    const waiting = await this.waitlists.countUnverified(tx, {
+      phone,
+      waitingAt: now,
+    });
     const open = await tx.booking.count({
       where: {
         phoneUnverified: true,
@@ -85,16 +92,22 @@ export class BookingPhoneGuardService {
         startAt: { gt: now },
       },
     });
-    if (open >= OPEN_REQUESTS_PER_PHONE)
+    if (open + waiting >= OPEN_REQUESTS_PER_PHONE)
       throw this.limit(PhoneRequestLimit.PHONE);
+    const since = new Date(now.getTime() - DAY_MS);
+    const waitingFromIp = await this.waitlists.countUnverified(tx, {
+      requestIp: ip,
+      since,
+    });
     const fromIp = await tx.booking.count({
       where: {
         phoneUnverified: true,
         requestIp: ip,
-        createdAt: { gt: new Date(now.getTime() - DAY_MS) },
+        createdAt: { gt: since },
       },
     });
-    if (fromIp >= REQUESTS_PER_IP_DAY) throw this.limit(PhoneRequestLimit.IP);
+    if (fromIp + waitingFromIp >= REQUESTS_PER_IP_DAY)
+      throw this.limit(PhoneRequestLimit.IP);
   }
 
   private limit(reason: PhoneRequestLimit): AppException {

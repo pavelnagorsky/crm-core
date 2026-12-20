@@ -1039,6 +1039,8 @@ model Location {
   advanceBookingWindowDays      Int                          @default(90)
   slotIntervalMinutes           Int                          @default(30)
   minimumBookingNoticeMinutes   Int                          @default(0)
+  /// How long before a group session its waitlist stops enrolling guests; then free seats are open to everyone. CHECK 0..1440.
+  waitlistCutoffMinutes         Int                          @default(120)
   bookingVisibility             BookingVisibility            @default(PUBLIC)
   isBookingConfirmationRequired Boolean                      @default(true)
   /// Guests may move and cancel the booking themselves (link, success screen); off: only through the salon.
@@ -1111,6 +1113,7 @@ model Location {
   launch                     LocationLaunch?
   setupDismissals            SetupDismissal[]
   groupSessions              GroupSession[]
+  groupWaitlist              GroupWaitlistEntry[]
   groupSeries                GroupSeries[]
 
   @@unique([brandId, bookingSlug])
@@ -2880,7 +2883,10 @@ model Booking {
   groupSessionId      String?
   /// Version of the session the lines were last brought to (docs/companies-groups-tech.md, 8.1).
   groupSessionVersion Int?
+  /// Booked from the waitlist of the session.
+  fromWaitlist        Boolean              @default(false)
   groupSession        GroupSession?        @relation(fields: [groupSessionId], references: [id], onDelete: NoAction)
+  waitlistEntry       GroupWaitlistEntry?
   // Raw SQL: Booking_group_session_idx (groupSessionId) WHERE groupSessionId IS NOT NULL AND deletedAt IS NULL;
   // Booking_group_client_uq UNIQUE (groupSessionId, clientId) over occupying bookings with a client.
 
@@ -2972,6 +2978,8 @@ enum BookingClientNoticeType {
   CANCELLED
   /// Another person leads the group session, at the same time.
   STAFF_CHANGED
+  /// The first message about a booking made from the waitlist.
+  WAITLIST_ENROLLED
 }
 
 // Client SMS through the salon's own SMS service account (docs/client-notifications-api.md).
@@ -3003,6 +3011,8 @@ enum SmsMessageKind {
   SERIES_CHANGED
   SERIES_ENDED
   SERIES_LEFT
+  /// Seats were freed and the guest of the waitlist is booked.
+  WAITLIST_ENROLLED
   CERTIFICATE_LINK
   CERTIFICATE_REDEEMED
   CERTIFICATE_EXPIRING
@@ -3150,6 +3160,9 @@ model LocationClientNotifications {
   textSeriesEnded          String?  @db.VarChar(300)
   smsSeriesLeft            Boolean  @default(false)
   textSeriesLeft           String?  @db.VarChar(300)
+  /// On by default: the guest is booked without being asked and must hear of it.
+  smsWaitlistEnrolled      Boolean  @default(false)
+  textWaitlistEnrolled     String?  @db.VarChar(300)
   updatedAt                DateTime @updatedAt
 
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
@@ -3188,6 +3201,8 @@ enum StaffNotificationKind {
   ABONEMENTS_EXPIRING
   /// The abonement of a permanent member ran out: the next sessions are at the usual price.
   MEMBER_ABONEMENT_ENDED
+  /// A guest of the waitlist was booked for a group session by the system.
+  WAITLIST_ENROLLED
 }
 
 /// Rows of the «Мои» settings: CANCELLED covers BOOKING_CANCELLED and BOOKING_UNASSIGNED.
@@ -4723,12 +4738,13 @@ model GroupSession {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
-  location Location       @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  service  Service        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  staff    Staff          @relation(fields: [staffId], references: [id], onDelete: Restrict)
-  series   GroupSeries?   @relation(fields: [seriesId], references: [id], onDelete: Restrict)
+  location Location             @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  service  Service              @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  staff    Staff                @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  series   GroupSeries?         @relation(fields: [seriesId], references: [id], onDelete: Restrict)
   bookings Booking[]
   earnings StaffEarning[]
+  waitlist GroupWaitlistEntry[]
 
   // Raw SQL: GroupSession_public_idx (locationId, startAt) WHERE status = 'SCHEDULED'.
   @@unique([seriesId, seriesDate])
@@ -4736,6 +4752,62 @@ model GroupSession {
   @@index([staffId, endAt])
   @@index([seriesId, startAt])
   @@index([serviceId, startAt])
+}
+
+enum GroupWaitlistStatus {
+  WAITING
+  /// Booked from the list, by the system or by staff.
+  ENROLLED
+  /// The guest left by the link.
+  LEFT
+  /// Staff took the guest off the list.
+  REMOVED
+  /// The system could not book the guest; the next one was taken.
+  FAILED
+}
+
+/// A guest waiting for seats of a full class (docs/companies-groups-tech.md, 6.6): booked by the system in strict order.
+/// Entries of past classes stay WAITING, are never shown and are deleted 30 days after the class.
+model GroupWaitlistEntry {
+  id         String              @id @default(uuid())
+  sessionId  String
+  locationId String
+  firstName  String              @db.VarChar(100)
+  lastName   String              @db.VarChar(100)
+  /// Normalized, as Booking.clientPhone.
+  phone      String              @db.VarChar(30)
+  email      String?             @db.VarChar(254)
+  /// People enrolled only together. CHECK 1..20.
+  seats      Int                 @db.SmallInt
+  status     GroupWaitlistStatus @default(WAITING)
+  /// Error code of FAILED.
+  failReason String?             @db.VarChar(64)
+  bookingId  String?             @unique
+
+  /// Joined without the SMS code: the booking is a request, as an online one.
+  phoneUnverified Boolean @default(false)
+  /// Only for the limit of requests without the code, cleared as on bookings.
+  requestIp       String? @db.VarChar(64)
+  /// The guest proved the phone when joining: the booking may go by their abonement.
+  byAbonement     Boolean @default(false)
+
+  channel             BookingChannel
+  bookingPageId       String?
+  bookingWidgetId     String?
+  trafficSource       TrafficSource
+  trafficSourceDetail String?        @db.VarChar(64)
+  idempotencyKey      String         @db.VarChar(36)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  session  GroupSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  location Location     @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  booking  Booking?     @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  // Raw SQL: GroupWaitlistEntry_waiting_phone_uq UNIQUE (sessionId, phone) WHERE status = 'WAITING'.
+  @@unique([locationId, idempotencyKey])
+  @@index([sessionId, status, createdAt])
 }
 
 /// The rule of repeating classes; every class keeps its own time, staff member and seats.

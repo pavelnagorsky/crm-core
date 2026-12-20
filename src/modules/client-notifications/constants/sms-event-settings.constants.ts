@@ -52,6 +52,12 @@ export const SMS_EVENT_SETTINGS: readonly SmsEventSetting[] = [
     text: 'textSessionCancelled',
   },
   {
+    key: 'waitlistEnrolled',
+    kind: SmsMessageKind.WAITLIST_ENROLLED,
+    toggle: 'smsWaitlistEnrolled',
+    text: 'textWaitlistEnrolled',
+  },
+  {
     key: 'seriesEnrolled',
     kind: SmsMessageKind.SERIES_ENROLLED,
     toggle: 'smsSeriesEnrolled',

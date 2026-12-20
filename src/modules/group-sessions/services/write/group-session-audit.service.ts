@@ -30,7 +30,7 @@ export class GroupSessionAudit {
       {
         following: series !== null,
         changes: [
-          ...(await this.sessionChanges(session, plan, timezone)),
+          ...(await this.sessionChanges(tx, session, plan, timezone)),
           ...ruleChanges(series, plan),
         ],
       },
@@ -54,6 +54,7 @@ export class GroupSessionAudit {
 
   /** What changed in the session itself, or in the first one that does. */
   private async sessionChanges(
+    tx: Tx,
     session: GroupSession,
     plan: SessionEditPlan,
     timezone: string,
@@ -63,7 +64,10 @@ export class GroupSessionAudit {
       plan.changed[0];
     if (!first) return [];
     const { session: before, next } = first;
-    const names = await this.staff.namesByIds([before.staffId, next.staffId]);
+    const names = await this.staff.namesByIds(
+      [before.staffId, next.staffId],
+      tx,
+    );
     const time = (item: { startAt: Date; endAt: Date }) =>
       [item.startAt, item.endAt]
         .map((instant) =>

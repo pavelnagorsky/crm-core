@@ -5,6 +5,8 @@ import { LocationModule } from '../location/location.module.js';
 import { ServiceCatalogModule } from '../services/catalog/service-catalog.module.js';
 import { StaffModule } from '../staff/staff.module.js';
 import { GroupSeriesFacade } from './group-series.facade.js';
+import { GroupWaitlistFacade } from './group-waitlist.facade.js';
+import { GroupWaitlistRetention } from './services/write/group-waitlist-retention.service.js';
 import { GroupSessionsFacade } from './group-sessions.facade.js';
 import { GroupSessionsController } from './controllers/group-sessions.controller.js';
 import { GroupSessionsCron } from './jobs/group-sessions.cron.js';
@@ -52,9 +54,11 @@ import { GroupSessionUpdateService } from './services/write/group-session-update
     GroupSessionAttentionService,
     GroupSeriesGenerator,
     GroupSessionsCron,
+    GroupWaitlistRetention,
     GroupSessionsFacade,
     GroupSeriesFacade,
+    GroupWaitlistFacade,
   ],
-  exports: [GroupSessionsFacade, GroupSeriesFacade],
+  exports: [GroupSessionsFacade, GroupSeriesFacade, GroupWaitlistFacade],
 })
 export class GroupSessionsModule {}

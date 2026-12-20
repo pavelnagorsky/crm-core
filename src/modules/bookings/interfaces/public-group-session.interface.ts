@@ -15,4 +15,6 @@ export interface PublicGroupSession {
   promotionId: string | null;
   /** Seats a guest may take; 0 - the session is full. */
   seatsLeft: number;
+  /** A full session takes guests into its waitlist until then; null otherwise. */
+  waitlistUntil: Date | null;
 }

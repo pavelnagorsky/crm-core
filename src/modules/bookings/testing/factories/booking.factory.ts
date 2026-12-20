@@ -1,4 +1,9 @@
-import { BookingChannel, BookingItem, BookingStatus, DurationMode } from '@prisma/client';
+import {
+  BookingChannel,
+  BookingItem,
+  BookingStatus,
+  DurationMode,
+} from '@prisma/client';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { BookingFixtureOptions } from '../interfaces/booking-fixture-options.interface.js';
 import { bookingItemPrices } from './booking-item-prices.factory.js';
@@ -63,6 +68,7 @@ export function booking(options: BookingFixtureOptions = {}): BookingWithItems {
     partySize: 1,
     bundleId: null,
     groupSessionId: null,
+    fromWaitlist: false,
     groupSessionVersion: null,
     clientFirstName: 'A',
     clientLastName: 'B',

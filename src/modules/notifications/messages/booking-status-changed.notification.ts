@@ -17,7 +17,9 @@ export type BookingStatusChangedStatus =
   /** Another person leads the group session, at the same time. */
   | 'STAFF_CHANGED'
   /** The group session was cancelled with everybody in it. */
-  | 'SESSION_CANCELLED';
+  | 'SESSION_CANCELLED'
+  /** A seat freed up: the system booked the guest from the waitlist. */
+  | 'WAITLIST_ENROLLED';
 
 export class BookingStatusChangedNotification
   extends AbstractNotification

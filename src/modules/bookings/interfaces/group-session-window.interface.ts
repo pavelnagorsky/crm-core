@@ -1,4 +1,4 @@
-import { GroupSeries, GroupSession } from '@prisma/client';
+import { GroupSeries, GroupSession, GroupWaitlistEntry } from '@prisma/client';
 import { SeatsAvailability } from '../../group-sessions/interfaces/seats-availability.interface.js';
 import { GroupSessionParticipant } from './group-session-participant.interface.js';
 
@@ -12,4 +12,8 @@ export interface GroupSessionWindow {
   seatsTaken: number;
   availability: SeatsAvailability;
   participants: GroupSessionParticipant[];
+  /** Guests waiting, in line; empty once the session started. */
+  waitlist: GroupWaitlistEntry[];
+  /** The line stops enrolling then; null when it already did. */
+  waitlistClosesAt: Date | null;
 }

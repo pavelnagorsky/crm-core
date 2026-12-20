@@ -10,6 +10,7 @@ export const STAFF_SMS_KIND_LABELS: Record<SmsMessageKind, string> = {
   [SmsMessageKind.STAFF_CANCELLED]: 'отмена записи',
   [SmsMessageKind.SESSION_STAFF_CHANGED]: 'замена на занятии',
   [SmsMessageKind.SESSION_CANCELLED]: 'отмена занятия',
+  [SmsMessageKind.WAITLIST_ENROLLED]: 'запись из листа ожидания',
   [SmsMessageKind.SERIES_ENROLLED]: 'постоянная запись в группу',
   [SmsMessageKind.SERIES_CHANGED]: 'новое расписание группы',
   [SmsMessageKind.SERIES_ENDED]: 'завершение группы',

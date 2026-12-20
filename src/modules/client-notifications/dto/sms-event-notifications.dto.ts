@@ -58,6 +58,13 @@ export class SmsEventNotificationsDto {
   @ApiProperty({
     type: () => SmsEventNotificationDto,
     description:
+      'A seat freed up and the system booked the guest from the waitlist; off by default. Without the SMS an email goes, when the guest left one',
+  })
+  waitlistEnrolled: SmsEventNotificationDto;
+
+  @ApiProperty({
+    type: () => SmsEventNotificationDto,
+    description:
       'The client was taken off a series, one SMS for all the bookings; off by default. The email goes with the staffCancelled switch',
   })
   seriesLeft: SmsEventNotificationDto;

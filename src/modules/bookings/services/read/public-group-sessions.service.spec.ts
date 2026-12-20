@@ -30,6 +30,7 @@ function setup(
   options: {
     listed?: object[];
     taken?: Record<string, number>;
+    waiting?: Record<string, number>;
     settings?: object;
     rules?: PricingRuleEntry[];
   } = {},
@@ -40,26 +41,28 @@ function setup(
     features: ['GROUPS'],
     advanceBookingWindowDays: 14,
     minimumBookingNoticeMinutes: 60,
+    waitlistCutoffMinutes: 120,
     ...options.settings,
   };
   const sessions = {
     listOpened: vi.fn(async () => options.listed ?? []),
-    availability: (row: { seats: number }, taken: number) =>
-      seatsAvailability({
-        seats: row.seats,
-        taken,
-        waiting: 0,
-        cutoffPassed: false,
-      }),
   };
   const occupancy = {
-    sessionSeats: vi.fn(
-      async () =>
+    read: vi.fn(
+      async (rows: { id: string; seats: number }[]) =>
         new Map(
-          Object.entries(options.taken ?? {}).map(([id, seats]) => [
-            id,
-            { seats },
-          ]),
+          rows.map((row) => {
+            const taken = options.taken?.[row.id] ?? 0;
+            return [
+              row.id,
+              seatsAvailability({
+                seats: row.seats,
+                taken,
+                waiting: options.waiting?.[row.id] ?? 0,
+                cutoffPassed: false,
+              }),
+            ];
+          }),
         ),
     ),
   };
@@ -104,7 +107,13 @@ describe('PublicGroupSessionsService', () => {
       listPrice: null,
     });
     expect(days[0].sessions[0].price.toFixed(2)).toBe('25.00');
-    expect(days[1].sessions[0]).toMatchObject({ time: '00:30', seatsLeft: 0 });
+    expect(days[1].sessions[0]).toMatchObject({
+      time: '00:30',
+      seatsLeft: 0,
+      // A full session takes guests into its waitlist until the cutoff.
+      waitlistUntil: new Date('2026-12-11T19:30:00Z'),
+    });
+    expect(days[0].sessions[0].waitlistUntil).toBeNull();
     // The page is whole local days.
     expect(sessions.listOpened).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -142,6 +151,17 @@ describe('PublicGroupSessionsService', () => {
     expect(day.sessions[0].promotionId).toBe('sale');
   });
 
+  it('keeps free seats for the waitlist', async () => {
+    const { service } = setup({
+      listed: [session('a', '2026-12-11T16:00:00Z')],
+      taken: { a: 1 },
+      waiting: { a: 2 },
+    });
+    const [day] = await service.list('location-1', {}, NOW);
+    expect(day.sessions[0]).toMatchObject({ seatsLeft: 0 });
+    expect(day.sessions[0].waitlistUntil).not.toBeNull();
+  });
+
   it('marks a day with only full sessions', async () => {
     const { service } = setup({
       listed: [
@@ -165,7 +185,7 @@ describe('PublicGroupSessionsService', () => {
     });
     await service.list('location-1', {}, NOW);
     expect(sessions.listOpened).toHaveBeenCalledTimes(1);
-    expect(occupancy.sessionSeats).toHaveBeenCalledTimes(1);
+    expect(occupancy.read).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledTimes(1);
   });
 

@@ -22,6 +22,7 @@ function booking(
     clientPhone: '+375291112233',
     notifyClient: true,
     groupSessionId: null,
+    fromWaitlist: false,
     items: [{ staffId: 's1' }],
     ...overrides,
   };
@@ -205,6 +206,41 @@ describe('noticeFor: another person leads the group session', () => {
     expect(noticeFor(known({ staffIds: null }), session(), now)).toBeNull();
     expect(
       noticeFor(known(), session({ notifyClient: false }), now),
+    ).toBeNull();
+  });
+});
+
+describe('noticeFor: booked from the waitlist', () => {
+  it('says a seat freed up', () => {
+    expect(noticeFor(null, booking({ fromWaitlist: true }), now)).toBe(
+      BookingClientNoticeType.WAITLIST_ENROLLED,
+    );
+  });
+
+  it('a request of an unverified phone is an ordinary new booking', () => {
+    expect(
+      noticeFor(
+        null,
+        booking({ fromWaitlist: true, status: BookingStatus.PENDING }),
+        now,
+      ),
+    ).toBe(CREATED);
+  });
+
+  it('silent with «Не уведомлять» or without contacts', () => {
+    expect(
+      noticeFor(
+        null,
+        booking({ fromWaitlist: true, notifyClient: false }),
+        now,
+      ),
+    ).toBeNull();
+    expect(
+      noticeFor(
+        null,
+        booking({ fromWaitlist: true, clientEmail: null, clientPhone: null }),
+        now,
+      ),
     ).toBeNull();
   });
 });

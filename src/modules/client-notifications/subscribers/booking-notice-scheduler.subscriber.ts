@@ -80,10 +80,14 @@ export class BookingNoticeScheduler {
         return;
       }
       if (!event.locationId || !timezone) return;
+      const at = new Date(event.occurredAt);
       await this.notices.planDue(
         tx,
         { id: bookingId, locationId: event.locationId },
-        noticeSendAt(new Date(event.occurredAt), timezone),
+        // Nobody undoes the system's booking from the waitlist, and the session is soon.
+        origin === BookingEventOrigin.WAITLIST
+          ? at
+          : noticeSendAt(at, timezone),
       );
     });
   }

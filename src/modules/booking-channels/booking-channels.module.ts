@@ -16,6 +16,7 @@ import { PublicBookingChannelEventsController } from './controllers/public-booki
 import { PublicBookingChannelsController } from './controllers/public-booking-channels.controller.js';
 import { PublicBookingCreateController } from './controllers/public-booking-create.controller.js';
 import { PublicClientBookingController } from './controllers/public-client-booking.controller.js';
+import { PublicWaitlistController } from './controllers/public-waitlist.controller.js';
 import { ClientBookingChannelService } from './services/client-booking-channel.service.js';
 import { ClientBookingViewService } from './services/client-booking-view.service.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
@@ -64,6 +65,7 @@ import { MailingAvailabilityModule } from '../mailings/availability/mailing-avai
     PublicBookingChannelsController,
     PublicBookingCreateController,
     PublicClientBookingController,
+    PublicWaitlistController,
   ],
   providers: [
     BookingChannelStatsService,

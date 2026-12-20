@@ -1,7 +1,9 @@
 import { BookingChannel, BookingStatus } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
+import { BookingEventOrigin } from '../../bookings/enums/booking-event-origin.enum.js';
 import {
   BookingCancelled,
+  BookingCreated,
   BookingDeleted,
   BookingRescheduled,
 } from '../../bookings/events/booking.events.js';
@@ -24,6 +26,7 @@ function event(
     occurredAt?: Date;
     status?: BookingStatus;
     startAt?: Date;
+    origin?: BookingEventOrigin;
   },
 ) {
   return {
@@ -37,6 +40,7 @@ function event(
     subject: { type: 'BOOKING', id: 'b1', version: options.version },
     data: {
       bookingId: 'b1',
+      ...(options.origin && { origin: options.origin }),
       after: {
         status: options.status ?? BookingStatus.CONFIRMED,
         startAt: (options.startAt ?? START).toISOString(),
@@ -76,6 +80,18 @@ describe('BookingNoticeScheduler', () => {
       sendAt: WINDOW_END.toISOString(),
     });
     expect(due.input.deliverAt).toEqual(WINDOW_END);
+  });
+
+  it('tells a booking from the waitlist at once: nobody undoes it', async () => {
+    const { store, scheduler } = setup();
+    await scheduler.onBookingChanged(
+      event(BookingCreated, {
+        version: 1,
+        role: AuditActorRole.SYSTEM,
+        origin: BookingEventOrigin.WAITLIST,
+      }),
+    );
+    expect(store.rows.get('b1')?.dueAt).toEqual(AT);
   });
 
   it('moves the check forward with each change and never back', async () => {

@@ -183,6 +183,14 @@ export class CalendarEventItemDto {
   seatsTaken: number | null;
 
   @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'Guests in the waitlist of a group session that has not started. Null for other cards.',
+  })
+  waitlistCount: number | null;
+
+  @ApiProperty({
     type: String,
     format: 'uuid',
     nullable: true,
@@ -288,6 +296,7 @@ export class CalendarEventItemDto {
     dto.title = session.serviceTitle;
     dto.seats = session.seats;
     dto.seatsTaken = session.seatsTaken;
+    dto.waitlistCount = session.waitlistCount;
     dto.seriesId = session.seriesId;
     dto.repeating = session.seriesId !== null;
     return dto;
@@ -360,6 +369,7 @@ export class CalendarEventItemDto {
       partySize: 1,
       seats: null,
       seatsTaken: null,
+      waitlistCount: null,
       seriesId: null,
       editable: false,
       repeating: false,

@@ -14,12 +14,15 @@ import { PromoCodeStatus } from '../pricing/engine/enums/promo-code-status.enum.
 import { mergePromoCodeResults } from '../pricing/engine/promo-code-merge.js';
 import { ManualCreateBookingDto } from './dto/manual-create-booking.dto.js';
 import { PublicCreateBookingDto } from './dto/public-create-booking.dto.js';
+import { TrafficSource } from '../booking-traffic/enums/traffic-source.enum.js';
 import { BookingChannel } from './enums/booking-channel.enum.js';
 import { BookingCreateInput } from './interfaces/booking-create-input.interface.js';
 import { BookingCreationRequest } from './interfaces/booking-creation-request.interface.js';
 import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
 import { ManualCreateOptions } from './interfaces/manual-create-options.interface.js';
 import { MemberSeat } from './interfaces/member-seat.interface.js';
+import { WaitlistSeat } from './interfaces/waitlist-seat.interface.js';
+import { WaitlistStaffEnrollment } from './interfaces/waitlist-staff-enrollment.interface.js';
 import { PreparedBookingCreate } from './interfaces/prepared-booking-create.interface.js';
 import { PublicBookingRequestContext } from './interfaces/public-booking-request-context.interface.js';
 import { ResolvedBookingChannel } from './interfaces/resolved-booking-channel.interface.js';
@@ -209,6 +212,58 @@ export class BookingCommands {
   }
 
   /**
+   * A guest of the waitlist booked with the contacts, seats and channel they joined with
+   * (docs/companies-groups-tech.md, 8.2): by the system strictly in turn, or by staff. The entry
+   * becomes ENROLLED in the same transaction, so nobody is booked twice.
+   */
+  async createFromWaitlist(
+    seat: WaitlistSeat,
+    staff: WaitlistStaffEnrollment | null = null,
+  ): Promise<BookingWithItems> {
+    const { entry } = seat;
+    const contacts = {
+      groupSessionId: entry.sessionId,
+      partySize: entry.seats,
+      firstName: entry.firstName,
+      lastName: entry.lastName,
+      phone: entry.phone,
+      ...(entry.email && { email: entry.email }),
+    };
+    const dto = staff
+      ? Object.assign(new ManualCreateBookingDto(), contacts, {
+          allowOverbook: staff.allowOverbook,
+        })
+      : Object.assign(new PublicCreateBookingDto(), contacts);
+    const { booking } = await this.prepareAndWrite(
+      entry.locationId,
+      {
+        attribution: {
+          channel: entry.channel as BookingChannel,
+          bookingPageId: entry.bookingPageId,
+          bookingWidgetId: entry.bookingWidgetId,
+        },
+        traffic: {
+          source: entry.trafficSource as TrafficSource,
+          detail: entry.trafficSourceDetail,
+          touch: null,
+        },
+        actor: staff?.actor ?? null,
+        dto,
+        ownStaffId: staff?.ownStaffId,
+        waitlist: seat,
+        paymentPlan: null,
+        canOverridePrice: false,
+        ip: 'unknown',
+      },
+      null,
+    );
+    this.logger.log(
+      `booking created (waitlist): id=${booking.id} entryId=${entry.id} sessionId=${entry.sessionId} status=${booking.status} by=${staff ? staff.actor.name : 'system'}`,
+    );
+    return booking;
+  }
+
+  /**
    * A group session changed between the preparation and its lock: the request is prepared once
    * more by the session as it is now, then 409 GROUP_SESSION_CONCURRENT_UPDATE.
    */
@@ -286,6 +341,7 @@ export class BookingCommands {
                 : null,
             request,
           });
+          await this.guards.leaveWaitlist(tx, prepared, booking.id);
           return { booking, created: true };
         },
         {
@@ -298,7 +354,7 @@ export class BookingCommands {
   }
 
   /** Plan section 6.2: a blocked brand keeps its page, but takes no online bookings. */
-  private async assertOnlineBookingOpen(locationId: string): Promise<void> {
+  async assertOnlineBookingOpen(locationId: string): Promise<void> {
     const { brandId } = await this.locations.getBookingSettings(locationId);
     if (!(await this.billing.isOnlineBookingOpen(brandId)))
       throw new AppException(

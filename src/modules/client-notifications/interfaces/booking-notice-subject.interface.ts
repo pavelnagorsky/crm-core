@@ -6,5 +6,7 @@ export interface BookingNoticeSubject extends BookingNoticeContact {
   status: BookingStatus;
   notifyClient: boolean;
   groupSessionId: string | null;
+  /** Booked from the waitlist of the group session. */
+  fromWaitlist: boolean;
   items: readonly { staffId: string }[];
 }

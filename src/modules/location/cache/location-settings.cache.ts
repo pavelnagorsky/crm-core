@@ -28,6 +28,7 @@ export const LOCATION_SETTINGS_SELECT = {
   advanceBookingWindowDays: true,
   slotIntervalMinutes: true,
   minimumBookingNoticeMinutes: true,
+  waitlistCutoffMinutes: true,
   bookingVisibility: true,
   isBookingConfirmationRequired: true,
   clientChangesEnabled: true,

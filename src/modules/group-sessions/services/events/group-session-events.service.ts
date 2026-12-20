@@ -4,6 +4,7 @@ import {
   GroupSeries,
   GroupSeriesMember,
   GroupSession,
+  GroupWaitlistEntry,
   Prisma,
 } from '@prisma/client';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
@@ -22,6 +23,7 @@ import {
   GroupSessionCancelled,
   GroupSessionChanged,
   GroupSessionCreated,
+  GroupSessionWaitlistChanged,
 } from '../../events/group-session.events.js';
 import { SeriesOperation } from '../../interfaces/series-operation.interface.js';
 import { toGroupSeriesState } from '../../utils/group-series-state.js';
@@ -91,6 +93,23 @@ export class GroupSessionEventsService {
       },
       audit,
     );
+  }
+
+  async waitlistChanged(
+    tx: Tx,
+    entry: GroupWaitlistEntry,
+    actor: AuditActor,
+  ): Promise<void> {
+    await this.publisher.publish(tx, GroupSessionWaitlistChanged, {
+      locationId: entry.locationId,
+      actor,
+      subject: { type: AuditEntity.GROUP_SESSION, id: entry.sessionId },
+      data: {
+        sessionId: entry.sessionId,
+        entryId: entry.id,
+        status: entry.status,
+      },
+    });
   }
 
   async seriesChanged(

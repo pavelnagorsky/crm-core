@@ -24,6 +24,7 @@ import { DomainEventType } from '../../domain-events/interfaces/domain-event-typ
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { BookingEventOrigin } from '../enums/booking-event-origin.enum.js';
+import { BookingCreatedOrigin } from '../interfaces/booking-created-origin.interface.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
 import { CancellationInitiator } from '../enums/cancellation-initiator.enum.js';
 import {
@@ -75,7 +76,7 @@ export class BookingEventsService {
     actor: AuditActor,
     currency: string,
     bundleTitle: string | null,
-    member?: { abonementRanOut: boolean },
+    { origin, abonementRanOut }: BookingCreatedOrigin = {},
   ): Promise<void> {
     await this.publish(
       tx,
@@ -86,8 +87,8 @@ export class BookingEventsService {
         bookingId: booking.id,
         number: booking.number,
         status: booking.status,
-        ...(member && { origin: BookingEventOrigin.SERIES_MEMBER }),
-        ...(member?.abonementRanOut && { abonementRanOut: true }),
+        ...(origin && { origin }),
+        ...(abonementRanOut && { abonementRanOut: true }),
       },
       this.audit(booking, AuditEvent.BOOKING_CREATED, AuditActionType.CREATE, {
         number: booking.number,

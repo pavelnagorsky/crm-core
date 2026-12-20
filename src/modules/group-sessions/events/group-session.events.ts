@@ -1,3 +1,4 @@
+import { GroupWaitlistStatus } from '@prisma/client';
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
 import { GroupSeriesChangeKind } from '../enums/group-series-change-kind.enum.js';
 import { GroupSessionChangeKind } from '../enums/group-session-change-kind.enum.js';
@@ -26,6 +27,16 @@ export const GroupSessionCancelled = defineDomainEvent<{
   after: GroupSessionState;
   reason: string | null;
 }>('group-session.cancelled');
+
+/**
+ * A guest left the waitlist, was taken off it or could not be booked: the next in line may fit. Does not raise the
+ * version of the session.
+ */
+export const GroupSessionWaitlistChanged = defineDomainEvent<{
+  sessionId: string;
+  entryId: string;
+  status: GroupWaitlistStatus;
+}>('group-session.waitlist-changed');
 
 /** The generator or new weekdays added sessions: the permanent members are to be enrolled. */
 export const GroupSeriesExtended = defineDomainEvent<{

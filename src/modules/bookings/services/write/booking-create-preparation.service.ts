@@ -90,8 +90,10 @@ export class BookingCreatePreparation {
   ): Promise<PreparedBookingCreate> {
     const { attribution, dto, paymentPlan } = input;
     const internal = input.actor !== null;
+    // A guest of the waitlist is booked by the system: the online limits were checked when they joined.
+    const trusted = internal || input.waitlist !== undefined;
     const manual = internal ? (dto as ManualCreateBookingDto) : null;
-    const location = await this.bookableLocation(locationId, internal);
+    const location = await this.bookableLocation(locationId, trusted);
     const session = dto.groupSessionId
       ? await this.sessions.forBooking(locationId, dto.groupSessionId)
       : null;
@@ -113,7 +115,7 @@ export class BookingCreatePreparation {
     const selection = await this.selection.resolveForBooking(
       locationId,
       dto,
-      internal,
+      trusted,
     );
     const isCustomTime = manual?.isCustomTime === true;
     const pricing = await this.openPricing(locationId, input, manual, startAt);
@@ -128,7 +130,8 @@ export class BookingCreatePreparation {
     const scheduled = await this.scheduling.schedule(scheduleRequest);
     // The guest (or the administrator, who sends the total of the dialog) agreed to a total;
     // a price edited meanwhile or another staff member must be confirmed again.
-    const checksTotal = !internal || manual?.expectedTotal != null;
+    const checksTotal =
+      (!internal && !input.waitlist) || manual?.expectedTotal != null;
     const checkTeam = this.teamCheck(input, checksTotal);
     checkTeam(scheduled);
     const envelope = this.envelope(scheduled.items);
@@ -162,6 +165,7 @@ export class BookingCreatePreparation {
       scheduled,
       session: selection.session,
       seriesMemberId: input.seriesMemberId ?? null,
+      waitlist: input.waitlist ?? null,
       allowOverbook: manual?.allowOverbook === true,
       attribution,
       traffic: input.traffic,
@@ -235,7 +239,9 @@ export class BookingCreatePreparation {
     // Abonements are personal: staff see them, a guest only with a token of the booking phone.
     const withAbonements = internal
       ? !anonymous
-      : await this.abonements.phoneTokenMatches(input.phoneToken, dto.phone);
+      : input.waitlist
+        ? input.waitlist.entry.byAbonement
+        : await this.abonements.phoneTokenMatches(input.phoneToken, dto.phone);
     // The booking fixes its prices, so they are read fresh, never from a stale cache. The
     // limits of the promotions they use are re-checked under their lock in the transaction.
     return this.pricing.open(locationId, PricingMode.STORE, {
@@ -461,14 +467,21 @@ export class BookingCreatePreparation {
       admitPhone:
         input.actor !== null
           ? null
-          : (tx) =>
-              this.phoneGuard.admit(
-                tx,
-                locationId,
-                dto.phone.trim(),
-                (dto as PublicCreateBookingDto).phoneVerificationId,
-                input.ip,
-              ),
+          : input.waitlist
+            ? // The phone was checked when the guest joined.
+              () =>
+                Promise.resolve({
+                  unverified: input.waitlist!.entry.phoneUnverified,
+                  requestIp: input.waitlist!.entry.requestIp,
+                })
+            : (tx) =>
+                this.phoneGuard.admit(
+                  tx,
+                  locationId,
+                  dto.phone.trim(),
+                  (dto as PublicCreateBookingDto).phoneVerificationId,
+                  input.ip,
+                ),
     };
   }
 

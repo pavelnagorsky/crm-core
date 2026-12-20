@@ -61,5 +61,7 @@ export function defaultClientNotifications(
     textSeriesEnded: null,
     smsSeriesLeft: false,
     textSeriesLeft: null,
+    smsWaitlistEnrolled: false,
+    textWaitlistEnrolled: null,
   };
 }

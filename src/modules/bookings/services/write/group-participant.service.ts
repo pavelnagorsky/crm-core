@@ -159,7 +159,7 @@ export class GroupParticipantService {
           const session = await this.seats.lockPrepared(tx, target, [
             old.groupSessionId,
           ]);
-          await this.seats.assertOpen(session, byClient);
+          await this.seats.assertOpen(session, byClient, tx);
           await this.seats.assertClientFree(
             tx,
             session.id,

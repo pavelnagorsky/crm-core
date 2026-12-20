@@ -5,4 +5,6 @@ export interface SeatsClaim {
   held: number;
   /** The cabinet confirmed more people than seats. */
   allowOverbook: boolean;
+  /** A guest of the waitlist: the seats kept for the line are theirs too. */
+  fromWaitlist?: boolean;
 }

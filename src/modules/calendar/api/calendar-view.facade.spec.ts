@@ -19,7 +19,10 @@ describe('CalendarViewFacade', () => {
       currency: 'BYN',
     }),
   };
-  const groupSessions = { listScheduled: vi.fn().mockResolvedValue([]) };
+  const groupSessions = {
+    listScheduled: vi.fn().mockResolvedValue([]),
+    waiting: vi.fn().mockResolvedValue(new Map()),
+  };
   const occupancy = { sessionSeats: vi.fn().mockResolvedValue(new Map()) };
   const session = (id: string) => ({
     id,
@@ -80,10 +83,39 @@ describe('CalendarViewFacade', () => {
     expect(calendar.getCalendar).toHaveBeenCalledWith('location-1', dto, {
       bookings: [],
       sessions: [
-        { ...session('full'), seatsTaken: 8 },
-        { ...session('empty'), seatsTaken: 0 },
+        // Past sessions show no waitlist.
+        { ...session('full'), seatsTaken: 8, waitlistCount: 0 },
+        { ...session('empty'), seatsTaken: 0, waitlistCount: 0 },
       ],
     });
+  });
+
+  it('counts the guests waiting for a coming session', async () => {
+    bookings.listForCalendar.mockResolvedValue([]);
+    const coming = {
+      ...session('full'),
+      startAt: new Date(Date.now() + 86_400_000),
+    };
+    groupSessions.listScheduled.mockResolvedValueOnce([coming]);
+    occupancy.sessionSeats.mockResolvedValueOnce(new Map());
+    groupSessions.waiting.mockResolvedValueOnce(
+      new Map([['full', { entries: 3, seats: 4 }]]),
+    );
+    calendar.getCalendar.mockResolvedValue({ events: [] });
+
+    await service.getCalendar('location-1', {
+      from: '2026-10-01',
+      to: '2026-10-02',
+    });
+
+    expect(groupSessions.waiting).toHaveBeenCalledExactlyOnceWith(['full']);
+    expect(calendar.getCalendar).toHaveBeenCalledWith(
+      'location-1',
+      expect.anything(),
+      expect.objectContaining({
+        sessions: [{ ...coming, seatsTaken: 0, waitlistCount: 3 }],
+      }),
+    );
   });
 
   it('a block names the sessions it covers apart from the visits', async () => {

@@ -3,16 +3,20 @@ import { GroupSession, GroupSessionStatus, Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { GroupSessionsFacade } from '../../../group-sessions/group-sessions.facade.js';
+import { GroupWaitlistFacade } from '../../../group-sessions/group-waitlist.facade.js';
+import { isWaitlistOpen } from '../../../group-sessions/rules/waitlist.rules.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { SeatsClaim } from '../../interfaces/seats-claim.interface.js';
+import { WaitlistSeat } from '../../interfaces/waitlist-seat.interface.js';
 import {
   isSameVisit,
   isSessionOpenOnline,
   sessionMinutes,
 } from '../../rules/group-participant.rules.js';
 import { BookingOccupancyService } from '../read/booking-occupancy.service.js';
+import { SessionSeatsReader } from '../read/session-seats.service.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -25,6 +29,8 @@ export class GroupSeatsService {
   constructor(
     private readonly sessions: GroupSessionsFacade,
     private readonly occupancy: BookingOccupancyService,
+    private readonly seatsReader: SessionSeatsReader,
+    private readonly waitlists: GroupWaitlistFacade,
     private readonly locations: LocationService,
     private readonly staff: StaffService,
   ) {}
@@ -53,12 +59,21 @@ export class GroupSeatsService {
     return session;
   }
 
-  /** 409 GROUP_SESSION_CLOSED: cancelled, or for a guest not open online any more. */
-  async assertOpen(session: GroupSession, online: boolean): Promise<void> {
+  /**
+   * 409 GROUP_SESSION_CLOSED: cancelled, or for a guest not open online any more. Pass `tx` inside
+   * a transaction: the window is read in it.
+   */
+  async assertOpen(
+    session: GroupSession,
+    online: boolean,
+    tx?: Tx,
+  ): Promise<void> {
     const open = online
       ? isSessionOpenOnline(
           session,
-          await this.locations.getBookingSettings(session.locationId),
+          tx
+            ? await this.locations.bookingWindowIn(tx, session.locationId)
+            : await this.locations.getBookingSettings(session.locationId),
           new Date(),
         )
       : session.status === GroupSessionStatus.SCHEDULED;
@@ -76,15 +91,57 @@ export class GroupSeatsService {
     claim: SeatsClaim,
   ): Promise<void> {
     if (claim.allowOverbook || claim.seats <= claim.held) return;
-    const bookings = await this.occupancy.sessionSeats([session.id], tx);
-    const taken = bookings.get(session.id)?.seats ?? 0;
-    const { seatsLeft } = this.sessions.availability(session, taken);
-    if (claim.seats - claim.held > seatsLeft)
+    const seats = (await this.seatsReader.read([session], tx)).get(session.id)!;
+    const room = claim.fromWaitlist ? seats.free : seats.seatsLeft;
+    if (claim.seats - claim.held > room)
       throw new AppException(
         ErrorCode.GROUP_SESSION_FULL,
         HttpStatus.CONFLICT,
-        { seats: session.seats, taken },
+        {
+          seats: session.seats,
+          taken: seats.taken,
+          heldForWaitlist: seats.heldForWaitlist,
+        },
       );
+  }
+
+  /**
+   * The guest of the waitlist may get the seats now: still waiting; for the system also the first
+   * in line before the cutoff (409 WAITLIST_CLOSED, WAITLIST_ENTRY_CLOSED); for staff before the
+   * session starts. Under the lock of the session.
+   */
+  async holdWaitlistTurn(
+    tx: Tx,
+    session: GroupSession,
+    { entry, inTurn }: WaitlistSeat,
+  ): Promise<void> {
+    await this.waitlists.assertWaiting(tx, entry.id);
+    const now = new Date();
+    if (!inTurn) {
+      if (session.startAt <= now)
+        throw new AppException(
+          ErrorCode.GROUP_SESSION_CLOSED,
+          HttpStatus.CONFLICT,
+        );
+      return;
+    }
+    const { waitlistCutoffMinutes } = await this.locations.bookingWindowIn(
+      tx,
+      session.locationId,
+    );
+    if (!isWaitlistOpen(session, waitlistCutoffMinutes, now))
+      throw new AppException(ErrorCode.WAITLIST_CLOSED, HttpStatus.CONFLICT);
+    const first = await this.waitlists.first(tx, session.id);
+    if (first?.id !== entry.id)
+      throw new AppException(
+        ErrorCode.WAITLIST_ENTRY_CLOSED,
+        HttpStatus.CONFLICT,
+      );
+  }
+
+  /** The guest got the booking: off the line in the same transaction. */
+  leaveWaitlist(tx: Tx, seat: WaitlistSeat, bookingId: string): Promise<void> {
+    return this.waitlists.enrolled(tx, seat.entry.id, bookingId);
   }
 
   hasClient(tx: Tx, sessionId: string, clientId: string): Promise<boolean> {

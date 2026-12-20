@@ -710,6 +710,7 @@ describe('CalendarFacade.getCalendar', () => {
         endTime: '11:00',
         seats: null,
         seatsTaken: null,
+        waitlistCount: null,
         seriesId: null,
         editable: false,
         repeating: false,

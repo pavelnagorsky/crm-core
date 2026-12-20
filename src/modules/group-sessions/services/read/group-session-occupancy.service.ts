@@ -1,9 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import { GroupSessionStatus, Prisma } from '@prisma/client';
+import {
+  GroupSessionStatus,
+  GroupWaitlistStatus,
+  Prisma,
+} from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { HeldSessionQuery } from '../../interfaces/held-session-query.interface.js';
 import { HeldSession } from '../../interfaces/held-session.interface.js';
 import { ScheduledSession } from '../../interfaces/scheduled-session.interface.js';
+import { SessionWaiting } from '../../interfaces/session-waiting.interface.js';
 import { SessionStretch } from '../../interfaces/session-stretch.interface.js';
 import {
   SCHEDULED_SESSION_SELECT,
@@ -74,6 +79,32 @@ export class GroupSessionOccupancyService {
       select: SCHEDULED_SESSION_SELECT,
     });
     return rows.map(toScheduledSession);
+  }
+
+  /**
+   * Guests waiting for seats of these sessions; a session without them is absent. Pass `tx` under
+   * the lock of the sessions (GroupSessionsFacade.lockForSeats).
+   */
+  async waiting(
+    sessionIds: readonly string[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<Map<string, SessionWaiting>> {
+    if (sessionIds.length === 0) return new Map();
+    const rows = await (tx ?? this.db).groupWaitlistEntry.groupBy({
+      by: ['sessionId'],
+      where: {
+        sessionId: { in: [...sessionIds] },
+        status: GroupWaitlistStatus.WAITING,
+      },
+      _count: { _all: true },
+      _sum: { seats: true },
+    });
+    return new Map(
+      rows.map(({ sessionId, _count, _sum }) => [
+        sessionId,
+        { entries: _count._all, seats: _sum.seats ?? 0 },
+      ]),
+    );
   }
 
   /** Locations among `locationIds` with a scheduled session that has not started yet. */

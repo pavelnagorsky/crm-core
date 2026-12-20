@@ -65,6 +65,14 @@ export class PublicGroupSessionDto {
   })
   seatsLeft: number;
 
+  @ApiProperty({
+    type: Date,
+    nullable: true,
+    description:
+      'A full session takes guests into its waitlist until then: «Если место освободится до 18:30, мы запишем вас сами». Null when it has seats or its waitlist is closed',
+  })
+  waitlistUntil: Date | null;
+
   static fromResult(session: PublicGroupSession): PublicGroupSessionDto {
     const { price, listPrice, promotionId, ...rest } = session;
     return {

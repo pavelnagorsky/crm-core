@@ -22,6 +22,7 @@ function booking(
     clientPhone: '+375291112233',
     notifyClient: true,
     groupSessionId: null,
+    fromWaitlist: false,
     items: [{ staffId: 's1' }],
     ...overrides,
   };

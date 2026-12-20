@@ -38,7 +38,11 @@ export class LocationResponseDto {
   @ApiProperty({ enum: BusinessType, nullable: true })
   businessType: BusinessType | null;
 
-  @ApiProperty({ enum: LocationFeature, enumName: 'LocationFeature', isArray: true })
+  @ApiProperty({
+    enum: LocationFeature,
+    enumName: 'LocationFeature',
+    isArray: true,
+  })
   features: LocationFeature[];
 
   @ApiProperty({
@@ -57,7 +61,10 @@ export class LocationResponseDto {
   })
   resourceTerm: ResourceTerm | null;
 
-  @ApiProperty({ type: () => LocationTermsDto, description: 'The words in effect' })
+  @ApiProperty({
+    type: () => LocationTermsDto,
+    description: 'The words in effect',
+  })
   terms: LocationTermsDto;
 
   @ApiProperty({ type: String, nullable: true })
@@ -117,6 +124,13 @@ export class LocationResponseDto {
 
   @ApiProperty({ type: Number })
   minimumBookingNoticeMinutes: number;
+
+  @ApiProperty({
+    type: Number,
+    description:
+      'How long before a group session its waitlist stops booking guests by itself',
+  })
+  waitlistCutoffMinutes: number;
 
   @ApiProperty({ enum: BookingVisibility })
   bookingVisibility: BookingVisibility;
@@ -205,6 +219,7 @@ export class LocationResponseDto {
     dto.advanceBookingWindowDays = location.advanceBookingWindowDays;
     dto.slotIntervalMinutes = location.slotIntervalMinutes;
     dto.minimumBookingNoticeMinutes = location.minimumBookingNoticeMinutes;
+    dto.waitlistCutoffMinutes = location.waitlistCutoffMinutes;
     dto.bookingVisibility = location.bookingVisibility;
     dto.isBookingConfirmationRequired = location.isBookingConfirmationRequired;
     dto.clientChangesEnabled = location.clientChangesEnabled;

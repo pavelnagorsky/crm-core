@@ -413,9 +413,13 @@ export class StaffService {
     });
   }
 
-  async namesByIds(ids: string[]): Promise<Map<string, string>> {
+  /** Pass `tx` inside a transaction: a write holding locks never waits for a second connection. */
+  async namesByIds(
+    ids: string[],
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<Map<string, string>> {
     if (ids.length === 0) return new Map();
-    const rows = await this.db.staff.findMany({
+    const rows = await tx.staff.findMany({
       where: { location: ACTIVE_LOCATION_WHERE, id: { in: ids } },
       select: { id: true, name: true },
     });

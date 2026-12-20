@@ -39,10 +39,13 @@ export function noticeFor(
   at: Date,
 ): BookingClientNoticeType | null {
   if (now.startAt.getTime() <= at.getTime()) return null;
-  if (!known)
-    return isActive(now.status) && now.notifyClient && canReachClient(now)
-      ? BookingClientNoticeType.CREATED
-      : null;
+  if (!known) {
+    if (!isActive(now.status) || !now.notifyClient || !canReachClient(now))
+      return null;
+    return now.fromWaitlist && now.status === BookingStatus.CONFIRMED
+      ? BookingClientNoticeType.WAITLIST_ENROLLED
+      : BookingClientNoticeType.CREATED;
+  }
   if (!isActive(known.status)) return null;
   if (now.status === BookingStatus.CANCELLED)
     return BookingClientNoticeType.CANCELLED;

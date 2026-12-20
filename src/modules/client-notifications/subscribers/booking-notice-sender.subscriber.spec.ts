@@ -33,6 +33,7 @@ function visit(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     notifyClient: true,
     cancellationReason: null,
     groupSessionId: null,
+    fromWaitlist: false,
     sessionCancelled: false,
     serviceTitle: 'Стрижка',
     staffNames: ['Ольга'],
@@ -277,5 +278,38 @@ describe('BookingNoticeSender: a group session', () => {
       SmsMessageKind.SESSION_STAFF_CHANGED,
     );
     expect(ctx.store.rows.get('b1')?.knownStaffIds).toEqual(['s1']);
+  });
+});
+
+describe('BookingNoticeSender: a seat from the waitlist', () => {
+  const fromWaitlist = visit({
+    channel: BookingChannel.PUBLIC_PAGE,
+    groupSessionId: 'gs1',
+    fromWaitlist: true,
+  });
+
+  it('tells the guest by SMS that a seat freed up, without waiting for the online creation', async () => {
+    const ctx = setup({ booking: fromWaitlist });
+    ctx.sms.queueEvent.mockResolvedValue(true);
+    await ctx.sender.onDue(due(), NOW);
+    expect(ctx.sms.queueEvent).toHaveBeenCalledWith(
+      ctx.store.tx,
+      expect.anything(),
+      SmsMessageKind.WAITLIST_ENROLLED,
+    );
+    expect(ctx.emails.queueStatus).not.toHaveBeenCalled();
+    expect(ctx.emails.queueCreated).not.toHaveBeenCalled();
+    expect(ctx.store.rows.get('b1')?.knownVersion).toBe(5);
+  });
+
+  it('sends the email when the SMS does not go', async () => {
+    const ctx = setup({ booking: fromWaitlist });
+    ctx.sms.queueEvent.mockResolvedValue(false);
+    await ctx.sender.onDue(due(), NOW);
+    expect(ctx.emails.queueStatus).toHaveBeenCalledWith(
+      ctx.store.tx,
+      expect.anything(),
+      'WAITLIST_ENROLLED',
+    );
   });
 });

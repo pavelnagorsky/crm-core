@@ -3,6 +3,7 @@ import { GroupSessionStatus } from '@prisma/client';
 import { GroupSessionWindow } from '../interfaces/group-session-window.interface.js';
 import { GroupSessionParticipantDto } from './group-session-participant.dto.js';
 import { GroupSessionSeriesDto } from './group-session-series.dto.js';
+import { GroupWaitlistEntryDto } from './group-waitlist-entry.dto.js';
 
 export class GroupSessionWindowDto {
   @ApiProperty({ type: String, format: 'uuid' })
@@ -53,6 +54,28 @@ export class GroupSessionWindowDto {
   })
   seatsLeft: number;
 
+  @ApiProperty({
+    type: Number,
+    description:
+      'Free seats kept for the waitlist until its cutoff: a booking from the window needs allowOverbook for them, «Записать» of the line does not',
+  })
+  heldForWaitlist: number;
+
+  @ApiProperty({
+    type: Date,
+    nullable: true,
+    description:
+      'The waitlist stops booking guests by itself then and its seats open to everyone; null once it did',
+  })
+  waitlistClosesAt: Date | null;
+
+  @ApiProperty({
+    type: () => GroupWaitlistEntryDto,
+    isArray: true,
+    description: 'Guests waiting, in line; empty once the session started',
+  })
+  waitlist: GroupWaitlistEntryDto[];
+
   @ApiProperty({ type: Number, description: 'The most seats in one booking' })
   seatsPerBooking: number;
 
@@ -86,6 +109,11 @@ export class GroupSessionWindowDto {
       seats: session.seats,
       seatsTaken: window.seatsTaken,
       seatsLeft: window.availability.seatsLeft,
+      heldForWaitlist: window.availability.heldForWaitlist,
+      waitlistClosesAt: window.waitlistClosesAt,
+      waitlist: window.waitlist.map((entry, index) =>
+        GroupWaitlistEntryDto.fromEntity(entry, index),
+      ),
       seatsPerBooking: window.seatsPerBooking,
       series: series && GroupSessionSeriesDto.fromEntity(series),
       participants: window.participants.map((participant) =>

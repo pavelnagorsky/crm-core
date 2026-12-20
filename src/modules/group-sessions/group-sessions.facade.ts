@@ -4,10 +4,12 @@ import { DatabaseService } from '../../database/database.service.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { OnlineSessionQuery } from './interfaces/online-session-query.interface.js';
+import { SeatsInput } from './interfaces/seats-input.interface.js';
 import { SeatsAvailability } from './interfaces/seats-availability.interface.js';
 import { SessionAttention } from './interfaces/session-attention.interface.js';
 import { SessionForPayroll } from './interfaces/session-for-payroll.interface.js';
 import { SessionForOnline } from './interfaces/session-for-online.interface.js';
+import { isWaitlistOpen } from './rules/waitlist.rules.js';
 import { seatsAvailability } from './rules/seats.rules.js';
 import { GroupSessionAttentionService } from './services/read/group-session-attention.service.js';
 import { GroupSessionLocks } from './services/write/group-session-locks.service.js';
@@ -104,13 +106,18 @@ export class GroupSessionsFacade {
     return this.staffAttention.read(locationId, timezone, now);
   }
 
-  /** Free seats of a session with `taken` seats in its active bookings. */
-  availability(session: GroupSession, taken: number): SeatsAvailability {
+  /** Free seats of a session with the seats its active bookings take and its waitlist asks for. */
+  availability(
+    session: GroupSession,
+    { taken, waiting }: Pick<SeatsInput, 'taken' | 'waiting'>,
+    waitlistCutoffMinutes: number,
+    now: Date,
+  ): SeatsAvailability {
     return seatsAvailability({
       seats: session.seats,
       taken,
-      waiting: 0,
-      cutoffPassed: false,
+      waiting,
+      cutoffPassed: !isWaitlistOpen(session, waitlistCutoffMinutes, now),
     });
   }
 }

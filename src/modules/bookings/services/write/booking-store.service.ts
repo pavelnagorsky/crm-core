@@ -7,7 +7,10 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
 import { bookingWithItemsInclude } from '../../constants/booking-with-items.include.js';
+import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
+import { BookingEventOrigin } from '../../enums/booking-event-origin.enum.js';
 import { BookingStatus } from '../../enums/booking-status.enum.js';
+import { BookingCreatedOrigin } from '../../interfaces/booking-created-origin.interface.js';
 import { BookingCreationRequest } from '../../interfaces/booking-creation-request.interface.js';
 import { BookingWithItems } from '../../interfaces/booking-with-items.interface.js';
 import { partySizeOf } from '../../../calendar/rules/booking-lines.js';
@@ -87,6 +90,7 @@ export class BookingStore {
         bundleId: prepared.bundleId,
         groupSessionId: session?.id ?? null,
         groupSessionVersion: session?.version ?? null,
+        fromWaitlist: prepared.waitlist !== null,
         status,
         channel: attribution.channel,
         trafficSource: traffic.source,
@@ -146,13 +150,17 @@ export class BookingStore {
       },
       include: bookingWithItemsInclude,
     });
-    // Online, the client booked themselves.
-    const creator = actor ?? {
-      name: [client.firstName, client.lastName]
-        .filter((part) => part.trim())
-        .join(' '),
-      role: AuditActorRole.CLIENT,
-    };
+    // Online, the client booked themselves; from the waitlist, the system did.
+    const creator =
+      actor ??
+      (prepared.waitlist
+        ? SYSTEM_ACTOR
+        : {
+            name: [client.firstName, client.lastName]
+              .filter((part) => part.trim())
+              .join(' '),
+            role: AuditActorRole.CLIENT,
+          });
     await this.statusSteps.write(tx, booking.id, booking.status, creator);
     // Where the client came from follows `booking.created` (clients.acquisition subscriber).
     await this.events.created(
@@ -161,9 +169,7 @@ export class BookingStore {
       creator,
       prepared.currency,
       prepared.bundleTitle,
-      prepared.seriesMemberId
-        ? { abonementRanOut: await this.abonementRanOut(tx, booking, write) }
-        : undefined,
+      await this.origin(tx, booking, write),
     );
     const operationActor = actor ?? {
       name: 'System',
@@ -189,6 +195,23 @@ export class BookingStore {
       operationActor,
     );
     return payment.booking;
+  }
+
+  /** What made the booking besides a person: the series or the waitlist. */
+  private async origin(
+    tx: Prisma.TransactionClient,
+    booking: BookingWithItems,
+    write: NewBookingWrite,
+  ): Promise<BookingCreatedOrigin> {
+    const { prepared } = write;
+    if (prepared.seriesMemberId)
+      return {
+        origin: BookingEventOrigin.SERIES_MEMBER,
+        abonementRanOut: await this.abonementRanOut(tx, booking, write),
+      };
+    if (prepared.waitlist && !prepared.actor)
+      return { origin: BookingEventOrigin.WAITLIST, abonementRanOut: false };
+    return {};
   }
 
   /**

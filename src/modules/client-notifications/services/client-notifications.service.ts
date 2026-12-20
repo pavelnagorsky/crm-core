@@ -124,6 +124,8 @@ export class ClientNotificationsService {
       textSeriesEnded: null,
       smsSeriesLeft: false,
       textSeriesLeft: null,
+      smsWaitlistEnrolled: false,
+      textWaitlistEnrolled: null,
       textReminder: storedText(
         dto.reminderText,
         SmsMessageKind.REMINDER,

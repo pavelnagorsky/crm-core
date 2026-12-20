@@ -80,6 +80,12 @@ export class UpdateSmsEventNotificationsDto {
   @IsDefined()
   @ValidateNested()
   @Type(() => UpdateSmsEventNotificationDto)
+  waitlistEnrolled: UpdateSmsEventNotificationDto;
+
+  @ApiProperty({ type: () => UpdateSmsEventNotificationDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => UpdateSmsEventNotificationDto)
   reviewRequest: UpdateSmsEventNotificationDto;
 
   @ApiProperty({ type: () => UpdateSmsEventNotificationDto })

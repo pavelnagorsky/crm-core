@@ -114,15 +114,27 @@ export class VisitGuards {
     expected: GroupSession,
   ): Promise<GroupSession> {
     const session = await this.seats.lockPrepared(tx, expected);
-    await this.seats.assertOpen(session, !prepared.internal);
+    const { waitlist } = prepared;
+    await this.seats.assertOpen(session, !prepared.internal && !waitlist, tx);
+    if (waitlist) await this.seats.holdWaitlistTurn(tx, session, waitlist);
     await this.seats.assertRoom(tx, session, {
       seats: partySizeOf(prepared.scheduled.items),
       held: 0,
       allowOverbook: prepared.allowOverbook,
+      fromWaitlist: waitlist !== null,
     });
     if (prepared.seriesMemberId)
       await this.series.holdMember(tx, prepared.seriesMemberId);
     return session;
+  }
+
+  /** A guest of the waitlist leaves it with the booking just written. */
+  async leaveWaitlist(
+    tx: Prisma.TransactionClient,
+    { waitlist }: PreparedBookingCreate,
+    bookingId: string,
+  ): Promise<void> {
+    if (waitlist) await this.seats.leaveWaitlist(tx, waitlist, bookingId);
   }
 
   /** 409 BOOKING_GROUP_CLIENT_EXISTS: the client already has a booking in the session. */

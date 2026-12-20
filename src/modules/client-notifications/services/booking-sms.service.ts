@@ -35,13 +35,13 @@ export class BookingSmsService {
   /**
    * SMS about what the client did, a confirmed request or a staff change. Goes for a confirmed
    * visit ahead (a cancel notice: a cancelled one) with a phone, when the event is on and SMS
-   * are connected. At night it waits for 9:00; a visit before then gets nothing.
+   * are connected. At night it waits for 9:00; a visit before then gets nothing. True when queued.
    */
   async queueEvent(
     tx: Prisma.TransactionClient,
     booking: SmsBooking,
     kind: SmsSelfEventKind | SmsStaffNoticeKind,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const status = SMS_CANCELLATION_KINDS.includes(kind)
       ? BookingStatus.CANCELLED
       : BookingStatus.CONFIRMED;
@@ -51,12 +51,12 @@ export class BookingSmsService {
       !booking.clientPhone?.trim() ||
       booking.startAt <= now
     )
-      return;
+      return false;
     const setting = smsEventSetting(kind);
     const row = await this.settings.get(booking.locationId);
-    if (!row[setting.toggle]) return;
+    if (!row[setting.toggle]) return false;
     const connection = await this.connections.find(booking.locationId);
-    if (!connection) return;
+    if (!connection) return false;
     const profile = await this.locations.profile(booking.locationId);
     // A message still waiting for the morning tells an older state.
     await this.messages.deleteWaitingEvents(booking.id, tx);
@@ -66,7 +66,7 @@ export class BookingSmsService {
       this.logger.log(
         `sms skipped, visit before the morning: bookingId=${booking.id} kind=${kind}`,
       );
-      return;
+      return false;
     }
     const template = row[setting.text] ?? SMS_DEFAULT_TEXTS[setting.kind];
     await this.outbox.enqueue(
@@ -85,6 +85,7 @@ export class BookingSmsService {
       }),
       tx,
     );
+    return true;
   }
 
   /**

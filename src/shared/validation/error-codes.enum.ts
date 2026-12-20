@@ -541,6 +541,30 @@ export const ErrorCode = {
     code: 'GROUP_SESSION_FULL',
     message: 'Not enough free seats in the session',
   },
+  GROUP_SESSION_HAS_SEATS: {
+    code: 'GROUP_SESSION_HAS_SEATS',
+    message: 'The session has free seats: book them instead of waiting',
+  },
+  WAITLIST_ALREADY_JOINED: {
+    code: 'WAITLIST_ALREADY_JOINED',
+    message: 'This phone is already in the waitlist or booked for the session',
+  },
+  WAITLIST_CLOSED: {
+    code: 'WAITLIST_CLOSED',
+    message: 'The waitlist of the session is closed',
+  },
+  WAITLIST_SEATS_TOO_MANY: {
+    code: 'WAITLIST_SEATS_TOO_MANY',
+    message: 'More seats than one booking of the service may have',
+  },
+  WAITLIST_ENTRY_NOT_FOUND: {
+    code: 'WAITLIST_ENTRY_NOT_FOUND',
+    message: 'Waitlist entry not found',
+  },
+  WAITLIST_ENTRY_CLOSED: {
+    code: 'WAITLIST_ENTRY_CLOSED',
+    message: 'The guest is not waiting any more; refresh the session',
+  },
   GROUP_SESSION_OTHER_SERVICE: {
     code: 'GROUP_SESSION_OTHER_SERVICE',
     message: 'A booking moves only to a session of the same service',

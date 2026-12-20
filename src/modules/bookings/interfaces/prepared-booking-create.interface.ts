@@ -10,6 +10,7 @@ import { BookingTraffic } from './booking-traffic.interface.js';
 import { ResolvedBookingChannel } from './resolved-booking-channel.interface.js';
 import { ResolvedBookingItem } from './resolved-booking-item.interface.js';
 import { ScheduledBooking } from './scheduled-booking.interface.js';
+import { WaitlistSeat } from './waitlist-seat.interface.js';
 import { VisitPaymentPlan } from './visit-payment-plan.interface.js';
 
 /**
@@ -34,6 +35,8 @@ export interface PreparedBookingCreate {
   session: GroupSession | null;
   /** Booked as a permanent member of the series: the membership is held with the seats. */
   seriesMemberId: string | null;
+  /** Booked from the waitlist: the guest leaves the line with the seats. */
+  waitlist: WaitlistSeat | null;
   /** The cabinet confirmed more people than seats. */
   allowOverbook: boolean;
   attribution: ResolvedBookingChannel;

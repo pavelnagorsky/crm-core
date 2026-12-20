@@ -1,3 +1,4 @@
+import { WAITLIST_CUTOFF_MAX_MINUTES } from '../constants/waitlist-cutoff.constants.js';
 import { ApiProperty } from '@nestjs/swagger';
 import {
   OptionalContact,
@@ -128,6 +129,21 @@ export class CreateLocationDto {
   @IsInt()
   @Min(0)
   minimumBookingNoticeMinutes?: number;
+
+  @ApiProperty({
+    type: Number,
+    minimum: 0,
+    maximum: WAITLIST_CUTOFF_MAX_MINUTES,
+    default: 120,
+    required: false,
+    description:
+      'How long before a group session its waitlist stops booking guests by itself; from then on free seats are open to everyone',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(WAITLIST_CUTOFF_MAX_MINUTES)
+  waitlistCutoffMinutes?: number;
 
   @ApiProperty({
     enum: BookingVisibility,

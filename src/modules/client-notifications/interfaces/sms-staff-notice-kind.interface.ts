@@ -1,6 +1,6 @@
 import { SmsMessageKind } from '@prisma/client';
 
-/** SMS about a staff change, queued by the bookings cron once the series of changes settles. */
+/** SMS about a staff change or a seat from the waitlist, queued when the client notice is due. */
 export type SmsStaffNoticeKind = Extract<
   SmsMessageKind,
   | 'STAFF_CREATED'
@@ -8,4 +8,5 @@ export type SmsStaffNoticeKind = Extract<
   | 'STAFF_CANCELLED'
   | 'SESSION_STAFF_CHANGED'
   | 'SESSION_CANCELLED'
+  | 'WAITLIST_ENROLLED'
 >;

@@ -1,10 +1,18 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { BookingVisibility, LocationFeature } from '@prisma/client';
+import {
+  BookingVisibility,
+  GroupSession,
+  LocationFeature,
+} from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { publicDatePage } from '../../../calendar/rules/public-date-page.rules.js';
 import { GroupSessionsFacade } from '../../../group-sessions/group-sessions.facade.js';
+import {
+  isWaitlistOpen,
+  waitlistClosesAt,
+} from '../../../group-sessions/rules/waitlist.rules.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { PromotionChannel } from '../../../pricing/engine/enums/promotion-channel.enum.js';
 import { PricingMode } from '../../../pricing/enums/pricing-mode.enum.js';
@@ -24,7 +32,7 @@ import { visitTimeAt } from '../../rules/booking-visit-time.rules.js';
 import { isSessionOpenOnline } from '../../rules/group-participant.rules.js';
 import { publicVisitPrice } from '../../rules/public-visit-price.rules.js';
 import { BookingMovePricing } from '../booking-move-pricing.service.js';
-import { BookingOccupancyService } from './booking-occupancy.service.js';
+import { SessionSeatsReader } from './session-seats.service.js';
 
 type Settings = Awaited<ReturnType<LocationService['getBookingSettings']>>;
 type Filter = { serviceId?: string; staffId?: string };
@@ -37,7 +45,7 @@ type Filter = { serviceId?: string; staffId?: string };
 export class PublicGroupSessionsService {
   constructor(
     private readonly sessions: GroupSessionsFacade,
-    private readonly occupancy: BookingOccupancyService,
+    private readonly seats: SessionSeatsReader,
     private readonly locations: LocationService,
     private readonly pricing: PricingFacade,
     private readonly movePricing: BookingMovePricing,
@@ -56,39 +64,29 @@ export class PublicGroupSessionsService {
     if (!page) return [];
     const open = await this.open(locationId, settings, page, dto, now);
     if (open.length === 0) return [];
-    // An unknown online client: only promotions without client conditions, and the code.
-    const pricing = this.pricing.open(locationId, PricingMode.PREVIEW, {
-      kind: QuoteSubjectKind.VISIT,
-      channel: PromotionChannel.ONLINE,
-      visitStartAt: null,
-      promoCode: dto.promoCode ?? null,
-    });
-    const book = await pricing.book();
-    const context =
-      book.promotionRules().length > 0 ? await pricing.context() : null;
+    const quote = await this.seatQuote(
+      locationId,
+      settings.timezone,
+      dto.promoCode,
+    );
     return this.byDay(
       // A service taken off sale keeps its sessions, guests do not see them.
-      open.filter((session) =>
-        this.pricing.canPrice(book, null, [session.serviceId], []),
-      ),
+      open.filter((session) => quote.canPrice(session.serviceId)),
       settings.timezone,
-      ({ serviceId, staffId, startAt, endAt }) =>
-        publicVisitPrice(
-          book,
-          null,
-          [
-            {
-              serviceId,
-              staffId,
-              customPrice: null,
-              people: 1,
-              span: { startMs: startAt.getTime(), endMs: endAt.getTime() },
-            },
-          ],
-          visitTimeAt(startAt, settings.timezone),
-          context && { ...context, visitStartMs: startAt.getTime() },
-        ),
+      (session) => quote.price(session, 1),
     );
+  }
+
+  /** What `seats` places of a session cost a guest now, as the schedule shows it. */
+  async priceOf(
+    session: GroupSession,
+    seats: number,
+  ): Promise<PublicVisitPrice> {
+    const { timezone } = await this.locations.getBookingSettings(
+      session.locationId,
+    );
+    const quote = await this.seatQuote(session.locationId, timezone, undefined);
+    return quote.price(session, seats);
   }
 
   /** The days of the whole booking window with sessions. */
@@ -159,6 +157,49 @@ export class PublicGroupSessionsService {
     return settings.features.includes(LocationFeature.GROUPS) ? settings : null;
   }
 
+  /**
+   * Prices of seats for an unknown online guest: only promotions without client conditions, and
+   * the code. One price book for any number of sessions.
+   */
+  private async seatQuote(
+    locationId: string,
+    timezone: string,
+    promoCode: string | undefined,
+  ) {
+    const pricing = this.pricing.open(locationId, PricingMode.PREVIEW, {
+      kind: QuoteSubjectKind.VISIT,
+      channel: PromotionChannel.ONLINE,
+      visitStartAt: null,
+      promoCode: promoCode ?? null,
+    });
+    const book = await pricing.book();
+    const context =
+      book.promotionRules().length > 0 ? await pricing.context() : null;
+    return {
+      canPrice: (serviceId: string) =>
+        this.pricing.canPrice(book, null, [serviceId], []),
+      price: (
+        { serviceId, staffId, startAt, endAt }: GroupSession,
+        people: number,
+      ) =>
+        publicVisitPrice(
+          book,
+          null,
+          [
+            {
+              serviceId,
+              staffId,
+              customPrice: null,
+              people,
+              span: { startMs: startAt.getTime(), endMs: endAt.getTime() },
+            },
+          ],
+          visitTimeAt(startAt, timezone),
+          context && { ...context, visitStartMs: startAt.getTime() },
+        ),
+    };
+  }
+
   private window(settings: Settings, now: Date) {
     const today = TimeUtils.zonedDateStr(now, settings.timezone);
     return {
@@ -189,16 +230,19 @@ export class PublicGroupSessionsService {
     const open = listed.filter((session) =>
       isSessionOpenOnline(session, settings, now),
     );
-    const taken = await this.occupancy.sessionSeats(
-      open.map((session) => session.id),
-    );
-    return open.map((session) => ({
-      ...session,
-      seatsLeft: this.sessions.availability(
-        session,
-        taken.get(session.id)?.seats ?? 0,
-      ).seatsLeft,
-    }));
+    const seats = await this.seats.read(open, undefined, now);
+    return open.map((session) => {
+      const { seatsLeft } = seats.get(session.id)!;
+      return {
+        ...session,
+        seatsLeft,
+        waitlistUntil:
+          seatsLeft === 0 &&
+          isWaitlistOpen(session, settings.waitlistCutoffMinutes, now)
+            ? waitlistClosesAt(session, settings.waitlistCutoffMinutes)
+            : null,
+      };
+    });
   }
 
   private byDay(
@@ -224,6 +268,7 @@ export class PublicGroupSessionsService {
         listPrice,
         promotionId,
         seatsLeft: session.seatsLeft,
+        waitlistUntil: session.waitlistUntil,
       });
       days.set(date, list);
     }

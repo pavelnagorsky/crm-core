@@ -31,10 +31,17 @@ export function knownFrom(booking: NoticeBooking): KnownMark {
   };
 }
 
-/** An online booking's first event tells what the client saw; until it is handled, nothing is known. */
+/**
+ * An online booking's first event tells what the client saw; until it is handled, nothing is known.
+ * A booking from the waitlist keeps the channel the guest joined by, but the guest did not see it.
+ */
 export function awaitsClientCreation(
-  booking: Pick<NoticeBooking, 'channel'>,
+  booking: Pick<NoticeBooking, 'channel' | 'fromWaitlist'>,
   row: Pick<BookingClientNotice, 'knownVersion'>,
 ): boolean {
-  return booking.channel !== BookingChannel.MANUAL && row.knownVersion === null;
+  return (
+    booking.channel !== BookingChannel.MANUAL &&
+    !booking.fromWaitlist &&
+    row.knownVersion === null
+  );
 }

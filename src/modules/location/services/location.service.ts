@@ -340,7 +340,10 @@ export class LocationService {
       this.hours.publicHours(
         locationId,
         today,
-        TimeUtils.addDaysStr(today, Math.max(1, location.advanceBookingWindowDays) - 1),
+        TimeUtils.addDaysStr(
+          today,
+          Math.max(1, location.advanceBookingWindowDays) - 1,
+        ),
       ),
     ]);
     return { ...location, brand, hours };
@@ -366,6 +369,22 @@ export class LocationService {
       mode: location.paymentTrackingMode,
       since: location.paymentTrackingSince,
     };
+  }
+
+  /**
+   * The booking window and the waitlist cutoff read in the caller's transaction: a write holding
+   * row locks never waits for a second connection of the pool (docs/companies-groups-tech.md, 10).
+   */
+  bookingWindowIn(tx: Prisma.TransactionClient, locationId: string) {
+    return tx.location.findUniqueOrThrow({
+      where: { id: locationId },
+      select: {
+        timezone: true,
+        minimumBookingNoticeMinutes: true,
+        advanceBookingWindowDays: true,
+        waitlistCutoffMinutes: true,
+      },
+    });
   }
 
   private async loadBookingSettings(locationId: string) {

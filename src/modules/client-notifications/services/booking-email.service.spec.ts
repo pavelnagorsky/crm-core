@@ -33,6 +33,7 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     notifyClient: true,
     cancellationReason: null,
     groupSessionId: null,
+    fromWaitlist: false,
     sessionCancelled: false,
     serviceTitle: 'Стрижка',
     staffNames: ['Ольга', 'Ольга'],

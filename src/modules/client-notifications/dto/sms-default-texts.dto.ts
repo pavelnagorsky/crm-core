@@ -33,6 +33,9 @@ export class SmsDefaultTextsDto {
   SESSION_CANCELLED: string;
 
   @ApiProperty({ type: String })
+  WAITLIST_ENROLLED: string;
+
+  @ApiProperty({ type: String })
   SERIES_ENROLLED: string;
 
   @ApiProperty({ type: String })

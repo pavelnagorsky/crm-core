@@ -134,6 +134,17 @@ export class BookingNoticeSender {
           SmsMessageKind.SESSION_STAFF_CHANGED,
         );
         return;
+      case BookingClientNoticeType.WAITLIST_ENROLLED:
+        // SMS first: it is read sooner. Without it the email, without both the status by the link.
+        if (
+          !(await this.sms.queueEvent(
+            tx,
+            booking,
+            SmsMessageKind.WAITLIST_ENROLLED,
+          ))
+        )
+          await this.emails.queueStatus(tx, booking, 'WAITLIST_ENROLLED');
+        return;
     }
   }
 }

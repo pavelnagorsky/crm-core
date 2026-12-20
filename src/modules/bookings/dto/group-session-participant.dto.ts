@@ -14,6 +14,12 @@ export class GroupSessionParticipantDto extends BookingResponseDto {
   })
   permanent: boolean;
 
+  @ApiProperty({
+    type: Boolean,
+    description: '«из листа ожидания»: booked from the waitlist of the session',
+  })
+  fromWaitlist: boolean;
+
   static fromParticipant(
     participant: GroupSessionParticipant,
   ): GroupSessionParticipantDto {
@@ -21,6 +27,7 @@ export class GroupSessionParticipantDto extends BookingResponseDto {
       ...BookingResponseDto.fromEntity(participant.booking, null),
       payment: BookingPaymentDto.fromSummary(participant.payment),
       permanent: participant.permanent,
+      fromWaitlist: participant.booking.fromWaitlist,
     });
   }
 }

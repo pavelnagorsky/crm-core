@@ -21,7 +21,7 @@ export const BookingCreated = defineDomainEvent<{
   after: BookingAfter;
   number?: number;
   status: BookingStatus;
-  /** Booked as a permanent member of a series; absent for a booking of its own. */
+  /** Booked as a permanent member of a series or by the system from the waitlist; absent when a person booked. */
   origin?: BookingEventOrigin;
   /** The system booked a permanent member at the usual price: the abonement paid the session before. */
   abonementRanOut?: true;

@@ -94,6 +94,15 @@ import { GroupParticipantsCron } from './services/group-participants.cron.js';
 import { GroupParticipantService } from './services/write/group-participant.service.js';
 import { GroupParticipantsSyncService } from './services/write/group-participants-sync.service.js';
 import { GroupParticipantsSubscriber } from './subscribers/group-participants.subscriber.js';
+import { WaitlistEnrollmentSubscriber } from './subscribers/waitlist-enrollment.subscriber.js';
+import { WaitlistEnrollmentCron } from './services/waitlist-enrollment.cron.js';
+import { WaitlistEnrollmentService } from './services/write/waitlist-enrollment.service.js';
+import { GroupWaitlistJoinService } from './services/write/group-waitlist-join.service.js';
+import { WaitlistGuestLeaveService } from './services/write/waitlist-guest-leave.service.js';
+import { WaitlistGuestService } from './services/read/waitlist-guest.service.js';
+import { SessionSeatsReader } from './services/read/session-seats.service.js';
+import { GroupWaitlistController } from './controllers/group-waitlist.controller.js';
+import { JwtWaitlistClientStrategy } from './strategies/jwt-waitlist-client.strategy.js';
 
 @Module({
   imports: [
@@ -132,6 +141,7 @@ import { GroupParticipantsSubscriber } from './subscribers/group-participants.su
     GroupParticipantsController,
     GroupSeriesEnrollmentController,
     GroupSessionWindowController,
+    GroupWaitlistController,
     BookingLinkController,
     PublicSlotsController,
     PublicGroupSessionsController,
@@ -152,6 +162,13 @@ import { GroupParticipantsSubscriber } from './subscribers/group-participants.su
     GroupSessionWindowService,
     GroupParticipantsSubscriber,
     GroupParticipantsCron,
+    SessionSeatsReader,
+    GroupWaitlistJoinService,
+    WaitlistEnrollmentService,
+    WaitlistEnrollmentSubscriber,
+    WaitlistEnrollmentCron,
+    WaitlistGuestService,
+    WaitlistGuestLeaveService,
     BookingPhoneGuardService,
     BookingPhoneCronService,
     BookingRepricingService,
@@ -196,6 +213,7 @@ import { GroupParticipantsSubscriber } from './subscribers/group-participants.su
     BookingsExportService,
     PublicBookingRateLimiter,
     JwtBookingClientStrategy,
+    JwtWaitlistClientStrategy,
   ],
   exports: [
     BookingClientTokenModule,
@@ -206,6 +224,9 @@ import { GroupParticipantsSubscriber } from './subscribers/group-participants.su
     BookingAccessService,
     BookingClientService,
     ClientBookingHistoryService,
+    GroupWaitlistJoinService,
+    WaitlistGuestService,
+    WaitlistGuestLeaveService,
   ],
 })
 export class BookingsModule {}
