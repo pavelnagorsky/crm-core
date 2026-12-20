@@ -499,6 +499,26 @@ export const ErrorCode = {
     message:
       'The staff member is busy at this time; change the time or the staff member',
   },
+  GROUP_SESSION_NOT_FOUND: {
+    code: 'GROUP_SESSION_NOT_FOUND',
+    message: 'Group session not found',
+  },
+  GROUP_SESSION_CLOSED: {
+    code: 'GROUP_SESSION_CLOSED',
+    message: 'The session was cancelled or has already started',
+  },
+  GROUP_SESSION_SEATS_BELOW_TAKEN: {
+    code: 'GROUP_SESSION_SEATS_BELOW_TAKEN',
+    message: 'More people are booked than the new number of seats',
+  },
+  GROUP_SESSION_CONCURRENT_UPDATE: {
+    code: 'GROUP_SESSION_CONCURRENT_UPDATE',
+    message: 'The session has changed; refresh and try again',
+  },
+  GROUP_SERIES_ENDED: {
+    code: 'GROUP_SERIES_ENDED',
+    message: 'The series has ended',
+  },
   GROUP_SESSION_LOCATION_CLOSED: {
     code: 'GROUP_SESSION_LOCATION_CLOSED',
     message: 'The location is closed on this day',

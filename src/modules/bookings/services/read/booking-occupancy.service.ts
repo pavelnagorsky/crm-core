@@ -4,6 +4,7 @@ import { DatabaseService } from '../../../../database/database.service.js';
 import { BookedIntervalQuery } from '../../interfaces/booked-interval-query.interface.js';
 import { BookedInterval } from '../../interfaces/booked-interval.interface.js';
 import { BookingLoadInterval } from '../../interfaces/booking-load-interval.interface.js';
+import { SessionBookings } from '../../interfaces/session-bookings.interface.js';
 import { UpcomingBookingLine } from '../../interfaces/upcoming-booking-line.interface.js';
 import { ACTIVE_BOOKING_STATUSES } from '../../rules/booking-cron.rules.js';
 import {
@@ -51,6 +52,68 @@ export class BookingOccupancyService {
         serviceTitle: true,
       },
     });
+  }
+
+  /**
+   * Seats the bookings of group sessions take; a session without bookings is absent. Pass `tx`
+   * under the lock of the sessions (GroupSessionsFacade.lockForSeats).
+   */
+  async sessionSeats(
+    sessionIds: readonly string[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<Map<string, SessionBookings>> {
+    if (sessionIds.length === 0) return new Map();
+    const rows = await (tx ?? this.db).booking.findMany({
+      where: this.sessionBookingsWhere(sessionIds),
+      select: {
+        groupSessionId: true,
+        partySize: true,
+        items: {
+          where: { abonementAccountId: { not: null } },
+          select: { id: true },
+        },
+      },
+    });
+    const result = new Map<string, SessionBookings>();
+    for (const { groupSessionId, partySize, items } of rows) {
+      const taken = result.get(groupSessionId!) ?? {
+        bookings: 0,
+        seats: 0,
+        abonementBookings: 0,
+      };
+      taken.bookings += 1;
+      taken.seats += partySize;
+      if (items.length > 0) taken.abonementBookings += 1;
+      result.set(groupSessionId!, taken);
+    }
+    return result;
+  }
+
+  /** Clients with an active booking in any of these sessions. */
+  async sessionClientIds(
+    sessionIds: readonly string[],
+    tx: Prisma.TransactionClient,
+  ): Promise<string[]> {
+    if (sessionIds.length === 0) return [];
+    const rows = await tx.booking.findMany({
+      where: {
+        ...this.sessionBookingsWhere(sessionIds),
+        clientId: { not: null },
+      },
+      distinct: ['clientId'],
+      select: { clientId: true },
+    });
+    return rows.map((row) => row.clientId!);
+  }
+
+  private sessionBookingsWhere(
+    sessionIds: readonly string[],
+  ): Prisma.BookingWhereInput {
+    return {
+      groupSessionId: { in: [...sessionIds] },
+      deletedAt: null,
+      status: { in: [...OCCUPYING_BOOKING_STATUSES] },
+    };
   }
 
   /** Service items that count toward business capacity and service revenue. */

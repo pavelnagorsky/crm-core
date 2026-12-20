@@ -1,12 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
-import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
 import { StaffTimeItem } from '../../../calendar/interfaces/staff-time-item.interface.js';
 import { StaffDayLock } from '../../../calendar/services/availability/staff-day-lock.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
+import { GroupSessionConflictDto } from '../../dto/group-session-conflict.dto.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -44,25 +44,24 @@ export class GroupSessionChecks {
     locationId: string,
     items: readonly StaffTimeItem[],
     timezone: string,
+    /** Sessions being moved or dropped: they do not block the new time. */
+    excludeSessionIds: readonly string[] = [],
   ): Promise<void> {
     await this.staffDays.lock(tx, items, timezone);
     const conflicts = await this.calendar.staffTimeConflicts(
       locationId,
       items,
       timezone,
-      { tx },
+      { tx, excludeSessionIds },
     );
     if (conflicts.length > 0)
       throw new AppException(
         ErrorCode.GROUP_SESSION_STAFF_BUSY,
         HttpStatus.CONFLICT,
         {
-          conflicts: conflicts.map(({ item, reason, label }) => ({
-            date: TimeUtils.zonedDateStr(item.startAt, timezone),
-            startAt: item.startAt.toISOString(),
-            reason,
-            label,
-          })),
+          conflicts: conflicts.map((conflict) =>
+            GroupSessionConflictDto.from(conflict, timezone),
+          ),
         },
       );
   }

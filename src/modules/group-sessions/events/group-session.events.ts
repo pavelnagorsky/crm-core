@@ -1,4 +1,7 @@
 import { defineDomainEvent } from '../../domain-events/define-domain-event.js';
+import { GroupSeriesChangeKind } from '../enums/group-series-change-kind.enum.js';
+import { GroupSessionChangeKind } from '../enums/group-session-change-kind.enum.js';
+import { GroupSeriesState } from '../interfaces/group-series-state.interface.js';
 import { GroupSessionState } from '../interfaces/group-session-state.interface.js';
 
 /**
@@ -11,8 +14,42 @@ export const GroupSessionCreated = defineDomainEvent<{
   after: GroupSessionState;
 }>('group-session.created');
 
-/** The generator added sessions to a series: its permanent members are to be enrolled. */
+export const GroupSessionChanged = defineDomainEvent<{
+  sessionId: string;
+  before: GroupSessionState;
+  after: GroupSessionState;
+  changed: GroupSessionChangeKind[];
+}>('group-session.changed');
+
+export const GroupSessionCancelled = defineDomainEvent<{
+  sessionId: string;
+  after: GroupSessionState;
+  reason: string | null;
+}>('group-session.cancelled');
+
+/** The generator or new weekdays added sessions: the permanent members are to be enrolled. */
 export const GroupSeriesExtended = defineDomainEvent<{
   seriesId: string;
   sessionIds: string[];
 }>('group-series.extended');
+
+/** One per edit of «this and the following», whatever the number of sessions. */
+export const GroupSeriesChanged = defineDomainEvent<{
+  seriesId: string;
+  operationId: string;
+  fromStartAt: string;
+  changed: GroupSeriesChangeKind[];
+  after: GroupSeriesState;
+  /** Clients of the sessions that moved, changed the staff member or were dropped. */
+  clientIds: string[];
+}>('group-series.changed');
+
+/** «This and the following» was cancelled: the series makes no more sessions. */
+export const GroupSeriesEnded = defineDomainEvent<{
+  seriesId: string;
+  operationId: string;
+  fromStartAt: string;
+  after: GroupSeriesState;
+  reason: string | null;
+  clientIds: string[];
+}>('group-series.ended');

@@ -155,6 +155,13 @@ export class AuditRenderer implements OnModuleInit {
       if (!value || value === EMPTY_MARK) return EMPTY;
       const locale = opts.data?.root?.locale as
         Record<string, unknown> | undefined;
+      if (field === 'weekdays') {
+        const names = (locale?.weekday ?? {}) as Record<string, string>;
+        return value
+          .split(',')
+          .map((day) => names[day] ?? day)
+          .join(', ');
+      }
       const entityType = opts.data?.root?.entityType;
       const dictionaryName =
         field === 'status' &&

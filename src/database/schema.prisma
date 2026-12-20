@@ -4674,6 +4674,8 @@ model GroupSession {
   status             GroupSessionStatus @default(SCHEDULED)
   cancelledAt        DateTime?
   cancellationReason String?            @db.VarChar(1000)
+  /// The last change came from an edit of the whole series: participants get one message about the series.
+  changedWithSeries  Boolean            @default(false)
   /// +1 on every published event of the session (GroupSessionEventsService.publish).
   version            Int                @default(0)
   createdByUserId    String?

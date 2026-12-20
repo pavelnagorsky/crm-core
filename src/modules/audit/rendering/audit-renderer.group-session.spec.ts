@@ -55,10 +55,12 @@ describe('AuditRenderer group sessions', () => {
         changes: [
           { field: 'time', from: '19:00-20:00', to: '19:30-20:30' },
           { field: 'seats', from: '12', to: '10' },
+          { field: 'weekdays', from: '2,4', to: '3' },
+          { field: 'endsOn', from: '', to: '2027-03-04' },
         ],
       }),
     ).toMatch(
-      /Это и следующие занятия Время: 19:00-20:00 → 19:30-20:30 Мест: 12 → 10$/,
+      /Это и следующие занятия Время: 19:00-20:00 → 19:30-20:30 Мест: 12 → 10 Дни недели: Вт, Чт → Ср .*: .* → 4 мар.* 2027$/,
     );
     expect(
       text(AuditEvent.GROUP_SESSION_CANCELLED, {

@@ -12,6 +12,7 @@ import { SERVICE_PRICE_CHANGE_AUDIT_FIELDS } from './service-price-change.fields
 import { PRODUCT_AUDIT_FIELDS } from '../../products/fields/product.fields.js';
 import { LOCATION_AUDIT_FIELDS } from '../../location/fields/location.fields.js';
 import { CALENDAR_AUDIT_FIELDS } from '../../calendar/fields/calendar.fields.js';
+import { GROUP_SESSION_AUDIT_FIELDS } from '../../group-sessions/fields/group-session.fields.js';
 import { REVIEW_AUDIT_FIELDS } from '../../reviews/fields/review.fields.js';
 import {
   ABONEMENT_SETTINGS_AUDIT_FIELDS,
@@ -35,6 +36,7 @@ const allFields = [
   ...PRODUCT_AUDIT_FIELDS,
   ...LOCATION_AUDIT_FIELDS,
   ...CALENDAR_AUDIT_FIELDS,
+  ...GROUP_SESSION_AUDIT_FIELDS,
   ...REVIEW_AUDIT_FIELDS,
   ...ABONEMENT_TEMPLATE_AUDIT_FIELDS,
   ...ABONEMENT_SETTINGS_AUDIT_FIELDS,

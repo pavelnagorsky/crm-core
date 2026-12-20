@@ -1,14 +1,22 @@
 import { Injectable } from '@nestjs/common';
-import { AuditEntity, GroupSession, Prisma } from '@prisma/client';
+import { AuditEntity, GroupSeries, GroupSession, Prisma } from '@prisma/client';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
 import { DomainEventAudit } from '../../../domain-events/interfaces/domain-event-audit.interface.js';
 import { DomainEventType } from '../../../domain-events/interfaces/domain-event-type.interface.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
+import { GroupSeriesChangeKind } from '../../enums/group-series-change-kind.enum.js';
+import { GroupSessionChangeKind } from '../../enums/group-session-change-kind.enum.js';
 import {
+  GroupSeriesChanged,
+  GroupSeriesEnded,
   GroupSeriesExtended,
+  GroupSessionCancelled,
+  GroupSessionChanged,
   GroupSessionCreated,
 } from '../../events/group-session.events.js';
+import { SeriesOperation } from '../../interfaces/series-operation.interface.js';
+import { toGroupSeriesState } from '../../utils/group-series-state.js';
 import { toGroupSessionState } from '../../utils/group-session-state.js';
 
 type Tx = Prisma.TransactionClient;
@@ -32,6 +40,93 @@ export class GroupSessionEventsService {
       { sessionId: session.id, after: toGroupSessionState(session) },
       audit,
     );
+  }
+
+  changed(
+    tx: Tx,
+    before: GroupSession,
+    session: GroupSession,
+    kinds: GroupSessionChangeKind[],
+    actor: AuditActor,
+    audit: DomainEventAudit | null,
+  ): Promise<void> {
+    return this.publish(
+      tx,
+      session,
+      actor,
+      GroupSessionChanged,
+      {
+        sessionId: session.id,
+        before: toGroupSessionState(before),
+        after: toGroupSessionState(session),
+        changed: kinds,
+      },
+      audit,
+    );
+  }
+
+  cancelled(
+    tx: Tx,
+    session: GroupSession,
+    actor: AuditActor,
+    audit: DomainEventAudit | null,
+  ): Promise<void> {
+    return this.publish(
+      tx,
+      session,
+      actor,
+      GroupSessionCancelled,
+      {
+        sessionId: session.id,
+        after: toGroupSessionState(session),
+        reason: session.cancellationReason,
+      },
+      audit,
+    );
+  }
+
+  async seriesChanged(
+    tx: Tx,
+    series: GroupSeries,
+    operation: SeriesOperation,
+    changed: GroupSeriesChangeKind[],
+    actor: AuditActor,
+    audit: DomainEventAudit,
+  ): Promise<void> {
+    await this.publisher.publish(tx, GroupSeriesChanged, {
+      locationId: series.locationId,
+      actor,
+      subject: { type: 'GROUP_SERIES', id: series.id },
+      data: {
+        ...operation,
+        seriesId: series.id,
+        changed,
+        after: toGroupSeriesState(series),
+      },
+      audit,
+    });
+  }
+
+  async seriesEnded(
+    tx: Tx,
+    series: GroupSeries,
+    operation: SeriesOperation,
+    reason: string | null,
+    actor: AuditActor,
+    audit: DomainEventAudit,
+  ): Promise<void> {
+    await this.publisher.publish(tx, GroupSeriesEnded, {
+      locationId: series.locationId,
+      actor,
+      subject: { type: 'GROUP_SERIES', id: series.id },
+      data: {
+        ...operation,
+        seriesId: series.id,
+        after: toGroupSeriesState(series),
+        reason,
+      },
+      audit,
+    });
   }
 
   async seriesExtended(
