@@ -22,6 +22,38 @@ export class UpdateServiceDto {
   @Allow()
   durationMode?: unknown;
 
+  /** Kept only to answer 400 SERVICE_KIND_LOCKED: individual or group never changes. */
+  @ApiHideProperty()
+  @Allow()
+  serviceKind?: unknown;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    minimum: 1,
+    maximum: 200,
+    description:
+      'GROUP only: seats of a class by default; classes already planned keep theirs',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  groupSeats?: number;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    minimum: 1,
+    maximum: 20,
+    description: 'GROUP only: seats in one booking',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  seatsPerBooking?: number;
+
   @ApiProperty({ type: String, maxLength: 150, required: false })
   @IsOptional()
   @IsString()

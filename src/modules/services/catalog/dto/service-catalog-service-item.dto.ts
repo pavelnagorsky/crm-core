@@ -1,4 +1,4 @@
-import { DurationMode, StaffKind } from '@prisma/client';
+import { DurationMode, ServiceKind, StaffKind } from '@prisma/client';
 import { ApiProperty } from '@nestjs/swagger';
 import { ApiPrice } from '../../../../shared/decorators/api-decimal.decorator.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
@@ -53,6 +53,28 @@ export class ServiceCatalogServiceItemDto extends ServiceCatalogItemBaseDto {
       'Price of a guest above peopleIncluded (per hour for RANGE); null - none.',
   })
   extraPersonPrice: string | null;
+
+  @ApiProperty({
+    enum: ServiceKind,
+    enumName: 'ServiceKind',
+    description:
+      'INDIVIDUAL: visits by appointment. GROUP: classes by a schedule. Never changes.',
+  })
+  serviceKind: ServiceKind;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'GROUP: seats of a class by default; null for INDIVIDUAL.',
+  })
+  groupSeats: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'GROUP: seats in one booking; null for INDIVIDUAL.',
+  })
+  seatsPerBooking: number | null;
 
   @ApiProperty({
     enum: StaffKind,
@@ -112,6 +134,9 @@ export class ServiceCatalogServiceItemDto extends ServiceCatalogItemBaseDto {
     dto.extraPersonPrice = item.extraPersonPrice
       ? MoneyUtils.format(item.extraPersonPrice)
       : null;
+    dto.serviceKind = item.serviceKind;
+    dto.groupSeats = item.groupSeats;
+    dto.seatsPerBooking = item.seatsPerBooking;
     dto.performerKind = item.performerKind;
     dto.durationMode = item.durationMode;
     dto.durationMinMinutes = item.durationMinMinutes;

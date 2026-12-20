@@ -1454,6 +1454,8 @@
       "sortOrder": "Порядок",
       "repeatIntervalDays": "Напомнить о повторе через, дней",
       "maxPartySize": "Сколько человек, до",
+      "groupSeats": "Мест на занятии",
+      "seatsPerBooking": "Мест в одной записи",
       "peopleMax": "Гостей, до",
       "peopleIncluded": "Гостей в цене",
       "extraPersonPrice": "Доплата за гостя",

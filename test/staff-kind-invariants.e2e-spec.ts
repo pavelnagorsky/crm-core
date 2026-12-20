@@ -1,5 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { Prisma, PrismaClient, StaffKind } from '@prisma/client';
+import { Prisma, PrismaClient, ServiceKind, StaffKind } from '@prisma/client';
 import { mapPerformerKindMismatch } from '../src/modules/staff/utils/performer-kind-mismatch.js';
 import { AppException } from '../src/shared/exceptions/app.exception.js';
 import { ErrorCode } from '../src/shared/validation/error-codes.enum.js';
@@ -102,6 +102,55 @@ describe.skipIf(!url)('performer kind invariants on PostgreSQL', () => {
       }),
     );
     expect(String(failure)).toContain('Service.performerKind never changes');
+  });
+
+  it('keeps a service individual or group', async () => {
+    const failure = await failureOf((tx, { haircut }) =>
+      tx.service.update({
+        where: { id: haircut.id },
+        data: { kind: ServiceKind.GROUP, groupSeats: 12, seatsPerBooking: 1 },
+      }),
+    );
+    expect(String(failure)).toContain('Service.kind never changes');
+  });
+
+  it('gives seats to a group service of people only', async () => {
+    const group = (
+      tx: Prisma.TransactionClient,
+      locationId: string,
+      over: Partial<Prisma.ServiceUncheckedCreateInput>,
+    ) =>
+      tx.service.create({
+        data: {
+          locationId,
+          performerKind: StaffKind.PERSON,
+          durationMode: 'FIXED',
+          kind: ServiceKind.GROUP,
+          groupSeats: 12,
+          seatsPerBooking: 1,
+          title: 'Йога',
+          price: 25,
+          durationMinutes: 60,
+          ...over,
+        },
+      });
+    expect(
+      await failureOf((tx, { haircut }) => group(tx, haircut.locationId, {})),
+    ).toBeNull();
+    for (const over of [
+      { groupSeats: null },
+      { seatsPerBooking: null },
+      { maxPartySize: 2 },
+      { performerKind: StaffKind.RESOURCE },
+      { kind: ServiceKind.INDIVIDUAL },
+    ])
+      expect(
+        String(
+          await failureOf((tx, { haircut }) =>
+            group(tx, haircut.locationId, over),
+          ),
+        ),
+      ).toContain('Service_group_check');
   });
 
   it('assigns a service only to performers of its kind, as 409', async () => {

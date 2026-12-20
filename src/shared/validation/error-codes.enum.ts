@@ -186,6 +186,19 @@ export const ErrorCode = {
     message:
       'A service of resources has either several resources or guests, not both',
   },
+  SERVICE_KIND_LOCKED: {
+    code: 'SERVICE_KIND_LOCKED',
+    message: 'Individual or group is set when a service is created',
+  },
+  SERVICE_GROUP_INVALID: {
+    code: 'SERVICE_GROUP_INVALID',
+    message:
+      'A group service is led by people, has one length and 1-200 seats, and one booking takes no more seats than the class has',
+  },
+  SERVICE_BUNDLE_GROUP_SERVICE: {
+    code: 'SERVICE_BUNDLE_GROUP_SERVICE',
+    message: 'A group service cannot be part of a bundle',
+  },
   SERVICE_BUNDLE_HOURLY: {
     code: 'SERVICE_BUNDLE_HOURLY',
     message: 'An hourly service cannot be part of a bundle',
@@ -472,6 +485,10 @@ export const ErrorCode = {
   LOCATION_HOURS_OVERRIDE_NOT_FOUND: {
     code: 'LOCATION_HOURS_OVERRIDE_NOT_FOUND',
     message: 'Special hours not found',
+  },
+  LOCATION_FEATURE_DISABLED: {
+    code: 'LOCATION_FEATURE_DISABLED',
+    message: 'This feature is turned off in the location',
   },
   LOCATION_FEATURE_IN_USE: {
     code: 'LOCATION_FEATURE_IN_USE',

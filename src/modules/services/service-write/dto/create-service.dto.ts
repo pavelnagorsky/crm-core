@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { DurationMode, StaffKind } from '@prisma/client';
+import { DurationMode, ServiceKind, StaffKind } from '@prisma/client';
 import {
   IsEnum,
   IsInt,
@@ -34,6 +34,44 @@ export class CreateServiceDto {
   })
   @IsEnum(DurationMode)
   durationMode: DurationMode;
+
+  @ApiProperty({
+    enum: ServiceKind,
+    enumName: 'ServiceKind',
+    required: false,
+    default: ServiceKind.INDIVIDUAL,
+    description:
+      'INDIVIDUAL: visits by appointment. GROUP: classes by a schedule, needs the GROUPS feature of the location, people as performers and a FIXED length. Never changes.',
+  })
+  @IsOptional()
+  @IsEnum(ServiceKind)
+  serviceKind?: ServiceKind;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    minimum: 1,
+    maximum: 200,
+    description: 'GROUP only, required: seats of a class by default',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  groupSeats?: number;
+
+  @ApiProperty({
+    type: Number,
+    required: false,
+    minimum: 1,
+    maximum: 20,
+    description: 'GROUP only: seats in one booking; 1 when omitted',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  seatsPerBooking?: number;
 
   @ApiProperty({ type: String, maxLength: 150 })
   @IsString()

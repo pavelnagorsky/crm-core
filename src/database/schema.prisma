@@ -153,6 +153,12 @@ enum StaffKind {
 
 /// How long a visit lasts (docs/resources-rental-tech.md, 5): the catalog duration, or one chosen on a grid with the
 /// price per hour. Set on creation, never changes (trigger).
+/// INDIVIDUAL - visits by appointment; GROUP - classes by a schedule (docs/companies-groups-tech.md, 2.2).
+enum ServiceKind {
+  INDIVIDUAL
+  GROUP
+}
+
 enum DurationMode {
   FIXED
   RANGE
@@ -2340,6 +2346,12 @@ model Service {
   bufferMinutes   Int           @default(0)
   /// «Сколько человек: несколько, до N» (docs/booking-party-api.md): 2-20 (CHECK); null - one person.
   maxPartySize    Int?          @db.SmallInt
+  /// Set on creation, never changes (trigger); GROUP is a FIXED service of people without maxPartySize (CHECK).
+  kind            ServiceKind   @default(INDIVIDUAL)
+  /// GROUP: seats of a session by default, 1-200; null for INDIVIDUAL.
+  groupSeats      Int?          @db.SmallInt
+  /// GROUP: seats in one booking, 1-20; null for INDIVIDUAL.
+  seatsPerBooking Int?          @db.SmallInt
   status          ServiceStatus @default(ACTIVE)
   sortOrder       Int           @default(0)
   /// «Напомнить о повторе через, дней» (docs/mailings-api.md): 1-365 (CHECK); null - no reminder.

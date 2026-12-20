@@ -261,6 +261,19 @@ export class LocationService {
     return new Map(rows.map((row) => [row.id, row.features]));
   }
 
+  /** 409 LOCATION_FEATURE_DISABLED when the location works without the feature. */
+  async assertFeature(
+    locationId: string,
+    feature: LocationFeature,
+  ): Promise<void> {
+    const features = await this.findFeatures([locationId]);
+    if (!features.get(locationId)?.includes(feature))
+      throw new AppException(
+        ErrorCode.LOCATION_FEATURE_DISABLED,
+        HttpStatus.CONFLICT,
+      );
+  }
+
   async listByBrand(brandId: string): Promise<Location[]> {
     return this.db.location.findMany({
       where: { brandId, ...ACTIVE_LOCATION_WHERE },

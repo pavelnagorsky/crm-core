@@ -1,4 +1,10 @@
-import { DurationMode, Prisma, ServiceStatus, StaffKind } from '@prisma/client';
+import {
+  DurationMode,
+  Prisma,
+  ServiceKind,
+  ServiceStatus,
+  StaffKind,
+} from '@prisma/client';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { CreateServiceDto } from '../dto/create-service.dto.js';
@@ -26,6 +32,9 @@ const stored = (over: object = {}) => ({
   sortOrder: 0,
   repeatIntervalDays: null,
   maxPartySize: null,
+  kind: ServiceKind.INDIVIDUAL,
+  groupSeats: null,
+  seatsPerBooking: null,
   peopleMax: null,
   peopleIncluded: null,
   extraPersonPrice: null,
@@ -58,6 +67,7 @@ function setup(old = stored()) {
   const locations = {
     getLocale: vi.fn().mockResolvedValue({ currency: 'BYN' }),
     getTerms: vi.fn().mockResolvedValue({ resource: { plural: 'столы' } }),
+    assertFeature: vi.fn(),
   };
   const publisher = { publish: vi.fn() };
   const staff = { assignAllResources: vi.fn() };
@@ -68,7 +78,7 @@ function setup(old = stored()) {
     publisher as never,
     staff as never,
   );
-  return { db, publisher, service };
+  return { db, locations, publisher, service };
 }
 
 const create = (over: Partial<CreateServiceDto> = {}): CreateServiceDto => ({
@@ -323,5 +333,81 @@ describe('ServiceWriteService guests', () => {
       peopleIncluded: null,
       extraPersonPrice: null,
     });
+  });
+});
+
+describe('ServiceWriteService group services', () => {
+  const yoga = (over: Partial<CreateServiceDto> = {}) =>
+    create({
+      serviceKind: ServiceKind.GROUP,
+      performerKind: StaffKind.PERSON,
+      durationMode: DurationMode.FIXED,
+      durationMinutes: 60,
+      durationMinMinutes: undefined,
+      durationMaxMinutes: undefined,
+      durationStepMinutes: undefined,
+      title: 'Йога',
+      groupSeats: 12,
+      ...over,
+    });
+  const storedYoga = () =>
+    stored({
+      kind: ServiceKind.GROUP,
+      performerKind: StaffKind.PERSON,
+      durationMode: DurationMode.FIXED,
+      durationMinMinutes: null,
+      durationMaxMinutes: null,
+      durationStepMinutes: null,
+      groupSeats: 12,
+      seatsPerBooking: 2,
+    });
+
+  it('create: one seat in a booking by default, the seats go to the journal', async () => {
+    const { db, publisher, service } = setup();
+    await service.create('l1', yoga(), actor);
+    expect(db.service.create.mock.calls[0][0].data).toMatchObject({
+      kind: ServiceKind.GROUP,
+      groupSeats: 12,
+      seatsPerBooking: 1,
+    });
+    expect(publisher.publish.mock.calls[0][2].audit.payload).toMatchObject({
+      groupSeats: 12,
+    });
+  });
+
+  it('create: refused while group classes are off in the location', async () => {
+    const { db, locations, service } = setup();
+    locations.assertFeature.mockRejectedValue(new Error('off'));
+    await expect(service.create('l1', yoga(), actor)).rejects.toThrow('off');
+    expect(db.service.create).not.toHaveBeenCalled();
+  });
+
+  it('create: an individual service does not ask for the feature', async () => {
+    const { locations, service } = setup();
+    await service.create('l1', create(), actor);
+    expect(locations.assertFeature).not.toHaveBeenCalled();
+  });
+
+  it('create: a group without seats is refused', async () => {
+    const { service } = setup();
+    expect(
+      await code(service.create('l1', yoga({ groupSeats: undefined }), actor)),
+    ).toBe(ErrorCode.SERVICE_GROUP_INVALID.code);
+  });
+
+  it('update: the kind never changes', async () => {
+    const { service } = setup(storedYoga());
+    expect(
+      await code(
+        service.update('l1', 's1', { serviceKind: ServiceKind.INDIVIDUAL }, actor),
+      ),
+    ).toBe(ErrorCode.SERVICE_KIND_LOCKED.code);
+  });
+
+  it('update: the class cannot get smaller than one booking takes', async () => {
+    const { service } = setup(storedYoga());
+    expect(
+      await code(service.update('l1', 's1', { groupSeats: 1 }, actor)),
+    ).toBe(ErrorCode.SERVICE_GROUP_INVALID.code);
   });
 });

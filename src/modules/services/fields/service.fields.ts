@@ -15,6 +15,8 @@ export type ServiceAuditShape = {
   sortOrder: Service['sortOrder'];
   repeatIntervalDays: Service['repeatIntervalDays'];
   maxPartySize: Service['maxPartySize'];
+  groupSeats: Service['groupSeats'];
+  seatsPerBooking: Service['seatsPerBooking'];
   peopleMax: Service['peopleMax'];
   peopleIncluded: Service['peopleIncluded'];
   extraPersonPrice: Service['extraPersonPrice'];
@@ -35,6 +37,8 @@ export type ServiceAuditSource = {
   sortOrder: number;
   repeatIntervalDays: number | null;
   maxPartySize: number | null;
+  groupSeats: number | null;
+  seatsPerBooking: number | null;
   peopleMax: number | null;
   peopleIncluded: number | null;
   extraPersonPrice: Prisma.Decimal | null;
@@ -58,6 +62,8 @@ export function toServiceAuditShape(
     sortOrder: service.sortOrder,
     repeatIntervalDays: service.repeatIntervalDays,
     maxPartySize: service.maxPartySize,
+    groupSeats: service.groupSeats,
+    seatsPerBooking: service.seatsPerBooking,
     peopleMax: service.peopleMax,
     peopleIncluded: service.peopleIncluded,
     extraPersonPrice: service.extraPersonPrice,
@@ -82,6 +88,8 @@ export const SERVICE_AUDIT_FIELDS: FieldDescriptor<ServiceAuditShape>[] = [
   { key: 'sortOrder' },
   { key: 'repeatIntervalDays' },
   { key: 'maxPartySize' },
+  { key: 'groupSeats' },
+  { key: 'seatsPerBooking' },
   { key: 'peopleMax' },
   { key: 'peopleIncluded' },
   {

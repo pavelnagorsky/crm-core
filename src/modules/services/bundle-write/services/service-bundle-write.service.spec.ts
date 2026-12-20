@@ -1,4 +1,4 @@
-import { DurationMode } from '@prisma/client';
+import { DurationMode, ServiceKind } from '@prisma/client';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { CreateServiceBundleDto } from '../dto/create-service-bundle.dto.js';
@@ -12,12 +12,18 @@ const dto = (): CreateServiceBundleDto =>
     items: [{ serviceId: 's1' }, { serviceId: 's2' }],
   }) as CreateServiceBundleDto;
 
-function setup(modes: DurationMode[], peopleMax: number | null = null) {
+function setup(
+  modes: DurationMode[],
+  peopleMax: number | null = null,
+  kind: ServiceKind = ServiceKind.INDIVIDUAL,
+) {
   const db = { $transaction: vi.fn() };
   const catalog = {
     resolveServicesForBooking: vi
       .fn()
-      .mockResolvedValue(modes.map((durationMode) => ({ durationMode, peopleMax }))),
+      .mockResolvedValue(
+        modes.map((durationMode) => ({ durationMode, peopleMax, kind })),
+      ),
   };
   const service = new ServiceBundleWriteService(
     db as never,
@@ -40,6 +46,20 @@ describe('ServiceBundleWriteService guests', () => {
     const { db, service } = setup([DurationMode.FIXED, DurationMode.FIXED], 4);
     expect(await code(service.create('l1', dto(), actor))).toBe(
       ErrorCode.SERVICE_BUNDLE_GUESTS.code,
+    );
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('ServiceBundleWriteService group services', () => {
+  it('409 SERVICE_BUNDLE_GROUP_SERVICE when a group service is in the bundle', async () => {
+    const { db, service } = setup(
+      [DurationMode.FIXED, DurationMode.FIXED],
+      null,
+      ServiceKind.GROUP,
+    );
+    expect(await code(service.create('l1', dto(), actor))).toBe(
+      ErrorCode.SERVICE_BUNDLE_GROUP_SERVICE.code,
     );
     expect(db.$transaction).not.toHaveBeenCalled();
   });

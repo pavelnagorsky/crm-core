@@ -5,8 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  LocationFeature,
   Prisma,
   Service,
+  ServiceKind,
   ServiceStatus,
   StaffKind,
 } from '@prisma/client';
@@ -37,6 +39,7 @@ import {
 } from '../../events/service.events.js';
 import { serviceHourlyPayload } from '../../rules/service-hourly-payload.rules.js';
 import { isServiceDurationValid } from '../../rules/service-duration.rules.js';
+import { isServiceGroupValid } from '../../rules/service-group.rules.js';
 import {
   serviceGuestsError,
   serviceGuestsPayload,
@@ -110,6 +113,30 @@ export class ServiceWriteService {
     });
     if (guestsError)
       throw new AppException(guestsError, HttpStatus.BAD_REQUEST);
+    const kind = dto.serviceKind ?? ServiceKind.INDIVIDUAL;
+    const isGroup = kind === ServiceKind.GROUP;
+    const group = {
+      kind,
+      groupSeats: dto.groupSeats ?? null,
+      seatsPerBooking: dto.seatsPerBooking ?? (isGroup ? 1 : null),
+    };
+    if (
+      !isServiceGroupValid({
+        ...group,
+        performerKind: dto.performerKind,
+        durationMode: dto.durationMode,
+        maxPartySize: dto.maxPartySize ?? null,
+      })
+    )
+      throw new AppException(
+        ErrorCode.SERVICE_GROUP_INVALID,
+        HttpStatus.BAD_REQUEST,
+      );
+    if (isGroup)
+      await this.locationService.assertFeature(
+        locationId,
+        LocationFeature.GROUPS,
+      );
     const { currency } = await this.locationService.getLocale(locationId);
     const forResources = dto.performerKind === StaffKind.RESOURCE;
     const resources = forResources
@@ -119,6 +146,7 @@ export class ServiceWriteService {
       const created = await tx.service.create({
         data: {
           locationId,
+          ...group,
           performerKind: dto.performerKind,
           categoryId: dto.categoryId ?? null,
           imageFileId: dto.imageFileId ?? null,
@@ -166,6 +194,9 @@ export class ServiceWriteService {
             ...((created.maxPartySize ?? 1) > 1 && {
               maxPartySize: created.maxPartySize ?? 1,
             }),
+            ...(created.groupSeats !== null && {
+              groupSeats: created.groupSeats,
+            }),
             ...serviceGuestsPayload(created),
             ...(resources && { performers: resources.plural }),
           },
@@ -202,7 +233,27 @@ export class ServiceWriteService {
         ErrorCode.SERVICE_DURATION_MODE_LOCKED,
         HttpStatus.BAD_REQUEST,
       );
+    if (dto.serviceKind !== undefined)
+      throw new AppException(
+        ErrorCode.SERVICE_KIND_LOCKED,
+        HttpStatus.BAD_REQUEST,
+      );
     const old = await this.findInLocation(locationId, serviceId);
+    if (
+      !isServiceGroupValid({
+        kind: old.kind,
+        performerKind: old.performerKind,
+        durationMode: old.durationMode,
+        maxPartySize:
+          dto.maxPartySize === undefined ? old.maxPartySize : dto.maxPartySize,
+        groupSeats: dto.groupSeats ?? old.groupSeats,
+        seatsPerBooking: dto.seatsPerBooking ?? old.seatsPerBooking,
+      })
+    )
+      throw new AppException(
+        ErrorCode.SERVICE_GROUP_INVALID,
+        HttpStatus.BAD_REQUEST,
+      );
     if (
       !isServiceDurationValid({
         durationMode: old.durationMode,
@@ -264,6 +315,8 @@ export class ServiceWriteService {
           sortOrder: dto.sortOrder,
           repeatIntervalDays: dto.repeatIntervalDays,
           maxPartySize: dto.maxPartySize,
+          groupSeats: dto.groupSeats,
+          seatsPerBooking: dto.seatsPerBooking,
           peopleMax: dto.peopleMax,
           peopleIncluded: dto.peopleIncluded,
           extraPersonPrice: dto.extraPersonPrice,

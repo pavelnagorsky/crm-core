@@ -4,7 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { DurationMode, ServiceStatus } from '@prisma/client';
+import { DurationMode, ServiceKind, ServiceStatus } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
@@ -320,6 +320,12 @@ export class ServiceBundleWriteService {
       locationId,
       uniqueServiceIds,
     );
+    // A group service is booked by its classes, not by a free time.
+    if (services.some((service) => service.kind === ServiceKind.GROUP))
+      throw new AppException(
+        ErrorCode.SERVICE_BUNDLE_GROUP_SERVICE,
+        HttpStatus.CONFLICT,
+      );
     // The length of an hourly service is chosen per visit, a bundle has no fixed length.
     if (services.some((service) => service.durationMode === DurationMode.RANGE))
       throw new AppException(
