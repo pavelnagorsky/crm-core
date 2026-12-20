@@ -48,7 +48,7 @@ export class GroupWaitlistController {
   @ApiOperation({
     summary: '«Записать» a guest of the waitlist out of turn',
     description:
-      'Books the guest with the seats, contacts and channel they joined with; they leave the line. Before the session starts. With booking.own:write only in the sessions the caller leads. The guest is told as of an ordinary staff booking, «Место освободилось».',
+      'Books the guest with the seats, contacts and channel they joined with; they leave the line. Before the session starts. With booking.own:write only in the sessions the caller leads. The guest gets the message of an ordinary staff booking, not «Место освободилось».',
   })
   @ApiOkResponse({ type: ApiResponse(BookingWriteResponseDto) })
   @ApiNotFoundResponse({

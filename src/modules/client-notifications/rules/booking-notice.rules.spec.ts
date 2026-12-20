@@ -23,6 +23,7 @@ function booking(
     notifyClient: true,
     groupSessionId: null,
     fromWaitlist: false,
+    createdByUserId: null,
     items: [{ staffId: 's1' }],
     ...overrides,
   };
@@ -215,6 +216,16 @@ describe('noticeFor: booked from the waitlist', () => {
     expect(noticeFor(null, booking({ fromWaitlist: true }), now)).toBe(
       BookingClientNoticeType.WAITLIST_ENROLLED,
     );
+  });
+
+  it('staff who book a guest of the line tell it as their own booking', () => {
+    expect(
+      noticeFor(
+        null,
+        booking({ fromWaitlist: true, createdByUserId: 'user-1' }),
+        now,
+      ),
+    ).toBe(BookingClientNoticeType.CREATED);
   });
 
   it('a request of an unverified phone is an ordinary new booking', () => {

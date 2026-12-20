@@ -12,6 +12,8 @@ import { GroupSeriesEnrollmentService } from '../src/modules/bookings/services/w
 import { GroupSeriesFillService } from '../src/modules/bookings/services/write/group-series-fill.service.js';
 import { GroupSeriesGenerator } from '../src/modules/group-sessions/services/write/group-series-generator.service.js';
 import { GroupSessionCreateService } from '../src/modules/group-sessions/services/write/group-session-create.service.js';
+import { GroupSessionUpdateService } from '../src/modules/group-sessions/services/write/group-session-update.service.js';
+import { GroupSessionScope } from '../src/modules/group-sessions/enums/group-session-scope.enum.js';
 import { TimeUtils } from '../src/shared/time/time.utils.js';
 
 /**
@@ -412,6 +414,29 @@ describe.skipIf(!url)('Permanent members of a series on PostgreSQL', () => {
     // Back in the group: booked again, the cancelled bookings do not come in the way.
     const back = await enroll(sessions[1], { clientId });
     expect(back.skipped).toEqual([]);
+  });
+
+  it('new weekdays of the series are told to its members', async () => {
+    const { seriesId, sessions } = await openSeries();
+    const clientId = await client();
+    await enroll(sessions[0], { clientId });
+    const day = new Date(`${first}T00:00:00Z`).getUTCDay() || 7;
+    const { version } = await db.groupSession.findUniqueOrThrow({
+      where: { id: sessions[0].id },
+    });
+    await app.get(GroupSessionUpdateService).update(
+      locationId,
+      sessions[0].id,
+      {
+        scope: GroupSessionScope.FOLLOWING,
+        weekdays: [day, (day % 7) + 1],
+      },
+      version,
+      actor,
+    );
+    const changed = await eventsOf('group-series.changed', seriesId);
+    expect(changed).toHaveLength(1);
+    expect(changed[0].data).toMatchObject({ clientIds: [clientId] });
   });
 
   it('the abonement ran out on a later session: staff are told once', async () => {

@@ -12,8 +12,10 @@ export interface NoticeBooking extends SmsBooking {
   clientEmail: string | null;
   notifyClient: boolean;
   groupSessionId: string | null;
-  /** Booked from the waitlist: the first message says a seat freed up. */
+  /** Booked from the waitlist, by staff too: the guest did not see the channel. */
   fromWaitlist: boolean;
+  /** Null when nobody in the cabinet created it: from the waitlist, a seat freed up. */
+  createdByUserId: string | null;
   /** The group session of the booking was cancelled, not the booking alone. */
   sessionCancelled: boolean;
   items: NoticeBookingItem[];

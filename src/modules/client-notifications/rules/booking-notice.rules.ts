@@ -42,7 +42,10 @@ export function noticeFor(
   if (!known) {
     if (!isActive(now.status) || !now.notifyClient || !canReachClient(now))
       return null;
-    return now.fromWaitlist && now.status === BookingStatus.CONFIRMED
+    // Staff who book a guest of the line out of turn tell it as their own booking.
+    return now.fromWaitlist &&
+      now.createdByUserId === null &&
+      now.status === BookingStatus.CONFIRMED
       ? BookingClientNoticeType.WAITLIST_ENROLLED
       : BookingClientNoticeType.CREATED;
   }

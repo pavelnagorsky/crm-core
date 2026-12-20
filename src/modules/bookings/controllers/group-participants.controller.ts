@@ -28,6 +28,7 @@ import { Permissions } from '../../auth/decorators/permissions.decorator.js';
 import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
+import { GroupSessionsFacade } from '../../group-sessions/group-sessions.facade.js';
 import { BookingWriteResponseDto } from '../dto/booking-write-response.dto.js';
 import { BulkBookingIdsDto } from '../dto/bulk-booking-ids.dto.js';
 import { BulkBookingResultDto } from '../dto/bulk-booking-result.dto.js';
@@ -55,6 +56,7 @@ export class GroupParticipantsController {
     private readonly bulk: BookingBulkActionsService,
     private readonly clientNotifications: ClientNotificationsFacade,
     private readonly moveTargets: StaffMoveSessionsService,
+    private readonly sessions: GroupSessionsFacade,
   ) {}
 
   @ApiOperation({
@@ -89,7 +91,7 @@ export class GroupParticipantsController {
   @ApiOperation({
     summary: 'Group sessions a booking can move to',
     description:
-      'Scheduled sessions of the same service in the local days from..to, full ones too, without the session of the booking. By start time.',
+      'Scheduled sessions of the same service in the local days from..to, full ones too, without the session of the booking. By start time. With booking.own:write only the sessions the caller leads.',
   })
   @ApiOkResponse({ type: ApiResponseArray(StaffMoveSessionDto) })
   @ApiBadRequestResponse({ description: 'Invalid date range' })
@@ -105,7 +107,8 @@ export class GroupParticipantsController {
   ): Promise<BaseResponseDto<StaffMoveSessionDto[]>> {
     const booking = await this.read.findByIdInLocation(locationId, id);
     await this.access.assertEdit(token, booking);
-    const sessions = await this.moveTargets.list(booking, dto);
+    const ownStaffId = await this.access.createStaffId(token, locationId);
+    const sessions = await this.moveTargets.list(booking, dto, ownStaffId);
     return BaseResponseDto.success(sessions.map(StaffMoveSessionDto.from));
   }
 
@@ -136,16 +139,27 @@ export class GroupParticipantsController {
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<BookingWriteResponseDto>> {
     const actor = auditActorFromToken(token, locationId);
-    return this.edit(locationId, id, dto.expectedVersion, token, (booking) =>
-      this.participants.moveToSession(
-        booking,
-        {
-          groupSessionId: dto.groupSessionId,
-          allowOverbook: dto.allowOverbook === true,
-          expectedTotal: null,
-        },
-        actor,
-      ),
+    return this.edit(
+      locationId,
+      id,
+      dto.expectedVersion,
+      token,
+      async (booking) => {
+        // booking.own: the session to move to is the caller's too.
+        await this.access.assertManageSession(
+          token,
+          await this.sessions.forBooking(locationId, dto.groupSessionId),
+        );
+        return this.participants.moveToSession(
+          booking,
+          {
+            groupSessionId: dto.groupSessionId,
+            allowOverbook: dto.allowOverbook === true,
+            expectedTotal: null,
+          },
+          actor,
+        );
+      },
     );
   }
 

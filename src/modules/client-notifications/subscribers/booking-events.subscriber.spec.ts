@@ -32,6 +32,7 @@ const BEFORE = {
   serviceIds: ['sv1'],
   groupSessionId: null,
   fromWaitlist: false,
+  createdByUserId: null,
   partySize: 1,
 };
 
@@ -43,6 +44,7 @@ const AFTER = {
   serviceIds: ['sv1'],
   groupSessionId: null,
   fromWaitlist: false,
+  createdByUserId: null,
   partySize: 1,
   servicesTotal: '40.00',
 };
@@ -65,6 +67,7 @@ function booking(overrides: Partial<NoticeBooking> = {}): NoticeBooking {
     cancellationReason: null,
     groupSessionId: null,
     fromWaitlist: false,
+    createdByUserId: null,
     sessionCancelled: false,
     serviceTitle: 'Стрижка',
     staffNames: ['Ольга'],

@@ -194,8 +194,10 @@ export class GroupSeatsService {
   async lineAt(
     items: BookingWithItems['items'],
     session: GroupSession,
+    /** Under the locks of a transaction: read in it. */
+    tx?: Tx,
   ): Promise<BookingWithItems['items']> {
-    const { name, kind } = await this.staff.findById(session.staffId);
+    const { name, kind } = await this.staff.findById(session.staffId, tx);
     return items.map((item) => ({
       ...item,
       startAt: session.startAt,

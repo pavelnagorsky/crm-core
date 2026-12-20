@@ -182,7 +182,11 @@ export class GroupWaitlistFacade {
               phone: by.phone,
               phoneUnverified: true,
               status: GroupWaitlistStatus.WAITING,
-              session: { startAt: { gt: by.waitingAt } },
+              // A cancelled session closes nothing: its line no longer waits for anything.
+              session: {
+                startAt: { gt: by.waitingAt },
+                status: GroupSessionStatus.SCHEDULED,
+              },
             }
           : {
               requestIp: by.requestIp,

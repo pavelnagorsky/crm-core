@@ -38,6 +38,7 @@ const NOTICE_BOOKING_SELECT = {
   notifyClient: true,
   groupSessionId: true,
   fromWaitlist: true,
+  createdByUserId: true,
   groupSession: { select: { status: true } },
   items: {
     select: {
@@ -95,6 +96,7 @@ export class SmsBookingReader {
       notifyClient: row.notifyClient,
       groupSessionId: row.groupSessionId,
       fromWaitlist: row.fromWaitlist,
+      createdByUserId: row.createdByUserId,
       sessionCancelled:
         row.groupSession?.status === GroupSessionStatus.CANCELLED,
       items: row.items.map((item) => ({

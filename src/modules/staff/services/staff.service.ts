@@ -1017,8 +1017,11 @@ export class StaffService {
     return [...new Set(rows.flatMap((row) => row.userId ?? []))];
   }
 
-  async findById(staffId: string): Promise<StaffWithAvatar> {
-    const staff = await this.db.staff.findUnique({
+  async findById(
+    staffId: string,
+    tx: Prisma.TransactionClient = this.db,
+  ): Promise<StaffWithAvatar> {
+    const staff = await tx.staff.findUnique({
       where: { location: ACTIVE_LOCATION_WHERE, id: staffId },
       include: { avatarFile: true },
     });

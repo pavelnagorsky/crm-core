@@ -24,6 +24,8 @@ export class StaffMoveSessionsService {
   async list(
     booking: BookingWithItems,
     { from, to }: ClientBookingSlotsRequestDto,
+    /** booking.own: only the sessions this staff member leads. */
+    staffId?: string,
   ): Promise<StaffMoveSession[]> {
     const { locationId, groupSessionId } = booking;
     if (groupSessionId === null)
@@ -37,6 +39,7 @@ export class StaffMoveSessionsService {
       startAt: TimeUtils.zonedDateStart(from, timezone),
       endAt: TimeUtils.zonedDateStart(TimeUtils.addDaysStr(to, 1), timezone),
       serviceId: booking.items[0].serviceId,
+      staffId,
     });
     const others = listed.filter(({ id }) => id !== groupSessionId);
     const seats = await this.seats.read(others);

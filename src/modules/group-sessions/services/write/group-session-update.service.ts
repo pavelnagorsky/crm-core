@@ -194,7 +194,23 @@ export class GroupSessionUpdateService {
       audit: null,
       now,
     });
-    const created = await this.addSessions(tx, session, series.id, plan, actor, now);
+    const created = await this.addSessions(
+      tx,
+      session,
+      series.id,
+      plan,
+      actor,
+      now,
+    );
+    // Members get the new days too (GroupSeriesFillService books them silently): they hear of it here.
+    if (created > 0) {
+      const members = await tx.groupSeriesMember.findMany({
+        where: { seriesId: series.id, status: GroupSeriesMemberStatus.ACTIVE },
+        select: { clientId: true },
+      });
+      for (const { clientId } of members)
+        if (!clientIds.includes(clientId)) clientIds.push(clientId);
+    }
     const after = await tx.groupSeries.update({
       where: { id: series.id },
       data: { ...plan.series?.data, version: { increment: 1 } },
@@ -256,7 +272,7 @@ function movesStaffTime(kinds: readonly GroupSessionChangeKind[]): boolean {
 
 /** Sessions edited one by one before are brought back to the rule: the rule itself stays. */
 function sessionKinds(plan: SessionEditPlan): GroupSeriesChangeKind[] {
-  return [
-    ...new Set(plan.changed.flatMap(({ kinds }) => kinds)),
-  ].map((kind) => GroupSeriesChangeKind[kind]);
+  return [...new Set(plan.changed.flatMap(({ kinds }) => kinds))].map(
+    (kind) => GroupSeriesChangeKind[kind],
+  );
 }

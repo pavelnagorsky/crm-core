@@ -112,7 +112,8 @@ that publishes the event; `audit` keeps only the generic types and the renderer.
 
 Every write transaction takes its locks in this order. It may skip a step, never go back to an earlier one.
 
-0. The location row FOR SHARE (`LocationService.lockActive`), before any step below.
+0. The location row FOR SHARE (`LocationService.lockActive`), before any step below except the request key (1): a
+   replay answers without it. Writers that take the location FOR UPDATE (hours, settings) take no request key.
 1. Request keys (advisory, one per request): booking create, payment operation, order operation, manual bonus
    adjustment (`bonus-adjustment`). The payment key nested in a sale or a confirmation belongs to that request alone,
    so it may come later.

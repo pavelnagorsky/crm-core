@@ -75,23 +75,23 @@ export class BookingLifecycleService {
       : null;
     const updated = await withTransactionRetry('booking.status', () =>
       this.db.$transaction(async (tx) => {
+        const active = ACTIVE_BOOKING_STATUSES.includes(dto.status);
+        // Lock order: the location (0), the session (3a), the booking (4).
+        if (active) await this.locationService.lockActive(tx, locationId);
         // A restored participant takes the seats again, at the time the session has now.
         const session =
           old.status === BookingStatus.CANCELLED && isSessionParticipant(old)
             ? await this.seats.holdRestored(tx, old, dto.allowOverbook === true)
             : null;
         await this.write.lockUnchangedBooking(tx, old);
-        if (ACTIVE_BOOKING_STATUSES.includes(dto.status)) {
-          await this.locationService.lockActive(tx, locationId);
-          // A restored visit takes its time again: it must still be free.
-          if (old.status === BookingStatus.CANCELLED && !session)
-            await this.reschedule.assertRestorable(old, tx);
-        }
+        // A restored visit takes its time again: it must still be free.
+        if (active && old.status === BookingStatus.CANCELLED && !session)
+          await this.reschedule.assertRestorable(old, tx);
         const schedule = session
           ? await this.seats.placeLine(
               tx,
               old.id,
-              await this.seats.lineAt(old.items, session),
+              await this.seats.lineAt(old.items, session, tx),
               session,
             )
           : {};

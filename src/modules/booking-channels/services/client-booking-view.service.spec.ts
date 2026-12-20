@@ -111,6 +111,8 @@ describe('ClientBookingViewService', () => {
     expect(
       (await service.build(booking({ fromWaitlist: true }), NOW)).fromWaitlist,
     ).toBe(true);
+    const byStaff = booking({ fromWaitlist: true, createdByUserId: 'user-1' });
+    expect((await service.build(byStaff, NOW)).fromWaitlist).toBe(false);
   });
 
   it('shows the certificate code as the guest reads it', async () => {

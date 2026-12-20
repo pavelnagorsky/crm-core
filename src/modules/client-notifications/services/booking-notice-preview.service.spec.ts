@@ -23,6 +23,7 @@ function booking(
     notifyClient: true,
     groupSessionId: null,
     fromWaitlist: false,
+    createdByUserId: null,
     items: [{ staffId: 's1' }],
     ...overrides,
   };
