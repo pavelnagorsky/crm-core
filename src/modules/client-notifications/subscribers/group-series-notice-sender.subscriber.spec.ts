@@ -1,5 +1,6 @@
 import { SmsMessageKind } from '@prisma/client';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
+import { expectOrderIndependent } from '../../domain-events/testing/expect-order-independent.js';
 import { GroupSeriesNoticeSender } from './group-series-notice-sender.subscriber.js';
 
 const FROM = '2026-12-17T16:00:00.000Z';
@@ -57,7 +58,12 @@ function setup({
   );
   const told = () =>
     queue.mock.calls.map(([, notice, client]) => `${notice.kind}:${client.id}`);
-  return { sender, queue, told };
+  /** The world before any event: nothing told, no marks. */
+  const reset = () => {
+    claimed.clear();
+    queue.mockClear();
+  };
+  return { sender, queue, told, reset };
 }
 
 describe('GroupSeriesNoticeSender', () => {
@@ -120,5 +126,60 @@ describe('GroupSeriesNoticeSender', () => {
     queue.mockClear();
     await sender.onEnded(event as never);
     expect(queue.mock.calls.map(([, , client]) => client.id)).toEqual(['c1']);
+  });
+
+  it('every event is told once whatever the order and the repeats', async () => {
+    const { sender, told, reset } = setup();
+    const series = { seriesId: 'sr1', fromStartAt: FROM };
+    const changed = (id: string, clientIds: string[]) =>
+      message({ ...series, clientIds }, id);
+    const events = [
+      {
+        run: () =>
+          sender.onEnrolled(
+            message({
+              ...series,
+              memberId: 'm1',
+              clientId: 'c3',
+              notifyClient: true,
+            }) as never,
+          ),
+      },
+      { run: () => sender.onChanged(changed('e2', ['c1', 'c2']) as never) },
+      { run: () => sender.onChanged(changed('e3', ['c1']) as never) },
+      {
+        run: () =>
+          sender.onLeft(message({ ...series, clientId: 'c4' }, 'e4') as never),
+      },
+      {
+        run: () =>
+          sender.onEnded(
+            message(
+              { ...series, clientIds: ['c1', 'c2'], reason: 'Болезнь' },
+              'e5',
+            ) as never,
+          ),
+      },
+    ];
+    await expectOrderIndependent({
+      events,
+      arrange: () => {
+        reset();
+        return Promise.resolve();
+      },
+      deliver: (event) => event.run(),
+      read: () => Promise.resolve(told().sort()),
+    });
+    expect(told().sort()).toEqual(
+      [
+        'SERIES_ENROLLED:c3',
+        'SERIES_CHANGED:c1',
+        'SERIES_CHANGED:c2',
+        'SERIES_CHANGED:c1',
+        'SERIES_LEFT:c4',
+        'SERIES_ENDED:c1',
+        'SERIES_ENDED:c2',
+      ].sort(),
+    );
   });
 });
