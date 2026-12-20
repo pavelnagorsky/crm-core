@@ -113,6 +113,8 @@ function setup() {
     { namesByIds: vi.fn(async () => new Map()) } as never,
     bookingAbonementStub(),
     {} as never,
+    {} as never,
+    {} as never,
   );
   return { selection, bookings, orders };
 }
@@ -219,7 +221,10 @@ describe('BookingSelectionService products of the booking window', () => {
       total(
         result.items
           .slice(0, 2)
-          .reduce((sum, line) => sum.plus(line.discountTotal), new Prisma.Decimal(4)),
+          .reduce(
+            (sum, line) => sum.plus(line.discountTotal),
+            new Prisma.Decimal(4),
+          ),
       ),
     );
     // The code applies only to the products: the merged result is APPLIED.

@@ -5,7 +5,13 @@ import { BookingSelectionService } from './services/booking-selection.service.js
 import { TrafficSource } from '../booking-traffic/enums/traffic-source.enum.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
 import { Test } from '@nestjs/testing';
-import { BookingChannel, CancelledBy, DurationMode, Prisma, UserRole } from '@prisma/client';
+import {
+  BookingChannel,
+  CancelledBy,
+  DurationMode,
+  Prisma,
+  UserRole,
+} from '@prisma/client';
 import { DatabaseService } from '../../database/database.service.js';
 import { OrderDirection } from '../../shared/enums/order-direction.enum.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
@@ -208,6 +214,7 @@ describe('BookingLifecycleService.completeElapsed', () => {
             {} as never,
             {} as never,
             bookingClients as never,
+            {} as never,
           ),
         },
         { provide: BookingClientTokenService, useValue: {} },
@@ -409,6 +416,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
             {} as never,
             {} as never,
             bookingClients as never,
+            {} as never,
           ),
         },
         { provide: BookingClientTokenService, useValue: {} },
@@ -536,6 +544,7 @@ describe('BookingsFacade.search', () => {
             {} as never,
             {} as never,
             bookingClients as never,
+            {} as never,
           ),
         },
         { provide: BookingClientTokenService, useValue: {} },
@@ -1218,6 +1227,7 @@ describe('BookingsFacade catalog selection', () => {
             {} as never,
             {} as never,
             bookingClients as never,
+            {} as never,
           ),
         },
         { provide: BookingClientTokenService, useValue: {} },
@@ -1550,6 +1560,7 @@ describe('BookingsFacade.update details and item prices', () => {
             {} as never,
             {} as never,
             bookingClients as never,
+            {} as never,
           ),
         },
         { provide: BookingClientTokenService, useValue: {} },
@@ -2173,6 +2184,7 @@ describe('BookingsFacade.update manual interval', () => {
             {} as never,
             {} as never,
             bookingClients as never,
+            {} as never,
           ),
         },
         { provide: BookingClientTokenService, useValue: {} },
@@ -2531,6 +2543,7 @@ describe('BookingsFacade.addProduct', () => {
             {} as never,
             {} as never,
             bookingClients as never,
+            {} as never,
           ),
         },
         { provide: BookingClientTokenService, useValue: {} },
@@ -2685,6 +2698,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
             {} as never,
             {} as never,
             bookingClients as never,
+            {} as never,
           ),
         },
         { provide: BookingClientTokenService, useValue: {} },
@@ -2854,6 +2868,7 @@ function createMutationService(
       {} as never,
       {} as never,
       bookingClients as never,
+      {} as never,
     ),
     {} as never,
   );

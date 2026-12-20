@@ -25,8 +25,11 @@ export function bookingRequestHash(
               ? [dto.serviceId]
               : [],
         // «Оплатить отдельно» changes the price the guest agreed to.
-        abonements: (dto.items ?? []).map((item) => item.abonement?.mode ?? null),
-        startAt: dto.startAt,
+        abonements: (dto.items ?? []).map(
+          (item) => item.abonement?.mode ?? null,
+        ),
+        groupSessionId: dto.groupSessionId ?? null,
+        startAt: dto.groupSessionId ? null : dto.startAt,
         staffId: dto.staffId ?? null,
         staffAssignments: (dto.staffAssignments ?? [])
           .map(({ serviceId, staffId }) => ({

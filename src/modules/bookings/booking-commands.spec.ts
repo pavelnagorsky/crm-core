@@ -2826,6 +2826,8 @@ function createBookingService(
     staff as never,
     bookingAbonementStub(),
     {} as never,
+    {} as never,
+    {} as never,
   );
   const commands = bookingCommandsOf({
     db,

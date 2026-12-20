@@ -106,6 +106,24 @@ export class BookingOccupancyService {
     return rows.map((row) => row.clientId!);
   }
 
+  /** The client has an active booking in the session; under the lock of the session. */
+  async hasSessionClient(
+    tx: Prisma.TransactionClient,
+    sessionId: string,
+    clientId: string,
+    exceptBookingId?: string,
+  ): Promise<boolean> {
+    const found = await tx.booking.findFirst({
+      where: {
+        ...this.sessionBookingsWhere([sessionId]),
+        clientId,
+        ...(exceptBookingId && { id: { not: exceptBookingId } }),
+      },
+      select: { id: true },
+    });
+    return found !== null;
+  }
+
   private sessionBookingsWhere(
     sessionIds: readonly string[],
   ): Prisma.BookingWhereInput {

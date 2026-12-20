@@ -85,6 +85,7 @@ export function bookingCommandsOf(deps: {
     (deps.staff ?? {
       accessProfilesForUser: vi.fn().mockResolvedValue([]),
     }) as StaffService,
+    {} as never,
   );
   const guards = new VisitGuards(
     deps.pricing,
@@ -92,6 +93,7 @@ export function bookingCommandsOf(deps: {
     deps.calendar as CalendarFacade,
     deps.scheduling,
     clients,
+    {} as never,
   );
   const store = new BookingStore(
     deps.db as DatabaseService,

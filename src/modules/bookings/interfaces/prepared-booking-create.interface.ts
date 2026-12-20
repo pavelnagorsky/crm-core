@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { GroupSession, Prisma } from '@prisma/client';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';
 import { PromoCodeResult } from '../../pricing/engine/interfaces/promo-code-result.interface.js';
 import { ManualBookingProductDto } from '../dto/manual-booking-product.dto.js';
@@ -30,6 +30,10 @@ export interface PreparedBookingCreate {
   /** The request the staff were assigned by, to pick "any staff" again under the lock. */
   scheduleRequest: BookingScheduleRequest;
   scheduled: ScheduledBooking;
+  /** The group session the booking takes seats in; null - a visit by appointment. */
+  session: GroupSession | null;
+  /** The cabinet confirmed more people than seats. */
+  allowOverbook: boolean;
   attribution: ResolvedBookingChannel;
   traffic: BookingTraffic;
   bundleId: string | null;
@@ -72,5 +76,6 @@ export interface PreparedBookingCreate {
    * Online bookings: the phone check. Runs after the slots, so an SMS is never spent on a
    * taken slot; a failure rolls everything back.
    */
-  admitPhone: ((tx: Prisma.TransactionClient) => Promise<BookingPhoneAdmission>) | null;
+  admitPhone:
+    ((tx: Prisma.TransactionClient) => Promise<BookingPhoneAdmission>) | null;
 }

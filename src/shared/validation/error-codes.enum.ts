@@ -523,6 +523,31 @@ export const ErrorCode = {
     code: 'GROUP_SESSION_LOCATION_CLOSED',
     message: 'The location is closed on this day',
   },
+  GROUP_SESSION_FULL: {
+    code: 'GROUP_SESSION_FULL',
+    message: 'Not enough free seats in the session',
+  },
+  GROUP_SESSION_OTHER_SERVICE: {
+    code: 'GROUP_SESSION_OTHER_SERVICE',
+    message: 'A booking moves only to a session of the same service',
+  },
+  GROUP_SERVICE_NEEDS_SESSION: {
+    code: 'GROUP_SERVICE_NEEDS_SESSION',
+    message: 'A group service is booked for a session, without other services',
+  },
+  BOOKING_NOT_IN_GROUP_SESSION: {
+    code: 'BOOKING_NOT_IN_GROUP_SESSION',
+    message: 'The booking is not for a group session',
+  },
+  BOOKING_GROUP_CLIENT_EXISTS: {
+    code: 'BOOKING_GROUP_CLIENT_EXISTS',
+    message: 'The client is already booked for this session',
+  },
+  BOOKING_GROUP_PARTICIPANT_LOCKED: {
+    code: 'BOOKING_GROUP_PARTICIPANT_LOCKED',
+    message:
+      'The time, the staff member and the service come from the session; move the booking to another session or change its seats',
+  },
   GROUP_SERIES_RULE_INVALID: {
     code: 'GROUP_SERIES_RULE_INVALID',
     message: 'The repeat has no days: check the weekdays and the last day',

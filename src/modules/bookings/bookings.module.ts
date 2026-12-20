@@ -10,6 +10,7 @@ import { CalendarModule } from '../calendar/calendar.module.js';
 import { OccupancyModule } from '../occupancy/occupancy.module.js';
 import { ClientsModule } from '../clients/clients.module.js';
 import { LocationModule } from '../location/location.module.js';
+import { GroupSessionsModule } from '../group-sessions/group-sessions.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { OrdersModule } from '../orders/orders.module.js';
 import { PaymentsModule } from '../payments/payments.module.js';
@@ -41,6 +42,7 @@ import { BookingPhoneCronService } from './services/booking-phone-cron.service.j
 import { BookingPhoneGuardService } from './services/booking-phone-guard.service.js';
 import { BookingCreatePreparation } from './services/write/booking-create-preparation.service.js';
 import { BookingStore } from './services/write/booking-store.service.js';
+import { GroupSeatsService } from './services/write/group-seats.service.js';
 import { VisitGuards } from './services/write/visit-guards.service.js';
 import { BookingRepricingService } from './services/write/booking-repricing.service.js';
 import { BookingSchedulingService } from './services/booking-scheduling.service.js';
@@ -55,6 +57,7 @@ import { BookingAbonementReleaseSubscriber } from './subscribers/booking-aboneme
 import { BookingChangeDraftService } from './services/write/booking-change-draft.service.js';
 import { BookingAbonementService } from './services/booking-abonement.service.js';
 import { BookingClientLinkService } from './services/write/booking-client-link.service.js';
+import { BookingOccupancyModule } from './booking-occupancy.module.js';
 import { BookingReadModule } from './booking-read.module.js';
 import { ClientNotificationsModule } from '../client-notifications/client-notifications.module.js';
 import { BookingLifecycleService } from './services/write/booking-lifecycle.service.js';
@@ -79,6 +82,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
 @Module({
   imports: [
     BookingClientTokenModule,
+    BookingOccupancyModule,
     BookingReadModule,
     ExportModule,
     PassportModule,
@@ -89,6 +93,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     LoyaltyModule,
     CalendarModule,
     OccupancyModule,
+    GroupSessionsModule,
     ClientsModule,
     StaffModule,
     PricingModule,
@@ -117,6 +122,7 @@ import { JwtBookingClientStrategy } from './strategies/jwt-booking-client.strate
     BookingCreatePreparation,
     BookingStore,
     VisitGuards,
+    GroupSeatsService,
     BookingPhoneGuardService,
     BookingPhoneCronService,
     BookingRepricingService,

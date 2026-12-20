@@ -16,6 +16,7 @@ import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.
 import { IsPhone } from '../../../shared/decorators/is-phone.decorator.js';
 import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
 import { CERTIFICATE_CODE_INPUT_MAX_LENGTH } from '../../loyalty/constants/loyalty.constants.js';
+import { GroupSessionIdField } from '../decorators/group-session-id.decorator.js';
 import { PromoCodeField } from '../decorators/promo-code-field.decorator.js';
 
 /** The contact rule of the request's own DTO class; a manual booking may omit the client. */
@@ -67,11 +68,17 @@ export class CreateBookingDto {
   @IsUUID()
   staffId?: string;
 
+  @GroupSessionIdField()
+  groupSessionId?: string | null;
+
   @ApiProperty({
     type: String,
     example: '2026-09-20T10:00:00',
-    description: 'Local datetime in business timezone, no offset',
+    required: false,
+    description:
+      'Local datetime in business timezone, no offset. Required unless groupSessionId is set',
   })
+  @ValidateIf((dto: CreateBookingDto) => !dto.groupSessionId)
   @IsLocalDateTime()
   startAt: string;
 

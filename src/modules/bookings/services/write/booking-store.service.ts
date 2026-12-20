@@ -66,7 +66,7 @@ export class BookingStore {
     tx: Prisma.TransactionClient,
     write: NewBookingWrite,
   ): Promise<BookingWithItems> {
-    const { prepared, client, items, admission, request } = write;
+    const { prepared, client, items, admission, request, session } = write;
     const { locationId, attribution, traffic, actor } = prepared;
     const status = admission?.unverified
       ? BookingStatus.PENDING
@@ -85,6 +85,8 @@ export class BookingStore {
         endAt: prepared.endAt,
         partySize: partySizeOf(items),
         bundleId: prepared.bundleId,
+        groupSessionId: session?.id ?? null,
+        groupSessionVersion: session?.version ?? null,
         status,
         channel: attribution.channel,
         trafficSource: traffic.source,

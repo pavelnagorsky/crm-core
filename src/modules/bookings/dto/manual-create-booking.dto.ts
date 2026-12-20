@@ -1,3 +1,4 @@
+import { PartySize } from '../../calendar/decorators/party-size.decorator.js';
 import { CreateBookingDto } from './create-booking.dto.js';
 import { BOOKING_MAX_LINES } from '../../calendar/constants/party.constants.js';
 import { ApiProperty } from '@nestjs/swagger';
@@ -250,6 +251,20 @@ export class ManualCreateBookingDto extends CreateBookingDto {
   @IsOptional()
   @IsBoolean()
   adjustMissingStock?: boolean;
+
+  @PartySize()
+  partySize?: number;
+
+  @ApiProperty({
+    type: Boolean,
+    required: false,
+    default: false,
+    description:
+      'With groupSessionId: book over the seats of the session, confirmed by the person after 409 GROUP_SESSION_FULL',
+  })
+  @IsOptional()
+  @IsBoolean()
+  allowOverbook?: boolean;
 
   /** Staff may skip the client (anonymous) or pick a stored one (clientId). */
   static override requiresClientContacts(dto: ManualCreateBookingDto): boolean {

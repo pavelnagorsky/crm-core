@@ -4,6 +4,7 @@ import {
   OrderItemType,
   Prisma,
   BookingExecutionMode as PrismaBookingExecutionMode,
+  ServiceKind,
   StaffKind,
 } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -47,7 +48,16 @@ import { BookingPricingResult } from '../interfaces/booking-pricing-result.inter
 import { BookingSelectionRequest } from '../interfaces/booking-selection-request.interface.js';
 import { ResolvedBookingSelection } from '../interfaces/resolved-booking-selection.interface.js';
 import { repeatedDiscountChoice } from '../rules/booking-discount-choice.rules.js';
-import { assertSingleSelectionKind } from '../rules/booking-selection.rules.js';
+import {
+  assertSessionSelection,
+  assertSingleSelectionKind,
+} from '../rules/booking-selection.rules.js';
+import {
+  assertSeatsAllowed,
+  sessionMinutes,
+} from '../rules/group-participant.rules.js';
+import { GroupSessionsFacade } from '../../group-sessions/group-sessions.facade.js';
+import { GroupSeatsService } from './write/group-seats.service.js';
 import { visitTimeAt } from '../rules/booking-visit-time.rules.js';
 import {
   assertPeopleAllowed,
@@ -83,6 +93,8 @@ export class BookingSelectionService {
     private readonly staff: StaffService,
     private readonly abonements: BookingAbonementService,
     private readonly loyalty: LoyaltyFacade,
+    private readonly sessions: GroupSessionsFacade,
+    private readonly seats: GroupSeatsService,
   ) {}
 
   /**
@@ -107,9 +119,11 @@ export class BookingSelectionService {
       ? await this.resolveForPricing(locationId, dto, access)
       : null;
     // Surcharges and promotions look at the visit start; without one the preview has none.
-    const startAt = dto.startAt
-      ? TimeUtils.localToUtc(dto.startAt, location.timezone)
-      : null;
+    const startAt =
+      selection?.session?.startAt ??
+      (dto.startAt
+        ? TimeUtils.localToUtc(dto.startAt, location.timezone)
+        : null);
     // Abonements and bonuses are personal: the cabinet sees abonements, a guest only with a
     // token of the phone.
     const guestVerified =
@@ -221,6 +235,8 @@ export class BookingSelectionService {
     dto: BookingSelectionRequest,
     cabinet: boolean,
   ): Promise<ResolvedBookingSelection> {
+    if (dto.groupSessionId)
+      return this.resolveSession(locationId, dto.groupSessionId, dto, cabinet);
     assertSingleSelectionKind(dto);
     const channel: LineDurationChannel = cabinet
       ? LineDurationChannel.CABINET
@@ -228,6 +244,42 @@ export class BookingSelectionService {
     return dto.bundleId
       ? this.resolveBundle(locationId, dto.bundleId, dto, cabinet, channel)
       : this.resolveServices(locationId, dto, cabinet, channel);
+  }
+
+  /**
+   * Seats in a group session (docs/companies-groups-tech.md, 6.2): one line of its service with
+   * the people on it. A guest books only a session open online.
+   */
+  private async resolveSession(
+    locationId: string,
+    sessionId: string,
+    dto: BookingSelectionRequest,
+    cabinet: boolean,
+  ): Promise<ResolvedBookingSelection> {
+    const session = await this.sessions.forBooking(locationId, sessionId);
+    assertSessionSelection(dto, session.serviceId);
+    await this.seats.assertOpen(session, !cabinet);
+    const [service] = await this.serviceCatalog.resolveServicesForBooking(
+      locationId,
+      [session.serviceId],
+    );
+    const people = dto.partySize ?? 1;
+    assertSeatsAllowed(people, service.seatsPerBooking, cabinet);
+    return {
+      bundleId: null,
+      bundleTitle: null,
+      session,
+      services: [
+        {
+          ...service,
+          durationMinutes: sessionMinutes(session),
+          bufferMinutes: 0,
+          stage: 0,
+          clientShare: true,
+          people,
+        },
+      ],
+    };
   }
 
   /** A bundle laid out by `planLines` for the party: its services with their stages and guests. */
@@ -265,6 +317,7 @@ export class BookingSelectionService {
     return {
       bundleId: bundle.id,
       bundleTitle: bundle.title,
+      session: null,
       services: lines.map((line) => {
         const { service } = bundle.items[line.service];
         return {
@@ -322,6 +375,11 @@ export class BookingSelectionService {
       locationId,
       serviceIds,
     );
+    if (services.some((service) => service.kind === ServiceKind.GROUP))
+      throw new AppException(
+        ErrorCode.GROUP_SERVICE_NEEDS_SESSION,
+        HttpStatus.BAD_REQUEST,
+      );
     const lines = manualItems.length
       ? this.manualLines(manualItems, services)
       : planLines({
@@ -342,6 +400,7 @@ export class BookingSelectionService {
     return {
       bundleId: null,
       bundleTitle: null,
+      session: null,
       services: lines.map((line) => {
         const service = services[line.service];
         return {
@@ -636,6 +695,11 @@ export class BookingSelectionService {
     staffIds: (string | null)[];
     source: BookingLineStaffSource[];
   }> {
+    if (selection.session)
+      return {
+        staffIds: [selection.session.staffId],
+        source: [BookingLineStaffSource.REQUESTED],
+      };
     const named = lineStaffRequest(
       selection.services.map((service) => ({
         serviceId: service.id,
@@ -874,6 +938,7 @@ export class BookingSelectionService {
 
   private hasServiceSelection(dto: BookingSelectionRequest): boolean {
     return Boolean(
+      dto.groupSessionId ||
       dto.bundleId ||
       dto.serviceId ||
       dto.serviceIds?.length ||

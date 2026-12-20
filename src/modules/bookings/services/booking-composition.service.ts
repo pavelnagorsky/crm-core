@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { ServiceKind } from '@prisma/client';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { LineTiming } from '../../calendar/interfaces/line-timing.interface.js';
@@ -57,6 +58,15 @@ export class BookingCompositionService {
         ),
       this.lineServices(old.locationId, old.items),
     ]);
+    if (
+      [...services.values()].some(
+        (service) => service.kind === ServiceKind.GROUP,
+      )
+    )
+      throw new AppException(
+        ErrorCode.GROUP_SERVICE_NEEDS_SESSION,
+        HttpStatus.BAD_REQUEST,
+      );
     const additions = await Promise.all(
       addItems.map((item) =>
         this.addition(old, removeItemIds, item, services.get(item.serviceId)),
@@ -197,7 +207,11 @@ export class BookingCompositionService {
         id: service.id,
         title: service.title,
         durationMode: service.durationMode,
-        durationMinutes: lineDuration(service, item.durationMinutes, LineDurationChannel.CABINET),
+        durationMinutes: lineDuration(
+          service,
+          item.durationMinutes,
+          LineDurationChannel.CABINET,
+        ),
         bufferMinutes: service.bufferMinutes,
       },
       staffId,

@@ -172,6 +172,7 @@ describe('Every bookings path publishes an event', () => {
           admission: null,
           promoCode: null,
           request: null,
+          session: null,
         });
 
         expect(published().map(({ type }) => type)).toEqual([BookingCreated]);

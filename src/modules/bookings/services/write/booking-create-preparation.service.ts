@@ -5,6 +5,7 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { ClientsService } from '../../../clients/services/clients.service.js';
+import { GroupSessionsFacade } from '../../../group-sessions/group-sessions.facade.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
@@ -65,6 +66,7 @@ export class BookingCreatePreparation {
     private readonly loyalty: LoyaltyFacade,
     private readonly abonements: BookingAbonementService,
     private readonly staff: StaffService,
+    private readonly sessions: GroupSessionsFacade,
   ) {}
 
   /**
@@ -90,11 +92,19 @@ export class BookingCreatePreparation {
     const internal = input.actor !== null;
     const manual = internal ? (dto as ManualCreateBookingDto) : null;
     const location = await this.bookableLocation(locationId, internal);
-    const startAt = TimeUtils.localToUtc(dto.startAt, location.timezone);
+    const session = dto.groupSessionId
+      ? await this.sessions.forBooking(locationId, dto.groupSessionId)
+      : null;
+    const startAt =
+      session?.startAt ?? TimeUtils.localToUtc(dto.startAt, location.timezone);
     this.assertRequestedStatus(manual, startAt);
-    assertManualStages(manual?.items);
+    if (!session) assertManualStages(manual?.items);
     const client = await this.admittedClient(location.brandId, input, manual);
-    await this.assertReferrer(location.brandId, input.traffic.referredById, client.known.id);
+    await this.assertReferrer(
+      location.brandId,
+      input.traffic.referredById,
+      client.known.id,
+    );
     // The code the client names is checked before anything is priced or locked: a certificate
     // that cannot be used is the guest's to fix first. The price of the booking does not change.
     const certificateCode = dto.certificateCode?.trim()
@@ -122,7 +132,13 @@ export class BookingCreatePreparation {
     const checkTeam = this.teamCheck(input, checksTotal);
     checkTeam(scheduled);
     const envelope = this.envelope(scheduled.items);
-    const status = this.bookingStatus(location, input, isCustomTime, envelope);
+    const status = this.bookingStatus(
+      location,
+      input,
+      // Added to a class that is over, a participant has been there.
+      isCustomTime || (internal && session !== null),
+      envelope,
+    );
     const { visitPricing, productPromoCode, productRuleIds } =
       await this.priceProducts(
         pricing,
@@ -144,6 +160,8 @@ export class BookingCreatePreparation {
         client.picked && !client.picked.email && dto.email ? dto.email : null,
       scheduleRequest,
       scheduled,
+      session: selection.session,
+      allowOverbook: manual?.allowOverbook === true,
       attribution,
       traffic: input.traffic,
       bundleId: selection.bundleId,
@@ -259,6 +277,7 @@ export class BookingCreatePreparation {
       services: selection.services,
       pricing,
       startAt,
+      session: selection.session,
       requestedStaffId: dto.staffId,
       staffAssignments: dto.staffAssignments,
       timezone: location.timezone,
@@ -503,13 +522,21 @@ export class BookingCreatePreparation {
   ): Promise<void> {
     if (!referredById) return;
     if (referredById === clientId)
-      throw new AppException(ErrorCode.REFERRAL_INVALID, HttpStatus.BAD_REQUEST, {
-        reason: ReferralInvalidReason.SELF,
-      });
+      throw new AppException(
+        ErrorCode.REFERRAL_INVALID,
+        HttpStatus.BAD_REQUEST,
+        {
+          reason: ReferralInvalidReason.SELF,
+        },
+      );
     if (!(await this.clients.findForBooking(brandId, referredById)))
-      throw new AppException(ErrorCode.REFERRAL_INVALID, HttpStatus.BAD_REQUEST, {
-        reason: ReferralInvalidReason.OTHER_BRAND,
-      });
+      throw new AppException(
+        ErrorCode.REFERRAL_INVALID,
+        HttpStatus.BAD_REQUEST,
+        {
+          reason: ReferralInvalidReason.OTHER_BRAND,
+        },
+      );
   }
 
   /** A banned guest is refused before anything is priced; the transaction checks it again. */

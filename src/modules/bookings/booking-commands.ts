@@ -74,17 +74,20 @@ export class BookingCommands {
     // A retry of a booking already made answers without preparing anything again.
     const replay = await this.store.findReplay(locationId, request);
     if (replay) return replay;
-    const prepared = await this.preparation.prepare(locationId, {
-      attribution,
-      traffic,
-      actor: null,
-      dto,
-      paymentPlan: null,
-      canOverridePrice: false,
-      ip: context.ip,
-      phoneToken: context.phoneToken,
-    });
-    const { booking, created } = await this.write(prepared, request);
+    const { booking, created } = await this.prepareAndWrite(
+      locationId,
+      {
+        attribution,
+        traffic,
+        actor: null,
+        dto,
+        paymentPlan: null,
+        canOverridePrice: false,
+        ip: context.ip,
+        phoneToken: context.phoneToken,
+      },
+      request,
+    );
     if (created)
       this.logger.log(
         `booking created (public): id=${booking.id} locationId=${locationId} channel=${booking.channel} items=${booking.items.length} bundleId=${booking.bundleId ?? '-'} startAt=${booking.startAt.toISOString()}`,
@@ -149,13 +152,39 @@ export class BookingCommands {
       canOverridePrice: options.canOverridePrice,
       ip: 'unknown',
     };
-    const prepared = await this.preparation.prepare(locationId, input);
-    const { booking, created } = await this.write(prepared, request);
+    const { booking, created } = await this.prepareAndWrite(
+      locationId,
+      input,
+      request,
+    );
     if (created)
       this.logger.log(
         `booking created (manual): id=${booking.id} locationId=${locationId} channel=${booking.channel} items=${booking.items.length} bundleId=${booking.bundleId ?? '-'} actor=${actor.name}`,
       );
     return booking;
+  }
+
+  /**
+   * A group session changed between the preparation and its lock: the request is prepared once
+   * more by the session as it is now, then 409 GROUP_SESSION_CONCURRENT_UPDATE.
+   */
+  private async prepareAndWrite(
+    locationId: string,
+    input: BookingCreateInput,
+    request: BookingCreationRequest | null,
+  ): Promise<{ booking: BookingWithItems; created: boolean }> {
+    const attempt = async () =>
+      this.write(await this.preparation.prepare(locationId, input), request);
+    try {
+      return await attempt();
+    } catch (error) {
+      if (
+        error instanceof AppException &&
+        error.errorCode === ErrorCode.GROUP_SESSION_CONCURRENT_UPDATE.code
+      )
+        return attempt();
+      throw error;
+    }
   }
 
   /**
@@ -195,6 +224,7 @@ export class BookingCommands {
             ? await prepared.admitPhone(tx)
             : null;
           const client = await this.guards.resolveClient(tx, prepared);
+          await this.guards.assertNewToSession(tx, prepared, client.id);
           const promoCode = mergePromoCodeResults(
             team.scheduled.promoCode,
             prepared.productPromoCode,
@@ -204,6 +234,7 @@ export class BookingCommands {
             prepared,
             client,
             items: team.items,
+            session: team.session,
             admission,
             promoCode:
               promoCode?.status === PromoCodeStatus.APPLIED

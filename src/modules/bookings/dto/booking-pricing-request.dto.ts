@@ -17,6 +17,7 @@ import { ServiceDurationDto } from '../../calendar/dto/service-duration.dto.js';
 import { IsLocalDateTime } from '../../../shared/time/decorators/is-local-date-time.validator.js';
 import { MULTI_SERVICE_MAX_ITEMS } from '../../services/constants/multi-service.constants.js';
 import { ManualBookingItemDto } from './manual-booking-item.dto.js';
+import { GroupSessionIdField } from '../decorators/group-session-id.decorator.js';
 import { PromoCodeField } from '../decorators/promo-code-field.decorator.js';
 import { ManualBookingProductDto } from './manual-booking-product.dto.js';
 import { BOOKING_MAX_LINES } from '../../calendar/constants/party.constants.js';
@@ -178,6 +179,9 @@ export class BookingPricingRequestDto {
 
   @PartySize()
   partySize?: number;
+
+  @GroupSessionIdField()
+  groupSessionId?: string | null;
 
   @ApiProperty({
     type: String,

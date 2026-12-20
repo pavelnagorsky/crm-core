@@ -1,4 +1,4 @@
-import { AnyStaffRule } from '@prisma/client';
+import { AnyStaffRule, GroupSession } from '@prisma/client';
 import { StaffAssignment } from '../../calendar/interfaces/staff-assignment.interface.js';
 import { QuoteContext } from '../../pricing/engine/interfaces/quote-context.interface.js';
 import { PricingSession } from '../../pricing/session/pricing-session.js';
@@ -17,6 +17,8 @@ export interface BookingScheduleRequest {
    */
   pricing: PricingSession;
   startAt: Date;
+  /** The group session of the one line: its staff member and time, nobody is picked. */
+  session?: GroupSession | null;
   requestedStaffId?: string;
   staffAssignments?: StaffAssignment[];
   timezone: string;

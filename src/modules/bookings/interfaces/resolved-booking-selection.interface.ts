@@ -1,3 +1,4 @@
+import { GroupSession } from '@prisma/client';
 import { BookingLineSnapshot } from './booking-line-snapshot.interface.js';
 
 export interface ResolvedBookingSelection {
@@ -5,4 +6,6 @@ export interface ResolvedBookingSelection {
   services: BookingLineSnapshot[];
   bundleId: string | null;
   bundleTitle: string | null;
+  /** The group session the one line is for; null - a visit by appointment. */
+  session: GroupSession | null;
 }

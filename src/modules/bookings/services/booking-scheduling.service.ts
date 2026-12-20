@@ -1,5 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { AnyStaffRule, DurationMode, Prisma } from '@prisma/client';
+import {
+  AnyStaffRule,
+  DurationMode,
+  GroupSession,
+  Prisma,
+} from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -67,13 +72,65 @@ export class BookingSchedulingService {
     request: BookingScheduleRequest,
     tx?: Prisma.TransactionClient,
   ): Promise<ScheduledBooking | null> {
-    const { services, manualItems } = request;
+    if (request.session) return this.scheduleSession(request, request.session);
     const { book, intervals, visit, staffIds, anyStaff } = await this.team(
       request,
       tx,
     );
     if (!staffIds || !intervals || !visit) return null;
     const placed = await this.placedLines(request, intervals, staffIds, tx);
+    return this.pricedTeam(request, {
+      book,
+      visit,
+      staffIds,
+      anyStaff,
+      placed,
+    });
+  }
+
+  /** The seats of a group session at its time and staff member. */
+  private async scheduleSession(
+    request: BookingScheduleRequest,
+    session: GroupSession,
+  ): Promise<ScheduledBooking> {
+    const book = await request.pricing.book();
+    this.pricing.assertPriceable(
+      book,
+      null,
+      request.services.map((service) => service.id),
+      [],
+    );
+    return this.pricedTeam(request, {
+      book,
+      visit: visitTimeAt(session.startAt, request.timezone),
+      staffIds: request.services.map(() => session.staffId),
+      anyStaff: request.services.map(() => null),
+      placed: request.services.map((service) => ({
+        startAt: session.startAt,
+        endAt: session.endAt,
+        serviceDuration: service.durationMinutes,
+      })),
+    });
+  }
+
+  /** The lines at their staff and time with their prices. */
+  private async pricedTeam(
+    request: BookingScheduleRequest,
+    {
+      book,
+      visit,
+      staffIds,
+      anyStaff,
+      placed,
+    }: {
+      book: PriceBook;
+      visit: VisitTime;
+      staffIds: string[];
+      anyStaff: (string[] | null)[];
+      placed: { startAt: Date; endAt: Date; serviceDuration: number }[];
+    },
+  ): Promise<ScheduledBooking> {
+    const { services, manualItems } = request;
     const context = request.pricingContext ?? null;
     const performers = new Map(
       await Promise.all(

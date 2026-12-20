@@ -32,7 +32,11 @@ import { loyaltyStub } from './testing/loyalty.stub.js';
 import { clientNotificationsStub } from './testing/client-notifications.stub.js';
 import { locationTerms } from '../location/terms/rules/location-terms.rules.js';
 
-const TERMS_SOURCE = { businessType: null, personTerm: null, resourceTerm: null };
+const TERMS_SOURCE = {
+  businessType: null,
+  personTerm: null,
+  resourceTerm: null,
+};
 
 /** The staff and prices booking creation assigns. */
 async function teamOf(
@@ -269,6 +273,8 @@ function setup() {
     scheduling,
     staff as never,
     bookingAbonementStub(),
+    {} as never,
+    {} as never,
     {} as never,
   );
   const clients = { resolveForBooking: vi.fn() };

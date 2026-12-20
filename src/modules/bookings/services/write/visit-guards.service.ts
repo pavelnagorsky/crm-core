@@ -1,8 +1,9 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { Client, Prisma } from '@prisma/client';
+import { Client, GroupSession, Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { CalendarFacade } from '../../../calendar/calendar.facade.js';
+import { partySizeOf } from '../../../calendar/rules/booking-lines.js';
 import { hasStaffOverlap } from '../../../calendar/rules/has-staff-overlap.js';
 import { StaffDayLock } from '../../../calendar/services/availability/staff-day-lock.service.js';
 import { ClientsService } from '../../../clients/services/clients.service.js';
@@ -15,6 +16,7 @@ import { ResolvedBookingClient } from '../../interfaces/resolved-booking-client.
 import { isSelfBookingBlocked } from '../../rules/client-ban.rules.js';
 import { bookingClient } from '../../rules/resolved-booking-client.rules.js';
 import { BookingSchedulingService } from '../booking-scheduling.service.js';
+import { GroupSeatsService } from './group-seats.service.js';
 
 /**
  * The checks of a new visit inside its transaction, in the lock order of CLAUDE.md, after the
@@ -32,6 +34,7 @@ export class VisitGuards {
     private readonly calendar: CalendarFacade,
     private readonly scheduling: BookingSchedulingService,
     private readonly clients: ClientsService,
+    private readonly seats: GroupSeatsService,
   ) {}
 
   /**
@@ -50,6 +53,12 @@ export class VisitGuards {
     await prepared.holdLimits(tx, scheduled.items);
     const items =
       (await prepared.holdAbonements(tx, scheduled)) ?? scheduled.items;
+    if (prepared.session)
+      return {
+        scheduled,
+        items,
+        session: await this.holdSeats(tx, prepared, prepared.session),
+      };
     await this.staffDays.lock(
       tx,
       this.slotsToLock(items, scheduled.anyStaff),
@@ -63,7 +72,7 @@ export class VisitGuards {
           ErrorCode.BOOKING_STAFF_ASSIGNMENT_OVERLAP,
           HttpStatus.BAD_REQUEST,
         );
-      return { scheduled, items };
+      return { scheduled, items, session: null };
     }
     if (hasStaffOverlap(items)) this.slotTaken(locationId, items[0]);
     const taken = await this.calendar.findUnavailableSlot(
@@ -72,7 +81,7 @@ export class VisitGuards {
       timezone,
       tx,
     );
-    if (!taken) return { scheduled, items };
+    if (!taken) return { scheduled, items, session: null };
     if (scheduled.anyStaff[items.indexOf(taken)] === null)
       this.slotTaken(locationId, taken);
     const again = await this.scheduling.scheduleUnderLock(
@@ -89,7 +98,36 @@ export class VisitGuards {
     return {
       scheduled: again,
       items: (await prepared.holdAbonements(tx, again)) ?? again.items,
+      session: null,
     };
+  }
+
+  /**
+   * Seats in a group session (docs/companies-groups-tech.md, 6.2): the session holds the time of
+   * its staff member, so no slot is locked or checked, only the session and its seats.
+   */
+  private async holdSeats(
+    tx: Prisma.TransactionClient,
+    prepared: PreparedBookingCreate,
+    expected: GroupSession,
+  ): Promise<GroupSession> {
+    const session = await this.seats.lockPrepared(tx, expected);
+    await this.seats.assertOpen(session, !prepared.internal);
+    await this.seats.assertRoom(tx, session, {
+      seats: partySizeOf(prepared.scheduled.items),
+      held: 0,
+      allowOverbook: prepared.allowOverbook,
+    });
+    return session;
+  }
+
+  /** 409 BOOKING_GROUP_CLIENT_EXISTS: the client already has a booking in the session. */
+  async assertNewToSession(
+    tx: Prisma.TransactionClient,
+    { session }: PreparedBookingCreate,
+    clientId: string | null,
+  ): Promise<void> {
+    if (session) await this.seats.assertClientFree(tx, session.id, clientId);
   }
 
   /**

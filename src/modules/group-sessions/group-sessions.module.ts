@@ -4,6 +4,7 @@ import { CalendarModule } from '../calendar/calendar.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { ServiceCatalogModule } from '../services/catalog/service-catalog.module.js';
 import { StaffModule } from '../staff/staff.module.js';
+import { GroupSessionsFacade } from './group-sessions.facade.js';
 import { GroupSessionsController } from './controllers/group-sessions.controller.js';
 import { GroupSessionsCron } from './jobs/group-sessions.cron.js';
 import { GroupSessionEventsService } from './services/events/group-session-events.service.js';
@@ -48,6 +49,8 @@ import { GroupSessionUpdateService } from './services/write/group-session-update
     GroupSessionPreviewService,
     GroupSeriesGenerator,
     GroupSessionsCron,
+    GroupSessionsFacade,
   ],
+  exports: [GroupSessionsFacade],
 })
 export class GroupSessionsModule {}
