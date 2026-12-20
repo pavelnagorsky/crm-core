@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { BookingStatus, Prisma } from '@prisma/client';
+import { BookingStatus, Prisma, StaffKind } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 
@@ -23,14 +23,17 @@ export class BookingDeletionPolicyService {
   }
 
   /**
-   * Open bookings of the location that have not ended yet: what turning booking to people off would leave behind
-   * (docs/location-features-api.md). Run under the location row lock.
+   * Open bookings of the location with a line of `staffKind` that have not ended yet: what turning booking to people
+   * or renting places off would leave behind (docs/location-features-api.md). Run under the location row lock.
    */
   countUpcomingBookings(
     locationId: string,
+    staffKind: StaffKind,
     tx: Prisma.TransactionClient,
   ): Promise<number> {
-    return tx.booking.count({ where: this.openWhere({ locationId }) });
+    return tx.booking.count({
+      where: this.openWhere({ locationId, items: { some: { staffKind } } }),
+    });
   }
 
   private openWhere(scope: Prisma.BookingWhereInput): Prisma.BookingWhereInput {

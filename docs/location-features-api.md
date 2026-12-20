@@ -26,9 +26,10 @@
 
 - Транзакция берёт только строку филиала `FOR UPDATE`. Создание записи держит ту же строку
   `FOR SHARE`, поэтому запись не проскочит между проверкой и выключением.
-- Выключение `PEOPLE` при открытых записях, которые ещё не закончились (`PENDING`, `CONFIRMED`, `endAt > now`):
-  409 `LOCATION_FEATURE_IN_USE`, `responseValue: { feature, count }`. Проверки `RESOURCES` и `GROUPS` приходят с их
-  модулями (этапы 2 и 3).
+- Выключение `PEOPLE` или `RESOURCES` при открытых записях, которые ещё не закончились (`PENDING`, `CONFIRMED`,
+  `endAt > now`): 409 `LOCATION_FEATURE_IN_USE`, `responseValue: { feature, count }`. Считаются только записи своего
+  вида: к людям для `PEOPLE`, на места для `RESOURCES`; запись и к человеку, и на место держит обе возможности.
+  Проверка `GROUPS` приходит с занятиями (этап 3).
 - Каждое включение и выключение пишет аудит `LOCATION_FEATURE_ENABLED` / `LOCATION_FEATURE_DISABLED` с
   `payload: { feature }` («Возможность включена / выключена»).
 

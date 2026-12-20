@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { BookingStatus, Prisma, StaffKind } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BookingDeletionPolicyService } from './booking-deletion-policy.service.js';
@@ -37,6 +37,22 @@ describe('BookingDeletionPolicyService', () => {
       const error = new Error('Database unavailable');
       count.mockRejectedValue(error);
       await expect(policy[method]('business', tx)).rejects.toBe(error);
+    });
+  });
+
+  it('counts the open bookings with a line of the asked kind only', async () => {
+    count.mockResolvedValue(2);
+    await expect(
+      policy.countUpcomingBookings('location-1', StaffKind.RESOURCE, tx),
+    ).resolves.toBe(2);
+    expect(count).toHaveBeenCalledWith({
+      where: {
+        locationId: 'location-1',
+        items: { some: { staffKind: StaffKind.RESOURCE } },
+        deletedAt: null,
+        status: { in: [BookingStatus.PENDING, BookingStatus.CONFIRMED] },
+        endAt: { gt: expect.any(Date) },
+      },
     });
   });
 });

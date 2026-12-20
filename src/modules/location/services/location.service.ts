@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import { Location, LocationFeature, Prisma } from '@prisma/client';
+import { Location, LocationFeature, Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
@@ -53,6 +53,13 @@ type LocationOrigin = Pick<Location, 'countryCode' | 'timezone'>;
 
 import { LocationTerms } from '../terms/interfaces/location-terms.interface.js';
 import { locationTerms } from '../terms/rules/location-terms.rules.js';
+
+/** Whose booking lines keep a feature on; group classes have no bookings yet. */
+const BOOKED_KIND: Partial<Record<LocationFeature, StaffKind>> = {
+  [LocationFeature.PEOPLE]: StaffKind.PERSON,
+  [LocationFeature.RESOURCES]: StaffKind.RESOURCE,
+};
+
 @Injectable()
 export class LocationService {
   constructor(
@@ -445,19 +452,19 @@ export class LocationService {
     `;
     if (!rows.length) throw new NotFoundException('Location not found');
     const before = rows[0].features;
-    // Resources and group classes come with their own modules; until then only booking to people has bookings.
-    if (
-      featureChanges(before, next).disabled.includes(LocationFeature.PEOPLE)
-    ) {
+    for (const feature of featureChanges(before, next).disabled) {
+      const staffKind = BOOKED_KIND[feature];
+      if (!staffKind) continue;
       const count = await this.bookingDeletionPolicy.countUpcomingBookings(
         locationId,
+        staffKind,
         tx,
       );
       if (count > 0)
         throw new AppException(
           ErrorCode.LOCATION_FEATURE_IN_USE,
           HttpStatus.CONFLICT,
-          { feature: LocationFeature.PEOPLE, count },
+          { feature, count },
         );
     }
     return before;

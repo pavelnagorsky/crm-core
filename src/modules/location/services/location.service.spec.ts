@@ -3,7 +3,7 @@ import {
   NotFoundException,
   ValidationPipe,
 } from '@nestjs/common';
-import { BusinessType, LocationFeature } from '@prisma/client';
+import { BusinessType, LocationFeature, StaffKind } from '@prisma/client';
 import { CreateLocationDto } from '../dto/create-location.dto.js';
 import { UpdateLocationDto } from '../dto/update-location.dto.js';
 import { PaymentTrackingMode } from '../enums/payment-tracking-mode.enum.js';
@@ -178,22 +178,34 @@ describe('LocationService locale and business type', () => {
       expect(db.location.update).not.toHaveBeenCalled();
     });
 
-    it('refuses to turn booking to people off while upcoming bookings remain', async () => {
-      stored([LocationFeature.PEOPLE, LocationFeature.RESOURCES]);
-      bookingDeletionPolicy.countUpcomingBookings.mockResolvedValueOnce(5);
-      await expect(
-        service.update(
-          'location-1',
-          { features: [LocationFeature.RESOURCES] },
-          {},
-          actor,
-        ),
-      ).rejects.toMatchObject({
-        errorCode: ErrorCode.LOCATION_FEATURE_IN_USE.code,
-        payload: { feature: LocationFeature.PEOPLE, count: 5 },
-      });
-      expect(db.location.update).not.toHaveBeenCalled();
-    });
+    it.each([
+      {
+        off: LocationFeature.PEOPLE,
+        left: LocationFeature.RESOURCES,
+        kind: StaffKind.PERSON,
+      },
+      {
+        off: LocationFeature.RESOURCES,
+        left: LocationFeature.PEOPLE,
+        kind: StaffKind.RESOURCE,
+      },
+    ])(
+      'refuses to turn $off off while upcoming bookings of a $kind remain',
+      async ({ off, left, kind }) => {
+        stored([LocationFeature.PEOPLE, LocationFeature.RESOURCES]);
+        bookingDeletionPolicy.countUpcomingBookings.mockResolvedValueOnce(5);
+        await expect(
+          service.update('location-1', { features: [left] }, {}, actor),
+        ).rejects.toMatchObject({
+          errorCode: ErrorCode.LOCATION_FEATURE_IN_USE.code,
+          payload: { feature: off, count: 5 },
+        });
+        expect(
+          bookingDeletionPolicy.countUpcomingBookings.mock.lastCall?.slice(0, 2),
+        ).toEqual(['location-1', kind]);
+        expect(db.location.update).not.toHaveBeenCalled();
+      },
+    );
 
     it('locks the row, saves the set in enum order and audits each switch', async () => {
       stored([LocationFeature.PEOPLE]);
