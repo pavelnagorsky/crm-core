@@ -510,8 +510,9 @@ export class StaffService {
    */
   async listPricingProfiles(
     locationId: string,
+    db: Prisma.TransactionClient = this.db,
   ): Promise<StaffPricingProfile[]> {
-    const rows = await this.db.staff.findMany({
+    const rows = await db.staff.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         locationId,

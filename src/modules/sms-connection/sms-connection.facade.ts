@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { SmsProviderKind } from '@prisma/client';
+import { Prisma, SmsProviderKind } from '@prisma/client';
 import { SmsServiceError } from '../../shared/sms/enums/sms-service-error.enum.js';
 import { SmsConnectionDto } from './dto/sms-connection.dto.js';
 import { ActiveSmsConnection } from './interfaces/active-sms-connection.interface.js';
@@ -12,8 +12,11 @@ export class SmsConnectionFacade {
   constructor(private readonly connections: SmsConnectionService) {}
 
   /** The gateway with the stored credentials; null without a connection. Check `status` and `sender` before sending. */
-  active(locationId: string): Promise<ActiveSmsConnection | null> {
-    return this.connections.active(locationId);
+  active(
+    locationId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<ActiveSmsConnection | null> {
+    return this.connections.active(locationId, tx);
   }
 
   /**

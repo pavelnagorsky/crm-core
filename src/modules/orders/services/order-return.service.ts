@@ -219,7 +219,7 @@ export class OrderReturnService {
           split.parts.reduce((sum, part) => sum.plus(part.amount), new Prisma.Decimal(0)),
         ),
       };
-      const tracked = isMoneyTracked(await this.locations.getPaymentTracking(locationId));
+      const tracked = isMoneyTracked(await this.locations.getPaymentTracking(locationId, tx));
       const refundSplit = whole && !tracked ? untrackedRefundSplit(whole) : whole;
       const refunded = (methods: readonly PaymentMethod[]) =>
         (split?.parts ?? [])

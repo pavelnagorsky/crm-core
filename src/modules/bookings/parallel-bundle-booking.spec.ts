@@ -495,7 +495,7 @@ describe('Parallel bundle booking', () => {
     ]);
     // The booking stores its prices: they are read fresh, every layer is the bundle share.
     expect(catalog.loadCatalogSnapshot.mock.calls).toEqual([
-      ['location', ReadConsistency.FRESH],
+      ['location', ReadConsistency.FRESH, undefined],
     ]);
     const createdItems = db.booking.create.mock.calls[0][0].data.items
       .create as {
@@ -872,7 +872,7 @@ describe('Parallel bundle booking', () => {
         new Prisma.Decimal(fixedPrice).toFixed(2),
       );
       expect(catalog.loadCatalogSnapshot.mock.calls).toEqual([
-        ['location', ReadConsistency.FRESH],
+        ['location', ReadConsistency.FRESH, undefined],
       ]);
     },
   );

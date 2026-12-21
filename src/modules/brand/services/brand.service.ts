@@ -201,14 +201,18 @@ export class BrandService {
     return brand;
   }
 
-  findPublicProfile(brandId: string) {
+  findPublicProfile(brandId: string, tx?: Prisma.TransactionClient) {
+    if (tx) return this.loadPublicProfile(brandId, tx);
     return this.cache.getOrLoad(BRAND_PROFILE_CACHE, { brandId }, () =>
       this.loadPublicProfile(brandId),
     );
   }
 
-  private async loadPublicProfile(brandId: string) {
-    const brand = await this.db.brand.findUnique({
+  private async loadPublicProfile(
+    brandId: string,
+    db: Prisma.TransactionClient = this.db,
+  ) {
+    const brand = await db.brand.findUnique({
       where: { id: brandId, ...ACTIVE_BRAND_WHERE },
       select: BRAND_PROFILE_SELECT,
     });

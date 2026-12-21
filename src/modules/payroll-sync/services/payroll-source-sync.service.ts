@@ -179,7 +179,7 @@ export class PayrollSourceSyncService {
   ): Promise<CommissionSyncDifference[]> {
     const session = await this.groupSessions.findForPayroll(tx, sessionId);
     if (!session) return [];
-    const locale = await this.localeOf(session.locationId);
+    const locale = await this.localeOf(session.locationId, tx);
     if (!locale) return [];
     const attendance = (
       await this.bookings.sessionAttendance(tx, sessionId)
@@ -217,7 +217,7 @@ export class PayrollSourceSyncService {
     trigger: CommissionSyncTrigger | null,
   ): Promise<CommissionSyncDifference[]> {
     const bookingId = booking.id;
-    const locale = await this.localeOf(booking.locationId);
+    const locale = await this.localeOf(booking.locationId, tx);
     if (!locale) return [];
     const order = await this.orders.soldLines(tx, { bookingId });
     const bonusParts = await this.bonusParts(
@@ -252,7 +252,7 @@ export class PayrollSourceSyncService {
     trigger: CommissionSyncTrigger | null,
     visitBonusParts?: ReadonlyMap<string, Prisma.Decimal>,
   ): Promise<CommissionSyncDifference[]> {
-    const locale = await this.localeOf(order.locationId);
+    const locale = await this.localeOf(order.locationId, tx);
     if (!locale) return [];
     const refunded = await this.loyalty.refundedByOrderItems(
       order.lines.map((line) => line.orderItemId),
@@ -305,9 +305,10 @@ export class PayrollSourceSyncService {
   /** null: the location is deleted or blocked; its commissions stay as they are. */
   private async localeOf(
     locationId: string,
+    tx: Prisma.TransactionClient,
   ): Promise<{ timezone: string; currency: string } | null> {
     return (
-      (await this.locations.getLocalesByIds([locationId])).get(locationId) ??
+      (await this.locations.getLocalesByIds([locationId], tx)).get(locationId) ??
       null
     );
   }

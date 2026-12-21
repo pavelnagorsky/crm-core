@@ -56,8 +56,8 @@ export class ChannelMembersService {
   }
 
   /** Active locations of the brand by id with their names. */
-  async activeBrandLocations(brandId: string): Promise<Map<string, string>> {
-    const rows = await this.locations.listByBrand(brandId);
+  async activeBrandLocations(brandId: string, tx?: Tx): Promise<Map<string, string>> {
+    const rows = await this.locations.listByBrand(brandId, tx);
     return new Map(rows.map((row) => [row.id, row.name]));
   }
 

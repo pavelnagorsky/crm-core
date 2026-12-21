@@ -139,8 +139,9 @@ export class ClientNotificationsFacade {
       SmsCertificateKind,
       'CERTIFICATE_REDEEMED' | 'CERTIFICATE_EXPIRING'
     >,
+    tx?: Prisma.TransactionClient,
   ): Promise<boolean> {
-    const row = await this.settings.get(locationId);
+    const row = await this.settings.get(locationId, tx);
     return kind === SmsMessageKind.CERTIFICATE_REDEEMED
       ? row.emailCertificateRedeemed
       : row.emailCertificateExpiring;
@@ -157,10 +158,10 @@ export class ClientNotificationsFacade {
     tx?: Prisma.TransactionClient,
   ): Promise<SmsMessage | null> {
     const manual = input.kind === SmsMessageKind.CERTIFICATE_LINK;
-    const row = await this.settings.get(input.locationId);
+    const row = await this.settings.get(input.locationId, tx);
     const setting = manual ? null : smsEventSetting(input.kind);
     if (setting && !row[setting.toggle]) return null;
-    const connection = await this.readyConnections.find(input.locationId);
+    const connection = await this.readyConnections.find(input.locationId, tx);
     if (!connection) {
       if (manual)
         throw new AppException(
@@ -170,7 +171,7 @@ export class ClientNotificationsFacade {
       return null;
     }
     if (!input.phone.trim()) return null;
-    const profile = await this.locations.profile(input.locationId);
+    const profile = await this.locations.profile(input.locationId, tx);
     const template =
       (setting ? row[setting.text] : row[CERTIFICATE_LINK_TEXT_FIELD]) ??
       SMS_DEFAULT_TEXTS[input.kind];
@@ -191,8 +192,11 @@ export class ClientNotificationsFacade {
   }
 
   /** Whether the email about an expiring abonement is on at the location (the client must have an address). */
-  async abonementEmailEnabled(locationId: string): Promise<boolean> {
-    return (await this.settings.get(locationId)).emailAbonementExpiring;
+  async abonementEmailEnabled(
+    locationId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    return (await this.settings.get(locationId, tx)).emailAbonementExpiring;
   }
 
   /**
@@ -204,11 +208,11 @@ export class ClientNotificationsFacade {
     input: QueueAbonementSmsInput,
     tx?: Prisma.TransactionClient,
   ): Promise<SmsMessage | null> {
-    const row = await this.settings.get(input.locationId);
+    const row = await this.settings.get(input.locationId, tx);
     if (!row.smsAbonementExpiring) return null;
-    const connection = await this.readyConnections.find(input.locationId);
+    const connection = await this.readyConnections.find(input.locationId, tx);
     if (!connection || !input.phone.trim()) return null;
-    const profile = await this.locations.profile(input.locationId);
+    const profile = await this.locations.profile(input.locationId, tx);
     const message = composeAbonementSms({
       input,
       template:
@@ -228,8 +232,12 @@ export class ClientNotificationsFacade {
   }
 
   /** Whether the email about bonuses or a level of this kind is on at the location. */
-  async bonusEmailEnabled(locationId: string, kind: SmsBonusKind): Promise<boolean> {
-    const row = await this.settings.get(locationId);
+  async bonusEmailEnabled(
+    locationId: string,
+    kind: SmsBonusKind,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const row = await this.settings.get(locationId, tx);
     switch (kind) {
       case SmsMessageKind.BONUS_EARNED:
         return row.emailBonusEarned;
@@ -263,12 +271,12 @@ export class ClientNotificationsFacade {
     input: QueueBonusSmsInput,
     tx?: Prisma.TransactionClient,
   ): Promise<SmsMessage | null> {
-    const row = await this.settings.get(input.locationId);
+    const row = await this.settings.get(input.locationId, tx);
     const setting = smsEventSetting(input.kind);
     if (!input.ignoreSwitch && !row[setting.toggle]) return null;
-    const connection = await this.readyConnections.find(input.locationId);
+    const connection = await this.readyConnections.find(input.locationId, tx);
     if (!connection || !input.phone.trim()) return null;
-    const profile = await this.locations.profile(input.locationId);
+    const profile = await this.locations.profile(input.locationId, tx);
     const message = composeBonusSms({
       input,
       template: row[setting.text] ?? SMS_DEFAULT_TEXTS[input.kind],
@@ -341,9 +349,9 @@ export class ClientNotificationsFacade {
     tx: Prisma.TransactionClient,
     input: QueueMailingSmsInput,
   ): Promise<SmsMessage | null> {
-    const connection = await this.readyConnections.find(input.locationId);
+    const connection = await this.readyConnections.find(input.locationId, tx);
     if (!connection || !input.phone.trim()) return null;
-    const profile = await this.locations.profile(input.locationId);
+    const profile = await this.locations.profile(input.locationId, tx);
     return this.outbox.enqueue(
       composeMailingSms({
         input,

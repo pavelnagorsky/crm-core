@@ -117,7 +117,7 @@ export class BookingWidgetsService {
       const widget = await withTransactionRetry('booking-widget.create', () =>
         this.db.$transaction(async (tx) => {
           const { brandId } = await this.locations.findById(locationId, tx);
-          const names = await this.members.activeBrandLocations(brandId);
+          const names = await this.members.activeBrandLocations(brandId, tx);
           const memberIds = this.requestedMembers(locationId, dto.locationIds ?? [locationId], names);
           this.members.assertCanManage(token, memberIds);
           await this.assertTitleAvailable(tx, locationId, dto.title);
@@ -168,7 +168,7 @@ export class BookingWidgetsService {
         this.db.$transaction(async (tx) => {
           const old = await this.lockWidget(tx, widgetId);
           const oldMembers = await this.currentMembers(tx, old);
-          const names = await this.members.activeBrandLocations(found.location.brandId);
+          const names = await this.members.activeBrandLocations(found.location.brandId, tx);
           const memberIds =
             dto.locationIds === undefined
               ? oldMembers

@@ -64,8 +64,8 @@ export class BookingReminderSender {
       if (!row || row.sendAt.toISOString() !== sendAt) return;
       // The event may come a moment before the clock of this host reaches the time.
       const at = now < row.sendAt ? row.sendAt : now;
-      const booking = await this.bookings.findForReminder(bookingId);
-      const due = booking ? await this.reminders.dueNow(booking, at) : [];
+      const booking = await this.bookings.findForReminder(bookingId, tx);
+      const due = booking ? await this.reminders.dueNow(booking, at, tx) : [];
       if (booking && due.length && !(await this.send(tx, booking, due))) {
         // The connection is not ready: try again until the visit starts.
         const retry = new Date(at.getTime() + RETRY_MS);
@@ -89,7 +89,7 @@ export class BookingReminderSender {
     booking: SmsBooking,
     due: SmsReminderDue[],
   ): Promise<boolean> {
-    const connection = await this.connections.active(booking.locationId);
+    const connection = await this.connections.active(booking.locationId, tx);
     if (
       !connection ||
       connection.status !== SmsConnectionStatus.ACTIVE ||
@@ -97,8 +97,8 @@ export class BookingReminderSender {
     )
       return false;
     const [profile, settings] = await Promise.all([
-      this.locations.profile(booking.locationId),
-      this.settings.get(booking.locationId),
+      this.locations.profile(booking.locationId, tx),
+      this.settings.get(booking.locationId, tx),
     ]);
     const template =
       settings.textReminder ?? SMS_DEFAULT_TEXTS[SmsMessageKind.REMINDER];

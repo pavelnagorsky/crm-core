@@ -136,7 +136,7 @@ export class BonusNoticesService {
     return this.handle(message, async (account, currency, tx) => {
       if (!sameDay(account.expiringNoticeFor, data.burnOn) || account.balance <= 0) return null;
       const program = await this.program.find(account.brandId, tx);
-      const locale = brandBonusLocale(await this.locations.listByBrand(account.brandId));
+      const locale = brandBonusLocale(await this.locations.listByBrand(account.brandId, tx));
       if (bonusBurnDay(account, program, locale.timezone) !== data.burnOn) return null;
       return {
         kind: SmsMessageKind.BONUS_EXPIRING,
@@ -252,7 +252,7 @@ export class BonusNoticesService {
     content: BonusNoticeContent,
   ): Promise<{ sms: boolean; email: boolean }> {
     const { client } = account;
-    const path = (await this.bookingLinks.pathsByLocation([locationId])).get(locationId)?.path;
+    const path = (await this.bookingLinks.pathsByLocation([locationId], tx)).get(locationId)?.path;
     const sms = client.phone
       ? await this.clientNotifications.queueBonusSms(
           {
@@ -274,7 +274,7 @@ export class BonusNoticesService {
     if (
       !content.manual &&
       client.email &&
-      (await this.clientNotifications.bonusEmailEnabled(locationId, content.kind))
+      (await this.clientNotifications.bonusEmailEnabled(locationId, content.kind, tx))
     ) {
       await this.notifications.enqueue(
         new BonusNotification(EMAIL_TEMPLATES[content.kind], client.email, {

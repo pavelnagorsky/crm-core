@@ -51,6 +51,7 @@ export class BookingEmailService {
       return;
     const { timezone, terms } = await this.locations.profile(
       booking.locationId,
+      tx,
     );
     const data = bookingEmailData(
       booking,
@@ -65,7 +66,7 @@ export class BookingEmailService {
         : new BookingConfirmedNotification(
             data,
             link,
-            await this.canChange(booking),
+            await this.canChange(booking, tx),
           ),
       tx,
     );
@@ -82,6 +83,7 @@ export class BookingEmailService {
     const cancelled = CANCELLED_STATUSES.includes(status);
     const { timezone, currency, terms } = await this.locations.profile(
       booking.locationId,
+      tx,
     );
     await this.notifications.enqueue(
       new BookingStatusChangedNotification(
@@ -97,7 +99,7 @@ export class BookingEmailService {
           ),
           // A cancelled booking has nothing left to manage.
           manageLink: cancelled ? null : this.manageLink(booking.id),
-          canChange: !cancelled && (await this.canChange(booking)),
+          canChange: !cancelled && (await this.canChange(booking, tx)),
         },
       ),
       tx,
@@ -112,6 +114,7 @@ export class BookingEmailService {
     if (!booking.clientEmail) return;
     const { timezone, terms } = await this.locations.profile(
       booking.locationId,
+      tx,
     );
     await this.notifications.enqueue(
       new ReviewRequestNotification(
@@ -123,10 +126,13 @@ export class BookingEmailService {
   }
 
   /** The guest may move and cancel online when the email goes: the button and hint follow it. */
-  private async canChange(booking: NoticeBooking): Promise<boolean> {
+  private async canChange(
+    booking: NoticeBooking,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
     return canClientManageBooking(
       booking,
-      await this.locationSettings.getBookingSettings(booking.locationId),
+      await this.locationSettings.getBookingSettings(booking.locationId, tx),
     );
   }
 

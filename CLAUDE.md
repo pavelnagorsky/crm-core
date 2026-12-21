@@ -110,6 +110,10 @@ that publishes the event; `audit` keeps only the generic types and the renderer.
 
 ## Lock order
 
+Every read inside `$transaction` goes through its `tx`, cached ones included (`getBookingSettings(id, tx)`,
+`pricing.open(..., tx)`): a read past it needs a second connection of the pool, and as many such writes at once as the
+pool has connections wait for each other until all of them fail. `test/write-connection-pool.e2e-spec.ts` checks it.
+
 Every write transaction takes its locks in this order. It may skip a step, never go back to an earlier one.
 
 0. The location row FOR SHARE (`LocationService.lockActive`), before any step below except the request key (1): a

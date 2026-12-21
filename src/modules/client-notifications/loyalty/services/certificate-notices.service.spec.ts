@@ -84,6 +84,7 @@ describe('redeemed', () => {
     expect(clientNotifications.certificateEmailEnabled).toHaveBeenCalledWith(
       'l2',
       SmsMessageKind.CERTIFICATE_REDEEMED,
+      undefined,
     );
     const notification = notifications.enqueue.mock.calls[0][0];
     expect(notification.emailTemplate).toBe(EmailTemplate.CERTIFICATE_REDEEMED);

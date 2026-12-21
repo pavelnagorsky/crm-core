@@ -105,9 +105,12 @@ export class SmsMessageService {
   }
 
   /** Reminder keys already used by these bookings. */
-  async reminderKeys(bookingIds: string[]): Promise<Set<string>> {
+  async reminderKeys(
+    bookingIds: string[],
+    db: Prisma.TransactionClient = this.db,
+  ): Promise<Set<string>> {
     if (!bookingIds.length) return new Set();
-    const rows = await this.db.smsMessage.findMany({
+    const rows = await db.smsMessage.findMany({
       where: {
         bookingId: { in: bookingIds },
         kind: SmsMessageKind.REMINDER,

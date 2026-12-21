@@ -82,9 +82,10 @@ export class ServiceCatalogFacade {
   async loadCatalogSnapshot(
     locationId: string,
     consistency: ReadConsistency,
+    tx?: Prisma.TransactionClient,
   ): Promise<BookingCatalogSnapshot> {
     if (consistency === ReadConsistency.FRESH)
-      return this.loadSnapshot(locationId);
+      return this.loadSnapshot(locationId, tx);
     const { brandId } = await this.locations.getBookingSettings(locationId);
     return this.cache.getOrLoad(
       SERVICE_CATALOG_CACHE,
@@ -95,11 +96,12 @@ export class ServiceCatalogFacade {
 
   private async loadSnapshot(
     locationId: string,
+    tx?: Prisma.TransactionClient,
   ): Promise<BookingCatalogSnapshot> {
     const [categories, services, bundles] = await Promise.all([
-      this.categories.listForBooking(locationId),
-      this.services.listActiveForBooking(locationId),
-      this.bundles.listActiveForBooking(locationId),
+      this.categories.listForBooking(locationId, tx),
+      this.services.listActiveForBooking(locationId, tx),
+      this.bundles.listActiveForBooking(locationId, tx),
     ]);
     const byId = new Map(services.map((service) => [service.id, service]));
     for (const bundle of bundles)

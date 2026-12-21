@@ -42,8 +42,8 @@ export class SeriesNoticeService {
     notice: SeriesNotice,
     client: SeriesNoticeClient,
   ): Promise<void> {
-    const settings = await this.settings.get(notice.locationId);
-    const link = await this.locations.bookingPage(notice.locationId);
+    const settings = await this.settings.get(notice.locationId, tx);
+    const link = await this.locations.bookingPage(notice.locationId, tx);
     if (settings[smsEventSetting(notice.kind).toggle])
       await this.queueSms(tx, notice, client, settings, link.sms);
     if (client.email && settings[EMAIL_TOGGLES[notice.kind]])
@@ -59,9 +59,9 @@ export class SeriesNoticeService {
     link: string,
   ): Promise<void> {
     const phone = client.phone?.trim();
-    const connection = await this.connections.find(notice.locationId);
+    const connection = await this.connections.find(notice.locationId, tx);
     if (!phone || !connection) return;
-    const { salon, timezone } = await this.locations.profile(notice.locationId);
+    const { salon, timezone } = await this.locations.profile(notice.locationId, tx);
     const setting = smsEventSetting(notice.kind);
     await this.outbox.enqueue(
       composeSeriesSms({
@@ -87,7 +87,7 @@ export class SeriesNoticeService {
     to: string,
     link: string | null,
   ): Promise<void> {
-    const { terms, timezone } = await this.locations.profile(notice.locationId);
+    const { terms, timezone } = await this.locations.profile(notice.locationId, tx);
     await this.notifications.enqueue(
       new GroupSeriesNotification(to, {
         variant: notice.kind,

@@ -351,8 +351,12 @@ export class ClientsService {
     return client;
   }
 
-  async findInBrand(brandId: string, clientId: string): Promise<Client> {
-    const client = await this.db.client.findFirst({
+  async findInBrand(
+    brandId: string,
+    clientId: string,
+    db: Prisma.TransactionClient = this.db,
+  ): Promise<Client> {
+    const client = await db.client.findFirst({
       where: { brand: ACTIVE_BRAND_WHERE, id: clientId, brandId },
     });
     if (!client) throw new NotFoundException('Client not found');

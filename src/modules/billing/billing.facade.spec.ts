@@ -74,7 +74,7 @@ function setup(options: {
 }) {
   const order: string[] = [];
   const settings = {
-    get: vi.fn().mockResolvedValue({
+    read: vi.fn().mockResolvedValue({
       enforcementEnabled: options.enforcementEnabled ?? true,
       graceDays: 3,
     }),

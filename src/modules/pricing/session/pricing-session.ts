@@ -187,6 +187,7 @@ export class PricingSession {
         this.mode === PricingMode.STORE
           ? ReadConsistency.FRESH
           : ReadConsistency.CACHED,
+        this.tx,
       )
       .then((snapshot) => ({
         snapshot,

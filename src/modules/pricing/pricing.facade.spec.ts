@@ -340,7 +340,7 @@ describe('PricingFacade', () => {
         { bundleId: null, lines: [line('cut')], visit: null },
         consistency,
       );
-      expect(load).toHaveBeenCalledExactlyOnceWith('location', consistency);
+      expect(load).toHaveBeenCalledExactlyOnceWith('location', consistency, undefined);
     },
   );
 
@@ -475,7 +475,7 @@ describe('PricingFacade', () => {
           promoCode: null,
           at: new Date(),
         }).book();
-        expect(load).toHaveBeenCalledExactlyOnceWith('location', consistency);
+        expect(load).toHaveBeenCalledExactlyOnceWith('location', consistency, undefined);
       },
     );
 

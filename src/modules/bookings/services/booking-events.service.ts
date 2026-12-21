@@ -152,7 +152,7 @@ export class BookingEventsService {
       old.startAt.getTime() !== updated.startAt.getTime() ||
       old.endAt.getTime() !== updated.endAt.getTime();
     const currency = changes.some((change) => change.field === 'customPrice')
-      ? (await this.locationService.getLocale(old.locationId)).currency
+      ? (await this.locationService.getLocale(old.locationId, tx)).currency
       : undefined;
     this.logger.log(
       `booking updated: id=${old.id} locationId=${old.locationId} changed=${changed.join(',')}`,

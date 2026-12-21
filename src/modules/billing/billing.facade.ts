@@ -63,7 +63,7 @@ export class BillingFacade {
     tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<void> {
-    const settings = await this.settings.get();
+    const settings = await this.settings.read(tx);
     if (!settings.enforcementEnabled) return;
     const subscription = await this.subscriptions.lock(brandId, tx);
     if (!subscription) return;

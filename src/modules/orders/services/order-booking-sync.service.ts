@@ -240,7 +240,7 @@ export class OrderBookingSyncService {
     tx: Prisma.TransactionClient,
     canOverridePrice = false,
   ): Promise<DraftProductsAdded> {
-    const location = await this.locations.findById(booking.locationId);
+    const location = await this.locations.findById(booking.locationId, tx);
     const locked = await this.upsertVisitOrder(tx, booking, actor, {
       currency: location.currency,
     });
@@ -431,7 +431,7 @@ export class OrderBookingSyncService {
     }
     const currency =
       options.currency ??
-      (await this.locations.findById(booking.locationId)).currency;
+      (await this.locations.findById(booking.locationId, tx)).currency;
     const number = await this.counters.nextForLocation(
       tx,
       booking.locationId,

@@ -248,7 +248,7 @@ export class CertificateNoticesService {
     let email = false;
     if (
       target.email &&
-      (await this.clientNotifications.certificateEmailEnabled(locationId, kind))
+      (await this.clientNotifications.certificateEmailEnabled(locationId, kind, tx))
     ) {
       const template =
         kind === SmsMessageKind.CERTIFICATE_REDEEMED

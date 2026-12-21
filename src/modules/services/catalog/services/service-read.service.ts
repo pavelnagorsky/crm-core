@@ -61,8 +61,8 @@ export class ServiceReadService {
     });
   }
 
-  listActiveForBooking(locationId: string) {
-    return this.db.service.findMany({
+  listActiveForBooking(locationId: string, db: Prisma.TransactionClient = this.db) {
+    return db.service.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         locationId,

@@ -587,7 +587,7 @@ describe('BookingCommands pricing', () => {
       });
       // A preview is only shown: it reads the cached snapshot, which fills itself from fresh sources.
       expect(catalog.loadCatalogSnapshot.mock.calls).toEqual([
-        ['business-1', ReadConsistency.FRESH],
+        ['business-1', ReadConsistency.FRESH, undefined],
       ]);
     },
   );
@@ -1088,7 +1088,7 @@ describe('BookingCommands manual item prices', () => {
     ]);
     // The booking stores its prices, so they are read past the cache.
     expect(catalog.loadCatalogSnapshot.mock.calls).toEqual([
-      ['business-1', ReadConsistency.FRESH],
+      ['business-1', ReadConsistency.FRESH, undefined],
     ]);
   });
 });

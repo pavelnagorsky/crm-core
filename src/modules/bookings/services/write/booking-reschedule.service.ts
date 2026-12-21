@@ -245,6 +245,7 @@ export class BookingRescheduleService {
   ): Promise<void> {
     const { timezone } = await this.locationService.getLocale(
       booking.locationId,
+      tx,
     );
     await this.staffDays.lock(tx, booking.items, timezone);
     await this.slots.assertSlotsAvailable(

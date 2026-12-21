@@ -36,7 +36,7 @@ export class EmailOutboxService {
     meta: EmailMessageMeta,
     tx?: Prisma.TransactionClient,
   ): Promise<EmailMessage> {
-    const reference = await this.withBrand(meta.reference);
+    const reference = await this.withBrand(meta.reference, tx);
     const muted = this.delivery.isMuted(meta.audience);
     const write = async (db: Prisma.TransactionClient) => {
       const jobId = muted ? null : randomUUID();
@@ -99,10 +99,13 @@ export class EmailOutboxService {
   }
 
   /** Location emails are listed under their brand too. */
-  private async withBrand(reference: EmailReference): Promise<EmailReference> {
+  private async withBrand(
+    reference: EmailReference,
+    tx?: Prisma.TransactionClient,
+  ): Promise<EmailReference> {
     if (reference.brandId || !reference.locationId) return reference;
     const location = await this.locations
-      .getBookingSettings(reference.locationId)
+      .getBookingSettings(reference.locationId, tx)
       .catch(() => null);
     return { ...reference, brandId: location?.brandId ?? null };
   }

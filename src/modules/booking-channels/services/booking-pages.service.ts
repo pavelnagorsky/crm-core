@@ -164,7 +164,7 @@ export class BookingPagesService {
         this.db.$transaction(async (tx) => {
           const { brandId } = await this.locations.findById(locationId, tx);
           await AdvisoryLock.xact(tx, 'booking-page-limits', brandId);
-          const names = await this.members.activeBrandLocations(brandId);
+          const names = await this.members.activeBrandLocations(brandId, tx);
           const memberIds = this.requestedMembers(scope, dto, names);
           this.members.assertCanManage(
             token,
@@ -294,7 +294,7 @@ export class BookingPagesService {
           const oldMembers = network
             ? await this.members.pageMemberIds(tx, pageId)
             : [old.locationId];
-          const names = await this.members.activeBrandLocations(brandId);
+          const names = await this.members.activeBrandLocations(brandId, tx);
           const memberIds = this.requestedMembers(old.scope, dto, names);
           this.members.assertCanManage(token, [
             ...oldMembers,

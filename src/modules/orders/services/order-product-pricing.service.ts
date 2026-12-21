@@ -204,18 +204,28 @@ export class OrderProductPricingService {
     const order =
       options.order ??
       (await this.persistence.findInTransaction(tx, locationId, orderId));
-    const mode = options.mode ?? PricingMode.PREVIEW;
-    const pricing = this.pricing.open(locationId, mode);
-    const book = await pricing.book();
-    const drafts = order.items.filter(
+    const unchanged: RepricedDrafts = {
+      order,
+      after: order,
+      quote: null,
+      lines: [],
+      repricedIds: [],
+    };
+    const products = order.items.filter(
       (item) =>
         item.type === OrderItemType.PRODUCT &&
-        item.status === OrderItemStatus.DRAFT &&
+        item.status === OrderItemStatus.DRAFT,
+    );
+    if (products.length === 0) return unchanged;
+    const mode = options.mode ?? PricingMode.PREVIEW;
+    const pricing = this.pricing.open(locationId, mode, null, tx);
+    const book = await pricing.book();
+    const drafts = products.filter(
+      (item) =>
         item.productLocationId !== null &&
         book.hasProduct(item.productLocationId),
     );
-    if (drafts.length === 0)
-      return { order, after: order, quote: null, lines: [], repricedIds: [] };
+    if (drafts.length === 0) return unchanged;
     const scope = await this.scopeOfOrder(order, locationId, tx, {
       at: options.saleAt,
     });

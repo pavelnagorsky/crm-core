@@ -25,10 +25,13 @@ export class CertificateOrderReadsService {
   }
 
   /** Displayed codes of certificate accounts by id; unknown ids are absent. */
-  async codes(accountIds: readonly string[]): Promise<Map<string, string>> {
+  async codes(
+    accountIds: readonly string[],
+    db: Prisma.TransactionClient = this.db,
+  ): Promise<Map<string, string>> {
     const ids = [...new Set(accountIds)];
     if (!ids.length) return new Map();
-    const accounts = await this.db.loyaltyAccount.findMany({
+    const accounts = await db.loyaltyAccount.findMany({
       where: { id: { in: ids } },
       select: { id: true, code: true },
     });

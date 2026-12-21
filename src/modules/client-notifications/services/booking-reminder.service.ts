@@ -55,9 +55,9 @@ export class BookingReminderService {
   ): Promise<void> {
     const [current, booking] = await Promise.all([
       this.find(bookingId, tx),
-      this.bookings.findForReminder(bookingId),
+      this.bookings.findForReminder(bookingId, tx),
     ]);
-    const next = booking ? await this.next(booking, now, skip) : null;
+    const next = booking ? await this.next(booking, now, skip, tx) : null;
     if (!next) {
       if (current) await tx.bookingReminder.deleteMany({ where: { bookingId } });
       return;
@@ -96,12 +96,16 @@ export class BookingReminderService {
   }
 
   /** The reminders of the booking whose moment has come and that were not sent yet. */
-  async dueNow(booking: SmsBooking, now: Date): Promise<SmsReminderDue[]> {
+  async dueNow(
+    booking: SmsBooking,
+    now: Date,
+    db: Db,
+  ): Promise<SmsReminderDue[]> {
     if (!this.reminded(booking)) return [];
     const [rules, { timezone }, used] = await Promise.all([
-      this.settings.enabledRules(booking.locationId),
-      this.locations.profile(booking.locationId),
-      this.usedKeys(booking.id),
+      this.settings.enabledRules(booking.locationId, db),
+      this.locations.profile(booking.locationId, db),
+      this.usedKeys(booking.id, db),
     ]);
     return dueReminders(booking, rules, timezone, now).filter(
       (reminder) => !used.has(reminder.reminderKey),
@@ -133,19 +137,20 @@ export class BookingReminderService {
 
   /** The next reminder the booking gets as things are now, sent ones skipped; null when none. */
   upcoming(booking: SmsBooking, now: Date): Promise<SmsReminderDue | null> {
-    return this.next(booking, now, new Set());
+    return this.next(booking, now, new Set(), this.db);
   }
 
   private async next(
     booking: SmsBooking,
     now: Date,
     skip: ReadonlySet<string>,
+    db: Db,
   ): Promise<SmsReminderDue | null> {
     if (!this.reminded(booking)) return null;
     const [rules, { timezone }, used] = await Promise.all([
-      this.settings.enabledRules(booking.locationId),
-      this.locations.profile(booking.locationId),
-      this.usedKeys(booking.id),
+      this.settings.enabledRules(booking.locationId, db),
+      this.locations.profile(booking.locationId, db),
+      this.usedKeys(booking.id, db),
     ]);
     if (!rules.length) return null;
     return nextReminder(
@@ -165,9 +170,12 @@ export class BookingReminderService {
     );
   }
 
-  private async usedKeys(bookingId: string): Promise<Set<string>> {
+  private async usedKeys(
+    bookingId: string,
+    db: Db,
+  ): Promise<Set<string>> {
     const prefix = `${bookingId}|`;
-    const used = await this.messages.reminderKeys([bookingId]);
+    const used = await this.messages.reminderKeys([bookingId], db);
     return new Set(
       [...used].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)),
     );

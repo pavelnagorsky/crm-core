@@ -202,9 +202,9 @@ describe('PricingSnapshotService', () => {
       const { service, listLevels, listLevelPrices, listPricingProfiles } =
         sources();
       await service.load('other', ReadConsistency.FRESH);
-      expect(listLevels).toHaveBeenCalledExactlyOnceWith('other');
-      expect(listLevelPrices).toHaveBeenCalledExactlyOnceWith('other');
-      expect(listPricingProfiles).toHaveBeenCalledExactlyOnceWith('other');
+      expect(listLevels).toHaveBeenCalledExactlyOnceWith('other', undefined);
+      expect(listLevelPrices).toHaveBeenCalledExactlyOnceWith('other', undefined);
+      expect(listPricingProfiles).toHaveBeenCalledExactlyOnceWith('other', undefined);
     });
 
     it('rejects a level price beyond currency scale', async () => {
@@ -268,7 +268,23 @@ describe('PricingSnapshotService', () => {
       expect(loadCatalogSnapshot).toHaveBeenCalledExactlyOnceWith(
         'location',
         ReadConsistency.FRESH,
+        undefined,
       );
+    });
+
+    it('reads in the transaction of a write, past the cache and without filling it', async () => {
+      const { service, loadCatalogSnapshot, listLevels } =
+        pricingSnapshotService();
+      const tx = {} as never;
+      await service.load('location', ReadConsistency.CACHED, tx);
+      expect(loadCatalogSnapshot).toHaveBeenLastCalledWith(
+        'location',
+        ReadConsistency.FRESH,
+        tx,
+      );
+      expect(listLevels).toHaveBeenLastCalledWith('location', tx);
+      await service.load('location', ReadConsistency.CACHED);
+      expect(listLevels).toHaveBeenCalledTimes(2);
     });
 
     it('caches each location separately', async () => {
@@ -510,16 +526,16 @@ describe('PricingSnapshotService', () => {
       const snapshot = await service.load('location', ReadConsistency.FRESH);
       expect(snapshot.timezone).toBe('Europe/Minsk');
       expect(snapshot.priceChanges).toEqual(priceChanges);
-      expect(getLocale).toHaveBeenCalledWith('location');
-      expect(listScheduledChanges).toHaveBeenCalledWith('location');
+      expect(getLocale).toHaveBeenCalledWith('location', undefined);
+      expect(listScheduledChanges).toHaveBeenCalledWith('location', undefined);
     });
 
     it('reads the rules and the step of the requested location only', async () => {
       const { service, listForSnapshot, findPriceRoundingStep } =
         pricingSnapshotService();
       await service.load('location', ReadConsistency.FRESH);
-      expect(listForSnapshot).toHaveBeenCalledWith('location');
-      expect(findPriceRoundingStep).toHaveBeenCalledWith('location');
+      expect(listForSnapshot).toHaveBeenCalledWith('location', undefined);
+      expect(findPriceRoundingStep).toHaveBeenCalledWith('location', undefined);
     });
 
     it('serves rules from the cache until the pricing dependency is invalidated', async () => {

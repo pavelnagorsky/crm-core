@@ -43,7 +43,7 @@ export class OrderDraftService {
     options: { allowEmptyItems?: boolean } = {},
     canOverridePrice = false,
   ): Promise<ResolvedOrderDraft> {
-    const location = await this.locations.findById(locationId);
+    const location = await this.locations.findById(locationId, tx);
     const occurredAt = dto.occurredAt
       ? new Date(dto.occurredAt)
       : (existing?.occurredAt ?? new Date());
@@ -64,7 +64,7 @@ export class OrderDraftService {
     this.assertUniqueProducts(productIds);
     const clientId = dto.clientId ?? null;
     const client = clientId
-      ? await this.clients.findInBrand(location.brandId, clientId)
+      ? await this.clients.findInBrand(location.brandId, clientId, tx)
       : null;
     const items = await this.resolveProductItems(
       locationId,

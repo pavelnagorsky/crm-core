@@ -110,6 +110,7 @@ export class PaymentsFacade {
   ): Promise<PaymentChange> {
     const tracking = await this.locations.getPaymentTracking(
       command.locationId,
+      tx,
     );
     assertPaymentAllowedByTracking(tracking, command.request);
     const { brandId } = await this.locations.findById(command.locationId, tx);

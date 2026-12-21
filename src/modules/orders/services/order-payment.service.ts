@@ -117,7 +117,7 @@ export class OrderPaymentService {
   ): Promise<PaymentChange> {
     this.assertSale(order);
     this.stateAssertions.assertActive(order.status);
-    const { timezone } = await this.locations.getLocale(order.locationId);
+    const { timezone } = await this.locations.getLocale(order.locationId, tx);
     return this.payments.record(tx, {
       locationId: order.locationId,
       orderId: order.id,

@@ -32,8 +32,11 @@ export class PriceRuleReadService {
   }
 
   /** Rules the price engine reads: not archived, disabled ones included. */
-  listForSnapshot(locationId: string): Promise<PriceRuleRecord[]> {
-    return this.db.priceRule.findMany({
+  listForSnapshot(
+    locationId: string,
+    db: Prisma.TransactionClient = this.db,
+  ): Promise<PriceRuleRecord[]> {
+    return db.priceRule.findMany({
       where: { locationId, archivedAt: null },
       include: PRICE_RULE_INCLUDE,
       orderBy: DISPLAY_ORDER,

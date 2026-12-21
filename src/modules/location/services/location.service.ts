@@ -278,8 +278,11 @@ export class LocationService {
       );
   }
 
-  async listByBrand(brandId: string): Promise<Location[]> {
-    return this.db.location.findMany({
+  async listByBrand(
+    brandId: string,
+    db: Prisma.TransactionClient = this.db,
+  ): Promise<Location[]> {
+    return db.location.findMany({
       where: { brandId, ...ACTIVE_LOCATION_WHERE },
       orderBy: { createdAt: 'asc' },
     });
@@ -333,23 +336,35 @@ export class LocationService {
   }
 
   async findPublicProfile(locationId: string): Promise<LocationPublicProfile> {
-    const location = await this.getBookingSettings(locationId);
+    const location = await this.findWithBrand(locationId);
     const today = TimeUtils.zonedDateStr(new Date(), location.timezone);
-    const [brand, hours] = await Promise.all([
-      this.brandService.findPublicProfile(location.brandId),
-      this.hours.publicHours(
-        locationId,
+    const hours = await this.hours.publicHours(
+      locationId,
+      today,
+      TimeUtils.addDaysStr(
         today,
-        TimeUtils.addDaysStr(
-          today,
-          Math.max(1, location.advanceBookingWindowDays) - 1,
-        ),
+        Math.max(1, location.advanceBookingWindowDays) - 1,
       ),
-    ]);
-    return { ...location, brand, hours };
+    );
+    return { ...location, hours };
   }
 
-  getBookingSettings(locationId: string) {
+  /** The settings of the location with the public profile of its brand; `tx` as in getBookingSettings. */
+  async findWithBrand(locationId: string, tx?: Prisma.TransactionClient) {
+    const location = await this.getBookingSettings(locationId, tx);
+    const brand = await this.brandService.findPublicProfile(
+      location.brandId,
+      tx,
+    );
+    return { ...location, brand };
+  }
+
+  /**
+   * Cached. Inside a transaction pass `tx`: it reads the row in it, so a write never waits for a
+   * second connection of the pool when the cache is empty (docs/companies-groups-tech.md, 10).
+   */
+  getBookingSettings(locationId: string, tx?: Prisma.TransactionClient) {
+    if (tx) return this.loadBookingSettings(locationId, tx);
     return this.cache.getOrLoad(LOCATION_SETTINGS_CACHE, { locationId }, () =>
       this.loadBookingSettings(locationId),
     );
@@ -359,8 +374,11 @@ export class LocationService {
    * Payment tracking of an active location, read from the database: it gates payment writes,
    * so a stale cache of another replica must not decide. 404 for an unknown location.
    */
-  async getPaymentTracking(locationId: string): Promise<PaymentTracking> {
-    const location = await this.db.location.findUnique({
+  async getPaymentTracking(
+    locationId: string,
+    db: Prisma.TransactionClient = this.db,
+  ): Promise<PaymentTracking> {
+    const location = await db.location.findUnique({
       where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
       select: { paymentTrackingMode: true, paymentTrackingSince: true },
     });
@@ -387,8 +405,11 @@ export class LocationService {
     });
   }
 
-  private async loadBookingSettings(locationId: string) {
-    const location = await this.db.location.findUnique({
+  private async loadBookingSettings(
+    locationId: string,
+    db: Prisma.TransactionClient = this.db,
+  ) {
+    const location = await db.location.findUnique({
       where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
       select: LOCATION_SETTINGS_SELECT,
     });
@@ -542,8 +563,11 @@ export class LocationService {
    * Step the surcharged prices of the location round to, read from the database: the price
    * snapshot is built from it, so a stale cache of another replica must not decide.
    */
-  async findPriceRoundingStep(locationId: string): Promise<Prisma.Decimal> {
-    const location = await this.db.location.findUnique({
+  async findPriceRoundingStep(
+    locationId: string,
+    db: Prisma.TransactionClient = this.db,
+  ): Promise<Prisma.Decimal> {
+    const location = await db.location.findUnique({
       where: { id: locationId, ...ACTIVE_LOCATION_WHERE },
       select: { priceRoundingStep: true },
     });
@@ -760,9 +784,10 @@ export class LocationService {
 
   async getLocalesByIds(
     locationIds: string[],
+    db: Prisma.TransactionClient = this.db,
   ): Promise<Map<string, { timezone: string; currency: string }>> {
     if (locationIds.length === 0) return new Map();
-    const rows = await this.db.location.findMany({
+    const rows = await db.location.findMany({
       where: { id: { in: locationIds }, ...ACTIVE_LOCATION_WHERE },
       select: { id: true, timezone: true, currency: true },
     });

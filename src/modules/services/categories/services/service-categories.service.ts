@@ -197,8 +197,8 @@ export class ServiceCategoriesService {
     });
   }
 
-  listForBooking(locationId: string) {
-    return this.db.serviceCategory.findMany({
+  listForBooking(locationId: string, db: Prisma.TransactionClient = this.db) {
+    return db.serviceCategory.findMany({
       where: { locationId, location: ACTIVE_LOCATION_WHERE },
       select: { id: true, name: true, description: true, sortOrder: true },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],

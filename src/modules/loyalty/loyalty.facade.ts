@@ -253,8 +253,9 @@ export class LoyaltyFacade {
   /** Displayed codes (K7M-4QX2) of certificate accounts by id, for payment parts. */
   certificateCodes(
     accountIds: readonly string[],
+    tx?: Tx,
   ): Promise<Map<string, string>> {
-    return this.orderReads.codes(accountIds);
+    return this.orderReads.codes(accountIds, tx);
   }
 
   /** Certificates sold by CERTIFICATE order lines, by order item id. */

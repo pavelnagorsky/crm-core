@@ -81,8 +81,11 @@ export class SmsBookingReader {
   }
 
   /** The booking as it is now, for a notice; null when it or its location is deleted. */
-  async findForNotice(id: string): Promise<NoticeBooking | null> {
-    const row = await this.db.booking.findFirst({
+  async findForNotice(
+    id: string,
+    db: Prisma.TransactionClient = this.db,
+  ): Promise<NoticeBooking | null> {
+    const row = await db.booking.findFirst({
       where: { id, deletedAt: null, location: ACTIVE_LOCATION_WHERE },
       select: NOTICE_BOOKING_SELECT,
     });
@@ -115,8 +118,11 @@ export class SmsBookingReader {
   }
 
   /** The booking as it is now, for a reminder; null when it or its location is deleted. */
-  async findForReminder(id: string): Promise<SmsBooking | null> {
-    const row = await this.db.booking.findFirst({
+  async findForReminder(
+    id: string,
+    db: Prisma.TransactionClient = this.db,
+  ): Promise<SmsBooking | null> {
+    const row = await db.booking.findFirst({
       where: { id, deletedAt: null, location: ACTIVE_LOCATION_WHERE },
       select: SMS_BOOKING_SELECT,
     });

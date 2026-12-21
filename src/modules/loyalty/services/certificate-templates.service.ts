@@ -217,7 +217,7 @@ export class CertificateTemplatesService {
     if (!template)
       throw new NotFoundException('Certificate template not found');
     const active = new Set(
-      (await this.locations.listByBrand(location.brandId)).map(
+      (await this.locations.listByBrand(location.brandId, tx)).map(
         (brandLocation) => brandLocation.id,
       ),
     );

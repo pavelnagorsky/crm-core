@@ -27,6 +27,7 @@ export class BookingStaffLoadService {
     fromDate: string,
     toDate: string,
     timezone: string,
+    tx?: Prisma.TransactionClient,
   ): Promise<Map<string, Map<string, number>>> {
     const loads = new Map<string, Map<string, number>>();
     if (!staffIds.length) return loads;
@@ -36,7 +37,7 @@ export class BookingStaffLoadService {
       timezone,
     );
     const [rows, sessions] = await Promise.all([
-      this.db.bookingItem.groupBy({
+      (tx ?? this.db).bookingItem.groupBy({
         by: ['staffId', 'startAt'],
         where: {
           location: ACTIVE_LOCATION_WHERE,
@@ -47,12 +48,10 @@ export class BookingStaffLoadService {
         },
         _count: { id: true },
       }),
-      this.groupSessions.listHeld({
-        locationId,
-        staffIds,
-        startAt: from,
-        endAt: to,
-      }),
+      this.groupSessions.listHeld(
+        { locationId, staffIds, startAt: from, endAt: to },
+        tx,
+      ),
     ]);
     const add = (staffId: string, startAt: Date, count: number) => {
       const date = TimeUtils.zonedDateStr(startAt, timezone);
@@ -74,9 +73,10 @@ export class BookingStaffLoadService {
   async lastAssignedAt(
     locationId: string,
     staffIds: readonly string[],
+    tx?: Prisma.TransactionClient,
   ): Promise<Map<string, number>> {
     if (!staffIds.length) return new Map();
-    const rows = await this.db.$queryRaw<
+    const rows = await (tx ?? this.db).$queryRaw<
       Array<{ staffId: string; lastAssignedAt: Date }>
     >(
       Prisma.sql`

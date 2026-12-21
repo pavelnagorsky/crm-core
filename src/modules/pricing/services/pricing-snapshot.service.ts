@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DurationMode, ServiceKind } from '@prisma/client';
+import { DurationMode, Prisma, ServiceKind } from '@prisma/client';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { ReadConsistency } from '../../../shared/cache/enums/read-consistency.enum.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
@@ -33,12 +33,17 @@ export class PricingSnapshotService {
     private readonly cache: AppCacheService,
   ) {}
 
+  /**
+   * With `tx` always fresh and read in it: a write never waits for a second connection of the
+   * pool, and what it reads never fills the shared cache.
+   */
   async load(
     locationId: string,
     consistency: ReadConsistency,
+    tx?: Prisma.TransactionClient,
   ): Promise<PricingSnapshot> {
-    if (consistency === ReadConsistency.FRESH)
-      return this.loadFresh(locationId);
+    if (tx || consistency === ReadConsistency.FRESH)
+      return this.loadFresh(locationId, tx);
     const { brandId } = await this.locations.getBookingSettings(locationId);
     return this.cache.getOrLoad(
       PRICING_SNAPSHOT_CACHE,
@@ -51,7 +56,10 @@ export class PricingSnapshotService {
    * Reads every source fresh, also when it fills the cache: a stale catalog or directory
    * entry of another replica must not be kept for a day inside the snapshot.
    */
-  private async loadFresh(locationId: string): Promise<PricingSnapshot> {
+  private async loadFresh(
+    locationId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<PricingSnapshot> {
     const [
       catalog,
       levels,
@@ -66,15 +74,16 @@ export class PricingSnapshotService {
       this.serviceCatalog.loadCatalogSnapshot(
         locationId,
         ReadConsistency.FRESH,
+        tx,
       ),
-      this.levels.listLevels(locationId),
-      this.levels.listLevelPrices(locationId),
-      this.rules.listForSnapshot(locationId),
-      this.locations.findPriceRoundingStep(locationId),
-      this.staff.listPricingProfiles(locationId),
-      this.locations.getLocale(locationId),
-      this.priceChanges.listForSnapshot(locationId),
-      this.products.listPriced(locationId),
+      this.levels.listLevels(locationId, tx),
+      this.levels.listLevelPrices(locationId, tx),
+      this.rules.listForSnapshot(locationId, tx),
+      this.locations.findPriceRoundingStep(locationId, tx),
+      this.staff.listPricingProfiles(locationId, tx),
+      this.locations.getLocale(locationId, tx),
+      this.priceChanges.listForSnapshot(locationId, tx),
+      this.products.listPriced(locationId, tx),
     ]);
     const levelPricesByService = new Map<string, Record<string, number>>();
     for (const row of levelPrices) {

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { ImportedReview } from './interfaces/imported-review.interface.js';
 import { BookingReviewState } from './interfaces/booking-review-state.interface.js';
@@ -48,8 +49,11 @@ export class ReviewsFacade {
   }
 
   /** Ids among `bookingIds` that already have a review. */
-  findReviewedBookingIds(bookingIds: readonly string[]): Promise<Set<string>> {
-    return this.reviews.findReviewedBookingIds(bookingIds);
+  findReviewedBookingIds(
+    bookingIds: readonly string[],
+    tx?: Prisma.TransactionClient,
+  ): Promise<Set<string>> {
+    return this.reviews.findReviewedBookingIds(bookingIds, tx);
   }
 
   getLocationOverview(locationId: string): Promise<ReviewLocationOverview> {

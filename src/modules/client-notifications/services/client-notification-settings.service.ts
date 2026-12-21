@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { LocationSmsReminder } from '@prisma/client';
+import { LocationSmsReminder, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { ClientNotificationsFormRow } from '../interfaces/client-notifications-form-row.interface.js';
@@ -15,8 +15,11 @@ import { SmsReminderRule } from '../interfaces/sms-reminder-rule.interface.js';
 export class ClientNotificationSettingsService {
   constructor(private readonly db: DatabaseService) {}
 
-  async get(locationId: string): Promise<ClientNotificationsRow> {
-    const row = await this.db.locationClientNotifications.findUnique({
+  async get(
+    locationId: string,
+    db: Prisma.TransactionClient = this.db,
+  ): Promise<ClientNotificationsRow> {
+    const row = await db.locationClientNotifications.findUnique({
       where: { locationId },
     });
     return row ?? defaultClientNotifications(locationId);
@@ -58,8 +61,11 @@ export class ClientNotificationSettingsService {
   }
 
   /** The enabled reminders of an active location, in screen order. */
-  async enabledRules(locationId: string): Promise<LocationSmsReminder[]> {
-    return this.db.locationSmsReminder.findMany({
+  async enabledRules(
+    locationId: string,
+    db: Prisma.TransactionClient = this.db,
+  ): Promise<LocationSmsReminder[]> {
+    return db.locationSmsReminder.findMany({
       where: {
         locationId,
         enabled: true,

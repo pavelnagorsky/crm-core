@@ -46,6 +46,7 @@ export class PaymentReadService {
           payment.accountId ? [payment.accountId] : [],
         ),
       ),
+      client,
     );
     const byOrder = new Map<string, PaymentOperationWithPayments[]>();
     for (const operation of operations) {
@@ -89,6 +90,7 @@ export class PaymentReadService {
     const split = refundSplit(records, amount);
     const certificateCodes = await this.loyalty.certificateCodes(
       split.parts.flatMap((part) => (part.accountId ? [part.accountId] : [])),
+      client,
     );
     return { ...split, certificateCodes };
   }

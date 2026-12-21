@@ -64,7 +64,7 @@ export class BookingNoticeSender {
       await withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
       const row = await this.notices.find(bookingId, tx);
       if (!row?.dueAt || row.dueAt.toISOString() !== sendAt) return;
-      const booking = await this.bookings.findForNotice(bookingId);
+      const booking = await this.bookings.findForNotice(bookingId, tx);
       if (!booking) {
         await this.notices.remove(tx, bookingId);
         return;
@@ -90,7 +90,7 @@ export class BookingNoticeSender {
     known: KnownBooking | null,
     type: BookingClientNoticeType,
   ): Promise<void> {
-    const settings = await this.settings.get(booking.locationId);
+    const settings = await this.settings.get(booking.locationId, tx);
     switch (type) {
       case BookingClientNoticeType.CREATED:
         if (settings.emailStaffCreated)

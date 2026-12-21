@@ -40,9 +40,10 @@ export class ReviewsService {
 
   async findReviewedBookingIds(
     bookingIds: readonly string[],
+    db: Prisma.TransactionClient = this.db,
   ): Promise<Set<string>> {
     if (bookingIds.length === 0) return new Set();
-    const reviews = await this.db.review.findMany({
+    const reviews = await db.review.findMany({
       where: { bookingId: { in: [...bookingIds] } },
       select: { bookingId: true },
     });

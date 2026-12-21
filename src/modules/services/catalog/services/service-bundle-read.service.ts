@@ -52,8 +52,8 @@ export class ServiceBundleReadService {
     return bundle;
   }
 
-  listActiveForBooking(locationId: string) {
-    return this.db.serviceBundle.findMany({
+  listActiveForBooking(locationId: string, db: Prisma.TransactionClient = this.db) {
+    return db.serviceBundle.findMany({
       where: {
         location: ACTIVE_LOCATION_WHERE,
         locationId,

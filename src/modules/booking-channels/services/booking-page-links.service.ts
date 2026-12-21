@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
 import { BookingChannelStatus } from '../enums/booking-channel-status.enum.js';
@@ -18,9 +19,10 @@ export class BookingPageLinksService {
   /** The earliest published page of each location's own (`LOCATION` scope), by location id. */
   async ownPagePaths(
     locationIds: readonly string[],
+    db: Prisma.TransactionClient = this.db,
   ): Promise<Map<string, BookingPageLink>> {
     if (locationIds.length === 0) return new Map();
-    const pages = await this.db.bookingPage.findMany({
+    const pages = await db.bookingPage.findMany({
       where: {
         locationId: { in: [...new Set(locationIds)] },
         scope: BookingPageScope.LOCATION,
@@ -40,11 +42,12 @@ export class BookingPageLinksService {
   /** Where links to each location lead; locations without a published page are absent. */
   async pathsByLocation(
     locationIds: readonly string[],
+    db: Prisma.TransactionClient = this.db,
   ): Promise<Map<string, BookingPageLink>> {
-    const result = await this.ownPagePaths(locationIds);
+    const result = await this.ownPagePaths(locationIds, db);
     const rest = [...new Set(locationIds)].filter((id) => !result.has(id));
     if (rest.length === 0) return result;
-    const members = await this.db.bookingPageLocation.findMany({
+    const members = await db.bookingPageLocation.findMany({
       where: {
         locationId: { in: rest },
         location: ACTIVE_LOCATION_WHERE,

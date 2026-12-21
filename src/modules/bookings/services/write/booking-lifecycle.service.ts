@@ -401,7 +401,10 @@ export class BookingLifecycleService {
         if (cancelledBy === CancelledBy.CLIENT)
           assertClientCanManageBooking(
             booking,
-            await this.locationService.getBookingSettings(booking.locationId),
+            await this.locationService.getBookingSettings(
+              booking.locationId,
+              tx,
+            ),
           );
         const result = await tx.booking.update({
           where: { id: booking.id },

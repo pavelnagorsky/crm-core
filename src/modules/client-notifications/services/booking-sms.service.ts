@@ -53,11 +53,11 @@ export class BookingSmsService {
     )
       return false;
     const setting = smsEventSetting(kind);
-    const row = await this.settings.get(booking.locationId);
+    const row = await this.settings.get(booking.locationId, tx);
     if (!row[setting.toggle]) return false;
-    const connection = await this.connections.find(booking.locationId);
+    const connection = await this.connections.find(booking.locationId, tx);
     if (!connection) return false;
-    const profile = await this.locations.profile(booking.locationId);
+    const profile = await this.locations.profile(booking.locationId, tx);
     // A message still waiting for the morning tells an older state.
     await this.messages.deleteWaitingEvents(booking.id, tx);
     const sendAt = eventSendAt(now, profile.timezone);
@@ -103,11 +103,11 @@ export class BookingSmsService {
     )
       return;
     const setting = smsEventSetting(SmsMessageKind.REVIEW_REQUEST);
-    const row = await this.settings.get(booking.locationId);
+    const row = await this.settings.get(booking.locationId, tx);
     if (!row[setting.toggle]) return;
-    const connection = await this.connections.find(booking.locationId);
+    const connection = await this.connections.find(booking.locationId, tx);
     if (!connection) return;
-    const profile = await this.locations.profile(booking.locationId);
+    const profile = await this.locations.profile(booking.locationId, tx);
     const template = row[setting.text] ?? SMS_DEFAULT_TEXTS[setting.kind];
     await this.outbox.enqueue(
       composeBookingSms({

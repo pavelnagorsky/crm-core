@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import { IFrontendConfig } from '../../../config/interfaces/frontend-config.interface.js';
 import { certificatePublicUrl } from '../../loyalty/rules/certificate-code.rules.js';
 import { BookingPageLinksService } from '../../booking-channels/services/booking-page-links.service.js';
@@ -40,8 +41,12 @@ export class SmsLocationService {
     this.host = shortLinkHost(this.frontendDomain);
   }
 
-  async profile(locationId: string): Promise<SmsLocationProfile> {
-    const location = await this.locations.findPublicProfile(locationId);
+  /** Inside a transaction pass `tx`: it is read there, not through the cache. */
+  async profile(
+    locationId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<SmsLocationProfile> {
+    const location = await this.locations.findWithBrand(locationId, tx);
     return {
       timezone: location.timezone,
       currency: location.currency,
@@ -53,8 +58,12 @@ export class SmsLocationService {
   }
 
   /** «Собирать отзывы» of the location: off means no review requests at all. */
-  async reviewsEnabled(locationId: string): Promise<boolean> {
-    return (await this.locations.getBookingSettings(locationId)).reviewsEnabled;
+  async reviewsEnabled(
+    locationId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    return (await this.locations.getBookingSettings(locationId, tx))
+      .reviewsEnabled;
   }
 
   async lengthContext(locationId: string): Promise<SmsLengthContext> {
@@ -87,8 +96,9 @@ export class SmsLocationService {
   /** The booking page of the location for a message about a series; empty and null without one. */
   async bookingPage(
     locationId: string,
+    tx?: Prisma.TransactionClient,
   ): Promise<{ sms: string; email: string | null }> {
-    const links = await this.bookingLinks.pathsByLocation([locationId]);
+    const links = await this.bookingLinks.pathsByLocation([locationId], tx);
     const path = links.get(locationId)?.path;
     return {
       sms: bookingPageLink(this.host, BOOKING_PAGE_PATH, path) ?? '',

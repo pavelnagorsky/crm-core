@@ -116,7 +116,7 @@ export class PurchaseSyncService {
 
     await AdvisoryLock.xactShared(tx, BONUS_PROGRAM_LOCK, context.brandId);
     const program = await this.programs.find(context.brandId, tx);
-    const locale = await this.programService.locale(context.brandId);
+    const locale = await this.programService.locale(context.brandId, tx);
     const formerClientId = existing && existing.clientId !== clientId ? existing.clientId : null;
     const referrerId = (await this.clients.referralOf(tx, clientId))?.referredById ?? null;
     await this.ledger.lockBonusAccounts(tx, context.brandId, [

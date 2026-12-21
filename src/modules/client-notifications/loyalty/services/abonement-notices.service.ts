@@ -103,7 +103,7 @@ export class AbonementNoticesService {
       return none;
     const { client } = row;
     const locationId = row.soldLocationId;
-    const path = (await this.bookingLinks.pathsByLocation([locationId])).get(locationId)?.path;
+    const path = (await this.bookingLinks.pathsByLocation([locationId], tx)).get(locationId)?.path;
     const sms: SmsMessage | null = client.phone
       ? await this.clientNotifications.queueAbonementSms(
           {
@@ -124,7 +124,7 @@ export class AbonementNoticesService {
     let email = false;
     if (
       client.email &&
-      (await this.clientNotifications.abonementEmailEnabled(locationId))
+      (await this.clientNotifications.abonementEmailEnabled(locationId, tx))
     ) {
       await this.notifications.enqueue(
         new AbonementNotification(client.email, {

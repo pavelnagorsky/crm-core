@@ -158,8 +158,8 @@ export class BookingEventsSubscriber {
     await this.handle(event, bookingId, async (booking, tx) => {
       if (
         booking.status !== BookingStatus.COMPLETED ||
-        !(await this.locations.reviewsEnabled(booking.locationId)) ||
-        (await this.reviews.findReviewedBookingIds([bookingId])).has(bookingId)
+        !(await this.locations.reviewsEnabled(booking.locationId, tx)) ||
+        (await this.reviews.findReviewedBookingIds([bookingId], tx)).has(bookingId)
       )
         return;
       await this.emails.queueReviewRequest(tx, booking);
@@ -203,7 +203,7 @@ export class BookingEventsSubscriber {
         return;
       }
       await withSubjectLock(tx, { type: AuditEntity.BOOKING, id: bookingId });
-      const booking = await this.bookings.findForNotice(bookingId);
+      const booking = await this.bookings.findForNotice(bookingId, tx);
       if (!booking) return;
       if ((await work(booking, tx)) === true)
         await this.notices.advanceKnown(tx, bookingId, knownFrom(booking));

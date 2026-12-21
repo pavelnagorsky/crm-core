@@ -137,8 +137,11 @@ export class SmsConnectionService {
     await this.db.smsConnection.deleteMany({ where: { locationId } });
   }
 
-  async active(locationId: string): Promise<ActiveSmsConnection | null> {
-    const connection = await this.db.smsConnection.findUnique({
+  async active(
+    locationId: string,
+    db: Prisma.TransactionClient = this.db,
+  ): Promise<ActiveSmsConnection | null> {
+    const connection = await db.smsConnection.findUnique({
       where: { locationId },
     });
     if (!connection) return null;

@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
@@ -153,8 +154,11 @@ export class BonusProgramService {
   }
 
   /** The locale of the brand's program: zone, currency, active locations. */
-  async locale(brandId: string): Promise<BrandBonusLocale> {
-    return brandBonusLocale(await this.locations.listByBrand(brandId));
+  async locale(
+    brandId: string,
+    db?: Prisma.TransactionClient,
+  ): Promise<BrandBonusLocale> {
+    return brandBonusLocale(await this.locations.listByBrand(brandId, db));
   }
 
   /**

@@ -65,7 +65,7 @@ export class PricingContextService {
     options: SubjectFactsOptions,
   ): Promise<SubjectFacts> {
     const { brandId, timezone } =
-      await this.locations.getBookingSettings(locationId);
+      await this.locations.getBookingSettings(locationId, options.tx);
     const visit = subject.kind === QuoteSubjectKind.VISIT ? subject : null;
     const now =
       subject.kind === QuoteSubjectKind.SALE
