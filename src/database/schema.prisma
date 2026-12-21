@@ -3426,6 +3426,9 @@ model BookingItem {
   @@index([staffId, startAt])
   /// Availability reads the items of the staff that end after a range starts.
   @@index([staffId, endAt])
+  /// The calendar and the load of a location read the items that end after a range starts: the
+  /// past stays unread, however long the location has worked.
+  @@index([locationId, endAt])
   @@index([serviceId])
   @@index([abonementCounterId])
   @@index([abonementAccountId])
@@ -4750,6 +4753,8 @@ model GroupSession {
   @@unique([seriesId, seriesDate])
   @@index([locationId, startAt])
   @@index([staffId, endAt])
+  /// The sessions of a location that overlap a range: only those that end after it starts are read.
+  @@index([locationId, endAt])
   @@index([seriesId, startAt])
   @@index([serviceId, startAt])
 }
