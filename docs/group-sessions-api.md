@@ -298,7 +298,7 @@ Bearer `waitlist-client-token` (токен из 5.1; не путать с ток
   seats; firstName; startAt; endAt; timezone; serviceTitle; staffName;
   price: string; listPrice: string | null;
   waitlistUntil: Date | null;     // «Если место освободится до 18:30, мы запишем вас сами»; null - лист не берёт
-  bookingManageUrl: string | null; // страница записи, сделанной из листа, пока она не отменена
+  bookingManageUrl: string | null; // страница записи, сделанной из листа, и после переноса или отмены: при ENROLLED страница гостя ведёт туда
   bookingPagePath: string | null;  // «Выбрать другое занятие»
   theme; showStaff;
 }

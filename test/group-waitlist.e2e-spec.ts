@@ -442,6 +442,11 @@ describe.skipIf(!url)('Group waitlist on PostgreSQL', () => {
     await expect(leave.leave(staying.entry)).rejects.toMatchObject({
       errorCode: 'WAITLIST_ENTRY_CLOSED',
     });
+    // A cancelled booking still leads to its page: it tells the guest the visit is off.
+    await cancel(booked.bookingId!);
+    expect((await guests.view(await entryOf(staying.entry.id))).bookingId).toBe(
+      booked.bookingId,
+    );
   });
 
   it('answers a repeated join with the same entry', async () => {

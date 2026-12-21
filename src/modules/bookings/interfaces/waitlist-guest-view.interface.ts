@@ -17,6 +17,6 @@ export interface WaitlistGuestView {
   price: PublicVisitPrice;
   /** The line books the guest by itself until then; null when it no longer does. */
   waitlistUntil: Date | null;
-  /** The booking made from the line, while it is not cancelled. */
+  /** The booking made from the line, moved or cancelled later too; null once deleted. */
   bookingId: string | null;
 }

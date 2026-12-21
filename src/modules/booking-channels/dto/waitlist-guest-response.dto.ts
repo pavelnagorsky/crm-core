@@ -74,7 +74,7 @@ export class WaitlistGuestResponseDto {
     type: String,
     nullable: true,
     description:
-      'The page of the booking made from the line, while it is not cancelled',
+      'The page of the booking made from the line, moved or cancelled later too: the page sends an ENROLLED guest there',
   })
   bookingManageUrl: string | null;
 

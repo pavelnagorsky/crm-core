@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import {
-  BookingStatus,
   GroupSessionStatus,
   GroupWaitlistEntry,
   GroupWaitlistStatus,
@@ -44,13 +43,10 @@ export class WaitlistGuestService {
     const [staffNames, price, booking] = await Promise.all([
       this.staff.namesByIds([session.staffId]),
       this.sessions.priceOf(session, entry.seats),
+      // Moved or cancelled later, it is still the guest's booking: its page tells where they are now.
       entry.bookingId
         ? this.db.booking.findFirst({
-            where: {
-              id: entry.bookingId,
-              deletedAt: null,
-              status: { not: BookingStatus.CANCELLED },
-            },
+            where: { id: entry.bookingId, deletedAt: null },
             select: { id: true },
           })
         : null,
