@@ -22,6 +22,7 @@ function dayMetrics(capacityMinutes: number, bookedMinutes: number) {
     bookingCount: 0,
     servicesTotal: 0,
     sessionCount: 0,
+    sessionMinutes: 0,
     seats: 0,
     seatsTaken: 0,
   };

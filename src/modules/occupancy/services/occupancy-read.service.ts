@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { LocationFeature } from '@prisma/client';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BookingOccupancyService } from '../../bookings/services/read/booking-occupancy.service.js';
 import { CalendarFacade } from '../../calendar/calendar.facade.js';
@@ -26,8 +27,8 @@ export class OccupancyReadService {
   ) {}
 
   /**
-   * Load of the scope. Without `staffIds` the scope picks the cards: people dashboards keep PEOPLE, so resources
-   * (they work by the location hours) never add capacity to them; resource reports pass RESOURCES.
+   * Load of the scope. Without `staffIds` the scope picks the cards; without a scope the location does: PEOPLE, so
+   * resources (they work by the location hours) never add capacity, and RESOURCES where people take no bookings.
    * Explicit `staffIds` are used as given.
    */
   async calculateRange(
@@ -35,13 +36,9 @@ export class OccupancyReadService {
     from: string,
     to: string,
     staffIds?: readonly string[],
-    scope: StaffScope = StaffScope.PEOPLE,
+    scope?: StaffScope,
   ): Promise<OccupancyRangeResult> {
-    const scopedIds =
-      staffIds ??
-      (scope === StaffScope.PERFORMERS
-        ? undefined
-        : await this.staff.idsInLocation(locationId, scope));
+    const scopedIds = staffIds ?? (await this.idsOf(locationId, scope));
     const [locale, settings] = await Promise.all([
       this.locations.getLocale(locationId),
       this.locations.getBookingSettings(locationId),
@@ -68,6 +65,26 @@ export class OccupancyReadService {
       timezone: locale.timezone,
       slotIntervalMinutes: settings.slotIntervalMinutes,
     };
+  }
+
+  /** Undefined: everyone who takes bookings. */
+  private async idsOf(
+    locationId: string,
+    scope?: StaffScope,
+  ): Promise<string[] | undefined> {
+    const chosen = scope ?? (await this.mainScope(locationId));
+    return chosen === StaffScope.PERFORMERS
+      ? undefined
+      : this.staff.idsInLocation(locationId, chosen);
+  }
+
+  private async mainScope(locationId: string): Promise<StaffScope> {
+    const features = (await this.locations.findFeatures([locationId])).get(
+      locationId,
+    );
+    return features?.includes(LocationFeature.PEOPLE) === false
+      ? StaffScope.RESOURCES
+      : StaffScope.PEOPLE;
   }
 
   private async groupLoad(
@@ -102,7 +119,7 @@ export class OccupancyReadService {
     staffIds: readonly string[] | undefined,
     now: Date,
     includeServicesTotal: boolean,
-    scope: StaffScope = StaffScope.PEOPLE,
+    scope?: StaffScope,
   ): Promise<CalendarLoadResult> {
     const { result, timezone, slotIntervalMinutes } = await this.calculateRange(
       locationId,
@@ -146,6 +163,7 @@ export class OccupancyReadService {
             busyMinutes: value?.bookedMinutes ?? 0,
             loadPercent: Math.round(value?.pct ?? 0),
             sessionCount: value?.sessionCount ?? 0,
+            sessionMinutes: value?.sessionMinutes ?? 0,
             seats: value?.seats ?? 0,
             seatsTaken: value?.seatsTaken ?? 0,
             freeWindows: free.map((interval) => this.toWindow(interval)),

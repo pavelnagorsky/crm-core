@@ -137,6 +137,8 @@ export class StaffReportService {
             locationId,
             TimeUtils.zonedDateStr(window.from, timezone),
             TimeUtils.zonedDateStr(new Date(window.to.getTime() - 1), timezone),
+            undefined,
+            StaffScope.PEOPLE,
           ),
       ],
       REPORT_QUERY_CONCURRENCY,

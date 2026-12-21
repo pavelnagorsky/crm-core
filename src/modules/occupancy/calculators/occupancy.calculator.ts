@@ -248,6 +248,7 @@ function dayMetrics(
     bookingCount: totals.ids.size,
     servicesTotal: totals.amount,
     sessionCount: totals.sessions,
+    sessionMinutes: load?.sessionMinutes ?? 0,
     seats: totals.seats,
     seatsTaken: totals.seatsTaken,
   };

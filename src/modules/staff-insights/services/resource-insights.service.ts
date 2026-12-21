@@ -3,6 +3,7 @@ import { StaffStatus } from '@prisma/client';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ResourceAggregatesService } from '../../bookings/aggregates/services/resource-aggregates.service.js';
+import { AnalyticsDataSinceService } from '../../dashboard/services/analytics-data-since.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { OccupancyReadService } from '../../occupancy/services/occupancy-read.service.js';
 import { StaffScope } from '../../staff/enums/staff-scope.enum.js';
@@ -21,6 +22,7 @@ export class ResourceInsightsService {
     private readonly staff: StaffService,
     private readonly occupancy: OccupancyReadService,
     private readonly resources: ResourceAggregatesService,
+    private readonly dataSince: AnalyticsDataSinceService,
   ) {}
 
   /** Active resources plus inactive ones that worked in the period, by name. */
@@ -60,11 +62,15 @@ export class ResourceInsightsService {
     to: string,
     timezone: string,
   ): Promise<ResourceInsight[]> {
+    // Resources are open by the location hours, so the days before Klendo would dilute their load.
+    const firstDay = await this.dataSince.firstDay(locationId);
+    const loadFrom =
+      firstDay && firstDay > from && firstDay <= to ? firstDay : from;
     const [members, load, performance] = await Promise.all([
       this.staff.listInLocation(locationId, StaffScope.RESOURCES),
       this.occupancy.calculateRange(
         locationId,
-        from,
+        loadFrom,
         to,
         undefined,
         StaffScope.RESOURCES,

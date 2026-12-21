@@ -8,6 +8,7 @@ export interface CalendarLoadStaffDay {
   busyMinutes: number;
   loadPercent: number;
   sessionCount: number;
+  sessionMinutes: number;
   seats: number;
   seatsTaken: number;
   freeWindows: CalendarLoadWindow[];

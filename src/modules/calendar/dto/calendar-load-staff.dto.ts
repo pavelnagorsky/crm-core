@@ -36,6 +36,13 @@ export class CalendarLoadStaffDto {
   @ApiProperty({ type: Number, description: 'Group sessions of the day' })
   sessionCount: number;
 
+  @ApiProperty({
+    type: Number,
+    description:
+      'Minutes of those sessions inside `workMinutes`: a period where they make all of it is loaded by seats',
+  })
+  sessionMinutes: number;
+
   @ApiProperty({ type: Number, description: 'Seats of those sessions' })
   seats: number;
 

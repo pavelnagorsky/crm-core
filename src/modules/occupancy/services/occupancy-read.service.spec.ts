@@ -1,7 +1,8 @@
+import { LocationFeature } from '@prisma/client';
 import { StaffScope } from '../../staff/enums/staff-scope.enum.js';
 import { OccupancyReadService } from './occupancy-read.service.js';
 
-function setup() {
+function setup(features: LocationFeature[] = [LocationFeature.PEOPLE]) {
   const calendar = { workingIntervals: vi.fn().mockResolvedValue(new Map()) };
   const bookings = {
     listLoad: vi.fn().mockResolvedValue([]),
@@ -9,6 +10,7 @@ function setup() {
   };
   const locations = {
     getLocale: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
+    findFeatures: vi.fn().mockResolvedValue(new Map([['l1', features]])),
     getBookingSettings: vi.fn().mockResolvedValue({ slotIntervalMinutes: 15 }),
   };
   const calculator = { calculate: vi.fn().mockReturnValue({ byDay: {} }) };
@@ -42,6 +44,13 @@ describe('OccupancyReadService scope', () => {
     expect(staff.idsInLocation).toHaveBeenCalledWith('l1', StaffScope.PEOPLE);
     expect(calendar.workingIntervals.mock.calls[0][3]).toEqual(['p1', 'p2']);
     expect(bookings.listLoad.mock.calls[0][1]).toEqual(['p1', 'p2']);
+  });
+
+  it('resources by default where people take no bookings', async () => {
+    const { service, calendar, bookings } = setup([LocationFeature.RESOURCES]);
+    await service.calculateRange('l1', '2026-12-01', '2026-12-07');
+    expect(calendar.workingIntervals.mock.calls[0][3]).toEqual(['r1']);
+    expect(bookings.listLoad.mock.calls[0][1]).toEqual(['r1']);
   });
 
   it('RESOURCES reads the cards of resources only', async () => {

@@ -5,6 +5,8 @@ export interface OccupancyDayMetrics extends OccupancyMetrics {
   servicesTotal: number;
   /** Group sessions that start this day, with their seats; overbooked seats count. */
   sessionCount: number;
+  /** Their minutes inside `capacityMinutes`. */
+  sessionMinutes: number;
   seats: number;
   seatsTaken: number;
 }

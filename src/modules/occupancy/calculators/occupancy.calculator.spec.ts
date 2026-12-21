@@ -189,6 +189,7 @@ describe('OccupancyCalculator', () => {
         sessionCount: 2,
         seats: 24,
         seatsTaken: 20,
+        sessionMinutes: 150,
         capacityMinutes: 150,
       });
       expect(result.byHour[`${DAY}-19`].pct).toBeCloseTo((8 / 12) * 100);

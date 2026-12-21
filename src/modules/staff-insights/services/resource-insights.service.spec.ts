@@ -12,7 +12,7 @@ const card = (
   status,
 });
 
-function setup() {
+function setup(firstDay: string | null = null) {
   const locations = {
     getLocale: vi
       .fn()
@@ -49,11 +49,24 @@ function setup() {
     staff as never,
     occupancy as never,
     resources as never,
+    { firstDay: vi.fn().mockResolvedValue(firstDay) } as never,
   );
   return { service, staff, occupancy, resources };
 }
 
 describe('ResourceInsightsService', () => {
+  it('the load starts on the first day with data, the money keeps the period', async () => {
+    const { service, occupancy, resources } = setup('2026-12-05');
+    await service.get('l1', '2026-12-01', '2026-12-07');
+    expect(occupancy.calculateRange.mock.calls[0].slice(1, 3)).toEqual([
+      '2026-12-05',
+      '2026-12-07',
+    ]);
+    expect(resources.performance.mock.calls[0][0].from).toEqual(
+      new Date('2026-11-30T21:00:00.000Z'),
+    );
+  });
+
   it('the report carries the rows, the period as instants and the locale', async () => {
     const { service } = setup();
     const report = await service.report('l1', '2026-12-01', '2026-12-07');
