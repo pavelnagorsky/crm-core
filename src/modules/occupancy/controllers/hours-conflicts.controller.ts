@@ -29,7 +29,10 @@ export class HoursConflictsController {
   constructor(private readonly conflicts: HoursConflictService) {}
 
   /** POST: the body is a draft of the hours, not a filter. */
-  @ApiOperation({ summary: 'Upcoming visits an edit of the hours would leave outside the working time' })
+  @ApiOperation({
+    summary: 'List visits that conflict with new working hours',
+    description: 'Upcoming visits that an edit of the hours would leave outside the working time.',
+  })
   @ApiOkResponse({ type: ApiResponse(HoursConflictsResponseDto) })
   @ApiBadRequestResponse({ description: 'LOCATION_HOURS_INVALID, as the save would answer' })
   @Permissions(Write(Claim.LOCATION_SETTINGS))

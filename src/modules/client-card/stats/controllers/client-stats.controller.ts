@@ -20,7 +20,7 @@ export class ClientStatsController {
   constructor(private readonly stats: ClientStatsService) {}
 
   @ApiOperation({
-    summary: 'Statistics of the client card',
+    summary: 'Get the statistics of a client',
     description:
       'Visits, reviews, the next booking, money, 12 months and tops across all active locations of the brand. Same access as the client card: client:read on the brand, or booking:write / booking.own:write in one of its locations. Without client:read money, monthly and top are null, and so is nextBooking.total. The timezone cuts the months and the visit days.',
   })

@@ -84,9 +84,9 @@ export class GroupSessionsController {
   }
 
   @ApiOperation({
-    summary: 'What an edit or a cancellation of a session will touch',
+    summary: 'Preview a group session change',
     description:
-      'For a cancellation send only `scope`. Sessions, bookings and busy dates of the staff member at the new time.',
+      'What an edit or a cancellation of a session will touch. For a cancellation send only `scope`. Sessions, bookings and busy dates of the staff member at the new time.',
   })
   @ApiOkResponse({ type: ApiResponse(GroupSessionChangePreviewDto) })
   @ApiConflictResponse({
@@ -108,9 +108,9 @@ export class GroupSessionsController {
   }
 
   @ApiOperation({
-    summary: 'Edit a session, or it and the later ones of its series',
+    summary: 'Update a group session',
     description:
-      'Bookings of the participants follow the session in the background; their price stays.',
+      'Edits the session, or it and the later ones of its series. Bookings of the participants follow the session in the background; their price stays.',
   })
   @ApiOkResponse({ type: ApiResponse(ChangedGroupSessionsDto) })
   @ApiBadRequestResponse({
@@ -142,9 +142,9 @@ export class GroupSessionsController {
   }
 
   @ApiOperation({
-    summary: 'Cancel a session, or it and the later ones of its series',
+    summary: 'Cancel a group session',
     description:
-      'The bookings are cancelled in the background and the clients get one message. FOLLOWING ends the series. A cancelled session is never restored.',
+      'Cancels the session, or it and the later ones of its series. The bookings are cancelled in the background and the clients get one message. FOLLOWING ends the series. A cancelled session is never restored.',
   })
   @ApiOkResponse({ type: ApiResponse(ChangedGroupSessionsDto) })
   @ApiConflictResponse({

@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 
 /** A master whose schedule ends. */
 export class StaffNoticeScheduleLineDto {
-  @ApiProperty({ type: String, example: 'Ольга' })
+  @ApiProperty({ type: String, example: 'Olga' })
   name: string;
 
   @ApiProperty({

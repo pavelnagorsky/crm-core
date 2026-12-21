@@ -95,7 +95,7 @@ export class ClientsController {
     return BaseResponseDto.success({ id: client.id });
   }
 
-  @ApiOperation({ summary: 'Import clients from an xlsx file' })
+  @ApiOperation({ summary: 'Import clients from XLSX' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -156,7 +156,10 @@ export class ClientsController {
     return BaseResponseDto.success({ id: updated.id });
   }
 
-  @ApiOperation({ summary: 'Ban or unban a client from online booking' })
+  @ApiOperation({
+    summary: 'Ban or unban a client',
+    description: 'Applies to online booking.',
+  })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'Client not found' })
   @ApiConflictResponse({ description: 'Client ban is already in this state' })
@@ -178,9 +181,9 @@ export class ClientsController {
   }
 
   @ApiOperation({
-    summary: 'Opt the client out of the brand mailings or take them back',
+    summary: 'Set the mailings opt-out of a client',
     description:
-      'docs/mailings-api.md, section 7. The same state again changes nothing. Messages about bookings are not mailings and still go.',
+      'Opts the client out of the brand mailings or takes them back. docs/mailings-api.md, section 7. The same state again changes nothing. Messages about bookings are not mailings and still go.',
   })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'Client not found' })
@@ -222,9 +225,9 @@ export class ClientsController {
 
   @ApiOperation({
     summary:
-      'Find clients to book: by phone digits or a search term, one short page. Open to client:read and to anyone who can create a manual booking in a brand location',
+      'Look up clients for a booking',
     description:
-      'For the booking dialog. Requires phone or search; pageSize is at most 20 (default 6); no export and no custom order: phone matches that start with the typed digits first, then newest clients first. The full client list stays behind client:read (GET /brands/{brandId}/clients).',
+      'Finds clients by phone digits or a search term, one short page. Open to client:read and to anyone who can create a manual booking in a brand location. For the booking dialog. Requires phone or search; pageSize is at most 20 (default 6); no export and no custom order: phone matches that start with the typed digits first, then newest clients first. The full client list stays behind client:read (GET /brands/{brandId}/clients).',
   })
   @ApiOkResponse({ type: ApiResponse(ClientSearchResponseDto) })
   @ApiBadRequestResponse({
@@ -257,7 +260,7 @@ export class ClientsController {
   }
 
   @ApiOperation({
-    summary: 'Clients of each list tab under the list filters',
+    summary: 'Get client counts per segment',
     description:
       'One count per tab of GET /brands/{brandId}/clients with the same filters, segment aside. Tabs and counts use one definition, so a tab count equals totalItems of the list with that segment.',
   })
@@ -276,8 +279,9 @@ export class ClientsController {
   }
 
   @ApiOperation({
-    summary:
-      'Get client by ID, full card. Open to client:read and to anyone who can create a manual booking in a brand location',
+    summary: 'Get a client',
+    description:
+      'The full card. Open to client:read and to anyone who can create a manual booking in a brand location.',
   })
   @ApiOkResponse({ type: ApiResponse(ClientResponseDto) })
   @ApiNotFoundResponse({ description: 'Client not found' })
@@ -293,7 +297,7 @@ export class ClientsController {
   }
 
   @ApiOperation({
-    summary: 'Client list',
+    summary: 'Search clients',
     description:
       'Clients of the brand with their visits, money and birthday (activity). The read model behind activity is updated by events right after a change, so a just changed visit may show a moment later.',
   })

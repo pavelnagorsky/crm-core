@@ -49,7 +49,7 @@ export class ReviewsController {
     private readonly reviewsExport: ReviewsExportService,
   ) {}
 
-  @ApiOperation({ summary: 'Search reviews of a location' })
+  @ApiOperation({ summary: 'Search the reviews of a location' })
   @ApiOkResponse({ type: ApiResponse(ReviewSearchResponseDto) })
   @Permissions(Read(Claim.REVIEW))
   @Get()
@@ -69,8 +69,9 @@ export class ReviewsController {
   }
 
   @ApiOperation({
-    summary:
-      'Rating summary with moderation counters, for the location, one staff member and/or one client',
+    summary: 'Get the review summary',
+    description:
+      'Rating summary with moderation counters, for the location, one staff member and/or one client.',
   })
   @ApiOkResponse({ type: ApiResponse(ReviewAdminSummaryDto) })
   @Permissions(Read(Claim.REVIEW))
@@ -87,7 +88,8 @@ export class ReviewsController {
   }
 
   @ApiOperation({
-    summary: 'Export reviews matching the table filters and order as XLSX',
+    summary: 'Export reviews as XLSX',
+    description: 'Reviews matching the table filters, in the table order.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'File stream' })
@@ -124,8 +126,9 @@ export class ReviewsController {
   }
 
   @ApiOperation({
-    summary:
-      'Hide a review from the public (optionally with a reason) or publish it again',
+    summary: 'Hide or publish a review',
+    description:
+      'Hides a review from the public (optionally with a reason) or publishes it again.',
   })
   @ApiOkResponse({ type: ApiResponse(ReviewResponseDto) })
   @ApiNotFoundResponse({ description: 'REVIEW_NOT_FOUND' })
@@ -149,7 +152,10 @@ export class ReviewsController {
     );
   }
 
-  @ApiOperation({ summary: 'Reply to a review or replace the reply' })
+  @ApiOperation({
+    summary: 'Reply to a review',
+    description: 'Saves the reply or replaces the current one.',
+  })
   @ApiOkResponse({ type: ApiResponse(ReviewResponseDto) })
   @ApiNotFoundResponse({ description: 'REVIEW_NOT_FOUND' })
   @Permissions(Write(Claim.REVIEW))
@@ -193,8 +199,9 @@ export class ReviewsController {
   }
 
   @ApiOperation({
-    summary:
-      'Delete a review permanently. The client cannot leave another review for the same visit link',
+    summary: 'Delete a review',
+    description:
+      'Permanent. The client cannot leave another review for the same visit link.',
   })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'REVIEW_NOT_FOUND' })

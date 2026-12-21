@@ -15,7 +15,11 @@ export class BrandResponseDto {
   @ApiProperty({ type: String, nullable: true })
   legalName: string | null;
 
-  @ApiProperty({ type: String, nullable: true, description: 'УНП' })
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Taxpayer number (UNP in Belarus)',
+  })
   taxId: string | null;
 
   @ApiProperty({ type: String, nullable: true })

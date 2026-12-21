@@ -19,9 +19,9 @@ export class StaffStatusImpactController {
   constructor(private readonly impact: StaffStatusImpactService) {}
 
   @ApiOperation({
-    summary: 'What deactivating, deleting or activating a staff member does',
+    summary: 'Preview the impact of a staff status change',
     description:
-      'For the confirmation dialogs: future visits that stay in the journal, the first day whose shifts a deactivation removes, whether the login goes, whether the card can be deleted and the seats of the plan.',
+      'What deactivating, deleting or activating a staff member does. For the confirmation dialogs: future visits that stay in the journal, the first day whose shifts a deactivation removes, whether the login goes, whether the card can be deleted and the seats of the plan.',
   })
   @ApiOkResponse({ type: ApiResponse(StaffStatusImpactResponseDto) })
   @ApiNotFoundResponse({ description: 'Staff member not found' })

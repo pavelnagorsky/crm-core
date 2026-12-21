@@ -44,8 +44,8 @@ export class AdminSubscriptionPaymentsController {
   @Get()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary:
-      'Search payments; without a status filter only PENDING requests are returned',
+    summary: 'Search payments',
+    description: 'Without a status filter only PENDING requests are returned.',
   })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionPaymentsResponseDto) })
   async search(
@@ -69,8 +69,9 @@ export class AdminSubscriptionPaymentsController {
 
   @Post(':id/confirm')
   @ApiOperation({
-    summary:
-      'Mark an OFFLINE request as paid for its requested amount and apply it; a repeated call changes nothing',
+    summary: 'Confirm an offline payment',
+    description:
+      'Marks an OFFLINE request as paid for its requested amount and applies it. A repeated call changes nothing.',
   })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionPaymentDto) })
   @ApiNotFoundResponse({ description: 'Payment not found' })
@@ -92,7 +93,10 @@ export class AdminSubscriptionPaymentsController {
   }
 
   @Post(':id/cancel')
-  @ApiOperation({ summary: 'Cancel a PENDING request' })
+  @ApiOperation({
+    summary: 'Cancel a payment request',
+    description: 'Only a PENDING request.',
+  })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionPaymentDto) })
   @ApiNotFoundResponse({ description: 'Payment not found' })
   @ApiConflictResponse({ description: 'SUBSCRIPTION_PAYMENT_NOT_CANCELABLE' })

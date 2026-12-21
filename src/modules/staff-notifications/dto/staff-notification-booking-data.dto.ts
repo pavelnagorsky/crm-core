@@ -20,12 +20,12 @@ export class StaffNotificationBookingDataDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'Анна К.',
+    example: 'Anna K.',
     description: 'First name and the initial of the last name',
   })
   clientName: string | null;
 
-  @ApiProperty({ type: String, nullable: true, example: 'Стрижка, укладка' })
+  @ApiProperty({ type: String, nullable: true, example: 'Haircut, styling' })
   serviceTitle: string | null;
 
   @ApiProperty({
@@ -38,7 +38,7 @@ export class StaffNotificationBookingDataDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'Пул 3',
+    example: 'Pool 3',
     description: 'Resources of the booking (tables, rooms), comma-separated',
   })
   resourceName: string | null;

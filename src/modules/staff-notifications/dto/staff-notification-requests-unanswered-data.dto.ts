@@ -20,7 +20,7 @@ export class StaffNotificationRequestsUnansweredDataDto {
   @ApiProperty({
     type: String,
     isArray: true,
-    example: ['Анна К.', 'Олег П.'],
+    example: ['Anna K.', 'Oleg P.'],
     description:
       'Clients of the first requests by time, up to 3; requests without a name are skipped',
   })

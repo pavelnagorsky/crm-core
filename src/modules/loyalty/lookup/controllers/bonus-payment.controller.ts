@@ -15,9 +15,9 @@ export class BonusPaymentController {
   constructor(private readonly lookups: BonusPaymentLookupService) {}
 
   @ApiOperation({
-    summary: 'Bonuses in the payment window of a visit or a sale',
+    summary: 'Get the bonus payment options of a visit or sale',
     description:
-      'Balance of the client, the most bonuses may pay (certificates aside) and why they cannot. bookingId or orderId (400 without both); 404 for an unknown one.',
+      'For the payment window. Balance of the client, the most bonuses may pay (certificates aside) and why they cannot. bookingId or orderId (400 without both); 404 for an unknown one.',
   })
   @ApiOkResponse({ type: ApiResponse(BonusPaymentInfoDto) })
   @Permissions([Write(Claim.ORDER), Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])

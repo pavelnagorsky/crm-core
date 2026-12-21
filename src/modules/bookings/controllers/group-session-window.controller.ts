@@ -27,7 +27,7 @@ export class GroupSessionWindowController {
   ) {}
 
   @ApiOperation({
-    summary: 'A group session with its participants',
+    summary: 'Get a group session with its participants',
     description:
       'With booking.own:read only the sessions the caller leads. Past and cancelled sessions too, also when the location no longer has group sessions.',
   })

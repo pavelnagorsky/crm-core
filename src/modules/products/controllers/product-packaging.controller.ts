@@ -33,8 +33,9 @@ export class ProductPackagingController {
   @Post()
   @Permissions(Write(Claim.PRODUCT_CATALOG))
   @ApiOperation({
-    summary:
-      'Create an immutable product packaging; packagings are included in product details',
+    summary: 'Create a product packaging',
+    description:
+      'A packaging is immutable. Packagings are included in the product details.',
   })
   @ApiCreatedResponse({ type: ApiResponse(ProductPackagingResponseDto) })
   async create(

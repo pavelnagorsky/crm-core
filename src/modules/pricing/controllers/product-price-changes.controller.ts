@@ -51,7 +51,8 @@ export class ProductPriceChangesController {
   ) {}
 
   @ApiOperation({
-    summary: 'Preview a product price change rule: the retail price of each product now and after',
+    summary: 'Preview a product price change',
+    description: 'The retail price of each product now and after the change.',
   })
   @ApiOkResponse({ type: ApiResponse(ProductPriceChangePreviewResponseDto) })
   @ApiBadRequestResponse({
@@ -78,7 +79,8 @@ export class ProductPriceChangesController {
   }
 
   @ApiOperation({
-    summary: 'Create a product price change: apply now, or schedule from a date',
+    summary: 'Create a product price change',
+    description: 'Applied now or scheduled from a date.',
   })
   @ApiOkResponse({ type: ApiResponse(ProductPriceChangeDetailDto) })
   @ApiBadRequestResponse({
@@ -109,7 +111,8 @@ export class ProductPriceChangesController {
   }
 
   @ApiOperation({
-    summary: 'Nearest scheduled date and the scheduled retail prices, for hints',
+    summary: 'Get upcoming product prices',
+    description: 'The nearest scheduled date and the scheduled retail prices, for hints.',
   })
   @ApiOkResponse({ type: ApiResponse(ProductPriceUpcomingDto) })
   @Permissions([Read(Claim.PRODUCT_CATALOG), Read(Claim.PRODUCT_LOCATION)])
@@ -122,7 +125,10 @@ export class ProductPriceChangesController {
     );
   }
 
-  @ApiOperation({ summary: 'History of product price changes, scheduled ones first' })
+  @ApiOperation({
+    summary: 'List product price changes',
+    description: 'Scheduled ones first.',
+  })
   @ApiOkResponse({ type: ApiResponse(ProductPriceChangeListResponseDto) })
   @Permissions(Read(Claim.PRICING))
   @Get()
@@ -142,7 +148,10 @@ export class ProductPriceChangesController {
     );
   }
 
-  @ApiOperation({ summary: 'One product price change with its rows' })
+  @ApiOperation({
+    summary: 'Get a product price change',
+    description: 'With its rows.',
+  })
   @ApiOkResponse({ type: ApiResponse(ProductPriceChangeDetailDto) })
   @ApiNotFoundResponse({ description: 'PRICE_CHANGE_NOT_FOUND' })
   @Permissions(Read(Claim.PRICING))
@@ -182,8 +191,9 @@ export class ProductPriceChangesController {
   }
 
   @ApiOperation({
-    summary:
-      'Return the previous retail prices of an applied change where they were not changed since',
+    summary: 'Roll back a product price change',
+    description:
+      'Returns the previous retail prices of an applied change where they were not changed since.',
   })
   @ApiOkResponse({ type: ApiResponse(ProductPriceChangeRollbackResponseDto) })
   @ApiNotFoundResponse({ description: 'PRICE_CHANGE_NOT_FOUND' })

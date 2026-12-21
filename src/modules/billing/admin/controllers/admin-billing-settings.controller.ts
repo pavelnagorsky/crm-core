@@ -32,7 +32,10 @@ export class AdminBillingSettingsController {
 
   @Get()
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Billing settings and available payment providers' })
+  @ApiOperation({
+    summary: 'Get the billing settings',
+    description: 'With the available payment providers.',
+  })
   @ApiOkResponse({ type: ApiResponse(BillingSettingsResponseDto) })
   async findSettings(): Promise<BaseResponseDto<BillingSettingsResponseDto>> {
     const settings = await this.settings.get();
@@ -43,7 +46,7 @@ export class AdminBillingSettingsController {
 
   @Put()
   @ApiOperation({
-    summary: 'Update billing settings',
+    summary: 'Update the billing settings',
   })
   @ApiOkResponse({ type: ApiResponse(BillingSettingsResponseDto) })
   @ApiBadRequestResponse({ description: 'BILLING_PROVIDER_NOT_AVAILABLE' })

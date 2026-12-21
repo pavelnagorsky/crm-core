@@ -112,9 +112,9 @@ export class BookingsController {
   // ─── Owner / Staff ────────────────────────────────────────────────────────────
 
   @ApiOperation({
-    summary: 'Confirm several waiting bookings',
+    summary: 'Confirm several bookings',
     description:
-      'Each booking is its own step: a refused one is listed in skipped with its reason and does not stop the others. A booking that is already confirmed counts as done.',
+      'Confirms waiting bookings. Each booking is its own step: a refused one is listed in skipped with its reason and does not stop the others. A booking that is already confirmed counts as done.',
   })
   @ApiOkResponse({ type: ApiResponse(BulkBookingResultDto) })
   @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])
@@ -150,8 +150,9 @@ export class BookingsController {
   }
 
   @ApiOperation({
-    summary:
-      'Create a booking manually. booking:write creates any booking; booking.own:write only one in which the caller performs a service',
+    summary: 'Create a booking manually',
+    description:
+      'booking:write creates any booking; booking.own:write only one in which the caller performs a service.',
   })
   @ApiCreatedResponse({ type: ApiResponse(BookingWriteResponseDto) })
   @ApiBadRequestResponse({
@@ -224,7 +225,7 @@ export class BookingsController {
     );
   }
 
-  @ApiOperation({ summary: 'Get booking count per status' })
+  @ApiOperation({ summary: 'Get booking counts per status' })
   @ApiOkResponse({ type: ApiResponseArray(BookingStatusCountResponseDto) })
   @Permissions([Read(Claim.BOOKING), Read(Claim.BOOKING_OWN)])
   @Get('locations/:locationId/bookings/status-counts')
@@ -242,9 +243,9 @@ export class BookingsController {
   }
 
   @ApiOperation({
-    summary: 'Get booking counts and service totals for the current filters',
+    summary: 'Get the bookings summary',
     description:
-      'Status counts ignore the selected status. Expected service revenue excludes cancelled visits and no-shows. Load is provided only for date ranges of at most 62 days.',
+      'Booking counts and service totals for the current filters. Status counts ignore the selected status. Expected service revenue excludes cancelled visits and no-shows. Load is provided only for date ranges of at most 62 days.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingSummaryResponseDto) })
   @Permissions([Read(Claim.BOOKING), Read(Claim.BOOKING_OWN)])
@@ -265,7 +266,8 @@ export class BookingsController {
   }
 
   @ApiOperation({
-    summary: 'Preview the client notice for cancelling a booking',
+    summary: 'Preview a booking cancellation',
+    description: 'The client notice for cancelling the booking.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingCancelPreviewResponseDto) })
   @ApiNotFoundResponse({ description: 'Booking not found' })
@@ -290,10 +292,9 @@ export class BookingsController {
   }
 
   @ApiOperation({
-    summary:
-      'Services and bundles each staff member of the location completed most in the last 90 days, for quick picks in the booking dialog',
+    summary: 'List popular services per staff member',
     description:
-      'One entry per staff member with completed visits in the period; staff without history are absent. Items are not filtered by the current catalog or staff skills.',
+      'Services and bundles each staff member of the location completed most in the last 90 days, for quick picks in the booking dialog. One entry per staff member with completed visits in the period; staff without history are absent. Items are not filtered by the current catalog or staff skills.',
   })
   @ApiOkResponse({ type: ApiResponseArray(StaffPopularServicesDto) })
   @ApiNotFoundResponse({ description: 'Location not found' })
@@ -309,10 +310,9 @@ export class BookingsController {
   }
 
   @ApiOperation({
-    summary:
-      'Booking history of a brand client for the booking dialog: visit counts, last visit, upcoming booking and services taken before',
+    summary: 'Get the booking summary of a client',
     description:
-      'Counts completed visits only, across all active locations of the brand and all staff. Services of bundle visits count for the bundle. Same access as the client card: location:read here, plus client:read on the brand or booking:write / booking.own:write in a location of the brand.',
+      'For the booking dialog: visit counts, last visit, upcoming booking and services taken before. Counts completed visits only, across all active locations of the brand and all staff. Services of bundle visits count for the bundle. Same access as the client card: location:read here, plus client:read on the brand or booking:write / booking.own:write in a location of the brand.',
   })
   @ApiOkResponse({ type: ApiResponse(ClientBookingSummaryResponseDto) })
   @ApiNotFoundResponse({
@@ -353,7 +353,8 @@ export class BookingsController {
   }
 
   @ApiOperation({
-    summary: 'Get booking by ID, with the client review for review:read',
+    summary: 'Get a booking',
+    description: 'The client review is included for review:read.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingDetailsResponseDto) })
   @ApiNotFoundResponse({ description: 'Booking not found' })
@@ -430,9 +431,9 @@ export class BookingsController {
   }
 
   @ApiOperation({
-    summary: 'Update an accessible booking',
+    summary: 'Update a booking',
     description:
-      'With payment and confirmProductItemIds the visit is paid after the edit in the same transaction, by the rules and errors of PUT bookings/:id/payment. Prices (docs/pricing-stage5-api.md): KEEP leaves them, except items whose discount is picked again and a changed promoCode; RECALCULATE prices every item again at the final staff and time, checked against expectedTotal. Re-priced items always use the time and staff after a move in the same request.',
+      'Only a booking the caller has access to. With payment and confirmProductItemIds the visit is paid after the edit in the same transaction, by the rules and errors of PUT bookings/:id/payment. Prices (docs/pricing-stage5-api.md): KEEP leaves them, except items whose discount is picked again and a changed promoCode; RECALCULATE prices every item again at the final staff and time, checked against expectedTotal. Re-priced items always use the time and staff after a move in the same request.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingWriteResponseDto) })
   @ApiBadRequestResponse({
@@ -485,7 +486,7 @@ export class BookingsController {
   }
 
   @ApiOperation({
-    summary: 'Update booking status',
+    summary: 'Change the status of a booking',
     description:
       'The same status again changes nothing. BOOKING_STATUS_BEFORE_START: COMPLETED or NO_SHOW for a visit that has not started.',
   })
@@ -516,8 +517,8 @@ export class BookingsController {
   }
 
   @ApiOperation({
-    summary:
-      'Generate client management token for a booking, with its short link',
+    summary: 'Create a client management token for a booking',
+    description: 'Comes with its short link.',
   })
   @ApiOkResponse({ type: ApiResponse(ClientLinkResponseDto) })
   @ApiNotFoundResponse({ description: 'Booking not found' })

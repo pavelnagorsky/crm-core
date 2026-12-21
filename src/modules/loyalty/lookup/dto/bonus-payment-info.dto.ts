@@ -32,7 +32,7 @@ export class BonusPaymentInfoDto {
   @ApiProperty({
     enum: BonusSpendScope,
     enumName: 'BonusSpendScope',
-    description: 'What bonuses pay: SERVICES shows «Бонусами оплачиваются только услуги».',
+    description: 'What bonuses pay: SERVICES - only services can be paid with bonuses.',
   })
   spendScope: BonusSpendScope;
 

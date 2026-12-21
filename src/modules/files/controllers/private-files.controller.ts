@@ -40,8 +40,9 @@ export class PrivateFilesController {
   @Post()
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage() }))
   @ApiOperation({
-    summary:
-      'Upload a private file. Pass its id where a private file is expected (e.g. fileIds of a support request); files not used within 24 hours are deleted',
+    summary: 'Upload a private file',
+    description:
+      'Pass its id where a private file is expected (e.g. fileIds of a support request). Files not used within 24 hours are deleted.',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -69,7 +70,10 @@ export class PrivateFilesController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete an own private file that is not used yet' })
+  @ApiOperation({
+    summary: 'Delete a private file',
+    description: 'Only an own file that is not used yet.',
+  })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'FILE_NOT_FOUND' })
   @ApiConflictResponse({ description: 'FILE_IN_USE: already used' })

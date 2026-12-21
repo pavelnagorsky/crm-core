@@ -41,7 +41,7 @@ export class ServiceBundleResponseDto {
     type: Number,
     nullable: true,
     description:
-      '«На сколько человек» (2-10): the bundle is booked for exactly this many people; null - regular bundle.',
+      'Number of people (2-10): the bundle is booked for exactly this many people; null - regular bundle.',
   })
   people: number | null;
 

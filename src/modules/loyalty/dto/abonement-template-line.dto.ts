@@ -18,7 +18,7 @@ export class AbonementTemplateLineDto {
 
   @ApiPrice({
     description:
-      'Price of one visit: at the sale location for «Новая продажа», else by the first service of the line.',
+      'Price of one visit: at the sale location for the new sale form, else by the first service of the line.',
   })
   visitPrice: string;
 

@@ -43,7 +43,7 @@ export class ServicesReportController {
   ) {}
 
   @ApiOperation({
-    summary: 'Services report of the location over a period',
+    summary: 'Get the services report',
     description:
       'tiles: services revenue, visits, average price and the products sold. categories: revenue by category with its share. services: revenue, count, average price, change and share of discounted visits. idle: active services nobody booked in the period. Counts completed visits. With compareWithPrevious=false the changes are null.',
   })
@@ -63,10 +63,9 @@ export class ServicesReportController {
   }
 
   @ApiOperation({
-    summary:
-      'Services and products report of the location over a period as xlsx',
+    summary: 'Export the services and products report as XLSX',
     description:
-      'The «Услуги и товары» tab in one sheet "Отчёт": period, headline numbers, categories, services, services without bookings and products. With compareWithPrevious=false the previous period columns are left out.',
+      'The services and products tab in one sheet: period, headline numbers, categories, services, services without bookings and products. With compareWithPrevious=false the previous period columns are left out.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({

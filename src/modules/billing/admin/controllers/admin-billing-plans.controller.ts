@@ -57,8 +57,9 @@ export class AdminBillingPlansController {
   @Get('plans')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary:
-      'All plans with prices in force, scheduled prices and the number of subscriptions',
+    summary: 'List all plans',
+    description:
+      'With prices in force, scheduled prices and the number of subscriptions.',
   })
   @ApiOkResponse({ type: ApiResponseArray(AdminBillingPlanDto) })
   async findPlans(): Promise<BaseResponseDto<AdminBillingPlanDto[]>> {
@@ -83,8 +84,9 @@ export class AdminBillingPlansController {
 
   @Patch('plans/:id')
   @ApiOperation({
-    summary:
-      'Update a plan; overLimitSubscriptions tells how many subscriptions the new limits put over the limit',
+    summary: 'Update a plan',
+    description:
+      'overLimitSubscriptions tells how many subscriptions the new limits put over the limit.',
   })
   @ApiOkResponse({ type: ApiResponse(BillingPlanUpdateResponseDto) })
   @ApiNotFoundResponse({ description: 'Billing plan not found' })
@@ -102,7 +104,10 @@ export class AdminBillingPlansController {
   }
 
   @Post('plans/:id/archive')
-  @ApiOperation({ summary: 'Archive a plan; subscriptions on it stay' })
+  @ApiOperation({
+    summary: 'Archive a plan',
+    description: 'Subscriptions on it stay.',
+  })
   @ApiOkResponse({ type: ApiResponse(AdminBillingPlanDto) })
   @ApiNotFoundResponse({ description: 'Billing plan not found' })
   @ApiConflictResponse({ description: 'BILLING_PLAN_LAST_PUBLIC' })
@@ -135,7 +140,8 @@ export class AdminBillingPlansController {
   @Get('plans/:id/prices')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'All price versions of a plan, optionally of one country',
+    summary: 'List the price versions of a plan',
+    description: 'All versions, optionally of one country.',
   })
   @ApiOkResponse({ type: ApiResponseArray(BillingPlanPriceDto) })
   @ApiNotFoundResponse({ description: 'Billing plan not found' })
@@ -149,8 +155,9 @@ export class AdminBillingPlansController {
 
   @Post('plans/:id/prices')
   @ApiOperation({
-    summary:
-      'Add a price version; the currency is the country currency, effectiveFrom is not in the past (default: now)',
+    summary: 'Add a price version to a plan',
+    description:
+      'The currency is the country currency. effectiveFrom is not in the past (default: now).',
   })
   @ApiOkResponse({ type: ApiResponse(BillingPlanPriceDto) })
   @ApiNotFoundResponse({ description: 'Billing plan not found' })
@@ -172,7 +179,10 @@ export class AdminBillingPlansController {
 
   @Delete('plans/:id/prices/:priceId')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete a future price version' })
+  @ApiOperation({
+    summary: 'Delete a price version',
+    description: 'Only a future version can be deleted.',
+  })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'Price not found' })
   @ApiConflictResponse({ description: 'BILLING_PRICE_ALREADY_EFFECTIVE' })
@@ -186,7 +196,9 @@ export class AdminBillingPlansController {
   @Get('countries')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'Countries with prices or subscriptions, and the default country',
+    summary: 'List billing countries',
+    description:
+      'Countries with prices or subscriptions, and the default country.',
   })
   @ApiOkResponse({ type: ApiResponseArray(BillingCountryDto) })
   async countries(): Promise<BaseResponseDto<BillingCountryDto[]>> {

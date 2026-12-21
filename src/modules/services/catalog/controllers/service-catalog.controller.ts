@@ -24,7 +24,10 @@ import { ServiceCatalogFacade } from '../service-catalog.facade.js';
 export class ServiceCatalogController {
   constructor(private readonly serviceCatalog: ServiceCatalogFacade) {}
 
-  @ApiOperation({ summary: 'Get unified service catalog counts' })
+  @ApiOperation({
+    summary: 'Get service catalog counts',
+    description: 'Counts over services and bundles together.',
+  })
   @ApiOkResponse({ type: ApiResponse(ServiceCatalogCountsResponseDto) })
   @Permissions(Read(Claim.SERVICE))
   @Get('service-catalog/counts')
@@ -38,7 +41,10 @@ export class ServiceCatalogController {
     );
   }
 
-  @ApiOperation({ summary: 'Search the unified service catalog' })
+  @ApiOperation({
+    summary: 'Search the service catalog',
+    description: 'Services and bundles in one list.',
+  })
   @ApiOkResponse({ type: ApiResponse(ServiceCatalogSearchResponseDto) })
   @Permissions(Read(Claim.SERVICE))
   @Get('service-catalog')
@@ -61,7 +67,7 @@ export class ServiceCatalogController {
     );
   }
 
-  @ApiOperation({ summary: 'Get service by ID' })
+  @ApiOperation({ summary: 'Get a service' })
   @ApiOkResponse({ type: ApiResponse(ServiceResponseDto) })
   @ApiNotFoundResponse({ description: 'Service not found' })
   @Permissions(Read(Claim.SERVICE))
@@ -74,7 +80,7 @@ export class ServiceCatalogController {
     return BaseResponseDto.success(ServiceResponseDto.fromEntity(service));
   }
 
-  @ApiOperation({ summary: 'Get service bundle by ID' })
+  @ApiOperation({ summary: 'Get a service bundle' })
   @ApiOkResponse({ type: ApiResponse(ServiceBundleResponseDto) })
   @ApiNotFoundResponse({ description: 'Service bundle not found' })
   @Permissions(Read(Claim.SERVICE))

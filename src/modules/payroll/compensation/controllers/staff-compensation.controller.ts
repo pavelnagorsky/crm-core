@@ -36,7 +36,9 @@ export class StaffCompensationController {
     private readonly staffService: StaffService,
   ) {}
 
-  @ApiOperation({ summary: 'Get current compensation plan for a staff member' })
+  @ApiOperation({
+    summary: 'Get the current compensation plan of a staff member',
+  })
   @ApiOkResponse({ type: ApiResponse(CompensationPlanResponseDto) })
   @ApiNotFoundResponse({ description: 'Staff member not found' })
   @Permissions(Read(Claim.PAYROLL))
@@ -54,7 +56,9 @@ export class StaffCompensationController {
     );
   }
 
-  @ApiOperation({ summary: 'Get compensation plan history for a staff member' })
+  @ApiOperation({
+    summary: 'Get the compensation plan history of a staff member',
+  })
   @ApiOkResponse({ type: ApiResponseArray(CompensationPlanResponseDto) })
   @Permissions(Read(Claim.PAYROLL))
   @Get(':id/compensation')
@@ -72,9 +76,9 @@ export class StaffCompensationController {
   }
 
   @ApiOperation({
-    summary: 'Create a new compensation plan version (owner only)',
+    summary: 'Create a compensation plan version',
     description:
-      'Closes the current version and opens a new one from effectiveFrom. Omit serviceRates to keep previous service overrides; send [] to clear them.',
+      'Owner only. Closes the current version and opens a new one from effectiveFrom. Omit serviceRates to keep previous service overrides; send [] to clear them.',
   })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.PAYROLL))

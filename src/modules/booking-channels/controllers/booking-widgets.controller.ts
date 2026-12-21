@@ -48,7 +48,8 @@ export class BookingWidgetsController {
   ) {}
 
   @ApiOperation({
-    summary: 'List booking widgets: widgets of this location and widgets with it among their locations',
+    summary: 'List booking widgets',
+    description: 'Widgets of this location and widgets with it among their locations.',
   })
   @ApiOkResponse({ type: ApiResponseArray(BookingWidgetListItemResponseDto) })
   @Permissions(Read(Claim.BOOKING_CHANNEL))
@@ -67,7 +68,8 @@ export class BookingWidgetsController {
   }
 
   @ApiOperation({
-    summary: 'Create a booking widget with its settings and status.',
+    summary: 'Create a booking widget',
+    description: 'Created with its settings and status.',
   })
   @ApiCreatedResponse({ type: ApiResponse(BookingWidgetResponseDto) })
   @ApiConflictResponse({
@@ -92,8 +94,8 @@ export class BookingWidgetsController {
   }
 
   @ApiOperation({
-    summary:
-      'Get a booking widget with its initialization history (the last 10 site pages it loaded on)',
+    summary: 'Get a booking widget',
+    description: 'With its initialization history: the last 10 site pages it loaded on.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingWidgetListItemResponseDto) })
   @ApiNotFoundResponse({ description: 'Booking widget not found' })
@@ -115,7 +117,8 @@ export class BookingWidgetsController {
   }
 
   @ApiOperation({
-    summary: 'Save booking widget settings and status atomically.',
+    summary: 'Update a booking widget',
+    description: 'Settings and status are saved atomically.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingWidgetResponseDto) })
   @ApiNotFoundResponse({ description: 'Booking widget not found' })

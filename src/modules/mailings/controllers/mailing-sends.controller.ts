@@ -15,9 +15,9 @@ export class MailingSendsController {
   constructor(private readonly sends: MailingSendsService) {}
 
   @ApiOperation({
-    summary: 'The mailing log, newest first',
+    summary: 'List the mailing log',
     description:
-      'Status: SKIPPED - a skip with its reason; CANCELLED - the SMS was dropped before sending (the client booked or opted out); otherwise the SMS status, every final failure as FAILED. booking - the booking attributed to the message (last touch, 14 days).',
+      'Newest first. Status: SKIPPED - a skip with its reason; CANCELLED - the SMS was dropped before sending (the client booked or opted out); otherwise the SMS status, every final failure as FAILED. booking - the booking attributed to the message (last touch, 14 days).',
   })
   @ApiOkResponse({ type: ApiResponse(MailingSendSearchResponseDto) })
   @Permissions(Read(Claim.MAILING))

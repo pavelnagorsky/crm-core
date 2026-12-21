@@ -40,7 +40,7 @@ export class StaffEarningResponseDto {
   @ApiPrice({
     nullable: true,
     description:
-      'The bonus-paid share taken out of the base by the pay scheme rule excludeBonusPaidPart («Из базы вычтено 12,00 BYN, оплаченных бонусами»); null - the rule did not apply.',
+      'The bonus-paid share taken out of the base by the pay scheme rule excludeBonusPaidPart; null - the rule did not apply.',
   })
   bonusPaidAmount: string | null;
 

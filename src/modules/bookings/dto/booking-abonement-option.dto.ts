@@ -36,7 +36,7 @@ export class BookingAbonementOptionDto {
     enumName: 'AbonementOptionReason',
     nullable: true,
     description:
-      'Why it does not fit: NO_FREE_VISITS «Абонемент занят», NOT_CLIENT_SHARE - a guest line of a company booking, LEVEL «Абонемент у уровня «Мастер»», FROZEN «Абонемент заморожен до 12 дек», ENDS_BEFORE - the visit is after its last day',
+      'Why it does not fit: NO_FREE_VISITS - every visit left is held by bookings, NOT_CLIENT_SHARE - a guest line of a company booking, LEVEL - the abonement is for another staff level, FROZEN - the abonement is frozen on that day, ENDS_BEFORE - the visit is after its last day',
   })
   reason: AbonementUnusableReason | null;
 

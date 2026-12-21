@@ -50,7 +50,8 @@ export class ServicePriceChangesController {
   ) {}
 
   @ApiOperation({
-    summary: 'Preview a price change rule: the price of each row now and after',
+    summary: 'Preview a service price change',
+    description: 'The price of each row now and after the change.',
   })
   @ApiOkResponse({ type: ApiResponse(ServicePriceChangePreviewResponseDto) })
   @ApiBadRequestResponse({
@@ -72,7 +73,8 @@ export class ServicePriceChangesController {
   }
 
   @ApiOperation({
-    summary: 'Create a price change: apply now, or schedule from a date',
+    summary: 'Create a service price change',
+    description: 'Applied now or scheduled from a date.',
   })
   @ApiOkResponse({ type: ApiResponse(ServicePriceChangeDetailDto) })
   @ApiBadRequestResponse({
@@ -102,8 +104,8 @@ export class ServicePriceChangesController {
   }
 
   @ApiOperation({
-    summary:
-      'Nearest scheduled date and the scheduled base and bundle prices, for hints',
+    summary: 'Get upcoming service prices',
+    description: 'The nearest scheduled date and the scheduled base and bundle prices, for hints.',
   })
   @ApiOkResponse({ type: ApiResponse(ServicePriceUpcomingDto) })
   @Permissions(Read(Claim.SERVICE))
@@ -116,7 +118,10 @@ export class ServicePriceChangesController {
     );
   }
 
-  @ApiOperation({ summary: 'History of price changes, scheduled ones first' })
+  @ApiOperation({
+    summary: 'List service price changes',
+    description: 'Scheduled ones first.',
+  })
   @ApiOkResponse({ type: ApiResponse(ServicePriceChangeListResponseDto) })
   @Permissions(Read(Claim.PRICING))
   @Get()
@@ -136,7 +141,10 @@ export class ServicePriceChangesController {
     );
   }
 
-  @ApiOperation({ summary: 'One price change with its rows' })
+  @ApiOperation({
+    summary: 'Get a service price change',
+    description: 'With its rows.',
+  })
   @ApiOkResponse({ type: ApiResponse(ServicePriceChangeDetailDto) })
   @ApiNotFoundResponse({ description: 'PRICE_CHANGE_NOT_FOUND' })
   @Permissions(Read(Claim.PRICING))
@@ -152,7 +160,7 @@ export class ServicePriceChangesController {
     );
   }
 
-  @ApiOperation({ summary: 'Cancel a scheduled price change' })
+  @ApiOperation({ summary: 'Cancel a scheduled service price change' })
   @ApiOkResponse({ type: ApiResponse(ServicePriceChangeDetailDto) })
   @ApiNotFoundResponse({ description: 'PRICE_CHANGE_NOT_FOUND' })
   @ApiConflictResponse({ description: 'PRICE_CHANGE_NOT_SCHEDULED' })
@@ -176,8 +184,9 @@ export class ServicePriceChangesController {
   }
 
   @ApiOperation({
-    summary:
-      'Return the previous prices of an applied change where they were not changed since',
+    summary: 'Roll back a service price change',
+    description:
+      'Returns the previous prices of an applied change where they were not changed since.',
   })
   @ApiOkResponse({ type: ApiResponse(ServicePriceChangeRollbackResponseDto) })
   @ApiNotFoundResponse({ description: 'PRICE_CHANGE_NOT_FOUND' })

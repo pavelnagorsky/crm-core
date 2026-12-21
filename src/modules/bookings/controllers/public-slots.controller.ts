@@ -42,7 +42,8 @@ export class PublicSlotsController {
   ) {}
 
   @ApiOperation({
-    summary: `Get available booking slots for a selection on one page of the advance-booking window, each with the visit price and the assigned staff (public). Without from and to: the first ${PUBLIC_SLOT_PAGE_DAYS} days from today; a page is at most ${PUBLIC_SLOT_RANGE_MAX_DAYS} days and is clamped to the window. Load further pages as the guest scrolls; available-days tells which dates have time.`,
+    summary: 'List available slots for online booking',
+    description: `Public. Slots for a selection on one page of the advance-booking window, each with the visit price and the assigned staff. Without from and to: the first ${PUBLIC_SLOT_PAGE_DAYS} days from today; a page is at most ${PUBLIC_SLOT_RANGE_MAX_DAYS} days and is clamped to the window. Load further pages as the guest scrolls; available-days tells which dates have time.`,
   })
   @ApiOkResponse({ type: ApiResponseArray(PublicAvailableSlotsDayDto) })
   @ApiBadRequestResponse({
@@ -65,8 +66,9 @@ export class PublicSlotsController {
   }
 
   @ApiOperation({
-    summary:
-      'Dates of the whole advance-booking window with at least one free slot for a selection (public). The same selection parameters as available-slots, without dates and promo code; no prices.',
+    summary: 'List days with free booking slots',
+    description:
+      'Public. Dates of the whole advance-booking window with at least one free slot for a selection. The same selection parameters as available-slots, without dates and promo code; no prices.',
   })
   @ApiOkResponse({ type: ApiResponse(AvailableDaysDto) })
   @ApiForbiddenResponse({

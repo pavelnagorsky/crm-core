@@ -47,7 +47,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @ApiOperation({
-    summary: 'Register',
+    summary: 'Register an account',
     description:
       'Conflict EMAIL_ALREADY_IN_USE when the email has an account with a password, PASSWORD_NOT_SET when its account came from social sign-in and has no password (set one through password reset).',
   })
@@ -63,7 +63,7 @@ export class AuthController {
     return BaseResponseDto.success();
   }
 
-  @ApiOperation({ summary: 'Login' })
+  @ApiOperation({ summary: 'Log in' })
   @ApiOkResponse({ type: ApiResponse(AuthDto) })
   @StrictRateLimit()
   @Post('login')
@@ -77,7 +77,7 @@ export class AuthController {
     return BaseResponseDto.success(new AuthDto(tokens.accessToken));
   }
 
-  @ApiOperation({ summary: 'Logout' })
+  @ApiOperation({ summary: 'Log out' })
   @ApiOkResponse({ type: BaseResponseDto })
   @ApiUnauthorizedResponse({ type: UnauthorizedResponseDto })
   @UseGuards(JwtRefreshGuard)
@@ -91,7 +91,7 @@ export class AuthController {
     return BaseResponseDto.success();
   }
 
-  @ApiOperation({ summary: 'Refresh tokens' })
+  @ApiOperation({ summary: 'Refresh the access token' })
   @ApiOkResponse({ type: ApiResponse(AuthDto) })
   @ApiUnauthorizedResponse({ type: UnauthorizedResponseDto })
   @UseGuards(JwtRefreshGuard)
@@ -155,7 +155,7 @@ export class AuthController {
     return BaseResponseDto.success();
   }
 
-  @ApiOperation({ summary: 'Request password reset email' })
+  @ApiOperation({ summary: 'Request a password reset email' })
   @ApiOkResponse({ type: ApiResponse(AuthDto) })
   @StrictRateLimit()
   @Post('reset-password-request')
@@ -166,7 +166,7 @@ export class AuthController {
     return BaseResponseDto.success();
   }
 
-  @ApiOperation({ summary: 'Reset password' })
+  @ApiOperation({ summary: 'Reset the password' })
   @ApiOkResponse({ type: ApiResponse(AuthDto) })
   @StrictRateLimit()
   @Post('reset-password')
@@ -176,9 +176,9 @@ export class AuthController {
   }
 
   @ApiOperation({
-    summary: 'Google sign-in: authorization code or One Tap',
+    summary: 'Sign in with Google',
     description:
-      'Use type=oauth with authCode, or type=one-tap with oneTapCode (Google ID token). Returns an access token and sets the refresh token cookie.',
+      'Accepts an authorization code or a One Tap token. Use type=oauth with authCode, or type=one-tap with oneTapCode (Google ID token). Returns an access token and sets the refresh token cookie.',
   })
   @ApiBody({ type: GoogleOauthRequestDto })
   @ApiCreatedResponse({ type: ApiResponse(OAuthAuthDto) })
@@ -200,7 +200,7 @@ export class AuthController {
   }
 
   @ApiOperation({
-    summary: 'VK ID sign-in',
+    summary: 'Sign in with VK ID',
     description:
       'Exchange authCode, state and deviceId from the VK ID SDK for an application session.',
   })
@@ -224,7 +224,7 @@ export class AuthController {
   }
 
   @ApiOperation({
-    summary: 'Yandex sign-in',
+    summary: 'Sign in with Yandex',
     description:
       'Exchange the Yandex authorization code for an application session.',
   })

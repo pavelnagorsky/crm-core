@@ -23,7 +23,8 @@ export class PublicBillingPlansResponseDto {
     type: Number,
     nullable: true,
     example: 17,
-    description: 'Largest yearly discount among the plans, for «до −17%»',
+    description:
+      'Largest yearly discount among the plans, for the "up to -17%" label',
   })
   yearlyDiscountPercent: number | null;
 

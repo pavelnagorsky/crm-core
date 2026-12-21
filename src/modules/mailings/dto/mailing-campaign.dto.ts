@@ -32,7 +32,7 @@ export class MailingCampaignDto {
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt: string;
 
-  @ApiProperty({ type: String, example: 'Филиал «Центр» · последний визит до 01.09' })
+  @ApiProperty({ type: String, example: 'Location "Center" · last visit before 01.09' })
   audience: string;
 
   @ApiProperty({ type: MailingStatsDto, nullable: true, description: 'Null for SCHEDULED and CANCELLED' })

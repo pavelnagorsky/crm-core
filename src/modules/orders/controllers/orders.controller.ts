@@ -78,7 +78,8 @@ export class OrdersController {
   ) {}
 
   @ApiOperation({
-    summary: 'Create an active product order, optionally confirmed immediately',
+    summary: 'Create a product order',
+    description: 'Creates an active order, optionally confirmed immediately.',
   })
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
   @ApiConflictResponse({
@@ -102,7 +103,7 @@ export class OrdersController {
     return BaseResponseDto.success({ id: order.id });
   }
 
-  @ApiOperation({ summary: 'Search internal orders' })
+  @ApiOperation({ summary: 'Search orders' })
   @ApiOkResponse({ type: ApiResponse(OrderSearchResponseDto) })
   @Permissions(Read(Claim.ORDER))
   @Get()
@@ -124,7 +125,7 @@ export class OrdersController {
     );
   }
 
-  @ApiOperation({ summary: 'Get order count per status' })
+  @ApiOperation({ summary: 'Get order counts per status' })
   @ApiOkResponse({ type: ApiResponseArray(OrderStatusCountResponseDto) })
   @Permissions(Read(Claim.ORDER))
   @Get('status-counts')
@@ -141,9 +142,9 @@ export class OrdersController {
   }
 
   @ApiOperation({
-    summary: 'Price product lines of a sale or a visit',
+    summary: 'Preview the price of product lines',
     description:
-      'For the sale form (new and draft), the "add products" dialog of a booking and the order page (docs/pricing-stage7-api.md). Writes nothing, prices through the cache. totalAmount is expectedTotal of selling the whole set. lastPurchaseUnitCost only with inventory:read; belowCost always.',
+      'Lines of a sale or a visit. For the sale form (new and draft), the "add products" dialog of a booking and the order page (docs/pricing-stage7-api.md). Writes nothing, prices through the cache. totalAmount is expectedTotal of selling the whole set. lastPurchaseUnitCost only with inventory:read; belowCost always.',
   })
   @ApiOkResponse({ type: ApiResponse(OrderPricingResponseDto) })
   @ApiBadRequestResponse({
@@ -178,7 +179,7 @@ export class OrdersController {
     return BaseResponseDto.success(OrderPricingResponseDto.fromPreview(preview));
   }
 
-  @ApiOperation({ summary: 'Get an internal order' })
+  @ApiOperation({ summary: 'Get an order' })
   @ApiOkResponse({ type: ApiResponse(OrderResponseDto) })
   @ApiNotFoundResponse({ description: 'Order not found' })
   @Permissions(Read(Claim.ORDER))
@@ -194,7 +195,10 @@ export class OrdersController {
     );
   }
 
-  @ApiOperation({ summary: 'Replace draft items in an active order' })
+  @ApiOperation({
+    summary: 'Replace the items of an order',
+    description: 'Replaces the draft items of an active order.',
+  })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @ApiConflictResponse({ description: 'Order is immutable' })
   @Permissions(Write(Claim.ORDER))
@@ -215,7 +219,7 @@ export class OrdersController {
     return BaseResponseDto.success({ id: order.id });
   }
 
-  @ApiOperation({ summary: 'Void an internal order' })
+  @ApiOperation({ summary: 'Void an order' })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @ApiConflictResponse({
     description:
@@ -239,7 +243,10 @@ export class OrdersController {
     return BaseResponseDto.success({ id: order.id });
   }
 
-  @ApiOperation({ summary: 'Add draft product items to an active order' })
+  @ApiOperation({
+    summary: 'Add products to an order',
+    description: 'Adds draft product items to an active order.',
+  })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @ApiConflictResponse({ description: 'Product cannot be added' })
   @Permissions(Write(Claim.ORDER))
@@ -260,7 +267,10 @@ export class OrdersController {
     return BaseResponseDto.success({ id: order.id });
   }
 
-  @ApiOperation({ summary: 'Confirm multiple draft product order items' })
+  @ApiOperation({
+    summary: 'Confirm order items',
+    description: 'Confirms several draft product items.',
+  })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @ApiConflictResponse({
     description:
@@ -285,9 +295,9 @@ export class OrdersController {
   }
 
   @ApiOperation({
-    summary: 'Create a product return for an active order',
+    summary: 'Create a product return',
     description:
-      'The return total goes back in the same transaction, dated like the return: every sale is paid, payment marks are optional. The payment journal gets only what the marks brought beyond the amount due after the return, at most the return total (60 with 30 marked by card, 50 returned: 20 to the card, 30 unmarked). The method is not asked: that part goes to the journal the way the order was paid - certificates first, then card up to the card paid net of card refunds, then cash (refundParts in the preview); the rest goes back with no journal record (refundUnmarkedAmount). Never refused by the marks. The visit of a visit order is locked first.',
+      'For an active order. The return total goes back in the same transaction, dated like the return: every sale is paid, payment marks are optional. The payment journal gets only what the marks brought beyond the amount due after the return, at most the return total (60 with 30 marked by card, 50 returned: 20 to the card, 30 unmarked). The method is not asked: that part goes to the journal the way the order was paid - certificates first, then card up to the card paid net of card refunds, then cash (refundParts in the preview); the rest goes back with no journal record (refundUnmarkedAmount). Never refused by the marks. The visit of a visit order is locked first.',
   })
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
   @ApiBadRequestResponse({
@@ -373,9 +383,9 @@ export class OrdersController {
   }
 
   @ApiOperation({
-    summary: 'How a refund of an order would go back',
+    summary: 'Preview the refund split of an order',
     description:
-      'The split of the amount by how the order was paid, the same as the refund makes: certificates first, then card up to the card paid net of card refunds, then cash. Parts cover at most refundableAmount, what the payment marks brought in net of their refunds; unmarkedAmount is the rest, which this refund refuses (a product return gives it back unmarked).',
+      'How a refund of the order would go back. The split of the amount by how the order was paid, the same as the refund makes: certificates first, then card up to the card paid net of card refunds, then cash. Parts cover at most refundableAmount, what the payment marks brought in net of their refunds; unmarkedAmount is the rest, which this refund refuses (a product return gives it back unmarked).',
   })
   @ApiOkResponse({ type: ApiResponse(RefundSplitDto) })
   @ApiNotFoundResponse({ description: 'Order not found' })
@@ -423,9 +433,9 @@ export class OrdersController {
   }
 
   @ApiOperation({
-    summary: 'Void a payment operation recorded by mistake',
+    summary: 'Void a payment operation',
     description:
-      'Voids every active record of the payment or refund. Voiding it again changes nothing.',
+      'For an operation recorded by mistake. Voids every active record of the payment or refund. Voiding it again changes nothing.',
   })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @ApiNotFoundResponse({
@@ -455,7 +465,10 @@ export class OrdersController {
     return BaseResponseDto.success({ id: orderId });
   }
 
-  @ApiOperation({ summary: 'Delete an active draft order' })
+  @ApiOperation({
+    summary: 'Delete an order',
+    description: 'Only an active draft order can be deleted.',
+  })
   @ApiNoContentResponse()
   @ApiConflictResponse({
     description:

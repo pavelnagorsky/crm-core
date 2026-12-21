@@ -57,7 +57,8 @@ export class BrandSubscriptionController {
   @Header('Cache-Control', 'no-store')
   @Permissions(Read(Claim.BILLING))
   @ApiOperation({
-    summary: 'Subscription state, limits, usage and the open request',
+    summary: 'Get the subscription of a brand',
+    description: 'State, limits, usage and the open request.',
   })
   @ApiOkResponse({ type: ApiResponse(BrandSubscriptionResponseDto) })
   async details(
@@ -74,8 +75,9 @@ export class BrandSubscriptionController {
   @Header('Cache-Control', 'no-store')
   @Permissions(Read(Claim.BILLING))
   @ApiOperation({
-    summary:
-      'Amount, currency and the period a payment made today would give; allowed=false when the plan does not fit the usage',
+    summary: 'Get a payment quote',
+    description:
+      'Amount, currency and the period a payment made today would give. allowed=false when the plan does not fit the usage.',
   })
   @ApiOkResponse({ type: ApiResponse(PaymentQuoteResponseDto) })
   @ApiConflictResponse({
@@ -96,8 +98,9 @@ export class BrandSubscriptionController {
   @Post('payments')
   @Permissions(Write(Claim.BILLING))
   @ApiOperation({
-    summary:
-      'Request a payment; an open request of the brand is cancelled. nextAction tells the client what to show',
+    summary: 'Request a payment',
+    description:
+      'An open request of the brand is cancelled. nextAction tells the client what to show.',
   })
   @ApiOkResponse({
     type: ApiResponse(SubscriptionPaymentWithNextActionResponseDto),
@@ -121,8 +124,9 @@ export class BrandSubscriptionController {
   @Post('custom-plan-request')
   @Permissions(Write(Claim.BILLING))
   @ApiOperation({
-    summary:
-      'Ask for the «Сеть» plan: the platform picks the terms and sends an invoice. A repeat while a request is open changes nothing',
+    summary: 'Request a custom plan',
+    description:
+      'The network plan: the platform picks the terms and sends an invoice. A repeat while a request is open changes nothing.',
   })
   @ApiOkResponse({ type: ApiResponse(BrandSubscriptionResponseDto) })
   @ApiConflictResponse({ description: 'SUBSCRIPTION_NOT_STARTED' })
@@ -141,7 +145,10 @@ export class BrandSubscriptionController {
   @Get('payments')
   @Header('Cache-Control', 'no-store')
   @Permissions(Read(Claim.BILLING))
-  @ApiOperation({ summary: 'Payment history, newest first by default' })
+  @ApiOperation({
+    summary: 'List the payments of a brand',
+    description: 'Newest first by default.',
+  })
   @ApiOkResponse({ type: ApiResponse(SubscriptionPaymentsResponseDto) })
   async payments(
     @Param('brandId', ParseUUIDPipe) brandId: string,
@@ -161,7 +168,10 @@ export class BrandSubscriptionController {
   @Get('payments/:id')
   @Header('Cache-Control', 'no-store')
   @Permissions(Read(Claim.BILLING))
-  @ApiOperation({ summary: 'A payment and what the client should show for it' })
+  @ApiOperation({
+    summary: 'Get a payment',
+    description: 'With what the client should show for it.',
+  })
   @ApiOkResponse({
     type: ApiResponse(SubscriptionPaymentWithNextActionResponseDto),
   })
@@ -179,7 +189,10 @@ export class BrandSubscriptionController {
 
   @Post('payments/:id/cancel')
   @Permissions(Write(Claim.BILLING))
-  @ApiOperation({ summary: 'Cancel a PENDING request' })
+  @ApiOperation({
+    summary: 'Cancel a payment request',
+    description: 'Only a PENDING request.',
+  })
   @ApiOkResponse({ type: ApiResponse(SubscriptionPaymentDto) })
   @ApiNotFoundResponse({ description: 'Payment not found' })
   @ApiConflictResponse({ description: 'SUBSCRIPTION_PAYMENT_NOT_CANCELABLE' })
@@ -199,8 +212,9 @@ export class BrandSubscriptionController {
   @Header('Cache-Control', 'no-store')
   @Permissions(Read(Claim.BILLING))
   @ApiOperation({
-    summary:
-      'New end of the paid period after a plan change; allowed=false when the plan does not fit',
+    summary: 'Get a plan change quote',
+    description:
+      'The new end of the paid period after a plan change. allowed=false when the plan does not fit.',
   })
   @ApiOkResponse({ type: ApiResponse(PlanChangeQuoteResponseDto) })
   @ApiConflictResponse({
@@ -221,8 +235,9 @@ export class BrandSubscriptionController {
   @Post('plan-change')
   @Permissions(Write(Claim.BILLING))
   @ApiOperation({
-    summary:
-      'Change the plan within the paid period; the remainder is converted, the open request is cancelled',
+    summary: 'Change the plan',
+    description:
+      'Within the paid period. The remainder is converted, the open request is cancelled.',
   })
   @ApiOkResponse({ type: ApiResponse(BrandSubscriptionResponseDto) })
   @ApiConflictResponse({
@@ -244,7 +259,10 @@ export class BrandSubscriptionController {
   @Get('events')
   @Header('Cache-Control', 'no-store')
   @Permissions(Read(Claim.BILLING))
-  @ApiOperation({ summary: 'Subscription history, newest first by default' })
+  @ApiOperation({
+    summary: 'List the subscription events of a brand',
+    description: 'Newest first by default.',
+  })
   @ApiOkResponse({ type: ApiResponse(SubscriptionEventsResponseDto) })
   async events(
     @Param('brandId', ParseUUIDPipe) brandId: string,

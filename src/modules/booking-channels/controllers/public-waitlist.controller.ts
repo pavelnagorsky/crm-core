@@ -64,7 +64,7 @@ export class PublicWaitlistController {
   ) {}
 
   @ApiOperation({
-    summary: 'Join the waitlist of a full group session',
+    summary: 'Join the waitlist of a group session',
     description:
       'Only when the session has no seats left (seats kept for the line count as taken) and its line still books (waitlistUntil). The phone is checked as for a booking; without the code the guest is booked as a request. With X-Phone-Token of the same phone the booking goes by the guest abonements. A retry with the same idempotencyKey answers with the same entry.',
   })
@@ -112,7 +112,10 @@ export class PublicWaitlistController {
     });
   }
 
-  @ApiOperation({ summary: 'The waitlist page of the guest' })
+  @ApiOperation({
+    summary: 'Get own waitlist entry',
+    description: 'For the waitlist page of the guest.',
+  })
   @ApiBearerAuth('waitlist-client-token')
   @ApiUnauthorizedResponse({ description: 'Invalid or expired waitlist link' })
   @ApiOkResponse({ type: ApiResponse(WaitlistGuestResponseDto) })
@@ -126,7 +129,7 @@ export class PublicWaitlistController {
   }
 
   @ApiOperation({
-    summary: '«Выйти из листа»',
+    summary: 'Leave the waitlist',
     description:
       'The next guests may be booked at once when seats are free. Safe to repeat.',
   })

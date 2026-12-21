@@ -51,7 +51,8 @@ export class MailingCampaignsController {
   ) {}
 
   @ApiOperation({
-    summary: 'How many clients a one-off mailing reaches now, and why the others are skipped',
+    summary: 'Preview the audience of a one-off mailing',
+    description: 'How many clients it reaches now, and why the others are skipped.',
   })
   @ApiOkResponse({ type: ApiResponse(MailingCampaignPreviewDto) })
   @ApiBadRequestResponse({ description: 'VALIDATION_ERROR (filters)' })
@@ -66,9 +67,9 @@ export class MailingCampaignsController {
   }
 
   @ApiOperation({
-    summary: 'Send a one-off mailing now or plan it',
+    summary: 'Create a one-off mailing',
     description:
-      'Without scheduledAt the mailing goes into the SMS queue in this request, in batches of 500 clients (status SENDING while they go, then SENT). With scheduledAt it is SCHEDULED. A repeat with the same Idempotency-Key returns the first mailing and sends nothing.',
+      'Sent now or planned. Without scheduledAt the mailing goes into the SMS queue in this request, in batches of 500 clients (status SENDING while they go, then SENT). With scheduledAt it is SCHEDULED. A repeat with the same Idempotency-Key returns the first mailing and sends nothing.',
   })
   @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'Up to 120 characters.' })
   @ApiOkResponse({ type: ApiResponse(MailingCampaignDto) })
@@ -92,7 +93,10 @@ export class MailingCampaignsController {
     );
   }
 
-  @ApiOperation({ summary: 'One-off mailings: planned ones first by their moment, then the newest' })
+  @ApiOperation({
+    summary: 'List one-off mailings',
+    description: 'Planned ones first by their moment, then the newest.',
+  })
   @ApiOkResponse({ type: ApiResponse(MailingCampaignSearchResponseDto) })
   @Permissions(Read(Claim.MAILING))
   @Get()
@@ -103,6 +107,7 @@ export class MailingCampaignsController {
     return BaseResponseDto.success(await this.campaigns.page(brandId, query.page, query.pageSize));
   }
 
+  @ApiOperation({ summary: 'Get a one-off mailing' })
   @ApiOkResponse({ type: ApiResponse(MailingCampaignDto) })
   @Permissions(Read(Claim.MAILING))
   @Get(':id')
@@ -113,7 +118,10 @@ export class MailingCampaignsController {
     return BaseResponseDto.success(await this.campaigns.get(brandId, id));
   }
 
-  @ApiOperation({ summary: 'Change a planned mailing; scheduledAt stays required' })
+  @ApiOperation({
+    summary: 'Update a planned mailing',
+    description: 'scheduledAt stays required.',
+  })
   @ApiOkResponse({ type: ApiResponse(MailingCampaignDto) })
   @ApiBadRequestResponse({ description: SAVE_ERRORS })
   @ApiConflictResponse({ description: 'MAILING_CAMPAIGN_NOT_SCHEDULED' })

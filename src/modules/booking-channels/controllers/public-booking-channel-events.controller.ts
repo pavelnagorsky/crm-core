@@ -31,9 +31,9 @@ export class PublicBookingChannelEventsController {
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'Count an event of a published booking page',
+    summary: 'Record a booking page event',
     description:
-      'VIEW and FORM_OPEN of a network root count only in the page totals; BRANCH_SELECT counts as a view of the picked location in its traffic stats (docs/booking-network-api.md, 4.4).',
+      'Counts an event of a published booking page. VIEW and FORM_OPEN of a network root count only in the page totals; BRANCH_SELECT counts as a view of the picked location in its traffic stats (docs/booking-network-api.md, 4.4).',
   })
   @ApiOkResponse({ type: BaseResponseDto })
   @ApiNotFoundResponse({ description: 'Published booking page not found, or the location is not one of its locations' })
@@ -49,9 +49,9 @@ export class PublicBookingChannelEventsController {
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'Count an event of a published booking widget',
+    summary: 'Record a booking widget event',
     description:
-      'VIEW and FORM_OPEN at the root of a widget with locations count only in the widget totals; BRANCH_SELECT counts as a view of the picked location in its traffic stats.',
+      'Counts an event of a published booking widget. VIEW and FORM_OPEN at the root of a widget with locations count only in the widget totals; BRANCH_SELECT counts as a view of the picked location in its traffic stats.',
   })
   @ApiOkResponse({ type: BaseResponseDto })
   @ApiNotFoundResponse({ description: 'Published booking widget not found, or the location is not one of its locations' })

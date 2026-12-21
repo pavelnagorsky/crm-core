@@ -46,7 +46,10 @@ const UNAVAILABLE = 'SMS_PROVIDER_UNAVAILABLE: the service did not answer';
 export class SmsConnectionController {
   constructor(private readonly connections: SmsConnectionService) {}
 
-  @ApiOperation({ summary: 'SMS services a location can connect' })
+  @ApiOperation({
+    summary: 'List SMS providers',
+    description: 'SMS services a location can connect.',
+  })
   @ApiOkResponse({ type: ApiResponseArray(SmsProviderInfoDto) })
   @Auth()
   @Get('sms-providers')
@@ -57,8 +60,9 @@ export class SmsConnectionController {
   }
 
   @ApiOperation({
-    summary:
-      'Log in to an SMS service and list its sender names; stores nothing',
+    summary: 'Check an SMS connection',
+    description:
+      'Logs in to an SMS service and lists its sender names. Stores nothing.',
   })
   @ApiOkResponse({ type: ApiResponse(CheckSmsConnectionResponseDto) })
   @ApiBadRequestResponse({ description: LOGIN_REFUSED })
@@ -78,8 +82,9 @@ export class SmsConnectionController {
   }
 
   @ApiOperation({
-    summary:
-      'Connect or replace the SMS service of a location; the login is checked again',
+    summary: 'Connect an SMS service',
+    description:
+      'Connects or replaces the SMS service of a location. The login is checked again.',
   })
   @ApiOkResponse({ type: ApiResponse(SmsConnectionDto) })
   @ApiBadRequestResponse({
@@ -108,7 +113,8 @@ export class SmsConnectionController {
   }
 
   @ApiOperation({
-    summary: 'Disconnect the SMS service; settings and the log stay',
+    summary: 'Disconnect the SMS service',
+    description: 'Settings and the log stay.',
   })
   @ApiNoContentResponse()
   @Permissions(Write(Claim.LOCATION_SETTINGS))

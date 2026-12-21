@@ -162,7 +162,7 @@ export class CalendarEventItemDto {
   @ApiProperty({
     type: Number,
     description:
-      'People of the booking (docs/booking-party-api.md): «Макарова Е. · 2 чел.» in every master column. 1 for blocks and integration events.',
+      'People of the booking (docs/booking-party-api.md), shown next to the client name in every master column. 1 for blocks and integration events.',
   })
   partySize: number;
 
@@ -170,7 +170,7 @@ export class CalendarEventItemDto {
     type: Number,
     nullable: true,
     description:
-      'Seats of a group session: «Хатха-йога · 8/12». Null for other cards.',
+      'Seats of a group session, e.g. 8 of 12. Null for other cards.',
   })
   seats: number | null;
 

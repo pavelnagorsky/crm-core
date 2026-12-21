@@ -55,7 +55,8 @@ export class AdminEmailsController {
   @Get('overview')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'SMTP health, KPIs, chart series, types and frequent errors',
+    summary: 'Get the email delivery overview',
+    description: 'SMTP health, KPIs, chart series, types and frequent errors.',
   })
   @ApiOkResponse({ type: ApiResponse(EmailOverviewDto) })
   async overview(
@@ -68,7 +69,9 @@ export class AdminEmailsController {
 
   @Get('settings')
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Delivery settings of this environment' })
+  @ApiOperation({
+    summary: 'Get the email delivery settings of this environment',
+  })
   @ApiOkResponse({ type: ApiResponse(EmailSettingsDto) })
   settings(): BaseResponseDto<EmailSettingsDto> {
     return BaseResponseDto.success({ ...this.emails.settings() });
@@ -77,7 +80,8 @@ export class AdminEmailsController {
   @Get('counts')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'Emails per status under the list filters, for the tabs',
+    summary: 'Get email counts per status',
+    description: 'Counts under the list filters, for the tabs.',
   })
   @ApiOkResponse({ type: ApiResponseArray(EmailStatusCountDto) })
   async counts(
@@ -90,7 +94,10 @@ export class AdminEmailsController {
 
   @Get()
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'The email log, newest first by default' })
+  @ApiOperation({
+    summary: 'Search the email log',
+    description: 'Newest first by default.',
+  })
   @ApiOkResponse({ type: ApiResponse(EmailSearchResponseDto) })
   async search(
     @Query() dto: EmailSearchRequestDto,
@@ -109,8 +116,9 @@ export class AdminEmailsController {
   @Post('retry')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary:
-      'Send the selected emails, or all matching the filter, again; the ones not allowed are skipped',
+    summary: 'Resend several emails',
+    description:
+      'Sends the selected emails, or all matching the filter, again. The ones not allowed are skipped.',
   })
   @ApiOkResponse({ type: ApiResponse(EmailBulkResultDto) })
   async retryMany(
@@ -125,8 +133,9 @@ export class AdminEmailsController {
   @Post('cancel')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary:
-      'Cancel the selected waiting or failed emails, or all matching the filter',
+    summary: 'Cancel several emails',
+    description:
+      'Cancels the selected waiting or failed emails, or all matching the filter.',
   })
   @ApiOkResponse({ type: ApiResponse(EmailBulkResultDto) })
   async cancelMany(
@@ -141,8 +150,9 @@ export class AdminEmailsController {
   @Post('test')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary:
-      'Send a test email now, bypassing the queue; the SMTP answer comes back',
+    summary: 'Send a test email',
+    description:
+      'Sent at once, bypassing the queue. The SMTP answer comes back.',
   })
   @ApiOkResponse({ type: ApiResponse(EmailTestResultDto) })
   async test(
@@ -155,7 +165,7 @@ export class AdminEmailsController {
 
   @Get(':id')
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'An email with its delivery history' })
+  @ApiOperation({ summary: 'Get an email with its delivery history' })
   @ApiOkResponse({ type: ApiResponse(EmailMessageDetailsDto) })
   @ApiNotFoundResponse({ description: 'Email not found' })
   async details(
@@ -170,8 +180,9 @@ export class AdminEmailsController {
   @Get(':id/preview')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary:
-      'The email rendered now from its stored data, with current brand details',
+    summary: 'Preview an email',
+    description:
+      'Rendered now from its stored data, with current brand details.',
   })
   @ApiOkResponse({ type: ApiResponse(EmailPreviewDto) })
   @ApiNotFoundResponse({ description: 'Email not found' })
@@ -185,7 +196,8 @@ export class AdminEmailsController {
   @Post(':id/retry')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Send the email again with a fresh set of attempts',
+    summary: 'Resend an email',
+    description: 'Sent with a fresh set of attempts.',
   })
   @ApiOkResponse({ type: ApiResponse(EmailMessageDto) })
   @ApiNotFoundResponse({ description: 'Email not found' })
@@ -203,7 +215,10 @@ export class AdminEmailsController {
 
   @Post(':id/cancel')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Stop a waiting or failed email from being sent' })
+  @ApiOperation({
+    summary: 'Cancel an email',
+    description: 'Stops a waiting or failed email from being sent.',
+  })
   @ApiOkResponse({ type: ApiResponse(EmailMessageDto) })
   @ApiNotFoundResponse({ description: 'Email not found' })
   @ApiConflictResponse({ description: 'EMAIL_CANCEL_UNAVAILABLE' })

@@ -60,9 +60,9 @@ export class GroupParticipantsController {
   ) {}
 
   @ApiOperation({
-    summary: 'Change the seats of a booking in a group session',
+    summary: 'Change the seats of a booking',
     description:
-      'The price is counted again for the new number of seats; a custom price is reset.',
+      'For a booking in a group session. The price is counted again for the new number of seats; a custom price is reset.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingWriteResponseDto) })
   @ApiBadRequestResponse({
@@ -89,7 +89,7 @@ export class GroupParticipantsController {
   }
 
   @ApiOperation({
-    summary: 'Group sessions a booking can move to',
+    summary: 'List group sessions a booking can move to',
     description:
       'Scheduled sessions of the same service in the local days from..to, full ones too, without the session of the booking. By start time. With booking.own:write only the sessions the caller leads.',
   })
@@ -113,9 +113,9 @@ export class GroupParticipantsController {
   }
 
   @ApiOperation({
-    summary: 'Move a booking to another group session of the same service',
+    summary: 'Move a booking to another group session',
     description:
-      'The booking takes the time and the staff member of the session; the price stays, as in any move by staff.',
+      'Only to a session of the same service. The booking takes the time and the staff member of the session; the price stays, as in any move by staff.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingWriteResponseDto) })
   @ApiBadRequestResponse({
@@ -164,9 +164,9 @@ export class GroupParticipantsController {
   }
 
   @ApiOperation({
-    summary: 'Complete several started visits',
+    summary: 'Complete several visits',
     description:
-      'Each booking is its own step: a refused one is listed in skipped with its reason and does not stop the others. A completed visit counts as done.',
+      'Only started visits. Each booking is its own step: a refused one is listed in skipped with its reason and does not stop the others. A completed visit counts as done.',
   })
   @ApiOkResponse({ type: ApiResponse(BulkBookingResultDto) })
   @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])
@@ -183,9 +183,9 @@ export class GroupParticipantsController {
   }
 
   @ApiOperation({
-    summary: 'Pay several visits in one way, each for its whole amount due',
+    summary: 'Pay several visits',
     description:
-      'Each booking is its own step, as PUT bookings/:id/payment with expectNoPayment: a paid one is skipped with PAYMENT_ALREADY_RECORDED, one with nothing due with PAYMENT_NOTHING_DUE. A retry with the same idempotencyKey pays nothing twice.',
+      'All in one way, each for its whole amount due. Each booking is its own step, as PUT bookings/:id/payment with expectNoPayment: a paid one is skipped with PAYMENT_ALREADY_RECORDED, one with nothing due with PAYMENT_NOTHING_DUE. A retry with the same idempotencyKey pays nothing twice.',
   })
   @ApiOkResponse({ type: ApiResponse(BulkBookingResultDto) })
   @Permissions([Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)])

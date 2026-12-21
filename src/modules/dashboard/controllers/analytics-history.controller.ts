@@ -19,7 +19,7 @@ export class AnalyticsHistoryController {
   ) {}
 
   @ApiOperation({
-    summary: 'The first day with data at the location',
+    summary: 'Get the first day with data',
     description:
       'The earliest booking (by its visit or creation) or sale. Every report of the location starts on it and compares only with a previous period that starts on or after it.',
   })
@@ -35,7 +35,7 @@ export class AnalyticsHistoryController {
   }
 
   @ApiOperation({
-    summary: 'How the current week goes',
+    summary: 'Get the current week summary',
     description:
       'Monday to Sunday in the location zone: revenue of each day up to today (completed services, products, loyalty, as in analytics), services of pending and confirmed visits from today on, the usual week (average of up to 4 full weeks before, only weeks with data) and the free minutes of the masters left this week.',
   })

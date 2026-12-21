@@ -32,9 +32,9 @@ export class LocationCertificatesController {
   constructor(private readonly sending: CertificateSendService) {}
 
   @ApiOperation({
-    summary: 'Channels a certificate can be sent by from the location',
+    summary: 'List send channels of gift certificates',
     description:
-      'Settings with the connection are open only to location.settings:write, so the send window asks here.',
+      'Channels a certificate can be sent by from the location. Settings with the connection are open only to location.settings:write, so the send window asks here.',
   })
   @ApiOkResponse({ type: ApiResponse(CertificateSendChannelsDto) })
   @Permissions([Write(Claim.LOYALTY), Write(Claim.ORDER)])
@@ -46,9 +46,9 @@ export class LocationCertificatesController {
   }
 
   @ApiOperation({
-    summary: 'Send the link of a certificate by SMS and email',
+    summary: 'Send a gift certificate',
     description:
-      'Only an ACTIVE certificate of the brand of the location. The SMS goes through the connection of the location with the text textCertificateLink, the email from the salon through Klendo mail. The number and the address are not saved and create no client.',
+      'Sends its link by SMS and email. Only an ACTIVE certificate of the brand of the location. The SMS goes through the connection of the location with the text textCertificateLink, the email from the salon through Klendo mail. The number and the address are not saved and create no client.',
   })
   @ApiOkResponse({ type: ApiResponse(SendCertificateResultDto) })
   @ApiBadRequestResponse({ description: 'VALIDATION_ERROR: neither phone nor email' })

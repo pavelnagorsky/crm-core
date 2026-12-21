@@ -4,7 +4,7 @@ import { TrimString } from '../../../shared/transforms/trim-string.transform.js'
 
 /** Admin action that needs a reason in the subscription history. */
 export class BillingReasonDto {
-  @ApiProperty({ maxLength: 500, example: 'Договорились по телефону' })
+  @ApiProperty({ maxLength: 500, example: 'Agreed by phone' })
   @TrimString()
   @IsString()
   @IsNotEmpty()

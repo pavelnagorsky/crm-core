@@ -25,7 +25,7 @@ export class PriceAnalyticsItemChangeDto {
   @ApiProperty({
     type: String,
     description:
-      'The current rule name (a deleted rule: its title at pricing time), "Скидка клиента", or "Своя цена".',
+      'The current rule name (a deleted rule: its title at pricing time), or the Russian text for "Client discount" or "Custom price".',
   })
   name: string;
 

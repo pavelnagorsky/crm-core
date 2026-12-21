@@ -10,13 +10,14 @@ export class OrderItemAbonementDto {
   @ApiProperty({ type: Number, example: 12 })
   serialNumber: number;
 
-  @ApiProperty({ type: String, example: 'Массаж спины ×10' })
+  @ApiProperty({ type: String, example: 'Back massage ×10' })
   name: string;
 
   @ApiProperty({
     enum: LoyaltyAccountStatus,
     enumName: 'LoyaltyAccountStatus',
-    description: 'VOIDED: returned or voided with the sale; «Вернуть» is gone',
+    description:
+      'VOIDED: returned or voided with the sale; the refund action is gone',
   })
   status: LoyaltyAccountStatus;
 

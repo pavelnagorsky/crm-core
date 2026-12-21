@@ -140,7 +140,7 @@ export class UpdateServiceDto {
     minimum: 1,
     maximum: 365,
     description:
-      '«Напомнить о повторе через, дней» for the «Пора повторить» mailing; null - no reminder.',
+      'Remind about a repeat visit after this many days, for the repeat visit mailing; null - no reminder.',
   })
   @IsOptional()
   @IsInt()
@@ -155,7 +155,7 @@ export class UpdateServiceDto {
     minimum: 2,
     maximum: 20,
     description:
-      '«Сколько человек, до»: one booking can hold several people up to this number; null - one person only.',
+      'Maximum number of people: one booking can hold several people up to this number; null - one person only.',
   })
   @IsOptional()
   @IsInt()

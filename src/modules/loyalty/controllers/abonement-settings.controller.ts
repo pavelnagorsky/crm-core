@@ -23,7 +23,7 @@ import { AbonementTemplatesService } from '../services/abonement-templates.servi
 export class AbonementSettingsController {
   constructor(private readonly templates: AbonementTemplatesService) {}
 
-  @ApiOperation({ summary: 'Abonement settings of the brand' })
+  @ApiOperation({ summary: 'Get the abonement settings of a brand' })
   @ApiOkResponse({ type: ApiResponse(AbonementSettingsDto) })
   @Permissions(Read(Claim.LOYALTY))
   @Get()
@@ -35,7 +35,7 @@ export class AbonementSettingsController {
     return BaseResponseDto.success(dto);
   }
 
-  @ApiOperation({ summary: 'Save the abonement settings of the brand' })
+  @ApiOperation({ summary: 'Save the abonement settings of a brand' })
   @ApiOkResponse({ type: ApiResponse(AbonementSettingsDto) })
   @Permissions(Write(Claim.LOYALTY_SETTINGS))
   @Put()

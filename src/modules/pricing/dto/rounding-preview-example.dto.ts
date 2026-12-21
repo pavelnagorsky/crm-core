@@ -10,7 +10,7 @@ export class RoundingPreviewExampleDto {
   @ApiPrice()
   basePrice: string;
 
-  @ApiProperty({ type: String, example: 'наценка +20%' })
+  @ApiProperty({ type: String, example: 'surcharge +20%' })
   label: string;
 
   @ApiPrice({ description: 'Price after the surcharge, not rounded.' })

@@ -43,7 +43,7 @@ const SAVE_ERRORS =
 export class CertificateTemplatesController {
   constructor(private readonly templates: CertificateTemplatesService) {}
 
-  @ApiOperation({ summary: 'List gift certificate templates of the brand' })
+  @ApiOperation({ summary: 'List gift certificate templates' })
   @ApiOkResponse({ type: ApiResponseArray(CertificateTemplateDto) })
   @Permissions(Read(Claim.LOYALTY))
   @Get()

@@ -30,7 +30,7 @@ export class SaveBonusProgramDto {
     type: String,
     format: 'date',
     description:
-      '«Учитывать покупки с» (YYYY-MM-DD) in the brand timezone: purchases before it do not count towards a level. An unchanged value is always accepted; a new one must be in [today - 12 months, today], otherwise 400 VALIDATION_ERROR.',
+      'Count purchases from this day (YYYY-MM-DD) in the brand timezone: purchases before it do not count towards a level. An unchanged value is always accepted; a new one must be in [today - 12 months, today], otherwise 400 VALIDATION_ERROR.',
   })
   @IsCalendarDate()
   countPurchasesFrom: string;

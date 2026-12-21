@@ -14,7 +14,7 @@ export class StaffNotificationStaffScheduleLinkDto {
     format: 'uuid',
     nullable: true,
     description:
-      'The master when the row is about exactly one (always for an own row): the «График» tab of their card; null: the staff list',
+      'The master when the row is about exactly one (always for an own row): the schedule tab of their card; null: the staff list',
   })
   staffId: string | null;
 }

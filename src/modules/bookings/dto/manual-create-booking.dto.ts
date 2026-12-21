@@ -167,7 +167,7 @@ export class ManualCreateBookingDto extends CreateBookingDto {
     maxLength: TRAFFIC_DETAIL_MAX_LENGTH,
     required: false,
     description:
-      'Source detail ("Уточнение"), only with trafficSource (400 TRAFFIC_SOURCE_DETAIL_WITHOUT_SOURCE)',
+      'Source detail, only with trafficSource (400 TRAFFIC_SOURCE_DETAIL_WITHOUT_SOURCE)',
   })
   @IsOptional()
   @IsString()
@@ -180,7 +180,7 @@ export class ManualCreateBookingDto extends CreateBookingDto {
     required: false,
     nullable: true,
     description:
-      '«Кто порекомендовал»: another client of the brand, only with trafficSource REFERRAL. The client of a first booking gets it, when they have no referrer yet (docs/loyalty-stage2-api.md, section 7). 400 REFERRAL_INVALID with reason SELF, OTHER_BRAND or SOURCE.',
+      'Who referred the client: another client of the brand, only with trafficSource REFERRAL. The client of a first booking gets it, when they have no referrer yet (docs/loyalty-stage2-api.md, section 7). 400 REFERRAL_INVALID with reason SELF, OTHER_BRAND or SOURCE.',
   })
   @IsOptional()
   @IsUUID()
@@ -246,7 +246,7 @@ export class ManualCreateBookingDto extends CreateBookingDto {
   @ApiProperty({
     required: false,
     description:
-      'With inventory:write: stock missing for the products sold with the booking (confirmProducts) is received as an adjustment «Найден при продаже» at the current average cost, in the same transaction. Ignored without the right (409 INVENTORY_INSUFFICIENT_STOCK { lines }).',
+      'With inventory:write: stock missing for the products sold with the booking (confirmProducts) is received as an adjustment (found during a sale) at the current average cost, in the same transaction. Ignored without the right (409 INVENTORY_INSUFFICIENT_STOCK { lines }).',
   })
   @IsOptional()
   @IsBoolean()

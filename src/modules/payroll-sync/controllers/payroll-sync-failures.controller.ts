@@ -14,10 +14,9 @@ export class PayrollSyncFailuresController {
   constructor(private readonly failures: PayrollSyncFailuresService) {}
 
   @ApiOperation({
-    summary:
-      'Visits, sales and group sessions whose commissions could not be written',
+    summary: 'List payroll sync failures',
     description:
-      'Their events failed in the payroll sync after every retry. They do not block calculation or approval and are replayed automatically (on deploy and hourly); the commission then lands as usual: in its own day when that period is open, otherwise as a correction in the next open one. Oldest first, one item per visit, sale or group session.',
+      'Visits, sales and group sessions whose commissions could not be written. Their events failed in the payroll sync after every retry. They do not block calculation or approval and are replayed automatically (on deploy and hourly); the commission then lands as usual: in its own day when that period is open, otherwise as a correction in the next open one. Oldest first, one item per visit, sale or group session.',
   })
   @ApiOkResponse({ type: ApiResponseArray(PayrollSyncFailureDto) })
   @Permissions(Read(Claim.PAYROLL))

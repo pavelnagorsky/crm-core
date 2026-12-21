@@ -18,7 +18,8 @@ export class PricingSettingsController {
   constructor(private readonly locations: LocationService) {}
 
   @ApiOperation({
-    summary: 'Set the step the surcharged prices of the location round to',
+    summary: 'Save the price rounding settings',
+    description: 'The step the surcharged prices of the location round to.',
   })
   @ApiOkResponse({ type: ApiResponse(PricingSettingsResponseDto) })
   @Permissions(Write(Claim.PRICING))

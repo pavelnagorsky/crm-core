@@ -12,7 +12,7 @@ export class BonusAnalyticsDto {
   @ApiProperty({ type: Number, description: 'EARN net for the purchases of this location.' })
   earned: number;
 
-  @ApiProperty({ type: () => BonusSpentDto, description: '«Оплачено бонусами» at this location.' })
+  @ApiProperty({ type: () => BonusSpentDto, description: 'Paid with bonuses at this location.' })
   spent: BonusSpentDto;
 
   static from(range: ResolvedRange, movement: BonusMovementHere): BonusAnalyticsDto {

@@ -42,8 +42,9 @@ export class PriceCheckController {
   ) {}
 
   @ApiOperation({
-    summary:
-      'Why a service, bundle or product costs what it costs at a local time, with the staff candidates (services) and the rules that did not apply',
+    summary: 'Explain a price',
+    description:
+      'Why a service, bundle or product costs what it costs at a local time, with the staff candidates (services) and the rules that did not apply.',
   })
   @ApiOkResponse({ type: ApiResponse(PriceExplainResponseDto) })
   @ApiBadRequestResponse({
@@ -74,8 +75,8 @@ export class PriceCheckController {
   }
 
   @ApiOperation({
-    summary:
-      'Price of a service over 7 days for a staff member, a level or the base level',
+    summary: 'Get the week price map of a service',
+    description: 'Prices over 7 days for a staff member, a level or the base level.',
   })
   @ApiOkResponse({ type: ApiResponse(PriceWeekMapResponseDto) })
   @ApiNotFoundResponse({

@@ -25,8 +25,9 @@ export class PublicBillingPlansController {
   @Get('plans')
   @Header('Cache-Control', 'public, max-age=300, stale-while-revalidate=600')
   @ApiOperation({
-    summary:
-      'Public plans and prices of a country; a country without its own prices gets the default country prices',
+    summary: 'List public plans and prices of a country',
+    description:
+      'A country without its own prices gets the default country prices.',
   })
   @ApiOkResponse({ type: ApiResponse(PublicBillingPlansResponseDto) })
   @ApiBadRequestResponse({ description: 'Invalid country code' })

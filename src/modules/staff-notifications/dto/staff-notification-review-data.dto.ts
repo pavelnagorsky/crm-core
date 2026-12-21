@@ -12,7 +12,7 @@ export class StaffNotificationReviewDataDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'Анна К.',
+    example: 'Anna K.',
     description: 'The author of the review',
   })
   clientName: string | null;

@@ -18,8 +18,8 @@ export class PublicPromotionsController {
   constructor(private readonly promotions: PromotionPublicService) {}
 
   @ApiOperation({
-    summary:
-      'A promotion for its shared link: conditions without the promo code (public)',
+    summary: 'Get a promotion by its shared link',
+    description: 'Public. Conditions without the promo code.',
   })
   @ApiOkResponse({ type: ApiResponse(PublicPromotionLinkDto) })
   @ApiNotFoundResponse({

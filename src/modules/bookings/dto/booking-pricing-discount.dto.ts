@@ -34,7 +34,7 @@ export class BookingPricingDiscountDto {
     type: String,
     nullable: true,
     description:
-      'Name for the client (the client discount: "Ваша скидка"). Public responses show only discounts that have one.',
+      'Name for the client (the client discount has a fixed "Your discount" title in Russian). Public responses show only discounts that have one.',
   })
   publicTitle: string | null;
 

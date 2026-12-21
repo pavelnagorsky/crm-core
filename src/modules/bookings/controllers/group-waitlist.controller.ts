@@ -46,9 +46,9 @@ export class GroupWaitlistController {
   ) {}
 
   @ApiOperation({
-    summary: '«Записать» a guest of the waitlist out of turn',
+    summary: 'Book a waitlist guest out of turn',
     description:
-      'Books the guest with the seats, contacts and channel they joined with; they leave the line. Before the session starts. With booking.own:write only in the sessions the caller leads. The guest gets the message of an ordinary staff booking, not «Место освободилось».',
+      'Books the guest with the seats, contacts and channel they joined with; they leave the line. Before the session starts. With booking.own:write only in the sessions the caller leads. The guest gets the message of an ordinary staff booking, not the one about a freed seat.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingWriteResponseDto) })
   @ApiNotFoundResponse({
@@ -90,7 +90,7 @@ export class GroupWaitlistController {
   }
 
   @ApiOperation({
-    summary: 'Take a guest off the waitlist',
+    summary: 'Remove a guest from the waitlist',
     description:
       'The guest is not told. The next guests may be booked at once when seats are free. Safe to repeat.',
   })

@@ -59,7 +59,7 @@ export class CertificatesController {
   ) {}
 
   @ApiOperation({
-    summary: 'Gift certificates of the brand',
+    summary: 'Search gift certificates',
     description:
       'Across the whole brand. Search: the code (any case, with or without a hyphen), the number, the name or phone of the client of the certificate. status EXPIRING: ACTIVE with at most 14 days left.',
   })
@@ -81,7 +81,7 @@ export class CertificatesController {
     );
   }
 
-  @ApiOperation({ summary: 'Export the certificate list as XLSX' })
+  @ApiOperation({ summary: 'Export gift certificates as XLSX' })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'File stream' })
   @Permissions(Read(Claim.LOYALTY))
@@ -98,7 +98,7 @@ export class CertificatesController {
   }
 
   @ApiOperation({
-    summary: 'Four cards of the «Сертификаты» tab',
+    summary: 'Get the gift certificates summary',
     description:
       'The balance now across the brand, and the sales, redemptions and expiries of the period. The comparison with the previous period is ignored. 400 when the locations of the brand differ in currency or zone.',
   })
@@ -114,7 +114,7 @@ export class CertificatesController {
     );
   }
 
-  @ApiOperation({ summary: 'The card of a certificate' })
+  @ApiOperation({ summary: 'Get a gift certificate' })
   @ApiOkResponse({ type: ApiResponse(CertificateDto) })
   @ApiNotFoundResponse({ description: 'CERTIFICATE_NOT_FOUND' })
   @Permissions(Read(Claim.LOYALTY))
@@ -128,7 +128,10 @@ export class CertificatesController {
     );
   }
 
-  @ApiOperation({ summary: 'The balance journal of a certificate, newest line first' })
+  @ApiOperation({
+    summary: 'List the balance journal of a gift certificate',
+    description: 'Newest line first.',
+  })
   @ApiOkResponse({ type: ApiResponse(LoyaltyEntrySearchResponseDto) })
   @ApiNotFoundResponse({ description: 'CERTIFICATE_NOT_FOUND' })
   @Permissions(Read(Claim.LOYALTY))
@@ -150,9 +153,9 @@ export class CertificatesController {
   }
 
   @ApiOperation({
-    summary: 'Link the certificate to another client of the brand, or remove the link',
+    summary: 'Change the client of a gift certificate',
     description:
-      'A CLIENT_LINKED line with the reason, an audit entry, no notice. The same client again changes nothing.',
+      'Links the certificate to another client of the brand, or removes the link. A CLIENT_LINKED line with the reason, an audit entry, no notice. The same client again changes nothing.',
   })
   @ApiOkResponse({ type: ApiResponse(CertificateDto) })
   @ApiNotFoundResponse({ description: 'CERTIFICATE_NOT_FOUND, or the client is not found' })
@@ -175,7 +178,7 @@ export class CertificatesController {
   }
 
   @ApiOperation({
-    summary: 'Extend the validity of a certificate',
+    summary: 'Extend a gift certificate',
     description:
       'Allowed for ACTIVE, USED and EXPIRED. An expired certificate gets back the balance that burnt after its last extension and becomes ACTIVE.',
   })
@@ -204,9 +207,9 @@ export class CertificatesController {
   }
 
   @ApiOperation({
-    summary: 'How a refund at the void would go back',
+    summary: 'Preview the refund split of a gift certificate',
     description:
-      'The split of the amount by how the sale order was paid, the same as the void makes: certificates, then card up to the card paid net of card refunds, then cash, for the part the payment marks cover; unmarkedAmount is the rest, which goes back with no journal record. parts are empty and the amounts null where the sale location does not track payments.',
+      'How a refund at the void would go back. The split of the amount by how the sale order was paid, the same as the void makes: certificates, then card up to the card paid net of card refunds, then cash, for the part the payment marks cover; unmarkedAmount is the rest, which goes back with no journal record. parts are empty and the amounts null where the sale location does not track payments.',
   })
   @ApiOkResponse({ type: ApiResponse(RefundSplitDto) })
   @Permissions(Write(Claim.LOYALTY_MANAGE))
@@ -224,9 +227,9 @@ export class CertificatesController {
   }
 
   @ApiOperation({
-    summary: 'Void a certificate, with an optional refund of money',
+    summary: 'Void a gift certificate',
     description:
-      'A VOID line for the whole balance; it cannot be undone. A refund works with payment tracking on or off: its amount is written on the VOID line (refundAmount), dated the refund day, and counts in revenue. Where the sale location tracks payments the refund also becomes a REFUND of the sale order at the sale location, in the same transaction, with the void reason and the same date, split by how the sale was paid (GET refund-split), for the part the payment marks cover; the rest goes back unmarked, with no journal record. Capped by the balance only, never by the marks. A void that was done already returns 200 without changes.',
+      'With an optional refund of money. A VOID line for the whole balance; it cannot be undone. A refund works with payment tracking on or off: its amount is written on the VOID line (refundAmount), dated the refund day, and counts in revenue. Where the sale location tracks payments the refund also becomes a REFUND of the sale order at the sale location, in the same transaction, with the void reason and the same date, split by how the sale was paid (GET refund-split), for the part the payment marks cover; the rest goes back unmarked, with no journal record. Capped by the balance only, never by the marks. A void that was done already returns 200 without changes.',
   })
   @ApiOkResponse({ type: ApiResponse(CertificateDto) })
   @ApiBadRequestResponse({

@@ -75,7 +75,7 @@ export class ServiceBundleWriteController {
     return BaseResponseDto.success({ id: bundle.id });
   }
 
-  @ApiOperation({ summary: 'Change service bundle status' })
+  @ApiOperation({ summary: 'Change the status of a service bundle' })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'Service bundle not found' })
   @ApiConflictResponse({ description: 'Bundle already has this status' })

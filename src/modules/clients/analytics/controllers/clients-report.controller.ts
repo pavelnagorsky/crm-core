@@ -39,7 +39,7 @@ export class ClientsReportController {
   ) {}
 
   @ApiOperation({
-    summary: 'Clients report of the location over a period',
+    summary: 'Get the clients report',
     description:
       "tiles: clients, new, returning, share of last period's new clients who came again within 60 days, and the average days between visits. series: new and returning clients per bucket. cohorts: new clients of the last 5 months and the share who came again within 30, 60 and 90 days (null while the window is open). topClients: up to 5 by amount. A client is new on their first completed visit in the brand. With compareWithPrevious=false the previous values are null.",
   })
@@ -59,9 +59,9 @@ export class ClientsReportController {
   }
 
   @ApiOperation({
-    summary: 'Clients report of the location over a period as xlsx',
+    summary: 'Export the clients report as XLSX',
     description:
-      'One sheet "Отчёт" with the blocks of the screen: period, headline numbers, new and returning clients, returns after the first visit and the top clients. With compareWithPrevious=false the previous period columns are left out.',
+      'One sheet with the blocks of the screen: period, headline numbers, new and returning clients, returns after the first visit and the top clients. With compareWithPrevious=false the previous period columns are left out.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'xlsx analitika-klienty-<from>-<to>.xlsx' })

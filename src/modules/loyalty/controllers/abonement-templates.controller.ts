@@ -46,7 +46,7 @@ const SAVE_ERRORS =
 export class AbonementTemplatesController {
   constructor(private readonly templates: AbonementTemplatesService) {}
 
-  @ApiOperation({ summary: 'List abonement templates of the brand' })
+  @ApiOperation({ summary: 'List abonement templates' })
   @ApiOkResponse({ type: ApiResponseArray(AbonementTemplateDto) })
   @Permissions(Read(Claim.LOYALTY))
   @Get()
@@ -62,10 +62,9 @@ export class AbonementTemplatesController {
   }
 
   @ApiOperation({
-    summary:
-      '«Подберём по названию»: services of a location with the same titles',
+    summary: 'Find matching services for an abonement template',
     description:
-      'A hint for «Добавить филиал»: the template saves explicit ids.',
+      'Services of a location with the same titles. A hint for adding a location: the template saves explicit ids.',
   })
   @ApiOkResponse({ type: ApiResponseArray(AbonementServiceMatchDto) })
   @ApiNotFoundResponse({ description: 'Location not found' })
@@ -137,9 +136,9 @@ export class AbonementTemplatesController {
   }
 
   @ApiOperation({
-    summary: 'How many sold abonements keep what a save would take out',
+    summary: 'Preview the impact of an abonement template change',
     description:
-      'Checks the body like PUT and saves nothing. Does not block the save.',
+      'How many sold abonements keep what a save would take out. Checks the body like PUT and saves nothing. Does not block the save.',
   })
   @ApiOkResponse({ type: ApiResponse(AbonementTemplateImpactDto) })
   @ApiBadRequestResponse({ description: SAVE_ERRORS })

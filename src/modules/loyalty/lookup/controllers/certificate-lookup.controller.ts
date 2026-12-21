@@ -17,9 +17,9 @@ export class CertificateLookupController {
   constructor(private readonly lookups: CertificateLookupService) {}
 
   @ApiOperation({
-    summary: 'Find a gift certificate by its code for a payment',
+    summary: 'Look up a gift certificate for a payment',
     description:
-      'With orderId or bookingId: maxAmount, WRONG_SCOPE and the client of the order. 404 CERTIFICATE_NOT_FOUND.',
+      'By its code. With orderId or bookingId: maxAmount, WRONG_SCOPE and the client of the order. 404 CERTIFICATE_NOT_FOUND.',
   })
   @ApiOkResponse({ type: ApiResponse(CertificateLookupDto) })
   @Permissions([

@@ -43,7 +43,10 @@ const INVALID_HOURS =
 export class LocationHoursController {
   constructor(private readonly hours: LocationHoursService) {}
 
-  @ApiOperation({ summary: 'The usual week and every special hours' })
+  @ApiOperation({
+    summary: 'Get the working hours of a location',
+    description: 'The usual week and all special hours.',
+  })
   @ApiOkResponse({ type: ApiResponse(LocationHoursResponseDto) })
   @Permissions(Read(Claim.LOCATION))
   @Get()
@@ -55,7 +58,7 @@ export class LocationHoursController {
     );
   }
 
-  @ApiOperation({ summary: 'Replace the usual week' })
+  @ApiOperation({ summary: 'Replace the usual working week' })
   @ApiOkResponse({ type: ApiResponse(LocationHoursResponseDto) })
   @ApiBadRequestResponse({ description: INVALID_HOURS })
   @Permissions(Write(Claim.LOCATION_SETTINGS))
@@ -97,7 +100,10 @@ export class LocationHoursController {
     );
   }
 
-  @ApiOperation({ summary: 'Replace special hours as a whole' })
+  @ApiOperation({
+    summary: 'Replace special hours',
+    description: 'The entry is replaced as a whole.',
+  })
   @ApiOkResponse({ type: ApiResponse(HoursOverrideResponseDto) })
   @ApiBadRequestResponse({ description: INVALID_HOURS })
   @ApiNotFoundResponse({ description: 'LOCATION_HOURS_OVERRIDE_NOT_FOUND' })

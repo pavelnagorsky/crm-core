@@ -56,7 +56,7 @@ export class LocationController {
   ) {}
 
   @ApiOperation({
-    summary: 'List supported location countries and locale options',
+    summary: 'List location countries and locale options',
   })
   @ApiOkResponse({ type: ApiResponse(LocationOptionsResponseDto) })
   @Auth()
@@ -71,8 +71,9 @@ export class LocationController {
   }
 
   @ApiOperation({
-    summary:
-      'Business types with their feature presets and words, in the order of the location form; the words to pick from',
+    summary: 'List business types',
+    description:
+      'Business types with their feature presets and words, in the order of the location form, and the words to pick from.',
   })
   @ApiOkResponse({ type: ApiResponse(LocationBusinessTypesResponseDto) })
   @Auth()
@@ -110,7 +111,7 @@ export class LocationController {
     return BaseResponseDto.success({ id: location.id });
   }
 
-  @ApiOperation({ summary: 'List brand locations' })
+  @ApiOperation({ summary: 'List the locations of a brand' })
   @ApiOkResponse({ type: ApiResponseArray(LocationResponseDto) })
   @Auth()
   @Get('brands/:brandId/locations')
@@ -130,7 +131,7 @@ export class LocationController {
     );
   }
 
-  @ApiOperation({ summary: 'Get location details' })
+  @ApiOperation({ summary: 'Get a location' })
   @ApiOkResponse({ type: ApiResponse(LocationResponseDto) })
   @Permissions(Read(Claim.LOCATION))
   @Get('locations/:locationId')
@@ -145,7 +146,7 @@ export class LocationController {
     );
   }
 
-  @ApiOperation({ summary: 'Update location' })
+  @ApiOperation({ summary: 'Update a location' })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.LOCATION_SETTINGS))
   @Put('locations/:locationId')
@@ -164,7 +165,7 @@ export class LocationController {
     return BaseResponseDto.success({ id: location.id });
   }
 
-  @ApiOperation({ summary: 'Get public location info' })
+  @ApiOperation({ summary: 'Get public location details' })
   @ApiOkResponse({ type: ApiResponse(LocationPublicResponseDto) })
   @Get('locations/:locationId/public')
   @Header('Cache-Control', 'no-store')
@@ -178,7 +179,7 @@ export class LocationController {
     );
   }
 
-  @ApiOperation({ summary: 'Delete location' })
+  @ApiOperation({ summary: 'Delete a location' })
   @ApiConflictResponse({
     description:
       'BUSINESS_HAS_OPEN_BOOKINGS: cancel or complete open current and upcoming bookings first; responseValue.openBookingsCount contains the count',

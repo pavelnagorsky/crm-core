@@ -72,7 +72,8 @@ export class BookingSetupController {
   ) {}
 
   @ApiOperation({
-    summary: 'Get services, staff and products for booking screen (public)',
+    summary: 'Get the public booking setup',
+    description: 'Public. Services, staff and products for the booking screen.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingSetupResponseDto) })
   @Get('public/locations/:locationId/booking-setup')
@@ -85,9 +86,9 @@ export class BookingSetupController {
 
   @ApiOperation({
     summary:
-      'Get services, staff and products for the cabinet booking dialog: the public booking setup plus price-list ranges',
+      'Get the booking setup for the cabinet',
     description:
-      'Same as GET /public/locations/{locationId}/booking-setup; every service and bundle also has listPriceFrom / listPriceTo - the price-list range by staff on the location today, without surcharges and promotions.',
+      'Services, staff and products for the cabinet booking dialog: the public booking setup plus price-list ranges. Same as GET /public/locations/{locationId}/booking-setup; every service and bundle also has listPriceFrom / listPriceTo - the price-list range by staff on the location today, without surcharges and promotions.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingSetupResponseDto) })
   @ApiNotFoundResponse({ description: 'Location not found' })
@@ -101,8 +102,8 @@ export class BookingSetupController {
   }
 
   @ApiOperation({
-    summary:
-      'Resolve available services/staff for a partial booking selection (public)',
+    summary: 'Resolve available services and staff',
+    description: 'Public. For a partial booking selection.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingResolveResponseDto) })
   @Post('public/locations/:locationId/booking-resolve')
@@ -118,9 +119,9 @@ export class BookingSetupController {
   }
 
   @ApiOperation({
-    summary: 'Calculate booking pricing preview (public)',
+    summary: 'Preview the price of a booking',
     description:
-      'With promotions and the client discount (docs/pricing-stage4-api.md). A token that may book in the location (booking or booking.own write) makes it the booking dialog: channel ADMIN, clientId, items[].promotion, internal titles and eligible/ineligible menus. Otherwise channel ONLINE and the client is found by clientPhone.',
+      'Public. With promotions and the client discount (docs/pricing-stage4-api.md). A token that may book in the location (booking or booking.own write) makes it the booking dialog: channel ADMIN, clientId, items[].promotion, internal titles and eligible/ineligible menus. Otherwise channel ONLINE and the client is found by clientPhone.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingPricingResponseDto) })
   @ApiNotFoundResponse({

@@ -41,7 +41,9 @@ export class MailingsController {
   ) {}
 
   @ApiOperation({
-    summary: 'The mailings screen: settings, three scenarios with their 30-day report, locations, warnings, texts',
+    summary: 'Get the mailings overview',
+    description:
+      'Settings, three scenarios with their 30-day report, locations, warnings and texts.',
   })
   @ApiOkResponse({ type: ApiResponse(MailingOverviewDto) })
   @Permissions(Read(Claim.MAILING))
@@ -52,7 +54,10 @@ export class MailingsController {
     return BaseResponseDto.success(await this.overviews.overview(brandId));
   }
 
-  @ApiOperation({ summary: '«Не чаще раза в N дней»: the frequency cap of the brand' })
+  @ApiOperation({
+    summary: 'Save the mailing settings of a brand',
+    description: 'The frequency cap: at most once in N days.',
+  })
   @ApiOkResponse({ type: ApiResponse(MailingSettingsDto) })
   @Permissions(Write(Claim.MAILING))
   @Put('settings')
@@ -70,7 +75,7 @@ export class MailingsController {
   }
 
   @ApiOperation({
-    summary: 'Save a scenario',
+    summary: 'Save a mailing scenario',
     description:
       'Turning it on moves enabledAt to now: occasions before that day do not fire. A text equal to the default one is stored as null.',
   })
@@ -92,8 +97,8 @@ export class MailingsController {
   }
 
   @ApiOperation({
-    summary: 'Promotions a mailing link can carry, of every location of the brand',
-    description: 'Live online promotions reaching a service: running now or starting later.',
+    summary: 'List promotions for a mailing link',
+    description: 'Promotions of every location of the brand. Live online promotions reaching a service: running now or starting later.',
   })
   @ApiOkResponse({ type: ApiResponseArray(MailingPromotionOptionDto) })
   @Permissions(Read(Claim.MAILING))
@@ -105,9 +110,9 @@ export class MailingsController {
   }
 
   @ApiOperation({
-    summary: '«Отправить себе»: the text to the phone of your profile at once',
+    summary: 'Send a test mailing to yourself',
     description:
-      'Values: your name, the first service of the location with an interval (else the first active one), you as the staff if you are one at the location (else the first active staff), a real /r/ link with the promotion of the location. Not in the frequency cap, the report or the mailing log; 10 a day per brand.',
+      'Sends the text to the phone of your profile at once. Values: your name, the first service of the location with an interval (else the first active one), you as the staff if you are one at the location (else the first active staff), a real /r/ link with the promotion of the location. Not in the frequency cap, the report or the mailing log; 10 a day per brand.',
   })
   @ApiOkResponse({ type: ApiResponse(SmsMessageDto) })
   @ApiBadRequestResponse({ description: 'SMS_TEXT_*, MAILING_PROMOTION_INVALID' })

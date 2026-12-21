@@ -14,7 +14,7 @@ export class ClientCertificatesController {
   constructor(private readonly reads: CertificateReadService) {}
 
   @ApiOperation({
-    summary: 'Certificates linked to a client',
+    summary: 'List the gift certificates of a client',
     description:
       'All statuses: ACTIVE first by last valid day, then the rest by sale, newest first. For the client card, the booking window and the payment window.',
   })

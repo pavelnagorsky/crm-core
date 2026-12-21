@@ -28,9 +28,9 @@ export class DashboardController {
   ) {}
 
   @ApiOperation({
-    summary: 'Money of a period by payment method',
+    summary: 'Get the finance summary',
     description:
-      'Days are inclusive in the location timezone. money contains payments minus refunds whose money changed hands in the period (occurredAt), per method. refunds contains the refunds already subtracted. The whole location is included, with no staff filter.',
+      'Money of a period by payment method. Days are inclusive in the location timezone. money contains payments minus refunds whose money changed hands in the period (occurredAt), per method. refunds contains the refunds already subtracted. The whole location is included, with no staff filter.',
   })
   @ApiOkResponse({ type: ApiResponse(FinanceSummaryResponseDto) })
   @ApiBadRequestResponse({

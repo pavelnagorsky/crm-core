@@ -67,7 +67,7 @@ export class AbonementsController {
   ) {}
 
   @ApiOperation({
-    summary: 'Abonements of the brand',
+    summary: 'Search abonements',
     description:
       'Search: the number, the name or phone of the client. status EXPIRING: ACTIVE with at most 14 days left; NOT_STARTED: the term has not started; FROZEN: a freeze over today.',
   })
@@ -93,7 +93,7 @@ export class AbonementsController {
     );
   }
 
-  @ApiOperation({ summary: 'Export the abonement list as XLSX' })
+  @ApiOperation({ summary: 'Export abonements as XLSX' })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'File stream' })
   @Permissions(Read(Claim.LOYALTY))
@@ -110,7 +110,7 @@ export class AbonementsController {
   }
 
   @ApiOperation({
-    summary: 'Four cards of the «Абонементы» tab',
+    summary: 'Get the abonements summary',
     description:
       'As of now: visits left and their money, active and not started, frozen today, free visits ending by the end of this month (brand zone). The period is not used. 400 when the locations of the brand differ in currency or zone.',
   })
@@ -126,7 +126,7 @@ export class AbonementsController {
     );
   }
 
-  @ApiOperation({ summary: 'The card of an abonement' })
+  @ApiOperation({ summary: 'Get an abonement' })
   @ApiOkResponse({ type: ApiResponse(AbonementDto) })
   @ApiNotFoundResponse({ description: 'ABONEMENT_NOT_FOUND' })
   @Permissions(Read(Claim.LOYALTY))
@@ -140,7 +140,10 @@ export class AbonementsController {
     );
   }
 
-  @ApiOperation({ summary: 'The journal of an abonement, newest line first' })
+  @ApiOperation({
+    summary: 'List the journal of an abonement',
+    description: 'Newest line first.',
+  })
   @ApiOkResponse({ type: ApiResponse(LoyaltyEntrySearchResponseDto) })
   @ApiNotFoundResponse({ description: 'ABONEMENT_NOT_FOUND' })
   @Permissions(Read(Claim.LOYALTY))
@@ -162,9 +165,9 @@ export class AbonementsController {
   }
 
   @ApiOperation({
-    summary: 'Future bookings an operation would take off the abonement',
+    summary: 'Preview the bookings an abonement operation releases',
     description:
-      'FREEZE: bookings on the days from..to (both required); TRANSFER and REFUND: all future bookings (PENDING and CONFIRMED from today).',
+      'Future bookings the operation would take off the abonement. FREEZE: bookings on the days from..to (both required); TRANSFER and REFUND: all future bookings (PENDING and CONFIRMED from today).',
   })
   @ApiOkResponse({ type: ApiResponse(AbonementReleasePreviewDto) })
   @ApiBadRequestResponse({ description: 'VALIDATION_ERROR: FREEZE without from or to.' })
@@ -211,9 +214,9 @@ export class AbonementsController {
   }
 
   @ApiOperation({
-    summary: 'End a freeze early, or cancel it before it began',
+    summary: 'End an abonement freeze',
     description:
-      'endDate = the day before the start cancels a freeze that has not begun (0 days, not counted in the limits). The last day moves back by the days not used; released bookings do not come back.',
+      'Ends the freeze early, or cancels it before it began. endDate = the day before the start cancels a freeze that has not begun (0 days, not counted in the limits). The last day moves back by the days not used; released bookings do not come back.',
   })
   @ApiOkResponse({ type: ApiResponse(AbonementOperationDto) })
   @ApiBadRequestResponse({ description: 'VALIDATION_ERROR { field: endDate }' })
@@ -243,9 +246,9 @@ export class AbonementsController {
   }
 
   @ApiOperation({
-    summary: 'Hand the abonement over to another client of the brand',
+    summary: 'Transfer an abonement to another client',
     description:
-      'Visits, term and freezes go with it; its future bookings stay with the previous client and leave the abonement (releasedBookings). The same client changes nothing.',
+      'Only to a client of the same brand. Visits, term and freezes go with it; its future bookings stay with the previous client and leave the abonement (releasedBookings). The same client changes nothing.',
   })
   @ApiOkResponse({ type: ApiResponse(AbonementOperationDto) })
   @ApiNotFoundResponse({ description: 'ABONEMENT_NOT_FOUND, or the client is not found' })
@@ -266,7 +269,7 @@ export class AbonementsController {
   }
 
   @ApiOperation({
-    summary: 'Extend the term of an abonement',
+    summary: 'Extend an abonement',
     description:
       'Not before today, at most 3 years ahead. An expired abonement gets back the visits that burnt and becomes ACTIVE.',
   })
@@ -292,9 +295,9 @@ export class AbonementsController {
   }
 
   @ApiOperation({
-    summary: 'Write visits off by hand',
+    summary: 'Write off abonement visits',
     description:
-      'A WRITE_OFF line at the visit price of the counter. Only free visits (balance less those held by bookings). A retry with the same idempotencyKey writes nothing.',
+      'Written off by hand. A WRITE_OFF line at the visit price of the counter. Only free visits (balance less those held by bookings). A retry with the same idempotencyKey writes nothing.',
   })
   @ApiOkResponse({ type: ApiResponse(AbonementOperationDto) })
   @ApiBadRequestResponse({ description: 'VALIDATION_ERROR { field: counterId }' })
@@ -315,7 +318,10 @@ export class AbonementsController {
     );
   }
 
-  @ApiOperation({ summary: 'What «Вернуть» offers' })
+  @ApiOperation({
+    summary: 'Preview an abonement refund',
+    description: 'What the refund offers.',
+  })
   @ApiOkResponse({ type: ApiResponse(AbonementRefundPreviewDto) })
   @ApiNotFoundResponse({ description: 'ABONEMENT_NOT_FOUND' })
   @Permissions(Write(Claim.LOYALTY_MANAGE))
@@ -330,9 +336,9 @@ export class AbonementsController {
   }
 
   @ApiOperation({
-    summary: 'How a refund at «Вернуть» would go back',
+    summary: 'Preview the refund split of an abonement',
     description:
-      'The split of the amount by how the sale order was paid, the same as «Вернуть» makes: certificates, then card up to the card paid net of card refunds, then cash, for the part the payment marks cover; unmarkedAmount is the rest, which goes back with no journal record. parts are empty and the amounts null where the sale location does not track payments.',
+      'How the refund would go back. The split of the amount by how the sale order was paid, the same as the refund makes: certificates, then card up to the card paid net of card refunds, then cash, for the part the payment marks cover; unmarkedAmount is the rest, which goes back with no journal record. parts are empty and the amounts null where the sale location does not track payments.',
   })
   @ApiOkResponse({ type: ApiResponse(RefundSplitDto) })
   @ApiNotFoundResponse({ description: 'ABONEMENT_NOT_FOUND' })
@@ -351,9 +357,9 @@ export class AbonementsController {
   }
 
   @ApiOperation({
-    summary: '«Вернуть»: close the abonement with or without money back',
+    summary: 'Refund an abonement',
     description:
-      'A VOID line for what is left (USED and EXPIRED too: a zero VOID). The amount above 0 is written on the VOID line with payment tracking on or off; where the sale location tracks payments it is also a REFUND of the sale order, split by how the sale was paid (GET refund-split), for the part the payment marks cover; the rest goes back unmarked, with no journal record. Capped by the price only, never by the marks. The seller commission goes down by the same share. Future bookings leave the abonement. Cannot be undone; VOIDED already returns 200 without changes.',
+      'Closes the abonement with or without money back. A VOID line for what is left (USED and EXPIRED too: a zero VOID). The amount above 0 is written on the VOID line with payment tracking on or off; where the sale location tracks payments it is also a REFUND of the sale order, split by how the sale was paid (GET refund-split), for the part the payment marks cover; the rest goes back unmarked, with no journal record. Capped by the price only, never by the marks. The seller commission goes down by the same share. Future bookings leave the abonement. Cannot be undone; VOIDED already returns 200 without changes.',
   })
   @ApiOkResponse({ type: ApiResponse(AbonementOperationDto) })
   @ApiBadRequestResponse({ description: 'PAYMENT_DATE_INVALID' })

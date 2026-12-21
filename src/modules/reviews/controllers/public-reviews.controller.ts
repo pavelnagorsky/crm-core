@@ -34,7 +34,8 @@ export class PublicReviewsController {
   ) {}
 
   @ApiOperation({
-    summary: 'List published reviews of a location, newest first by default',
+    summary: 'List the published reviews of a location',
+    description: 'Newest first by default.',
   })
   @ApiOkResponse({ type: ApiResponse(PublicReviewListResponseDto) })
   @ApiNotFoundResponse({

@@ -121,7 +121,7 @@ export class OrderItemResponseDto {
 
   @ApiPrice({
     description:
-      'CONFIRMED: lineTotal - returnedAmount ("К возврату" of the whole rest); otherwise "0.00".',
+      'CONFIRMED: lineTotal - returnedAmount (the amount to return for the whole rest); otherwise "0.00".',
   })
   returnableAmount: string;
 
@@ -143,7 +143,7 @@ export class OrderItemResponseDto {
     type: () => OrderItemAbonementDto,
     nullable: true,
     description:
-      'The abonement an ABONEMENT line sold; null for other lines. Not returnable as a product: the money comes back with «Вернуть» of the abonement.',
+      'The abonement an ABONEMENT line sold; null for other lines. Not returnable as a product: the money comes back with the refund of the abonement.',
   })
   abonement: OrderItemAbonementDto | null;
 

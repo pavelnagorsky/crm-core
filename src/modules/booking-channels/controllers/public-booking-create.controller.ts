@@ -46,9 +46,9 @@ export class PublicBookingCreateController {
   ) {}
 
   @ApiOperation({
-    summary: 'Book an appointment (public / client-facing)',
+    summary: 'Create an online booking',
     description:
-      'With X-Phone-Token of the same phone the lines go by the guest abonements (AUTO, items[].abonement NONE - «Оплатить отдельно»), chosen again under the abonement locks (docs/loyalty-stage3-api.md, section 9). Without the token no abonement applies. PRICE_CHANGED only when the total went up; a lower total books and the response carries it.',
+      'Public, for clients. With X-Phone-Token of the same phone the lines go by the guest abonements (AUTO, items[].abonement NONE - pay separately), chosen again under the abonement locks (docs/loyalty-stage3-api.md, section 9). Without the token no abonement applies. PRICE_CHANGED only when the total went up; a lower total books and the response carries it.',
   })
   @ApiHeader({
     name: 'X-Phone-Token',

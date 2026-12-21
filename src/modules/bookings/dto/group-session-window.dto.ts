@@ -57,7 +57,7 @@ export class GroupSessionWindowDto {
   @ApiProperty({
     type: Number,
     description:
-      'Free seats kept for the waitlist until its cutoff: a booking from the window needs allowOverbook for them, «Записать» of the line does not',
+      'Free seats kept for the waitlist until its cutoff: a booking from the window needs allowOverbook for them, booking a guest of the line does not',
   })
   heldForWaitlist: number;
 

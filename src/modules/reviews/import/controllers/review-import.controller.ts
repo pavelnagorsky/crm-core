@@ -33,8 +33,9 @@ export class ReviewImportController {
   constructor(private readonly reviewImport: ReviewImportService) {}
 
   @ApiOperation({
-    summary:
-      'Import reviews from another system. Valid rows are saved at once, invalid rows are listed with their row numbers',
+    summary: 'Import reviews',
+    description:
+      'From another system. Valid rows are saved at once, invalid rows are listed with their row numbers.',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({

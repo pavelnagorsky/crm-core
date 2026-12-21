@@ -15,9 +15,9 @@ export class LoyaltyExpiringController {
   constructor(private readonly reads: LoyaltyExpiringReadService) {}
 
   @ApiOperation({
-    summary: 'Certificates and abonements of the location that end soon',
+    summary: 'List expiring certificates and abonements',
     description:
-      'ACTIVE accounts sold at the location with something left and the last valid day within `days` (default 30) from today in the zone of the location, the nearest first. `remind` covers the whole list, not the page: who can be reached by SMS, who was reminded within the last day, and how many have no phone.',
+      'Certificates and abonements of the location that end soon. ACTIVE accounts sold at the location with something left and the last valid day within `days` (default 30) from today in the zone of the location, the nearest first. `remind` covers the whole list, not the page: who can be reached by SMS, who was reminded within the last day, and how many have no phone.',
   })
   @ApiOkResponse({ type: ApiResponse(ExpiringResponseDto) })
   @Permissions(Read(Claim.ANALYTICS_LOCATION))

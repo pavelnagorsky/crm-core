@@ -53,7 +53,7 @@ export class BrandController {
   ) {}
 
   @ApiOperation({
-    summary: 'Create a new brand with its first location',
+    summary: 'Create a brand with its first location',
     description:
       'Creates the brand, its first location and the starter data in one transaction, so everything exists when the response arrives. ' +
       'Starter data: the caller becomes the brand OWNER and gets an active staff card in the first location, linked to their account ' +
@@ -117,7 +117,7 @@ export class BrandController {
     );
   }
 
-  @ApiOperation({ summary: 'Get brand details' })
+  @ApiOperation({ summary: 'Get a brand' })
   @ApiOkResponse({ type: ApiResponse(BrandResponseDto) })
   @ApiNotFoundResponse({ description: 'Brand not found' })
   @Permissions(Read(Claim.BRAND))
@@ -130,7 +130,7 @@ export class BrandController {
     );
   }
 
-  @ApiOperation({ summary: 'Update brand' })
+  @ApiOperation({ summary: 'Update a brand' })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.BRAND_SETTINGS))
   @Put(':brandId')
@@ -147,7 +147,7 @@ export class BrandController {
     return BaseResponseDto.success({ id: brand.id });
   }
 
-  @ApiOperation({ summary: 'Get public brand info' })
+  @ApiOperation({ summary: 'Get public brand details' })
   @ApiOkResponse({ type: ApiResponse(BrandPublicResponseDto) })
   @Get(':brandId/public')
   @Header('Cache-Control', 'no-store')
@@ -161,7 +161,7 @@ export class BrandController {
     );
   }
 
-  @ApiOperation({ summary: 'Delete brand' })
+  @ApiOperation({ summary: 'Delete a brand' })
   @ApiConflictResponse({
     description:
       'BUSINESS_HAS_OPEN_BOOKINGS: cancel or complete open current and upcoming bookings in active locations first; responseValue.openBookingsCount contains the count',

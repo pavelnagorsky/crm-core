@@ -101,7 +101,7 @@ export class SaveCertificateTemplateDto implements CertificateTemplateInput {
     type: String,
     minLength: 1,
     maxLength: 1000,
-    description: '«Порядок погашения», printed on the blank.',
+    description: 'Redemption terms, printed on the blank.',
   })
   @IsString()
   @MaxLength(1000)

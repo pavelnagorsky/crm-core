@@ -77,7 +77,8 @@ export class ProductImportController {
   }
 
   @ApiOperation({
-    summary: 'Check a product file: what is added, similar, skipped and wrong',
+    summary: 'Preview a product import',
+    description: 'Checks the file: what is added, similar, skipped and wrong.',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody(FILE_BODY)
@@ -105,7 +106,8 @@ export class ProductImportController {
   }
 
   @ApiOperation({
-    summary: 'Download the rows of a product file that have errors',
+    summary: 'Download the errors of a product import',
+    description: 'The rows of the file that have errors.',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody(FILE_BODY)
@@ -129,8 +131,8 @@ export class ProductImportController {
   }
 
   @ApiOperation({
-    summary:
-      'Import a product file: products, categories, location settings and stock',
+    summary: 'Import products',
+    description: 'Products, categories, location settings and stock.',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({

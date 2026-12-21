@@ -5,7 +5,7 @@ export class AbonementSettingsDto {
   @ApiProperty({
     type: Boolean,
     description:
-      '«Неявка списывает визит»: applies to no-shows marked after the save.',
+      'A no-show writes off a visit: applies to no-shows marked after the save.',
   })
   @IsBoolean()
   noShowWritesOff: boolean;

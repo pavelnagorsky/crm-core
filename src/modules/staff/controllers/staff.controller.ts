@@ -77,7 +77,8 @@ export class StaffController {
   ) {}
 
   @ApiOperation({
-    summary: 'List staff names for the booking calendar and reassignment',
+    summary: 'List staff names',
+    description: 'For the booking calendar and reassignment.',
   })
   @ApiOkResponse({ type: ApiResponseArray(StaffDirectoryItemDto) })
   @Permissions([Read(Claim.BOOKING), Read(Claim.BOOKING_OWN)])
@@ -105,7 +106,7 @@ export class StaffController {
   }
 
   @ApiOperation({
-    summary: 'Create a staff member, or several resources at once',
+    summary: 'Create a staff member or several resources',
     description:
       'A resource without serviceIds gets the services of the last active resource with the same name, else of the last created resource, else every active service of resources. A card with services takes a plan seat: PLAN_STAFF_LIMIT_REACHED.',
   })
@@ -166,7 +167,7 @@ export class StaffController {
     return BaseResponseDto.success({ id: updated.id });
   }
 
-  @ApiOperation({ summary: 'Get staff count per status' })
+  @ApiOperation({ summary: 'Get staff counts per status' })
   @ApiOkResponse({ type: ApiResponseArray(StaffStatusCountResponseDto) })
   @Permissions(Read(Claim.STAFF))
   @Get('locations/:locationId/staff/status-counts')
@@ -199,7 +200,7 @@ export class StaffController {
     return new StreamableFile(stream, { type: XlsxUtils.mimeType });
   }
 
-  @ApiOperation({ summary: 'Get staff member by ID' })
+  @ApiOperation({ summary: 'Get a staff member' })
   @ApiOkResponse({ type: ApiResponse(StaffResponseDto) })
   @ApiNotFoundResponse({ description: 'Staff member not found' })
   @Permissions([Read(Claim.STAFF), Read(Claim.STAFF_OWN)])
@@ -260,7 +261,7 @@ export class StaffController {
     );
   }
 
-  @ApiOperation({ summary: 'Change status of a staff member' })
+  @ApiOperation({ summary: 'Change the status of a staff member' })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'Staff member not found' })
   @ApiConflictResponse({ description: 'Staff member already has this status' })
@@ -301,7 +302,8 @@ export class StaffController {
   }
 
   @ApiOperation({
-    summary: 'Get shifts for a staff member within a date range',
+    summary: 'Get the shifts of a staff member',
+    description: 'Shifts within a date range.',
   })
   @ApiOkResponse({ type: ApiResponse(ShiftsResponseDto) })
   @ApiNotFoundResponse({ description: 'Staff member not found' })
@@ -331,7 +333,8 @@ export class StaffController {
   }
 
   @ApiOperation({
-    summary: 'Replace shifts for a staff member within a date range',
+    summary: 'Replace the shifts of a staff member',
+    description: 'Replaces shifts within a date range.',
   })
   @ApiOkResponse({ type: ApiResponse(ShiftsResponseDto) })
   @ApiNotFoundResponse({ description: 'Staff member not found' })
@@ -359,7 +362,8 @@ export class StaffController {
   }
 
   @ApiOperation({
-    summary: 'Replace shifts for several staff members within a date range',
+    summary: 'Replace the shifts of several staff members',
+    description: 'Replaces shifts within a date range.',
   })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'Staff member not found' })

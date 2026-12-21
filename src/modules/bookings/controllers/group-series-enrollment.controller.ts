@@ -43,9 +43,9 @@ export class GroupSeriesEnrollmentController {
   ) {}
 
   @ApiOperation({
-    summary: 'Book a client for this and every following session of the series',
+    summary: 'Add a client to a session series',
     description:
-      'One booking per session that exists, later sessions get theirs as they appear. Sessions without room are listed in skipped. Safe to repeat: nobody is booked twice, a broken off request goes on.',
+      'Books the client for this and every following session of the series. One booking per session that exists, later sessions get theirs as they appear. Sessions without room are listed in skipped. Safe to repeat: nobody is booked twice, a broken off request goes on.',
   })
   @ApiOkResponse({ type: ApiResponse(SeriesEnrollmentDto) })
   @ApiBadRequestResponse({
@@ -82,7 +82,7 @@ export class GroupSeriesEnrollmentController {
   }
 
   @ApiOperation({
-    summary: 'Take the client of a participant off the group',
+    summary: 'Remove a client from a session series',
     description:
       'Their coming bookings in the series are cancelled from this session on, the client gets one message. Safe to repeat.',
   })

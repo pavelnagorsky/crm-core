@@ -38,7 +38,7 @@ export class ClientBookingItemResponseDto extends PickType(
     type: () => ClientBookingDiscountDto,
     nullable: true,
     description:
-      'Discount shown to the client; null without one, for a promotion not shown as one and for a custom price. A visit by an abonement shows «По абонементу» for the whole price',
+      'Discount shown to the client; null without one, for a promotion not shown as one and for a custom price. A visit by an abonement shows "By the abonement" in Russian for the whole price',
   })
   discount: ClientBookingDiscountDto | null;
 

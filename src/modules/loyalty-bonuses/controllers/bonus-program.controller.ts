@@ -29,7 +29,10 @@ export class BonusProgramController {
     private readonly previewStats: BonusPreviewStatsService,
   ) {}
 
-  @ApiOperation({ summary: 'Bonus program of the brand with its levels' })
+  @ApiOperation({
+    summary: 'Get the bonus program of a brand',
+    description: 'With its levels.',
+  })
   @ApiOkResponse({ type: ApiResponse(BonusProgramResponseDto) })
   @Permissions(Read(Claim.LOYALTY))
   @Get()
@@ -42,9 +45,9 @@ export class BonusProgramController {
   }
 
   @ApiOperation({
-    summary: 'Save the whole bonus program',
+    summary: 'Save the bonus program of a brand',
     description:
-      '400 LOYALTY_LEVELS_INVALID { reason }; 400 VALIDATION_ERROR for a new countPurchasesFrom outside [today - 12 months, today]; 409 LOYALTY_CURRENCY_MIXED: locations of the brand use different currencies. A switch-on or new thresholds raise client levels in the background.',
+      'The program is saved as a whole. 400 LOYALTY_LEVELS_INVALID { reason }; 400 VALIDATION_ERROR for a new countPurchasesFrom outside [today - 12 months, today]; 409 LOYALTY_CURRENCY_MIXED: locations of the brand use different currencies. A switch-on or new thresholds raise client levels in the background.',
   })
   @ApiOkResponse({ type: ApiResponse(BonusProgramResponseDto) })
   @Permissions(Write(Claim.LOYALTY_SETTINGS))
@@ -63,9 +66,9 @@ export class BonusProgramController {
   }
 
   @ApiOperation({
-    summary: 'Raw numbers of the bonus setup hints',
+    summary: 'Get the numbers for the bonus program setup',
     description:
-      'Active purchases of the active locations: the last 3 full months and the last full month in the brand timezone. Works with the program off and before its first save.',
+      'Raw numbers of the setup hints. Active purchases of the active locations: the last 3 full months and the last full month in the brand timezone. Works with the program off and before its first save.',
   })
   @ApiOkResponse({ type: ApiResponse(BonusPreviewStatsDto) })
   @Permissions(Write(Claim.LOYALTY_SETTINGS))

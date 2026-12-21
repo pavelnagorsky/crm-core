@@ -69,7 +69,7 @@ export class PublicGroupSessionDto {
     type: Date,
     nullable: true,
     description:
-      'A full session takes guests into its waitlist until then: «Если место освободится до 18:30, мы запишем вас сами». Null when it has seats or its waitlist is closed',
+      'A full session takes guests into its waitlist until then: a guest is booked by itself when a seat frees up before this moment. Null when it has seats or its waitlist is closed',
   })
   waitlistUntil: Date | null;
 

@@ -75,7 +75,7 @@ export class StaffEarningsController {
     );
   }
 
-  @ApiOperation({ summary: 'List earnings for a staff member' })
+  @ApiOperation({ summary: 'List the earnings of a staff member' })
   @ApiOkResponse({ type: ApiResponse(StaffEarningSearchResponseDto) })
   @Permissions([Read(Claim.PAYROLL), Read(Claim.PAYROLL_OWN)])
   @Get('locations/:locationId/staff/:id/earnings')
@@ -107,9 +107,9 @@ export class StaffEarningsController {
   }
 
   @ApiOperation({
-    summary: 'Pay of a staff member: accrued for a range and the last payout',
+    summary: 'Get the payroll summary of a staff member',
     description:
-      'accrued: earnings of the range (location days, both ends included) with how many of them lie on days no payroll period covers yet. lastPaid: the latest paid period with a result of the member, null if none.',
+      'Accrued for a range and the last payout. accrued: earnings of the range (location days, both ends included) with how many of them lie on days no payroll period covers yet. lastPaid: the latest paid period with a result of the member, null if none.',
   })
   @ApiOkResponse({ type: ApiResponse(StaffPayrollSummaryResponseDto) })
   @Permissions([Read(Claim.PAYROLL), Read(Claim.PAYROLL_OWN)])
@@ -139,7 +139,7 @@ export class StaffEarningsController {
   }
 
   @ApiOperation({
-    summary: 'Payroll results of a staff member by period',
+    summary: 'List the payroll results of a staff member',
     description:
       'One row per calculated period the member is in, newest period first (orderDirection ASC reverses it).',
   })
@@ -177,9 +177,9 @@ export class StaffEarningsController {
   }
 
   @ApiOperation({
-    summary: 'Add a manual bonus, deduction, or correction',
+    summary: 'Add a manual earning',
     description:
-      'idempotencyKey: a retry with the same key and values returns the first earning; the key with other values: 409 STAFF_EARNING_IDEMPOTENCY_CONFLICT.',
+      'A bonus, a deduction or a correction. idempotencyKey: a retry with the same key and values returns the first earning; the key with other values: 409 STAFF_EARNING_IDEMPOTENCY_CONFLICT.',
   })
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
   @ApiNotFoundResponse({ description: 'Staff member not found' })

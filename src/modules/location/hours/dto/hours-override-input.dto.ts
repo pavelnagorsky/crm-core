@@ -28,7 +28,7 @@ export class HoursOverrideInputDto implements HoursOverrideText {
   @IsCalendarDate()
   dateTo?: string | null;
 
-  @ApiPropertyOptional({ type: String, nullable: true, maxLength: HOURS_OVERRIDE_LABEL_MAX_LENGTH, example: 'Новый год' })
+  @ApiPropertyOptional({ type: String, nullable: true, maxLength: HOURS_OVERRIDE_LABEL_MAX_LENGTH, example: 'New Year' })
   @IsOptional()
   @IsString()
   @MaxLength(HOURS_OVERRIDE_LABEL_MAX_LENGTH)

@@ -27,9 +27,9 @@ export class PublicLoyaltyController {
   ) {}
 
   @ApiOperation({
-    summary: 'Check a gift certificate code typed in the booking form',
+    summary: 'Check a gift certificate code',
     description:
-      'Only the status, balance and last day are shown: no client and no number. A code that is no certificate of the brand is 404 CERTIFICATE_NOT_FOUND.',
+      'A code typed in the booking form. Only the status, balance and last day are shown: no client and no number. A code that is no certificate of the brand is 404 CERTIFICATE_NOT_FOUND.',
   })
   @ApiOkResponse({ type: ApiResponse(PublicCertificateCheckDto) })
   @ApiNotFoundResponse({ description: 'CERTIFICATE_NOT_FOUND' })
@@ -45,7 +45,8 @@ export class PublicLoyaltyController {
   }
 
   @ApiOperation({
-    summary: 'Certificates linked to a confirmed phone, valid at the location',
+    summary: 'List the gift certificates of a confirmed phone',
+    description: 'Certificates linked to the phone and valid at the location.',
   })
   @ApiHeader({
     name: 'X-Phone-Token',
@@ -69,7 +70,10 @@ export class PublicLoyaltyController {
     );
   }
 
-  @ApiOperation({ summary: 'A gift certificate page by the token of its link' })
+  @ApiOperation({
+    summary: 'Get a public gift certificate page',
+    description: 'By the token of its link.',
+  })
   @ApiOkResponse({ type: ApiResponse(PublicCertificateDto) })
   @ApiNotFoundResponse({ description: 'CERTIFICATE_NOT_FOUND' })
   @PublicRateLimit()

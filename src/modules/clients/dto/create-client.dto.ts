@@ -81,7 +81,7 @@ export class CreateClientDto {
     required: false,
     nullable: true,
     description:
-      'Source detail ("Уточнение"). Needs a source (400 TRAFFIC_SOURCE_DETAIL_WITHOUT_SOURCE).',
+      'Source detail. Needs a source (400 TRAFFIC_SOURCE_DETAIL_WITHOUT_SOURCE).',
   })
   @IsOptional()
   @IsString()
@@ -124,7 +124,7 @@ export class CreateClientDto {
     required: false,
     nullable: true,
     description:
-      '«Кто порекомендовал»: another client of the brand, only with acquisitionSource REFERRAL (docs/loyalty-stage2-api.md, section 7). 400 REFERRAL_INVALID with reason SELF, OTHER_BRAND or SOURCE.',
+      'Who referred the client: another client of the brand, only with acquisitionSource REFERRAL (docs/loyalty-stage2-api.md, section 7). 400 REFERRAL_INVALID with reason SELF, OTHER_BRAND or SOURCE.',
   })
   @IsOptional()
   @IsUUID()

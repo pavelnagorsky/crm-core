@@ -33,8 +33,9 @@ export class PricingPreviewController {
   ) {}
 
   @ApiOperation({
-    summary:
-      'Preview a rounding step on real services: a surcharge row each and a -15% promotion row rounded down',
+    summary: 'Preview a rounding step',
+    description:
+      'Shown on real services: a surcharge row for each and a -15% promotion row rounded down.',
   })
   @ApiOkResponse({ type: ApiResponse(RoundingPreviewResponseDto) })
   @Permissions(Read(Claim.PRICING))

@@ -60,8 +60,9 @@ export class AdminSubscriptionsController {
   @Get()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary:
-      'Search subscriptions by state, plan, country, dates, open request, limits, brand name or owner email',
+    summary: 'Search subscriptions',
+    description:
+      'By state, plan, country, dates, open request, limits, brand name or owner email.',
   })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionsResponseDto) })
   async search(
@@ -80,8 +81,9 @@ export class AdminSubscriptionsController {
 
   @Post('extend-trials')
   @ApiOperation({
-    summary:
-      'Extend trials of never-paid subscriptions (TRIAL, PAST_DUE, EXPIRED) to a date; dryRun only counts them',
+    summary: 'Extend several trials',
+    description:
+      'Trials of never-paid subscriptions (TRIAL, PAST_DUE, EXPIRED), to a date. dryRun only counts them.',
   })
   @ApiOkResponse({ type: ApiResponse(ExtendTrialsResponseDto) })
   async extendTrials(
@@ -96,7 +98,10 @@ export class AdminSubscriptionsController {
 
   @Get(':brandId')
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Subscription, usage, latest payments and events' })
+  @ApiOperation({
+    summary: 'Get the subscription details of a brand',
+    description: 'With usage, latest payments and events.',
+  })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
   @ApiNotFoundResponse({ description: 'Subscription not found' })
   async findOne(
@@ -107,8 +112,8 @@ export class AdminSubscriptionsController {
 
   @Post(':brandId/start')
   @ApiOperation({
-    summary:
-      'Start a trial for a brand that has no subscription (e.g. a seeded one)',
+    summary: 'Start a trial',
+    description: 'For a brand that has no subscription (e.g. a seeded one).',
   })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
   @ApiNotFoundResponse({ description: 'Brand not found' })
@@ -122,7 +127,10 @@ export class AdminSubscriptionsController {
   }
 
   @Post(':brandId/extend-trial')
-  @ApiOperation({ summary: 'Extend the trial by days' })
+  @ApiOperation({
+    summary: 'Extend a trial',
+    description: 'By days.',
+  })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
   @ApiNotFoundResponse({ description: 'Subscription not found' })
   async extendTrial(
@@ -135,8 +143,9 @@ export class AdminSubscriptionsController {
 
   @Post(':brandId/extend')
   @ApiOperation({
-    summary:
-      'Extend access without payment (days or until a date); recorded as a COMPLIMENTARY payment',
+    summary: 'Extend access without a payment',
+    description:
+      'By days or until a date. Recorded as a COMPLIMENTARY payment.',
   })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
   @ApiNotFoundResponse({ description: 'Subscription not found' })
@@ -154,8 +163,8 @@ export class AdminSubscriptionsController {
 
   @Post(':brandId/payments')
   @ApiOperation({
-    summary:
-      'Record a payment received outside the request flow; applied at once',
+    summary: 'Record a payment',
+    description: 'Received outside the request flow; applied at once.',
   })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
   @ApiNotFoundResponse({ description: 'Subscription or plan not found' })
@@ -170,8 +179,9 @@ export class AdminSubscriptionsController {
 
   @Put(':brandId/plan')
   @ApiOperation({
-    summary:
-      'Assign a plan and custom terms; null clears a custom value. A plan change cancels the open request',
+    summary: 'Assign a plan and custom terms',
+    description:
+      'null clears a custom value. A plan change cancels the open request.',
   })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
   @ApiNotFoundResponse({ description: 'Subscription or plan not found' })
@@ -185,7 +195,7 @@ export class AdminSubscriptionsController {
   }
 
   @Put(':brandId/country')
-  @ApiOperation({ summary: 'Change the pricing country of the subscription' })
+  @ApiOperation({ summary: 'Change the pricing country of a subscription' })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
   @ApiNotFoundResponse({ description: 'Subscription not found' })
   async changeCountry(
@@ -199,7 +209,10 @@ export class AdminSubscriptionsController {
   }
 
   @Post(':brandId/suspend')
-  @ApiOperation({ summary: 'Suspend the brand manually (SUSPENDED)' })
+  @ApiOperation({
+    summary: 'Suspend a brand',
+    description: 'Manual suspension (SUSPENDED).',
+  })
   @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
   @ApiNotFoundResponse({ description: 'Subscription not found' })
   async suspend(

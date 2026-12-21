@@ -39,7 +39,7 @@ export class StaffReportController {
   ) {}
 
   @ApiOperation({
-    summary: 'Staff report of the location over a period',
+    summary: 'Get the staff report',
     description:
       'tiles: occupancy, repeat clients, new clients, rating and cancel/no-show share. rows: one per master with revenue, visits, load, clients, cancellations and rating. totals: the salon line; revenue is the rows plus the part that belongs to no master. weeklyLoad: occupancy by week per master and for the salon. revenueMix: the top services and product sales of each master. A visit with several masters counts for each of them. With compareWithPrevious=false the previous values are null.',
   })
@@ -59,9 +59,9 @@ export class StaffReportController {
   }
 
   @ApiOperation({
-    summary: 'Staff report of the location over a period as xlsx',
+    summary: 'Export the staff report as XLSX',
     description:
-      'One sheet "Отчёт" with the blocks of the screen: period, headline numbers, the masters with the total, occupancy by week and what makes the revenue of each master. With compareWithPrevious=false the previous period columns are left out.',
+      'One sheet with the blocks of the screen: period, headline numbers, the masters with the total, occupancy by week and what makes the revenue of each master. With compareWithPrevious=false the previous period columns are left out.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'xlsx analitika-mastera-<from>-<to>.xlsx' })

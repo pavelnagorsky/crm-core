@@ -8,7 +8,7 @@ export class AbonementOperationDto extends AbonementDto {
   @ApiProperty({
     type: () => ReleasedAbonementBookingDto,
     isArray: true,
-    description: 'Freeze: bookings on its days; transfer and «Вернуть»: all future ones; empty for the rest.',
+    description: 'Freeze: bookings on its days; transfer and refund: all future ones; empty for the rest.',
   })
   releasedBookings: ReleasedAbonementBookingDto[];
 

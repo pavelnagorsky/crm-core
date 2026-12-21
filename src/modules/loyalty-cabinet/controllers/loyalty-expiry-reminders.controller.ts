@@ -38,7 +38,7 @@ export class LoyaltyExpiryRemindersController {
   constructor(private readonly reminders: LoyaltyExpiryRemindersService) {}
 
   @ApiOperation({
-    summary: 'Remind clients that their certificates and abonements end soon',
+    summary: 'Remind clients about expiring certificates and abonements',
     description:
       'One account or many (certificates and abonements together, 1 to 200). Each client gets the message of the automatic expiring notice by SMS. A manual reminder is always sent; the answer lists the accounts it reached (done) and the ones it skipped with a reason. A repeat with the same Idempotency-Key returns the first answer and sends nothing.',
   })

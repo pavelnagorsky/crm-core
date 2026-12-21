@@ -40,12 +40,12 @@ export class PublicPromotionDto {
   })
   conditions: string[];
 
-  @ApiProperty({ type: String, example: 'Скидка 5 BYN' })
+  @ApiProperty({ type: String, example: '5 BYN off' })
   sizeText: string;
 
   @ApiProperty({
     type: String,
-    example: 'на каждую услугу',
+    example: 'on every service',
     description: 'What the discount is taken from; continues sizeText.',
   })
   scopeText: string;

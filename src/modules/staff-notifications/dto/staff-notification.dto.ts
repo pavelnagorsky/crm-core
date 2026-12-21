@@ -69,8 +69,7 @@ export class StaffNotificationDto {
 
   @ApiProperty({
     type: Boolean,
-    description:
-      'The client did it: «Отменена клиентом», «Перенесена клиентом»',
+    description: 'The client did it: cancelled or moved by the client',
   })
   byClient: boolean;
 

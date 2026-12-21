@@ -39,7 +39,10 @@ export class FilesController {
   @Post('brands/:brandId/files')
   @Permissions(Write(Claim.FILE_BRAND))
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage() }))
-  @ApiOperation({ summary: 'Upload a brand file to Google Cloud Storage' })
+  @ApiOperation({
+    summary: 'Upload a brand file',
+    description: 'Stored in Google Cloud Storage.',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {

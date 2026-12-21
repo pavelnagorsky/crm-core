@@ -27,7 +27,7 @@ export class CreateBillingPlanDto {
   @MaxLength(50)
   code: string;
 
-  @ApiProperty({ example: 'Команда', maxLength: 100 })
+  @ApiProperty({ example: 'Team', maxLength: 100 })
   @TrimString()
   @IsString()
   @IsNotEmpty()

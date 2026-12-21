@@ -33,9 +33,9 @@ export class ClientHistoryController {
   constructor(private readonly history: ClientHistoryService) {}
 
   @ApiOperation({
-    summary: 'Bookings of a client in all active locations of the brand',
+    summary: 'List the bookings of a client',
     description:
-      'Totals count completed bookings only. The amount of a booking is its services plus the products sold in it',
+      'In all active locations of the brand. Totals count completed bookings only. The amount of a booking is its services plus the products sold in it',
   })
   @ApiOkResponse({ type: ApiResponse(ClientBookingHistoryResponseDto) })
   @ApiBadRequestResponse({ description: 'Invalid filter' })
@@ -61,9 +61,9 @@ export class ClientHistoryController {
   }
 
   @ApiOperation({
-    summary: 'Sales of a client: orders that are not a completed visit',
+    summary: 'List the sales of a client',
     description:
-      'A voided sale is listed with amount 0.00 and is left out of the totals',
+      'Orders that are not a completed visit. A voided sale is listed with amount 0.00 and is left out of the totals',
   })
   @ApiOkResponse({ type: ApiResponse(ClientSaleHistoryResponseDto) })
   @ApiBadRequestResponse({ description: 'Invalid filter' })
@@ -88,7 +88,10 @@ export class ClientHistoryController {
     );
   }
 
-  @ApiOperation({ summary: 'Products sold to a client, by order line' })
+  @ApiOperation({
+    summary: 'List the products sold to a client',
+    description: 'By order line.',
+  })
   @ApiOkResponse({ type: ApiResponse(ClientProductHistoryResponseDto) })
   @ApiBadRequestResponse({ description: 'Invalid filter' })
   @ApiNotFoundResponse({ description: 'Client not found' })
@@ -113,8 +116,8 @@ export class ClientHistoryController {
   }
 
   @ApiOperation({
-    summary: 'Payments and refunds of a client, voided records hidden',
-    description: 'Totals are payments minus refunds',
+    summary: 'List the payments and refunds of a client',
+    description: 'Voided records are hidden. Totals are payments minus refunds',
   })
   @ApiOkResponse({ type: ApiResponse(ClientPaymentHistoryResponseDto) })
   @ApiBadRequestResponse({ description: 'Invalid filter' })
@@ -140,8 +143,9 @@ export class ClientHistoryController {
   }
 
   @ApiOperation({
-    summary:
-      'Row counts of the four lists without filters and the locations that have any',
+    summary: 'Get the history summary of a client',
+    description:
+      'Row counts of the four history lists without filters and the locations that have any.',
   })
   @ApiOkResponse({ type: ApiResponse(ClientHistorySummaryResponseDto) })
   @ApiNotFoundResponse({ description: 'Client not found' })

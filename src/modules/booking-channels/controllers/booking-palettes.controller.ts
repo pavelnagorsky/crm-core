@@ -10,7 +10,10 @@ import { BookingPaletteCatalogDto } from '../dto/booking-palette-catalog.dto.js'
 export class BookingPalettesController {
   @Auth()
   @Get('palettes')
-  @ApiOperation({ summary: 'Get the shared booking form palette catalog' })
+  @ApiOperation({
+    summary: 'List booking form palettes',
+    description: 'The shared palette catalog of the booking form.',
+  })
   @ApiOkResponse({ type: ApiResponse(BookingPaletteCatalogDto) })
   async palettes(): Promise<BaseResponseDto<BookingPaletteCatalogDto>> {
     return BaseResponseDto.success(BookingPaletteCatalogDto.create());

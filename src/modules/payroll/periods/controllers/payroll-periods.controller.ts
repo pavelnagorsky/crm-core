@@ -79,7 +79,7 @@ export class PayrollPeriodsController {
   }
 
   @ApiOperation({
-    summary: 'Date ranges closed for new earnings',
+    summary: 'List date ranges closed for new earnings',
     description:
       'Approved and paid periods. A manual earning whose date falls inside one of these ranges is rejected.',
   })
@@ -96,7 +96,7 @@ export class PayrollPeriodsController {
   }
 
   @ApiOperation({
-    summary: 'Closed payroll periods for a change of a visit or a sale',
+    summary: 'List closed payroll periods for a visit or sale change',
     description:
       'Approved and paid periods that touch [from, to], for the warning before a change: a change of a visit or a sale of a day inside is not refused, its commission correction goes to the first open day with `correctsEarnedOn`. Readable by whoever edits visits, sales or certificates.',
   })
@@ -144,7 +144,7 @@ export class PayrollPeriodsController {
     );
   }
 
-  @ApiOperation({ summary: 'Get payroll period count per status' })
+  @ApiOperation({ summary: 'Get payroll period counts per status' })
   @ApiOkResponse({
     type: ApiResponseArray(PayrollPeriodStatusCountResponseDto),
   })
@@ -161,7 +161,7 @@ export class PayrollPeriodsController {
     );
   }
 
-  @ApiOperation({ summary: 'Get payroll period with results' })
+  @ApiOperation({ summary: 'Get a payroll period with its results' })
   @ApiOkResponse({ type: ApiResponse(PayrollPeriodResponseDto) })
   @ApiNotFoundResponse({ description: 'Payroll period not found' })
   @Permissions(Read(Claim.PAYROLL))
@@ -176,9 +176,9 @@ export class PayrollPeriodsController {
   }
 
   @ApiOperation({
-    summary: 'Earnings a calculated period does not count yet',
+    summary: 'List uncounted earnings of a payroll period',
     description:
-      'Rows of the period days written after its calculation (a visit changed, a manual earning), per staff member. Empty unless the period is CALCULATED. Recalculating counts them; approving moves them to the next open period as corrections (correctsEarnedOn = the day they were dated).',
+      'Earnings a calculated period does not count yet. Rows of the period days written after its calculation (a visit changed, a manual earning), per staff member. Empty unless the period is CALCULATED. Recalculating counts them; approving moves them to the next open period as corrections (correctsEarnedOn = the day they were dated).',
   })
   @ApiOkResponse({ type: ApiResponse(PayrollUncountedEarningsResponseDto) })
   @Permissions(Read(Claim.PAYROLL))
@@ -196,7 +196,10 @@ export class PayrollPeriodsController {
     );
   }
 
-  @ApiOperation({ summary: 'Payroll report: vedomost + payslips' })
+  @ApiOperation({
+    summary: 'Get the payroll report',
+    description: 'The payment statement and the payslips.',
+  })
   @ApiOkResponse({ type: ApiResponse(PayrollReportResponseDto) })
   @Permissions(Read(Claim.PAYROLL))
   @Get('periods/:id/report')
@@ -209,7 +212,7 @@ export class PayrollPeriodsController {
     return BaseResponseDto.success(await this.reports.build(id));
   }
 
-  @ApiOperation({ summary: 'List earnings attached to a payroll period' })
+  @ApiOperation({ summary: 'List the earnings of a payroll period' })
   @ApiOkResponse({ type: ApiResponse(StaffEarningSearchResponseDto) })
   @Permissions(Read(Claim.PAYROLL))
   @Get('periods/:id/earnings')
@@ -231,7 +234,7 @@ export class PayrollPeriodsController {
     );
   }
 
-  @ApiOperation({ summary: 'Export payment vedomost as XLSX' })
+  @ApiOperation({ summary: 'Export the payment statement as XLSX' })
   @ApiProduces(XlsxUtils.mimeType)
   @Permissions(Read(Claim.PAYROLL_EXPORT))
   @Get('periods/:id/export/vedomost')
@@ -273,7 +276,10 @@ export class PayrollPeriodsController {
     return new StreamableFile(stream, { type: XlsxUtils.mimeType });
   }
 
-  @ApiOperation({ summary: 'Calculate or recalculate a payroll period' })
+  @ApiOperation({
+    summary: 'Calculate a payroll period',
+    description: 'Calculates or recalculates the period.',
+  })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.PAYROLL))
   @Post('periods/:id/calculate')
@@ -293,9 +299,9 @@ export class PayrollPeriodsController {
   }
 
   @ApiOperation({
-    summary: 'Approve a calculated payroll period',
+    summary: 'Approve a payroll period',
     description:
-      'Approves what was calculated. Earnings of the period days written after the calculation (see uncounted-earnings) move to the next open period as corrections, so the approved period equals its payslips. 409 PAYROLL_SYNC_PENDING while commissions of the location are still being written; events the payroll sync gave up do not block (see sync-failures).',
+      'Only a calculated period can be approved. Approves what was calculated. Earnings of the period days written after the calculation (see uncounted-earnings) move to the next open period as corrections, so the approved period equals its payslips. 409 PAYROLL_SYNC_PENDING while commissions of the location are still being written; events the payroll sync gave up do not block (see sync-failures).',
   })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.PAYROLL))
@@ -315,7 +321,10 @@ export class PayrollPeriodsController {
     return BaseResponseDto.success({ id: updated.id });
   }
 
-  @ApiOperation({ summary: 'Mark an approved payroll period as paid' })
+  @ApiOperation({
+    summary: 'Mark a payroll period as paid',
+    description: 'Only an approved period can be paid.',
+  })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.PAYROLL))
   @Post('periods/:id/pay')
@@ -334,7 +343,10 @@ export class PayrollPeriodsController {
     return BaseResponseDto.success({ id: updated.id });
   }
 
-  @ApiOperation({ summary: 'Delete a draft or calculated payroll period' })
+  @ApiOperation({
+    summary: 'Delete a payroll period',
+    description: 'Only a draft or calculated period can be deleted.',
+  })
   @ApiNoContentResponse()
   @Permissions(Write(Claim.PAYROLL))
   @Delete('periods/:id')
@@ -353,9 +365,9 @@ export class PayrollPeriodsController {
   }
 
   @ApiOperation({
-    summary: 'Add a post-approval correction; it lands in the next open period',
+    summary: 'Add a payroll correction',
     description:
-      'idempotencyKey: a retry with the same key and values returns the first correction; the key with other values: 409 STAFF_EARNING_IDEMPOTENCY_CONFLICT.',
+      'Made after the approval; it lands in the next open period. idempotencyKey: a retry with the same key and values returns the first correction; the key with other values: 409 STAFF_EARNING_IDEMPOTENCY_CONFLICT.',
   })
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.PAYROLL))

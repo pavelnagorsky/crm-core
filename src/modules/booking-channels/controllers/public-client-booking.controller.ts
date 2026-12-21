@@ -55,7 +55,10 @@ export class PublicClientBookingController {
     private readonly clients: ClientsService,
   ) {}
 
-  @ApiOperation({ summary: 'Get booking info via client management token' })
+  @ApiOperation({
+    summary: 'Get own booking',
+    description: 'By the client management token.',
+  })
   @ApiOkResponse({ type: ApiResponse(ClientBookingResponseDto) })
   @Get()
   @Header('Cache-Control', 'no-store')
@@ -66,8 +69,9 @@ export class PublicClientBookingController {
   }
 
   @ApiOperation({
-    summary:
-      'Create or edit the review of this visit; one review per booking, no deletion',
+    summary: 'Save the review of own visit',
+    description:
+      'Creates or edits the review. One review per booking, no deletion.',
   })
   @ApiForbiddenResponse({
     description:
@@ -88,7 +92,10 @@ export class PublicClientBookingController {
     );
   }
 
-  @ApiOperation({ summary: 'Cancel booking via client management token' })
+  @ApiOperation({
+    summary: 'Cancel own booking',
+    description: 'By the client management token.',
+  })
   @ApiForbiddenResponse({
     description:
       'BOOKING_CLIENT_ACTION_UNAVAILABLE: only upcoming pending or confirmed bookings can be cancelled',
@@ -110,10 +117,9 @@ export class PublicClientBookingController {
   }
 
   @ApiOperation({
-    summary:
-      'Get available times for moving this booking, keeping its staff and services',
+    summary: 'List available times for moving own booking',
     description:
-      'Each time has the price the booking would have there (docs/pricing-stage5-api.md): its services, staff and custom prices at that start, its client, promo code and channel, promotions by the day the booking was made, lead time from now. Send price as expectedTotal of the reschedule. staffIds are the staff of the booking items. A booking that cannot be priced any more (a service deactivated or the bundle edited) shows its current total at every time, without listPrice and promotionId, and moves at its prices.',
+      'The booking keeps its staff and services. Each time has the price the booking would have there (docs/pricing-stage5-api.md): its services, staff and custom prices at that start, its client, promo code and channel, promotions by the day the booking was made, lead time from now. Send price as expectedTotal of the reschedule. staffIds are the staff of the booking items. A booking that cannot be priced any more (a service deactivated or the bundle edited) shows its current total at every time, without listPrice and promotionId, and moves at its prices.',
   })
   @ApiBadRequestResponse({
     description: 'Invalid date range or range longer than 62 days',
@@ -140,9 +146,9 @@ export class PublicClientBookingController {
   }
 
   @ApiOperation({
-    summary: 'Group sessions this booking can move to, by day',
+    summary: 'List group sessions own booking can move to',
     description:
-      'Sessions of the same service with seats for the whole booking (partySize), and the session it is in now. Each has the price the booking would have there.',
+      'Sessions by day. Sessions of the same service with seats for the whole booking (partySize), and the session it is in now. Each has the price the booking would have there.',
   })
   @ApiBadRequestResponse({ description: 'Invalid date range' })
   @ApiForbiddenResponse({
@@ -167,10 +173,9 @@ export class PublicClientBookingController {
   }
 
   @ApiOperation({
-    summary:
-      'Reschedule this booking, keeping its staff, services and duration; the price is recalculated for the new time',
+    summary: 'Reschedule own booking',
     description:
-      'The price follows the new time both ways, by the rules of available-slots (docs/pricing-stage5-api.md). expectedTotal is the price of the chosen slot. A booking in a group session moves with groupSessionId instead of startAt.',
+      'The booking keeps its staff, services and duration; the price is recalculated for the new time. The price follows the new time both ways, by the rules of available-slots (docs/pricing-stage5-api.md). expectedTotal is the price of the chosen slot. A booking in a group session moves with groupSessionId instead of startAt.',
   })
   @ApiBadRequestResponse({
     description: 'Invalid local datetime or expectedTotal',
@@ -195,7 +200,10 @@ export class PublicClientBookingController {
     return BaseResponseDto.success(await this.view.build(updated));
   }
 
-  @ApiOperation({ summary: 'The client opts out of mailings of the brand' })
+  @ApiOperation({
+    summary: 'Opt out of the mailings of a brand',
+    description: 'For the client of the booking.',
+  })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'The booking has no client' })
   @Post('mailings-opt-out')
@@ -206,7 +214,10 @@ export class PublicClientBookingController {
     await this.setMailingsOptOut(booking, true);
   }
 
-  @ApiOperation({ summary: 'The client allows mailings of the brand again' })
+  @ApiOperation({
+    summary: 'Opt back in to the mailings of a brand',
+    description: 'For the client of the booking.',
+  })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'The booking has no client' })
   @Delete('mailings-opt-out')

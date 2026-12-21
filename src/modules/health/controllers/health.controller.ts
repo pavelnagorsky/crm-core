@@ -9,7 +9,10 @@ import { HealthResponseDto } from '../dto/health-response.dto.js';
 @Controller('health')
 @SkipRateLimit()
 export class HealthController {
-  @ApiOperation({ summary: 'Liveness probe' })
+  @ApiOperation({
+    summary: 'Check that the service is alive',
+    description: 'Liveness probe.',
+  })
   @ApiOkResponse({ type: ApiResponse(HealthResponseDto) })
   @Get()
   check(): BaseResponseDto<HealthResponseDto> {

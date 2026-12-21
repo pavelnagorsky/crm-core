@@ -22,9 +22,9 @@ export class PromotionOverlapDto {
 
   @ApiProperty({
     type: String,
-    example: 'Маникюр, пн 10:00',
+    example: 'Manicure, Mon 10:00',
     description:
-      'Where both promotions apply: the first common service («Все услуги» when both reach every service), then the weekday when either keeps to weekdays and the start time when either keeps to hours: «Маникюр», «Маникюр, пт», «Маникюр, пн 10:00».',
+      'Where both promotions apply: the first common service (the Russian text for "All services" when both reach every service), then the weekday when either keeps to weekdays and the start time when either keeps to hours: "Manicure", "Manicure, Fri", "Manicure, Mon 10:00", in Russian.',
   })
   example: string;
 

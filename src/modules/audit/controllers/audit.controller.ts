@@ -14,7 +14,7 @@ import { AuditService } from '../services/audit.service.js';
 export class AuditController {
   constructor(private readonly auditService: AuditService) {}
 
-  @ApiOperation({ summary: 'Get audit history for an entity' })
+  @ApiOperation({ summary: 'Get the brand audit history of an entity' })
   @ApiOkResponse({ type: ApiResponse(AuditHistoryResponseDto) })
   @Permissions(Read(Claim.AUDIT_BRAND))
   @Get('brands/:brandId/audit')
@@ -31,7 +31,7 @@ export class AuditController {
     );
   }
 
-  @ApiOperation({ summary: 'Get location audit history for an entity' })
+  @ApiOperation({ summary: 'Get the location audit history of an entity' })
   @ApiOkResponse({ type: ApiResponse(AuditHistoryResponseDto) })
   @Permissions(Read(Claim.AUDIT_LOCATION))
   @Get('locations/:locationId/audit')

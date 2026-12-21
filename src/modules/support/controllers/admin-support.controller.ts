@@ -44,8 +44,9 @@ export class AdminSupportController {
   @Get()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary:
-      'Search support requests, filter by status, paginate and sort; newest first by default',
+    summary: 'Search support requests',
+    description:
+      'Filter by status, paginate and sort. Newest first by default.',
   })
   @ApiOkResponse({ type: ApiResponse(SupportRequestSearchResponseDto) })
   async search(
@@ -65,7 +66,8 @@ export class AdminSupportController {
   @Get(':id')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'Get a support request with attachments and internal notes',
+    summary: 'Get a support request',
+    description: 'With attachments and internal notes.',
   })
   @ApiOkResponse({ type: ApiResponse(SupportRequestDetailsResponseDto) })
   @ApiNotFoundResponse({ description: 'Support request not found' })
@@ -81,8 +83,9 @@ export class AdminSupportController {
 
   @Patch(':id')
   @ApiOperation({
-    summary:
-      'Change status and/or replace internal notes; null clears notes; any status can be reopened. resolvedAt is set on RESOLVED and cleared on any other status',
+    summary: 'Update a support request',
+    description:
+      'Changes the status and/or replaces the internal notes; null clears the notes. Any status can be reopened. resolvedAt is set on RESOLVED and cleared on any other status.',
   })
   @ApiOkResponse({ type: ApiResponse(SupportRequestResponseDto) })
   @ApiNotFoundResponse({ description: 'Support request not found' })
@@ -100,8 +103,8 @@ export class AdminSupportController {
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
-    summary:
-      'Permanently delete a support request together with its attachments',
+    summary: 'Delete a support request',
+    description: 'Permanent, together with its attachments.',
   })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'Support request not found' })

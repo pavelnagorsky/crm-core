@@ -14,7 +14,7 @@ export class ClientAbonementsController {
   constructor(private readonly reads: AbonementReadService) {}
 
   @ApiOperation({
-    summary: 'Abonements of a client',
+    summary: 'List the abonements of a client',
     description:
       'All statuses: ACTIVE first by last day (a term not started by the latest day it can end), then the rest by sale, newest first. For the client card and the booking window.',
   })

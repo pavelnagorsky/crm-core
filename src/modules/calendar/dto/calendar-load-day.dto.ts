@@ -29,7 +29,7 @@ export class CalendarLoadDayDto {
   @ApiProperty({
     type: Number,
     description:
-      'Seats taken: «41 место из 66». More than `seats` when staff went over the limit',
+      'Seats taken, e.g. 41 of 66. More than `seats` when staff went over the limit',
   })
   seatsTaken: number;
 

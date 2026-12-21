@@ -39,7 +39,7 @@ export class BookingsReportController {
   ) {}
 
   @ApiOperation({
-    summary: 'Bookings report of the location over a period',
+    summary: 'Get the bookings report',
     description:
       'tiles: bookings, completed, cancelled, no-shows and the money lost, each with the previous period. daily: bookings by status per bucket of visit time. channels: bookings by the time they were made (booking page, widget, administrator, master). leadTime: how far ahead visits are booked. cancellations: who cancelled and how many late. noShowClients: up to 5 clients with the most no-shows. With compareWithPrevious=false the previous values are null.',
   })
@@ -59,9 +59,9 @@ export class BookingsReportController {
   }
 
   @ApiOperation({
-    summary: 'Bookings report of the location over a period as xlsx',
+    summary: 'Export the bookings report as XLSX',
     description:
-      'One sheet "Отчёт" with the blocks of the screen: period, headline numbers, bookings by day, channels, lead time, cancellations and the clients who miss visits most. With compareWithPrevious=false the previous period columns are left out.',
+      'One sheet with the blocks of the screen: period, headline numbers, bookings by day, channels, lead time, cancellations and the clients who miss visits most. With compareWithPrevious=false the previous period columns are left out.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'xlsx analitika-zapisi-<from>-<to>.xlsx' })

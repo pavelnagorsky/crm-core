@@ -39,7 +39,7 @@ export class SourcesReportController {
   ) {}
 
   @ApiOperation({
-    summary: 'Booking sources report of the location over a period',
+    summary: 'Get the booking sources report',
     description:
       'tiles: views, online bookings, visits that came, new clients and online revenue. funnel: from the page view to the visit; the select steps have no count until the page reports them. sources: one row per source by revenue; conversionPct is null when there are fewer views than bookings. Bookings are counted by when they were made. With compareWithPrevious=false the previous values are null.',
   })
@@ -59,9 +59,9 @@ export class SourcesReportController {
   }
 
   @ApiOperation({
-    summary: 'Traffic sources report of the location over a period as xlsx',
+    summary: 'Export the booking sources report as XLSX',
     description:
-      'One sheet "Отчёт" with the blocks of the screen: period, headline numbers, the funnel, sources with the total and the bookings without a tag. With compareWithPrevious=false the previous period columns are left out.',
+      'One sheet with the blocks of the screen: period, headline numbers, the funnel, sources with the total and the bookings without a tag. With compareWithPrevious=false the previous period columns are left out.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'xlsx analitika-istochniki-<from>-<to>.xlsx' })

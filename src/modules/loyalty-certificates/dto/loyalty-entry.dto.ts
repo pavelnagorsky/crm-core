@@ -59,7 +59,7 @@ export class LoyaltyEntryDto {
   @ApiProperty({ type: String, format: 'date-time' })
   occurredAt: Date;
 
-  @ApiProperty({ type: String, description: '«Автоматически» for the expiry job.' })
+  @ApiProperty({ type: String, description: '"Automatically" in Russian for the expiry job.' })
   createdByName: string;
 
   @ApiProperty({ type: String, nullable: true })

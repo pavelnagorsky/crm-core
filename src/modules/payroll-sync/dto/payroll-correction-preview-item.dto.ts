@@ -8,7 +8,7 @@ export class PayrollCorrectionPreviewItemDto {
   @ApiProperty({ type: String, format: 'uuid' })
   staffId: string;
 
-  @ApiProperty({ example: 'Анна' })
+  @ApiProperty({ example: 'Anna' })
   staffName: string;
 
   @ApiSignedAmount({

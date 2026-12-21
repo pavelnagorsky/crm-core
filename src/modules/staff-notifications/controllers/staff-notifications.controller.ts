@@ -45,7 +45,8 @@ export class StaffNotificationsController {
   ) {}
 
   @ApiOperation({
-    summary: 'Notifications of the current user in the location, newest first',
+    summary: 'List own notifications in a location',
+    description: 'Newest first.',
   })
   @ApiOkResponse({ type: ApiResponse(StaffNotificationListDto) })
   @ApiBadRequestResponse({ description: 'Invalid cursor' })
@@ -66,8 +67,9 @@ export class StaffNotificationsController {
   }
 
   @ApiOperation({
-    summary:
-      'Unread notifications per location where the user has any access: `count` of the location, `total` with the rows of its brand; locations without unread are absent',
+    summary: 'Get unread notification counts',
+    description:
+      'Per location where the user has any access: `count` of the location, `total` with the rows of its brand. Locations without unread are absent.',
   })
   @ApiOkResponse({ type: ApiResponse(StaffNotificationUnreadDto) })
   @Auth()
@@ -87,7 +89,10 @@ export class StaffNotificationsController {
     );
   }
 
-  @ApiOperation({ summary: 'Mark a notification read; repeating is fine' })
+  @ApiOperation({
+    summary: 'Mark a notification as read',
+    description: 'Safe to repeat.',
+  })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({
     description:
@@ -107,8 +112,9 @@ export class StaffNotificationsController {
   }
 
   @ApiOperation({
-    summary:
-      'Mark read every notification of the user in the location delivered up to `before`',
+    summary: 'Mark all notifications as read',
+    description:
+      'Notifications of the user in the location delivered up to `before`.',
   })
   @ApiNoContentResponse()
   @Auth()
@@ -124,7 +130,7 @@ export class StaffNotificationsController {
     await this.feed.markAllRead(token.sub, locationId, new Date(dto.before));
   }
 
-  @ApiOperation({ summary: 'Own notification settings in the location' })
+  @ApiOperation({ summary: 'Get own notification settings in a location' })
   @ApiOkResponse({ type: ApiResponse(StaffNotificationSettingsDto) })
   @Auth()
   @ApiForbiddenResponse({ description: 'No access in the location' })
@@ -141,7 +147,7 @@ export class StaffNotificationsController {
     );
   }
 
-  @ApiOperation({ summary: 'Save own notification settings in the location' })
+  @ApiOperation({ summary: 'Save own notification settings in a location' })
   @ApiOkResponse({ type: ApiResponse(StaffNotificationSettingsDto) })
   @ApiBadRequestResponse({
     description:

@@ -320,7 +320,7 @@ export class UpdateBookingDto {
   @ApiProperty({
     required: false,
     description:
-      'With inventory:write: stock missing for the products of confirmProductItemIds is received as an adjustment «Найден при продаже» at the current average cost, in the same transaction. Ignored without the right (409 INVENTORY_INSUFFICIENT_STOCK { lines }).',
+      'With inventory:write: stock missing for the products of confirmProductItemIds is received as an adjustment (found during a sale) at the current average cost, in the same transaction. Ignored without the right (409 INVENTORY_INSUFFICIENT_STOCK { lines }).',
   })
   @IsOptional()
   @IsBoolean()

@@ -14,9 +14,9 @@ export class LocationAbonementTemplatesController {
   constructor(private readonly templates: AbonementTemplatesService) {}
 
   @ApiOperation({
-    summary: 'Abonement templates a location sells',
+    summary: 'List abonement templates on sale at a location',
     description:
-      'For «Новая продажа»: onSale = true with an active service in at least one location of the brand. Any location of the brand sells them; visit prices are the ones of this location.',
+      'For the new sale form: onSale = true with an active service in at least one location of the brand. Any location of the brand sells them; visit prices are the ones of this location.',
   })
   @ApiOkResponse({ type: ApiResponseArray(AbonementTemplateDto) })
   @Permissions(Write(Claim.ORDER))

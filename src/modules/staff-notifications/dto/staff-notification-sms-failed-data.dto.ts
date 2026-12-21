@@ -9,7 +9,7 @@ export class StaffNotificationSmsFailedDataDto {
   @ApiProperty({ enum: SmsMessageKind, enumName: 'SmsMessageKind' })
   smsKind: SmsMessageKind;
 
-  @ApiProperty({ type: String, nullable: true, example: 'Анна К.' })
+  @ApiProperty({ type: String, nullable: true, example: 'Anna K.' })
   clientName: string | null;
 
   @ApiProperty({ type: String, nullable: true })

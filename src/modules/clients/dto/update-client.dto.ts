@@ -81,7 +81,7 @@ export class UpdateClientDto {
     required: false,
     nullable: true,
     description:
-      'Source detail ("Уточнение"). Omit to keep (unless the source changes), null to clear. Needs a source (400 TRAFFIC_SOURCE_DETAIL_WITHOUT_SOURCE).',
+      'Source detail. Omit to keep (unless the source changes), null to clear. Needs a source (400 TRAFFIC_SOURCE_DETAIL_WITHOUT_SOURCE).',
   })
   @IsOptional()
   @IsString()
@@ -124,7 +124,7 @@ export class UpdateClientDto {
     required: false,
     nullable: true,
     description:
-      '«Кто порекомендовал»: another client of the brand, only with acquisitionSource REFERRAL; another source clears it (docs/loyalty-stage2-api.md, section 7). Omit to keep, null to clear. 400 REFERRAL_INVALID with reason SELF, OTHER_BRAND or SOURCE.',
+      'Who referred the client: another client of the brand, only with acquisitionSource REFERRAL; another source clears it (docs/loyalty-stage2-api.md, section 7). Omit to keep, null to clear. 400 REFERRAL_INVALID with reason SELF, OTHER_BRAND or SOURCE.',
   })
   @IsOptional()
   @IsUUID()

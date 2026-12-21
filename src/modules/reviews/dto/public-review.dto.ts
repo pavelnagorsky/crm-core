@@ -15,7 +15,7 @@ export class PublicReviewDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    description: 'First name and last-name initial, e.g. "Анна К."',
+    description: 'First name and last-name initial, e.g. "Anna K."',
   })
   authorName: string | null;
 

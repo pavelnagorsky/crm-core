@@ -25,9 +25,9 @@ export class BookingLinkController {
 
   @ApiOperation({
     summary:
-      'Open the short link from an SMS: a management token of its booking',
+      'Open a booking short link',
     description:
-      'code: 7 characters [0-9A-Za-z] from <domain>/v/<code>. Each call issues a new token',
+      'The short link from an SMS gives a management token of its booking. code: 7 characters [0-9A-Za-z] from <domain>/v/<code>. Each call issues a new token',
   })
   @ApiOkResponse({ type: ApiResponse(BookingLinkTokenResponseDto) })
   @ApiNotFoundResponse({
@@ -46,9 +46,9 @@ export class BookingLinkController {
   }
 
   @ApiOperation({
-    summary: 'The booking of a short link as an iCalendar file',
+    summary: 'Download a booking as an iCalendar file',
     description:
-      'One event in UTC: UID is the booking id, SEQUENCE follows its changes, so importing the file again updates the event. A cancelled booking has STATUS:CANCELLED',
+      'The booking of a short link. One event in UTC: UID is the booking id, SEQUENCE follows its changes, so importing the file again updates the event. A cancelled booking has STATUS:CANCELLED',
   })
   @ApiProduces('text/calendar')
   @ApiOkResponse({ description: 'iCalendar file', type: String })

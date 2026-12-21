@@ -6,13 +6,13 @@ export class StaffNotificationInvitationDataDto {
   @ApiProperty({ enum: [StaffNotificationKind.INVITATION_ACCEPTED] })
   kind: typeof StaffNotificationKind.INVITATION_ACCEPTED;
 
-  @ApiProperty({ type: String, example: 'Мария Иванова' })
+  @ApiProperty({ type: String, example: 'Maria Ivanova' })
   name: string;
 
   @ApiProperty({
     type: String,
     nullable: true,
-    example: 'Администратор',
+    example: 'Administrator',
     description: 'The role or access preset as people see it',
   })
   roleTitle: string | null;

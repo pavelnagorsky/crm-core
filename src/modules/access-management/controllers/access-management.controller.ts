@@ -19,6 +19,7 @@ import {
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiOkResponse,
+  ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
 import { BusinessRole } from '@prisma/client';
@@ -66,6 +67,7 @@ export class AccessManagementController {
     private readonly locations: LocationService,
   ) {}
 
+  @ApiOperation({ summary: 'Get the access of the current user' })
   @Auth()
   @Get('users/me/access')
   @ApiOkResponse({ type: ApiResponse(UserAccessResponseDto) })
@@ -83,6 +85,11 @@ export class AccessManagementController {
     );
   }
 
+  @ApiOperation({
+    summary: 'Get the access policy',
+    description:
+      'Permissions of the MANAGER and STAFF roles in the brand or the location: the default, the inherited and the effective value of each, with the access version.',
+  })
   @Permissions(Write(Claim.ACCESS_POLICY))
   @Get([
     'brands/:brandId/access/policies',
@@ -99,6 +106,11 @@ export class AccessManagementController {
     );
   }
 
+  @ApiOperation({
+    summary: 'Update the access policy',
+    description:
+      'Changes permissions of the roles in the brand or the location. expectedVersion is the access version; a stale one is 409 ACCESS_VERSION_CONFLICT.',
+  })
   @Auth()
   @Patch([
     'brands/:brandId/access/policies',
@@ -123,6 +135,11 @@ export class AccessManagementController {
     );
   }
 
+  @ApiOperation({
+    summary: 'Reset the access policy of a role',
+    description:
+      'Deletes the permission overrides of MANAGER or STAFF in the brand or the location. The If-Match header carries the access version; a stale one is 409 ACCESS_VERSION_CONFLICT.',
+  })
   @Auth()
   @Delete([
     'brands/:brandId/access/policies/:role/overrides',
@@ -147,6 +164,11 @@ export class AccessManagementController {
     );
   }
 
+  @ApiOperation({
+    summary: 'List access memberships',
+    description:
+      'Users with access to the brand or the location, with the access version. isExport=true returns all rows at once.',
+  })
   @Auth()
   @Get([
     'brands/:brandId/access/memberships',
@@ -189,6 +211,11 @@ export class AccessManagementController {
     );
   }
 
+  @ApiOperation({
+    summary: 'Change the role of a member',
+    description:
+      'The STAFF role is given only in a location and needs staffId, the staff card to link. expectedVersion is the access version; a stale one is 409 ACCESS_VERSION_CONFLICT.',
+  })
   @Auth()
   @Patch([
     'brands/:brandId/access/memberships/:membershipId',
@@ -214,6 +241,11 @@ export class AccessManagementController {
     return BaseResponseDto.success({ id: row.id });
   }
 
+  @ApiOperation({
+    summary: 'Revoke the access of a member',
+    description:
+      'In a location the staff card is also unlinked from the user. The If-Match header carries the access version; a stale one is 409 ACCESS_VERSION_CONFLICT.',
+  })
   @Auth()
   @Delete([
     'brands/:brandId/access/memberships/:membershipId',
@@ -239,6 +271,11 @@ export class AccessManagementController {
     );
   }
 
+  @ApiOperation({
+    summary: 'Create an access invitation',
+    description:
+      'Returns the link of the invitation; it is valid for 7 days. Each brand or location may have one grant; a STAFF grant needs locationId and staffId.',
+  })
   @Auth()
   @Post('brands/:brandId/access/invitations')
   @ApiCreatedResponse({ type: ApiResponse(AccessInvitationLinkDto) })
@@ -254,6 +291,7 @@ export class AccessManagementController {
     );
   }
 
+  @ApiOperation({ summary: 'List access invitations' })
   @Auth()
   @Get('brands/:brandId/access/invitations')
   @ApiOkResponse({ type: ApiResponse(AccessInvitationSearchResponseDto) })
@@ -277,6 +315,7 @@ export class AccessManagementController {
     );
   }
 
+  @ApiOperation({ summary: 'Get the link of an access invitation' })
   @Auth()
   @Get('brands/:brandId/access/invitations/:invitationId/link')
   @Header('Cache-Control', 'no-store')
@@ -293,6 +332,7 @@ export class AccessManagementController {
     );
   }
 
+  @ApiOperation({ summary: 'Send an access invitation by email' })
   @Auth()
   @Post('brands/:brandId/access/invitations/:invitationId/send-email')
   @HttpCode(HttpStatus.OK)
@@ -307,6 +347,7 @@ export class AccessManagementController {
     return BaseResponseDto.success({ id });
   }
 
+  @ApiOperation({ summary: 'Revoke an access invitation' })
   @Auth()
   @Delete('brands/:brandId/access/invitations/:invitationId')
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -319,6 +360,11 @@ export class AccessManagementController {
     await this.management.revoke(token, brandId, id);
   }
 
+  @ApiOperation({
+    summary: 'Preview an access invitation',
+    description:
+      'By the token of its link, without signing in: the brand, the roles and the expiry date. ACCESS_INVITATION_INVALID: 404 for an unknown token, 410 for a revoked, accepted or expired invitation.',
+  })
   @StrictRateLimit()
   @Post('access/invitations/preview')
   @HttpCode(HttpStatus.OK)
@@ -334,6 +380,11 @@ export class AccessManagementController {
     );
   }
 
+  @ApiOperation({
+    summary: 'Accept an access invitation',
+    description:
+      'Gives the current user the roles of the invitation. A repeat by the same user changes nothing.',
+  })
   @Auth()
   @StrictRateLimit()
   @Post('access/invitations/accept')
@@ -350,6 +401,11 @@ export class AccessManagementController {
     );
   }
 
+  @ApiOperation({
+    summary: 'Replace the owner of a brand',
+    description:
+      'Platform administrators only. The new user becomes the owner, the previous one loses the brand membership.',
+  })
   @Auth()
   @Post('admin/brands/:brandId/owner-replacement')
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })

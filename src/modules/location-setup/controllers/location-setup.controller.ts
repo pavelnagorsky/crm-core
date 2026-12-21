@@ -34,8 +34,9 @@ export class LocationSetupController {
   constructor(private readonly setup: LocationSetupService) {}
 
   @ApiOperation({
-    summary:
-      'Read the launch steps, the booking page readiness and recommendations',
+    summary: 'Get the setup state of a location',
+    description:
+      'The launch steps, the booking page readiness and recommendations.',
   })
   @ApiOkResponse({ type: ApiResponse(LocationSetupResponseDto) })
   @Permissions(Read(Claim.BOOKING))
@@ -56,7 +57,8 @@ export class LocationSetupController {
   }
 
   @ApiOperation({
-    summary: 'Dismiss a recommendation; a brand one for every location',
+    summary: 'Dismiss a setup recommendation',
+    description: 'A brand recommendation is dismissed for every location.',
   })
   @ApiParam({
     name: 'recommendation',
@@ -76,7 +78,7 @@ export class LocationSetupController {
     await this.setup.dismiss(locationId, recommendation, token.sub);
   }
 
-  @ApiOperation({ summary: 'Bring a dismissed recommendation back' })
+  @ApiOperation({ summary: 'Restore a dismissed setup recommendation' })
   @ApiParam({
     name: 'recommendation',
     enum: SetupRecommendation,

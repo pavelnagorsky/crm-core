@@ -75,7 +75,7 @@ export class ServiceWriteController {
     return BaseResponseDto.success({ id: service.id });
   }
 
-  @ApiOperation({ summary: 'Change service status' })
+  @ApiOperation({ summary: 'Change the status of a service' })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'Service not found' })
   @ApiConflictResponse({ description: 'Service already has this status' })

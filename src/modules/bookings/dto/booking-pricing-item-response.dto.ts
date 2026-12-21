@@ -145,7 +145,7 @@ export class BookingPricingItemResponseDto {
     nullable: true,
     required: false,
     description:
-      'Service lines only: the abonement that pays for the line (lineTotal 0, discountTotal = the whole price; titles «По абонементу «Name»», online «По абонементу»); null - the line goes at its price. Online only with X-Phone-Token of clientPhone',
+      'Service lines only: the abonement that pays for the line (lineTotal 0, discountTotal = the whole price; titles say "By the abonement" with its name, online without the name); null - the line goes at its price. Online only with X-Phone-Token of clientPhone',
   })
   abonement?: BookingLineAbonementDto | null;
 

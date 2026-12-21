@@ -26,7 +26,7 @@ export class SubscriptionPaymentDto {
   displayNumber: string;
 
   @ApiProperty({
-    example: 'Команда',
+    example: 'Team',
     description: 'Plan name at the moment of the request',
   })
   planName: string;

@@ -21,8 +21,9 @@ export class PublicFeedbackController {
   @Post()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary:
-      'Submit feedback without registration; name and at least one contact required',
+    summary: 'Submit feedback',
+    description:
+      'No registration needed. A name and at least one contact are required.',
   })
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
   @ApiBadRequestResponse({

@@ -45,7 +45,7 @@ export class ClientNotificationsController {
     private readonly tests: SmsTestService,
   ) {}
 
-  @ApiOperation({ summary: 'Client notifications of the location' })
+  @ApiOperation({ summary: 'Get the client notification settings' })
   @ApiOkResponse({ type: ApiResponse(ClientNotificationsDto) })
   @Permissions(Write(Claim.LOCATION_SETTINGS))
   @Get('client-notifications')
@@ -59,7 +59,7 @@ export class ClientNotificationsController {
     );
   }
 
-  @ApiOperation({ summary: 'Save client notifications of the location' })
+  @ApiOperation({ summary: 'Save the client notification settings' })
   @ApiOkResponse({ type: ApiResponse(ClientNotificationsDto) })
   @ApiBadRequestResponse({
     description:
@@ -78,7 +78,10 @@ export class ClientNotificationsController {
     );
   }
 
-  @ApiOperation({ summary: 'SMS log of the location, newest first' })
+  @ApiOperation({
+    summary: 'List the SMS log of a location',
+    description: 'Newest first.',
+  })
   @ApiOkResponse({ type: ApiResponse(SmsMessageSearchResponseDto) })
   @Permissions(Write(Claim.LOCATION_SETTINGS))
   @Get('sms-messages')
@@ -103,8 +106,9 @@ export class ClientNotificationsController {
   }
 
   @ApiOperation({
-    summary:
-      'Send a test SMS now, at any hour; the result is in the status of the message',
+    summary: 'Send a test SMS',
+    description:
+      'Sent now, at any hour. The result is in the status of the message.',
   })
   @ApiOkResponse({ type: ApiResponse(SmsMessageDto) })
   @ApiConflictResponse({

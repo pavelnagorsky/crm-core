@@ -12,7 +12,7 @@ export class OrderReturnPreviewDto {
   @ApiProperty({ type: () => OrderReturnPreviewItemDto, isArray: true })
   items: OrderReturnPreviewItemDto[];
 
-  @ApiPrice({ description: 'Σ lineTotal: "К возврату"' })
+  @ApiPrice({ description: 'Sum of lineTotal: the amount to return' })
   totalAmount: string;
 
   @ApiPrice({

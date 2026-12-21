@@ -18,7 +18,10 @@ import { MailingServiceIntervalsService } from '../services/mailing-service-inte
 export class MailingServiceIntervalsController {
   constructor(private readonly intervals: MailingServiceIntervalsService) {}
 
-  @ApiOperation({ summary: '«Напомнить о повторе» of the services of a location, in catalog order' })
+  @ApiOperation({
+    summary: 'List the repeat reminder intervals of services',
+    description: 'Services of a location, in catalog order.',
+  })
   @ApiOkResponse({ type: ApiResponse(MailingServiceIntervalsDto) })
   @ApiNotFoundResponse({ description: 'The location is not an active location of the brand' })
   @Permissions(Read(Claim.MAILING))
@@ -31,8 +34,9 @@ export class MailingServiceIntervalsController {
   }
 
   @ApiOperation({
-    summary: 'Set «Напомнить о повторе» of up to 500 services of a location',
-    description: 'One transaction; each changed service gets its own service.updated with the audit.',
+    summary: 'Save the repeat reminder intervals of services',
+    description:
+      'Up to 500 services of a location. One transaction; each changed service gets its own service.updated with the audit.',
   })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'The location or a service is not of the brand' })

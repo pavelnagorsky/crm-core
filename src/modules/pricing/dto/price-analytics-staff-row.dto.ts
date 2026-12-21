@@ -16,7 +16,7 @@ export class PriceAnalyticsStaffRowDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    description: 'null - "Без мастера".',
+    description: 'null - without a staff member.',
   })
   name: string | null;
 

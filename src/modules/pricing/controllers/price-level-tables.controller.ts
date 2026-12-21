@@ -43,7 +43,8 @@ export class PriceLevelTablesController {
   ) {}
 
   @ApiOperation({
-    summary: 'Services by category with their price on every non-default level',
+    summary: 'Get the price level matrix',
+    description: 'Services by category with their price on every non-default level.',
   })
   @ApiOkResponse({ type: ApiResponse(PriceLevelMatrixResponseDto) })
   @Permissions(Read(Claim.PRICING))
@@ -59,8 +60,8 @@ export class PriceLevelTablesController {
   }
 
   @ApiOperation({
-    summary:
-      'Personal prices of active staff next to the price their level gives',
+    summary: 'List personal prices',
+    description: 'Personal prices of active staff next to the price their level gives.',
   })
   @ApiOkResponse({ type: ApiResponseArray(PersonalPriceResponseDto) })
   @Permissions(Read(Claim.PRICING))
@@ -75,8 +76,8 @@ export class PriceLevelTablesController {
   }
 
   @ApiOperation({
-    summary:
-      'Preview filling a level from the base prices: the new price of each service',
+    summary: 'Preview filling a price level',
+    description: 'The new price of each service, counted from the base prices.',
   })
   @ApiOkResponse({ type: ApiResponse(PriceLevelFillPreviewResponseDto) })
   @ApiNotFoundResponse({ description: 'PRICE_LEVEL_NOT_FOUND' })
@@ -96,8 +97,8 @@ export class PriceLevelTablesController {
   }
 
   @ApiOperation({
-    summary:
-      'Fill a level from the base prices for the selected services; prices are recomputed',
+    summary: 'Fill a price level from the base prices',
+    description: 'For the selected services. The prices are recomputed on the server.',
   })
   @ApiOkResponse({ type: ApiResponse(PriceLevelFillResponseDto) })
   @ApiNotFoundResponse({ description: 'PRICE_LEVEL_NOT_FOUND' })

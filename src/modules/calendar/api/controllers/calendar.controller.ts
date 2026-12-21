@@ -65,8 +65,9 @@ export class CalendarController {
   // ─── Manual booking ──────────────────────────────────────────────────────────
 
   @ApiOperation({
-    summary:
-      'Get available slots for manual booking (owner / staff). Same free-time rules as the public list, without online-booking visibility, minimum notice, or the advance window. Without serviceIds, serviceId, bundleId and bookingId: starts where staffId (or anyone who performs services) is free for one booking step (slotIntervalMinutes); staffAssignments are not allowed then.',
+    summary: 'List available slots for a manual booking',
+    description:
+      'For the owner and staff. Same free-time rules as the public list, without online-booking visibility, minimum notice or the advance window. Without serviceIds, serviceId, bundleId and bookingId: starts where staffId (or anyone who performs services) is free for one booking step (slotIntervalMinutes); staffAssignments are not allowed then.',
   })
   @ApiOkResponse({ type: ApiResponseArray(AvailableSlotsDayDto) })
   @ApiNotFoundResponse({ description: 'Location or service not found' })
@@ -88,8 +89,9 @@ export class CalendarController {
   }
 
   @ApiOperation({
-    summary:
-      'Check whether a manual visit fits at a given start and why not: another booking, a block, no shift that day, or working hours. Same rules and selection parameters as manual available slots; without services only the start is checked, for one booking step',
+    summary: 'Check a start time for a manual booking',
+    description:
+      'Whether a manual visit fits at a given start and why not: another booking, a block, no shift that day, or working hours. Same rules and selection parameters as manual available slots; without services only the start is checked, for one booking step.',
   })
   @ApiOkResponse({ type: ApiResponse(SlotCheckResponseDto) })
   @ApiNotFoundResponse({
@@ -112,8 +114,9 @@ export class CalendarController {
   // ─── Owner ───────────────────────────────────────────────────────────────────
 
   @ApiOperation({
-    summary:
-      'Get calendar view for a date range. Blocks, bookings, and closed time in the business timezone. Recurring blocks are expanded onto each occurrence.',
+    summary: 'Get the calendar',
+    description:
+      'Blocks, bookings and closed time of a date range in the business timezone. Recurring blocks are expanded onto each occurrence.',
   })
   @ApiOkResponse({ type: ApiResponse(GetCalendarResponseDto) })
   @Permissions([Read(Claim.BOOKING), Read(Claim.BOOKING_OWN)])
@@ -132,8 +135,9 @@ export class CalendarController {
   }
 
   @ApiOperation({
-    summary:
-      'Get daily capacity and booking load after recurring blocks are removed. No-show visits do not count as busy time.',
+    summary: 'Get the calendar load',
+    description:
+      'Daily capacity and booking load after recurring blocks are removed. No-show visits do not count as busy time.',
   })
   @ApiOkResponse({ type: ApiResponse(CalendarLoadResponseDto) })
   @ApiBadRequestResponse({ description: 'Date range is longer than 62 days' })
@@ -160,9 +164,9 @@ export class CalendarController {
   }
 
   @ApiOperation({
-    summary: 'Visits inside a block before it is saved',
+    summary: 'List visits that conflict with a block',
     description:
-      'The block as the editor would save it. A repeat is checked 90 days from its start. Visits stay where they are: the editor warns about them. Up to 20 visits by start time; total counts them all.',
+      'Visits inside a block before it is saved. The block as the editor would save it. A repeat is checked 90 days from its start. Visits stay where they are: the editor warns about them. Up to 20 visits by start time; total counts them all.',
   })
   @ApiOkResponse({ type: ApiResponse(BlockConflictsResponseDto) })
   @Permissions(Write(Claim.CALENDAR_BLOCKS))
@@ -180,8 +184,9 @@ export class CalendarController {
   }
 
   @ApiOperation({
-    summary:
-      'Get one block series for the editor. eventId is the series id, not an occurrence.',
+    summary: 'Get a calendar block',
+    description:
+      'One block series for the editor. eventId is the series id, not an occurrence.',
   })
   @ApiOkResponse({ type: ApiResponse(CalendarEventResponseDto) })
   @ApiNotFoundResponse({ description: 'Calendar event not found' })
@@ -200,8 +205,9 @@ export class CalendarController {
   }
 
   @ApiOperation({
-    summary:
-      'Create a block. Pass staffIds to create one per staff member; omit for a business-wide block.',
+    summary: 'Create a calendar block',
+    description:
+      'Pass staffIds to create one per staff member; omit for a business-wide block.',
   })
   @ApiCreatedResponse({ type: ApiResponseArray(CalendarEventResponseDto) })
   @Permissions(Write(Claim.CALENDAR_BLOCKS))
@@ -222,8 +228,9 @@ export class CalendarController {
   }
 
   @ApiOperation({
-    summary:
-      'Move a block on the grid. Only the interval changes; title, notes, reason, and repeat stay as stored.',
+    summary: 'Move a calendar block',
+    description:
+      'For a move on the grid. Only the interval changes; title, notes, reason, and repeat stay as stored.',
   })
   @ApiOkResponse({ type: ApiResponse(CalendarEventResponseDto) })
   @ApiNotFoundResponse({ description: 'Calendar event not found' })
@@ -245,8 +252,9 @@ export class CalendarController {
   }
 
   @ApiOperation({
-    summary:
-      'Update a block. Use thisOnly=true to update only a single occurrence of a repeating block.',
+    summary: 'Update a calendar block',
+    description:
+      'Use thisOnly=true to update only a single occurrence of a repeating block.',
   })
   @ApiOkResponse({ type: ApiResponse(CalendarEventResponseDto) })
   @ApiNotFoundResponse({ description: 'Calendar event not found' })
@@ -268,8 +276,9 @@ export class CalendarController {
   }
 
   @ApiOperation({
-    summary:
-      'Delete a block. Use thisOnly=true to cancel only a single occurrence of a repeating block.',
+    summary: 'Delete a calendar block',
+    description:
+      'Use thisOnly=true to cancel only a single occurrence of a repeating block.',
   })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'Calendar event not found' })

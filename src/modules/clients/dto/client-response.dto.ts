@@ -102,7 +102,7 @@ export class ClientResponseDto {
   @ApiProperty({
     type: () => ClientReferrerDto,
     nullable: true,
-    description: '«Кто порекомендовал»; null - nobody',
+    description: 'Who referred the client; null - nobody',
   })
   referredBy: ClientReferrerDto | null;
 

@@ -10,13 +10,13 @@ export class GroupSessionParticipantDto extends BookingResponseDto {
 
   @ApiProperty({
     type: Boolean,
-    description: '«Постоянно»: booked for every session of the series',
+    description: 'Permanent member: booked for every session of the series',
   })
   permanent: boolean;
 
   @ApiProperty({
     type: Boolean,
-    description: '«из листа ожидания»: booked from the waitlist of the session',
+    description: 'Booked from the waitlist of the session',
   })
   fromWaitlist: boolean;
 

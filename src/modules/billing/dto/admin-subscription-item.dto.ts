@@ -110,7 +110,7 @@ export class AdminSubscriptionItemDto {
     format: 'date-time',
     nullable: true,
     description:
-      'Open owner request for the «Сеть» plan; closed by assigning a CUSTOM plan',
+      'Open owner request for the network plan; closed by assigning a CUSTOM plan',
   })
   customPlanRequestedAt: Date | null;
 

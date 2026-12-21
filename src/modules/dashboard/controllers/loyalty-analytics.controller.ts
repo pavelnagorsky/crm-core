@@ -21,9 +21,9 @@ export class LoyaltyAnalyticsController {
   constructor(private readonly analytics: LocationLoyaltyAnalyticsService) {}
 
   @ApiOperation({
-    summary: 'Gift certificates and abonements of the location over a period',
+    summary: 'Get the loyalty report',
     description:
-      'movement: certificates and abonements sold at this location, wherever they were redeemed (opening, sold, redeemed, expired, voided, closing), by kind and in total; abonements in money by value; redeemedHere: paid by certificates and visits taken from abonements at this location, whoever sold them. compareWithPrevious is ignored.',
+      'Gift certificates and abonements of the location over a period. movement: certificates and abonements sold at this location, wherever they were redeemed (opening, sold, redeemed, expired, voided, closing), by kind and in total; abonements in money by value; redeemedHere: paid by certificates and visits taken from abonements at this location, whoever sold them. compareWithPrevious is ignored.',
   })
   @ApiOkResponse({ type: ApiResponse(LoyaltyAnalyticsDto) })
   @ApiBadRequestResponse({
@@ -43,7 +43,7 @@ export class LoyaltyAnalyticsController {
   }
 
   @ApiOperation({
-    summary: 'Bonuses of the location over a period',
+    summary: 'Get the bonuses report',
     description:
       'earned: EARN net for the purchases of this location; spent: paid with bonuses at this location, net of reversals and refunds. compareWithPrevious is ignored.',
   })

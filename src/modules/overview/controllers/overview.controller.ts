@@ -20,7 +20,7 @@ export class OverviewController {
     private readonly locations: LocationService,
   ) {}
 
-  @ApiOperation({ summary: 'Read items that need attention today' })
+  @ApiOperation({ summary: 'List items that need attention today' })
   @ApiOkResponse({ type: ApiResponse(AttentionResponseDto) })
   @Permissions(Read(Claim.BOOKING))
   @Get('attention')

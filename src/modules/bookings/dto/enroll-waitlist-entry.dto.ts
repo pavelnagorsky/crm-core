@@ -7,7 +7,7 @@ export class EnrollWaitlistEntryDto {
     type: Boolean,
     required: false,
     description:
-      'Book over the seats, after «Записать сверх лимита»; without it 409 GROUP_SESSION_FULL',
+      'Book over the seats, after the staff member confirms going over the limit; without it 409 GROUP_SESSION_FULL',
   })
   @IsOptional()
   @IsBoolean()

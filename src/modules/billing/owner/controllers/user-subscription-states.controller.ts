@@ -19,7 +19,8 @@ export class UserSubscriptionStatesController {
   @Get('trial-eligibility')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary: 'Whether a new brand of the current user gets a free trial',
+    summary: 'Check the trial eligibility of the current user',
+    description: 'Whether a new brand of the current user gets a free trial.',
   })
   @ApiOkResponse({ type: ApiResponse(TrialEligibilityResponseDto) })
   async trialEligibility(
@@ -35,8 +36,9 @@ export class UserSubscriptionStatesController {
   @Get('subscription-states')
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary:
-      'Subscription state of every brand in the token, for banners and the block page; brands without a subscription are omitted',
+    summary: 'List the subscription states of own brands',
+    description:
+      'The state of every brand in the token, for banners and the block page. Brands without a subscription are omitted.',
   })
   @ApiOkResponse({ type: ApiResponseArray(SubscriptionStateItemDto) })
   async states(

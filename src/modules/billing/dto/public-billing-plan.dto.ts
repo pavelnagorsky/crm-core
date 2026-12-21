@@ -8,7 +8,7 @@ export class PublicBillingPlanDto {
   @ApiProperty({ example: 'team' })
   code: string;
 
-  @ApiProperty({ example: 'Команда' })
+  @ApiProperty({ example: 'Team' })
   name: string;
 
   @ApiProperty()

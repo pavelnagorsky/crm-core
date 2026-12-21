@@ -14,8 +14,8 @@ export class LocationCertificateTemplatesController {
   constructor(private readonly templates: CertificateTemplatesService) {}
 
   @ApiOperation({
-    summary: 'Gift certificate templates on sale at the location',
-    description: 'For «Новая продажа»: onSale = true and valid at this location.',
+    summary: 'List gift certificate templates on sale at a location',
+    description: 'For the new sale form: onSale = true and valid at this location.',
   })
   @ApiOkResponse({ type: ApiResponseArray(CertificateTemplateDto) })
   @Permissions(Write(Claim.ORDER))

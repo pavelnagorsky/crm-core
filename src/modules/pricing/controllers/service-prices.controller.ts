@@ -43,7 +43,8 @@ export class ServicePricesController {
   ) {}
 
   @ApiOperation({
-    summary: 'Prices of a service: base, by level and by staff member',
+    summary: 'Get the prices of a service',
+    description: 'Base prices, prices by level and by staff member.',
   })
   @ApiOkResponse({ type: ApiResponse(ServicePricesResponseDto) })
   @ApiNotFoundResponse({ description: 'Service not found' })
@@ -58,7 +59,8 @@ export class ServicePricesController {
   }
 
   @ApiOperation({
-    summary: 'Set the prices of non-default levels for a service',
+    summary: 'Set the level prices of a service',
+    description: 'Prices of the non-default levels.',
   })
   @ApiOkResponse({ type: ApiResponse(ServicePricesResponseDto) })
   @ApiNotFoundResponse({
@@ -83,7 +85,8 @@ export class ServicePricesController {
   }
 
   @ApiOperation({
-    summary: 'Set the personal prices of staff members for a service',
+    summary: 'Set the personal prices for a service',
+    description: 'Prices of individual staff members.',
   })
   @ApiOkResponse({ type: ApiResponse(ServicePricesResponseDto) })
   @ApiNotFoundResponse({ description: 'Service not found' })
@@ -105,7 +108,7 @@ export class ServicePricesController {
     return BaseResponseDto.success(ServicePricesResponseDto.fromView(view));
   }
 
-  @ApiOperation({ summary: 'Prices of a staff member for their services' })
+  @ApiOperation({ summary: 'Get the service prices of a staff member' })
   @ApiOkResponse({ type: ApiResponse(StaffServicePricesResponseDto) })
   @ApiNotFoundResponse({ description: 'Staff member not found' })
   @Permissions(Read(Claim.PRICING))
@@ -144,7 +147,7 @@ export class ServicePricesController {
   }
 
   @ApiOperation({
-    summary: 'Save the services and prices of a staff member in one go',
+    summary: 'Save the services and prices of a staff member',
     description:
       'Sets the full list of services, the price level and the personal prices of the member in one transaction with one audit event. services[].personalPrice absent keeps the price, null resets it. Sending personalPrice, or a price level other than the current one, also needs pricing:write.',
   })

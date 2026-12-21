@@ -24,9 +24,9 @@ export class ProductsReportController {
   ) {}
 
   @ApiOperation({
-    summary: 'Products sold at the location over a period',
+    summary: 'Get the products report',
     description:
-      'One row per product sold in the period, net of returns: quantity, revenue, profit (null while a line has no cost price), stock now and whether it has reached the reorder level. No comparison.',
+      'Products sold at the location over a period. One row per product sold in the period, net of returns: quantity, revenue, profit (null while a line has no cost price), stock now and whether it has reached the reorder level. No comparison.',
   })
   @ApiOkResponse({ type: ApiResponse(AnalyticsProductsDto) })
   @ApiBadRequestResponse({

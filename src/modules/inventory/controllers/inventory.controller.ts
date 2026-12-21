@@ -70,7 +70,7 @@ export class InventoryController {
     private readonly exports: InventoryExportService,
   ) {}
 
-  @ApiOperation({ summary: 'Search current inventory balances' })
+  @ApiOperation({ summary: 'Search inventory balances' })
   @ApiOkResponse({ type: ApiResponse(InventorySearchResponseDto) })
   @Permissions(Read(Claim.INVENTORY))
   @Get()
@@ -93,9 +93,9 @@ export class InventoryController {
   }
 
   @ApiOperation({
-    summary: 'Count sheet: every product of the location with its stock',
+    summary: 'Get the inventory count sheet',
     description:
-      'For "add all products" and "restock" in a document. Not paged, up to 2000 rows; more is 400 INVENTORY_COUNT_SHEET_TOO_LARGE.',
+      'Every product of the location with its stock. For "add all products" and "restock" in a document. Not paged, up to 2000 rows; more is 400 INVENTORY_COUNT_SHEET_TOO_LARGE.',
   })
   @ApiOkResponse({ type: ApiResponseArray(InventoryCountSheetItemDto) })
   @Permissions(Read(Claim.INVENTORY))
@@ -111,7 +111,7 @@ export class InventoryController {
     );
   }
 
-  @ApiOperation({ summary: 'Get inventory table counts' })
+  @ApiOperation({ summary: 'Get inventory counts' })
   @ApiOkResponse({ type: ApiResponse(InventoryCountsResponseDto) })
   @Permissions(Read(Claim.INVENTORY))
   @Get('counts')
@@ -126,7 +126,7 @@ export class InventoryController {
     );
   }
 
-  @ApiOperation({ summary: 'Export current inventory balances as XLSX' })
+  @ApiOperation({ summary: 'Export inventory balances as XLSX' })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'File stream' })
   @Permissions(Read(Claim.INVENTORY_EXPORT))
@@ -142,7 +142,7 @@ export class InventoryController {
     return new StreamableFile(stream, { type: XlsxUtils.mimeType });
   }
 
-  @ApiOperation({ summary: 'Search inventory turnover statement lines' })
+  @ApiOperation({ summary: 'Search the inventory turnover statement' })
   @ApiOkResponse({ type: ApiResponse(InventoryTurnoverSearchResponseDto) })
   @Permissions(Read(Claim.INVENTORY))
   @Get('vedomost')
@@ -166,7 +166,8 @@ export class InventoryController {
   }
 
   @ApiOperation({
-    summary: 'Export inventory statement for manual count as XLSX',
+    summary: 'Export the inventory statement as XLSX',
+    description: 'For a manual count.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'File stream' })
@@ -186,7 +187,7 @@ export class InventoryController {
     return new StreamableFile(stream, { type: XlsxUtils.mimeType });
   }
 
-  @ApiOperation({ summary: 'Export inventory turnover statement as XLSX' })
+  @ApiOperation({ summary: 'Export the inventory turnover statement as XLSX' })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'File stream' })
   @Permissions(Read(Claim.INVENTORY_EXPORT))
@@ -205,7 +206,7 @@ export class InventoryController {
     return new StreamableFile(stream, { type: XlsxUtils.mimeType });
   }
 
-  @ApiOperation({ summary: 'Search inventory movements for a product' })
+  @ApiOperation({ summary: 'Search the inventory movements of a product' })
   @ApiOkResponse({ type: ApiResponse(InventoryMovementSearchResponseDto) })
   @Permissions(Read(Claim.INVENTORY))
   @Get(':productId/movements')
@@ -229,7 +230,7 @@ export class InventoryController {
     );
   }
 
-  @ApiOperation({ summary: 'Export inventory movements for a product as XLSX' })
+  @ApiOperation({ summary: 'Export the inventory movements of a product as XLSX' })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'File stream' })
   @Permissions(Read(Claim.INVENTORY_EXPORT))
@@ -251,9 +252,9 @@ export class InventoryController {
   }
 
   @ApiOperation({
-    summary: 'Create an open inventory document',
+    summary: 'Create an inventory document',
     description:
-      'Use quantity and unitCost for base units. Receipt lines may instead use packagingId, packageQuantity (whole packages), and packageUnitCost. A product may have multiple lines. Responses always expose quantity and unitCost in base units, plus the saved packaging input. An adjustment line may carry countedQuantity instead of quantity: the difference is taken from the stock when the document is posted. With post: true the document is posted in the same request; on an error nothing is saved.',
+      'The document is created open. Use quantity and unitCost for base units. Receipt lines may instead use packagingId, packageQuantity (whole packages), and packageUnitCost. A product may have multiple lines. Responses always expose quantity and unitCost in base units, plus the saved packaging input. An adjustment line may carry countedQuantity instead of quantity: the difference is taken from the stock when the document is posted. With post: true the document is posted in the same request; on an error nothing is saved.',
   })
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
   @ApiConflictResponse({
@@ -303,7 +304,7 @@ export class InventoryController {
     );
   }
 
-  @ApiOperation({ summary: 'Get inventory document count per status' })
+  @ApiOperation({ summary: 'Get inventory document counts per status' })
   @ApiOkResponse({
     type: ApiResponseArray(InventoryDocumentStatusCountResponseDto),
   })
@@ -341,8 +342,8 @@ export class InventoryController {
   }
 
   @ApiOperation({
-    summary: 'Replace an open inventory document',
-    description: 'With post: true the document is also posted in the same request; on an error nothing is changed.',
+    summary: 'Replace an inventory document',
+    description: 'Only an open document can be replaced. With post: true the document is also posted in the same request; on an error nothing is changed.',
   })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @ApiConflictResponse({

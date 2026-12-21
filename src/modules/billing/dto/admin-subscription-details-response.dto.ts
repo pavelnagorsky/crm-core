@@ -20,7 +20,7 @@ export class AdminSubscriptionDetailsResponseDto extends AdminSubscriptionItemDt
   @ApiProperty({
     type: String,
     nullable: true,
-    description: 'Owner comment of the open «Сеть» request',
+    description: 'Owner comment of the open network plan request',
   })
   customPlanRequestComment: string | null;
 

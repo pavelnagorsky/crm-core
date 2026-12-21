@@ -81,7 +81,10 @@ export class SuppliersController {
     );
   }
 
-  @ApiOperation({ summary: 'List active supplier options' })
+  @ApiOperation({
+    summary: 'List supplier options',
+    description: 'Active suppliers only.',
+  })
   @ApiOkResponse({ type: ApiResponseArray(SupplierOptionDto) })
   @Permissions(Read(Claim.SUPPLIER))
   @Get('options')
@@ -93,7 +96,7 @@ export class SuppliersController {
     return BaseResponseDto.success(items.map(SupplierOptionDto.fromEntity));
   }
 
-  @ApiOperation({ summary: 'Get supplier details' })
+  @ApiOperation({ summary: 'Get a supplier' })
   @ApiOkResponse({ type: ApiResponse(SupplierResponseDto) })
   @ApiNotFoundResponse({ description: 'Supplier not found' })
   @Permissions(Read(Claim.SUPPLIER))
@@ -109,7 +112,7 @@ export class SuppliersController {
     );
   }
 
-  @ApiOperation({ summary: 'Update supplier' })
+  @ApiOperation({ summary: 'Update a supplier' })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @ApiConflictResponse({ description: 'Supplier name already exists' })
   @ApiNotFoundResponse({ description: 'Supplier not found' })
@@ -130,7 +133,7 @@ export class SuppliersController {
     return BaseResponseDto.success({ id: supplier.id });
   }
 
-  @ApiOperation({ summary: 'Deactivate supplier' })
+  @ApiOperation({ summary: 'Deactivate a supplier' })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'Supplier not found' })
   @Permissions(Write(Claim.SUPPLIER))

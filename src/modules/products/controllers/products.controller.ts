@@ -147,7 +147,7 @@ export class ProductsController {
     return BaseResponseDto.success({ id: product.id });
   }
 
-  @ApiOperation({ summary: 'Search brand products' })
+  @ApiOperation({ summary: 'Search the products of a brand' })
   @ApiOkResponse({ type: ApiResponse(ProductSearchResponseDto) })
   @Permissions(Read(Claim.PRODUCT_CATALOG))
   @Get('brands/:brandId/products')
@@ -178,7 +178,7 @@ export class ProductsController {
     );
   }
 
-  @ApiOperation({ summary: 'Get product count per status' })
+  @ApiOperation({ summary: 'Get product counts per status' })
   @ApiOkResponse({ type: ApiResponseArray(ProductStatusCountResponseDto) })
   @Permissions(Read(Claim.PRODUCT_CATALOG))
   @Get('brands/:brandId/products/status-counts')
@@ -194,7 +194,7 @@ export class ProductsController {
     );
   }
 
-  @ApiOperation({ summary: 'Get product details' })
+  @ApiOperation({ summary: 'Get a product' })
   @ApiOkResponse({ type: ApiResponse(ProductResponseDto) })
   @ApiNotFoundResponse({ description: 'Product not found' })
   @Permissions(Read(Claim.PRODUCT_CATALOG))
@@ -238,7 +238,7 @@ export class ProductsController {
     return BaseResponseDto.success({ id: product.id });
   }
 
-  @ApiOperation({ summary: 'Change product status' })
+  @ApiOperation({ summary: 'Change the status of a product' })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.PRODUCT_CATALOG))
   @Patch('brands/:brandId/products/:productId/status')
@@ -257,7 +257,10 @@ export class ProductsController {
     return BaseResponseDto.success({ id: product.id });
   }
 
-  @ApiOperation({ summary: 'Delete an unused product' })
+  @ApiOperation({
+    summary: 'Delete a product',
+    description: 'Only an unused product can be deleted.',
+  })
   @ApiNoContentResponse()
   @Permissions(Write(Claim.PRODUCT_CATALOG))
   @Delete('brands/:brandId/products/:productId')
@@ -275,7 +278,8 @@ export class ProductsController {
   }
 
   @ApiOperation({
-    summary: 'Create or replace product settings for a location',
+    summary: 'Save the settings of a product at a location',
+    description: 'Creates or replaces them.',
   })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @Permissions(Write(Claim.PRODUCT_LOCATION))
@@ -295,7 +299,10 @@ export class ProductsController {
     return BaseResponseDto.success({ id: row.id });
   }
 
-  @ApiOperation({ summary: 'Search products enabled for a location' })
+  @ApiOperation({
+    summary: 'Search the products of a location',
+    description: 'Only products enabled for the location.',
+  })
   @ApiOkResponse({ type: ApiResponse(LocationProductSearchResponseDto) })
   @Permissions(Read(Claim.PRODUCT_LOCATION))
   @Get('locations/:locationId/products')

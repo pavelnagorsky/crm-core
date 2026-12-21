@@ -37,10 +37,9 @@ export class LoyaltyExportController {
   ) {}
 
   @ApiOperation({
-    summary:
-      'Gift certificates and abonements of the location over a period as xlsx',
+    summary: 'Export the loyalty report as XLSX',
     description:
-      'One sheet "Отчёт" with the blocks of the screen: period, headline numbers, movement, redemptions here, weeks, certificates, abonements and every account that expires within 30 days. With compareWithPrevious=false the previous period columns are left out.',
+      'Gift certificates and abonements of the location over a period. One sheet with the blocks of the screen: period, headline numbers, movement, redemptions here, weeks, certificates, abonements and every account that expires within 30 days. With compareWithPrevious=false the previous period columns are left out.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({

@@ -21,14 +21,15 @@ export class ServiceCatalogServiceItemDto extends ServiceCatalogItemBaseDto {
   @ApiProperty({
     type: Number,
     nullable: true,
-    description: '«Напомнить о повторе через, дней»; null - no reminder.',
+    description:
+      'Remind about a repeat visit after this many days; null - no reminder.',
   })
   repeatIntervalDays: number | null;
 
   @ApiProperty({
     type: Number,
     nullable: true,
-    description: '«Сколько человек, до» (2-20); null - one person only.',
+    description: 'Maximum number of people (2-20); null - one person only.',
   })
   maxPartySize: number | null;
 

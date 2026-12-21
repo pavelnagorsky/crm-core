@@ -15,9 +15,9 @@ export class ClientsAnalyticsController {
   constructor(private readonly analyticsService: ClientsAnalyticsService) {}
 
   @ApiOperation({
-    summary: 'Fetch client-base widgets for the clients page',
+    summary: 'Get client base analytics',
     description:
-      'New clients and revenue per client are metric cards with a sparkline. Repeat visit share is a new/returning series whose metric is the returning percentage. Dormant clients is a recency breakdown whose metric counts clients silent for 60 days or more.',
+      'Widgets for the clients page. New clients and revenue per client are metric cards with a sparkline. Repeat visit share is a new/returning series whose metric is the returning percentage. Dormant clients is a recency breakdown whose metric counts clients silent for 60 days or more.',
   })
   @ApiOkResponse({ type: ApiResponse(ClientsAnalyticsResponseDto) })
   @Permissions(Read(Claim.ANALYTICS_BRAND))

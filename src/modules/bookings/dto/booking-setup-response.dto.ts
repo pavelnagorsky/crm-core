@@ -15,7 +15,7 @@ export class BookingSetupResponseDto {
   @ApiProperty({
     type: Boolean,
     description:
-      'The location holds group sessions and has an active group service: show the schedule and, in the cabinet, the «Занятие» menu item.',
+      'The location holds group sessions and has an active group service: show the schedule and, in the cabinet, the group session menu item.',
   })
   hasGroupSessions: boolean;
 

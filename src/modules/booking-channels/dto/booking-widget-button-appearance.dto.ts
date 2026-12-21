@@ -24,7 +24,7 @@ export class BookingWidgetButtonAppearanceDto {
     type: String,
     minLength: 1,
     maxLength: 40,
-    example: 'Записаться',
+    example: 'Book now',
     description: 'Accessible label even when format is ICON.',
   })
   @Trim()

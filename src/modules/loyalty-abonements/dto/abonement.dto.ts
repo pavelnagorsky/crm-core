@@ -51,7 +51,7 @@ export class AbonementDto extends AbonementListItemDto {
   @ApiProperty({ type: String, nullable: true })
   voidReason: string | null;
 
-  @ApiProperty({ type: String, nullable: true, example: '135.00', description: 'Money given back by «Вернуть»; null without.' })
+  @ApiProperty({ type: String, nullable: true, example: '135.00', description: 'Money given back by the refund; null without.' })
   refundAmount: string | null;
 
   static fillDetail<T extends AbonementDto>(dto: T, view: AbonementDetailView): T {

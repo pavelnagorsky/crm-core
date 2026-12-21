@@ -5,9 +5,9 @@ import { BookingPromotionLabel } from '../interfaces/booking-promotion-label.int
 export class BookingPromotionLabelDto {
   @ApiProperty({
     type: String,
-    example: 'Скидки до 20%',
+    example: 'Discounts up to 20%',
     description:
-      'The public name of the only promotion, or "Скидки до N%" for several (N: the biggest percent; an amount as its percent of priceFrom, rounded down).',
+      'The public name of the only promotion, or "Discounts up to N%" in Russian for several (N: the biggest percent; an amount as its percent of priceFrom, rounded down).',
   })
   label: string;
 

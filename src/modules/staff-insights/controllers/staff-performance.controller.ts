@@ -20,9 +20,9 @@ export class StaffPerformanceController {
   constructor(private readonly performance: StaffPerformanceService) {}
 
   @ApiOperation({
-    summary: 'Revenue, visits and repeat clients of staff members',
+    summary: 'Get staff performance',
     description:
-      'Revenue is the services of the member in completed visits plus the products the member sold. A repeat client had a completed visit with the member before the period. Visits of several members count for each of them.',
+      'Revenue, visits and repeat clients of staff members. Revenue is the services of the member in completed visits plus the products the member sold. A repeat client had a completed visit with the member before the period. Visits of several members count for each of them.',
   })
   @ApiOkResponse({ type: ApiResponse(StaffPerformanceResponseDto) })
   @ApiBadRequestResponse({ description: 'Invalid or too long period' })

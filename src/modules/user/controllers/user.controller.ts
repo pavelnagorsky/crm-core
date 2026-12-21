@@ -20,7 +20,7 @@ import { UserService } from '../services/user.service.js';
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
-  @ApiOperation({ summary: 'Get current user profile' })
+  @ApiOperation({ summary: 'Get the profile of the current user' })
   @ApiOkResponse({ type: ApiResponse(UserResponseDto) })
   @ApiUnauthorizedResponse({ type: UnauthorizedResponseDto })
   @Auth()
@@ -32,7 +32,7 @@ export class UserController {
     return BaseResponseDto.success(UserResponseDto.fromEntity(user, payload));
   }
 
-  @ApiOperation({ summary: 'Update current user profile' })
+  @ApiOperation({ summary: 'Update the profile of the current user' })
   @ApiOkResponse({ type: ApiResponse(UserResponseDto) })
   @ApiUnauthorizedResponse({ type: UnauthorizedResponseDto })
   @Auth()

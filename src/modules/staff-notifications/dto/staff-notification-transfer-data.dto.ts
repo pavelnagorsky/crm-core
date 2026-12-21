@@ -16,7 +16,7 @@ export class StaffNotificationTransferDataDto {
   @ApiProperty({ type: String, format: 'uuid' })
   documentId: string;
 
-  @ApiProperty({ type: String, example: 'Центр' })
+  @ApiProperty({ type: String, example: 'Center' })
   sourceLocationName: string;
 
   @ApiProperty({

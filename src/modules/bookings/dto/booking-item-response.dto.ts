@@ -49,7 +49,7 @@ export class BookingItemResponseDto {
     type: Number,
     minimum: 1,
     description:
-      'Guests on a resource line (docs/resources-rental-tech.md, 6): «Сауна · 6 человек»; 1 on every other line',
+      'Guests on a resource line (docs/resources-rental-tech.md, 6), e.g. a sauna for 6 people; 1 on every other line',
   })
   people: number;
 
@@ -102,7 +102,7 @@ export class BookingItemResponseDto {
     type: () => BookingLineAbonementDto,
     nullable: true,
     description:
-      'The abonement that pays for the item (chargedPrice 0; popover «Оплачено абонементом · визит 8 из 10»); remaining - visits of the counter not written off yet. Null - the item goes at its price',
+      'The abonement that pays for the item (chargedPrice 0; popover "Paid by the abonement, visit 8 of 10"); remaining - visits of the counter not written off yet. Null - the item goes at its price',
   })
   abonement: BookingLineAbonementDto | null;
 
@@ -110,7 +110,7 @@ export class BookingItemResponseDto {
     enum: AbonementChoiceMode,
     enumName: 'AbonementChoiceMode',
     description:
-      'The abonement choice kept when the booking is priced again: AUTO, NONE («Без абонемента», also after the abonement was frozen, transferred or refunded) or ACCOUNT',
+      'The abonement choice kept when the booking is priced again: AUTO, NONE (without an abonement, also after the abonement was frozen, transferred or refunded) or ACCOUNT',
   })
   abonementChoice: AbonementChoiceMode;
 
@@ -124,7 +124,7 @@ export class BookingItemResponseDto {
     enum: StaffKind,
     enumName: 'StaffKind',
     description:
-      'Who performs the line, as it was booked: a person or a resource («Стол», «Сауна» - the location word). Never changes',
+      'Who performs the line, as it was booked: a person or a resource (a table, a sauna - the location word). Never changes',
   })
   staffKind: StaffKind;
 

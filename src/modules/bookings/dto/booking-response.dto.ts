@@ -89,8 +89,7 @@ export class BookingResponseDto {
     type: String,
     maxLength: 64,
     nullable: true,
-    description:
-      'Source detail ("Уточнение"): campaign, platform, site or engine, lowercase',
+    description: 'Source detail: campaign, platform, site or engine, lowercase',
   })
   trafficSourceDetail: string | null;
 

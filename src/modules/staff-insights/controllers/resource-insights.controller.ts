@@ -36,9 +36,9 @@ export class ResourceInsightsController {
   ) {}
 
   @ApiOperation({
-    summary: 'Load and revenue of resources',
+    summary: 'Get the resources report',
     description:
-      'One item per active resource and per inactive one that worked in the period. load is the share of the open time (shift minus blocks) that bookings take, 0 to 100. revenue is the resource lines of completed visits.',
+      'Load and revenue of resources. One item per active resource and per inactive one that worked in the period. load is the share of the open time (shift minus blocks) that bookings take, 0 to 100. revenue is the resource lines of completed visits.',
   })
   @ApiOkResponse({ type: ApiResponse(ResourceInsightsResponseDto) })
   @ApiBadRequestResponse({ description: 'Invalid or too long period' })
@@ -56,9 +56,9 @@ export class ResourceInsightsController {
   }
 
   @ApiOperation({
-    summary: 'Load and revenue of resources as xlsx',
+    summary: 'Export the resources report as XLSX',
     description:
-      'One sheet "Отчёт": the period, then the block "Ресурсы" with the rows of the screen.',
+      'Load and revenue of resources. One sheet: the period, then the resources block with the rows of the screen.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'xlsx analitika-resursov-<from>-<to>.xlsx' })

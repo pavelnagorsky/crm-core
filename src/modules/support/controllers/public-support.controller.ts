@@ -26,8 +26,9 @@ export class PublicSupportController {
   @OptionalAuth()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary:
-      'Submit a support request as a guest or signed-in user; guests must provide an email and cannot attach files',
+    summary: 'Submit a support request',
+    description:
+      'As a guest or a signed-in user. Guests must provide an email and cannot attach files.',
   })
   @ApiCreatedResponse({ type: ApiResponse(IdResponseDto) })
   @ApiBadRequestResponse({

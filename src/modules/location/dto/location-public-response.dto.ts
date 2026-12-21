@@ -23,7 +23,7 @@ export class LocationPublicResponseDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    description: 'Guest-facing name of the place («Массажный кабинет»); null: not shown',
+    description: 'Guest-facing name of the place (e.g. "Massage room"); null: not shown',
   })
   venueLabel: string | null;
 

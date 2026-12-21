@@ -65,7 +65,10 @@ export class ServicePriceImportController {
     private readonly importer: ServicePriceImportService,
   ) {}
 
-  @ApiOperation({ summary: 'Export the prices of services and bundles to XLSX' })
+  @ApiOperation({
+    summary: 'Export service prices as XLSX',
+    description: 'Prices of services and bundles.',
+  })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'File stream' })
   @Permissions(Read(Claim.PRICING))
@@ -77,7 +80,7 @@ export class ServicePriceImportController {
     return this.stream(await this.exporter.export(locationId), res);
   }
 
-  @ApiOperation({ summary: 'Download the price file template' })
+  @ApiOperation({ summary: 'Download the service price file template' })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'File stream' })
   @Permissions(Read(Claim.PRICING))
@@ -90,7 +93,8 @@ export class ServicePriceImportController {
   }
 
   @ApiOperation({
-    summary: 'Check a price file: new services, price changes and row errors',
+    summary: 'Preview a service price import',
+    description: 'Checks the file: new services, price changes and row errors.',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody(UPLOAD_BODY)
@@ -121,7 +125,8 @@ export class ServicePriceImportController {
   }
 
   @ApiOperation({
-    summary: 'Import a price file: create new services and change prices',
+    summary: 'Import service prices',
+    description: 'Creates new services and changes prices.',
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody(UPLOAD_BODY)

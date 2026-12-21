@@ -38,7 +38,7 @@ export class AnalyticsOverviewController {
   ) {}
 
   @ApiOperation({
-    summary: 'Overview of the location over a period',
+    summary: 'Get the overview report',
     description:
       'kpis: revenue, completed visits, average check, occupancy and repeat visits, each with the previous period and a series per bucket. bookings: counts by status and the price of cancelled and no-show bookings. revenueByKind: services, products, certificates and abonements. occupancyHeatmap: occupancy by weekday and hour. Revenue is completed services plus product sales plus the loyalty adjustment. With compareWithPrevious=false the previous values are null.',
   })
@@ -58,9 +58,9 @@ export class AnalyticsOverviewController {
   }
 
   @ApiOperation({
-    summary: 'The overview of the location over a period as xlsx',
+    summary: 'Export the overview report as XLSX',
     description:
-      'One sheet "Отчёт" with the blocks of the screen: period, headline numbers, bookings, revenue by kind and the occupancy heatmap. With compareWithPrevious=false the previous period columns are left out.',
+      'One sheet with the blocks of the screen: period, headline numbers, bookings, revenue by kind and the occupancy heatmap. With compareWithPrevious=false the previous period columns are left out.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'xlsx analitika-obzor-<from>-<to>.xlsx' })

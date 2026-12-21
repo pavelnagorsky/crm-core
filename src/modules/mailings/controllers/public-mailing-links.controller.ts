@@ -12,9 +12,9 @@ export class PublicMailingLinksController {
   constructor(private readonly links: MailingLinksService) {}
 
   @ApiOperation({
-    summary: 'Open the link of a mailing SMS (<domain>/r/<code>)',
+    summary: 'Open a mailing link',
     description:
-      'The booking page with the service, staff and promotion of the message. After 60 days only the page and utm. An unpublished page gives way to another published page of the location; a promotion that is no longer live is dropped.',
+      'The link of a mailing SMS (<domain>/r/<code>). The booking page with the service, staff and promotion of the message. After 60 days only the page and utm. An unpublished page gives way to another published page of the location; a promotion that is no longer live is dropped.',
   })
   @ApiOkResponse({ type: ApiResponse(MailingLinkDto) })
   @ApiNotFoundResponse({

@@ -26,9 +26,9 @@ export class BonusAdjustmentsController {
   constructor(private readonly adjustments: BonusAdjustmentService) {}
 
   @ApiOperation({
-    summary: 'Grant or deduct bonuses for clients of the brand',
+    summary: 'Grant or deduct bonuses',
     description:
-      'A deduction takes at most the balance: items[].amount is what was taken. A repeat with the same idempotencyKey writes nothing and returns the first result. notify (GRANT only) sends the BONUS_EARNED SMS whatever its switch, no email.',
+      'For clients of the brand. A deduction takes at most the balance: items[].amount is what was taken. A repeat with the same idempotencyKey writes nothing and returns the first result. notify (GRANT only) sends the BONUS_EARNED SMS whatever its switch, no email.',
   })
   @ApiOkResponse({ type: ApiResponse(BonusAdjustmentResultDto) })
   @ApiBadRequestResponse({ description: 'VALIDATION_ERROR; the location is not an active location of the brand' })

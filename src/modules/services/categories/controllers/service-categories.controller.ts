@@ -56,7 +56,7 @@ export class ServiceCategoriesController {
     return BaseResponseDto.success({ id: category.id });
   }
 
-  @ApiOperation({ summary: 'List service categories for a business' })
+  @ApiOperation({ summary: 'List service categories' })
   @ApiOkResponse({ type: ApiResponseArray(ServiceCategoryResponseDto) })
   @Permissions(Read(Claim.SERVICE))
   @Get('service-categories')

@@ -51,7 +51,7 @@ export class BookingPagesController {
     private readonly context: ChannelResponseContextService,
   ) {}
 
-  @ApiOperation({ summary: 'Check whether a booking page slug can be used' })
+  @ApiOperation({ summary: 'Check the availability of a booking page slug' })
   @ApiOkResponse({ type: ApiResponse(SlugAvailabilityResponseDto) })
   @Permissions(Read(Claim.BOOKING_CHANNEL))
   @Get('slug-availability')
@@ -64,8 +64,8 @@ export class BookingPagesController {
   }
 
   @ApiOperation({
-    summary: 'The network page of the brand of this location',
-    description: 'Null when the brand has none. The cabinet offers to create one only then.',
+    summary: 'Get the network booking page',
+    description: 'The network page of the brand of this location. Null when the brand has none. The cabinet offers to create one only then.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingNetworkPageSummaryDto) })
   @Permissions(Read(Claim.BOOKING_CHANNEL))
@@ -80,7 +80,8 @@ export class BookingPagesController {
   }
 
   @ApiOperation({
-    summary: 'List booking pages: the page of this location and the network page it is in',
+    summary: 'List booking pages',
+    description: 'The page of this location and the network page it is in.',
   })
   @ApiOkResponse({ type: ApiResponseArray(BookingPageResponseDto) })
   @Permissions(Read(Claim.BOOKING_CHANNEL))
@@ -100,9 +101,9 @@ export class BookingPagesController {
 
   @ApiOperation({
     summary:
-      'Create the page of this location or the network page of the brand. It starts as a draft.',
+      'Create a booking page',
     description:
-      'NETWORK needs locationIds and Write(BOOKING_CHANNEL) at each of them (403 otherwise).',
+      'The page of this location or the network page of the brand. It starts as a draft. NETWORK needs locationIds and Write(BOOKING_CHANNEL) at each of them (403 otherwise).',
   })
   @ApiCreatedResponse({ type: ApiResponse(BookingPageResponseDto) })
   @ApiBadRequestResponse({ description: 'BOOKING_CHANNEL_LOCATIONS_INVALID' })
@@ -144,7 +145,8 @@ export class BookingPagesController {
   }
 
   @ApiOperation({
-    summary: 'Replace booking page content. Status is unchanged.',
+    summary: 'Update a booking page',
+    description: 'Replaces the content. The status is unchanged.',
   })
   @ApiOkResponse({ type: ApiResponse(BookingPageResponseDto) })
   @ApiNotFoundResponse({ description: 'Booking page not found' })

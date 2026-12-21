@@ -38,7 +38,7 @@ import { PriceLevelsService } from '../services/price-levels.service.js';
 export class PriceLevelsController {
   constructor(private readonly levels: PriceLevelsService) {}
 
-  @ApiOperation({ summary: 'List the price levels of staff' })
+  @ApiOperation({ summary: 'List the price levels of a location' })
   @ApiOkResponse({ type: ApiResponseArray(PriceLevelResponseDto) })
   @Permissions(Read(Claim.PRICING))
   @Get()
@@ -50,8 +50,8 @@ export class PriceLevelsController {
   }
 
   @ApiOperation({
-    summary:
-      'Create a price level; the first level of the location becomes the default one',
+    summary: 'Create a price level',
+    description: 'The first level of the location becomes the default one.',
   })
   @ApiCreatedResponse({ type: ApiResponse(PriceLevelResponseDto) })
   @ApiConflictResponse({ description: 'PRICE_LEVEL_NAME_EXISTS' })
@@ -70,7 +70,10 @@ export class PriceLevelsController {
     return BaseResponseDto.success(PriceLevelResponseDto.fromView(level));
   }
 
-  @ApiOperation({ summary: 'Update a price level or make it the default one' })
+  @ApiOperation({
+    summary: 'Update a price level',
+    description: 'Can also make it the default one.',
+  })
   @ApiOkResponse({ type: ApiResponse(PriceLevelResponseDto) })
   @ApiNotFoundResponse({ description: 'PRICE_LEVEL_NOT_FOUND' })
   @ApiConflictResponse({ description: 'PRICE_LEVEL_NAME_EXISTS' })
@@ -92,8 +95,9 @@ export class PriceLevelsController {
   }
 
   @ApiOperation({
-    summary:
-      'Delete a price level; its staff move to the default level and its prices are deleted',
+    summary: 'Delete a price level',
+    description:
+      'Its staff move to the default level and its prices are deleted.',
   })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'PRICE_LEVEL_NOT_FOUND' })

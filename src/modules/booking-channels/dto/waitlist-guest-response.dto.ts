@@ -66,7 +66,7 @@ export class WaitlistGuestResponseDto {
     type: Date,
     nullable: true,
     description:
-      '«Если место освободится до 18:30, мы запишем вас сами»; null when the line no longer books',
+      'Until this moment the guest is booked by itself when a seat frees up; null when the line no longer books',
   })
   waitlistUntil: Date | null;
 
@@ -81,7 +81,8 @@ export class WaitlistGuestResponseDto {
   @ApiProperty({
     type: String,
     nullable: true,
-    description: '«Выбрать другое занятие» leads there; as in a booking',
+    description:
+      'The "choose another session" button leads there; as in a booking',
   })
   bookingPagePath: string | null;
 

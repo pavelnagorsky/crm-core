@@ -49,7 +49,7 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
   @ApiProperty({
     type: Boolean,
     description:
-      'The waitlist booked the guest by itself when seats freed up: the page says «Место освободилось». False when staff booked the guest of the line and after a move to another session',
+      'The waitlist booked the guest by itself when seats freed up: the page says that a seat was freed. False when staff booked the guest of the line and after a move to another session',
   })
   fromWaitlist: boolean;
 
@@ -79,7 +79,7 @@ export class ClientBookingResponseDto extends PickType(BookingResponseDto, [
     type: String,
     nullable: true,
     description:
-      'Path after /b/ of the location in the page the guest booked through while it is published and the location is in it, else the link of the location: its own earliest published page (`slug`), else its address in the published network page (`slug/bookingSlug`); null without one or when the location is closed for online booking. «Записаться снова» leads there',
+      'Path after /b/ of the location in the page the guest booked through while it is published and the location is in it, else the link of the location: its own earliest published page (`slug`), else its address in the published network page (`slug/bookingSlug`); null without one or when the location is closed for online booking. The "book again" button leads there',
   })
   bookingPagePath: string | null;
 

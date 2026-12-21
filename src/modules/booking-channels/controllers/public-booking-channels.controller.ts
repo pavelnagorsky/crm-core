@@ -39,9 +39,9 @@ export class PublicBookingChannelsController {
   ) {}
 
   @ApiOperation({
-    summary: 'List published, indexable booking pages for the sitemap',
+    summary: 'List published booking pages',
     description:
-      'Location pages, network roots and addresses of network locations without a page of their own (locationSlug)',
+      'Indexable pages, for the sitemap. Location pages, network roots and addresses of network locations without a page of their own (locationSlug)',
   })
   @ApiOkResponse({ type: ApiResponse(PublicBookingPageListResponseDto) })
   @Get('booking-pages')
@@ -89,9 +89,9 @@ export class PublicBookingChannelsController {
   }
 
   @ApiOperation({
-    summary: 'Get the address of a location of a published network page',
+    summary: 'Get a location of a network booking page',
     description:
-      'The same answer as the root with location, setup and reviews of this location; locations as at the root. A location whose booking is closed answers too: the form shows it closed.',
+      'The address of a location of a published network page. The same answer as the root with location, setup and reviews of this location; locations as at the root. A location whose booking is closed answers too: the form shows it closed.',
   })
   @ApiOkResponse({ type: ApiResponse(PublicBookingPageResponseDto) })
   @ApiNotFoundResponse({
@@ -115,9 +115,9 @@ export class PublicBookingChannelsController {
   }
 
   @ApiOperation({
-    summary: 'Get a published booking widget for the embed runtime',
+    summary: 'Get a published booking widget',
     description:
-      "Setup and reviews of the widget's own location; locations: open locations of a widget with locations. Each load adds one initialization.",
+      "For the embed runtime. Setup and reviews of the widget's own location; locations: open locations of a widget with locations. Each load adds one initialization.",
   })
   @ApiOkResponse({ type: ApiResponse(PublicBookingWidgetResponseDto) })
   @ApiHeader({
@@ -141,9 +141,9 @@ export class PublicBookingChannelsController {
   }
 
   @ApiOperation({
-    summary: 'Get a published booking widget at one of its locations',
+    summary: 'Get a published booking widget at a location',
     description:
-      'The answer of the root with location, setup and reviews of this location (its own included). A former address of a location answers as its current one. The widget loads it for an explicit or remembered location and falls back to the root on 404. Each load adds one initialization.',
+      'For one of the locations of the widget. The answer of the root with location, setup and reviews of this location (its own included). A former address of a location answers as its current one. The widget loads it for an explicit or remembered location and falls back to the root on 404. Each load adds one initialization.',
   })
   @ApiOkResponse({ type: ApiResponse(PublicBookingWidgetResponseDto) })
   @ApiHeader({

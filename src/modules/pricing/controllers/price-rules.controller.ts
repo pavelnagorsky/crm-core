@@ -88,8 +88,9 @@ export class PriceRulesController {
   ) {}
 
   @ApiOperation({
-    summary:
-      'List the rules of one kind (surcharges by default); archived=true lists the archived ones',
+    summary: 'List price rules',
+    description:
+      'Rules of one kind (surcharges by default). archived=true lists the archived ones.',
   })
   @ApiOkResponse({ type: ApiResponseArray(PriceRuleResponseDto) })
   @Permissions(Read(Claim.PRICING))
@@ -107,8 +108,9 @@ export class PriceRulesController {
   }
 
   @ApiOperation({
-    summary:
-      'Promotion cards: active and scheduled counts, revenue, discounts, bookings and new clients of the last 30 days',
+    summary: 'Get the promotions summary',
+    description:
+      'Active and scheduled counts, revenue, discounts, bookings and new clients of the last 30 days.',
   })
   @ApiOkResponse({ type: ApiResponse(PriceRuleSummaryResponseDto) })
   @ApiBadRequestResponse({ description: 'kind is not PROMOTION' })
@@ -147,8 +149,9 @@ export class PriceRulesController {
   }
 
   @ApiOperation({
-    summary:
-      'Preview a rule: status, next date, examples; a surcharge also the surcharges it replaces and holiday conflicts, a promotion its conditions, overlaps and matches of the last 30 days',
+    summary: 'Preview a price rule',
+    description:
+      'Status, next date and examples. A surcharge also gets the surcharges it replaces and holiday conflicts; a promotion its conditions, overlaps and matches of the last 30 days.',
   })
   @ApiOkResponse({ type: ApiResponse(PriceRulePreviewResponseDto) })
   @ApiBadRequestResponse({ description: 'PRICE_RULE_INVALID' })
@@ -180,8 +183,8 @@ export class PriceRulesController {
   }
 
   @ApiOperation({
-    summary:
-      'A random free promo code: 8 characters without 0, O, 1, I (nothing is saved)',
+    summary: 'Generate a promo code',
+    description: 'A random free code: 8 characters without 0, O, 1, I. Nothing is saved.',
   })
   @ApiOkResponse({ type: ApiResponse(PromoCodeResponseDto) })
   @Permissions(Write(Claim.PRICING))
@@ -197,9 +200,9 @@ export class PriceRulesController {
 
   @ApiOperation({
     summary:
-      'Discounts and surcharges of the period: regular prices + surcharges - discounts = received, the previous period, rows per reason and per staff member',
+      'Get the discounts and surcharges report',
     description:
-      'Services of CONFIRMED and COMPLETED visits that started in the period and not later than now; CONFIRMED product lines of ACTIVE orders confirmed in the period, net of posted returns. Period as in the location analytics; groupBy is ignored.',
+      'Regular prices + surcharges - discounts = received, the previous period, rows per reason and per staff member. Services of CONFIRMED and COMPLETED visits that started in the period and not later than now; CONFIRMED product lines of ACTIVE orders confirmed in the period, net of posted returns. Period as in the location analytics; groupBy is ignored.',
   })
   @ApiOkResponse({ type: ApiResponse(PriceAnalyticsResponseDto) })
   @ApiBadRequestResponse({
@@ -220,9 +223,9 @@ export class PriceRulesController {
 
   @ApiOperation({
     summary:
-      'Items of the period whose price a surcharge, a discount or a custom price changed, newest first, with totals over the filter',
+      'List items with a changed price',
     description:
-      'reason keeps the items with that reason (their other changes are shown too); ruleId only with reason PROMOTION or SURCHARGE; staffId "none" - items without a staff member or seller. compareWithPrevious and groupBy are ignored.',
+      'Items of the period whose price a surcharge, a discount or a custom price changed, newest first, with totals over the filter. reason keeps the items with that reason (their other changes are shown too); ruleId only with reason PROMOTION or SURCHARGE; staffId "none" - items without a staff member or seller. compareWithPrevious and groupBy are ignored.',
   })
   @ApiOkResponse({ type: ApiResponse(PriceAnalyticsItemsResponseDto) })
   @ApiBadRequestResponse({
@@ -245,12 +248,13 @@ export class PriceRulesController {
   }
 
   @ApiOperation({
-    summary:
-      'Export the items of the filter (xlsx): date and time in the location zone, the changes as text, a total row',
+    summary: 'Export items with a changed price as XLSX',
+    description:
+      'Items of the filter: date and time in the location zone, the changes as text, a total row.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({
-    description: 'xlsx skidki-i-natsenki-<from>-<to>.xlsx, sheet "Позиции"',
+    description: 'xlsx skidki-i-natsenki-<from>-<to>.xlsx, one sheet with the items',
   })
   @ApiBadRequestResponse({
     description:
@@ -271,7 +275,10 @@ export class PriceRulesController {
     return new StreamableFile(stream, { type: XlsxUtils.mimeType });
   }
 
-  @ApiOperation({ summary: 'Get a surcharge or a promotion' })
+  @ApiOperation({
+    summary: 'Get a price rule',
+    description: 'A surcharge or a promotion.',
+  })
   @ApiOkResponse({ type: ApiResponse(PriceRuleResponseDto) })
   @ApiNotFoundResponse({ description: 'PRICE_RULE_NOT_FOUND' })
   @Permissions(Read(Claim.PRICING))
@@ -287,8 +294,9 @@ export class PriceRulesController {
   }
 
   @ApiOperation({
-    summary:
-      'Promotion page: results over 30 or 90 days or all time, staff, returned and not returned clients',
+    summary: 'Get the report of a promotion',
+    description:
+      'Results over 30 or 90 days or all time, staff, returned and not returned clients.',
   })
   @ApiOkResponse({ type: ApiResponse(PromotionReportResponseDto) })
   @ApiNotFoundResponse({ description: 'PRICE_RULE_NOT_FOUND' })
@@ -312,8 +320,8 @@ export class PriceRulesController {
   }
 
   @ApiOperation({
-    summary:
-      'Export the clients who did not book again 14+ days after a completed promotion visit (xlsx)',
+    summary: 'Export not returned clients as XLSX',
+    description: 'Clients who did not book again 14+ days after a completed promotion visit.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({
@@ -341,7 +349,10 @@ export class PriceRulesController {
     return new StreamableFile(stream, { type: XlsxUtils.mimeType });
   }
 
-  @ApiOperation({ summary: 'Create a surcharge or a promotion' })
+  @ApiOperation({
+    summary: 'Create a price rule',
+    description: 'A surcharge or a promotion.',
+  })
   @ApiCreatedResponse({ type: ApiResponse(PriceRuleResponseDto) })
   @ApiBadRequestResponse({ description: 'PRICE_RULE_INVALID, payload { field }' })
   @ApiConflictResponse({
@@ -366,8 +377,8 @@ export class PriceRulesController {
   }
 
   @ApiOperation({
-    summary:
-      'Replace the whole content of a rule (the kind stays); created bookings keep their prices',
+    summary: 'Update a price rule',
+    description: 'Replaces the whole content; the kind stays. Created bookings keep their prices.',
   })
   @ApiOkResponse({ type: ApiResponse(PriceRuleResponseDto) })
   @ApiBadRequestResponse({ description: 'PRICE_RULE_INVALID, payload { field }' })
@@ -395,7 +406,7 @@ export class PriceRulesController {
     );
   }
 
-  @ApiOperation({ summary: 'Enable or disable a rule' })
+  @ApiOperation({ summary: 'Enable or disable a price rule' })
   @ApiOkResponse({ type: ApiResponse(PriceRuleResponseDto) })
   @ApiNotFoundResponse({ description: 'PRICE_RULE_NOT_FOUND' })
   @ApiConflictResponse({
@@ -420,7 +431,7 @@ export class PriceRulesController {
     );
   }
 
-  @ApiOperation({ summary: 'Move a rule to the archive' })
+  @ApiOperation({ summary: 'Archive a price rule' })
   @ApiOkResponse({ type: ApiResponse(PriceRuleResponseDto) })
   @ApiNotFoundResponse({ description: 'PRICE_RULE_NOT_FOUND' })
   @Permissions(Write(Claim.PRICING))
@@ -440,7 +451,7 @@ export class PriceRulesController {
     );
   }
 
-  @ApiOperation({ summary: 'Bring a rule back from the archive' })
+  @ApiOperation({ summary: 'Restore a price rule from the archive' })
   @ApiOkResponse({ type: ApiResponse(PriceRuleResponseDto) })
   @ApiNotFoundResponse({ description: 'PRICE_RULE_NOT_FOUND' })
   @ApiConflictResponse({
@@ -464,8 +475,9 @@ export class PriceRulesController {
   }
 
   @ApiOperation({
-    summary:
-      'Copy a rule: "Name (копия)", disabled; a promotion copy has no promo code',
+    summary: 'Duplicate a price rule',
+    description:
+      'The copy is disabled and its name gets a "copy" suffix (in Russian). A promotion copy has no promo code.',
   })
   @ApiCreatedResponse({ type: ApiResponse(PriceRuleResponseDto) })
   @ApiNotFoundResponse({ description: 'PRICE_RULE_NOT_FOUND' })

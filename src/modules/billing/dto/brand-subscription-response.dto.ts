@@ -93,7 +93,7 @@ export class BrandSubscriptionResponseDto {
   overLimit: boolean;
 
   @ApiProperty({
-    description: 'No standard plan fits; show «Обсудить условия»',
+    description: 'No standard plan fits; show the offer to discuss the terms',
   })
   needsCustomPlan: boolean;
 
@@ -102,7 +102,7 @@ export class BrandSubscriptionResponseDto {
     format: 'date-time',
     nullable: true,
     description:
-      'When the owner asked for the «Сеть» plan; null when no request is open',
+      'When the owner asked for the network plan; null when no request is open',
   })
   customPlanRequestedAt: Date | null;
 

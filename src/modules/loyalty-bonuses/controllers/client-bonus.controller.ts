@@ -17,7 +17,10 @@ import { BonusReadService } from '../services/bonus-read.service.js';
 export class ClientBonusController {
   constructor(private readonly reads: BonusReadService) {}
 
-  @ApiOperation({ summary: 'Bonus balance and level of a client' })
+  @ApiOperation({
+    summary: 'Get the bonus account of a client',
+    description: 'Balance and level.',
+  })
   @ApiOkResponse({ type: ApiResponse(ClientBonusDto) })
   @ApiNotFoundResponse({ description: 'Client not found' })
   @Permissions(Read(Claim.CLIENT))
@@ -29,7 +32,10 @@ export class ClientBonusController {
     return BaseResponseDto.success(ClientBonusDto.from(await this.reads.clientBonus(brandId, clientId)));
   }
 
-  @ApiOperation({ summary: 'Bonus journal of a client, newest line first' })
+  @ApiOperation({
+    summary: 'List the bonus journal of a client',
+    description: 'Newest line first.',
+  })
   @ApiOkResponse({ type: ApiResponse(BonusEntrySearchResponseDto) })
   @ApiNotFoundResponse({ description: 'Client not found' })
   @Permissions(Read(Claim.CLIENT))

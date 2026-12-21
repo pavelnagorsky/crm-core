@@ -15,7 +15,7 @@ export class AbonementBriefDto {
   @ApiProperty({ type: String, format: 'uuid' })
   id: string;
 
-  @ApiProperty({ type: Number, description: 'Number in the brand, from 1: «Абонемент № 000031».' })
+  @ApiProperty({ type: Number, description: 'Number in the brand, from 1, shown padded to six digits: 000031.' })
   serialNumber: number;
 
   @ApiProperty({ type: String, description: 'Name of the template when it was sold.' })

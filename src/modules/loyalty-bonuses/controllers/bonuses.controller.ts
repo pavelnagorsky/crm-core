@@ -26,7 +26,7 @@ export class BonusesController {
   ) {}
 
   @ApiOperation({
-    summary: 'Four cards of the «Бонусы» tab',
+    summary: 'Get the bonuses summary',
     description:
       'outstanding as of now; earned, spent and expired over the period in the brand zone. compareWithPrevious is ignored. 400 when the locations of the brand differ in currency, or in zone without timezone.',
   })
@@ -41,7 +41,7 @@ export class BonusesController {
   }
 
   @ApiOperation({
-    summary: 'Bonus accounts of the brand',
+    summary: 'Search bonus accounts',
     description:
       'One per client with bonuses, a journal or a level. Search: name or phone. balance EXPIRING: burns in the next 14 days. Default sort balance, largest first.',
   })
@@ -66,7 +66,7 @@ export class BonusesController {
     );
   }
 
-  @ApiOperation({ summary: 'Export the bonus accounts list as XLSX' })
+  @ApiOperation({ summary: 'Export bonus accounts as XLSX' })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'File stream' })
   @Permissions(Read(Claim.LOYALTY))
@@ -83,8 +83,8 @@ export class BonusesController {
   }
 
   @ApiOperation({
-    summary: 'Who the bonus notices reach',
-    description: 'Clients with active purchases over 12 months and their emails; active locations and those with SMS about bonuses on.',
+    summary: 'Get the reach of bonus notices',
+    description: 'Who the notices reach. Clients with active purchases over 12 months and their emails; active locations and those with SMS about bonuses on.',
   })
   @ApiOkResponse({ type: ApiResponse(BonusReachDto) })
   @Permissions(Read(Claim.LOYALTY))

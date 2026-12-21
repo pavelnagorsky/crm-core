@@ -38,7 +38,7 @@ export class PayBookingDto extends PaymentInputDto {
   @ApiProperty({
     required: false,
     description:
-      'With inventory:write: stock missing for the confirmed products is received as an adjustment «Найден при продаже» at the current average cost, in the same transaction. Ignored without the right (409 INVENTORY_INSUFFICIENT_STOCK { lines }). Not part of the request hash.',
+      'With inventory:write: stock missing for the confirmed products is received as an adjustment (found during a sale) at the current average cost, in the same transaction. Ignored without the right (409 INVENTORY_INSUFFICIENT_STOCK { lines }). Not part of the request hash.',
   })
   @IsOptional()
   @IsBoolean()

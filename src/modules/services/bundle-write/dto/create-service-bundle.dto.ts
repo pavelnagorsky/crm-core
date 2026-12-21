@@ -91,7 +91,7 @@ export class CreateServiceBundleDto {
     minimum: 2,
     maximum: 10,
     description:
-      '«На сколько человек»: the bundle is booked for exactly this many people; null - regular bundle.',
+      'Number of people: the bundle is booked for exactly this many people; null - regular bundle.',
   })
   @IsOptional()
   @IsInt()

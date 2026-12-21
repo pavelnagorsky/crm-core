@@ -90,7 +90,7 @@ export class AdminSubscriptionsRequestDto extends PaginationRequestDto<AdminSubs
   @ApiPropertyOptional({
     type: Boolean,
     description:
-      'true: only subscriptions with an open owner request for the «Сеть» plan',
+      'true: only subscriptions with an open owner request for the network plan',
   })
   @IsOptional()
   @ParseBoolean()

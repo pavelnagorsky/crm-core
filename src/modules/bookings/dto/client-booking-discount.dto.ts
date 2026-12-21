@@ -5,7 +5,10 @@ import { MoneyUtils } from '../../../shared/money/money.utils.js';
 
 /** A discount the client sees on their booking: its public title and size. */
 export class ClientBookingDiscountDto {
-  @ApiProperty({ type: String, description: 'Public title of the promotion or "Ваша скидка"' })
+  @ApiProperty({
+    type: String,
+    description: 'Public title of the promotion or "Your discount" in Russian',
+  })
   title: string;
 
   @ApiPrice({ description: 'Discount, positive' })

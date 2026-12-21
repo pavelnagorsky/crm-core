@@ -43,8 +43,9 @@ export class AdminFeedbackController {
   @Get()
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
-    summary:
-      'Search feedback, filter by status, paginate and sort; newest first by default',
+    summary: 'Search feedback',
+    description:
+      'Filter by status, paginate and sort. Newest first by default.',
   })
   @ApiOkResponse({ type: ApiResponse(FeedbackSearchResponseDto) })
   async search(
@@ -63,7 +64,7 @@ export class AdminFeedbackController {
 
   @Get(':id')
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Get feedback and internal notes' })
+  @ApiOperation({ summary: 'Get feedback with its internal notes' })
   @ApiOkResponse({ type: ApiResponse(FeedbackResponseDto) })
   @ApiNotFoundResponse({ description: 'Feedback not found' })
   async findById(
@@ -76,8 +77,9 @@ export class AdminFeedbackController {
 
   @Patch(':id')
   @ApiOperation({
-    summary:
-      'Change status and/or replace internal notes; null clears notes; any status can be reopened',
+    summary: 'Update feedback',
+    description:
+      'Changes the status and/or replaces the internal notes; null clears the notes. Any status can be reopened.',
   })
   @ApiOkResponse({ type: ApiResponse(FeedbackResponseDto) })
   @ApiNotFoundResponse({ description: 'Feedback not found' })
@@ -94,7 +96,10 @@ export class AdminFeedbackController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Permanently delete feedback' })
+  @ApiOperation({
+    summary: 'Delete feedback',
+    description: 'Permanent.',
+  })
   @ApiNoContentResponse()
   @ApiNotFoundResponse({ description: 'Feedback not found' })
   async delete(@Param('id', ParseUUIDPipe) id: string): Promise<void> {

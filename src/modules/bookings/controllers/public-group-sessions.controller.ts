@@ -33,10 +33,9 @@ export class PublicGroupSessionsController {
   constructor(private readonly sessions: PublicGroupSessionsService) {}
 
   @ApiOperation({
-    summary:
-      'Group sessions guests can book on one page of the booking window, by day (public)',
+    summary: 'List group sessions for online booking',
     description:
-      'Only sessions still open for online booking: after the minimum notice, inside the advance window, with the permanent members already enrolled. Full ones are included with seatsLeft 0. Days without sessions are missing. Pages as in available-slots. Empty when the location holds no group sessions.',
+      'Public. Sessions guests can book on one page of the booking window, by day. Only sessions still open for online booking: after the minimum notice, inside the advance window, with the permanent members already enrolled. Full ones are included with seatsLeft 0. Days without sessions are missing. Pages as in available-slots. Empty when the location holds no group sessions.',
   })
   @ApiOkResponse({ type: ApiResponseArray(PublicGroupSessionsDayDto) })
   @ApiBadRequestResponse({ description: 'VALIDATION_ERROR: the page dates' })
@@ -53,8 +52,9 @@ export class PublicGroupSessionsController {
   }
 
   @ApiOperation({
-    summary:
-      'Days of the whole booking window with group sessions, for the date strip (public)',
+    summary: 'List days with group sessions',
+    description:
+      'Public. Days of the whole booking window, for the date strip.',
   })
   @ApiOkResponse({ type: ApiResponseArray(PublicGroupSessionDateDto) })
   @Get('days')

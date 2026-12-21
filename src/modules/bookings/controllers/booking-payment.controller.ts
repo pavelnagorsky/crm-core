@@ -54,7 +54,7 @@ export class BookingPaymentController {
   ) {}
 
   @ApiOperation({
-    summary: 'Pay a visit',
+    summary: 'Record or change the payment of a visit',
     description:
       'Records how the client paid the whole amount due of the visit (services by the booking plus sold products), or replaces the active payment. A started PENDING or CONFIRMED visit is completed in the same transaction (order services, earnings); a visit that has not started keeps its status (prepayment). confirmProductItemIds sells draft products first, so the payment covers them. NO_SHOW and CANCELLED: only already sold products are due. Any error rolls everything back. A retry with the same key returns the first result without effects, also for a master.',
   })
@@ -107,9 +107,9 @@ export class BookingPaymentController {
   }
 
   @ApiOperation({
-    summary: 'Undo a payment just recorded',
+    summary: 'Undo a recent visit payment',
     description:
-      'Voids every record of a first payment of the visit (not a replacement, no active refunds on the order) with the reason «Отменено сразу после записи». Only the author of the payment, not later than 10 minutes after it. The visit keeps its status: a visit completed by the payment stays COMPLETED. Allowed with payment tracking disabled. A retry, or an operation voided already (undone or replaced), changes nothing and answers 200. Order history: PAYMENT_VOIDED.',
+      'Voids every record of a first payment of the visit (not a replacement, no active refunds on the order) with a fixed reason (undone right after recording). Only the author of the payment, not later than 10 minutes after it. The visit keeps its status: a visit completed by the payment stays COMPLETED. Allowed with payment tracking disabled. A retry, or an operation voided already (undone or replaced), changes nothing and answers 200. Order history: PAYMENT_VOIDED.',
   })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @ApiNotFoundResponse({
@@ -148,7 +148,10 @@ export class BookingPaymentController {
     return BaseResponseDto.success({ id: booking.id });
   }
 
-  @ApiOperation({ summary: 'Add draft product items to a booking order' })
+  @ApiOperation({
+    summary: 'Add products to a booking',
+    description: 'Adds draft product items to the order of the booking.',
+  })
   @ApiOkResponse({ type: ApiResponse(IdResponseDto) })
   @ApiNotFoundResponse({ description: 'Booking or product not found' })
   @ApiConflictResponse({ description: 'Product cannot be added' })

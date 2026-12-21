@@ -68,8 +68,9 @@ export class ProductPriceImportController {
   ) {}
 
   @ApiOperation({
-    summary:
-      'Export the retail prices of the products the location sells to XLSX (the last purchase price column needs inventory read access)',
+    summary: 'Export product prices as XLSX',
+    description:
+      'Retail prices of the products the location sells. The last purchase price column needs inventory read access.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'File stream' })
@@ -87,7 +88,8 @@ export class ProductPriceImportController {
   }
 
   @ApiOperation({
-    summary: 'Download the product price file template: the export sheet under another name',
+    summary: 'Download the product price file template',
+    description: 'The export sheet under another name.',
   })
   @ApiProduces(XlsxUtils.mimeType)
   @ApiOkResponse({ description: 'File stream' })
@@ -104,7 +106,10 @@ export class ProductPriceImportController {
     );
   }
 
-  @ApiOperation({ summary: 'Check a product price file: price changes and row errors' })
+  @ApiOperation({
+    summary: 'Preview a product price import',
+    description: 'Checks the file: price changes and row errors.',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiBody(UPLOAD_BODY)
   @ApiOkResponse({ type: ApiResponse(ProductPriceImportPreviewDto) })
@@ -131,7 +136,10 @@ export class ProductPriceImportController {
     return BaseResponseDto.success(ProductPriceImportPreviewDto.fromPreview(preview));
   }
 
-  @ApiOperation({ summary: 'Import a product price file: change retail prices now or from a date' })
+  @ApiOperation({
+    summary: 'Import product prices',
+    description: 'Changes retail prices now or from a date.',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiBody(UPLOAD_BODY)
   @ApiOkResponse({ type: ApiResponse(ProductPriceImportResultDto) })

@@ -55,7 +55,7 @@ export class CompensationPlanResponseDto {
 
   @ApiProperty({
     description:
-      '«Не платить процент с части, оплаченной бонусами»: the bonus share of a line comes off its commission base.',
+      'No commission from the part paid with bonuses: the bonus share of a line comes off its commission base.',
   })
   excludeBonusPaidPart: boolean;
 

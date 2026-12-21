@@ -19,7 +19,7 @@ export class UpdateBrandDto {
     required: false,
     nullable: true,
     description:
-      'Legal name printed on a certificate blank as «Исполнитель». null or blank clears it.',
+      'Legal name printed on a certificate blank as the service provider. null or blank clears it.',
   })
   @IsOptional()
   @IsString()
@@ -31,7 +31,7 @@ export class UpdateBrandDto {
     maxLength: 20,
     required: false,
     nullable: true,
-    description: 'УНП. null or blank clears it.',
+    description: 'Taxpayer number (UNP in Belarus). null or blank clears it.',
   })
   @IsOptional()
   @IsString()
