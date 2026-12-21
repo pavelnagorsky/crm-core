@@ -17,9 +17,10 @@ import { assertPeopleAllowed } from '../../services/rules/booking-line.rules.js'
  * How a service takes several people (docs/resources-rental-tech.md, 6): guests on one resource,
  * a resource per place, or a line per person.
  */
-export function partyModeOf(
-  service: { performerKind: StaffKind; peopleMax: number | null },
-): LinePartyMode {
+export function partyModeOf(service: {
+  performerKind: StaffKind;
+  peopleMax: number | null;
+}): LinePartyMode {
   if ((service.peopleMax ?? 1) > 1) return LinePartyMode.GUESTS;
   return service.performerKind === StaffKind.RESOURCE
     ? LinePartyMode.PLACES
@@ -117,7 +118,10 @@ function lineLimit(cabinet: boolean): number {
 }
 
 /** People of one service in one stage are one group: its first line is the contact's. */
-export function personGroup(line: { serviceId: string; stage: number }): string {
+export function personGroup(line: {
+  serviceId: string;
+  stage: number;
+}): string {
   return `${line.stage}:${line.serviceId}`;
 }
 

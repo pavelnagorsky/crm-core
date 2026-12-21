@@ -82,13 +82,16 @@ describe('buildLines', () => {
 describe('clientShares', () => {
   it('the first line of a service in a stage is the contact, the next ones are guests', () => {
     expect(
-      clientShares([
-        line('cut', 0),
-        line('cut', 0),
-        line('color', 1),
-        line('color', 1),
-        line('color', 1),
-      ], new Set()),
+      clientShares(
+        [
+          line('cut', 0),
+          line('cut', 0),
+          line('color', 1),
+          line('color', 1),
+          line('color', 1),
+        ],
+        new Set(),
+      ),
     ).toEqual([true, false, true, false, false]);
   });
 
@@ -100,10 +103,9 @@ describe('clientShares', () => {
   });
 
   it('services of one stage are each the contact own', () => {
-    expect(clientShares([line('cut', 0), line('color', 0)], new Set())).toEqual([
-      true,
-      true,
-    ]);
+    expect(clientShares([line('cut', 0), line('color', 0)], new Set())).toEqual(
+      [true, true],
+    );
   });
 });
 
@@ -163,8 +165,9 @@ describe('assertPartyAllowed', () => {
     expect(() =>
       assertPartyAllowed(cut(1), new Map([['cut', null]]), null),
     ).not.toThrow();
-    expect(() => assertPartyAllowed(cut(1), new Map(), PUBLIC_PARTY_MAX)).not
-      .toThrow();
+    expect(() =>
+      assertPartyAllowed(cut(1), new Map(), PUBLIC_PARTY_MAX),
+    ).not.toThrow();
   });
 
   it('a service without maxPartySize takes only one person', () => {
@@ -194,7 +197,11 @@ describe('assertPartyAllowed', () => {
 
   it('the cabinet without a public maximum is limited by the service only', () => {
     expect(() =>
-      assertPartyAllowed(cut(PUBLIC_PARTY_MAX + 1), new Map([['cut', 20]]), null),
+      assertPartyAllowed(
+        cut(PUBLIC_PARTY_MAX + 1),
+        new Map([['cut', 20]]),
+        null,
+      ),
     ).not.toThrow();
   });
 
@@ -249,7 +256,9 @@ describe('bundlePartySize', () => {
 });
 
 describe('planLines', () => {
-  const tooMany = expect.objectContaining({ errorCode: 'BOOKING_TOO_MANY_LINES' });
+  const tooMany = expect.objectContaining({
+    errorCode: 'BOOKING_TOO_MANY_LINES',
+  });
   const manicure = { id: 'manicure', maxPartySize: 10, ...PERSON_SERVICE };
   const pedicure = { id: 'pedicure', maxPartySize: 10, ...PERSON_SERVICE };
 
@@ -262,10 +271,34 @@ describe('planLines', () => {
         cabinet: false,
       }),
     ).toEqual([
-      { service: 0, stage: 0, clientShare: true, people: 1, serviceId: 'manicure' },
-      { service: 0, stage: 0, clientShare: false, people: 1, serviceId: 'manicure' },
-      { service: 1, stage: 1, clientShare: true, people: 1, serviceId: 'pedicure' },
-      { service: 1, stage: 1, clientShare: false, people: 1, serviceId: 'pedicure' },
+      {
+        service: 0,
+        stage: 0,
+        clientShare: true,
+        people: 1,
+        serviceId: 'manicure',
+      },
+      {
+        service: 0,
+        stage: 0,
+        clientShare: false,
+        people: 1,
+        serviceId: 'manicure',
+      },
+      {
+        service: 1,
+        stage: 1,
+        clientShare: true,
+        people: 1,
+        serviceId: 'pedicure',
+      },
+      {
+        service: 1,
+        stage: 1,
+        clientShare: false,
+        people: 1,
+        serviceId: 'pedicure',
+      },
     ]);
   });
 
@@ -276,7 +309,9 @@ describe('planLines', () => {
       partySize: PUBLIC_PARTY_MAX + 1,
     };
     expect(() => planLines({ ...request, cabinet: false })).toThrow(notAllowed);
-    expect(planLines({ ...request, cabinet: true })).toHaveLength(PUBLIC_PARTY_MAX + 1);
+    expect(planLines({ ...request, cabinet: true })).toHaveLength(
+      PUBLIC_PARTY_MAX + 1,
+    );
   });
 
   it('a service for one person takes no company', () => {
@@ -292,7 +327,10 @@ describe('planLines', () => {
 
   it('a bundle for N people takes exactly N, its services limits do not apply', () => {
     const lines = planLines({
-      services: [{ id: 'spa', maxPartySize: null, ...PERSON_SERVICE }, { id: 'tea', maxPartySize: null, ...PERSON_SERVICE }],
+      services: [
+        { id: 'spa', maxPartySize: null, ...PERSON_SERVICE },
+        { id: 'tea', maxPartySize: null, ...PERSON_SERVICE },
+      ],
       bundle: { people: 2, together: true },
       cabinet: false,
     });
@@ -317,7 +355,9 @@ describe('planLines', () => {
     expect(() =>
       planLines({ services, bundle: null, partySize: 5, cabinet: false }),
     ).toThrow(tooMany);
-    expect(planLines({ services, bundle: null, partySize: 6, cabinet: true })).toHaveLength(30);
+    expect(
+      planLines({ services, bundle: null, partySize: 6, cabinet: true }),
+    ).toHaveLength(30);
     expect(() =>
       planLines({ services, bundle: null, partySize: 7, cabinet: true }),
     ).toThrow(tooMany);
@@ -351,9 +391,20 @@ describe('resources (docs/resources-rental-tech.md, 6)', () => {
 
   it('guests on one resource: one line with everyone, online above PUBLIC_PARTY_MAX', () => {
     expect(
-      planLines({ services: [sauna], bundle: null, partySize: 8, cabinet: false }),
+      planLines({
+        services: [sauna],
+        bundle: null,
+        partySize: 8,
+        cabinet: false,
+      }),
     ).toEqual([
-      { service: 0, stage: 0, clientShare: true, people: 8, serviceId: 'sauna' },
+      {
+        service: 0,
+        stage: 0,
+        clientShare: true,
+        people: 8,
+        serviceId: 'sauna',
+      },
     ]);
   });
 
@@ -364,7 +415,7 @@ describe('resources (docs/resources-rental-tech.md, 6)', () => {
       ).toThrow(invalidPeople);
   });
 
-  it('several places: a line each, all of them the contact\'s', () => {
+  it("several places: a line each, all of them the contact's", () => {
     const lines = planLines({
       services: [pool],
       bundle: null,
@@ -372,11 +423,16 @@ describe('resources (docs/resources-rental-tech.md, 6)', () => {
       cabinet: false,
     });
     expect(lines).toHaveLength(3);
-    expect(lines.every((entry) => entry.clientShare && entry.people === 1)).toBe(
-      true,
-    );
+    expect(
+      lines.every((entry) => entry.clientShare && entry.people === 1),
+    ).toBe(true);
     expect(() =>
-      planLines({ services: [pool], bundle: null, partySize: 5, cabinet: true }),
+      planLines({
+        services: [pool],
+        bundle: null,
+        partySize: 5,
+        cabinet: true,
+      }),
     ).toThrow(notAllowed);
   });
 
@@ -391,7 +447,7 @@ describe('resources (docs/resources-rental-tech.md, 6)', () => {
     ).toThrow(notAllowed);
   });
 
-  it('clientShares: every place of a resource is the contact\'s', () => {
+  it("clientShares: every place of a resource is the contact's", () => {
     expect(
       clientShares(
         [line('pool', 0), line('pool', 0), line('cut', 0), line('cut', 0)],
@@ -404,5 +460,4 @@ describe('resources (docs/resources-rental-tech.md, 6)', () => {
     expect(partySizeOf([{ ...line('sauna', 0), people: 6 }])).toBe(6);
     expect(partySizeOf([line('pool', 0), line('pool', 0)])).toBe(2);
   });
-
 });
