@@ -8,8 +8,10 @@ const DAY_MS = 86_400_000;
 export const GONE_AFTER_DAYS = 180;
 /** The first visit fewer days ago than this: new. */
 export const NEW_WITHIN_DAYS = 30;
-/** Sleeping after this many days when the client has no interval of their own. */
-export const SINGLE_VISIT_SLEEP_DAYS = 60;
+/** Sleeping after this many days at least, until the client has a rhythm of their own. */
+export const NO_RHYTHM_SLEEP_DAYS = 60;
+/** Visits from which the interval of the client is a rhythm: one gap between two visits is not. */
+export const RHYTHM_FROM_VISITS = 3;
 /**
  * Visits from which a client is regular. The segments themselves are one SQL expression,
  * `clientSegmentSql` in `client-list-sql.rules.ts`.
@@ -32,8 +34,8 @@ export function averageIntervalDays(
 
 /**
  * The days a client turns sleeping and gone without a new booking (docs/ux-redesign-plan.md,
- * R3): sleeping after two of their own intervals (60 days without one), gone 180 days after
- * the last visit.
+ * R3): sleeping after two of their own intervals, with one or two visits after 60 days at least;
+ * gone 180 days after the last visit.
  */
 export function clientActivityDates(
   firstDay: string | null,
@@ -43,8 +45,11 @@ export function clientActivityDates(
   const avgIntervalDays = averageIntervalDays(firstDay, lastDay, visitsCount);
   if (!lastDay || visitsCount === 0)
     return { avgIntervalDays, sleepingFrom: null, goneFrom: null };
+  const ownDays = (avgIntervalDays ?? 0) * 2;
   const sleepDays =
-    avgIntervalDays === null ? SINGLE_VISIT_SLEEP_DAYS : avgIntervalDays * 2;
+    avgIntervalDays !== null && visitsCount >= RHYTHM_FROM_VISITS
+      ? ownDays
+      : Math.max(ownDays, NO_RHYTHM_SLEEP_DAYS);
   return {
     avgIntervalDays,
     sleepingFrom: TimeUtils.addDaysStr(lastDay, sleepDays),

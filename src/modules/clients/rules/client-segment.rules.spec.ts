@@ -42,6 +42,27 @@ describe('clientActivityDates', () => {
     });
   });
 
+  it('waits 60 days with two visits close to each other', () => {
+    expect(clientActivityDates('2026-12-01', '2026-12-04', 2)).toMatchObject({
+      avgIntervalDays: 3,
+      sleepingFrom: '2027-02-02',
+    });
+  });
+
+  it('waits two intervals with two visits far apart', () => {
+    expect(clientActivityDates('2026-01-01', '2026-02-10', 2)).toMatchObject({
+      avgIntervalDays: 40,
+      sleepingFrom: '2026-05-01',
+    });
+  });
+
+  it('takes the own interval from three visits, however short', () => {
+    expect(clientActivityDates('2026-12-01', '2026-12-07', 3)).toMatchObject({
+      avgIntervalDays: 3,
+      sleepingFrom: '2026-12-13',
+    });
+  });
+
   it('has no dates without visits', () => {
     expect(clientActivityDates(null, null, 0)).toEqual({
       avgIntervalDays: null,

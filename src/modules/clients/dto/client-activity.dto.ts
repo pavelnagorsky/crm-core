@@ -56,7 +56,7 @@ export class ClientActivityDto {
     enum: ClientActivitySegment,
     enumName: 'ClientActivitySegment',
     description:
-      'One segment, checked in this order: GONE (no future booking, last visit 180 days ago or earlier), SLEEPING (no future booking, more than two own intervals since the last visit, 60 days with one visit), NEW (first visit in the last 30 days, never for imported clients), REGULAR (3 visits or more), ONE_TIME (1-2 visits). NO_VISITS - no completed visit',
+      'One segment, checked in this order: GONE (no future booking, last visit 180 days ago or earlier), NEW (first visit in the last 30 days, never for imported clients), SLEEPING (no future booking, two own intervals since the last visit; with one or two visits 60 days at least), REGULAR (3 visits or more), ONE_TIME (1-2 visits). NO_VISITS - no completed visit',
   })
   segment: ClientActivitySegment;
 

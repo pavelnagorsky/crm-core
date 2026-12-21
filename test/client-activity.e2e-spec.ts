@@ -385,10 +385,14 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
     await inRolledBackTransaction(async (tx) => {
       const { brand, activity, list, client, visit } = await world(tx);
       const regular = await client({ firstName: 'Regular' });
-      for (const day of ['2026-10-01', '2026-10-15', '2026-10-29'])
+      for (const day of ['2026-09-17', '2026-10-01', '2026-10-15', '2026-10-29'])
         await visit(regular.id, day);
       const fresh = await client({ firstName: 'Fresh' });
       await visit(fresh.id, '2026-11-10');
+      // Three days in a row and a pause: sleeping by the dates, but still new.
+      const quick = await client({ firstName: 'Quick' });
+      for (const day of ['2026-11-01', '2026-11-02', '2026-11-03'])
+        await visit(quick.id, day);
       const once = await client({ firstName: 'Once' });
       await visit(once.id, '2026-10-10');
       const sleeping = await client({ firstName: 'Sleeping' });
@@ -419,8 +423,8 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
       await activity.syncBrand(brand.id);
 
       expect(await list.segmentCounts(brand.id, { today: TODAY })).toEqual({
-        all: 9,
-        new: 1,
+        all: 10,
+        new: 2,
         regular: 1,
         oneTime: 3,
         sleeping: 1,
@@ -437,7 +441,10 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
         );
       expect(await segmentOf(ClientSegment.SLEEPING)).toEqual(['Sleeping']);
       expect(await segmentOf(ClientSegment.GONE)).toEqual(['Gone']);
-      expect(await segmentOf(ClientSegment.NEW)).toEqual(['Fresh']);
+      expect((await segmentOf(ClientSegment.NEW)).sort()).toEqual([
+        'Fresh',
+        'Quick',
+      ]);
       expect(await segmentOf(ClientSegment.REGULAR)).toEqual(['Regular']);
       expect(await segmentOf(ClientSegment.BIRTHDAYS)).toEqual(['Birthday']);
       expect((await segmentOf(ClientSegment.NO_VISITS)).sort()).toEqual([
@@ -456,13 +463,13 @@ describe.skipIf(!url)('Client activity read model on PostgreSQL', () => {
         1,
         3,
       );
-      expect(byVisits.totalItems).toBe(9);
+      expect(byVisits.totalItems).toBe(10);
       expect(byVisits.items[0]).toMatchObject({
         client: { firstName: 'Regular' },
         segment: ClientActivitySegment.REGULAR,
-        activity: { visitsCount: 3 },
+        activity: { visitsCount: 4 },
       });
-      expect(byVisits.items[0].spend?.total.toFixed(2)).toBe('120.00');
+      expect(byVisits.items[0].spend?.total.toFixed(2)).toBe('160.00');
 
       const [bookedEntry] = (
         await list.page(brand.id, { search: 'Booked', today: TODAY }, 1, 20)

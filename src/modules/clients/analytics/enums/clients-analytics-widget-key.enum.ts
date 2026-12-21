@@ -18,7 +18,7 @@ export enum ClientsAnalyticsWidgetKey {
 
   /**
    * Big number: sleeping clients today, the SLEEPING tab of the client list: no future booking,
-   * more than two of their own intervals since the last visit (60 days with one visit), less
+   * two of their own intervals since the last visit (with one or two visits 60 days at least), less
    * than 180 days. The tile and the tab show one number. Counted on the client read model now,
    * whatever the period; no previous value. Growth here is a bad sign (`higherIsBetter` false).
    * `breakdown.items` are three bars, always in this order: 30-60, 60-90, 90+ days since the

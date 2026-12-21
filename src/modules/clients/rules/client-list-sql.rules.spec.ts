@@ -21,7 +21,7 @@ const text = (sql: Prisma.Sql) => sql.text.replace(/\s+/g, ' ').trim();
 describe('clientSegmentSql', () => {
   it('checks the segments in the agreed order', () => {
     const sql = clientSegmentSql(TODAY);
-    const order = ['NO_VISITS', 'GONE', 'SLEEPING', 'NEW', 'REGULAR', 'ONE_TIME'];
+    const order = ['NO_VISITS', 'GONE', 'NEW', 'SLEEPING', 'REGULAR', 'ONE_TIME'];
     const positions = order.map((segment) => sql.values.indexOf(segment));
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
     expect(text(sql)).toContain('a."nextBookingAt" IS NULL AND a."goneFrom" <=');

@@ -38,7 +38,8 @@ export function clientListFromSql(currency: string | undefined): Prisma.Sql {
 
 /**
  * The one segment of the client on `today` (docs/ux-redesign-plan.md, R3), checked in the agreed
- * order: gone, sleeping, new, regular, one-time; without visits apart. The list item, the tab
+ * order: gone, new, sleeping, regular, one-time; without visits apart. New goes before sleeping: the
+ * tab then counts the same clients as the NEW_CLIENTS tile. The list item, the tab
  * filter and the tab counts all take it from here.
  */
 export function clientSegmentSql(today: string): Prisma.Sql {
@@ -46,9 +47,9 @@ export function clientSegmentSql(today: string): Prisma.Sql {
   return Prisma.sql`(CASE
     WHEN COALESCE(a."visitsCount", 0) = 0 THEN ${ClientActivitySegment.NO_VISITS}::text
     WHEN a."nextBookingAt" IS NULL AND a."goneFrom" <= ${day} THEN ${ClientActivitySegment.GONE}::text
-    WHEN a."nextBookingAt" IS NULL AND a."sleepingFrom" <= ${day} THEN ${ClientActivitySegment.SLEEPING}::text
     WHEN c."importedAt" IS NULL AND a."firstVisitDay" > ${day} - ${NEW_WITHIN_DAYS}::int
       THEN ${ClientActivitySegment.NEW}::text
+    WHEN a."nextBookingAt" IS NULL AND a."sleepingFrom" <= ${day} THEN ${ClientActivitySegment.SLEEPING}::text
     WHEN a."visitsCount" >= ${REGULAR_FROM_VISITS}::int THEN ${ClientActivitySegment.REGULAR}::text
     ELSE ${ClientActivitySegment.ONE_TIME}::text
   END)`;
