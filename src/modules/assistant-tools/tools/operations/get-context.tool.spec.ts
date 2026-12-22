@@ -1,0 +1,73 @@
+import { AiAccessLevel, BusinessRole } from '@prisma/client';
+import { GetContextTool } from './get-context.tool.js';
+import {
+  LOCATION,
+  LOCATION_ID,
+  runContext,
+} from './testing/operations-tool-context.js';
+
+const OTHER_ID = '00000000-0000-4000-8000-000000000002';
+
+function setup() {
+  const locations = {
+    findActiveByIds: vi.fn(async (ids: string[]) =>
+      [LOCATION].filter((location) => ids.includes(location.id)),
+    ),
+  };
+  const brands = { findName: vi.fn(async () => 'Салон «Локон»') };
+  return {
+    locations,
+    tool: new GetContextTool(locations as never, brands as never),
+  };
+}
+
+describe('GetContextTool', () => {
+  it('lists the readable locations with today, sections and ids', async () => {
+    const { tool, locations } = setup();
+    // The token has no grants in the second location: it is not listed.
+    const result = await tool.run(
+      {},
+      runContext(BusinessRole.OWNER, {
+        locationIds: [LOCATION_ID, OTHER_ID],
+        location: undefined,
+      }),
+    );
+    expect(locations.findActiveByIds).toHaveBeenCalledWith([LOCATION_ID]);
+    expect(result.text).toContain('Бренд: Салон «Локон».');
+    expect(result.text).toContain('Доступ: только смотреть.');
+    expect(result.text).toContain(
+      `Локон, Минск, ул. Ленина, 1. Часовой пояс Europe/Minsk, валюта BYN. [location_id=${LOCATION_ID}]`,
+    );
+    expect(result.text).toContain('Сегодня вторник, 22 декабря, сейчас 15:00.');
+    expect(result.text).toContain(
+      'записи и календарь (get_day, list_bookings, find_free_slots)',
+    );
+    expect(result.text).toContain('услуги и цены (list_services)');
+    expect(result.text).not.toMatch(/undefined|null|NaN/);
+  });
+
+  it('marks own-only sections of a master and the write level', async () => {
+    const { tool } = setup();
+    const result = await tool.run(
+      {},
+      runContext(BusinessRole.STAFF, { level: AiAccessLevel.WRITE }),
+    );
+    expect(result.text).toContain('Доступ: смотреть и менять.');
+    expect(result.text).toContain(
+      'записи и календарь, только свои (get_day, list_bookings, find_free_slots)',
+    );
+  });
+
+  it('says so when no location is left', async () => {
+    const { tool } = setup();
+    const result = await tool.run(
+      {},
+      runContext(BusinessRole.OWNER, {
+        locationIds: [OTHER_ID],
+      }),
+    );
+    expect(result.text).toBe(
+      'Нет доступных филиалов. Подключите ИИ-агента заново и выберите филиалы.',
+    );
+  });
+});

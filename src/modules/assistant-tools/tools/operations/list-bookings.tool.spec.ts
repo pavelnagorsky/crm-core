@@ -1,0 +1,106 @@
+import { BusinessRole } from '@prisma/client';
+import { BookingStatus } from '../../../bookings/enums/booking-status.enum.js';
+import { booking } from '../../../bookings/testing/factories/booking.factory.js';
+import { ToolPeriod } from '../../enums/tool-period.enum.js';
+import { ListBookingsTool } from './list-bookings.tool.js';
+import {
+  LOCATION_ID,
+  configStub,
+  runContext,
+} from './testing/operations-tool-context.js';
+
+const STAFF_ID = '00000000-0000-4000-8000-0000000000a1';
+
+function setup(ownStaffId?: string, totalItems = 34) {
+  const items = Array.from({ length: Math.min(totalItems, 20) }, (_, index) =>
+    booking({
+      id: `b-${index}`,
+      startAt: new Date(`2026-12-${23 + (index % 3)}T07:00:00Z`),
+      endAt: new Date(`2026-12-${23 + (index % 3)}T08:00:00Z`),
+      clientFirstName: 'Анна',
+      clientLastName: '',
+      version: 2,
+    } as never),
+  );
+  const bookings = { search: vi.fn(async () => ({ items, totalItems })) };
+  const access = { readStaffId: vi.fn(async () => ownStaffId) };
+  const tool = new ListBookingsTool(
+    bookings as never,
+    access as never,
+    configStub,
+  );
+  return { tool, bookings };
+}
+
+const base = { page: 1 };
+
+describe('ListBookingsTool', () => {
+  it('lists a week with future days, 20 a page, with ids at the end', async () => {
+    const { tool, bookings } = setup();
+    const result = await tool.run(
+      {
+        ...base,
+        period: ToolPeriod.THIS_WEEK,
+        status: BookingStatus.CONFIRMED,
+      },
+      runContext(),
+    );
+    expect(bookings.search).toHaveBeenCalledWith(
+      LOCATION_ID,
+      expect.objectContaining({
+        startDateFrom: '2026-12-21',
+        startDateTo: '2026-12-27',
+        status: BookingStatus.CONFIRMED,
+        page: 1,
+        pageSize: 20,
+      }),
+      undefined,
+    );
+    const lines = result.text.replace(/\u00a0/g, ' ').split('\n');
+    expect(lines[0]).toBe(
+      'Записи, Локон, 21-27 декабря, статус «Подтверждена».',
+    );
+    expect(lines[1]).toBe(
+      '23 декабря, 10:00-11:00 Анна; Стрижка; Anna; Подтверждена; 50,00 BYN. [booking_id=b-0 version=2 client_id=client]',
+    );
+    expect(lines.at(-2)).toBe('Показано 20 из 34. Следующая страница: page=2.');
+    expect(lines.at(-1)).toBe(
+      `Проверить: https://klendo.by/app/locations/${LOCATION_ID}/bookings`,
+    );
+  });
+
+  it('shows a master only their own visits', async () => {
+    const { tool, bookings } = setup(STAFF_ID, 1);
+    const result = await tool.run(
+      { ...base, period: ToolPeriod.TODAY },
+      runContext(BusinessRole.STAFF),
+    );
+    expect(bookings.search).toHaveBeenCalledWith(
+      LOCATION_ID,
+      expect.objectContaining({
+        startDateFrom: '2026-12-22',
+        startDateTo: '2026-12-22',
+      }),
+      STAFF_ID,
+    );
+    expect(result.text).toContain('Только ваши записи');
+    // One day: lines start with the time.
+    expect(result.text).toContain('\n10:00-11:00 Анна');
+  });
+
+  it('says so when nothing matches and refuses a broken custom period', async () => {
+    const { tool } = setup(undefined, 0);
+    const empty = await tool.run(
+      { ...base, period: ToolPeriod.TODAY, search: 'Ольга' },
+      runContext(),
+    );
+    expect(empty.text).toContain(
+      'Записи, Локон, 22 декабря, поиск «Ольга».\nЗаписей нет.',
+    );
+    const broken = await tool.run(
+      { ...base, period: ToolPeriod.CUSTOM, from: '2026-12-10' },
+      runContext(),
+    );
+    expect(broken).toMatchObject({ isError: true, errorCode: 'INVALID_INPUT' });
+  });
+});
