@@ -35,7 +35,7 @@ import {
   audienceContext,
   noAudienceFilters,
 } from './mailing-audience-input.js';
-import { countWord } from './report-text.js';
+import { countText, countWord } from './report-text.js';
 
 /** Pages of find_clients a connection may read a day: a search, never a dump of the base. */
 const FIND_CLIENTS_DAILY_PAGES = 50;
@@ -244,7 +244,7 @@ export class FindClientsTool implements AssistantTool<Input> {
       return client ? [clientLine(client)] : [];
     });
     return toolText([
-      `Подходят ${countWord(entries.length, 'клиент', 'клиента', 'клиентов')} с завершённым визитом, последний визит - в подключённых филиалах.`,
+      `Клиентов под эти условия: ${countText(entries.length)}. Считаем клиентов с завершённым визитом, последний визит - в подключённых филиалах.`,
       ...lines,
       pageText(input.page, lines.length, entries.length),
     ]);

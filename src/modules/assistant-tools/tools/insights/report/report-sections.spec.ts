@@ -94,6 +94,7 @@ describe('get_report sections', () => {
     expect(lines).toContain(
       'Вт, 22 декабря, сегодня: заработано 300,00 BYN, записано ещё 200,00 BYN.',
     );
+    expect(lines).toContain('Чт, 24 декабря: записей пока нет.');
     expect(lines).toContain('Свободно у сотрудников: Вт 5 ч, Чт 8 ч.');
     expect(lines.at(-1)).toBe(
       `Проверить: https://klendo.by/app/locations/${LOC_1}`,

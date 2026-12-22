@@ -136,7 +136,7 @@ describe('find_clients', () => {
       ctx,
     );
     expect(plain(result.text)).toContain(
-      'Подходят 1 клиент с завершённым визитом',
+      'Клиентов под эти условия: 1. Считаем клиентов с завершённым визитом',
     );
     expect(result.text).toContain('[client_id=c1]');
     const [context, filters] = mailingAudience.audience.mock

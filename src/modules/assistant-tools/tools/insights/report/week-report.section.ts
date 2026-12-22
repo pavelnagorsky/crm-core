@@ -88,7 +88,10 @@ export class WeekReportSection implements ReportSectionReader {
   ): string {
     const label = `${WEEKDAYS[index]}, ${calendarDayText(day.date, tz, now)}`;
     if (day.date < today) return `${label}: заработано ${money(day.earned)}.`;
-    if (day.date > today) return `${label}: записано ${money(day.booked)}.`;
+    if (day.date > today)
+      return day.booked.isZero()
+        ? `${label}: записей пока нет.`
+        : `${label}: записано ${money(day.booked)}.`;
     return `${label}, сегодня: заработано ${money(day.earned)}, записано ещё ${money(day.booked)}.`;
   }
 }
