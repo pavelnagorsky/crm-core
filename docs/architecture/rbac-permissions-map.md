@@ -549,9 +549,9 @@
 
 | API | Метод | Проверка | Уточнение |
 | --- | --- | --- | --- |
-| `GET /oauth/requests/:id` | `read` | U: вход | Первый открывший становится хозяином запроса. Филиалы - где у человека `ai.connection:write` после `narrowClaims`; «Вся платформа» - роль `ADMIN`. |
-| `POST /oauth/requests/:id/approve` | `approve` | L: `ai.connection:write` в каждом выбранном филиале | Филиалы активны и из выбранного бренда. `platform: true` - только роль `ADMIN`. Глобальное право админа чужие бренды не открывает. |
-| `POST /oauth/requests/:id/deny` | `deny` | U: хозяин запроса | - |
+| `GET /oauth/requests/:id` | `read` | U: вход | Чтение запрос ни за кем не закрепляет, его закрепляет «Разрешить». Филиалы - где у человека `ai.connection:write` после `narrowClaims`; «Вся платформа» - роль `ADMIN`. |
+| `POST /oauth/requests/:id/approve` | `approve` | L: `ai.connection:write` в каждом выбранном филиале | Бренд и филиалы активны, филиалы из выбранного бренда. Одобряет один человек: он становится хозяином подключения. `platform: true` - только роль `ADMIN`. Глобальное право админа чужие бренды не открывает. |
+| `POST /oauth/requests/:id/deny` | `deny` | U: вход | Запрос ни за кем не закреплён. После «Разрешить» - 410. |
 | `GET /brands/:brandId/ai-connections` | `list` | B: участник бренда | С `access.policy:write` в бренде - все подключения, иначе свои. |
 | `DELETE /brands/:brandId/ai-connections/:id` | `revoke` | B: участник бренда | Своё - всегда, чужое - с `access.policy:write` в бренде. |
 | `GET /admin/ai-connections` | `list` | P: администратор платформы | Подключения ко всей платформе. |

@@ -25,10 +25,11 @@
 ```ts
 @StrictRateLimit()  // 10 req / мин: login, register, reset-password, OAuth,
                     // invitations preview/accept, public feedback/support,
-                    // POST /mcp/oauth/register (DCR программ ИИ-агентов)
+                    // POST /mcp/oauth/register (DCR программ ИИ-агентов),
+                    // GET /mcp/oauth/authorize (скачивает документ программы)
 @PublicRateLimit()  // 120 req / мин: публичные события каналов бронирования
 @SkipRateLimit()    // без лимитов: /health, маршруты хоста MCP (/mcp и
-                    // его OAuth и описания, кроме register)
+                    // его OAuth и описания, кроме register и authorize)
 ```
 
 Новые пресеты добавлять в `src/shared/decorators/*-rate-limit.decorator.ts`.
@@ -110,8 +111,8 @@ Redis-хранилище:
 
 ### ИИ-агенты: лимиты по подключению
 
-Маршруты хоста MCP (`POST /mcp`, `/mcp/oauth/authorize`, `/mcp/oauth/token`, описания `/.well-known/*`) идут без
-лимита Nest по IP: ChatGPT и Claude ходят с общих адресов, и лимит одной программы бил бы по всем салонам. Защита на
+Маршруты хоста MCP (`POST /mcp`, `/mcp/oauth/token`, описания `/.well-known/*`) идут без лимита Nest по IP:
+ChatGPT и Claude ходят с общих адресов, и лимит одной программы бил бы по всем салонам. Защита на
 этих маршрутах:
 
 - `lb` держит для хоста MCP свою зону по IP, мягче `req_api`: старт с 30 r/s и burst 60, появляется вместе с блоком
@@ -121,7 +122,9 @@ Redis-хранилище:
   `SlidingWindowStore`, `src/modules/assistant-tools/constants/tool-limits.ts`): 60 вызовов в минуту на подключение
   салона, 600 в час на подключение админа платформы, дневные лимиты отдельных инструментов. Превышение - ответ
   инструмента с текстом ошибки, не HTTP 429;
-- `POST /mcp/oauth/register` оставляет `@StrictRateLimit()`: регистрация создаёт строку в базе.
+- `POST /mcp/oauth/register` оставляет `@StrictRateLimit()`: регистрация создаёт строку в базе;
+- `GET /mcp/oauth/authorize` тоже под `@StrictRateLimit()`: он без входа, каждый новый `client_id` скачивает документ
+  программы и создаёт запрос. Его открывает браузер человека, общих адресов облака здесь нет.
 
 API - [mcp-api.md](./mcp-api.md).
 

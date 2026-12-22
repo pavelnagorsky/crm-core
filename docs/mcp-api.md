@@ -34,8 +34,8 @@ MCP). Планы: crm-frontend `docs/mcp-plan.md` (продукт) и `docs/mcp-
 
 - сверяют заголовок `Host` с хостом `MCP_PUBLIC_URL`, иначе 404 (`McpHostGuard`). Express не различает регистр и
   двойной слеш, поэтому `/MCP` на хосте `api` тоже получает 404;
-- идут без лимита Nest по IP (`@SkipRateLimit()`), кроме `register` (`@StrictRateLimit()`), см.
-  [rate-limiting.md](./rate-limiting.md);
+- идут без лимита Nest по IP (`@SkipRateLimit()`), кроме `register` и `authorize` (`@StrictRateLimit()`): оба без
+  входа, `authorize` скачивает документ программы по новому `client_id`. См. [rate-limiting.md](./rate-limiting.md);
 - отвечают CORS `origin: true`, `credentials: false`, заголовки `Authorization`, `Content-Type`,
   `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`. `POST /mcp` с любым заголовком `Origin` - 403.
 
@@ -159,7 +159,7 @@ grant_type=authorization_code&code=...&redirect_uri=https%3A%2F%2Fchatgpt.com%2F
   согласия подключение следов не оставляет.
 - **Access-токен:** JWT HS256 на `MCP_ACCESS_TOKEN_SECRET`, `iss` и `aud` = `MCP_PUBLIC_URL`, `sub` - человек,
   `cid` - подключение. Бренд - 1 час, вся платформа - 15 минут. Токен кабинета на `/mcp` не проходит, токен MCP в
-  кабинете тоже: секреты разные.
+  кабинете тоже: секреты разные. Совпадающий с `ACCESS_TOKEN_SECRET` секрет не даёт приложению запуститься.
 - **Refresh** (`grant_type=refresh_token&refresh_token&client_id&resource?`): 256 бит, хранится sha256, меняется при
   каждом обмене условным обновлением. Живёт 30 дней от последнего обмена, но не дольше предела жизни подключения.
   - Прежний токен в течение 60 секунд после замены - повтор после потерянного ответа или параллельный запрос:
@@ -174,7 +174,7 @@ grant_type=authorization_code&code=...&redirect_uri=https%3A%2F%2Fchatgpt.com%2F
 
 ### GET /oauth/requests/:id
 
-Первый человек, открывший запрос, становится его хозяином. Ответ всегда 200, экран выбирает состояние по `state`:
+Чтение запрос ни за кем не закрепляет, его закрепляет «Разрешить». Ответ всегда 200, экран выбирает состояние по `state`:
 
 - `ok` - выбор бренда, филиалов и уровня (и/или «Вся платформа»);
 - `forbidden` - человек не может подключить ни один филиал и не админ платформы: «С этим аккаунтом нельзя
@@ -333,8 +333,8 @@ AiUsageResponseDto {
 `POST /mcp` с `Authorization: Bearer <access_token>`. Официальный SDK без сессий: на каждый запрос - свой сервер, и
 для ревизии 2026-07-28, и для ревизий 2025 года (рукопожатие `initialize` отвечается, `Mcp-Session-Id` нет).
 
-- **Токен** (`McpAuthGuard`): подпись `MCP_ACCESS_TOKEN_SECRET`, `HS256`, `aud` и `iss` = `MCP_PUBLIC_URL`, рабочее
-  подключение. Ошибка - 401 с
+- **Токен** (`McpAuthGuard` через `OAuthConnectionsFacade.verifyAccessToken`): подпись `MCP_ACCESS_TOKEN_SECRET`,
+  `HS256`, `aud` и `iss` = `MCP_PUBLIC_URL`, рабочее подключение. Ошибка - 401 с
   `WWW-Authenticate: Bearer resource_metadata="<MCP_PUBLIC_URL>/.well-known/oauth-protected-resource"`.
 - **Кто действует:** живые права человека из кеша доступа (как у `SessionGuard`). Подключение бренда - права,
   урезанные `narrowClaims` по филиалам и уровню, роль `USER`. Подключение платформы - живая роль: не `ADMIN` -

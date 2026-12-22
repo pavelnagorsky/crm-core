@@ -61,6 +61,28 @@ flowchart LR
   McpModule --> AssistantToolsModule
   McpModule --> OAuthServerModule
   McpModule --> BillingCoreModule
+  AssistantToolsModule --> BookingsModule
+  AssistantToolsModule --> CalendarApiModule
+  AssistantToolsModule --> ClientsModule
+  AssistantToolsModule --> ClientHistoryModule
+  AssistantToolsModule --> ClientStatsModule
+  AssistantToolsModule --> StaffModule
+  AssistantToolsModule --> StaffInsightsModule
+  AssistantToolsModule --> ServiceCatalogModule
+  AssistantToolsModule --> GroupSessionsModule
+  AssistantToolsModule --> PayrollModule
+  AssistantToolsModule --> InventoryModule
+  AssistantToolsModule --> LoyaltyModule
+  AssistantToolsModule --> ReviewsModule
+  AssistantToolsModule --> OverviewModule
+  AssistantToolsModule --> DashboardModule
+  AssistantToolsModule --> MailingsModule
+  AssistantToolsModule --> LocationModule
+  AssistantToolsModule --> BrandModule
+  OAuthServerModule --> BrandModule
+  OAuthServerModule --> LocationModule
+  OAuthServerModule --> NotificationsModule
+  OAuthServerModule --> UserModule
   AppModule --> ClientHistoryModule
   AppModule --> ClientStatsModule
   AppModule --> ClientNotificationsModule
