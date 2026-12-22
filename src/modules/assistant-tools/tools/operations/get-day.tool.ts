@@ -1,6 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { plainToInstance } from 'class-transformer';
 import { z } from 'zod';
 import { Claim } from '../../../access/enums/claim.enum.js';
 import { hasPermission } from '../../../access/utils/assert-permission.js';
@@ -32,9 +30,14 @@ import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolError, toolText } from '../../utils/tool-result.js';
 import { attentionLine } from './attention-lines.js';
-import { BOOKING_STATUS_TEXT, bookingLine } from './booking-line.js';
-import { cabinetLink } from './cabinet-link.js';
+import { labelOf } from '../../../../shared/i18n/label-of.js';
+import { LocaleService } from '../../../../shared/i18n/locale.service.js';
+import { bookingLine } from './booking-line.js';
 import { durationText, weekdayDayText } from './day-words.js';
+import { CabinetLinks } from '../../services/cabinet-links.service.js';
+import { AiSection } from '../../enums/ai-section.enum.js';
+import { sectionPermissions } from '../../utils/tool-sections.js';
+import { validateDto } from '../../../../shared/validation/validate-dto.js';
 
 const input = z.object({
   location_id: locationIdInput,
@@ -62,7 +65,7 @@ export class GetDayTool implements AssistantTool<Input> {
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
-  readonly permissions = [[Read(Claim.BOOKING), Read(Claim.BOOKING_OWN)]];
+  readonly permissions = sectionPermissions(AiSection.BOOKINGS);
 
   constructor(
     private readonly bookings: BookingsFacade,
@@ -70,7 +73,8 @@ export class GetDayTool implements AssistantTool<Input> {
     private readonly occupancy: OccupancyReadService,
     private readonly overview: OverviewAttentionService,
     private readonly staff: StaffService,
-    private readonly config: ConfigService,
+    private readonly links: CabinetLinks,
+    private readonly locale: LocaleService,
   ) {}
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
@@ -86,7 +90,7 @@ export class GetDayTool implements AssistantTool<Input> {
     const [summary, load, page, attention] = await Promise.all([
       this.bookings.daySummary(
         locationId,
-        plainToInstance(BookingSummaryRequestDto, range),
+        validateDto(BookingSummaryRequestDto, range),
         ownStaffId,
       ),
       this.occupancy.calendarLoad(
@@ -105,7 +109,7 @@ export class GetDayTool implements AssistantTool<Input> {
       ),
       this.bookings.search(
         locationId,
-        plainToInstance(BookingSearchRequestDto, {
+        validateDto(BookingSearchRequestDto, {
           ...range,
           page: 1,
           pageSize: TOOL_PAGE_SIZE,
@@ -128,12 +132,19 @@ export class GetDayTool implements AssistantTool<Input> {
       loadDay.staff.map((member) => member.staffId),
     );
 
-    const scope = { timezone, currency, now: ctx.now, withDay: false };
+    const statuses = this.locale.get().assistantBookingStatus;
+    const scope = {
+      timezone,
+      currency,
+      now: ctx.now,
+      withDay: false,
+      statuses,
+    };
     const shown = page.items.length;
     return toolText([
       `${location.name}, ${weekdayDayText(day, timezone, ctx.now)}${day === today ? ' (сегодня)' : ''}.`,
       ownStaffId && 'Только ваши записи: у вас доступ к своим записям.',
-      ...this.summaryLines(summary, loadDay, currency),
+      ...this.summaryLines(summary, loadDay, currency, statuses),
       ...this.staffLines(loadDay, names, day >= today),
       summary.count > 0 && 'Записи:',
       ...page.items.map((booking) => bookingLine(booking, scope)),
@@ -141,7 +152,7 @@ export class GetDayTool implements AssistantTool<Input> {
         `Показано ${shown} из ${page.totalItems}. Остальные - в list_bookings с period=custom, from=${day}, to=${day}, page=2.`,
       attention.length > 0 && 'Требует внимания:',
       ...attention.map((item) => `- ${attentionLine(item, timezone, ctx.now)}`),
-      cabinetLink(this.config, locationId, `/calendar?date=${day}`),
+      this.links.check(this.links.calendar(locationId, day)),
     ]);
   }
 
@@ -149,6 +160,7 @@ export class GetDayTool implements AssistantTool<Input> {
     summary: BookingSummary,
     load: CalendarLoadDay,
     currency: string,
+    statuses: Record<string, string>,
   ): string[] {
     const loadLine =
       load.workMinutes > 0
@@ -158,7 +170,7 @@ export class GetDayTool implements AssistantTool<Input> {
     const counts = STATUS_ORDER.flatMap((status) => {
       const row = summary.statusCounts.find((entry) => entry.status === status);
       return row?.count
-        ? [`${BOOKING_STATUS_TEXT[status].toLowerCase()} - ${row.count}`]
+        ? [`${labelOf(statuses, status).toLowerCase()} - ${row.count}`]
         : [];
     });
     return [

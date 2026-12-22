@@ -53,10 +53,13 @@ const parse = (tool: GetReportTool, raw: object) => tool.input.parse(raw);
 describe('get_report', () => {
   it('compares only connected locations the person may see analytics of', async () => {
     const { tool, bySection } = setup();
-    const ctx = insightsContext({
-      [LOC_1]: BusinessRole.OWNER,
-      [LOC_2]: BusinessRole.STAFF,
-    });
+    const ctx = {
+      ...insightsContext({
+        [LOC_1]: BusinessRole.OWNER,
+        [LOC_2]: BusinessRole.STAFF,
+      }),
+      readableLocationIds: [LOC_1],
+    };
     const result = await tool.run(
       parse(tool, { section: 'overview', period: ToolPeriod.LAST_MONTH }),
       ctx,
@@ -100,10 +103,13 @@ describe('get_report', () => {
 
   it('refuses a location without analytics access', async () => {
     const { tool, bySection } = setup();
-    const ctx = insightsContext({
-      [LOC_1]: BusinessRole.OWNER,
-      [LOC_2]: BusinessRole.STAFF,
-    });
+    const ctx = {
+      ...insightsContext({
+        [LOC_1]: BusinessRole.OWNER,
+        [LOC_2]: BusinessRole.STAFF,
+      }),
+      readableLocationIds: [LOC_1],
+    };
     const result = await tool.run(
       parse(tool, { section: 'money', location_id: LOC_2 }),
       ctx,

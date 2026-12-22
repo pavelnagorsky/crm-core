@@ -24,11 +24,12 @@ function setup() {
 describe('GetContextTool', () => {
   it('lists the readable locations with today, sections and ids', async () => {
     const { tool, locations } = setup();
-    // The token has no grants in the second location: it is not listed.
+    // The executor found no grants in the second location: it is not listed.
     const result = await tool.run(
       {},
       runContext(BusinessRole.OWNER, {
         locationIds: [LOCATION_ID, OTHER_ID],
+        readableLocationIds: [LOCATION_ID],
         location: undefined,
       }),
     );
@@ -64,6 +65,7 @@ describe('GetContextTool', () => {
       {},
       runContext(BusinessRole.OWNER, {
         locationIds: [OTHER_ID],
+        readableLocationIds: [],
       }),
     );
     expect(result.text).toBe(

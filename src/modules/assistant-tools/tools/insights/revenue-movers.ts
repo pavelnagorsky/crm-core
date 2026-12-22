@@ -1,3 +1,4 @@
+import { RevenueFigures } from './interfaces/revenue-figures.interface.js';
 import { RevenueChange } from './interfaces/revenue-change.interface.js';
 import { signedMoney } from './report-text.js';
 
@@ -9,8 +10,8 @@ const MOVERS_SHOWN = 2;
  * and the check part, which sum to the change exactly. Arithmetic, not a reason. Null without previous visits.
  */
 export function revenueDrivers(
-  current: { visits: number; avgCheck: number; revenue: number },
-  previous: { visits: number; avgCheck: number; revenue: number },
+  current: RevenueFigures,
+  previous: RevenueFigures,
   currency: string,
 ): string | null {
   if (previous.visits === 0) return null;

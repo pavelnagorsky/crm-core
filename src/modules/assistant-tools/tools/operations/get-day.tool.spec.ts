@@ -3,11 +3,9 @@ import { BookingStatus } from '../../../bookings/enums/booking-status.enum.js';
 import { booking } from '../../../bookings/testing/factories/booking.factory.js';
 import { AttentionKind } from '../../../overview/enums/attention-kind.enum.js';
 import { GetDayTool } from './get-day.tool.js';
-import {
-  LOCATION_ID,
-  configStub,
-  runContext,
-} from './testing/operations-tool-context.js';
+import { LOCATION_ID, runContext } from './testing/operations-tool-context.js';
+import { testLinks } from '../../testing/test-links.js';
+import { testLocale } from '../../testing/test-locale.js';
 
 const STAFF_ID = '00000000-0000-4000-8000-0000000000a1';
 
@@ -96,7 +94,8 @@ function setup(ownStaffId?: string, count = 3) {
     occupancy as never,
     overview as never,
     staff as never,
-    configStub,
+    testLinks(),
+    testLocale(),
   );
   return { tool, bookings, occupancy, overview };
 }

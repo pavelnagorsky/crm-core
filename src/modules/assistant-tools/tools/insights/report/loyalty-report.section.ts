@@ -8,9 +8,10 @@ import {
   MAILING_ABONEMENT_ENDING_VISITS,
 } from '../../../../mailings/constants/mailing.constants.js';
 import { MailingAudienceService } from '../../../../mailings/services/mailing-audience.service.js';
-import { CabinetLinks } from '../cabinet-links.js';
+import { CabinetLinks } from '../../../services/cabinet-links.service.js';
 import { clientLine } from '../client-line.js';
 import { ReportSection } from '../enums/report-section.enum.js';
+import { MetricValue } from '../interfaces/metric-value.interface.js';
 import { ReportRequest } from '../interfaces/report-request.interface.js';
 import { ReportSectionReader } from '../interfaces/report-section-reader.interface.js';
 import {
@@ -46,10 +47,8 @@ export class LoyaltyReportSection implements ReportSectionReader {
     ]);
     const { tiles, abonements, currency } =
       LoyaltyAnalyticsDto.fromAnalytics(analytics);
-    const kpi = (
-      label: string,
-      value: { value: number; previous: number | null },
-    ) => moneyLine(label, value.value, value.previous, currency);
+    const kpi = (label: string, value: MetricValue) =>
+      moneyLine(label, value.value, value.previous, currency);
     return [
       ...rangeLines(analytics.range, request),
       defined(

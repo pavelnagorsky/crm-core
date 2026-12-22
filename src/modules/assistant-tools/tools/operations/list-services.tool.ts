@@ -1,10 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { DurationMode, ServiceKind } from '@prisma/client';
-import { plainToInstance } from 'class-transformer';
 import { z } from 'zod';
-import { Claim } from '../../../access/enums/claim.enum.js';
-import { Read } from '../../../access/utils/permission.js';
 import { ServiceCatalogSearchRequestDto } from '../../../services/catalog/dto/service-catalog-search-request.dto.js';
 import { ServiceCatalogBundleItem } from '../../../services/catalog/interfaces/service-catalog-bundle-item.interface.js';
 import { ServiceCatalogItem } from '../../../services/catalog/interfaces/service-catalog-item.js';
@@ -28,8 +24,11 @@ import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolError, toolText } from '../../utils/tool-result.js';
-import { cabinetLink } from './cabinet-link.js';
 import { durationText } from './day-words.js';
+import { CabinetLinks } from '../../services/cabinet-links.service.js';
+import { AiSection } from '../../enums/ai-section.enum.js';
+import { sectionPermissions } from '../../utils/tool-sections.js';
+import { validateDto } from '../../../../shared/validation/validate-dto.js';
 
 const input = z.object({
   location_id: locationIdInput,
@@ -54,12 +53,12 @@ export class ListServicesTool implements AssistantTool<Input> {
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
-  readonly permissions = [Read(Claim.SERVICE)];
+  readonly permissions = sectionPermissions(AiSection.SERVICES);
 
   constructor(
     private readonly catalog: ServiceCatalogFacade,
     private readonly staff: StaffService,
-    private readonly config: ConfigService,
+    private readonly links: CabinetLinks,
   ) {}
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
@@ -69,7 +68,7 @@ export class ListServicesTool implements AssistantTool<Input> {
     const [{ items, totalItems }, staff] = await Promise.all([
       this.catalog.search(
         location.id,
-        plainToInstance(ServiceCatalogSearchRequestDto, {
+        validateDto(ServiceCatalogSearchRequestDto, {
           search: input.search,
           status: ServiceStatus.ACTIVE,
           page: input.page,
@@ -97,7 +96,7 @@ export class ListServicesTool implements AssistantTool<Input> {
         : 'Цена - из прайса. Итог с сотрудником, временем и акциями показывает find_free_slots.',
       ...items.map((item) => this.line(item, location.currency, performers)),
       totalItems > 0 && pageText(input.page, items.length, totalItems),
-      cabinetLink(this.config, location.id, '/services'),
+      this.links.check(this.links.services(location.id)),
     ]);
   }
 

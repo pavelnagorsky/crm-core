@@ -9,7 +9,7 @@ import { MailingsModule } from '../../../mailings/mailings.module.js';
 import { ProductsAnalyticsModule } from '../../../products/analytics/products-analytics.module.js';
 import { ServicesAnalyticsModule } from '../../../services/analytics/services-analytics.module.js';
 import { StaffInsightsModule } from '../../../staff-insights/staff-insights.module.js';
-import { CabinetLinks } from './cabinet-links.js';
+import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { BookingsReportSection } from './report/bookings-report.section.js';
 import { ClientsReportSection } from './report/clients-report.section.js';
 import { LoyaltyReportSection } from './report/loyalty-report.section.js';

@@ -1,11 +1,8 @@
 import { DurationMode, Prisma, ServiceKind } from '@prisma/client';
 import { ServiceCatalogKind } from '../../../services/enums/service-catalog-kind.enum.js';
 import { ListServicesTool } from './list-services.tool.js';
-import {
-  LOCATION_ID,
-  configStub,
-  runContext,
-} from './testing/operations-tool-context.js';
+import { LOCATION_ID, runContext } from './testing/operations-tool-context.js';
+import { testLinks } from '../../testing/test-links.js';
 
 const entry = {
   locationId: LOCATION_ID,
@@ -78,7 +75,7 @@ function setup(items: unknown[], totalItems = items.length) {
   };
   return {
     catalog,
-    tool: new ListServicesTool(catalog as never, staff as never, configStub),
+    tool: new ListServicesTool(catalog as never, staff as never, testLinks()),
   };
 }
 

@@ -4,7 +4,7 @@ import { ProductsReportService } from '../../../../products/analytics/services/p
 import { TOOL_PAGE_SIZE } from '../../../constants/tool-limits.js';
 import { idTail } from '../../../format/id-tail.js';
 import { moneyText } from '../../../format/money-text.js';
-import { CabinetLinks } from '../cabinet-links.js';
+import { CabinetLinks } from '../../../services/cabinet-links.service.js';
 import { ReportSection } from '../enums/report-section.enum.js';
 import { ReportRequest } from '../interfaces/report-request.interface.js';
 import { ReportSectionReader } from '../interfaces/report-section-reader.interface.js';

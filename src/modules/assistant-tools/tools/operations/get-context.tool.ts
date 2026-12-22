@@ -2,13 +2,15 @@ import { Injectable } from '@nestjs/common';
 import { AiAccessLevel, Location } from '@prisma/client';
 import { z } from 'zod';
 import { Claim } from '../../../access/enums/claim.enum.js';
-import { hasRequiredPermissions } from '../../../access/utils/has-required-permissions.js';
+
 import { Read } from '../../../access/utils/permission.js';
 import { BrandService } from '../../../brand/services/brand.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
+import { TOOL_SECTIONS } from '../../constants/tool-sections.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
+import { SectionReach } from '../../enums/section-reach.enum.js';
 import { ToolLocations } from '../../enums/tool-locations.enum.js';
 import { timeText } from '../../format/date-text.js';
 import { idTail } from '../../format/id-tail.js';
@@ -16,7 +18,7 @@ import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolText } from '../../utils/tool-result.js';
-import { CONTEXT_SECTIONS } from './context-sections.js';
+import { sectionReach } from '../../utils/tool-sections.js';
 import { weekdayDayText } from './day-words.js';
 
 const input = z.object({});
@@ -48,14 +50,8 @@ export class GetContextTool implements AssistantTool<Input> {
   ) {}
 
   async run(_input: Input, ctx: ToolRunContext): Promise<ToolResult> {
-    const readable = ctx.locationIds.filter((locationId) =>
-      hasRequiredPermissions(ctx.user, this.permissions, {
-        brandId: ctx.brandId,
-        locationId,
-      }),
-    );
     const [locations, brandName] = await Promise.all([
-      this.locationService.findActiveByIds(readable),
+      this.locationService.findActiveByIds(ctx.readableLocationIds),
       ctx.brandId ? this.brands.findName(ctx.brandId) : null,
     ]);
     if (!locations.length)
@@ -76,13 +72,12 @@ export class GetContextTool implements AssistantTool<Input> {
     const address = [location.city, location.addressLine]
       .filter(Boolean)
       .join(', ');
-    const sections = CONTEXT_SECTIONS.flatMap((section) => {
-      const scope = { brandId: ctx.brandId, locationId: location.id };
-      if (hasRequiredPermissions(ctx.user, section.full, scope))
-        return [`${section.title} (${section.tools.join(', ')})`];
-      if (section.own && hasRequiredPermissions(ctx.user, section.own, scope))
-        return [`${section.title}, только свои (${section.tools.join(', ')})`];
-      return [];
+    const scope = { brandId: ctx.brandId, locationId: location.id };
+    const sections = TOOL_SECTIONS.flatMap((section) => {
+      const reach = sectionReach(ctx.user, section, scope);
+      if (!reach) return [];
+      const own = reach === SectionReach.OWN ? ', только свои' : '';
+      return [`${section.title}${own} (${section.tools.join(', ')})`];
     });
     return [
       `${location.name}${address ? `, ${address}` : ''}. Часовой пояс ${location.timezone}, валюта ${location.currency}. ${idTail({ location_id: location.id })}`,

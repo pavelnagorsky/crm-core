@@ -18,10 +18,12 @@ import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolError, toolText } from '../../utils/tool-result.js';
-import { CabinetLinks } from './cabinet-links.js';
+import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { INSIGHTS_TEXT } from './constants/insights-texts.js';
 import { unfinishedText } from './report-range.js';
 import { countWord } from './report-text.js';
+import { AiSection } from '../../enums/ai-section.enum.js';
+import { sectionPermissions } from '../../utils/tool-sections.js';
 
 const input = z.object({
   location_id: locationIdInput,
@@ -51,7 +53,7 @@ export class GetPayrollTool implements AssistantTool<Input> {
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
-  readonly permissions = [[Read(Claim.PAYROLL), Read(Claim.PAYROLL_OWN)]];
+  readonly permissions = sectionPermissions(AiSection.PAYROLL);
 
   constructor(
     private readonly payroll: PayrollFacade,

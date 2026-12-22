@@ -7,12 +7,13 @@ import { calendarDayText, periodText } from '../../format/date-text.js';
 import { ToolPeriod } from '../../enums/tool-period.enum.js';
 import { ResolvedPeriod } from '../../interfaces/resolved-period.interface.js';
 import { ReportRequest } from './interfaces/report-request.interface.js';
+import { validateDto } from '../../../../shared/validation/validate-dto.js';
 
 const DAY_MS = 86_400_000;
 
 /** The period of the cabinet reports: the days of the tool period, both ends included. */
 export function dashboardRange(period: ResolvedPeriod): DashboardRangeDto {
-  return Object.assign(new DashboardRangeDto(), {
+  return validateDto(DashboardRangeDto, {
     period: DashboardPeriod.CUSTOM,
     from: period.from,
     to: TimeUtils.addDaysStr(period.toExclusive, -1),

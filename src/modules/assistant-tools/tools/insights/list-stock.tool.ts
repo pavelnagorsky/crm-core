@@ -1,7 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
-import { Claim } from '../../../access/enums/claim.enum.js';
-import { Read } from '../../../access/utils/permission.js';
 import { InventorySearchRequestDto } from '../../../inventory/dto/inventory-search-request.dto.js';
 import { InventorySearchOrderBy } from '../../../inventory/enums/inventory-search-order-by.enum.js';
 import { InventoryBalanceView } from '../../../inventory/interfaces/inventory-balance-view.interface.js';
@@ -18,8 +16,11 @@ import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolText } from '../../utils/tool-result.js';
-import { CabinetLinks } from './cabinet-links.js';
+import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { countWord, daysText, quantityText } from './report-text.js';
+import { AiSection } from '../../enums/ai-section.enum.js';
+import { sectionPermissions } from '../../utils/tool-sections.js';
+import { validateDto } from '../../../../shared/validation/validate-dto.js';
 
 const input = z.object({
   location_id: locationIdInput,
@@ -50,7 +51,7 @@ export class ListStockTool implements AssistantTool<Input> {
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
-  readonly permissions = [Read(Claim.INVENTORY)];
+  readonly permissions = sectionPermissions(AiSection.INVENTORY);
 
   constructor(
     private readonly inventory: InventoryFacade,
@@ -60,7 +61,7 @@ export class ListStockTool implements AssistantTool<Input> {
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
     const location = ctx.location!;
-    const dto = Object.assign(new InventorySearchRequestDto(), {
+    const dto = validateDto(InventorySearchRequestDto, {
       page: input.page,
       pageSize: TOOL_PAGE_SIZE,
       search: input.query,

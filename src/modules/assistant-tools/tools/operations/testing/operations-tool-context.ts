@@ -23,11 +23,6 @@ export const LOCATION = {
   currency: 'BYN',
 } as Location;
 
-/** The cabinet domain every answer links to. */
-export const configStub = {
-  get: () => ({ domain: 'https://klendo.by' }),
-} as never;
-
 /** A call in the only location of a connection, by a person with the role there. */
 export function runContext(
   role: BusinessRole = BusinessRole.OWNER,
@@ -41,6 +36,7 @@ export function runContext(
     clientName: 'Claude',
     brandId: BRAND_ID,
     locationIds: [LOCATION_ID],
+    readableLocationIds: [LOCATION_ID],
     now: NOW,
     location: LOCATION,
     ...overrides,

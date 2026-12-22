@@ -13,8 +13,9 @@ import { authorizeTestToken } from '../../../../auth/testing/factories/token-pay
 import { narrowClaims } from '../../../../oauth-server/utils/narrow-claims.js';
 import { ToolPeriod } from '../../../enums/tool-period.enum.js';
 import { ToolRunContext } from '../../../interfaces/tool-run-context.interface.js';
-import { CabinetLinks } from '../cabinet-links.js';
 import { ReportRequest } from '../interfaces/report-request.interface.js';
+
+export { testLinks } from '../../../testing/test-links.js';
 
 export const BRAND = '00000000-0000-4000-8000-0000000000b1';
 export const LOC_1 = '00000000-0000-4000-8000-000000000001';
@@ -66,15 +67,10 @@ export function insightsContext(
     clientName: 'Claude',
     brandId: BRAND,
     locationIds: connected,
+    readableLocationIds: connected,
     now: NOW,
     location,
   };
-}
-
-export function testLinks(): CabinetLinks {
-  return new CabinetLinks({
-    get: () => ({ domain: 'https://klendo.by' }),
-  } as never);
 }
 
 /** A report request of the location for 1-30 November 2026. */

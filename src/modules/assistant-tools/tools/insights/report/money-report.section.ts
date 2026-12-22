@@ -9,12 +9,13 @@ import { PaymentTrackingMode } from '../../../../location/enums/payment-tracking
 import { LocationService } from '../../../../location/services/location.service.js';
 import { calendarDayText, periodText } from '../../../format/date-text.js';
 import { moneyText } from '../../../format/money-text.js';
-import { CabinetLinks } from '../cabinet-links.js';
+import { CabinetLinks } from '../../../services/cabinet-links.service.js';
 import { ReportSection } from '../enums/report-section.enum.js';
 import { ReportRequest } from '../interfaces/report-request.interface.js';
 import { ReportSectionReader } from '../interfaces/report-section-reader.interface.js';
 import { unfinishedText } from '../report-range.js';
 import { countWord } from '../report-text.js';
+import { validateDto } from '../../../../../shared/validation/validate-dto.js';
 
 /**
  * «Деньги по способам оплаты»: cash and card of «Касса» against the analytics revenue. Payment marks are optional, so
@@ -68,7 +69,7 @@ export class MoneyReportSection implements ReportSectionReader {
     const [summary, tracked] = await Promise.all([
       this.finance.summary(
         location.id,
-        Object.assign(new FinanceSummaryRequestDto(), { from, to }),
+        validateDto(FinanceSummaryRequestDto, { from, to }),
       ),
       from === period.from
         ? Promise.resolve(total)

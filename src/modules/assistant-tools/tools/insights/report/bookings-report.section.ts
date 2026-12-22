@@ -7,7 +7,7 @@ import { AnalyticsBookingTileDto } from '../../../../bookings/analytics/dto/anal
 import { BookingsReportFactory } from '../../../../bookings/analytics/factories/bookings-report.factory.js';
 import { BookingsReportService } from '../../../../bookings/analytics/services/bookings-report.service.js';
 import { idTail } from '../../../format/id-tail.js';
-import { CabinetLinks } from '../cabinet-links.js';
+import { CabinetLinks } from '../../../services/cabinet-links.service.js';
 import { ReportSection } from '../enums/report-section.enum.js';
 import { ReportRequest } from '../interfaces/report-request.interface.js';
 import { ReportSectionReader } from '../interfaces/report-section-reader.interface.js';

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Claim } from '../../../access/enums/claim.enum.js';
 import { hasPermission } from '../../../access/utils/assert-permission.js';
 import { canReadBrandClients } from '../../../access/utils/can-read-brand-clients.js';
-import { Read, Write } from '../../../access/utils/permission.js';
+import { Read } from '../../../access/utils/permission.js';
 import { ClientSearchOrderBy } from '../../../clients/enums/client-search-order-by.enum.js';
 import { ClientSegment } from '../../../clients/enums/client-segment.enum.js';
 import { ClientListEntry } from '../../../clients/interfaces/client-list-entry.interface.js';
@@ -13,6 +13,7 @@ import { ClientsService } from '../../../clients/services/clients.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { MailingFutureBookingFilter } from '../../../mailings/enums/mailing-future-booking-filter.enum.js';
 import { MailingAudienceService } from '../../../mailings/services/mailing-audience.service.js';
+import regularExpressions from '../../../../shared/regular-expressions.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { isPhoneSearchable } from '../../../../shared/phone/phone-search-patterns.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
@@ -28,7 +29,7 @@ import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolError, toolText } from '../../utils/tool-result.js';
-import { CabinetLinks } from './cabinet-links.js';
+import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { clientLine } from './client-line.js';
 import { INSIGHTS_TEXT } from './constants/insights-texts.js';
 import {
@@ -36,6 +37,8 @@ import {
   noAudienceFilters,
 } from './mailing-audience-input.js';
 import { countText, countWord } from './report-text.js';
+import { AiSection } from '../../enums/ai-section.enum.js';
+import { sectionPermissions } from '../../utils/tool-sections.js';
 
 /** Pages of find_clients a connection may read a day: a search, never a dump of the base. */
 const FIND_CLIENTS_DAILY_PAGES = 50;
@@ -49,8 +52,6 @@ const SEGMENTS = {
   no_visits: ClientSegment.NO_VISITS,
   birthdays: ClientSegment.BIRTHDAYS,
 } as const;
-
-const PHONE_LIKE = /^[\d\s()+-]+$/;
 
 const ids = z.array(z.uuid()).min(1).max(20);
 
@@ -111,9 +112,7 @@ export class FindClientsTool implements AssistantTool<Input> {
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
   /** As `ClientReadGuard`; `run` checks `canReadBrandClients` on top, which also asks for the brand membership. */
-  readonly permissions = [
-    [Read(Claim.CLIENT), Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)],
-  ];
+  readonly permissions = sectionPermissions(AiSection.CLIENTS);
   readonly locations = ToolLocations.MANY;
   readonly dailyLimit = FIND_CLIENTS_DAILY_PAGES;
 
@@ -170,9 +169,11 @@ export class FindClientsTool implements AssistantTool<Input> {
   ): Promise<ToolResult> {
     const brandId = ctx.brandId!;
     const query = input.query;
-    const digits = query?.replace(/\D/g, '') ?? '';
+    const digits = query?.replace(regularExpressions.nonDigit, '') ?? '';
     const phone =
-      query && PHONE_LIKE.test(query) && isPhoneSearchable(digits)
+      query &&
+      regularExpressions.phoneLike.test(query) &&
+      isPhoneSearchable(digits)
         ? digits
         : undefined;
     const segment = input.segment ? SEGMENTS[input.segment] : undefined;

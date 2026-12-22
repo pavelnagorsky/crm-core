@@ -1,9 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { plainToInstance } from 'class-transformer';
 import { z } from 'zod';
-import { Claim } from '../../../access/enums/claim.enum.js';
-import { Read } from '../../../access/utils/permission.js';
 import { BookingsFacade } from '../../../bookings/bookings.facade.js';
 import { BookingSearchRequestDto } from '../../../bookings/dto/booking-search-request.dto.js';
 import { BookingSearchOrderBy } from '../../../bookings/enums/booking-search-order-by.enum.js';
@@ -28,8 +24,13 @@ import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolError, toolText } from '../../utils/tool-result.js';
-import { BOOKING_STATUS_TEXT, bookingLine } from './booking-line.js';
-import { cabinetLink } from './cabinet-link.js';
+import { labelOf } from '../../../../shared/i18n/label-of.js';
+import { LocaleService } from '../../../../shared/i18n/locale.service.js';
+import { bookingLine } from './booking-line.js';
+import { CabinetLinks } from '../../services/cabinet-links.service.js';
+import { AiSection } from '../../enums/ai-section.enum.js';
+import { sectionPermissions } from '../../utils/tool-sections.js';
+import { validateDto } from '../../../../shared/validation/validate-dto.js';
 
 const input = z.object({
   location_id: locationIdInput,
@@ -69,12 +70,13 @@ export class ListBookingsTool implements AssistantTool<Input> {
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
-  readonly permissions = [[Read(Claim.BOOKING), Read(Claim.BOOKING_OWN)]];
+  readonly permissions = sectionPermissions(AiSection.BOOKINGS);
 
   constructor(
     private readonly bookings: BookingsFacade,
     private readonly access: BookingAccessService,
-    private readonly config: ConfigService,
+    private readonly links: CabinetLinks,
+    private readonly locale: LocaleService,
   ) {}
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
@@ -92,7 +94,7 @@ export class ListBookingsTool implements AssistantTool<Input> {
     const ownStaffId = await this.access.readStaffId(ctx.user, locationId);
     const { items, totalItems } = await this.bookings.search(
       locationId,
-      plainToInstance(BookingSearchRequestDto, {
+      validateDto(BookingSearchRequestDto, {
         startDateFrom: period.from,
         startDateTo: lastDay,
         status: input.status,
@@ -108,8 +110,9 @@ export class ListBookingsTool implements AssistantTool<Input> {
     );
 
     const days = periodText(period.from, period.toExclusive, timezone, ctx.now);
+    const statuses = this.locale.get().assistantBookingStatus;
     const filters = [
-      input.status && `статус «${BOOKING_STATUS_TEXT[input.status]}»`,
+      input.status && `статус «${labelOf(statuses, input.status)}»`,
       input.staff_id && 'один сотрудник',
       input.client_id && 'один клиент',
       input.search && `поиск «${input.search}»`,
@@ -119,6 +122,7 @@ export class ListBookingsTool implements AssistantTool<Input> {
       currency,
       now: ctx.now,
       withDay: period.from !== lastDay,
+      statuses,
     };
     return toolText([
       `Записи, ${location.name}, ${days}${filters.length ? `, ${filters.join(', ')}` : ''}.`,
@@ -126,7 +130,7 @@ export class ListBookingsTool implements AssistantTool<Input> {
       totalItems === 0 ? 'Записей нет.' : null,
       ...items.map((booking) => bookingLine(booking, scope)),
       totalItems > 0 && pageText(input.page, items.length, totalItems),
-      cabinetLink(this.config, locationId, '/bookings'),
+      this.links.check(this.links.bookings(locationId)),
     ]);
   }
 }

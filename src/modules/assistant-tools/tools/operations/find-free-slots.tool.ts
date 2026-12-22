@@ -1,11 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { OrderItemType, ServiceKind } from '@prisma/client';
-import { plainToInstance } from 'class-transformer';
 import { z } from 'zod';
 import { Claim } from '../../../access/enums/claim.enum.js';
 import { hasPermission } from '../../../access/utils/assert-permission.js';
-import { Read, Write } from '../../../access/utils/permission.js';
+import { Write } from '../../../access/utils/permission.js';
 import { BookingsFacade } from '../../../bookings/bookings.facade.js';
 import { BookingPricingRequestDto } from '../../../bookings/dto/booking-pricing-request.dto.js';
 import { BookingAccessService } from '../../../bookings/services/booking-access.service.js';
@@ -37,9 +35,12 @@ import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolError, toolText } from '../../utils/tool-result.js';
-import { cabinetLink } from './cabinet-link.js';
 import { shortWeekdayDayText } from './day-words.js';
 import { SlotWindow } from './interfaces/slot-window.interface.js';
+import { CabinetLinks } from '../../services/cabinet-links.service.js';
+import { AiSection } from '../../enums/ai-section.enum.js';
+import { sectionPermissions } from '../../utils/tool-sections.js';
+import { validateDto } from '../../../../shared/validation/validate-dto.js';
 
 const input = z.object({
   location_id: locationIdInput,
@@ -83,7 +84,7 @@ export class FindFreeSlotsTool implements AssistantTool<Input> {
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
-  readonly permissions = [[Read(Claim.BOOKING), Read(Claim.BOOKING_OWN)]];
+  readonly permissions = sectionPermissions(AiSection.BOOKINGS);
 
   constructor(
     private readonly catalog: ServiceCatalogFacade,
@@ -91,7 +92,7 @@ export class FindFreeSlotsTool implements AssistantTool<Input> {
     private readonly bookings: BookingsFacade,
     private readonly access: BookingAccessService,
     private readonly groupSessions: GroupSessionsFacade,
-    private readonly config: ConfigService,
+    private readonly links: CabinetLinks,
   ) {}
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
@@ -127,7 +128,7 @@ export class FindFreeSlotsTool implements AssistantTool<Input> {
       head,
       window.ownStaffId && 'Только ваше время: у вас доступ к своим записям.',
       ...lines,
-      cabinetLink(this.config, location.id, `/calendar?date=${window.from}`),
+      this.links.check(this.links.calendar(location.id, window.from)),
     ]);
   }
 
@@ -139,7 +140,7 @@ export class FindFreeSlotsTool implements AssistantTool<Input> {
   ): Promise<string[]> {
     const days = await this.calendarView.getManualAvailableSlots(
       location.id,
-      plainToInstance(ManualAvailableSlotsRequestDto, {
+      validateDto(ManualAvailableSlotsRequestDto, {
         serviceIds: input.service_ids,
         staffId: input.staff_id,
         from,
@@ -173,7 +174,7 @@ export class FindFreeSlotsTool implements AssistantTool<Input> {
       page.map((start) =>
         this.bookings.previewPrice(
           location.id,
-          plainToInstance(BookingPricingRequestDto, {
+          validateDto(BookingPricingRequestDto, {
             serviceIds: input.service_ids,
             staffId: input.staff_id,
             startAt: `${start}:00`,
@@ -231,7 +232,7 @@ export class FindFreeSlotsTool implements AssistantTool<Input> {
       }),
       this.calendarView.getCalendar(
         location.id,
-        plainToInstance(GetCalendarRequestDto, {
+        validateDto(GetCalendarRequestDto, {
           from,
           to,
           staffIds: ownStaffId ? [ownStaffId] : undefined,

@@ -6,7 +6,7 @@ import { AnalyticsOverviewService } from '../../../../dashboard/services/analyti
 import { ServicesReportService } from '../../../../services/analytics/services/services-report.service.js';
 import { StaffReportService } from '../../../../staff-insights/services/staff-report.service.js';
 import { moneyText } from '../../../format/money-text.js';
-import { CabinetLinks } from '../cabinet-links.js';
+import { CabinetLinks } from '../../../services/cabinet-links.service.js';
 import { ReportSection } from '../enums/report-section.enum.js';
 import { ReportRequest } from '../interfaces/report-request.interface.js';
 import { ReportSectionReader } from '../interfaces/report-section-reader.interface.js';

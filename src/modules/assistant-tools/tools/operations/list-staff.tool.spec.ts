@@ -1,11 +1,8 @@
 import { ForbiddenException } from '@nestjs/common';
 import { BusinessRole, StaffKind, StaffStatus } from '@prisma/client';
 import { ListStaffTool } from './list-staff.tool.js';
-import {
-  LOCATION_ID,
-  configStub,
-  runContext,
-} from './testing/operations-tool-context.js';
+import { LOCATION_ID, runContext } from './testing/operations-tool-context.js';
+import { testLinks } from '../../testing/test-links.js';
 
 const MARIA = '00000000-0000-4000-8000-0000000000a1';
 const OLEG = '00000000-0000-4000-8000-0000000000a2';
@@ -62,7 +59,7 @@ function setup(ownId?: string) {
     staff as never,
     schedule as never,
     access as never,
-    configStub,
+    testLinks(),
   );
   return { tool, schedule, access };
 }

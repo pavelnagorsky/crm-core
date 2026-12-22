@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { StaffKind, StaffStatus } from '@prisma/client';
 import { z } from 'zod';
 import { Claim } from '../../../access/enums/claim.enum.js';
@@ -27,8 +26,10 @@ import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolError, toolText } from '../../utils/tool-result.js';
-import { cabinetLink } from './cabinet-link.js';
 import { minutesRangeText, shortWeekdayDayText } from './day-words.js';
+import { CabinetLinks } from '../../services/cabinet-links.service.js';
+import { AiSection } from '../../enums/ai-section.enum.js';
+import { sectionPermissions } from '../../utils/tool-sections.js';
 
 const input = z.object({
   location_id: locationIdInput,
@@ -57,13 +58,13 @@ export class ListStaffTool implements AssistantTool<Input> {
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
-  readonly permissions = [[Read(Claim.STAFF), Read(Claim.STAFF_OWN)]];
+  readonly permissions = sectionPermissions(AiSection.STAFF);
 
   constructor(
     private readonly staff: StaffService,
     private readonly schedule: StaffScheduleService,
     private readonly access: StaffAccessService,
-    private readonly config: ConfigService,
+    private readonly links: CabinetLinks,
   ) {}
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
@@ -125,7 +126,7 @@ export class ListStaffTool implements AssistantTool<Input> {
         this.line(member, shifts, from, to, timezone, ctx.now),
       ),
       active.length > 0 && pageText(input.page, page.length, active.length),
-      cabinetLink(this.config, locationId, '/staff'),
+      this.links.check(this.links.staff(locationId)),
     ]);
   }
 

@@ -5,8 +5,9 @@ import { TimeUtils } from '../../../../../shared/time/time.utils.js';
 import { AnalyticsWeekService } from '../../../../dashboard/services/analytics-week.service.js';
 import { calendarDayText, periodText } from '../../../format/date-text.js';
 import { moneyText } from '../../../format/money-text.js';
-import { CabinetLinks } from '../cabinet-links.js';
+import { CabinetLinks } from '../../../services/cabinet-links.service.js';
 import { ReportSection } from '../enums/report-section.enum.js';
+import { ReportDay } from '../interfaces/report-day.interface.js';
 import { ReportRequest } from '../interfaces/report-request.interface.js';
 import { ReportSectionReader } from '../interfaces/report-section-reader.interface.js';
 import { countWord } from '../report-text.js';
@@ -79,7 +80,7 @@ export class WeekReportSection implements ReportSectionReader {
   }
 
   private dayLine(
-    day: { date: string; earned: Prisma.Decimal; booked: Prisma.Decimal },
+    day: ReportDay,
     index: number,
     today: string,
     tz: string,

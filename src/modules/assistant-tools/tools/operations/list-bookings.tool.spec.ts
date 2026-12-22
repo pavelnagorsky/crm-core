@@ -3,11 +3,9 @@ import { BookingStatus } from '../../../bookings/enums/booking-status.enum.js';
 import { booking } from '../../../bookings/testing/factories/booking.factory.js';
 import { ToolPeriod } from '../../enums/tool-period.enum.js';
 import { ListBookingsTool } from './list-bookings.tool.js';
-import {
-  LOCATION_ID,
-  configStub,
-  runContext,
-} from './testing/operations-tool-context.js';
+import { LOCATION_ID, runContext } from './testing/operations-tool-context.js';
+import { testLinks } from '../../testing/test-links.js';
+import { testLocale } from '../../testing/test-locale.js';
 
 const STAFF_ID = '00000000-0000-4000-8000-0000000000a1';
 
@@ -27,7 +25,8 @@ function setup(ownStaffId?: string, totalItems = 34) {
   const tool = new ListBookingsTool(
     bookings as never,
     access as never,
-    configStub,
+    testLinks(),
+    testLocale(),
   );
   return { tool, bookings };
 }

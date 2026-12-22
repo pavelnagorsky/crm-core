@@ -6,11 +6,8 @@ import {
 } from '@prisma/client';
 import { CalendarItemType } from '../../../calendar/enums/calendar-item-type.enum.js';
 import { FindFreeSlotsTool } from './find-free-slots.tool.js';
-import {
-  LOCATION_ID,
-  configStub,
-  runContext,
-} from './testing/operations-tool-context.js';
+import { LOCATION_ID, runContext } from './testing/operations-tool-context.js';
+import { testLinks } from '../../testing/test-links.js';
 
 const HAIRCUT = '00000000-0000-4000-8000-0000000000c1';
 const COLOR = '00000000-0000-4000-8000-0000000000c2';
@@ -87,7 +84,7 @@ function setup(ownStaffId?: string, slots = ['14:30', '15:30', '16:00']) {
     bookings as never,
     access as never,
     groupSessions as never,
-    configStub,
+    testLinks(),
   );
   return { tool, calendarView, bookings, groupSessions };
 }

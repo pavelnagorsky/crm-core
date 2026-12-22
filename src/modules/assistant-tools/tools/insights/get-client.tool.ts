@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Claim } from '../../../access/enums/claim.enum.js';
 import { hasPermission } from '../../../access/utils/assert-permission.js';
 import { canReadBrandClients } from '../../../access/utils/can-read-brand-clients.js';
-import { Read, Write } from '../../../access/utils/permission.js';
+import { Read } from '../../../access/utils/permission.js';
 import { BookingStatus } from '../../../bookings/enums/booking-status.enum.js';
 import { ClientBookingHistoryRequestDto } from '../../../client-card/history/dto/client-booking-history-request.dto.js';
 import { ClientHistoryService } from '../../../client-card/history/services/client-history.service.js';
@@ -32,7 +32,8 @@ import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolError, toolText } from '../../utils/tool-result.js';
-import { CabinetLinks } from './cabinet-links.js';
+import { ClientBookingLine } from './interfaces/client-booking-line.interface.js';
+import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { clientLine } from './client-line.js';
 import { INSIGHTS_TEXT } from './constants/insights-texts.js';
 import {
@@ -43,6 +44,9 @@ import {
   percentText,
   quantityText,
 } from './report-text.js';
+import { AiSection } from '../../enums/ai-section.enum.js';
+import { sectionPermissions } from '../../utils/tool-sections.js';
+import { validateDto } from '../../../../shared/validation/validate-dto.js';
 
 /** Visits of each history list in the answer: the card shows the rest. */
 const HISTORY_SHOWN = 5;
@@ -80,9 +84,7 @@ export class GetClientTool implements AssistantTool<Input> {
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
   /** As `ClientReadGuard`; `run` checks `canReadBrandClients` on top. */
-  readonly permissions = [
-    [Read(Claim.CLIENT), Write(Claim.BOOKING), Write(Claim.BOOKING_OWN)],
-  ];
+  readonly permissions = sectionPermissions(AiSection.CLIENTS);
   readonly locations = ToolLocations.MANY;
 
   constructor(
@@ -261,9 +263,9 @@ export class GetClientTool implements AssistantTool<Input> {
     input: Input,
     ctx: ToolRunContext,
     direction: OrderDirection,
-  ): Promise<{ status: BookingStatus; day: string; text: string }[]> {
+  ): Promise<ClientBookingLine[]> {
     const today = TimeUtils.zonedDateStr(ctx.now, here.timezone);
-    const dto = Object.assign(new ClientBookingHistoryRequestDto(), {
+    const dto = validateDto(ClientBookingHistoryRequestDto, {
       page: 1,
       pageSize: HISTORY_READ,
       orderDirection: direction,

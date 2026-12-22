@@ -1,9 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Location } from '@prisma/client';
 import { z } from 'zod';
-import { Claim } from '../../../access/enums/claim.enum.js';
-import { hasRequiredPermissions } from '../../../access/utils/has-required-permissions.js';
-import { Read } from '../../../access/utils/permission.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { TOOL_TEXT } from '../../constants/tool-error-messages.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
@@ -31,6 +28,8 @@ import { SourcesReportSection } from './report/sources-report.section.js';
 import { StaffReportSection } from './report/staff-report.section.js';
 import { WeekReportSection } from './report/week-report.section.js';
 import { countText } from './report-text.js';
+import { AiSection } from '../../enums/ai-section.enum.js';
+import { sectionPermissions } from '../../utils/tool-sections.js';
 
 /** Locations one overview compares at most. */
 const OVERVIEW_LOCATIONS_MAX = 20;
@@ -67,7 +66,7 @@ export class GetReportTool implements AssistantTool<Input> {
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
-  readonly permissions = [Read(Claim.ANALYTICS_LOCATION)];
+  readonly permissions = sectionPermissions(AiSection.ANALYTICS);
   readonly locations = ToolLocations.MANY;
   private readonly sections: ReadonlyMap<ReportSection, ReportSectionReader>;
 
@@ -119,7 +118,7 @@ export class GetReportTool implements AssistantTool<Input> {
         TOOL_TEXT.locationNotConnected,
         'LOCATION_NOT_CONNECTED',
       );
-    if (!this.allowed(ctx, locationId))
+    if (!ctx.readableLocationIds.includes(locationId))
       return toolError(TOOL_TEXT.forbidden, 'FORBIDDEN');
     const location =
       ctx.location?.id === locationId
@@ -142,7 +141,7 @@ export class GetReportTool implements AssistantTool<Input> {
         TOOL_TEXT.locationNotConnected,
         'LOCATION_NOT_CONNECTED',
       );
-    const allowed = ids.filter((id) => this.allowed(ctx, id));
+    const allowed = ids.filter((id) => ctx.readableLocationIds.includes(id));
     if (!allowed.length) return toolError(TOOL_TEXT.forbidden, 'FORBIDDEN');
     const locations = await Promise.all(
       allowed.map((id) => this.locationService.findById(id)),
@@ -174,13 +173,5 @@ export class GetReportTool implements AssistantTool<Input> {
   ): ReportRequest | null {
     const period = resolvePeriod(input, location.timezone, ctx.now);
     return period ? { location, word: input.period, period, ctx } : null;
-  }
-
-  /** The executor checks a MANY tool only somewhere in the connection; each location read is checked here. */
-  private allowed(ctx: ToolRunContext, locationId: string): boolean {
-    return hasRequiredPermissions(ctx.user, this.permissions, {
-      brandId: ctx.brandId,
-      locationId,
-    });
   }
 }

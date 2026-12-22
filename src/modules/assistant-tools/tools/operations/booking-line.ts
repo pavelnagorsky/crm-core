@@ -1,27 +1,11 @@
-import { BookingStatus } from '../../../bookings/enums/booking-status.enum.js';
 import { BookingWithItems } from '../../../bookings/interfaces/booking-with-items.interface.js';
+import { labelOf } from '../../../../shared/i18n/label-of.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { clientText } from '../../format/client-text.js';
 import { dayText, timeText } from '../../format/date-text.js';
 import { idTail } from '../../format/id-tail.js';
 import { moneyText } from '../../format/money-text.js';
-
-/** The words of the cabinet status labels (crm-frontend BOOKING_STATUS_META). */
-export const BOOKING_STATUS_TEXT: Readonly<Record<BookingStatus, string>> = {
-  [BookingStatus.PENDING]: 'Ожидает',
-  [BookingStatus.CONFIRMED]: 'Подтверждена',
-  [BookingStatus.COMPLETED]: 'Завершена',
-  [BookingStatus.CANCELLED]: 'Отменена',
-  [BookingStatus.NO_SHOW]: 'Неявка',
-};
-
-interface BookingLineScope {
-  timezone: string;
-  currency: string;
-  now: Date;
-  /** Lists over several days start the line with the day. */
-  withDay: boolean;
-}
+import { BookingLineScope } from './interfaces/booking-line-scope.interface.js';
 
 function unique(values: readonly string[]): string[] {
   return [...new Set(values)];
@@ -33,7 +17,7 @@ function unique(values: readonly string[]): string[] {
  */
 export function bookingLine(
   booking: BookingWithItems,
-  { timezone, currency, now, withDay }: BookingLineScope,
+  { timezone, currency, now, withDay, statuses }: BookingLineScope,
 ): string {
   const time = `${timeText(booking.startAt, timezone)}-${timeText(booking.endAt, timezone)}`;
   const when = withDay
@@ -50,7 +34,7 @@ export function bookingLine(
     `${when} ${client}`,
     unique(booking.items.map((item) => item.serviceTitle)).join(', '),
     unique(booking.items.map((item) => item.staffName)).join(', '),
-    BOOKING_STATUS_TEXT[booking.status as BookingStatus],
+    labelOf(statuses, booking.status),
     moneyText(total, currency),
   ];
   const comment = booking.notes?.trim()

@@ -1,13 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { ReviewStatus } from '@prisma/client';
 import { z } from 'zod';
-import { Claim } from '../../../access/enums/claim.enum.js';
-import { Read } from '../../../access/utils/permission.js';
 import { ReviewSearchRequestDto } from '../../../reviews/dto/review-search-request.dto.js';
 import { ReviewSearchOrderBy } from '../../../reviews/enums/review-search-order-by.enum.js';
 import { ReviewWithVisit } from '../../../reviews/interfaces/review-with-visit.interface.js';
 import { ReviewsFacade } from '../../../reviews/reviews.facade.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
+import regularExpressions from '../../../../shared/regular-expressions.js';
 import { TOOL_PAGE_SIZE } from '../../constants/tool-limits.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
@@ -20,7 +19,10 @@ import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolText } from '../../utils/tool-result.js';
-import { CabinetLinks } from './cabinet-links.js';
+import { CabinetLinks } from '../../services/cabinet-links.service.js';
+import { AiSection } from '../../enums/ai-section.enum.js';
+import { sectionPermissions } from '../../utils/tool-sections.js';
+import { validateDto } from '../../../../shared/validation/validate-dto.js';
 
 const input = z.object({
   location_id: locationIdInput,
@@ -49,7 +51,7 @@ export class ListReviewsTool implements AssistantTool<Input> {
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
-  readonly permissions = [Read(Claim.REVIEW)];
+  readonly permissions = sectionPermissions(AiSection.REVIEWS);
 
   constructor(
     private readonly reviews: ReviewsFacade,
@@ -58,7 +60,7 @@ export class ListReviewsTool implements AssistantTool<Input> {
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
     const location = ctx.location!;
-    const dto = Object.assign(new ReviewSearchRequestDto(), {
+    const dto = validateDto(ReviewSearchRequestDto, {
       page: input.page,
       pageSize: TOOL_PAGE_SIZE,
       orderBy: ReviewSearchOrderBy.REVIEWED_AT,
@@ -100,7 +102,7 @@ export class ListReviewsTool implements AssistantTool<Input> {
     ].filter(Boolean);
     const text = review.text.trim() ? clientText(review.text) : 'без текста';
     const reply = review.replyText
-      ? `Ответ салона: «${review.replyText.replace(/\s+/g, ' ').trim()}».`
+      ? `Ответ салона: «${review.replyText.replace(regularExpressions.whitespaceRun, ' ').trim()}».`
       : 'Без ответа.';
     return `${facts.join(', ')}: ${text}. ${reply} ${idTail({ review_id: review.id })}`;
   }
