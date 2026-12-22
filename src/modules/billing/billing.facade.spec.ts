@@ -266,3 +266,56 @@ describe('BillingFacade.assertUsageIncreaseAllowed', () => {
     expect(order).toEqual(['lock', 'count']);
   });
 });
+
+describe('BillingFacade.isBrandBlocked', () => {
+  function blocked(
+    current: SubscriptionWithPlan | null,
+    enforcementEnabled = true,
+  ) {
+    // The real composition of the brand state over a fixed snapshot and settings.
+    const access = {
+      state: vi.fn(async (_brandId: string, now: Date) =>
+        SubscriptionAccessService.prototype.compose.call(
+          { limits: SubscriptionAccessService.prototype.limits },
+          { subscription: current, pendingPayment: null },
+          { enforcementEnabled, graceDays: 3 } as never,
+          now,
+        ),
+      ),
+    };
+    const facade = new BillingFacade(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      access as never,
+    );
+    return facade.isBrandBlocked('brand-1', NOW);
+  }
+  const expired = subscription({
+    paidUntil: new Date('2026-06-01T00:00:00Z'),
+    accessEndsAt: new Date('2026-06-01T00:00:00Z'),
+  });
+
+  it('stops an expired brand', async () => {
+    await expect(blocked(expired)).resolves.toBe(true);
+  });
+
+  it('stops a suspended brand', async () => {
+    await expect(blocked(subscription({ suspendedAt: NOW }))).resolves.toBe(
+      true,
+    );
+  });
+
+  it('lets an active brand and a brand without a subscription work', async () => {
+    await expect(blocked(subscription())).resolves.toBe(false);
+    await expect(blocked(null)).resolves.toBe(false);
+  });
+
+  it('stops nobody while enforcement is off', async () => {
+    await expect(blocked(expired, false)).resolves.toBe(false);
+    await expect(
+      blocked(subscription({ suspendedAt: NOW }), false),
+    ).resolves.toBe(false);
+  });
+});
