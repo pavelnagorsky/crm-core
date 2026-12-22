@@ -34,33 +34,31 @@ function setup() {
 }
 
 describe('OAuthConsentService', () => {
-  it('belongs to the first account that opens it; another account sees it as not finished', async () => {
+  it('reading binds nothing: after «Войти другим аккаунтом» the request opens for the new account', async () => {
     const { db, service } = setup();
-    const own = await service.open('request-1', 'user-1', NOW);
-    expect(own.request?.id).toBe('request-1');
-    expect(own.denyUrl).toBe(
+    const lookup = await service.open('request-1', NOW);
+    expect(lookup.request?.id).toBe('request-1');
+    expect(lookup.denyUrl).toBe(
       `https://chatgpt.com/cb?error=access_denied&state=st&iss=${encodeURIComponent(MCP_URL)}`,
     );
-    expect(db.requests[0].userId).toBe('user-1');
-    expect(await service.open('request-1', 'user-2', NOW)).toEqual({
+    expect(db.requests[0].userId).toBeNull();
+    await service.approve('request-1', 'user-2', choice, NOW);
+    expect(db.requests[0].userId).toBe('user-2');
+    expect(await service.open('request-1', NOW)).toEqual({
       request: null,
       denyUrl: null,
     });
-    await expect(
-      service.approve('request-1', 'user-2', choice, NOW),
-    ).rejects.toMatchObject({ errorCode: 'AI_CONNECTION_REQUEST_EXPIRED' });
   });
 
   it('shows an expired request as not finished, with the way back to the program', async () => {
     const { service } = setup();
     const lookup = await service.open(
       'request-1',
-      'user-1',
       new Date(NOW.getTime() + 601_000),
     );
     expect(lookup.request).toBeNull();
     expect(lookup.denyUrl).toContain('error=access_denied');
-    expect(await service.open('unknown', 'user-1', NOW)).toEqual({
+    expect(await service.open('unknown', NOW)).toEqual({
       request: null,
       denyUrl: null,
     });
@@ -68,7 +66,6 @@ describe('OAuthConsentService', () => {
 
   it('issues a 60-second code once and answers the program address with it', async () => {
     const { db, service } = setup();
-    await service.open('request-1', 'user-1', NOW);
     const url = new URL(
       await service.approve('request-1', 'user-1', choice, NOW),
     );
@@ -87,8 +84,7 @@ describe('OAuthConsentService', () => {
 
   it('«Отмена» deletes the request and answers access_denied', async () => {
     const { db, service } = setup();
-    await service.open('request-1', 'user-1', NOW);
-    expect(await service.deny('request-1', 'user-1')).toContain(
+    expect(await service.deny('request-1')).toContain(
       'error=access_denied',
     );
     expect(db.requests).toHaveLength(0);

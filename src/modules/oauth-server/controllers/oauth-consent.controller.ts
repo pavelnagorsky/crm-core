@@ -47,16 +47,16 @@ export class OAuthConsentController {
   @ApiOperation({
     summary: 'A started AI agent connection for the consent screen',
     description:
-      'The first account that opens it owns it. state=ok: the program, the platform option and the brands with ' +
+      'Reading binds nothing; the account that approves owns the connection. state=ok: the program, the platform option and the brands with ' +
       'locations where the person may connect, with the sections an agent would see; forbidden: nothing to connect; ' +
-      'expired: expired, finished, unknown or another account.',
+      'expired: expired, already approved or unknown.',
   })
   @ApiOkResponse({ type: ApiResponse(ConsentRequestResponseDto) })
   async read(
     @Param('id', ParseUUIDPipe) id: string,
     @TokenPayload() user: TokenPayloadDto,
   ): Promise<BaseResponseDto<ConsentRequestResponseDto>> {
-    const { request, denyUrl } = await this.consent.open(id, user.sub);
+    const { request, denyUrl } = await this.consent.open(id);
     if (!request)
       return BaseResponseDto.success(
         ConsentRequestResponseDto.from({
@@ -125,10 +125,9 @@ export class OAuthConsentController {
   @ApiGoneResponse({ description: 'AI_CONNECTION_REQUEST_EXPIRED' })
   async deny(
     @Param('id', ParseUUIDPipe) id: string,
-    @TokenPayload() user: TokenPayloadDto,
   ): Promise<BaseResponseDto<RedirectUrlResponseDto>> {
     return BaseResponseDto.success(
-      new RedirectUrlResponseDto(await this.consent.deny(id, user.sub)),
+      new RedirectUrlResponseDto(await this.consent.deny(id)),
     );
   }
 

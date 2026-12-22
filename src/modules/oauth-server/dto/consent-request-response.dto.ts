@@ -8,17 +8,19 @@ export class ConsentRequestResponseDto {
     enum: ConsentRequestState,
     enumName: 'ConsentRequestState',
     description:
-      'ok - the choice; forbidden - the person may connect nothing; expired - expired, finished, unknown or another account',
+      'ok - the choice; forbidden - the person may connect nothing; expired - expired, already approved or unknown',
   })
   state: ConsentRequestState;
 
   @ApiProperty({
+    type: String,
     nullable: true,
     description: 'Program name as it calls itself; null when expired',
   })
   clientName: string | null;
 
   @ApiProperty({
+    type: String,
     nullable: true,
     description:
       'Checked host of the program redirect address, `localhost` for programs on the computer',
@@ -26,7 +28,7 @@ export class ConsentRequestResponseDto {
   })
   redirectHost: string | null;
 
-  @ApiProperty({ nullable: true, format: 'date-time' })
+  @ApiProperty({ type: String, nullable: true, format: 'date-time' })
   expiresAt: Date | null;
 
   @ApiProperty({ description: '«Вся платформа» is offered (platform admin)' })
@@ -36,6 +38,7 @@ export class ConsentRequestResponseDto {
   brands: ConsentBrandOptionDto[];
 
   @ApiProperty({
+    type: String,
     nullable: true,
     description:
       'Back to the program with error=access_denied («Вернуться к ИИ-агенту»); null when there is nowhere to return',

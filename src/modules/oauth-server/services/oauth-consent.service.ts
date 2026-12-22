@@ -15,7 +15,7 @@ const requestExpired = () =>
   new AppException(ErrorCode.AI_CONNECTION_REQUEST_EXPIRED, HttpStatus.GONE);
 
 /**
- * The consent screen's side of a started connection. A request belongs to the first account that opens it; the code
+ * The consent screen's side of a started connection. The account that approves owns the connection; the code
  * issued on «Разрешить» lives 60 seconds. The connection itself is made when the program exchanges the code.
  */
 @Injectable()
@@ -25,34 +25,18 @@ export class OAuthConsentService {
     private readonly urls: McpUrls,
   ) {}
 
-  /** The open request for this person; binds it to them on the first read. */
-  async open(
-    requestId: string,
-    userId: string,
-    now = new Date(),
-  ): Promise<ConsentRequestLookup> {
-    let request = await this.db.oAuthAuthorizationRequest.findUnique({
+  /**
+   * The request if it is still open, with the way back to the program. Reading binds nothing: «Войти другим
+   * аккаунтом» must keep the request alive. The account that presses «Разрешить» owns the connection.
+   */
+  async open(requestId: string, now = new Date()): Promise<ConsentRequestLookup> {
+    const request = await this.db.oAuthAuthorizationRequest.findUnique({
       where: { id: requestId },
     });
-    if (!request || (request.userId && request.userId !== userId))
-      return { request: null, denyUrl: null };
-    if (!request.userId) {
-      const { count } = await this.db.oAuthAuthorizationRequest.updateMany({
-        where: { id: requestId, userId: null },
-        data: { userId },
-      });
-      if (!count) {
-        request = await this.db.oAuthAuthorizationRequest.findUnique({
-          where: { id: requestId },
-        });
-        if (!request || request.userId !== userId)
-          return { request: null, denyUrl: null };
-      }
-    }
-    const denyUrl = request.codeHash ? null : this.denyUrl(request);
+    if (!request) return { request: null, denyUrl: null };
     return {
       request: this.isOpen(request, now) ? request : null,
-      denyUrl,
+      denyUrl: request.codeHash ? null : this.denyUrl(request),
     };
   }
 
@@ -66,18 +50,17 @@ export class OAuthConsentService {
     const request = await this.db.oAuthAuthorizationRequest.findUnique({
       where: { id: requestId },
     });
-    if (!request || request.userId !== userId || !this.isOpen(request, now))
-      throw requestExpired();
+    if (!request || !this.isOpen(request, now)) throw requestExpired();
     const code = newSecret();
     const { count } = await this.db.oAuthAuthorizationRequest.updateMany({
       where: {
         id: requestId,
-        userId,
         codeHash: null,
         consumedAt: null,
         expiresAt: { gt: now },
       },
       data: {
+        userId,
         choice: choice as unknown as Prisma.InputJsonValue,
         codeHash: sha256Hex(code),
         expiresAt: new Date(now.getTime() + AUTHORIZATION_CODE_TTL_MS),
@@ -92,14 +75,13 @@ export class OAuthConsentService {
   }
 
   /** «Отмена»: the request is deleted, the program gets `access_denied`. */
-  async deny(requestId: string, userId: string): Promise<string> {
+  async deny(requestId: string): Promise<string> {
     const request = await this.db.oAuthAuthorizationRequest.findUnique({
       where: { id: requestId },
     });
-    if (!request || request.userId !== userId || request.codeHash)
-      throw requestExpired();
+    if (!request || request.codeHash) throw requestExpired();
     await this.db.oAuthAuthorizationRequest.deleteMany({
-      where: { id: requestId, userId, codeHash: null },
+      where: { id: requestId, codeHash: null },
     });
     return this.denyUrl(request);
   }

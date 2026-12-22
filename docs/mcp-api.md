@@ -208,8 +208,10 @@ ConsentRequestResponseDto {
 - `sections` и `canManageBookings` считаются из прав, уже урезанных `narrowClaims` по этому филиалу: разделы - на
   уровне «Только смотреть», записи - на уровне «Смотреть и вести записи» (`booking` или `booking.own` запись).
   Экран обещает ровно то, что получит агент. Подписи разделов - на фронтенде, порядок как в массиве.
-- `denyUrl` есть у `ok` и `forbidden`; у `expired` - только если запрос ещё существует, принадлежит этому человеку
-  и не был разрешён, иначе null и кнопка скрывается.
+- `denyUrl` есть у `ok` и `forbidden`; у `expired` - только если запрос ещё существует и не был разрешён, иначе
+  null и кнопка скрывается.
+- Чтение запрос ни за кем не закрепляет: после «Войти другим аккаунтом» тот же запрос открывается под новым
+  аккаунтом. `userId` запроса пишет `approve`: подключение принадлежит тому, кто нажал «Разрешить».
 
 Пример `ok`:
 
@@ -256,13 +258,13 @@ ConsentRequestResponseDto {
 
 - 403 - филиал не из бренда или не активен, нет `ai.connection` хотя бы в одном филиале, `platform` не у админа
   платформы.
-- 410 `AI_CONNECTION_REQUEST_EXPIRED` - запрос истёк, уже разрешён, неизвестен или чужой.
+- 410 `AI_CONNECTION_REQUEST_EXPIRED` - запрос истёк, уже разрешён или неизвестен.
 - 400 `VALIDATION_ERROR` - пустые `locationIds`, неверный `level`.
 
 ### POST /oauth/requests/:id/deny
 
 Без тела. Ответ `{ "redirectUrl": "https://chatgpt.com/cb?error=access_denied&state=...&iss=..." }`; работает и с
-экрана `forbidden`. 410 `AI_CONNECTION_REQUEST_EXPIRED`, если запроса уже нет, он чужой или уже разрешён.
+экрана `forbidden`. 410 `AI_CONNECTION_REQUEST_EXPIRED`, если запроса уже нет или он уже разрешён.
 
 ### GET /brands/:brandId/ai-connections
 

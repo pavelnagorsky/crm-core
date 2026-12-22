@@ -49,6 +49,7 @@ export class AiConnectionItemDto {
 
   @ApiProperty({
     format: 'date-time',
+    type: String,
     nullable: true,
     description: 'Null - «Ещё не было»',
   })
@@ -56,6 +57,7 @@ export class AiConnectionItemDto {
 
   @ApiProperty({
     format: 'date-time',
+    type: String,
     nullable: true,
     description:
       'PLATFORM: when it stops by itself (30 idle days or its end of life); null for BRAND',

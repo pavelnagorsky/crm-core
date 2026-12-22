@@ -42,7 +42,7 @@ function setup(response: Partial<ApiCallResponse> = {}) {
   const store = new OpenApiDocumentStore();
   store.set(document);
   const client = {
-    send: vi.fn(async () => ({
+    send: vi.fn(async (_request: unknown) => ({
       status: 200,
       contentType: 'application/json',
       json: { isSuccess: true, responseValue: { id: UUID, name: 'Локон' } },
@@ -80,7 +80,7 @@ describe('ApiCallTool', () => {
     );
     expect(result.text).toBe(`Статус 200.\n{"id":"${UUID}","name":"Локон"}`);
     expect(result.details).toContain('GET /brands/{brandId}');
-    const sent = client.send.mock.calls[0][0] as {
+    const sent = client.send.mock.calls[0]?.[0] as {
       path: string;
       userId: string;
       query: URLSearchParams;

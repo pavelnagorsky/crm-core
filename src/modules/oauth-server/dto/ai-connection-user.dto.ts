@@ -7,6 +7,6 @@ export class AiConnectionUserDto {
   @ApiProperty({ example: 'Анна Ковалёва' })
   name: string;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ type: String, nullable: true })
   email: string | null;
 }
