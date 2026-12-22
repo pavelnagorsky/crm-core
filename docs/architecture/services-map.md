@@ -185,3 +185,18 @@ bookings. План: [companies-groups-tech](../companies-groups-tech.md), кон
 | ProductImportService | Товары из файла Excel: предпросмотр без записи и импорт того, что показал предпросмотр. Контракт: [product-import-api](../product-import-api.md). |
 
 Иерархия модулей и восстановление SQL view: [services-catalog.md](./services-catalog.md).
+
+## ИИ-агенты (MCP)
+
+Модули-каналы поверх доменов: `mcp` -> `assistant-tools`, `oauth-server` (фасад). Доменные модули их не импортируют,
+это проверяет правило `no-restricted-imports` в `.oxlintrc.json`. API - [mcp-api.md](../mcp-api.md).
+
+| Компонент | Ответственность |
+| --- | --- |
+| OAuthConnectionsFacade | `oauth-server`: единственный экспорт. `resolveActive(cid)` - рабочее подключение из кэша `ai.connection:<id>` или null (отключено, истёк предел жизни, сброс пароля после создания); `touch` - «Последний запрос» не чаще раза в 10 минут; `countBrandsWithLiveConnection` для статистики админа. |
+| OAuthAuthorizeService / OAuthClientService / CimdFetcher | `oauth-server`: начало подключения, программы CIMD (документ по https-адресу `client_id`, скачивание с закреплением проверенного адреса) и DCR (`OAuthClient`). |
+| OAuthConsentService / AiConsentAccessService | `oauth-server`: экран согласия. Запрос принадлежит первому открывшему, код после «Разрешить» живёт 60 секунд. Что можно подключить и какие разделы увидит агент - из прав, урезанных `narrowClaims`. |
+| OAuthTokenService | `oauth-server`: обмен кода (подключение создаётся здесь, прежнее той же программы того же человека к тому же бренду отключается), замена refresh-токена, повтор кода или украденного refresh отключает подключение. |
+| AiConnectionService | `oauth-server`: списки бренда и админа, отключение, ночная чистка (`oauth-server.cleanup`, 03:40). |
+| McpAuthGuard / McpContextService | `mcp`: токен MCP (свой секрет, `aud` и `iss` = `MCP_PUBLIC_URL`), живые права человека, урезанные по подключению; остановленный бренд (`BillingFacade.isBrandBlocked`). |
+| McpProtocolService | `mcp`: протокол на SDK без сессий, `tools/list` и `tools/call` через `ToolExecutor`. |

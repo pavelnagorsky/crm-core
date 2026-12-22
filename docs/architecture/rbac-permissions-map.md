@@ -543,6 +543,23 @@
 | `PUT /locations/:locationId/client-notifications` | `update` | L: `location.settings:write` | - |
 | `GET /locations/:locationId/sms-messages` | `search` | L: `location.settings:write` | Журнал SMS филиала, новые сверху. |
 
+## oauth-server и mcp
+
+[Согласие](../../src/modules/oauth-server/controllers/oauth-consent.controller.ts), [подключения бренда](../../src/modules/oauth-server/controllers/brand-ai-connections.controller.ts), [подключения платформы](../../src/modules/oauth-server/controllers/admin-ai-connections.controller.ts), [статистика](../../src/modules/mcp/controllers/admin-ai-usage.controller.ts), [MCP](../../src/modules/mcp/controllers/mcp.controller.ts). Контракт: [mcp-api](../mcp-api.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /oauth/requests/:id` | `read` | U: вход | Первый открывший становится хозяином запроса. Филиалы - где у человека `ai.connection:write` после `narrowClaims`; «Вся платформа» - роль `ADMIN`. |
+| `POST /oauth/requests/:id/approve` | `approve` | L: `ai.connection:write` в каждом выбранном филиале | Филиалы активны и из выбранного бренда. `platform: true` - только роль `ADMIN`. Глобальное право админа чужие бренды не открывает. |
+| `POST /oauth/requests/:id/deny` | `deny` | U: хозяин запроса | - |
+| `GET /brands/:brandId/ai-connections` | `list` | B: участник бренда | С `access.policy:write` в бренде - все подключения, иначе свои. |
+| `DELETE /brands/:brandId/ai-connections/:id` | `revoke` | B: участник бренда | Своё - всегда, чужое - с `access.policy:write` в бренде. |
+| `GET /admin/ai-connections` | `list` | P: администратор платформы | Подключения ко всей платформе. |
+| `DELETE /admin/ai-connections/:id` | `revoke` | P: администратор платформы | Любое подключение. |
+| `GET /admin/ai-usage` | `stats` | P: администратор платформы | - |
+| `GET /mcp/.well-known/*`, `GET /mcp/oauth/authorize`, `POST /mcp/oauth/token`, `POST /mcp/oauth/register` | - | P: хост `MCP_PUBLIC_URL` | OAuth по RFC: PKCE, CIMD или DCR. `register` - строгий лимит. |
+| `POST /mcp` | `post` | P: токен MCP | Подключение живо; права человека считаются при каждом вызове, у бренда урезаны `narrowClaims` по филиалам и уровню. Заголовок `Origin` - 403. |
+
 ## staff-notifications
 
 [Исходник](../../src/modules/staff-notifications/controllers/staff-notifications.controller.ts). Контракт: [staff-notifications-api](../staff-notifications-api.md).

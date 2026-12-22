@@ -57,6 +57,10 @@ flowchart LR
   AppModule --> LoyaltyPublicModule
   AppModule --> MailingsModule
   AppModule --> LocationSetupModule
+  AppModule --> McpModule
+  McpModule --> AssistantToolsModule
+  McpModule --> OAuthServerModule
+  McpModule --> BillingCoreModule
   AppModule --> ClientHistoryModule
   AppModule --> ClientStatsModule
   AppModule --> ClientNotificationsModule

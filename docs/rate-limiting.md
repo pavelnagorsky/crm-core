@@ -24,9 +24,11 @@
 
 ```ts
 @StrictRateLimit()  // 10 req / мин: login, register, reset-password, OAuth,
-                    // invitations preview/accept, public feedback/support
+                    // invitations preview/accept, public feedback/support,
+                    // POST /mcp/oauth/register (DCR программ ИИ-агентов)
 @PublicRateLimit()  // 120 req / мин: публичные события каналов бронирования
-@SkipRateLimit()    // без лимитов: /health
+@SkipRateLimit()    // без лимитов: /health, маршруты хоста MCP (/mcp и
+                    // его OAuth и описания, кроме register)
 ```
 
 Новые пресеты добавлять в `src/shared/decorators/*-rate-limit.decorator.ts`.
@@ -105,6 +107,23 @@ Redis-хранилище:
 Скрипты обоих лимитов проверяются против настоящего Redis:
 `REDIS_URL=redis://localhost:6379 npm run test:e2e` (`*.e2e-spec.ts` рядом с кодом,
 без `REDIS_URL` пропускаются).
+
+### ИИ-агенты: лимиты по подключению
+
+Маршруты хоста MCP (`POST /mcp`, `/mcp/oauth/authorize`, `/mcp/oauth/token`, описания `/.well-known/*`) идут без
+лимита Nest по IP: ChatGPT и Claude ходят с общих адресов, и лимит одной программы бил бы по всем салонам. Защита на
+этих маршрутах:
+
+- `lb` держит для хоста MCP свою зону по IP, мягче `req_api`: старт с 30 r/s и burst 60, появляется вместе с блоком
+  хоста MCP в `docker/nginx/lb.conf` (раздел [nginx](#lb-лимиты-по-ip));
+- `POST /mcp` без токена MCP получает 401 до любой работы;
+- каждый вызов инструмента проходит лимиты по подключению в `ToolExecutor` (`ToolRateLimiter`, порт
+  `SlidingWindowStore`, `src/modules/assistant-tools/constants/tool-limits.ts`): 60 вызовов в минуту на подключение
+  салона, 600 в час на подключение админа платформы, дневные лимиты отдельных инструментов. Превышение - ответ
+  инструмента с текстом ошибки, не HTTP 429;
+- `POST /mcp/oauth/register` оставляет `@StrictRateLimit()`: регистрация создаёт строку в базе.
+
+API - [mcp-api.md](./mcp-api.md).
 
 ### IP клиента
 
