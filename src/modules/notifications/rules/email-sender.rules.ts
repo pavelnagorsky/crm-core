@@ -74,6 +74,8 @@ export const EMAIL_SENDER_RULES: Record<EmailTemplate, EmailSenderRule> = {
   [EmailTemplate.ADMIN_CUSTOM_PLAN_REQUESTED]: NOREPLY,
   [EmailTemplate.SMTP_TEST]: NOREPLY,
   [EmailTemplate.PHONE_SMS_ALERT]: NOREPLY,
+  /** To the admin who connected: a reply reaches support. */
+  [EmailTemplate.AI_PLATFORM_CONNECTED]: NOREPLY_TO_SUPPORT,
   /** Sent by support, as helpdesks do: the reply joins the request. */
   [EmailTemplate.SUPPORT_REQUEST_RECEIVED]: {
     from: EmailMailbox.SUPPORT,

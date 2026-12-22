@@ -32,6 +32,7 @@ const PLATFORM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.ADMIN_CUSTOM_PLAN_REQUESTED,
   EmailTemplate.SMTP_TEST,
   EmailTemplate.PHONE_SMS_ALERT,
+  EmailTemplate.AI_PLATFORM_CONNECTED,
   EmailTemplate.SUPPORT_REQUEST_RECEIVED,
   EmailTemplate.SUPPORT_REQUEST_FORWARDED,
   EmailTemplate.FEEDBACK_RECEIVED,

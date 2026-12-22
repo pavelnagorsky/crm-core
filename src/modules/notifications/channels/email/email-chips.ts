@@ -57,6 +57,7 @@ export const EMAIL_CHIP_TONES: Record<string, EmailChipTone> = {
   'admin-custom-plan-requested.NEEDED': EmailChipTone.WARNING,
   'smtp-test': EmailChipTone.SUCCESS,
   'phone-sms-alert': EmailChipTone.WARNING,
+  'ai-platform-connected': EmailChipTone.WARNING,
   'support-request-forwarded': EmailChipTone.INFO,
   'feedback-forwarded': EmailChipTone.SUCCESS,
 };

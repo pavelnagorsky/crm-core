@@ -132,6 +132,8 @@ const regularExpressions = {
   uuid: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   // A {name} placeholder of an OpenAPI path template; global: use with replace or matchAll only
   openApiPathParam: /\{([^}]+)\}/g,
+  // PKCE code_challenge and code_verifier (RFC 7636): 43-128 unreserved characters
+  pkceValue: /^[A-Za-z0-9._~-]{43,128}$/,
 };
 
 export default regularExpressions;

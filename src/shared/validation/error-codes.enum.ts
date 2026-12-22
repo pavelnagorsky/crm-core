@@ -1646,4 +1646,9 @@ export const ErrorCode = {
     code: 'MAILING_AUDIENCE_EMPTY',
     message: 'The mailing reaches nobody',
   },
+  AI_CONNECTION_REQUEST_EXPIRED: {
+    code: 'AI_CONNECTION_REQUEST_EXPIRED',
+    message:
+      'The AI agent connection request expired, is finished or belongs to another account',
+  },
 } as const satisfies Record<string, ErrorCodeEntry>;

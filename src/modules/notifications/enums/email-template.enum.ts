@@ -39,4 +39,5 @@ export enum EmailTemplate {
   FEEDBACK_RECEIVED = 'feedback-received',
   FEEDBACK_FORWARDED = 'feedback-forwarded',
   PHONE_SMS_ALERT = 'phone-sms-alert',
+  AI_PLATFORM_CONNECTED = 'ai-platform-connected',
 }
