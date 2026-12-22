@@ -4,7 +4,8 @@
 MCP). Планы: crm-frontend `docs/mcp-plan.md` (продукт) и `docs/mcp-tech-plan.md` (техника). Макеты: Figma
 `MkKdfodEyjoE1UryUQ6PbC`, страница CRM, раздел `1952:9014`; страница «Админка», раздел `1960:10070`.
 
-Модули: `oauth-server` (Klendo как сервер авторизации) и `mcp` (протокол). Инструменты - `assistant-tools`.
+Модули: `oauth-server` (Klendo как сервер авторизации) и `mcp` (протокол). Инструменты - `assistant-tools`,
+см. [assistant-tools.md](./assistant-tools.md).
 
 ## Адреса
 
