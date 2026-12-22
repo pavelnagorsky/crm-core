@@ -1,8 +1,13 @@
+import { INSIGHTS_ERROR_MESSAGES } from '../tools/insights/insights-error-messages.js';
+import { OPERATIONS_ERROR_MESSAGES } from '../tools/operations/operations-error-messages.js';
+
 /**
  * Russian answers for domain errors (`AppException.errorCode`), each with the next step. `ErrorCode` messages are
  * English and meant for developers; a tool answer is read by the model and retold to a person.
  */
 export const TOOL_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  ...OPERATIONS_ERROR_MESSAGES,
+  ...INSIGHTS_ERROR_MESSAGES,
   LOCATION_FEATURE_DISABLED:
     'В этом филиале раздел выключен. Включить его можно в настройках филиала.',
 };
