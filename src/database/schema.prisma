@@ -920,6 +920,8 @@ model User {
   staffNotifications        StaffNotification[]
   staffNotificationSettings StaffNotificationSettings[]
   mailingCampaigns          MailingCampaign[]
+  aiConnections             AiConnection[]
+  oauthRequests             OAuthAuthorizationRequest[]
 }
 
 model RefreshToken {
@@ -983,6 +985,8 @@ model Brand {
   mailingCampaigns              MailingCampaign[]
   mailingSends                  MailingSend[]
   setupDismissals               SetupDismissal[]
+  aiConnections                 AiConnection[]
+  aiUsageDaily                  AiUsageDaily[]
 
   @@index([deletedAt])
 }
@@ -1010,6 +1014,7 @@ model BrandCounter {
 
 model Location {
   permissionOverrides           LocationPermissionOverride[]
+  aiConnections                 AiConnectionLocation[]
   id                            String                       @id @default(uuid())
   brandId                       String
   name                          String                       @db.VarChar(255)
@@ -4870,4 +4875,147 @@ model GroupSeriesMember {
 
   // Raw SQL: GroupSeriesMember_active_uq UNIQUE (seriesId, clientId) WHERE status = 'ACTIVE'.
   @@index([clientId])
+}
+
+// ----------------------------------------------------------------------
+// AI agents over MCP (docs/mcp-api.md): Klendo is the OAuth server, programs are public clients.
+
+enum OAuthClientKind {
+  /// client_id is the HTTPS address of a Client ID Metadata Document; not stored.
+  CIMD
+  /// Registered through POST /oauth/register (OAuthClient).
+  DCR
+}
+
+enum AiConnectionKind {
+  BRAND
+  /// A platform admin's connection: the api_* tools over the whole API.
+  PLATFORM
+}
+
+enum AiAccessLevel {
+  READ
+  WRITE
+}
+
+/// A program registered through Dynamic Client Registration. Unused ones older than 30 days are deleted nightly.
+model OAuthClient {
+  id           String   @id @default(uuid())
+  name         String   @db.VarChar(200)
+  redirectUris String[]
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// A started connection: lives 10 minutes; the code after «Разрешить» lives 60 seconds.
+model OAuthAuthorizationRequest {
+  id            String          @id @default(uuid())
+  clientId      String          @db.VarChar(512)
+  clientName    String          @db.VarChar(200)
+  clientKind    OAuthClientKind
+  redirectUri   String          @db.VarChar(2048)
+  state         String?         @db.VarChar(1024)
+  codeChallenge String          @db.VarChar(128)
+  resource      String          @db.VarChar(512)
+  /// The first account that opened the consent screen; nobody else may finish it.
+  userId        String?
+  /// { kind, brandId, locationIds, level } saved on «Разрешить».
+  choice        Json?
+  /// sha256 of the authorization code.
+  codeHash      String?         @unique @db.VarChar(64)
+  consumedAt    DateTime?
+  /// The connection made when the code was exchanged; a replayed code revokes it.
+  connectionId  String?
+  expiresAt     DateTime
+  createdAt     DateTime        @default(now())
+
+  user       User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection AiConnection? @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+
+  @@index([expiresAt])
+}
+
+/// A connection of an AI agent: made when the code is exchanged, the `cid` of its access tokens.
+model AiConnection {
+  id                       String           @id @default(uuid())
+  userId                   String
+  kind                     AiConnectionKind
+  /// Empty for PLATFORM.
+  brandId                  String?
+  /// Always WRITE for PLATFORM.
+  level                    AiAccessLevel
+  clientId                 String           @db.VarChar(512)
+  clientName               String           @db.VarChar(200)
+  /// Host of the checked redirect address, shown next to the program name.
+  redirectHost             String           @db.VarChar(255)
+  refreshTokenHash         String           @unique @db.VarChar(64)
+  previousRefreshTokenHash String?          @unique @db.VarChar(64)
+  /// Last refresh rotation: the previous token is a retry for 60 seconds after it, a theft later.
+  rotatedAt                DateTime
+  refreshExpiresAt         DateTime
+  /// Hard end of life: PLATFORM 90 days after creation.
+  expiresAt                DateTime?
+  createdAt                DateTime         @default(now())
+  /// Written at most once in 10 minutes: «Последний запрос».
+  lastUsedAt               DateTime?
+  revokedAt                DateTime?
+
+  user      User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brand     Brand?                      @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  locations AiConnectionLocation[]
+  requests  OAuthAuthorizationRequest[]
+  toolCalls AssistantToolCall[]
+
+  @@index([brandId, revokedAt])
+  @@index([userId, revokedAt])
+  @@index([kind, revokedAt])
+}
+
+/// Locations of a connection; a deleted location leaves it by itself.
+model AiConnectionLocation {
+  connectionId String
+  locationId   String
+
+  connection AiConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  location   Location     @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@id([connectionId, locationId])
+  @@index([locationId])
+}
+
+/// One tool call of an AI agent. Kept 90 days; daily totals go to AiUsageDaily first.
+model AssistantToolCall {
+  id           String   @id @default(uuid())
+  connectionId String
+  tool         String   @db.VarChar(64)
+  ok           Boolean
+  errorCode    String?  @db.VarChar(64)
+  targetId     String?
+  /// api_call: method, path template and its params.
+  details      String?  @db.VarChar(500)
+  durationMs   Int
+  createdAt    DateTime @default(now())
+
+  connection AiConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([connectionId, createdAt])
+  @@index([createdAt])
+}
+
+/// Daily totals of brand tool calls, kept forever: the history behind a decision on a paid feature.
+model AiUsageDaily {
+  /// UTC day.
+  day        DateTime @db.Date
+  brandId    String
+  /// The program name as it sent it.
+  clientName String   @db.VarChar(200)
+  tool       String   @db.VarChar(64)
+  calls      Int
+  errors     Int
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@id([day, brandId, clientName, tool])
+  @@index([day])
 }
