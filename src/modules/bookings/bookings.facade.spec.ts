@@ -45,6 +45,7 @@ import { BookingWriteLockService } from './services/booking-write-lock.service.j
 import { BookingCalendarReadService } from './services/read/booking-calendar-read.service.js';
 import { BookingAbonementReleaseService } from './services/write/booking-abonement-release.service.js';
 import { BookingAbonementReadService } from './services/read/booking-abonement-read.service.js';
+import { BookingSummaryReadService } from './services/read/booking-summary-read.service.js';
 import { BookingChangeDraftService } from './services/write/booking-change-draft.service.js';
 import { BookingChange } from './enums/booking-change.enum.js';
 import { BookingUpdated } from './events/booking.events.js';
@@ -251,6 +252,7 @@ describe('BookingLifecycleService.completeElapsed', () => {
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingAbonementReadService, useValue: {} },
+        { provide: BookingSummaryReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -455,6 +457,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingAbonementReadService, useValue: {} },
+        { provide: BookingSummaryReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -585,6 +588,7 @@ describe('BookingsFacade.search', () => {
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingAbonementReadService, useValue: {} },
+        { provide: BookingSummaryReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -902,6 +906,7 @@ describe('BookingCalendarReadService.listForCalendar', () => {
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingAbonementReadService, useValue: {} },
+        { provide: BookingSummaryReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -1278,6 +1283,7 @@ describe('BookingsFacade catalog selection', () => {
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingAbonementReadService, useValue: {} },
+        { provide: BookingSummaryReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -1605,6 +1611,7 @@ describe('BookingsFacade.update details and item prices', () => {
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingAbonementReadService, useValue: {} },
+        { provide: BookingSummaryReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -2233,6 +2240,7 @@ describe('BookingsFacade.update manual interval', () => {
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingAbonementReadService, useValue: {} },
+        { provide: BookingSummaryReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -2596,6 +2604,7 @@ describe('BookingsFacade.addProduct', () => {
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingAbonementReadService, useValue: {} },
+        { provide: BookingSummaryReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {
@@ -2756,6 +2765,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
         { provide: BookingAbonementReadService, useValue: {} },
+        { provide: BookingSummaryReadService, useValue: {} },
         { provide: BookingPromotionReportService, useValue: {} },
         { provide: BookingPriceAnalyticsService, useValue: {} },
         {

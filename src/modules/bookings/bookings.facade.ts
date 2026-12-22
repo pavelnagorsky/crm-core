@@ -39,6 +39,13 @@ import { BookingAbonementReleaseService } from './services/write/booking-aboneme
 import { BookingAbonementReadService } from './services/read/booking-abonement-read.service.js';
 import { BookingAbonementItems } from './interfaces/booking-abonement-items.interface.js';
 import { BookingChangeDraftService } from './services/write/booking-change-draft.service.js';
+import { BookingSummaryRequestDto } from './dto/booking-summary-request.dto.js';
+import { BookingSummary } from './interfaces/booking-summary.interface.js';
+import { BookingSummaryReadService } from './services/read/booking-summary-read.service.js';
+import { BookingPricingRequestDto } from './dto/booking-pricing-request.dto.js';
+import { BookingPricingAccess } from './interfaces/booking-pricing-access.interface.js';
+import { BookingPricingResult } from './interfaces/booking-pricing-result.interface.js';
+import { BookingSelectionService } from './services/booking-selection.service.js';
 
 @Injectable()
 export class BookingsFacade {
@@ -56,7 +63,27 @@ export class BookingsFacade {
     private readonly abonementRelease: BookingAbonementReleaseService,
     private readonly drafts: BookingChangeDraftService,
     private readonly abonementReads: BookingAbonementReadService,
+    private readonly summaries: BookingSummaryReadService,
+    private readonly selection: BookingSelectionService,
   ) {}
+
+  /** Totals of the bookings list for its filters, as GET bookings/summary. */
+  daySummary(
+    locationId: string,
+    dto: BookingSummaryRequestDto,
+    participantStaffId?: string,
+  ): Promise<BookingSummary> {
+    return this.summaries.summary(locationId, dto, participantStaffId);
+  }
+
+  /** The price preview of POST public/locations/:id/pricing. */
+  previewPrice(
+    locationId: string,
+    dto: BookingPricingRequestDto,
+    access: BookingPricingAccess,
+  ): Promise<BookingPricingResult> {
+    return this.selection.price(locationId, dto, access);
+  }
 
   /** The booking (deleted ones too) with its items on abonements, for the abonement visit sync; null when gone. */
   findAbonementItems(

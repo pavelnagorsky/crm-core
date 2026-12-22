@@ -25,5 +25,6 @@ import { OverviewAttentionService } from './services/overview-attention.service.
   ],
   controllers: [OverviewController],
   providers: [OverviewAttentionService],
+  exports: [OverviewAttentionService],
 })
 export class OverviewModule {}

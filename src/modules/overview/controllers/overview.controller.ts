@@ -3,14 +3,14 @@ import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../shared/dto/base-response.dto.js';
 import { Claim } from '../../access/enums/claim.enum.js';
-import { hasPermission } from '../../access/utils/assert-permission.js';
-import { Read, Write } from '../../access/utils/permission.js';
+import { Read } from '../../access/utils/permission.js';
 import { Permissions } from '../../auth/decorators/permissions.decorator.js';
 import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { AttentionResponseDto } from '../dto/attention-response.dto.js';
 import { OverviewAttentionService } from '../services/overview-attention.service.js';
+import { attentionScope } from '../utils/attention-scope.js';
 
 @ApiTags('Overview')
 @Controller('locations/:locationId/overview')
@@ -29,29 +29,12 @@ export class OverviewController {
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<AttentionResponseDto>> {
     const location = await this.locations.findById(locationId);
-    const scope = {
-      booking: hasPermission(token, Read(Claim.BOOKING), locationId, true),
-      groupSession: hasPermission(
-        token,
-        Write(Claim.GROUP_SESSION),
-        locationId,
-        true,
-      ),
-      locationSettings: hasPermission(
-        token,
-        Write(Claim.LOCATION_SETTINGS),
-        locationId,
-        true,
-      ),
-      review: hasPermission(token, Read(Claim.REVIEW), locationId, true),
-      inventory: hasPermission(token, Read(Claim.INVENTORY), locationId, true),
-      staff: hasPermission(token, Write(Claim.STAFF), locationId, true),
-      loyalty: hasPermission(token, Read(Claim.LOYALTY), location.brandId),
-      billing: hasPermission(token, Read(Claim.BILLING), location.brandId),
-    };
     return BaseResponseDto.success(
       new AttentionResponseDto(
-        await this.overview.attention(locationId, scope),
+        await this.overview.attention(
+          locationId,
+          attentionScope(token, locationId, location.brandId),
+        ),
       ),
     );
   }

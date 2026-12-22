@@ -19,5 +19,6 @@ import { CalendarController } from './controllers/calendar.controller.js';
   ],
   controllers: [CalendarController],
   providers: [CalendarViewFacade],
+  exports: [CalendarViewFacade],
 })
 export class CalendarApiModule {}
