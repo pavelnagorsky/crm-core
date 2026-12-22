@@ -3,7 +3,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { SkipRateLimit } from '../../../shared/decorators/skip-rate-limit.decorator.js';
 import { OAuthExceptionFilter } from '../filters/oauth-exception.filter.js';
-import { McpHostGuard } from '../guards/mcp-host.guard.js';
+import { McpHostGuard } from '../../../shared/guards/mcp-host.guard.js';
 import { McpUrls } from '../services/mcp-urls.service.js';
 
 /**

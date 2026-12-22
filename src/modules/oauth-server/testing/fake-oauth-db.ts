@@ -33,12 +33,23 @@ export function matches(row: Row, where: Where = {}): boolean {
   });
 }
 
-/** Just enough of Prisma for the OAuth services: two tables with conditional updates. */
+/** Just enough of Prisma for the OAuth services: their tables with conditional updates. */
 export function createFakeOAuthDb() {
   const requests: Row[] = [];
   const connections: Row[] = [];
   const links: Row[] = [];
+  const clients: Row[] = [];
+  const withLocations = (row: Row): Row => ({
+    ...row,
+    locations: links
+      .filter((link) => link.connectionId === row.id)
+      .map((link) => ({ locationId: link.locationId })),
+  });
   const table = (rows: Row[]) => ({
+    count: vi.fn(
+      async ({ where }: { where: Where }) =>
+        rows.filter((r) => matches(r, where)).length,
+    ),
     findUnique: vi.fn(
       async ({ where }: { where: Where }) =>
         rows.find((r) => matches(r, where)) ?? null,
@@ -70,6 +81,8 @@ export function createFakeOAuthDb() {
     requests,
     connections,
     links,
+    clients,
+    oAuthClient: table(clients),
     oAuthAuthorizationRequest: {
       ...table(requests),
       create: vi.fn(async ({ data }: { data: Row }) => {
@@ -89,6 +102,22 @@ export function createFakeOAuthDb() {
     },
     aiConnection: {
       ...table(connections),
+      // Rows with their location links, as `include: { locations }` gives them; no paging.
+      findMany: vi.fn(async ({ where }: { where: Where }) =>
+        connections.filter((r) => matches(r, where)).map(withLocations),
+      ),
+      findUnique: vi.fn(async ({ where }: { where: Where }) => {
+        const row = connections.find((r) => matches(r, where));
+        return row ? withLocations(row) : null;
+      }),
+      groupBy: vi.fn(async ({ by, where }: { by: string[]; where: Where }) => {
+        const keys = new Set(
+          connections
+            .filter((r) => matches(r, where))
+            .map((r) => by.map((key) => String(r[key])).join('|')),
+        );
+        return [...keys].map((key) => ({ key }));
+      }),
       create: vi.fn(
         async ({ data }: { data: Row & { locations?: { create: Row[] } } }) => {
           const { locations, ...rest } = data;

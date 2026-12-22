@@ -11,6 +11,7 @@ import { Read, Write } from '../../access/utils/permission.js';
 import { authorizeTestToken } from '../../auth/testing/factories/token-payload.factory.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
 import { ActiveConnection } from '../../oauth-server/interfaces/active-connection.interface.js';
+import { OAuthConnectionsFacade } from '../../oauth-server/services/oauth-connections.facade.js';
 import { McpContextService } from './mcp-context.service.js';
 
 const owner = authorizeTestToken({
@@ -59,9 +60,16 @@ function setup(blocked = false) {
     })),
   };
   const billing = { isBrandBlocked: vi.fn(async () => blocked) };
+  // `actingUser` is pure: the facade's other dependencies are not reached.
+  const connections = new OAuthConnectionsFacade(
+    ...(Array(7).fill(null) as ConstructorParameters<
+      typeof OAuthConnectionsFacade
+    >),
+  );
   return new McpContextService(
     access as unknown as AccessService,
     billing as unknown as BillingFacade,
+    connections,
   );
 }
 

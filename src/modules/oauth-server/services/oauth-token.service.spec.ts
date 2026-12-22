@@ -20,6 +20,9 @@ import {
 import { sha256Hex } from '../utils/secrets.js';
 import { AiConnectionMailService } from './ai-connection-mail.service.js';
 import { AiConnectionService } from './ai-connection.service.js';
+import { McpAccessTokens } from './mcp-access-tokens.service.js';
+import { OAuthCodeExchangeService } from './oauth-code-exchange.service.js';
+import { OAuthRefreshRotationService } from './oauth-refresh-rotation.service.js';
 import { OAuthTokenService } from './oauth-token.service.js';
 
 const CLIENT_ID = 'https://chatgpt.com/client.json';
@@ -52,15 +55,24 @@ function setup(role: UserRole = UserRole.USER) {
     dropCache: vi.fn(async () => undefined),
   };
   const mail = { platformConnected: vi.fn(async () => undefined) };
+  const urls = testUrls();
+  const accessTokens = new McpAccessTokens(jwt, urls, testConfig());
   const service = new OAuthTokenService(
-    db as unknown as DatabaseService,
-    jwt,
-    testUrls(),
-    access as unknown as AccessService,
-    users as unknown as UserService,
-    connections as unknown as AiConnectionService,
-    mail as unknown as AiConnectionMailService,
-    testConfig(),
+    new OAuthCodeExchangeService(
+      db as unknown as DatabaseService,
+      accessTokens,
+      access as unknown as AccessService,
+      users as unknown as UserService,
+      connections as unknown as AiConnectionService,
+      mail as unknown as AiConnectionMailService,
+    ),
+    new OAuthRefreshRotationService(
+      db as unknown as DatabaseService,
+      accessTokens,
+      urls,
+      access as unknown as AccessService,
+      connections as unknown as AiConnectionService,
+    ),
   );
   const approve = (kind: AiConnectionKind = AiConnectionKind.BRAND) => {
     const code = `code-${db.requests.length}`;

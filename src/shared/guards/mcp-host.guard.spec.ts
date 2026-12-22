@@ -1,5 +1,5 @@
 import { ExecutionContext, NotFoundException } from '@nestjs/common';
-import { testConfig } from '../testing/oauth-test-setup.js';
+import { ConfigService } from '@nestjs/config';
 import { McpHostGuard } from './mcp-host.guard.js';
 
 const context = (host?: string) =>
@@ -8,7 +8,9 @@ const context = (host?: string) =>
   }) as unknown as ExecutionContext;
 
 describe('McpHostGuard', () => {
-  const guard = new McpHostGuard(testConfig());
+  const guard = new McpHostGuard(
+    new ConfigService({ mcp: { publicUrl: 'https://mcp.klendo.test' } }),
+  );
 
   it('lets requests to the MCP host through, in any letter case', () => {
     expect(guard.canActivate(context('mcp.klendo.test'))).toBe(true);

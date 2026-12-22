@@ -1,13 +1,18 @@
 import { Injectable } from '@nestjs/common';
+import { AiConnectionKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { AccessService } from '../../access/services/access.service.js';
+import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { UserService } from '../../user/services/user.service.js';
 import { AI_CONNECTION_CACHE } from '../cache/ai-connection.cache.js';
 import { LAST_USED_WRITE_INTERVAL_MS } from '../constants/oauth.constants.js';
 import { ActiveConnection } from '../interfaces/active-connection.interface.js';
 import { isConnectionLive } from '../utils/is-connection-live.js';
+import { narrowClaims } from '../utils/narrow-claims.js';
 import { AiConnectionService } from './ai-connection.service.js';
+import { McpAccessTokens } from './mcp-access-tokens.service.js';
+import { McpUrls } from './mcp-urls.service.js';
 
 /** What the MCP channel needs from the OAuth server: the only export of the module. */
 @Injectable()
@@ -18,7 +23,42 @@ export class OAuthConnectionsFacade {
     private readonly access: AccessService,
     private readonly users: UserService,
     private readonly connections: AiConnectionService,
+    private readonly accessTokens: McpAccessTokens,
+    private readonly urls: McpUrls,
   ) {}
+
+  /** Where a program finds how to connect again: sent in `WWW-Authenticate` of a 401. */
+  get resourceMetadataUrl(): string {
+    return this.urls.resourceMetadataUrl;
+  }
+
+  /** The working connection of a bearer MCP access token, or null: an invalid token, a stopped connection. */
+  async verifyAccessToken(
+    token: string,
+    now = new Date(),
+  ): Promise<ActiveConnection | null> {
+    const payload = await this.accessTokens.verify(token);
+    if (!payload) return null;
+    const connection = await this.resolveActive(payload.cid, now);
+    return connection?.userId === payload.sub ? connection : null;
+  }
+
+  /**
+   * Who acts in a call: the person's live access cut to a BRAND connection's locations and level. A PLATFORM
+   * connection keeps the live access as it is: tools check the ADMIN role on every call.
+   */
+  actingUser(
+    connection: ActiveConnection,
+    live: TokenPayloadDto,
+  ): TokenPayloadDto {
+    if (connection.kind !== AiConnectionKind.BRAND || !connection.brandId)
+      return live;
+    return narrowClaims(live, {
+      brandId: connection.brandId,
+      locationIds: connection.locationIds,
+      level: connection.level,
+    });
+  }
 
   /**
    * The working connection of an access token, or null: revoked, past its end of life, its person deleted or their

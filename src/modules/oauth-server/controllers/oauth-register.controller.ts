@@ -16,7 +16,7 @@ import {
 } from '../constants/oauth.constants.js';
 import { OAuthErrorCode } from '../enums/oauth-error-code.enum.js';
 import { OAuthExceptionFilter } from '../filters/oauth-exception.filter.js';
-import { McpHostGuard } from '../guards/mcp-host.guard.js';
+import { McpHostGuard } from '../../../shared/guards/mcp-host.guard.js';
 import { OAuthClientService } from '../services/oauth-client.service.js';
 import { oauthError } from '../utils/oauth-error.js';
 import { isAllowedRedirectUri } from '../utils/redirect-url.js';

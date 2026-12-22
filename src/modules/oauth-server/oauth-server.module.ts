@@ -10,15 +10,19 @@ import { OAuthConsentController } from './controllers/oauth-consent.controller.j
 import { OAuthEndpointsController } from './controllers/oauth-endpoints.controller.js';
 import { OAuthMetadataController } from './controllers/oauth-metadata.controller.js';
 import { OAuthRegisterController } from './controllers/oauth-register.controller.js';
+import { AiConnectionCleanupService } from './services/ai-connection-cleanup.service.js';
 import { AiConnectionMailService } from './services/ai-connection-mail.service.js';
 import { AiConnectionService } from './services/ai-connection.service.js';
 import { AiConsentAccessService } from './services/ai-consent-access.service.js';
 import { CimdFetcher } from './services/cimd-fetcher.service.js';
+import { McpAccessTokens } from './services/mcp-access-tokens.service.js';
 import { McpUrls } from './services/mcp-urls.service.js';
 import { OAuthAuthorizeService } from './services/oauth-authorize.service.js';
 import { OAuthClientService } from './services/oauth-client.service.js';
+import { OAuthCodeExchangeService } from './services/oauth-code-exchange.service.js';
 import { OAuthConnectionsFacade } from './services/oauth-connections.facade.js';
 import { OAuthConsentService } from './services/oauth-consent.service.js';
+import { OAuthRefreshRotationService } from './services/oauth-refresh-rotation.service.js';
 import { OAuthTokenService } from './services/oauth-token.service.js';
 
 /**
@@ -48,9 +52,13 @@ import { OAuthTokenService } from './services/oauth-token.service.js';
     OAuthClientService,
     OAuthAuthorizeService,
     OAuthConsentService,
+    McpAccessTokens,
+    OAuthCodeExchangeService,
+    OAuthRefreshRotationService,
     OAuthTokenService,
     AiConsentAccessService,
     AiConnectionService,
+    AiConnectionCleanupService,
     AiConnectionMailService,
     OAuthConnectionsFacade,
   ],

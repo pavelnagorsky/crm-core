@@ -13,8 +13,9 @@ import {
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { SkipRateLimit } from '../../../shared/decorators/skip-rate-limit.decorator.js';
+import { StrictRateLimit } from '../../../shared/decorators/strict-rate-limit.decorator.js';
 import { OAuthExceptionFilter } from '../filters/oauth-exception.filter.js';
-import { McpHostGuard } from '../guards/mcp-host.guard.js';
+import { McpHostGuard } from '../../../shared/guards/mcp-host.guard.js';
 import { OAuthAuthorizeService } from '../services/oauth-authorize.service.js';
 import { OAuthTokenService } from '../services/oauth-token.service.js';
 
@@ -29,8 +30,10 @@ export class OAuthEndpointsController {
     private readonly tokens: OAuthTokenService,
   ) {}
 
+  // Opened in the person's browser and needs no login: each new `client_id` downloads a metadata document, so the
+  // limit is the strict one, as for registration.
   @Get('authorize')
-  @SkipRateLimit()
+  @StrictRateLimit()
   async authorize(
     @Query() query: Record<string, unknown>,
     @Res() res: Response,
@@ -42,6 +45,7 @@ export class OAuthEndpointsController {
 
   @Post('token')
   @HttpCode(HttpStatus.OK)
+  // Agents of many people refresh tokens from the same cloud addresses: an IP limit would cut off strangers.
   @SkipRateLimit()
   async token(
     @Body() body: Record<string, unknown>,

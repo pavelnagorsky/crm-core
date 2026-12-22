@@ -34,6 +34,46 @@
       "rules": {
         "no-restricted-imports": "off"
       }
+    },
+    {
+      "files": [
+        "src/modules/assistant-tools/**",
+        "src/modules/oauth-server/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/modules/mcp/**", "**/mcp/**"],
+                "message": "The MCP channel sits on top: mcp imports assistant-tools and the OAuth server facade, never the reverse."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/modules/mcp/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/oauth-server/**",
+                  "!**/oauth-server/oauth-server.module.js",
+                  "!**/oauth-server/services/oauth-connections.facade.js",
+                  "!**/oauth-server/interfaces/active-connection.interface.js"
+                ],
+                "message": "mcp reaches the OAuth server only through OAuthServerModule and OAuthConnectionsFacade (and its ActiveConnection type)."
+              }
+            ]
+          }
+        ]
+      }
     }
   ],
   "env": {

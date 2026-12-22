@@ -4,7 +4,7 @@ import { AccessService } from '../../access/services/access.service.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
 import { ActiveConnection } from '../../oauth-server/interfaces/active-connection.interface.js';
-import { narrowClaims } from '../../oauth-server/utils/narrow-claims.js';
+import { OAuthConnectionsFacade } from '../../oauth-server/services/oauth-connections.facade.js';
 import { McpCallContext } from '../interfaces/mcp-call-context.interface.js';
 
 /**
@@ -16,6 +16,7 @@ export class McpContextService {
   constructor(
     private readonly access: AccessService,
     private readonly billing: BillingFacade,
+    private readonly connections: OAuthConnectionsFacade,
   ) {}
 
   /** Null when the person no longer exists. */
@@ -36,16 +37,9 @@ export class McpContextService {
     };
     const brandId = connection.brandId ?? undefined;
     const isBrand = connection.kind === AiConnectionKind.BRAND && !!brandId;
-    const user = isBrand
-      ? narrowClaims(live, {
-          brandId,
-          locationIds: connection.locationIds,
-          level: connection.level,
-        })
-      : live;
     return {
       tool: {
-        user,
+        user: this.connections.actingUser(connection, live),
         connectionId: connection.id,
         kind: connection.kind,
         level: connection.level,

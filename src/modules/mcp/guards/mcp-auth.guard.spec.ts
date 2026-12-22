@@ -1,6 +1,4 @@
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
 import { AiAccessLevel, AiConnectionKind } from '@prisma/client';
 import { ActiveConnection } from '../../oauth-server/interfaces/active-connection.interface.js';
 import { OAuthConnectionsFacade } from '../../oauth-server/services/oauth-connections.facade.js';
@@ -8,8 +6,8 @@ import { McpRequest } from '../interfaces/mcp-request.interface.js';
 import { McpContextService } from '../services/mcp-context.service.js';
 import { McpAuthGuard } from './mcp-auth.guard.js';
 
-const MCP_URL = 'https://mcp.klendo.test';
-const SECRET = 'test-mcp-access-secret';
+const METADATA_URL =
+  'https://mcp.klendo.test/.well-known/oauth-protected-resource';
 const connection: ActiveConnection = {
   id: 'connection-1',
   userId: 'user-1',
@@ -26,21 +24,19 @@ const connection: ActiveConnection = {
   revokedAt: null,
 };
 
-function setup(resolved: ActiveConnection | null = connection) {
-  const jwt = new JwtService();
+function setup(
+  resolved: ActiveConnection | null = connection,
+  built: unknown = { tool: { connectionId: 'connection-1' }, blocked: false },
+) {
   const facade = {
-    resolveActive: vi.fn(async () => resolved),
+    resourceMetadataUrl: METADATA_URL,
+    verifyAccessToken: vi.fn(async () => resolved),
     touch: vi.fn(async () => undefined),
   };
-  const mcp = { tool: { connectionId: 'connection-1' }, blocked: false };
-  const contexts = { build: vi.fn(async () => mcp) };
+  const contexts = { build: vi.fn(async () => built) };
   const guard = new McpAuthGuard(
-    jwt,
     facade as unknown as OAuthConnectionsFacade,
     contexts as unknown as McpContextService,
-    new ConfigService({
-      mcp: { publicUrl: `${MCP_URL}/`, accessTokenSecret: SECRET },
-    }),
   );
   const run = async (authorization?: string) => {
     const request = { headers: { authorization } } as McpRequest;
@@ -61,59 +57,47 @@ function setup(resolved: ActiveConnection | null = connection) {
       return { request, headers, error };
     }
   };
-  const sign = (secret: string, options: Record<string, unknown> = {}) =>
-    jwt.signAsync(
-      { sub: 'user-1', cid: 'connection-1' },
-      { secret, audience: MCP_URL, issuer: MCP_URL, expiresIn: 60, ...options },
-    );
-  /** A cabinet access token: the cabinet secret, no audience or issuer. */
-  const cabinet = () =>
-    jwt.signAsync(
-      { sub: 'user-1', role: 'USER' },
-      { secret: 'cabinet-access-secret', expiresIn: 60 },
-    );
-  return { run, sign, cabinet, facade, contexts, mcp };
+  return { run, facade, contexts, built };
 }
 
 describe('McpAuthGuard', () => {
-  it('puts the acting context on the request for a valid MCP token', async () => {
-    const { run, sign, facade, mcp } = setup();
-    const { request, error } = await run(`Bearer ${await sign(SECRET)}`);
+  it('puts the acting context on the request for a working connection', async () => {
+    const { run, facade, built } = setup();
+    const { request, error } = await run('Bearer token-1');
     expect(error).toBeNull();
-    expect(request.mcp).toBe(mcp);
+    expect(facade.verifyAccessToken).toHaveBeenCalledWith(
+      'token-1',
+      expect.any(Date),
+    );
+    expect(request.mcp).toBe(built);
     expect(facade.touch).toHaveBeenCalledWith(connection, expect.any(Date));
   });
 
-  it('answers 401 with the resource metadata address to a cabinet token', async () => {
-    const { run, cabinet } = setup();
-    const { error, headers } = await run(`Bearer ${await cabinet()}`);
+  it('answers 401 with the resource metadata address when the token is not accepted', async () => {
+    const { run, facade } = setup(null);
+    const { error, headers } = await run('Bearer token-1');
     expect(error).toBeInstanceOf(UnauthorizedException);
     expect(headers['WWW-Authenticate']).toBe(
-      `Bearer resource_metadata="${MCP_URL}/.well-known/oauth-protected-resource"`,
+      `Bearer resource_metadata="${METADATA_URL}"`,
     );
+    expect(facade.touch).not.toHaveBeenCalled();
   });
 
   it.each([
     ['no header', undefined],
     ['another scheme', 'Basic abc'],
-    ['garbage', 'Bearer not-a-jwt'],
-  ])('answers 401 to %s', async (_name, header) => {
-    const { error } = await setup().run(header);
-    expect(error).toBeInstanceOf(UnauthorizedException);
+    ['no token', 'Bearer'],
+  ])('answers 401 to %s without checking a token', async (_name, header) => {
+    const { run, facade } = setup();
+    expect((await run(header)).error).toBeInstanceOf(UnauthorizedException);
+    expect(facade.verifyAccessToken).not.toHaveBeenCalled();
   });
 
-  it('answers 401 to a token of another audience or a revoked connection', async () => {
-    const other = setup();
-    expect(
-      (
-        await other.run(
-          `Bearer ${await other.sign(SECRET, { audience: 'https://api.klendo.test' })}`,
-        )
-      ).error,
-    ).toBeInstanceOf(UnauthorizedException);
-    const revoked = setup(null);
-    expect(
-      (await revoked.run(`Bearer ${await revoked.sign(SECRET)}`)).error,
-    ).toBeInstanceOf(UnauthorizedException);
+  it('answers 401 when the person no longer exists', async () => {
+    const { run, facade } = setup(connection, null);
+    expect((await run('Bearer token-1')).error).toBeInstanceOf(
+      UnauthorizedException,
+    );
+    expect(facade.touch).not.toHaveBeenCalled();
   });
 });
