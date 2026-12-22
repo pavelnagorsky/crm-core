@@ -9,6 +9,7 @@ import { BookingSetup } from './interfaces/booking-setup.interface.js';
 import { PendingBookingRequests } from './interfaces/pending-booking-requests.interface.js';
 import { CancelBookingDto } from './dto/cancel-booking.dto.js';
 import { UpdateBookingDto } from './dto/update-booking.dto.js';
+import { UpdateBookingStatusDto } from './dto/update-booking-status.dto.js';
 import { BookingStatus } from './enums/booking-status.enum.js';
 import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
 import { SessionAttendance } from './interfaces/session-attendance.interface.js';
@@ -298,6 +299,15 @@ export class BookingsFacade {
       after,
       take,
     );
+  }
+
+  /** PATCH bookings/:id/status: the same status again changes nothing. */
+  updateStatus(
+    booking: BookingWithItems,
+    actor: AuditActor,
+    dto: UpdateBookingStatusDto,
+  ): Promise<BookingWithItems> {
+    return this.lifecycle.updateStatus(booking, actor, dto);
   }
 
   async cancel(

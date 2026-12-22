@@ -38,6 +38,21 @@ export class ReviewsFacade {
     return this.moderation.search(locationId, dto);
   }
 
+  /** One review of the location with its visit, hidden ones included; REVIEW_NOT_FOUND otherwise. */
+  findById(locationId: string, id: string): Promise<ReviewWithVisit> {
+    return this.moderation.findById(locationId, id);
+  }
+
+  /** PUT reviews/:id/reply: saves the reply or replaces the current one. */
+  saveReply(
+    locationId: string,
+    id: string,
+    text: string,
+    actor: AuditActor,
+  ): Promise<ReviewWithVisit> {
+    return this.moderation.saveReply(locationId, id, text, actor);
+  }
+
   submitForBooking(
     booking: ReviewableBooking,
     input: SubmitReviewInput,
