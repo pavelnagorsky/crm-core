@@ -376,6 +376,28 @@ export class AuthService {
     );
   }
 
+  /**
+   * A cabinet access token with the same payload and secret as a login, living `seconds`: the platform admin's AI agent
+   * calls the API with it (`api_call`), through every guard of the route.
+   */
+  async issueShortAccessToken(
+    userId: string,
+    seconds: number,
+  ): Promise<string> {
+    const user = await this.userService.findById(userId);
+    const cfg = this.config.get<IJwtConfig>('jwt')!;
+    return this.sign(
+      {
+        sub: user.id,
+        role: user.role,
+        firstName: user.firstName ?? undefined,
+        lastName: user.lastName ?? undefined,
+      },
+      cfg.accessTokenSecret,
+      seconds,
+    );
+  }
+
   private generateRefreshToken(user: User): Promise<string> {
     const cfg = this.config.get<IJwtConfig>('jwt')!;
     return this.sign(

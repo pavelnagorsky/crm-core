@@ -11,6 +11,7 @@ import { AppModule } from './app.module.js';
 import { corsOptionsDelegate } from './config/public-cors.js';
 import { swaggerConfig } from './config/swagger.config.js';
 import { trustProxy } from './config/trust-proxy.config.js';
+import { OpenApiDocumentStore } from './shared/openapi/openapi-document.store.js';
 import { registerDecimalSchemas } from './shared/decorators/api-decimal.decorator.js';
 import { GlobalExceptionFilter } from './shared/filters/exception.filter.js';
 import { ResponseInterceptor } from './shared/interceptors/response.interceptor.js';
@@ -43,6 +44,7 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   registerDecimalSchemas(document);
   SwaggerModule.setup('api', app, document);
+  app.get(OpenApiDocumentStore).set(document);
 
   await app.listen(process.env.PORT ?? 3000);
 }

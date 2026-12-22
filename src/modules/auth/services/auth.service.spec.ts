@@ -256,6 +256,21 @@ describe('AuthService refresh token storage', () => {
     });
   });
 
+  it('issues a cabinet access token of the same identity for the given seconds', async () => {
+    await expect(service.issueShortAccessToken(user.id, 60)).resolves.toBe(
+      'access-token',
+    );
+    expect(jwt.signAsync).toHaveBeenCalledWith(
+      {
+        sub: user.id,
+        role: user.role,
+        firstName: user.firstName,
+        lastName: user.lastName,
+      },
+      { secret: 'access-secret', expiresIn: 60 },
+    );
+  });
+
   it('hashes the cookie value when logging out', async () => {
     await service.logout(user.id, 'raw-refresh-token');
 

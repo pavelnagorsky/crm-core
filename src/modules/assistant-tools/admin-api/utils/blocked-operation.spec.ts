@@ -1,0 +1,45 @@
+import { BLOCKED_OPERATIONS } from '../constants/blocked-operations.js';
+import { blockedOperation } from './blocked-operation.js';
+
+describe('blockedOperation', () => {
+  it.each(BLOCKED_OPERATIONS.map((rule) => [rule.method, rule.template]))(
+    'closes %s %s by template',
+    (method, template) => {
+      expect(
+        blockedOperation(method === '*' ? 'POST' : method, template),
+      ).toBeDefined();
+    },
+  );
+
+  it.each([
+    ['POST', '/auth/login'],
+    ['POST', '/AUTH/refresh'],
+    ['PUT', '/users/me'],
+    ['DELETE', '/users/me/'],
+    ['DELETE', '/brands/0b9c0f9e-1111-4111-8111-111111111111'],
+    ['POST', '/brands/b1/access/invitations'],
+    ['GET', '/brands/b1/access/invitations/i1/link'],
+    ['PATCH', '/locations/l1/access/policies'],
+    ['POST', '/private-files'],
+    ['DELETE', '/private-files/f1'],
+    ['GET', '/admin/notifications/emails/e1/preview'],
+    ['POST', '/admin/billing/payments/p1/confirm'],
+    ['GET', '/health'],
+    ['GET', '/admin/ai-connections'],
+    ['DELETE', '/brands/b1/ai-connections/c1'],
+  ])('closes the real path %s %s', (method, path) => {
+    expect(blockedOperation(method, path)).toBeDefined();
+  });
+
+  it.each([
+    ['GET', '/users/me'],
+    ['GET', '/brands/b1'],
+    ['PUT', '/brands/b1'],
+    ['GET', '/brands/b1/access/memberships'],
+    ['GET', '/admin/notifications/emails'],
+    ['POST', '/admin/billing/plans'],
+    ['GET', '/brands/b1/subscription/payments'],
+  ])('leaves %s %s open', (method, path) => {
+    expect(blockedOperation(method, path)).toBeUndefined();
+  });
+});

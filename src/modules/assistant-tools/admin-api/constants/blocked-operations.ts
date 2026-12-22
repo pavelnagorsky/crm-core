@@ -1,0 +1,164 @@
+import { BlockedOperation } from '../interfaces/blocked-operation.interface.js';
+
+const SIGN_IN = 'вход и токены';
+const ACCOUNT = 'свой аккаунт';
+const ACCESS = 'передача и выдача доступа';
+const SECRETS = 'секреты';
+const MONEY = 'деньги и удаление';
+const SERVICE = 'служебное';
+
+/**
+ * Closed to the platform admin's AI agent whatever it is asked: it reads other people's texts (support requests,
+ * reviews, brand names), and an injected command could ask for one of these. Checked by template and by the final
+ * path; every non-prefix template exists in the schema (spec).
+ */
+export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
+  { method: '*', template: '/auth', prefix: true, reason: SIGN_IN },
+  { method: '*', template: '/oauth', prefix: true, reason: SIGN_IN },
+  { method: '*', template: '/mcp', prefix: true, reason: SIGN_IN },
+  { method: '*', template: '/.well-known', prefix: true, reason: SIGN_IN },
+  {
+    method: '*',
+    template: '/admin/ai-connections',
+    prefix: true,
+    reason: SIGN_IN,
+  },
+  { method: '*', template: '/admin/ai-usage', prefix: true, reason: SIGN_IN },
+  {
+    method: '*',
+    template: '/brands/{brandId}/ai-connections',
+    prefix: true,
+    reason: SIGN_IN,
+  },
+  { method: 'PUT', template: '/users/me', prefix: true, reason: ACCOUNT },
+  { method: 'PATCH', template: '/users/me', prefix: true, reason: ACCOUNT },
+  { method: 'DELETE', template: '/users/me', prefix: true, reason: ACCOUNT },
+  {
+    method: 'POST',
+    template: '/admin/brands/{brandId}/owner-replacement',
+    reason: ACCESS,
+  },
+  {
+    method: 'POST',
+    template: '/brands/{brandId}/access/invitations',
+    reason: ACCESS,
+  },
+  {
+    method: 'GET',
+    template: '/brands/{brandId}/access/invitations/{invitationId}/link',
+    reason: ACCESS,
+  },
+  {
+    method: 'POST',
+    template: '/brands/{brandId}/access/invitations/{invitationId}/send-email',
+    reason: ACCESS,
+  },
+  { method: 'POST', template: '/access/invitations/preview', reason: ACCESS },
+  { method: 'POST', template: '/access/invitations/accept', reason: ACCESS },
+  {
+    method: 'PATCH',
+    template: '/brands/{brandId}/access/memberships/{membershipId}',
+    reason: ACCESS,
+  },
+  {
+    method: 'DELETE',
+    template: '/brands/{brandId}/access/memberships/{membershipId}',
+    reason: ACCESS,
+  },
+  {
+    method: 'PATCH',
+    template: '/locations/{locationId}/access/memberships/{membershipId}',
+    reason: ACCESS,
+  },
+  {
+    method: 'DELETE',
+    template: '/locations/{locationId}/access/memberships/{membershipId}',
+    reason: ACCESS,
+  },
+  {
+    method: 'PATCH',
+    template: '/brands/{brandId}/access/policies',
+    reason: ACCESS,
+  },
+  {
+    method: 'PATCH',
+    template: '/locations/{locationId}/access/policies',
+    reason: ACCESS,
+  },
+  {
+    method: 'DELETE',
+    template: '/brands/{brandId}/access/policies/{role}/overrides',
+    reason: ACCESS,
+  },
+  {
+    method: 'DELETE',
+    template: '/locations/{locationId}/access/policies/{role}/overrides',
+    reason: ACCESS,
+  },
+  {
+    method: 'PUT',
+    template: '/locations/{locationId}/sms-connection',
+    reason: SECRETS,
+  },
+  {
+    method: 'DELETE',
+    template: '/locations/{locationId}/sms-connection',
+    reason: SECRETS,
+  },
+  {
+    method: 'POST',
+    template: '/locations/{locationId}/sms-connection/test',
+    reason: SECRETS,
+  },
+  {
+    method: 'POST',
+    template: '/locations/{locationId}/sms-connection/check',
+    reason: SECRETS,
+  },
+  { method: '*', template: '/private-files', prefix: true, reason: SECRETS },
+  {
+    method: 'POST',
+    template: '/locations/{locationId}/bookings/{id}/client-token',
+    reason: SECRETS,
+  },
+  // Emails to CRM accounts carry password reset codes and invitation links.
+  {
+    method: 'GET',
+    template: '/admin/notifications/emails/{id}',
+    reason: SECRETS,
+  },
+  {
+    method: 'GET',
+    template: '/admin/notifications/emails/{id}/preview',
+    reason: SECRETS,
+  },
+  {
+    method: 'POST',
+    template: '/brands/{brandId}/subscription/payments',
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/brands/{brandId}/subscription/payments/{id}/cancel',
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/billing/subscriptions/{brandId}/payments',
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/billing/payments/{id}/confirm',
+    reason: MONEY,
+  },
+  {
+    method: 'POST',
+    template: '/admin/billing/payments/{id}/cancel',
+    reason: MONEY,
+  },
+  { method: 'DELETE', template: '/brands/{brandId}', reason: MONEY },
+  { method: '*', template: '/health', prefix: true, reason: SERVICE },
+  { method: '*', template: '/metrics', prefix: true, reason: SERVICE },
+  { method: '*', template: '/webhooks', prefix: true, reason: SERVICE },
+];

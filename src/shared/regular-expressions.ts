@@ -124,6 +124,14 @@ const regularExpressions = {
   rowNumbers: /^(?:\d{1,7}(?:,\d{1,7})*)?$/,
   // Express route template that starts with a wildcard and so matches any path - *path, {*path}, {/*splat}
   catchAllRoute: /^\/?\{?\/?\*/,
+  // A path parameter of the admin AI agent's api_call: no separators, encodings, dot segments or control characters
+  apiPathParamForbidden: /[/\\?#%@]|\.\.|[\u0000-\u001f\u007f]/,
+  // A non-negative integer written with digits only
+  digitsOnly: /^\d+$/,
+  // UUID of any version, as path params of the API take it
+  uuid: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+  // A {name} placeholder of an OpenAPI path template; global: use with replace or matchAll only
+  openApiPathParam: /\{([^}]+)\}/g,
 };
 
 export default regularExpressions;
