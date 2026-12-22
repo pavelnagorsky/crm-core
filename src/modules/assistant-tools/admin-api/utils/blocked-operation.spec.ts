@@ -24,6 +24,8 @@ describe('blockedOperation', () => {
     ['DELETE', '/private-files/f1'],
     ['GET', '/admin/notifications/emails/e1/preview'],
     ['POST', '/admin/billing/payments/p1/confirm'],
+    ['PUT', '/admin/billing/settings'],
+    ['PUT', '/admin/billing/settings/'],
     ['GET', '/health'],
     ['GET', '/admin/ai-connections'],
     ['DELETE', '/brands/b1/ai-connections/c1'],
@@ -38,6 +40,7 @@ describe('blockedOperation', () => {
     ['GET', '/brands/b1/access/memberships'],
     ['GET', '/admin/notifications/emails'],
     ['POST', '/admin/billing/plans'],
+    ['GET', '/admin/billing/settings'],
     ['GET', '/brands/b1/subscription/payments'],
   ])('leaves %s %s open', (method, path) => {
     expect(blockedOperation(method, path)).toBeUndefined();

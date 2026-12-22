@@ -157,6 +157,8 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     template: '/admin/billing/payments/{id}/cancel',
     reason: MONEY,
   },
+  // The payment details owners pay to and the admin's payment email.
+  { method: 'PUT', template: '/admin/billing/settings', reason: MONEY },
   { method: 'DELETE', template: '/brands/{brandId}', reason: MONEY },
   { method: '*', template: '/health', prefix: true, reason: SERVICE },
   { method: '*', template: '/metrics', prefix: true, reason: SERVICE },

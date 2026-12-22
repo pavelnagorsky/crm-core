@@ -4,7 +4,7 @@ export enum ToolLocations {
   ONE = 'one',
   /**
    * Several at once (get_context, the overview report): the permissions must hold in at least one connected location
-   * or in the brand, and the tool filters locations itself with `hasRequiredPermissions`.
+   * or in the brand, and the executor passes the locations where they hold as `readableLocationIds`.
    */
   MANY = 'many',
 }

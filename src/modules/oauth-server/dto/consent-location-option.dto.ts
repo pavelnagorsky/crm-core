@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { AiSection } from '../enums/ai-section.enum.js';
+import { AiSection } from '../../assistant-tools/enums/ai-section.enum.js';
 import { ConsentLocationOption } from '../interfaces/consent-location-option.interface.js';
 
 export class ConsentLocationOptionDto {

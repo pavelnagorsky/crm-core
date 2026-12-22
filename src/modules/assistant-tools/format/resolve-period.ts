@@ -1,12 +1,7 @@
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ToolPeriod } from '../enums/tool-period.enum.js';
+import { PeriodInput } from '../interfaces/period-input.interface.js';
 import { ResolvedPeriod } from '../interfaces/resolved-period.interface.js';
-
-interface PeriodInput {
-  period: ToolPeriod;
-  from?: string;
-  to?: string;
-}
 
 /** Monday of the week of `day`. */
 function weekStart(day: string): string {

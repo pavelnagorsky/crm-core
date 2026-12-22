@@ -134,6 +134,14 @@ const regularExpressions = {
   openApiPathParam: /\{([^}]+)\}/g,
   // PKCE code_challenge and code_verifier (RFC 7636): 43-128 unreserved characters
   pkceValue: /^[A-Za-z0-9._~-]{43,128}$/,
+  // Trailing slashes of a URL or a domain
+  trailingSlashes: /\/+$/,
+  // A run of characters that are not letters or digits: splits text into words
+  nonLetterOrDigit: /[^\p{L}\p{N}]+/u,
+  // Characters with a special meaning in a regular expression: escape them before building one from text
+  regexpSpecialChars: /[.*+?^${}()|[\]\\]/g,
+  // A {name} placeholder of an OpenAPI path template as a separate part of the split template
+  openApiPathParamSplit: /(\{[^}]+\})/,
 };
 
 export default regularExpressions;

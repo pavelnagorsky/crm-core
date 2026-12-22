@@ -839,6 +839,13 @@
     "COMPLETED": "Завершено",
     "NO_SHOW": "Не явился"
   },
+  "assistantBookingStatus": {
+    "PENDING": "Ожидает",
+    "CONFIRMED": "Подтверждена",
+    "COMPLETED": "Завершена",
+    "CANCELLED": "Отменена",
+    "NO_SHOW": "Неявка"
+  },
   "bookingChannel": {
     "PUBLIC_PAGE": "Онлайн",
     "WIDGET": "Виджет",

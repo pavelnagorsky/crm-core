@@ -1,4 +1,4 @@
-/** Sections of the cabinet an AI agent may read, as the consent screen names them. */
+/** Sections of the cabinet an AI agent may read, as the consent screen and get_context name them. */
 export enum AiSection {
   BOOKINGS = 'bookings',
   CLIENTS = 'clients',

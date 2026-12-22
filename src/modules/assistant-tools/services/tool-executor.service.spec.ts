@@ -178,6 +178,24 @@ describe('ToolExecutor', () => {
     expect(result.text).toBe('ok undefined');
   });
 
+  it('passes the connected locations where the permissions hold', async () => {
+    const many = tool({
+      locations: ToolLocations.MANY,
+      permissions: [Read(Claim.LOCATION)],
+    });
+    const { executor } = setup([many]);
+    const ctx = context([LOC_1, LOC_2]);
+    const user = {
+      ...ctx.user,
+      permissions: { ...ctx.user.permissions, [`L:${LOC_2}`]: {} },
+    };
+    await executor.execute('read_bookings', {}, { ...ctx, user });
+    expect(many.run).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({ readableLocationIds: [LOC_1] }),
+    );
+  });
+
   it('refuses without permissions', async () => {
     const strict = tool({ permissions: [Write(Claim.BOOKING)] });
     const { executor } = setup([strict]);

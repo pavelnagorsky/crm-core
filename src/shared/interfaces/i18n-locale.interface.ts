@@ -6,6 +6,8 @@ export interface I18nLocale {
   auditEvent: Record<string, string>;
   actorRole: Record<string, string>;
   bookingStatus: Record<string, string>;
+  /** Status words of the cabinet list, as AI agent tools say them. */
+  assistantBookingStatus: Record<string, string>;
   bookingChannel: Record<string, string>;
   trafficSource: Record<string, string>;
   trafficDetailOther: string;

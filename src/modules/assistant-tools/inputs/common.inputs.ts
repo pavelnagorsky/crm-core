@@ -1,7 +1,6 @@
 import { z } from 'zod';
+import regularExpressions from '../../../shared/regular-expressions.js';
 import { ToolPeriod } from '../enums/tool-period.enum.js';
-
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A location of the connection; optional when it has only one. */
 export const locationIdInput = z
@@ -14,7 +13,7 @@ export const locationIdInput = z
 /** A calendar day in the location time zone. */
 export const dayInput = z
   .string()
-  .regex(DAY, 'Дата в формате ГГГГ-ММ-ДД')
+  .regex(regularExpressions.calendarDate, 'Дата в формате ГГГГ-ММ-ДД')
   .describe('Calendar day YYYY-MM-DD in the location time zone.');
 
 /** Period word plus own dates for `custom`; future days are cut off for reports. */

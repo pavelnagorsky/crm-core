@@ -1,14 +1,15 @@
+import regularExpressions from '../../../../shared/regular-expressions.js';
 import { BLOCKED_OPERATIONS } from '../constants/blocked-operations.js';
 import { BlockedOperation } from '../interfaces/blocked-operation.interface.js';
 
 function escape(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(regularExpressions.regexpSpecialChars, '\\$&');
 }
 
 /** A blocked template as a pattern over a template or a real path: `{name}` is one segment. */
 function pattern(rule: BlockedOperation): RegExp {
   const body = rule.template
-    .split(/(\{[^}]+\})/)
+    .split(regularExpressions.openApiPathParamSplit)
     .map((part) => (part.startsWith('{') ? '[^/]+' : escape(part)))
     .join('');
   return new RegExp(`^${body}${rule.prefix ? '(?:/.*)?' : ''}/?$`, 'i');

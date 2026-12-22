@@ -8,4 +8,10 @@ export interface ToolRunContext extends ToolContext {
    * and the connection has several: a tool that works with one location asks for it.
    */
   location?: Location;
+  /**
+   * Connected locations where the person has the permissions of the tool, checked by `ToolExecutor`: tools of several
+   * locations take them from here and never check permissions again. The named or only location for a one-location
+   * tool; empty for a platform tool.
+   */
+  readableLocationIds: string[];
 }

@@ -4,6 +4,7 @@ import {
   ParameterObject,
   ReferenceObject,
 } from '@nestjs/swagger';
+import regularExpressions from '../../../../shared/regular-expressions.js';
 import { OpenApiDocumentStore } from '../../../../shared/openapi/openapi-document.store.js';
 import { ApiOperation } from '../interfaces/api-operation.interface.js';
 
@@ -50,7 +51,7 @@ export class OpenApiOperationsService {
   search(query: string, limit: number): ApiOperation[] {
     const words = query
       .toLowerCase()
-      .split(/[^\p{L}\p{N}]+/u)
+      .split(regularExpressions.nonLetterOrDigit)
       .filter((word) => word.length > 1);
     if (!words.length) return [];
     return this.all()

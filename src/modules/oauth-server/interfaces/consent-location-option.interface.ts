@@ -1,4 +1,4 @@
-import { AiSection } from '../enums/ai-section.enum.js';
+import { AiSection } from '../../assistant-tools/enums/ai-section.enum.js';
 
 export interface ConsentLocationOption {
   id: string;

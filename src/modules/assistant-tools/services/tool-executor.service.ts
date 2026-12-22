@@ -123,7 +123,8 @@ export class ToolExecutor {
       named ??
       (!many && ctx.locationIds.length === 1 ? ctx.locationIds[0] : undefined);
 
-    if (!this.allowed(tool, ctx, locationId))
+    const readableLocationIds = this.readableLocations(tool, ctx, locationId);
+    if (!this.allowed(tool, ctx, locationId, readableLocationIds))
       return !locationId && !many && ctx.locationIds.length > 1
         ? toolError(TOOL_TEXT.locationRequired, 'LOCATION_REQUIRED')
         : toolError(TOOL_TEXT.forbidden, 'FORBIDDEN');
@@ -135,10 +136,29 @@ export class ToolExecutor {
     try {
       let location: Location | undefined;
       if (locationId) location = await this.locations.findById(locationId);
-      return await tool.run(input, { ...ctx, location });
+      return await tool.run(input, { ...ctx, location, readableLocationIds });
     } catch (error) {
       return this.translate(error, tool.name, callId);
     }
+  }
+
+  /** Where the person has the tool's permissions: the one location of the call, or every connected one for MANY. */
+  private readableLocations(
+    tool: AssistantTool,
+    ctx: ToolContext,
+    locationId: string | undefined,
+  ): string[] {
+    if (tool.audience === ToolAudience.PLATFORM) return [];
+    if (tool.locations === ToolLocations.MANY)
+      return ctx.locationIds.filter((id) => this.holds(tool, ctx, id));
+    return locationId && this.holds(tool, ctx, locationId) ? [locationId] : [];
+  }
+
+  private holds(tool: AssistantTool, ctx: ToolContext, locationId?: string) {
+    return hasRequiredPermissions(ctx.user, tool.permissions, {
+      brandId: ctx.brandId,
+      locationId,
+    });
   }
 
   /**
@@ -150,16 +170,12 @@ export class ToolExecutor {
     tool: AssistantTool,
     ctx: ToolContext,
     locationId: string | undefined,
+    readableLocationIds: readonly string[],
   ): boolean {
     if (tool.audience === ToolAudience.PLATFORM) return true;
-    const check = (id?: string) =>
-      hasRequiredPermissions(ctx.user, tool.permissions, {
-        brandId: ctx.brandId,
-        locationId: id,
-      });
     if (locationId || tool.locations !== ToolLocations.MANY)
-      return check(locationId);
-    return check(undefined) || ctx.locationIds.some((id) => check(id));
+      return this.holds(tool, ctx, locationId);
+    return this.holds(tool, ctx) || readableLocationIds.length > 0;
   }
 
   private namedLocation(input: unknown): string | undefined {

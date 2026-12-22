@@ -61,6 +61,7 @@ function setup(response: Partial<ApiCallResponse> = {}) {
     level: AiAccessLevel.WRITE,
     clientName: 'Claude Code',
     locationIds: [],
+    readableLocationIds: [],
     now: new Date(),
   } as ToolRunContext;
   return { tool, client, ctx };

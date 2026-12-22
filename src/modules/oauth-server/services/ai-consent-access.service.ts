@@ -7,7 +7,8 @@ import { Write } from '../../access/utils/permission.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { BrandService } from '../../brand/services/brand.service.js';
 import { LocationService } from '../../location/services/location.service.js';
-import { AI_SECTION_RULES } from '../constants/ai-section-rules.js';
+import { TOOL_SECTIONS } from '../../assistant-tools/constants/tool-sections.js';
+import { sectionReach } from '../../assistant-tools/utils/tool-sections.js';
 import { ConsentBrandOption } from '../interfaces/consent-brand-option.interface.js';
 import { ConsentLocationOption } from '../interfaces/consent-location-option.interface.js';
 import { narrowClaims } from '../utils/narrow-claims.js';
@@ -108,9 +109,9 @@ export class AiConsentAccessService {
     return {
       id: location.id,
       name: location.name,
-      sections: AI_SECTION_RULES.filter((rule) =>
-        rule.isVisible(reader, brandId, location.id),
-      ).map((rule) => rule.section),
+      sections: TOOL_SECTIONS.filter((row) =>
+        sectionReach(reader, row, { brandId, locationId: location.id }),
+      ).map((row) => row.section),
       canManageBookings: hasRequiredPermissions(
         writer,
         [[...MANUAL_BOOKING_CREATORS]],
