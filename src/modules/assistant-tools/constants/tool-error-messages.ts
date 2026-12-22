@@ -1,0 +1,28 @@
+/**
+ * Russian answers for domain errors (`AppException.errorCode`), each with the next step. `ErrorCode` messages are
+ * English and meant for developers; a tool answer is read by the model and retold to a person.
+ */
+export const TOOL_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  LOCATION_FEATURE_DISABLED:
+    'В этом филиале раздел выключен. Включить его можно в настройках филиала.',
+};
+
+export const TOOL_TEXT = {
+  forbidden: 'Нет прав на это в Klendo.',
+  notFound:
+    'Не нашлось. Проверьте id: его дают другие инструменты в конце строки.',
+  failed:
+    'Не получилось выполнить запрос. Попробуйте ещё раз, а если повторится - напишите в поддержку Klendo.',
+  unknownTool: 'Такого инструмента нет. Список - в tools/list.',
+  locationNotConnected:
+    'Этот филиал не подключён к ИИ-агенту. Доступные филиалы - в get_context.',
+  locationRequired:
+    'Укажите location_id: у подключения несколько филиалов. Список - в get_context.',
+  invalidInput: 'Неверные параметры',
+  perMinute: (limit: number) =>
+    `Слишком много запросов: не больше ${limit} в минуту. Повторите через минуту.`,
+  perHour: (limit: number) =>
+    `Слишком много запросов: не больше ${limit} в час. Повторите позже.`,
+  perDay: (limit: number) =>
+    `На сегодня лимит этого инструмента исчерпан: ${limit} вызовов в сутки. Продолжить можно завтра.`,
+} as const;

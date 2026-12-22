@@ -4988,6 +4988,9 @@ model AiConnectionLocation {
 model AssistantToolCall {
   id           String   @id @default(uuid())
   connectionId String
+  /// Copied from the connection: the daily totals group by brand and program. Empty for PLATFORM.
+  brandId      String?
+  clientName   String   @db.VarChar(200)
   tool         String   @db.VarChar(64)
   ok           Boolean
   errorCode    String?  @db.VarChar(64)

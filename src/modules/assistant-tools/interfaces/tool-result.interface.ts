@@ -1,0 +1,11 @@
+/** A tool answer: Russian text for the model, plus what the call log keeps. */
+export interface ToolResult {
+  text: string;
+  isError?: boolean;
+  /** Error code for the call log: an `ErrorCode` or a tool's own short code. */
+  errorCode?: string;
+  /** Id of the record the call created or changed. */
+  targetId?: string;
+  /** Up to 500 characters for the call log (api_call: method, path template, params). */
+  details?: string;
+}

@@ -72,6 +72,8 @@ CREATE TABLE "AiConnectionLocation" (
 CREATE TABLE "AssistantToolCall" (
     "id" TEXT NOT NULL,
     "connectionId" TEXT NOT NULL,
+    "brandId" TEXT,
+    "clientName" VARCHAR(200) NOT NULL,
     "tool" VARCHAR(64) NOT NULL,
     "ok" BOOLEAN NOT NULL,
     "errorCode" VARCHAR(64),
