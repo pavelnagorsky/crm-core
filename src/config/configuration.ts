@@ -58,6 +58,11 @@ export default () => {
     frontend: {
       domain: process.env['DOMAIN'],
     },
+    // AI agents over MCP: the public address of the MCP host and the secret of its access tokens (not the cabinet's).
+    mcp: {
+      publicUrl: process.env['MCP_PUBLIC_URL'],
+      accessTokenSecret: process.env['MCP_ACCESS_TOKEN_SECRET'],
+    },
     emailConfig: {
       email: process.env['EMAIL'],
       // Same SMTP server and password; unset means the default mailbox (a dev machine with one test mailbox).
