@@ -12,6 +12,7 @@ import {
 import { CimdDocument } from '../interfaces/cimd-document.interface.js';
 import { HttpsJsonResponse } from '../interfaces/https-json-response.interface.js';
 import { httpsGetJson } from '../utils/https-get-json.js';
+import { isAllowedRedirectUri } from '../utils/redirect-url.js';
 
 /** Seconds of `max-age` the document allows, 0 for no-store, no-cache or none. */
 function cacheMs(headers: HttpsJsonResponse['headers']): number {
@@ -63,7 +64,10 @@ export class CimdFetcher {
     return CimdFetcher.check(response, clientId, Date.now());
   }
 
-  /** Status 200, JSON, `client_id` equal to the address, a name and redirect addresses. */
+  /**
+   * Status 200, JSON, `client_id` equal to the address, a name and redirect addresses that pass the same rule as
+   * registration: https, or http to the loopback address.
+   */
   static check(
     response: HttpsJsonResponse,
     clientId: string,
@@ -90,6 +94,10 @@ export class CimdFetcher {
       !redirectUris.every((uri) => typeof uri === 'string')
     )
       throw new Error('metadata document has no redirect_uris');
+    if (!redirectUris.every(isAllowedRedirectUri))
+      throw new Error(
+        'metadata document has a redirect_uris entry that is not allowed',
+      );
     return {
       clientId,
       clientName: name.slice(0, CLIENT_NAME_MAX_LENGTH),

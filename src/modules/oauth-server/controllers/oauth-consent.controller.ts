@@ -22,6 +22,7 @@ import { ApiResponse } from '../../../shared/dto/api-response.dto.js';
 import { Auth } from '../../auth/decorators/auth.decorator.js';
 import { TokenPayload } from '../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
+import { BrandService } from '../../brand/services/brand.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ApproveAiConnectionDto } from '../dto/approve-ai-connection.dto.js';
 import { ConsentRequestResponseDto } from '../dto/consent-request-response.dto.js';
@@ -41,6 +42,7 @@ export class OAuthConsentController {
     private readonly consent: OAuthConsentService,
     private readonly access: AiConsentAccessService,
     private readonly locations: LocationService,
+    private readonly brands: BrandService,
   ) {}
 
   @Get(':id')
@@ -98,7 +100,7 @@ export class OAuthConsentController {
   @ApiOkResponse({ type: ApiResponse(RedirectUrlResponseDto) })
   @ApiForbiddenResponse({
     description:
-      'No ai.connection in a location, or a location outside the brand',
+      'No ai.connection in a location, a deleted brand or location, or a location outside the brand',
   })
   @ApiGoneResponse({ description: 'AI_CONNECTION_REQUEST_EXPIRED' })
   async approve(
@@ -146,8 +148,12 @@ export class OAuthConsentController {
     }
     const brandId = dto.brandId!;
     const locationIds = dto.locationIds!;
-    const found = await this.locations.findActiveByIds(locationIds);
+    const [found, activeBrands] = await Promise.all([
+      this.locations.findActiveByIds(locationIds),
+      this.brands.findActiveIds([brandId]),
+    ]);
     if (
+      !activeBrands.has(brandId) ||
       found.length !== locationIds.length ||
       found.some((location) => location.brandId !== brandId) ||
       !this.access.canConnect(user, brandId, locationIds)

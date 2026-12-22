@@ -89,6 +89,21 @@ describe('CimdFetcher', () => {
     await expect(fetcher.fetch(CLIENT_ID)).rejects.toThrow('application/json');
   });
 
+  it('accepts a loopback http redirect address', () => {
+    const local = { ...document, redirect_uris: ['http://127.0.0.1:33418/cb'] };
+    expect(
+      CimdFetcher.check(
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(local),
+        },
+        CLIENT_ID,
+        0,
+      ).redirectUris,
+    ).toEqual(local.redirect_uris);
+  });
+
   it('keeps a document only as long as its cache headers allow, at most a day', () => {
     const ok = (headers: Record<string, string>) =>
       CimdFetcher.check(
@@ -111,6 +126,22 @@ describe('CimdFetcher', () => {
     [{ ...document, client_name: ' ' }, 'client_name'],
     [{ ...document, redirect_uris: [] }, 'redirect_uris'],
     [{ client_id: CLIENT_ID, client_name: 'X' }, 'redirect_uris'],
+    [
+      { ...document, redirect_uris: ["javascript:fetch('//evil/')//"] },
+      'not allowed',
+    ],
+    [
+      { ...document, redirect_uris: ['data:text/html,<script>1</script>'] },
+      'not allowed',
+    ],
+    [{ ...document, redirect_uris: ['http://evil.example/cb'] }, 'not allowed'],
+    [
+      {
+        ...document,
+        redirect_uris: [document.redirect_uris[0], 'javascript:alert(1)'],
+      },
+      'not allowed',
+    ],
   ])('refuses a document %#', (body, message) => {
     expect(() =>
       CimdFetcher.check(
