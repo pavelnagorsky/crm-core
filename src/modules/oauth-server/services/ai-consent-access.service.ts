@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { AiAccessLevel, UserRole } from '@prisma/client';
 import { Claim } from '../../access/enums/claim.enum.js';
-import { MANUAL_BOOKING_CREATORS } from '../../access/utils/can-read-brand-clients.js';
 import { hasRequiredPermissions } from '../../access/utils/has-required-permissions.js';
 import { Write } from '../../access/utils/permission.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { BrandService } from '../../brand/services/brand.service.js';
 import { LocationService } from '../../location/services/location.service.js';
+import { TOOL_ACTIONS } from '../../assistant-tools/constants/tool-actions.js';
 import { TOOL_SECTIONS } from '../../assistant-tools/constants/tool-sections.js';
 import { sectionReach } from '../../assistant-tools/utils/tool-sections.js';
 import { ConsentBrandOption } from '../interfaces/consent-brand-option.interface.js';
@@ -112,11 +112,9 @@ export class AiConsentAccessService {
       sections: TOOL_SECTIONS.filter((row) =>
         sectionReach(reader, row, { brandId, locationId: location.id }),
       ).map((row) => row.section),
-      canManageBookings: hasRequiredPermissions(
-        writer,
-        [[...MANUAL_BOOKING_CREATORS]],
-        { brandId, locationId: location.id },
-      ),
+      actions: TOOL_ACTIONS.filter((row) =>
+        sectionReach(writer, row, { brandId, locationId: location.id }),
+      ).map((row) => row.action),
     };
   }
 }

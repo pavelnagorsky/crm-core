@@ -40,6 +40,10 @@ export class CabinetLinks {
     return this.url(`/app/locations/${locationId}/bookings`);
   }
 
+  booking(locationId: string, bookingId: string): string {
+    return this.url(`/app/locations/${locationId}/bookings/${bookingId}`);
+  }
+
   services(locationId: string): string {
     return this.url(`/app/locations/${locationId}/services`);
   }

@@ -29,5 +29,7 @@ export interface AssistantTool<I = unknown> {
   locations?: ToolLocations;
   /** Calls a day per connection on top of the common limit (find_clients pages). */
   dailyLimit?: number;
+  /** A cancellation or a move: counts toward the smaller daily limit of write tools. */
+  cancelsOrMoves?: boolean;
   run(input: I, ctx: ToolRunContext): Promise<ToolResult>;
 }

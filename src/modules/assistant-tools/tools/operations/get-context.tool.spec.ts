@@ -44,6 +44,7 @@ describe('GetContextTool', () => {
       'записи и календарь (get_day, list_bookings, find_free_slots)',
     );
     expect(result.text).toContain('услуги и цены (list_services)');
+    expect(result.text).not.toContain('Можно менять');
     expect(result.text).not.toMatch(/undefined|null|NaN/);
   });
 
@@ -56,6 +57,20 @@ describe('GetContextTool', () => {
     expect(result.text).toContain('Доступ: смотреть и менять.');
     expect(result.text).toContain(
       'записи и календарь, только свои (get_day, list_bookings, find_free_slots)',
+    );
+    expect(result.text).toContain(
+      'Можно менять: создать, перенести, подтвердить и отменить запись, только свои (create_booking, move_booking, confirm_booking, cancel_booking).',
+    );
+  });
+
+  it('lists every action of an owner on a write connection', async () => {
+    const { tool } = setup();
+    const result = await tool.run(
+      {},
+      runContext(BusinessRole.OWNER, { level: AiAccessLevel.WRITE }),
+    );
+    expect(result.text).toContain(
+      'Можно менять: создать, перенести, подтвердить и отменить запись (create_booking, move_booking, confirm_booking, cancel_booking); закрыть и открыть время сотрудника (block_time, unblock_time); ответить на отзыв (reply_to_review).',
     );
   });
 

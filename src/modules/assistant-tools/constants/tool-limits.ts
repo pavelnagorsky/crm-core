@@ -7,6 +7,10 @@ export const TOOL_LIMITS = {
   salonPerMinute: { limit: 60, windowMs: MINUTE_MS },
   platformPerHour: { limit: 600, windowMs: HOUR_MS },
   dayWindowMs: DAY_MS,
+  /** Write tools a day per connection: a model in a loop, or a command hidden in a client text, stops here. */
+  actionsPerDay: 100,
+  /** Of them, cancellations and moves: what the client feels at once. */
+  cancelsOrMovesPerDay: 30,
 } as const;
 
 /** The call log is kept this long; daily totals stay forever. */

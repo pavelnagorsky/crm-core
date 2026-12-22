@@ -1,3 +1,4 @@
+import { AiAction } from '../../assistant-tools/enums/ai-action.enum.js';
 import { BusinessRole, UserRole } from '@prisma/client';
 import { authorizeTestToken } from '../../auth/testing/factories/token-payload.factory.js';
 import { BrandService } from '../../brand/services/brand.service.js';
@@ -131,12 +132,16 @@ describe('AiConsentAccessService', () => {
     ]);
   });
 
-  it('tells what an agent would see and whether it may book in each location', async () => {
+  it('tells what an agent would see and change in each location', async () => {
     const [, brand] = await setup().brandOptions(person);
     const [location] = brand.locations;
     expect(location).toMatchObject({ id: 'loc-1', name: 'Центр' });
     expect(location.sections.length).toBeGreaterThan(0);
-    expect(location.canManageBookings).toBe(true);
+    expect(location.actions).toEqual([
+      AiAction.BOOKINGS,
+      AiAction.CALENDAR_BLOCKS,
+      AiAction.REVIEWS,
+    ]);
   });
 
   it('offers nothing to a person who may connect nothing', async () => {

@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { AiAction } from '../../assistant-tools/enums/ai-action.enum.js';
 import { AiSection } from '../../assistant-tools/enums/ai-section.enum.js';
 import { ConsentLocationOption } from '../interfaces/consent-location-option.interface.js';
 
@@ -18,16 +19,20 @@ export class ConsentLocationOptionDto {
   sections: AiSection[];
 
   @ApiProperty({
-    description: '«Смотреть и вести записи» is possible in this location',
+    enum: AiAction,
+    enumName: 'AiAction',
+    isArray: true,
+    description:
+      'What an agent with «Смотреть и вести записи» would change here, in screen order. Empty: that level gives nothing here',
   })
-  canManageBookings: boolean;
+  actions: AiAction[];
 
   static from(option: ConsentLocationOption): ConsentLocationOptionDto {
     const dto = new ConsentLocationOptionDto();
     dto.id = option.id;
     dto.name = option.name;
     dto.sections = option.sections;
-    dto.canManageBookings = option.canManageBookings;
+    dto.actions = option.actions;
     return dto;
   }
 }

@@ -1,3 +1,4 @@
+import { ACTIONS_ERROR_MESSAGES } from '../tools/actions/actions-error-messages.js';
 import { INSIGHTS_ERROR_MESSAGES } from '../tools/insights/insights-error-messages.js';
 import { OPERATIONS_ERROR_MESSAGES } from '../tools/operations/operations-error-messages.js';
 
@@ -8,6 +9,7 @@ import { OPERATIONS_ERROR_MESSAGES } from '../tools/operations/operations-error-
 export const TOOL_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   ...OPERATIONS_ERROR_MESSAGES,
   ...INSIGHTS_ERROR_MESSAGES,
+  ...ACTIONS_ERROR_MESSAGES,
   LOCATION_FEATURE_DISABLED:
     'В этом филиале раздел выключен. Включить его можно в настройках филиала.',
 };
@@ -30,4 +32,8 @@ export const TOOL_TEXT = {
     `Слишком много запросов: не больше ${limit} в час. Повторите позже.`,
   perDay: (limit: number) =>
     `На сегодня лимит этого инструмента исчерпан: ${limit} вызовов в сутки. Продолжить можно завтра.`,
+  actionsPerDay: (limit: number) =>
+    `На сегодня лимит изменений исчерпан: ${limit} в сутки. Продолжить можно завтра или в кабинете Klendo.`,
+  cancelsOrMovesPerDay: (limit: number) =>
+    `На сегодня лимит отмен и переносов исчерпан: ${limit} в сутки. Продолжить можно завтра или в кабинете Klendo.`,
 } as const;

@@ -40,3 +40,28 @@ export const pageInput = z
   .max(1000)
   .default(1)
   .describe('Page number, 20 rows per page.');
+
+/** A local start to the minute, as find_free_slots gives it in start_at. */
+export const startAtInput = z
+  .string()
+  .regex(
+    regularExpressions.localDateTimeMinutes,
+    'Время в формате ГГГГ-ММ-ДДTЧЧ:ММ',
+  )
+  .describe(
+    'Local start YYYY-MM-DDTHH:mm in the location time zone, as start_at of find_free_slots.',
+  );
+
+/** A booking as the model saw it: the id and the version of the line, so a change made meanwhile is noticed. */
+export const bookingRefInput = {
+  booking_id: z
+    .uuid()
+    .describe('booking_id from the end of a list_bookings or get_day line.'),
+  version: z
+    .number()
+    .int()
+    .min(0)
+    .describe(
+      'version from the same line. A booking changed since then is not touched: the answer gives it as it is now.',
+    ),
+};

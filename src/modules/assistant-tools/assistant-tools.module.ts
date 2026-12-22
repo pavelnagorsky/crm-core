@@ -13,6 +13,11 @@ import { ToolCallLogService } from './services/tool-call-log.service.js';
 import { ToolExecutor } from './services/tool-executor.service.js';
 import { ToolRateLimiter } from './services/tool-rate-limiter.service.js';
 import {
+  ACTIONS_PROVIDERS,
+  ACTIONS_TOOL_IMPORTS,
+  ACTIONS_TOOLS,
+} from './tools/actions/actions-tools.js';
+import {
   INSIGHTS_TOOL_IMPORTS,
   INSIGHTS_TOOLS,
 } from './tools/insights/insights-tools.js';
@@ -21,7 +26,12 @@ import {
   OPERATIONS_TOOLS,
 } from './tools/operations/operations-tools.js';
 
-const TOOLS = [...OPERATIONS_TOOLS, ...INSIGHTS_TOOLS, ...ADMIN_API_TOOLS];
+const TOOLS = [
+  ...OPERATIONS_TOOLS,
+  ...INSIGHTS_TOOLS,
+  ...ACTIONS_TOOLS,
+  ...ADMIN_API_TOOLS,
+];
 
 /**
  * Tools of AI agents over the domain services, one file per tool, and the one path of a call (`ToolExecutor`).
@@ -33,6 +43,7 @@ const TOOLS = [...OPERATIONS_TOOLS, ...INSIGHTS_TOOLS, ...ADMIN_API_TOOLS];
     RateLimitModule,
     ...OPERATIONS_TOOL_IMPORTS,
     ...INSIGHTS_TOOL_IMPORTS,
+    ...ACTIONS_TOOL_IMPORTS,
     ...ADMIN_API_TOOL_IMPORTS,
   ],
   providers: [
@@ -41,6 +52,7 @@ const TOOLS = [...OPERATIONS_TOOLS, ...INSIGHTS_TOOLS, ...ADMIN_API_TOOLS];
     ToolCallLogService,
     AiUsageService,
     ...ADMIN_API_PROVIDERS,
+    ...ACTIONS_PROVIDERS,
     ...TOOLS,
     {
       provide: ASSISTANT_TOOLS,

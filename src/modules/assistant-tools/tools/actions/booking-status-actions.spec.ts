@@ -1,0 +1,299 @@
+import { HttpStatus } from '@nestjs/common';
+import {
+  BookingClientNoticeType,
+  BookingStatus,
+  BusinessRole,
+  CancelledBy,
+} from '@prisma/client';
+import { AppException } from '../../../../shared/exceptions/app.exception.js';
+import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
+import { PendingNotice } from '../../../client-notifications/interfaces/pending-notice.interface.js';
+import { ToolResult } from '../../interfaces/tool-result.interface.js';
+import { CancelBookingTool } from './cancel-booking.tool.js';
+import { ConfirmBookingTool } from './confirm-booking.tool.js';
+import { FreeStarts } from './free-starts.js';
+import { MoveBookingTool } from './move-booking.tool.js';
+import {
+  BOOKING_ID,
+  LOCATION_ID,
+  actionSupport,
+  bookingAccess,
+  visit,
+  writeContext,
+} from './testing/actions-context.js';
+
+const OTHER_STAFF = '00000000-0000-4000-8000-0000000000a2';
+
+function setup(current = visit()) {
+  const bookings = {
+    findByIdInLocation: vi.fn(async () => current),
+    versionOf: vi.fn(async () => 5),
+    update: vi.fn(async () =>
+      visit({ startAt: new Date('2026-12-23T12:00:00Z') }),
+    ),
+    updateStatus: vi.fn(async () => visit({ status: BookingStatus.CONFIRMED })),
+    cancel: vi.fn(async () => ({
+      ...current,
+      status: BookingStatus.CANCELLED,
+      cancelledAt: new Date('2026-12-22T12:00:00Z'),
+    })),
+  };
+  const notifications = {
+    knownBooking: vi.fn(async () => ({ status: BookingStatus.CONFIRMED })),
+    expectedNotice: vi.fn(async (): Promise<PendingNotice | null> => ({
+      type: BookingClientNoticeType.RESCHEDULED,
+      sendAt: new Date('2026-12-22T12:02:00Z'),
+    })),
+  };
+  const calendarView = {
+    getManualAvailableSlots: vi.fn(async () => [
+      { date: '2026-12-23', slots: [{ time: '16:00' }] },
+    ]),
+  };
+  const support = actionSupport(bookings);
+  const access = bookingAccess();
+  return {
+    bookings,
+    notifications,
+    calendarView,
+    move: new MoveBookingTool(
+      bookings as never,
+      access,
+      notifications as never,
+      support,
+      new FreeStarts(calendarView as never),
+    ),
+    confirm: new ConfirmBookingTool(bookings as never, access, support),
+    cancel: new CancelBookingTool(
+      bookings as never,
+      access,
+      notifications as never,
+      support,
+    ),
+  };
+}
+
+const ref = { booking_id: BOOKING_ID, version: 4 };
+
+describe('booking actions', () => {
+  describe('a version the model saw', () => {
+    it.each(['move', 'confirm', 'cancel'] as const)(
+      '%s changes nothing on an old version and gives the booking as it is',
+      async (name) => {
+        const tools = setup(visit({ status: BookingStatus.PENDING }));
+        const tool = tools[name] as {
+          input: { parse(value: unknown): unknown };
+          run(input: unknown, ctx: unknown): Promise<ToolResult>;
+        };
+        const result = await tool.run(
+          tool.input.parse({
+            ...ref,
+            version: 3,
+            start_at: '2026-12-23T15:00',
+          }),
+          writeContext(),
+        );
+        expect(result).toMatchObject({
+          isError: true,
+          errorCode: 'BOOKING_CONCURRENT_UPDATE',
+        });
+        expect(result.text).toContain('version=4');
+        expect(tools.bookings.update).not.toHaveBeenCalled();
+        expect(tools.bookings.updateStatus).not.toHaveBeenCalled();
+        expect(tools.bookings.cancel).not.toHaveBeenCalled();
+      },
+    );
+
+    it('answers a change made between the read and the write the same way', async () => {
+      const { move, bookings } = setup();
+      bookings.update.mockRejectedValueOnce(
+        new AppException(
+          ErrorCode.BOOKING_CONCURRENT_UPDATE,
+          HttpStatus.CONFLICT,
+        ),
+      );
+      const result = await move.run(
+        move.input.parse({ ...ref, start_at: '2026-12-23T15:00' }),
+        writeContext(),
+      );
+      expect(result.errorCode).toBe('BOOKING_CONCURRENT_UPDATE');
+    });
+  });
+
+  describe('move_booking', () => {
+    it('moves at the shown version and tells the notice', async () => {
+      const { move, bookings, notifications } = setup();
+      const result = await move.run(
+        move.input.parse({
+          ...ref,
+          start_at: '2026-12-23T15:00',
+          staff_id: OTHER_STAFF,
+        }),
+        writeContext(),
+      );
+      expect(bookings.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: BOOKING_ID, version: 4 }),
+        expect.objectContaining({ id: 'user-1' }),
+        expect.objectContaining({
+          expectedVersion: 4,
+          startAt: '2026-12-23T15:00:00',
+          staffId: OTHER_STAFF,
+        }),
+        true,
+        true,
+      );
+      expect(notifications.knownBooking).toHaveBeenCalledWith(BOOKING_ID);
+      const lines = result.text.split('\n');
+      expect(lines[0]).toBe('Перенесено.');
+      expect(lines[1]).toContain('version=5');
+      expect(lines[2]).toContain('уведомление о переносе');
+    });
+
+    it('needs a new time or staff member', () => {
+      const { move } = setup();
+      expect(move.input.safeParse(ref).success).toBe(false);
+    });
+
+    it('offers free starts of the day when the time is taken', async () => {
+      const { move, bookings, calendarView } = setup();
+      bookings.update.mockRejectedValueOnce(
+        new AppException(
+          ErrorCode.BOOKING_SLOT_UNAVAILABLE,
+          HttpStatus.CONFLICT,
+        ),
+      );
+      const result = await move.run(
+        move.input.parse({ ...ref, start_at: '2026-12-23T15:00' }),
+        writeContext(),
+      );
+      expect(calendarView.getManualAvailableSlots).toHaveBeenCalledWith(
+        LOCATION_ID,
+        expect.objectContaining({ bookingId: BOOKING_ID, from: '2026-12-23' }),
+        undefined,
+      );
+      expect(result.text).toBe(
+        'Это время занято. Запись не перенесена. Свободно в этот день: 16:00.',
+      );
+    });
+
+    it.each([
+      [visit({ groupSessionId: 'session-1' }), 'GROUP_BOOKING_NOT_MOVABLE'],
+      [visit({ status: BookingStatus.COMPLETED }), 'BOOKING_NOT_MOVABLE'],
+    ])('refuses a booking it may not move', async (current, code) => {
+      const { move, bookings } = setup(current);
+      const result = await move.run(
+        move.input.parse({ ...ref, start_at: '2026-12-23T15:00' }),
+        writeContext(),
+      );
+      expect(result.errorCode).toBe(code);
+      expect(bookings.update).not.toHaveBeenCalled();
+    });
+
+    it('lets a master move only their own booking', async () => {
+      const { move } = setup(
+        visit({ item: { staffId: OTHER_STAFF } } as never),
+      );
+      await expect(
+        move.run(
+          move.input.parse({ ...ref, start_at: '2026-12-23T15:00' }),
+          writeContext(BusinessRole.STAFF),
+        ),
+      ).rejects.toThrow();
+    });
+  });
+
+  describe('confirm_booking', () => {
+    it('confirms a request and says the client hears of it', async () => {
+      const { confirm, bookings } = setup(
+        visit({ status: BookingStatus.PENDING }),
+      );
+      const result = await confirm.run(
+        confirm.input.parse(ref),
+        writeContext(),
+      );
+      expect(bookings.updateStatus).toHaveBeenCalledWith(
+        expect.objectContaining({ version: 4 }),
+        expect.objectContaining({ id: 'user-1' }),
+        expect.objectContaining({
+          expectedVersion: 4,
+          status: BookingStatus.CONFIRMED,
+        }),
+      );
+      expect(result.text).toContain('Подтверждено.');
+      expect(result.text).toContain('Клиент получит подтверждение');
+    });
+
+    it('answers a confirmed booking without a write', async () => {
+      const { confirm, bookings } = setup();
+      const result = await confirm.run(
+        confirm.input.parse(ref),
+        writeContext(),
+      );
+      expect(result.isError).toBeUndefined();
+      expect(result.text).toMatch(/^Запись уже подтверждена/);
+      expect(bookings.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('refuses a cancelled booking', async () => {
+      const { confirm } = setup(visit({ status: BookingStatus.CANCELLED }));
+      const result = await confirm.run(
+        confirm.input.parse(ref),
+        writeContext(),
+      );
+      expect(result.errorCode).toBe('BOOKING_NOT_PENDING');
+    });
+  });
+
+  describe('cancel_booking', () => {
+    it('cancels by the salon or the client and tells the notice', async () => {
+      const { cancel, bookings, notifications } = setup();
+      notifications.expectedNotice.mockResolvedValueOnce({
+        type: BookingClientNoticeType.CANCELLED,
+        sendAt: new Date('2026-12-22T12:02:00Z'),
+      });
+      const result = await cancel.run(
+        cancel.input.parse({ ...ref, by_client: true, reason: 'Заболела' }),
+        writeContext(),
+      );
+      expect(bookings.cancel).toHaveBeenCalledWith(
+        expect.objectContaining({ version: 4 }),
+        expect.objectContaining({ id: 'user-1' }),
+        CancelledBy.STAFF,
+        expect.objectContaining({
+          expectedVersion: 4,
+          initiator: 'CLIENT',
+          reason: 'Заболела',
+        }),
+      );
+      expect(notifications.expectedNotice).toHaveBeenCalledWith(
+        { status: BookingStatus.CONFIRMED },
+        expect.objectContaining({ status: BookingStatus.CANCELLED }),
+        new Date('2026-12-22T12:00:00Z'),
+      );
+      const lines = result.text.split('\n');
+      expect(lines[0]).toBe('Отменено.');
+      expect(lines[1]).toContain('Отменена');
+      expect(lines[2]).toContain('уведомление об отмене');
+    });
+
+    it('never cancels a completed visit', async () => {
+      const { cancel, bookings } = setup(
+        visit({ status: BookingStatus.COMPLETED }),
+      );
+      const result = await cancel.run(cancel.input.parse(ref), writeContext());
+      expect(result.errorCode).toBe('BOOKING_COMPLETED');
+      expect(result.text).toContain('возврат денег');
+      expect(bookings.cancel).not.toHaveBeenCalled();
+    });
+
+    it('lets a master cancel only their own booking', async () => {
+      const { cancel, bookings } = setup(
+        visit({ item: { staffId: OTHER_STAFF } } as never),
+      );
+      await expect(
+        cancel.run(cancel.input.parse(ref), writeContext(BusinessRole.STAFF)),
+      ).rejects.toThrow();
+      expect(bookings.cancel).not.toHaveBeenCalled();
+    });
+  });
+});

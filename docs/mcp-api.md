@@ -196,7 +196,7 @@ ConsentRequestResponseDto {
       id: string;
       name: string;
       sections: Array<'bookings' | 'clients' | 'analytics' | 'payroll' | 'inventory' | 'reviews' | 'services' | 'staff'>;
-      canManageBookings: boolean; // можно «Смотреть и вести записи»
+      actions: Array<'bookings' | 'calendar_blocks' | 'reviews'>; // что меняет «Смотреть и вести записи»; пусто - уровень недоступен
     }>;
   }>;
   denyUrl: string | null;        // «Вернуться к ИИ-агенту»: адрес программы с error=access_denied
@@ -206,9 +206,10 @@ ConsentRequestResponseDto {
 - `brands` - бренды, где человек состоит, и в них филиалы, где у него есть `ai.connection` (запись). Админ платформы,
   состоящий в бренде, получает и `platform: true`, и свои бренды. Глобальное право админа чужих брендов не
   открывает.
-- `sections` и `canManageBookings` считаются из прав, уже урезанных `narrowClaims` по этому филиалу: разделы - на
-  уровне «Только смотреть», записи - на уровне «Смотреть и вести записи» (`booking` или `booking.own` запись).
-  Экран обещает ровно то, что получит агент. Подписи разделов - на фронтенде, порядок как в массиве.
+- `sections` и `actions` считаются из прав, уже урезанных `narrowClaims` по этому филиалу: разделы - на уровне
+  «Только смотреть», действия - на уровне «Смотреть и вести записи» по таблице `assistant-tools/constants/tool-actions.ts`:
+  `bookings` - `booking` или `booking.own` запись, `calendar_blocks` - `calendar.blocks` запись, `reviews` - `review`
+  запись. Экран обещает ровно то, что получит агент. Подписи - на фронтенде, порядок как в массиве.
 - `denyUrl` есть у `ok` и `forbidden`; у `expired` - только если запрос ещё существует и не был разрешён, иначе
   null и кнопка скрывается.
 - Чтение запрос ни за кем не закрепляет: после «Войти другим аккаунтом» тот же запрос открывается под новым
@@ -233,7 +234,7 @@ ConsentRequestResponseDto {
           "id": "1b2c3d4e-5f60-4718-9a0b-1c2d3e4f5a6b",
           "name": "Локон на Немиге",
           "sections": ["bookings", "clients", "analytics", "services", "staff"],
-          "canManageBookings": true
+          "actions": ["bookings", "calendar_blocks", "reviews"]
         }
       ]
     }
@@ -341,7 +342,8 @@ AiUsageResponseDto {
   бренда через запись (`canReadBrandClients`), получает `client: READ` бренда. Подключение платформы - живая роль: не `ADMIN` -
   инструментов нет.
 - `tools/list` - инструменты, видимые контексту: `name`, `description`, `inputSchema` (JSON Schema из zod),
-  `annotations.readOnlyHint` у чтения, `destructiveHint` у `api_call`.
+  `annotations.readOnlyHint` у чтения, `destructiveHint` у `cancel_booking`, `unblock_time` и `api_call`. Инструменты
+  действий видны только подключению уровня WRITE.
 - `tools/call` - `ToolExecutor.execute`, ответ `{ content: [{ type: "text", text }], isError }`. Ошибки инструмента
   (нет прав, лимит, филиал не подключён) - текст по-русски с `isError: true`, не ошибка протокола.
 - **Остановленный бренд** (подписка не оплачена, при включённых ограничениях тарифа; на стейдже выключено): любой

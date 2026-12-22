@@ -10,6 +10,10 @@ import { BookingSearchOrderBy } from '../../../bookings/enums/booking-search-ord
 import { BookingStatus } from '../../../bookings/enums/booking-status.enum.js';
 import { BookingSummary } from '../../../bookings/interfaces/booking-summary.interface.js';
 import { BookingAccessService } from '../../../bookings/services/booking-access.service.js';
+import { CalendarViewFacade } from '../../../calendar/api/calendar-view.facade.js';
+import { CalendarEventItemDto } from '../../../calendar/dto/calendar-event-item.dto.js';
+import { GetCalendarRequestDto } from '../../../calendar/dto/get-calendar-request.dto.js';
+import { CalendarItemType } from '../../../calendar/enums/calendar-item-type.enum.js';
 import { CalendarLoadDay } from '../../../occupancy/interfaces/calendar-load-day.interface.js';
 import { OccupancyReadService } from '../../../occupancy/services/occupancy-read.service.js';
 import { OverviewAttentionService } from '../../../overview/services/overview-attention.service.js';
@@ -32,6 +36,7 @@ import { toolError, toolText } from '../../utils/tool-result.js';
 import { attentionLine } from './attention-lines.js';
 import { labelOf } from '../../../../shared/i18n/label-of.js';
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
+import { blockLine } from './block-line.js';
 import { bookingLine } from './booking-line.js';
 import { durationText, weekdayDayText } from './day-words.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
@@ -61,7 +66,7 @@ const STATUS_ORDER = [
 export class GetDayTool implements AssistantTool<Input> {
   readonly name = 'get_day';
   readonly description =
-    'A day of one location (default today): booking counts by status, expected revenue, load, each staff member shift with load and free windows, the bookings of the day (first 20) and, for today, what needs attention (requests, low stock, unanswered reviews).';
+    'A day of one location (default today): booking counts by status, expected revenue, load, each staff member shift with load, free windows and closed time (block_id for unblock_time), the bookings of the day (first 20) and, for today, what needs attention (requests, low stock, unanswered reviews).';
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
@@ -73,6 +78,7 @@ export class GetDayTool implements AssistantTool<Input> {
     private readonly occupancy: OccupancyReadService,
     private readonly overview: OverviewAttentionService,
     private readonly staff: StaffService,
+    private readonly calendarView: CalendarViewFacade,
     private readonly links: CabinetLinks,
     private readonly locale: LocaleService,
   ) {}
@@ -87,7 +93,7 @@ export class GetDayTool implements AssistantTool<Input> {
     const ownStaffId = await this.access.readStaffId(ctx.user, locationId);
     const range = { startDateFrom: day, startDateTo: day };
 
-    const [summary, load, page, attention] = await Promise.all([
+    const [summary, load, page, attention, calendar] = await Promise.all([
       this.bookings.daySummary(
         locationId,
         validateDto(BookingSummaryRequestDto, range),
@@ -126,7 +132,18 @@ export class GetDayTool implements AssistantTool<Input> {
             ctx.now,
           )
         : [],
+      this.calendarView.getCalendar(
+        locationId,
+        validateDto(GetCalendarRequestDto, {
+          from: day,
+          to: day,
+          staffIds: ownStaffId ? [ownStaffId] : undefined,
+        }),
+      ),
     ]);
+    const blocks = calendar.events.filter(
+      (event) => event.type === CalendarItemType.BLOCK && event.date === day,
+    );
     const [loadDay] = load.days;
     const names = await this.staff.namesByIds(
       loadDay.staff.map((member) => member.staffId),
@@ -145,7 +162,8 @@ export class GetDayTool implements AssistantTool<Input> {
       `${location.name}, ${weekdayDayText(day, timezone, ctx.now)}${day === today ? ' (сегодня)' : ''}.`,
       ownStaffId && 'Только ваши записи: у вас доступ к своим записям.',
       ...this.summaryLines(summary, loadDay, currency, statuses),
-      ...this.staffLines(loadDay, names, day >= today),
+      ...this.locationBlockLines(blocks),
+      ...this.staffLines(loadDay, names, blocks, day >= today),
       summary.count > 0 && 'Записи:',
       ...page.items.map((booking) => bookingLine(booking, scope)),
       page.totalItems > shown &&
@@ -180,9 +198,22 @@ export class GetDayTool implements AssistantTool<Input> {
     ];
   }
 
+  /** Time closed for the whole location: shown, opened only in the cabinet. */
+  private locationBlockLines(
+    blocks: readonly CalendarEventItemDto[],
+  ): string[] {
+    const whole = blocks.filter((block) => !block.staffId);
+    return whole.length
+      ? [
+          `Закрыто для всего филиала: ${whole.map((block) => `${block.startTime}-${block.endTime}${block.title ? ` «${block.title}»` : ''}`).join(', ')}.`,
+        ]
+      : [];
+  }
+
   private staffLines(
     load: CalendarLoadDay,
     names: Map<string, string>,
+    blocks: readonly CalendarEventItemDto[],
     upcoming: boolean,
   ): string[] {
     const working = load.staff.filter((member) => member.workMinutes > 0);
@@ -197,7 +228,13 @@ export class GetDayTool implements AssistantTool<Input> {
           : member.freeWindows.length
             ? `Свободно: ${member.freeWindows.map((window) => `${window.start}-${window.end}`).join(', ')}.`
             : 'Свободных окон нет.';
-        return `${names.get(member.staffId) ?? 'Сотрудник'}: ${member.shiftStart}-${member.shiftEnd}, загрузка ${member.loadPercent}%.${windows ? ` ${windows}` : ''} ${idTail({ staff_id: member.staffId })}`;
+        const closed = blocks
+          .filter((block) => block.staffId === member.staffId)
+          .map(blockLine);
+        const closedText = closed.length
+          ? ` Закрыто: ${closed.join('; ')}.`
+          : '';
+        return `${names.get(member.staffId) ?? 'Сотрудник'}: ${member.shiftStart}-${member.shiftEnd}, загрузка ${member.loadPercent}%.${windows ? ` ${windows}` : ''}${closedText} ${idTail({ staff_id: member.staffId })}`;
       }),
     ];
   }

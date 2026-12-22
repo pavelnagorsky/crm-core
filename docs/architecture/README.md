@@ -63,6 +63,8 @@ flowchart LR
   McpModule --> BillingCoreModule
   AssistantToolsModule --> BookingsModule
   AssistantToolsModule --> CalendarApiModule
+  AssistantToolsModule --> CalendarModule
+  AssistantToolsModule --> ClientNotificationsModule
   AssistantToolsModule --> ClientsModule
   AssistantToolsModule --> ClientHistoryModule
   AssistantToolsModule --> ClientStatsModule

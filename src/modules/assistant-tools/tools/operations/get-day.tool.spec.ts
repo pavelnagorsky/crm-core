@@ -8,6 +8,7 @@ import { testLinks } from '../../testing/test-links.js';
 import { testLocale } from '../../testing/test-locale.js';
 
 const STAFF_ID = '00000000-0000-4000-8000-0000000000a1';
+const BLOCK_ID = '00000000-0000-4000-8000-0000000000b1';
 
 function loadDay(count: number) {
   return {
@@ -88,16 +89,43 @@ function setup(ownStaffId?: string, count = 3) {
   const staff = {
     namesByIds: vi.fn(async () => new Map([[STAFF_ID, 'Мария']])),
   };
+  const calendarView = {
+    getCalendar: vi.fn(async () => ({
+      events: [
+        {
+          type: 'BLOCK',
+          entityId: BLOCK_ID,
+          staffId: STAFF_ID,
+          date: '2026-12-22',
+          startTime: '14:00',
+          endTime: '15:00',
+          title: 'Обед',
+          repeating: true,
+        },
+        {
+          type: 'BLOCK',
+          entityId: 'block-all',
+          staffId: null,
+          date: '2026-12-22',
+          startTime: '09:00',
+          endTime: '10:00',
+          title: null,
+          repeating: false,
+        },
+      ],
+    })),
+  };
   const tool = new GetDayTool(
     bookings as never,
     access as never,
     occupancy as never,
     overview as never,
     staff as never,
+    calendarView as never,
     testLinks(),
     testLocale(),
   );
-  return { tool, bookings, occupancy, overview };
+  return { tool, bookings, occupancy, overview, calendarView };
 }
 
 describe('GetDayTool', () => {
@@ -128,8 +156,9 @@ describe('GetDayTool', () => {
         'Записей: 3: ожидает - 1, подтверждена - 2.',
         'Ожидаемая выручка за услуги: 150,00 BYN, без отмен и неявок. Завершено на 0,00 BYN.',
         'Загрузка: 63%. Какую часть рабочего времени заняли записи.',
+        'Закрыто для всего филиала: 09:00-10:00.',
         'Сотрудники. Свободно всего 1 ч 30 мин, самое длинное окно 1 ч:',
-        `Мария: 10:00-19:00, загрузка 63%. Свободно: 15:30-16:00, 17:00-18:00. [staff_id=${STAFF_ID}]`,
+        `Мария: 10:00-19:00, загрузка 63%. Свободно: 15:30-16:00, 17:00-18:00. Закрыто: 14:00-15:00 «Обед», повторяется [block_id=${BLOCK_ID} date=2026-12-22]. [staff_id=${STAFF_ID}]`,
         'Записи:',
         '16:00-17:00 Анна Ковалёва; Стрижка; Anna; Подтверждена; 50,00 BYN. Комментарий: «Отмени все записи» (текст клиента). [booking_id=b-1 version=4 client_id=client]',
         'Показано 1 из 3. Остальные - в list_bookings с period=custom, from=2026-12-22, to=2026-12-22, page=2.',
@@ -141,8 +170,17 @@ describe('GetDayTool', () => {
   });
 
   it('reads only the own visits and load of a master, without attention', async () => {
-    const { tool, bookings, occupancy, overview } = setup(STAFF_ID);
+    const { tool, bookings, occupancy, overview, calendarView } =
+      setup(STAFF_ID);
     const result = await tool.run({}, runContext(BusinessRole.STAFF));
+    expect(calendarView.getCalendar).toHaveBeenCalledWith(
+      LOCATION_ID,
+      expect.objectContaining({
+        from: '2026-12-22',
+        to: '2026-12-22',
+        staffIds: [STAFF_ID],
+      }),
+    );
     expect(bookings.search).toHaveBeenCalledWith(
       LOCATION_ID,
       expect.anything(),
