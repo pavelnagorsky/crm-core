@@ -106,4 +106,46 @@ describe('narrowClaims', () => {
       }),
     ).toBe(false);
   });
+  it('keeps brand clients readable on READ for whoever reads them through creating bookings', () => {
+    const staff = {
+      ...authorizeTestToken({
+        sub: 'user-2',
+        role: UserRole.USER,
+        brandMemberships: [],
+        locationMemberships: [
+          { locationId: 'loc-1', brandId: 'brand-1', role: BusinessRole.STAFF },
+        ],
+      }),
+      permissions: {
+        'L:loc-1': {
+          [Claim.BOOKING]: PermissionAccess.READ_WRITE,
+        },
+      },
+    };
+    const scope = { brandId: 'brand-1', locationIds: ['loc-1'] };
+    const reader = narrowClaims(staff, { ...scope, level: AiAccessLevel.READ });
+    expect(
+      hasRequiredPermissions(reader, [Read(Claim.CLIENT)], {
+        brandId: 'brand-1',
+      }),
+    ).toBe(true);
+    expect(
+      hasRequiredPermissions(reader, [Write(Claim.BOOKING)], {
+        locationId: 'loc-1',
+      }),
+    ).toBe(false);
+
+    const outside = narrowClaims(
+      {
+        ...staff,
+        permissions: { 'L:loc-1': { [Claim.BOOKING]: PermissionAccess.READ } },
+      },
+      { ...scope, level: AiAccessLevel.READ },
+    );
+    expect(
+      hasRequiredPermissions(outside, [Read(Claim.CLIENT)], {
+        brandId: 'brand-1',
+      }),
+    ).toBe(false);
+  });
 });

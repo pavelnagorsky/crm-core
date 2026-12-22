@@ -337,7 +337,8 @@ AiUsageResponseDto {
   `HS256`, `aud` и `iss` = `MCP_PUBLIC_URL`, рабочее подключение. Ошибка - 401 с
   `WWW-Authenticate: Bearer resource_metadata="<MCP_PUBLIC_URL>/.well-known/oauth-protected-resource"`.
 - **Кто действует:** живые права человека из кеша доступа (как у `SessionGuard`). Подключение бренда - права,
-  урезанные `narrowClaims` по филиалам и уровню, роль `USER`. Подключение платформы - живая роль: не `ADMIN` -
+  урезанные `narrowClaims` по филиалам и уровню, роль `USER`. На уровне READ запись срезана, но кто читает клиентов
+  бренда через запись (`canReadBrandClients`), получает `client: READ` бренда. Подключение платформы - живая роль: не `ADMIN` -
   инструментов нет.
 - `tools/list` - инструменты, видимые контексту: `name`, `description`, `inputSchema` (JSON Schema из zod),
   `annotations.readOnlyHint` у чтения, `destructiveHint` у `api_call`.
