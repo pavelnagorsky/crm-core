@@ -37,10 +37,19 @@ export class McpController {
     await this.protocol.handle(request, response, request.mcp!);
   }
 
-  /** No sessions and no server-to-client stream. */
+  /** No server-to-client stream. */
   @Get()
+  getNotAllowed(@Res() response: Response): void {
+    this.notAllowed(response);
+  }
+
+  /** No sessions to end. */
   @Delete()
-  notAllowed(@Res() response: Response): void {
+  deleteNotAllowed(@Res() response: Response): void {
+    this.notAllowed(response);
+  }
+
+  private notAllowed(response: Response): void {
     response
       .status(HttpStatus.METHOD_NOT_ALLOWED)
       .setHeader('Allow', 'POST')
