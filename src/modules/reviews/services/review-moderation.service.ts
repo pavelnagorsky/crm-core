@@ -1,8 +1,8 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma, ReviewStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { keysetWhere } from '../../../shared/database/keyset-where.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { keysetWhere } from '../../../shared/database/pagination/keyset-where.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';

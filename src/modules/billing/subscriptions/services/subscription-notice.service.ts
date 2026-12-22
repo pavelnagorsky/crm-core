@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Subscription } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { ACTIVE_BRAND_WHERE } from '../../../../shared/database/active-business.where.js';
+import { ACTIVE_BRAND_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
 import { DomainEventPublisher } from '../../../domain-events/services/domain-event-publisher.service.js';
 import { SUBSCRIPTION_WITH_PLAN_INCLUDE } from '../../constants/billing-plan-select.js';

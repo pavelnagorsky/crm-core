@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, ReviewStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { AuditActor } from '../../audit/interfaces/audit-actor.interface.js';

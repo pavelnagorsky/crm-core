@@ -2,7 +2,7 @@ import { ApiProperty, OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
 import { PaginationRequestDto } from '../../../../shared/dto/pagination-request.dto.js';
-import { ClientHistoryOrderBy } from '../../../../shared/enums/client-history-order-by.enum.js';
+import { ClientHistoryOrderBy } from '../../../../shared/client-history/enums/client-history-order-by.enum.js';
 import { IsCalendarDateNotBefore } from '../../../../shared/time/decorators/is-calendar-date-not-before.validator.js';
 import { IsCalendarDate } from '../../../../shared/time/decorators/is-calendar-date.validator.js';
 import { IsIanaTimezone } from '../../../../shared/time/decorators/is-iana-timezone.validator.js';

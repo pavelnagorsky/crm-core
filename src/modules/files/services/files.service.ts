@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { File } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { FileBucket } from '../enums/file-bucket.enum.js';

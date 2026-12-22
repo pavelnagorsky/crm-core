@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BookingStatus } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 
 /** What a staff member has in the visit journal: for the deactivation and deletion hints. */
 @Injectable()

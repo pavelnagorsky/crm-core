@@ -11,7 +11,7 @@
  */
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
-import { ACTIVE_BRAND_WHERE } from '../src/shared/database/active-business.where.js';
+import { ACTIVE_BRAND_WHERE } from '../src/shared/database/fragments/active-business.where.js';
 import { ClientBookingStatsService } from '../src/modules/bookings/aggregates/services/client-booking-stats.service.js';
 import { ClientActivityService } from '../src/modules/clients/services/client-activity.service.js';
 import { LocationService } from '../src/modules/location/services/location.service.js';

@@ -4,8 +4,8 @@ import { DatabaseService } from '../../../database/database.service.js';
 import {
   ACTIVE_BRAND_WHERE,
   ACTIVE_LOCATION_WHERE,
-} from '../../../shared/database/active-business.where.js';
-import { stableOrderBy } from '../../../shared/database/stable-order-by.js';
+} from '../../../shared/database/fragments/active-business.where.js';
+import { stableOrderBy } from '../../../shared/database/pagination/stable-order-by.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
 import { LOCATION_PRODUCT_INCLUDE } from '../constants/location-product.include.js';

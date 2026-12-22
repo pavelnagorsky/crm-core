@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, StaffStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
 import { UsageResource } from '../../billing/enums/usage-resource.enum.js';
 

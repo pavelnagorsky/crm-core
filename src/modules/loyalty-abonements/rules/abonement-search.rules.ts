@@ -4,7 +4,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
-import { stableOrderBy } from '../../../shared/database/stable-order-by.js';
+import { stableOrderBy } from '../../../shared/database/pagination/stable-order-by.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { certificateSearchConditions } from '../../loyalty-certificates/rules/certificate-search.rules.js';
 import { expiringWhere } from '../../loyalty/rules/loyalty-expiring.rules.js';

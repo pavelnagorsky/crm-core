@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { LoyaltyAccountType, LoyaltyEntryKind, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
+import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';

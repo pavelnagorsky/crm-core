@@ -5,7 +5,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { activeLocationSql } from '../../../shared/database/active-business.sql.js';
+import { activeLocationSql } from '../../../shared/database/fragments/active-business.sql.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { LoyaltyAccountType } from '../enums/loyalty-account-type.enum.js';
 import { LoyaltyEntryKind } from '../enums/loyalty-entry-kind.enum.js';

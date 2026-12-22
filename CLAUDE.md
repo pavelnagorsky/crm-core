@@ -51,7 +51,7 @@ Money: in emails and SMS to clients a whole amount has no kopecks («45 BYN») a
 
 ## Prisma error codes
 
-- Never use raw Prisma error strings. Use `PrismaErrorCode` from `src/shared/database/prisma-error-codes.ts`:
+- Never use raw Prisma error strings. Use `PrismaErrorCode` from `src/shared/database/errors/prisma-error-codes.ts`:
   ```ts
   if (e?.code === PrismaErrorCode.UNIQUE_CONSTRAINT_VIOLATION) ...
   ```
@@ -101,7 +101,14 @@ calls. They are private to their module and never exported.
 **Domain code lives in its module, not in `src/shared`.** `src/shared` keeps infrastructure only (database, queue,
 cron, xlsx, export, money, time, i18n with transliteration, validation). Traffic sources live in `booking-traffic`, staff assignment rules
 in `calendar`, the booking client token in `bookings`. Audit payload interfaces and field lists live in the module
-that publishes the event; `audit` keeps only the generic types and the renderer.
+that publishes the event; `audit` keeps only the generic types and the renderer. One exception:
+`src/shared/client-history` is the contract that bookings, orders and payments fill for `client-card/history`; it
+cannot live in `client-card`, which calls those modules.
+
+`src/shared/database` is grouped by purpose: `errors/` (Prisma and Postgres codes, violation checks),
+`transactions/` (advisory locks, retry), `pagination/` (keyset, stable order, enum order, LIMIT/OFFSET),
+`fragments/` (shared Prisma `where`/`select` and SQL pieces), `columns/` (column checks). A new helper goes into one
+of them, never into the root.
 
 **Service method contracts:**
 - Expose named domain operations with clear intent (e.g. `isSlotFree`, `resolveForBooking`). Do not expose raw query helpers or internal methods.
@@ -166,7 +173,7 @@ Every write transaction takes its locks in this order. It may skip a step, never
   location feature switch (`features`, FOR UPDATE on the row, then the upcoming bookings count) never lets a booking
   in between the check and the switch (docs/location-features-api.md). Never write to the `Brand` or `Location` row inside
   a booking, sale or stock transaction; a hot value of the brand gets its own row (as `BrandCounter`).
-- Write transactions run through `withTransactionRetry` (`src/shared/database/transaction-retry.ts`): a deadlock
+- Write transactions run through `withTransactionRetry` (`src/shared/database/transactions/transaction-retry.ts`): a deadlock
   or serialization failure runs the whole transaction again, up to 3 times, with a log line. It is a safety net,
   not a reason to take locks out of order. Wrap only callbacks that write nothing outside the database (no HTTP,
   SMS, email, queue or cache writes) and keep no state outside that a second run would add to.
@@ -249,7 +256,7 @@ run through domain events.
   }
   ```
 - Lists always page. Only frontend pickers that need every row at once (staff list, service catalog list, access memberships) declare `isExport` on their own request DTO; never add it to `PaginationRequestDto`.
-- xlsx exports never reuse the paged search. Build them with `ExportService.table(...)` (`src/shared/export`): it reads pages of `EXPORT_PAGE_SIZE` and streams rows into the file. The module adds an `exportPage(scope, filter, after, take)` method that reuses the search `where` and order, and seeks past the last row with `keysetWhere(orderBy, after, enums)` (`src/shared/database/keyset-where.ts`), not Prisma `cursor`/`skip`. The order ends in a unique field (`stableOrderBy`), a nullable field declares `nulls` in its entry, enum fields pass their labels from `enumOrder(db, 'EnumType')`. Pass explicit generics: `this.exports.table<Item, Row>({...})`. Multi-part sheets (headers, totals) use `ExportService.sheet(...)`.
+- xlsx exports never reuse the paged search. Build them with `ExportService.table(...)` (`src/shared/export`): it reads pages of `EXPORT_PAGE_SIZE` and streams rows into the file. The module adds an `exportPage(scope, filter, after, take)` method that reuses the search `where` and order, and seeks past the last row with `keysetWhere(orderBy, after, enums)` (`src/shared/database/pagination/keyset-where.ts`), not Prisma `cursor`/`skip`. The order ends in a unique field (`stableOrderBy`), a nullable field declares `nulls` in its entry, enum fields pass their labels from `enumOrder(db, 'EnumType')`. Pass explicit generics: `this.exports.table<Item, Row>({...})`. Multi-part sheets (headers, totals) use `ExportService.sheet(...)`.
 - Every export has a spec that sets `exports.pageSize = 2`, feeds more than one page and compares the header and rows read back with `readExportTable` (`src/shared/export/testing`).
 
 ## Job queue

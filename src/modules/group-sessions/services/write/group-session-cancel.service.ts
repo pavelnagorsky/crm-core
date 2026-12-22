@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { GroupSeries, GroupSeriesStatus, GroupSession, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { withTransactionRetry } from '../../../../shared/database/transaction-retry.js';
+import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { BookingOccupancyService } from '../../../bookings/services/read/booking-occupancy.service.js';

@@ -8,7 +8,7 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { withTransactionRetry } from '../../../../shared/database/transaction-retry.js';
+import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { OrderWithItems } from '../../../orders/interfaces/order-with-items.interface.js';

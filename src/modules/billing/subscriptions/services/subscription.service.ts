@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
-import { stableOrderBy } from '../../../../shared/database/stable-order-by.js';
+import { stableOrderBy } from '../../../../shared/database/pagination/stable-order-by.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.interface.js';

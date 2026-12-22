@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { BookingStatus, Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { bookingItemKindSql } from '../rules/booking-item-kind.sql.js';
-import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
+import { activeLocationSql } from '../../../../shared/database/fragments/active-business.sql.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ClientBookingTouch } from '../../interfaces/client-booking-touch.interface.js';
 import { LastClientVisit } from '../../interfaces/last-client-visit.interface.js';

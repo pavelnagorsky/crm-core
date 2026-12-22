@@ -1,6 +1,6 @@
 import { ForbiddenException, HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { Claim } from '../../access/enums/claim.enum.js';

@@ -3,7 +3,7 @@ import { Prisma, ServiceStatus, StaffKind, StaffStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';

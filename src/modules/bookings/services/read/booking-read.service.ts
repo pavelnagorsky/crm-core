@@ -1,12 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { BookingStatusStep, BookingTrafficTouch, Prisma } from '@prisma/client';
-import { enumOrder } from '../../../../shared/database/enum-order.js';
-import { keysetWhere } from '../../../../shared/database/keyset-where.js';
-import { stableOrderBy } from '../../../../shared/database/stable-order-by.js';
+import { enumOrder } from '../../../../shared/database/pagination/enum-order.js';
+import { keysetWhere } from '../../../../shared/database/pagination/keyset-where.js';
+import { stableOrderBy } from '../../../../shared/database/pagination/stable-order-by.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.interface.js';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { BookingSearchRequestDto } from '../../dto/booking-search-request.dto.js';
 import { BookingExportRequestDto } from '../../export/dto/booking-export-request.dto.js';
 import { BookingSearchOrderBy } from '../../enums/booking-search-order-by.enum.js';

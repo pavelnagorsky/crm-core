@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InventoryDocumentType, Prisma } from '@prisma/client';
-import { fitsDecimal } from '../../../shared/database/fits-decimal.js';
+import { fitsDecimal } from '../../../shared/database/columns/fits-decimal.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { UnitCostUtils } from '../../../shared/money/unit-cost.utils.js';

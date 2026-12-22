@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { LocationSmsReminder, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { ClientNotificationsFormRow } from '../interfaces/client-notifications-form-row.interface.js';
 import { ClientNotificationsRow } from '../interfaces/client-notifications-row.interface.js';
 import { defaultClientNotifications } from '../rules/client-notification-defaults.rules.js';

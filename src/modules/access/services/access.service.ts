@@ -9,7 +9,7 @@ import { UserAccess } from '../interfaces/user-access.interface.js';
 import {
   ACTIVE_BRAND_WHERE,
   ACTIVE_LOCATION_WHERE,
-} from '../../../shared/database/active-business.where.js';
+} from '../../../shared/database/fragments/active-business.where.js';
 import { PermissionCalculator } from '../calculators/permission.calculator.js';
 import { AuditService } from '../../audit/services/audit.service.js';
 import { UserService } from '../../user/services/user.service.js';

@@ -11,7 +11,7 @@ import {
   SmsProviderKind,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { createSmsGateway } from '../../../shared/sms/create-sms-gateway.js';
 import { SmsServiceError } from '../../../shared/sms/enums/sms-service-error.enum.js';

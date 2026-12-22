@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { AdvisoryLock } from '../../../../shared/database/advisory-lock.js';
+import { AdvisoryLock } from '../../../../shared/database/transactions/advisory-lock.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { SlotCheckItem } from '../../interfaces/slot-check-item.interface.js';
 

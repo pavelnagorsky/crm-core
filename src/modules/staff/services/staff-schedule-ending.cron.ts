@@ -3,7 +3,7 @@ import { CronExpression } from '@nestjs/schedule';
 import { ServiceStatus, StaffStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { ExclusiveCron } from '../../../shared/cron/decorators/exclusive-cron.decorator.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { SYSTEM_ACTOR } from '../../domain-events/constants/system-actor.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';

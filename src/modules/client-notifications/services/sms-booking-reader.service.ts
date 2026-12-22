@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { GroupSessionStatus, Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { clientVisitEnd } from '../../bookings/rules/client-visit-time.rules.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
 import { SmsBooking } from '../interfaces/sms-booking.interface.js';

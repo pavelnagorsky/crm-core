@@ -1,4 +1,4 @@
-import { OrderDirection } from '../enums/order-direction.enum.js';
+import { OrderDirection } from '../../enums/order-direction.enum.js';
 import { stableOrderBy } from './stable-order-by.js';
 
 describe('stableOrderBy', () => {

@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { MailingScenario, MailingScenarioType, Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
-import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
+import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ClientVisitReadService } from '../../bookings/aggregates/services/client-visit-read.service.js';
 import { ClientMailingReadService } from '../../clients/services/client-mailing-read.service.js';

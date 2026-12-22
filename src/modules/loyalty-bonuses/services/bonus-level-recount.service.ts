@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../database/database.service.js';
-import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
-import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
+import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
+import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';

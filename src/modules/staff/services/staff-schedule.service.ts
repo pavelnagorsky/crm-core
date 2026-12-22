@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, StaffKind, StaffShift, StaffStatus } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { LocationHours } from '../../location/hours/interfaces/location-hours.interface.js';
 import { LocationHoursService } from '../../location/hours/services/location-hours.service.js';

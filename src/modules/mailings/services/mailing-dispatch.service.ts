@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { MailingSendStatus, MailingSkipReason, Prisma } from '@prisma/client';
-import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
+import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { ClientVisitReadService } from '../../bookings/aggregates/services/client-visit-read.service.js';
 import { ClientNotificationsFacade } from '../../client-notifications/client-notifications.facade.js';
 import { shortLinkCode } from '../../client-notifications/rules/sms-link.rules.js';

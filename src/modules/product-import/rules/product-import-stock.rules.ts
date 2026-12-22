@@ -1,5 +1,5 @@
 import { Prisma, ProductUnit } from '@prisma/client';
-import { fitsDecimal } from '../../../shared/database/fits-decimal.js';
+import { fitsDecimal } from '../../../shared/database/columns/fits-decimal.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { ProductImportColumn } from '../enums/product-import-column.enum.js';
 import { ProductImportRowError } from '../enums/product-import-row-error.enum.js';

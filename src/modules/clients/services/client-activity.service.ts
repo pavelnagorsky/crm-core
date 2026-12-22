@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
+import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { ClientBookingStatsService } from '../../bookings/aggregates/services/client-booking-stats.service.js';

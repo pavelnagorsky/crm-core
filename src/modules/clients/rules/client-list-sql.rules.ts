@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { activeBrandSql } from '../../../shared/database/active-business.sql.js';
+import { activeBrandSql } from '../../../shared/database/fragments/active-business.sql.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import {
   isPhoneSearchable,

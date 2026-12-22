@@ -5,7 +5,7 @@ import {
   SubscriptionPaymentStatus,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { stableOrderBy } from '../../../../shared/database/stable-order-by.js';
+import { stableOrderBy } from '../../../../shared/database/pagination/stable-order-by.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.interface.js';
 import { PaymentReference } from '../../compute/payment-reference.js';

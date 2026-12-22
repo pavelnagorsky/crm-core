@@ -6,7 +6,7 @@ import {
   UserRole,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
+import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AccessService } from '../../access/services/access.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import { PLATFORM_CONNECTION_LIFE_MS } from '../constants/oauth.constants.js';

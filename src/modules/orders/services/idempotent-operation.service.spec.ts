@@ -1,5 +1,5 @@
 import { OrderOperationType } from '@prisma/client';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { IdempotentOperation } from './idempotent-operation.service.js';
 
 const request = {

@@ -1,10 +1,9 @@
 import { Prisma } from '@prisma/client';
-import { ClientHistoryOrderBy } from '../enums/client-history-order-by.enum.js';
+import { ClientHistoryOrderBy } from './enums/client-history-order-by.enum.js';
 import { OrderDirection } from '../enums/order-direction.enum.js';
 import {
   clientHistorySummary,
   historyFilterSql,
-  historyLimitSql,
   historyOrderSql,
 } from './client-history.sql.js';
 
@@ -65,9 +64,5 @@ describe('history SQL parts', () => {
     expect(sql.values).toEqual(['loc', from]);
     expect(sql.sql).not.toContain('loc"');
     expect(sql.sql).not.toContain("'loc'");
-  });
-
-  it('limits to the page', () => {
-    expect(historyLimitSql({ page: 3, pageSize: 25 }).values).toEqual([25, 50]);
   });
 });

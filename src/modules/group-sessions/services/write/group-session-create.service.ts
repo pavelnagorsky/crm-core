@@ -7,7 +7,7 @@ import {
   ServiceKind,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { withTransactionRetry } from '../../../../shared/database/transaction-retry.js';
+import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';

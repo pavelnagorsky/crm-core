@@ -18,7 +18,7 @@ import {
   REFRESH_TOKEN_TTL_MS,
 } from '../../../config/token-expiration.config.js';
 import { DatabaseService } from '../../../database/database.service.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { normalizeEmail } from '../../../shared/decorators/normalize-email.decorator.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';

@@ -1,6 +1,6 @@
 import { BookingStatus, Prisma } from '@prisma/client';
-import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
-import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
+import { activeLocationSql } from '../../../../shared/database/fragments/active-business.sql.js';
 import { SeriesGranularity } from '../../../dashboard/enums/series-granularity.enum.js';
 import { AggregateRange } from '../../interfaces/aggregate-range.interface.js';
 import {

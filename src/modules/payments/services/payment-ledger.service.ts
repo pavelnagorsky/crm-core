@@ -50,7 +50,7 @@ import {
   assertVoidNotLinkedToReturn,
   isOperationVoided,
 } from '../rules/payment-void.rules.js';
-import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
+import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { ACCOUNT_TYPE_BY_METHOD } from '../constants/payment-account-methods.constants.js';
 
 type Accounts = Map<string, LoyaltyAccountWithLocations>;

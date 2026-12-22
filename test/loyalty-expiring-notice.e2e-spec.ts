@@ -20,7 +20,7 @@ import { AbonementLedgerService } from '../src/modules/loyalty/services/abonemen
 import { CertificateLedgerService } from '../src/modules/loyalty/services/certificate-ledger.service.js';
 import { LoyaltyAccountsService } from '../src/modules/loyalty/services/loyalty-accounts.service.js';
 import { LoyaltyJournalService } from '../src/modules/loyalty/services/loyalty-journal.service.js';
-import { PrismaErrorCode } from '../src/shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../src/shared/database/errors/prisma-error-codes.js';
 
 /**
  * Loyalty dedupe in columns against a real PostgreSQL (docs/refactoring-plan.md, D8, M3, F7): the

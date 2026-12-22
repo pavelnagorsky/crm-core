@@ -6,7 +6,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
+import { activeLocationSql } from '../../../../shared/database/fragments/active-business.sql.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { BookingsAggregatesService } from '../../../bookings/aggregates/services/bookings-aggregates.service.js';
 import { ClientRevenueAggregatesService } from '../../../bookings/aggregates/services/client-revenue-aggregates.service.js';

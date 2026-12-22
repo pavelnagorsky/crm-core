@@ -1,8 +1,8 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { BookingVisibility, LocationFeature } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { AdvisoryLock } from '../../../../shared/database/advisory-lock.js';
-import { withTransactionRetry } from '../../../../shared/database/transaction-retry.js';
+import { AdvisoryLock } from '../../../../shared/database/transactions/advisory-lock.js';
+import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { ClassifiedTraffic } from '../../../booking-traffic/interfaces/classified-traffic.interface.js';

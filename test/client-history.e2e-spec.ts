@@ -31,7 +31,7 @@ import { OrderPersistenceService } from '../src/modules/orders/services/order-pe
 import { ClientPaymentHistoryService } from '../src/modules/payments/services/client-payment-history.service.js';
 import { PaymentReadService } from '../src/modules/payments/services/payment-read.service.js';
 import { authorizeTestToken } from '../src/modules/auth/testing/factories/token-payload.factory.js';
-import { ClientHistoryOrderBy } from '../src/shared/enums/client-history-order-by.enum.js';
+import { ClientHistoryOrderBy } from '../src/shared/client-history/enums/client-history-order-by.enum.js';
 import { OrderDirection } from '../src/shared/enums/order-direction.enum.js';
 
 /**

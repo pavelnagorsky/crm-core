@@ -1,8 +1,8 @@
 import { Prisma } from '@prisma/client';
-import { ClientHistoryOrderBy } from '../enums/client-history-order-by.enum.js';
+import { ClientHistoryOrderBy } from './enums/client-history-order-by.enum.js';
 import { OrderDirection } from '../enums/order-direction.enum.js';
-import { ClientHistorySqlTotal } from '../interfaces/client-history-sql-total.interface.js';
-import { ClientHistorySummary } from '../interfaces/client-history-summary.interface.js';
+import { ClientHistorySqlTotal } from './interfaces/client-history-sql-total.interface.js';
+import { ClientHistorySummary } from './interfaces/client-history-summary.interface.js';
 import { MoneyUtils } from '../money/money.utils.js';
 
 /**
@@ -41,13 +41,6 @@ export function historyOrderSql(
   return query.orderBy === ClientHistoryOrderBy.AMOUNT
     ? Prisma.sql`ORDER BY ${columns.amount} ${direction}, ${columns.date} ${direction}, ${columns.id} ${direction}`
     : Prisma.sql`ORDER BY ${columns.date} ${direction}, ${columns.id} ${direction}`;
-}
-
-export function historyLimitSql(query: {
-  page: number;
-  pageSize: number;
-}): Prisma.Sql {
-  return Prisma.sql`LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}`;
 }
 
 /** Rows of a history list and its totals by currency from the groups the database returned. */

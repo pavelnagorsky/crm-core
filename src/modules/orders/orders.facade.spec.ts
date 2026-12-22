@@ -18,7 +18,7 @@ import {
   OrderItemsConfirmed,
   OrderItemsReturned,
 } from './events/order.events.js';
-import { PrismaErrorCode } from '../../shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../../shared/database/errors/prisma-error-codes.js';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { AuditActorRole } from '../audit/enums/audit-actor-role.enum.js';
 import { BookingWithItems } from '../bookings/interfaces/booking-with-items.interface.js';

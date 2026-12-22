@@ -1,9 +1,9 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, ProductPackaging, ProductUnit } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { ACTIVE_BRAND_WHERE } from '../../../shared/database/active-business.where.js';
-import { fitsDecimal } from '../../../shared/database/fits-decimal.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { ACTIVE_BRAND_WHERE } from '../../../shared/database/fragments/active-business.where.js';
+import { fitsDecimal } from '../../../shared/database/columns/fits-decimal.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';

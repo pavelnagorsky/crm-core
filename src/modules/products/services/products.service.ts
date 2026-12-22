@@ -5,7 +5,7 @@ import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import {
   ACTIVE_BRAND_WHERE,
   ACTIVE_LOCATION_WHERE,
-} from '../../../shared/database/active-business.where.js';
+} from '../../../shared/database/fragments/active-business.where.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { BRAND_PRODUCT_CATALOG_CACHE } from '../cache/brand-product-catalog.cache.js';
 import { LOCATION_PRODUCT_OFFERS_CACHE } from '../cache/location-product-offers.cache.js';

@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BookingSearchFilterDto } from '../dto/booking-search-filter.dto.js';

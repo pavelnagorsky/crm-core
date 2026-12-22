@@ -12,14 +12,14 @@ import {
   brandLocationJoinSql,
   clientHistorySummary,
   historyFilterSql,
-  historyLimitSql,
   historyOrderSql,
   historyRowColumns,
-} from '../../../shared/database/client-history.sql.js';
+} from '../../../shared/client-history/client-history.sql.js';
+import { paginationSql } from '../../../shared/database/pagination/pagination-sql.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
-import { ClientHistoryPage } from '../../../shared/interfaces/client-history-page.interface.js';
-import { ClientHistoryQuery } from '../../../shared/interfaces/client-history-query.interface.js';
-import { ClientHistorySqlTotal } from '../../../shared/interfaces/client-history-sql-total.interface.js';
+import { ClientHistoryPage } from '../../../shared/client-history/interfaces/client-history-page.interface.js';
+import { ClientHistoryQuery } from '../../../shared/client-history/interfaces/client-history-query.interface.js';
+import { ClientHistorySqlTotal } from '../../../shared/client-history/interfaces/client-history-sql-total.interface.js';
 import { paymentSummary } from '../../payments/rules/payment-summary.rules.js';
 import { ClientProductRow } from '../interfaces/client-product-row.interface.js';
 import { ClientProductSqlRow } from '../interfaces/client-product-sql-row.interface.js';
@@ -73,7 +73,7 @@ export class ClientOrderHistoryService {
         SELECT "id", "amount"::text AS "amount", "returned"::text AS "returned"
         FROM sales r
         ${historyOrderSql(query, historyRowColumns('occurredAt'))}
-        ${historyLimitSql(query)}
+        ${paginationSql(query)}
       `),
       this.db.$queryRaw<ClientHistorySqlTotal[]>(Prisma.sql`
         WITH ${sales}
@@ -101,7 +101,7 @@ export class ClientOrderHistoryService {
                "returned"::text AS "returned", "amount"::text AS "amount", "bookingId"
         FROM products r
         ${historyOrderSql(query, historyRowColumns('occurredAt'))}
-        ${historyLimitSql(query)}
+        ${paginationSql(query)}
       `),
       this.db.$queryRaw<ClientHistorySqlTotal[]>(Prisma.sql`
         WITH ${products}

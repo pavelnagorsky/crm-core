@@ -13,7 +13,7 @@ import { BookingWidgetWithInitializationHistory } from '../interfaces/booking-wi
 import { DatabaseService } from '../../../database/database.service.js';
 import { DomainEventType } from '../../domain-events/interfaces/domain-event-type.interface.js';
 import { DomainEventPublisher } from '../../domain-events/services/domain-event-publisher.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BookingChannelStatus } from '../enums/booking-channel-status.enum.js';
@@ -31,7 +31,7 @@ import {
   publishedAtFor,
 } from './booking-channel-publish.service.js';
 import { rethrowPrisma } from '../utils/rethrow-prisma.js';
-import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
+import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { withSubjectLock } from '../../domain-events/with-subject-lock.js';
 import { LocationService } from '../../location/services/location.service.js';

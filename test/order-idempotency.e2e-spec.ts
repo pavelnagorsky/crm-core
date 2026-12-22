@@ -10,7 +10,7 @@ import { OrderProductTransitionService } from '../src/modules/orders/services/or
 import { OrderReturnService } from '../src/modules/orders/services/order-return.service.js';
 import { NESTED_PAYMENT_KEY_PREFIX } from '../src/modules/payments/constants/payment.constants.js';
 import { PaymentInputMethod } from '../src/modules/payments/enums/payment-input-method.enum.js';
-import { PrismaErrorCode } from '../src/shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../src/shared/database/errors/prisma-error-codes.js';
 
 /**
  * Keyed order operations against the real database (docs/refactoring-plan.md, D8, Ф1b, B5):

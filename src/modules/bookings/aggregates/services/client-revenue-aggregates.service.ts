@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BookingStatus, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
+import { activeLocationSql } from '../../../../shared/database/fragments/active-business.sql.js';
 import { ClientRevenueBucketTotals } from '../../../../shared/interfaces/client-revenue-bucket-totals.interface.js';
 import { ClientRevenueTotals } from '../../../../shared/interfaces/client-revenue-totals.interface.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';

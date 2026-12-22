@@ -3,7 +3,7 @@ import { ReviewSearchOrderBy } from '../enums/review-search-order-by.enum.js';
 import { HttpStatus } from '@nestjs/common';
 import { BookingStatus, Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { AuditEvent } from '../../audit/enums/audit-event.enum.js';
 import { ReviewableBooking } from '../interfaces/reviewable-booking.interface.js';

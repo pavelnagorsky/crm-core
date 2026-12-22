@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 
 export const PRODUCT_DETAILS_INCLUDE = {
   category: true,

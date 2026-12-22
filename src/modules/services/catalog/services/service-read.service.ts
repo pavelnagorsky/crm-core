@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, ServiceStatus, StaffStatus } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BOOKING_SERVICE_SELECT } from '../constants/booking-catalog.select.js';

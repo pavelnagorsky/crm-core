@@ -6,8 +6,8 @@ import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import {
   ACTIVE_BRAND_WHERE,
   ACTIVE_LOCATION_WHERE,
-} from '../../../shared/database/active-business.where.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+} from '../../../shared/database/fragments/active-business.where.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';

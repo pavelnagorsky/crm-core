@@ -1,4 +1,4 @@
-import { OrderDirection } from '../enums/order-direction.enum.js';
+import { OrderDirection } from '../../enums/order-direction.enum.js';
 
 export function stableOrderBy<T extends object>(
   orderBy: T | readonly T[],

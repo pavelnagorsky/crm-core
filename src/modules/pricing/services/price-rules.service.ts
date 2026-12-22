@@ -11,7 +11,7 @@ import {
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
@@ -62,7 +62,7 @@ import { normalizePriceRuleInput } from '../rules/price-rule-input.rules.js';
 import { priceRuleSchedule } from '../rules/price-rule-schedule.rules.js';
 import { PriceRuleCatalogService } from './price-rule-catalog.service.js';
 import { PriceRuleReadService } from './price-rule-read.service.js';
-import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
+import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 
 /** Cabinet operations on the price rules (surcharges and promotions), a table the pricing module owns. */
 @Injectable()

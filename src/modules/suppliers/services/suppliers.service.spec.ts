@@ -4,7 +4,7 @@ const actor = {
   name: 'Owner',
   role: AuditActorRole.OWNER,
 } as const;
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { RecordingPublisher } from '../../domain-events/testing/recording-publisher.js';
 import {

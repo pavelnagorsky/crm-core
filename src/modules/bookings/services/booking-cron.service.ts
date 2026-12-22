@@ -4,7 +4,7 @@ import { ExclusiveCron } from '../../../shared/cron/decorators/exclusive-cron.de
 import { CLICK_ID_RETENTION_DAYS } from '../../booking-traffic/constants/traffic-limits.constants.js';
 import { Booking, BookingStatus, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { ReviewsFacade } from '../../reviews/reviews.facade.js';
 import { BookingLifecycleService } from './write/booking-lifecycle.service.js';

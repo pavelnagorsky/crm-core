@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { PaginationRequestDto } from '../dto/pagination-request.dto.js';
+import { PaginationRequestDto } from '../../dto/pagination-request.dto.js';
 
 export function paginationSql(
   page: Pick<PaginationRequestDto, 'page' | 'pageSize'>,

@@ -7,8 +7,8 @@ import {
   Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { activeLocationSql } from '../../../shared/database/active-business.sql.js';
-import { ACTIVE_BRAND_WHERE } from '../../../shared/database/active-business.where.js';
+import { activeLocationSql } from '../../../shared/database/fragments/active-business.sql.js';
+import { ACTIVE_BRAND_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { SeriesGranularity } from '../../dashboard/enums/series-granularity.enum.js';

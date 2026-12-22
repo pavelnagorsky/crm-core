@@ -10,7 +10,7 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { InventoryValuationCalculator } from '../calculators/inventory-valuation.calculator.js';
 import { InventoryBalanceLockService } from './inventory-balance-lock.service.js';
 import { InventoryReverseLine } from '../interfaces/inventory-reverse-line.interface.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 
 @Injectable()
 export class InventorySaleReversalService {

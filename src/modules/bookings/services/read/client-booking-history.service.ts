@@ -5,12 +5,12 @@ import {
   brandLocationJoinSql,
   clientHistorySummary,
   historyFilterSql,
-  historyLimitSql,
   historyOrderSql,
   historyRowColumns,
-} from '../../../../shared/database/client-history.sql.js';
-import { ClientHistoryPage } from '../../../../shared/interfaces/client-history-page.interface.js';
-import { ClientHistorySqlTotal } from '../../../../shared/interfaces/client-history-sql-total.interface.js';
+} from '../../../../shared/client-history/client-history.sql.js';
+import { paginationSql } from '../../../../shared/database/pagination/pagination-sql.js';
+import { ClientHistoryPage } from '../../../../shared/client-history/interfaces/client-history-page.interface.js';
+import { ClientHistorySqlTotal } from '../../../../shared/client-history/interfaces/client-history-sql-total.interface.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { visitProductsNetSql } from '../../../orders/sql/order-line-return.sql.js';
 import { paymentSummary } from '../../../payments/rules/payment-summary.rules.js';
@@ -46,7 +46,7 @@ export class ClientBookingHistoryService {
         SELECT "id", "currency", "amount"::text AS "amount", "products"::text AS "products"
         FROM visits r
         ${historyOrderSql(query, historyRowColumns('startAt'))}
-        ${historyLimitSql(query)}
+        ${paginationSql(query)}
       `),
       this.db.$queryRaw<ClientHistorySqlTotal[]>(Prisma.sql`
         WITH ${visits}

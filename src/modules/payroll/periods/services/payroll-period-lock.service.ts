@@ -3,7 +3,7 @@ import { PayrollPeriod, Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { PayrollPeriodVersion } from '../interfaces/payroll-period-version.interface.js';
-import { AdvisoryLock } from '../../../../shared/database/advisory-lock.js';
+import { AdvisoryLock } from '../../../../shared/database/transactions/advisory-lock.js';
 
 @Injectable()
 export class PayrollPeriodLockService {

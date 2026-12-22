@@ -27,7 +27,7 @@ import { ReservedPhoneCode } from '../interfaces/reserved-phone-code.interface.j
 import { StartPhoneVerification } from '../interfaces/start-phone-verification.interface.js';
 import { verificationResult } from '../rules/verification-result.rules.js';
 import { PhoneCodeService } from './phone-code.service.js';
-import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
+import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 
 /** SMS that cost money or may have: a failed one takes no limit. */
 const COUNTED: Prisma.PhoneCodeSmsWhereInput = {

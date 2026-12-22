@@ -1,5 +1,5 @@
 import { SubscriptionNoticeKind } from '@prisma/client';
-import { ACTIVE_BRAND_WHERE } from '../../../../shared/database/active-business.where.js';
+import { ACTIVE_BRAND_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
 import { SubscriptionNoticeDue as SubscriptionNoticeDueEvent } from '../../events/billing.events.js';
 import {

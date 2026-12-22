@@ -20,7 +20,7 @@ import { bonusShareLines } from '../rules/bonus-share-lines.rules.js';
 import { groupSessionLines } from '../rules/group-session-lines.rules.js';
 import { orderCommissionLines } from '../rules/order-commission-lines.rules.js';
 import { visitCommissionLines } from '../rules/visit-commission-lines.rules.js';
-import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
+import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 
 /**
  * Brings the commissions of a visit, an order or a group session to their state now (docs/refactoring-plan.md, D1):

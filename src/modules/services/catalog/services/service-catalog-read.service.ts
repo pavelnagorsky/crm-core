@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, ServiceStatus } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { CountRow } from '../../../../shared/database/interfaces/count-row.interface.js';
-import { paginationSql } from '../../../../shared/database/pagination-sql.js';
+import { CountRow } from '../../../../shared/database/pagination/interfaces/count-row.interface.js';
+import { paginationSql } from '../../../../shared/database/pagination/pagination-sql.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { PaginatedResult } from '../../../../shared/interfaces/paginated-result.interface.js';
 import { ServiceCatalogKind } from '../../enums/service-catalog-kind.enum.js';

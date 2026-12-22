@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { BookingStatus, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
+import { activeLocationSql } from '../../../../shared/database/fragments/active-business.sql.js';
 import { ClientDiscountStats } from '../../interfaces/client-discount-stats.interface.js';
 
 const CLIENT_STATS_CHUNK = 1000;

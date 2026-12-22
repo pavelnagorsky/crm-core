@@ -16,11 +16,11 @@ import {
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
-import { enumOrder } from '../../../shared/database/enum-order.js';
-import { keysetWhere } from '../../../shared/database/keyset-where.js';
-import { stableOrderBy } from '../../../shared/database/stable-order-by.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
+import { enumOrder } from '../../../shared/database/pagination/enum-order.js';
+import { keysetWhere } from '../../../shared/database/pagination/keyset-where.js';
+import { stableOrderBy } from '../../../shared/database/pagination/stable-order-by.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
@@ -42,7 +42,7 @@ import {
 } from '../events/staff.events.js';
 import { diffFields } from '../../audit/utils/diff-fields.js';
 import { AuditFieldChange } from '../../audit/interfaces/audit-field-change.interface.js';
-import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
+import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import {

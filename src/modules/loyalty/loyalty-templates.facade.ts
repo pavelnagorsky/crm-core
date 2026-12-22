@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../database/database.service.js';
-import { ACTIVE_BRAND_WHERE } from '../../shared/database/active-business.where.js';
+import { ACTIVE_BRAND_WHERE } from '../../shared/database/fragments/active-business.where.js';
 
 /** Read API of certificate and abonement templates for other modules. */
 @Injectable()

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { BookingChannelStatus } from '../enums/booking-channel-status.enum.js';
 import { BookingPageScope } from '../enums/booking-page-scope.enum.js';
 import { BookingPageLink } from '../interfaces/booking-page-link.interface.js';

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { LoyaltyAccountStatus, LoyaltyAccountType, LoyaltyBonusProgram } from '@prisma/client';
 import { DatabaseService } from '../../database/database.service.js';
-import { ACTIVE_BRAND_WHERE } from '../../shared/database/active-business.where.js';
+import { ACTIVE_BRAND_WHERE } from '../../shared/database/fragments/active-business.where.js';
 import { TimeUtils } from '../../shared/time/time.utils.js';
 import { bonusBurnDay, bonusBurnWhere } from '../loyalty-bonuses/program/rules/bonus-burn.rules.js';
 

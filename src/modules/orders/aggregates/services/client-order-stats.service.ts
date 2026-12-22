@@ -8,7 +8,7 @@ import {
   ProductUnit,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
+import { activeLocationSql } from '../../../../shared/database/fragments/active-business.sql.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { ClientBookingStatsService } from '../../../bookings/aggregates/services/client-booking-stats.service.js';
 import { ClientOrderRow } from '../interfaces/client-order-row.interface.js';

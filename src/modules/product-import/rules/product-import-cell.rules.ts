@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { fitsDecimal } from '../../../shared/database/fits-decimal.js';
+import { fitsDecimal } from '../../../shared/database/columns/fits-decimal.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
 
 const NOISE = new Prisma.Decimal('1e-6');

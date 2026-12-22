@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { DomainEventSubject } from './interfaces/domain-event-subject.interface.js';
-import { AdvisoryLock } from '../../shared/database/advisory-lock.js';
+import { AdvisoryLock } from '../../shared/database/transactions/advisory-lock.js';
 
 /**
  * The standard for subscribers to which order matters: events are delivered at least once and may

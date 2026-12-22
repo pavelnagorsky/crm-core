@@ -1,6 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
-import { isForeignKeyViolationOf } from '../../../shared/database/foreign-key-violation.js';
+import { isForeignKeyViolationOf } from '../../../shared/database/errors/foreign-key-violation.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 
 /** The composite foreign keys of StaffService: the staff kind equals the service performer kind. */

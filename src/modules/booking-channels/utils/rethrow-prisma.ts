@@ -1,6 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
-import { isUniqueViolationOf } from '../../../shared/database/unique-violation.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
+import { isUniqueViolationOf } from '../../../shared/database/errors/unique-violation.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCodeEntry } from '../../../shared/interfaces/error-code-entry.interface.js';
 import { ChannelUniqueIndex } from '../interfaces/channel-unique-index.interface.js';

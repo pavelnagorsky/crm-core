@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { PUBLIC_FILE_SELECT } from '../../../../shared/database/public-file.select.js';
+import { PUBLIC_FILE_SELECT } from '../../../../shared/database/fragments/public-file.select.js';
 
 export const BOOKING_SERVICE_SELECT = {
   id: true,

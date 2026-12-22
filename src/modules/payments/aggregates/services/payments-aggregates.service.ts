@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
+import { activeLocationSql } from '../../../../shared/database/fragments/active-business.sql.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { PaymentMethod } from '../../enums/payment-method.enum.js';
 import { PaymentType } from '../../enums/payment-type.enum.js';

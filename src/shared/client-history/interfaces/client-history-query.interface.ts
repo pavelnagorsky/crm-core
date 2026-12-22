@@ -1,5 +1,5 @@
 import { ClientHistoryOrderBy } from '../enums/client-history-order-by.enum.js';
-import { OrderDirection } from '../enums/order-direction.enum.js';
+import { OrderDirection } from '../../enums/order-direction.enum.js';
 
 /** A page of one list of the client card history, across the active locations of the brand. */
 export interface ClientHistoryQuery {

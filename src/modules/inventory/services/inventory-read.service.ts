@@ -11,9 +11,9 @@ import {
   Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
-import { keysetWhere } from '../../../shared/database/keyset-where.js';
-import { stableOrderBy } from '../../../shared/database/stable-order-by.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
+import { keysetWhere } from '../../../shared/database/pagination/keyset-where.js';
+import { stableOrderBy } from '../../../shared/database/pagination/stable-order-by.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';

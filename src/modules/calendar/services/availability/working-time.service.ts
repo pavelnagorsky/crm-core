@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { StaffScheduleService } from '../../../staff/services/staff-schedule.service.js';

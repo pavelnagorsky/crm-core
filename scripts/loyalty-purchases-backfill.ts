@@ -11,7 +11,7 @@
  */
 import { PrismaPg } from '@prisma/adapter-pg';
 import { BookingStatus, OrderStatus, Prisma, PrismaClient } from '@prisma/client';
-import { ACTIVE_BRAND_WHERE } from '../src/shared/database/active-business.where.js';
+import { ACTIVE_BRAND_WHERE } from '../src/shared/database/fragments/active-business.where.js';
 import { TimeUtils } from '../src/shared/time/time.utils.js';
 import { BookingsFacade } from '../src/modules/bookings/bookings.facade.js';
 import { BookingReadService } from '../src/modules/bookings/services/read/booking-read.service.js';

@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 
 /** What a channel shows of its locations: the composition of the channel, not location data. */
 export const CHANNEL_LOCATION_LABEL_SELECT = {

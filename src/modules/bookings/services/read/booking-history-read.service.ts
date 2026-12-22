@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, StaffKind } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { activeLocationSql } from '../../../../shared/database/active-business.sql.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
+import { activeLocationSql } from '../../../../shared/database/fragments/active-business.sql.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { bookingItemKindSql } from '../../aggregates/rules/booking-item-kind.sql.js';
 import { ClientsService } from '../../../clients/services/clients.service.js';
 import { LocationService } from '../../../location/services/location.service.js';

@@ -7,7 +7,7 @@ import {
   RESET_CODE_TTL_MINUTES,
 } from '../../../config/token-expiration.config.js';
 import { DatabaseService } from '../../../database/database.service.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { ResetPasswordNotification } from '../../notifications/messages/reset-password.notification.js';

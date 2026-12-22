@@ -343,7 +343,7 @@ interface AccountTypePolicy {
 | Напоминание об абонементе: дедуп разбором `DomainEvent.data.validUntil` (`abonement-expiry.service.ts:223-244`) **[V]** | `LoyaltyAccount.expiringNoticeFor Date?` (то же поле уже заложено для бонусов в `loyalty-stage2-api.md`) |
 | Сертификат: дедуп «есть ли SMS или письмо в журнале» (`certificate-notices.service.ts:168-190`) **[V]** | тот же `expiringNoticeFor` |
 | Заказы и оплаты: 4 механизма, два ловят любой P2002 | `IdempotentOperation.run(tx, { scope, key, hash }, fn)`: `AdvisoryLock.xact(tx, scope, locationId, key)`, затем поиск `OrderOperation` по `(locationId, idempotencyKey)`. Найдено и хеш совпал - повтор с сохранённым результатом (включая `payment`/`refund`). Хеш не совпал - 409. Не найдено - `fn` + вставка операции. Исключения не разбираются |
-| 12 файлов вручную пишут `pg_advisory_xact_lock` **[V]** | `AdvisoryLock.xact(tx, ...parts)` в `shared/database` |
+| 12 файлов вручную пишут `pg_advisory_xact_lock` **[V]** | `AdvisoryLock.xact(tx, ...parts)` в `shared/database/transactions` |
 | `StaffEarning`: ключи со случайным UUID | `sync:<lineKey>:<staffId>:<eventId>` + `sourceEventId` для поиска |
 
 ### D9. Источник клиента (`acquisition`) - проекция

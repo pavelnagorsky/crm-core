@@ -1,4 +1,4 @@
-import { isUniqueViolationOf } from '../../../shared/database/unique-violation.js';
+import { isUniqueViolationOf } from '../../../shared/database/errors/unique-violation.js';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
@@ -27,7 +27,7 @@ import { ServiceLevelPriceItemDto } from '../dto/service-level-price-item.dto.js
 import { UpdatePriceLevelDto } from '../dto/update-price-level.dto.js';
 import { PriceLevelView } from '../interfaces/price-level-view.interface.js';
 import { PriceLevelReadService } from './price-level-read.service.js';
-import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
+import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 import { StaffScope } from '../../staff/enums/staff-scope.enum.js';
 
 /** Cabinet operations on the price levels and the level prices, the tables the pricing module owns. */

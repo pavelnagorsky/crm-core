@@ -4,7 +4,7 @@ import { LocationService } from '../../../location/services/location.service.js'
 import { TermForms } from '../../../location/terms/interfaces/term-forms.interface.js';
 import { groupLinesForText } from '../../rules/booking-lines-text.rules.js';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { ClientNotificationsFacade } from '../../../client-notifications/client-notifications.facade.js';
 import { CalendarBookingView } from '../../../calendar/interfaces/calendar-booking-view.interface.js';

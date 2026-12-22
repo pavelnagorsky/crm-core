@@ -2,7 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { FeedbackStatus, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { FeedbackSearchRequestDto } from '../dto/feedback-search-request.dto.js';
 import { EmailTemplate } from '../../notifications/enums/email-template.enum.js';

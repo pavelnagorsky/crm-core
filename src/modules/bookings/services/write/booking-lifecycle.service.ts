@@ -4,8 +4,8 @@ import { DatabaseService } from '../../../../database/database.service.js';
 import {
   ACTIVE_LOCATION_WHERE,
   automaticProcessingLocationWhere,
-} from '../../../../shared/database/active-business.where.js';
-import { withTransactionRetry } from '../../../../shared/database/transaction-retry.js';
+} from '../../../../shared/database/fragments/active-business.where.js';
+import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';

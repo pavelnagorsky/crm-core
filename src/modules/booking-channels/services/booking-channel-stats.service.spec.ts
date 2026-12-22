@@ -1,4 +1,4 @@
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { TrafficSource } from '../../booking-traffic/enums/traffic-source.enum.js';
 import { BookingChannelEvent } from '../enums/booking-channel-event.enum.js';
 import { BookingPageScope } from '../enums/booking-page-scope.enum.js';

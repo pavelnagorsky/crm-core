@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from '../../../database/database.service.js';
 import { AppCacheService } from '../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 import { YandexGeocoderClient } from '../clients/yandex-geocoder.client.js';
 import { YANDEX_GEOCODER_API_KEY_ENV } from '../constants/location-geocode.constants.js';
 import { GeocoderStatus } from '../enums/geocoder-status.enum.js';

@@ -35,7 +35,7 @@ import { OrderEvents } from './order-events.service.js';
 import { OrderDraftService } from './order-draft.service.js';
 import { OrderPersistenceService } from './order-persistence.service.js';
 import { OrderProductPricingService } from './order-product-pricing.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../shared/database/fragments/active-business.where.js';
 
 @Injectable()
 export class OrderBookingSyncService {

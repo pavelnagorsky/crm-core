@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { stableOrderBy } from '../../../shared/database/stable-order-by.js';
+import { stableOrderBy } from '../../../shared/database/pagination/stable-order-by.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { ReviewSearchOrderBy } from '../enums/review-search-order-by.enum.js';
 

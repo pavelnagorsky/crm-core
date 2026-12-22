@@ -3,7 +3,7 @@ import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import { SETTINGS_CACHE_POLICY } from '../../../shared/cache/cache-policies.js';
 import { defineCache } from '../../../shared/cache/define-cache.js';
 import { CacheNamespace } from '../../../shared/cache/enums/cache-namespace.enum.js';
-import { PUBLIC_FILE_SELECT } from '../../../shared/database/public-file.select.js';
+import { PUBLIC_FILE_SELECT } from '../../../shared/database/fragments/public-file.select.js';
 
 export const BRAND_PROFILE_SELECT = {
   id: true,

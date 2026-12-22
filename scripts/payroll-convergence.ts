@@ -10,7 +10,7 @@
  */
 import { PrismaPg } from '@prisma/adapter-pg';
 import { OrderItemType, Prisma, PrismaClient } from '@prisma/client';
-import { ACTIVE_LOCATION_WHERE } from '../src/shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../src/shared/database/fragments/active-business.where.js';
 import { bookingWithItemsInclude } from '../src/modules/bookings/constants/booking-with-items.include.js';
 import { orderInclude } from '../src/modules/orders/constants/order-include.constant.js';
 import { orderSoldLines } from '../src/modules/orders/rules/order-sold-lines.rules.js';

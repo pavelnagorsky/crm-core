@@ -6,8 +6,8 @@ import {
 } from '@nestjs/common';
 import { LoyaltyEntryKind, Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
-import { withTransactionRetry } from '../../../shared/database/transaction-retry.js';
+import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
+import { withTransactionRetry } from '../../../shared/database/transactions/transaction-retry.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { AuditActionType } from '../../audit/enums/audit-action-type.enum.js';

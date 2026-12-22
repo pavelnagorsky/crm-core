@@ -8,7 +8,7 @@ import { LocationService } from '../../location/services/location.service.js';
 import { ImportedProductLine } from '../interfaces/imported-product-line.interface.js';
 import { ProductImportLine } from '../interfaces/product-import-line.interface.js';
 import { ProductImportRef } from '../interfaces/product-import-ref.interface.js';
-import { AdvisoryLock } from '../../../shared/database/advisory-lock.js';
+import { AdvisoryLock } from '../../../shared/database/transactions/advisory-lock.js';
 
 const BATCH = 1000;
 

@@ -18,7 +18,7 @@ import { YandexGeocoderClient } from '../src/modules/location/clients/yandex-geo
 import { LocationGeocodeResult } from '../src/modules/location/enums/location-geocode-result.enum.js';
 import { locationCoordinatesPending } from '../src/modules/location/rules/location-geocode-query.js';
 import { LocationGeocodingService } from '../src/modules/location/services/location-geocoding.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../src/shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../src/shared/database/fragments/active-business.where.js';
 
 const PAUSE_MS = 200;
 

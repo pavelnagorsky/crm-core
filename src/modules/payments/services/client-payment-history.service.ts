@@ -5,13 +5,13 @@ import {
   brandLocationJoinSql,
   clientHistorySummary,
   historyFilterSql,
-  historyLimitSql,
   historyOrderSql,
   historyRowColumns,
-} from '../../../shared/database/client-history.sql.js';
-import { ClientHistoryPage } from '../../../shared/interfaces/client-history-page.interface.js';
-import { ClientHistoryQuery } from '../../../shared/interfaces/client-history-query.interface.js';
-import { ClientHistorySqlTotal } from '../../../shared/interfaces/client-history-sql-total.interface.js';
+} from '../../../shared/client-history/client-history.sql.js';
+import { paginationSql } from '../../../shared/database/pagination/pagination-sql.js';
+import { ClientHistoryPage } from '../../../shared/client-history/interfaces/client-history-page.interface.js';
+import { ClientHistoryQuery } from '../../../shared/client-history/interfaces/client-history-query.interface.js';
+import { ClientHistorySqlTotal } from '../../../shared/client-history/interfaces/client-history-sql-total.interface.js';
 import { MoneyUtils } from '../../../shared/money/money.utils.js';
 import { PaymentMethod } from '../enums/payment-method.enum.js';
 import { PaymentType } from '../enums/payment-type.enum.js';
@@ -42,7 +42,7 @@ export class ClientPaymentHistoryService {
                "bookingStartAt", "titles"
         FROM payments r
         ${historyOrderSql(query, historyRowColumns('occurredAt'))}
-        ${historyLimitSql(query)}
+        ${paginationSql(query)}
       `),
       this.db.$queryRaw<ClientHistorySqlTotal[]>(Prisma.sql`
         WITH ${payments}

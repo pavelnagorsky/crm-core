@@ -1,7 +1,7 @@
 import { Prisma, ProductUnit } from '@prisma/client';
 import { NotFoundException } from '@nestjs/common';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
-import { PrismaErrorCode } from '../../../shared/database/prisma-error-codes.js';
+import { PrismaErrorCode } from '../../../shared/database/errors/prisma-error-codes.js';
 import { AuditActorRole } from '../../audit/enums/audit-actor-role.enum.js';
 import { ProductPackagingService } from './product-packaging.service.js';
 

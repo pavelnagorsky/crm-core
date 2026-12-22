@@ -4,8 +4,8 @@ import { DatabaseService } from '../../../database/database.service.js';
 import {
   activeBrandSql,
   activeLocationSql,
-} from '../../../shared/database/active-business.sql.js';
-import { CountRow } from '../../../shared/database/interfaces/count-row.interface.js';
+} from '../../../shared/database/fragments/active-business.sql.js';
+import { CountRow } from '../../../shared/database/pagination/interfaces/count-row.interface.js';
 import { PaginatedResult } from '../../../shared/interfaces/paginated-result.interface.js';
 import { AuditHistoryRequestDto } from '../dto/audit-history-request.dto.js';
 import { AuditLogItemDto } from '../dto/audit-log-item.dto.js';

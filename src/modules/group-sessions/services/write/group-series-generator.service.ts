@@ -5,8 +5,8 @@ import {
   LocationFeature,
 } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
-import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
-import { withTransactionRetry } from '../../../../shared/database/transaction-retry.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
+import { withTransactionRetry } from '../../../../shared/database/transactions/transaction-retry.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { SYSTEM_ACTOR } from '../../../domain-events/constants/system-actor.js';
 import { LocationHoursService } from '../../../location/hours/services/location-hours.service.js';

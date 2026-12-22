@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { Location } from '@prisma/client';
-import { ClientHistoryOrderBy } from '../../../../shared/enums/client-history-order-by.enum.js';
+import { ClientHistoryOrderBy } from '../../../../shared/client-history/enums/client-history-order-by.enum.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
-import { ClientHistoryPage } from '../../../../shared/interfaces/client-history-page.interface.js';
-import { ClientHistoryQuery } from '../../../../shared/interfaces/client-history-query.interface.js';
+import { ClientHistoryPage } from '../../../../shared/client-history/interfaces/client-history-page.interface.js';
+import { ClientHistoryQuery } from '../../../../shared/client-history/interfaces/client-history-query.interface.js';
 import { TokenPayloadDto } from '../../../auth/dto/token-payload.dto.js';
 import { ClientBookingHistoryRow } from '../../../bookings/interfaces/client-booking-history-row.interface.js';
 import { ClientBookingHistoryService } from '../../../bookings/services/read/client-booking-history.service.js';

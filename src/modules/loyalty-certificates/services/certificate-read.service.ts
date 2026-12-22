@@ -7,7 +7,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
-import { keysetWhere } from '../../../shared/database/keyset-where.js';
+import { keysetWhere } from '../../../shared/database/pagination/keyset-where.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BrandService } from '../../brand/services/brand.service.js';

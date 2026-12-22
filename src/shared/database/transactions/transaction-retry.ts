@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
-import { PostgresErrorCode } from './postgres-error-codes.js';
-import { PrismaErrorCode } from './prisma-error-codes.js';
+import { PostgresErrorCode } from '../errors/postgres-error-codes.js';
+import { PrismaErrorCode } from '../errors/prisma-error-codes.js';
 
 /** Runs of a transaction at most: the first one and two retries. */
 export const TRANSACTION_ATTEMPTS = 3;

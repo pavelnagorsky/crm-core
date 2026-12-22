@@ -5,7 +5,7 @@ import {
   isPhoneSearchable,
   phoneSearchPatterns,
 } from '../../../shared/phone/phone-search-patterns.js';
-import { stableOrderBy } from '../../../shared/database/stable-order-by.js';
+import { stableOrderBy } from '../../../shared/database/pagination/stable-order-by.js';
 import {
   CERTIFICATE_CODE_ALPHABET,
   CERTIFICATE_CODE_LENGTH,

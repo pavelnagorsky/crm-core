@@ -1,5 +1,5 @@
 import { PayrollPeriodStatus, Prisma } from '@prisma/client';
-import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/active-business.where.js';
+import { ACTIVE_LOCATION_WHERE } from '../../../../shared/database/fragments/active-business.where.js';
 
 /** Periods that reject a new earning on a date inside their range. */
 export const LOCKED_PAYROLL_STATUSES: PayrollPeriodStatus[] = [

@@ -6,7 +6,7 @@ import { CacheDependency } from '../../../shared/cache/cache-dependency.js';
 import {
   ACTIVE_BRAND_WHERE,
   ACTIVE_LOCATION_WHERE,
-} from '../../../shared/database/active-business.where.js';
+} from '../../../shared/database/fragments/active-business.where.js';
 import { OrderDirection } from '../../../shared/enums/order-direction.enum.js';
 import { resolveLocationLocale } from '../../../shared/geo/resolve-location-locale.js';
 import { newLocationFeatures } from '../../location/rules/business-type.rules.js';
