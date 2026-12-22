@@ -133,6 +133,9 @@ Every write transaction takes its locks in this order. It may skip a step, never
    booking writes never lock a sale order. A new booking or order takes its number here, right before its insert:
    the `BOOKING` counter, then `ORDER` (`BrandCounterService.nextForLocation`, one `BrandCounter` row per brand
    and kind). A new row is held by nobody, so a path that creates one never locks an existing order before it.
+   The counter row stays locked until commit and queues every new booking or sale of the brand: reads that do not
+   need the new row go before the counter, history and events before the order sync, and nothing is read back
+   after the insert (`OrderPersistenceService.storeTotals`).
 8. The inventory document, then inventory balances (`InventoryBalanceLockService`, id order).
 9. The other number counters, each right before its insert: `INVENTORY_DOCUMENT` (a posted document, the
    shortfall receipt of a sale), then `CERTIFICATE` and `ABONEMENT` of the sold accounts (`BrandCounterService.next`).

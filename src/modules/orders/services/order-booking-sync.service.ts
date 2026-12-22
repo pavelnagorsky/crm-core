@@ -98,7 +98,7 @@ export class OrderBookingSyncService {
           status: OrderItemStatus.DRAFT,
         },
       });
-    await this.persistence.refreshTotals(tx, booking.locationId, order.id);
+    await this.persistence.storeTotals(tx, booking.locationId, order.id);
     return draftProducts.map((item) => ({
       orderItemId: item.id,
       ...orderItemSnapshot(item),
@@ -123,11 +123,20 @@ export class OrderBookingSyncService {
     });
   }
 
+  /**
+   * A new visit order takes the brand's order number, and the counter row stays locked until
+   * commit: every read that does not need the order comes before it, and the order is not read
+   * back after its writes.
+   */
   private async syncCompletedBooking(
     booking: BookingWithItems,
     actor: AuditActor,
     tx: Prisma.TransactionClient,
-  ): Promise<OrderWithItems> {
+  ): Promise<void> {
+    const bookingLayers = await this.visits.priceAdjustmentsByItem(
+      tx,
+      booking.items.map((item) => item.id),
+    );
     const order = await this.upsertVisitOrder(tx, booking, actor, {
       followEnd: true,
     });
@@ -147,10 +156,6 @@ export class OrderBookingSyncService {
       ]);
     }
 
-    const bookingLayers = await this.visits.priceAdjustmentsByItem(
-      tx,
-      booking.items.map((item) => item.id),
-    );
     const storedLayers = await this.orderLineAdjustments(
       tx,
       [...confirmedByBookingItem.values()].flat().map((row) => row.id),
@@ -209,7 +214,7 @@ export class OrderBookingSyncService {
         data: { status: OrderItemStatus.REVERSED },
       });
 
-    return this.persistence.refreshTotals(tx, booking.locationId, order.id);
+    await this.persistence.storeTotals(tx, booking.locationId, order.id);
   }
 
   /** Stored price layers of order lines by line id, in layer order. */
@@ -437,7 +442,8 @@ export class OrderBookingSyncService {
       booking.locationId,
       BrandCounterKind.ORDER,
     );
-    return tx.order.create({
+    // A new order has no lines yet: nothing to read back.
+    const created = await tx.order.create({
       data: {
         locationId: booking.locationId,
         number,
@@ -448,8 +454,8 @@ export class OrderBookingSyncService {
         createdById: actor.id ?? null,
         createdByName: actor.name,
       },
-      include: orderInclude,
     });
+    return { ...created, items: [] };
   }
 
   private assertActive(status: OrderStatus): void {

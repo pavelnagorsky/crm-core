@@ -356,7 +356,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
     brandMemberships: [],
     locationMemberships: [],
   } as TokenPayloadDto);
-  const committed = { orderChanged: false };
+  const committed = { eventWritten: false };
   const db = {
     booking: {
       findFirst: vi.fn(),
@@ -373,7 +373,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    committed.orderChanged = false;
+    committed.eventWritten = false;
     db.booking.findFirst.mockResolvedValue(
       booking({ status: BookingStatus.CONFIRMED }),
     );
@@ -388,17 +388,17 @@ describe('BookingsFacade.updateStatus transactionality', () => {
             .mockResolvedValue(booking({ status: BookingStatus.COMPLETED })),
         },
         $queryRaw: async () => [{ version: 1 }],
-        orderChanged: committed.orderChanged,
+        eventWritten: committed.eventWritten,
       };
       const result = await callback(tx);
-      committed.orderChanged = tx.orderChanged;
+      committed.eventWritten = tx.eventWritten;
       return result;
     });
-    orders.syncForBooking.mockImplementation(async (tx) => {
-      tx.orderChanged = true;
-      return [];
+    publish.mockImplementation(async (tx) => {
+      tx.eventWritten = true;
+      return 'event-1';
     });
-    publish.mockRejectedValue(new Error('outbox unavailable'));
+    orders.syncForBooking.mockRejectedValue(new Error('order write failed'));
 
     const module = await Test.createTestingModule({
       providers: [
@@ -498,7 +498,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
     lifecycle = module.get(BookingLifecycleService);
   });
 
-  it('rolls back the order sync when the event cannot be published', async () => {
+  it('rolls back the event when the order sync fails', async () => {
     await expect(
       lifecycle.updateStatus(
         await service.findByIdInLocation('biz', 'booking-1'),
@@ -507,10 +507,10 @@ describe('BookingsFacade.updateStatus transactionality', () => {
           status: BookingStatus.COMPLETED,
         },
       ),
-    ).rejects.toThrow('outbox unavailable');
+    ).rejects.toThrow('order write failed');
 
-    expect(orders.syncForBooking).toHaveBeenCalled();
-    expect(committed.orderChanged).toBe(false);
+    expect(publish).toHaveBeenCalled();
+    expect(committed.eventWritten).toBe(false);
   });
 });
 

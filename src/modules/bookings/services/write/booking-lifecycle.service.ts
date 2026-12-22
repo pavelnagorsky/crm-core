@@ -111,7 +111,6 @@ export class BookingLifecycleService {
           },
           include: bookingWithItemsInclude,
         });
-        await this.orders.syncForBooking(tx, result, actor);
         await this.statusSteps.write(tx, bookingId, dto.status, actor);
         await this.events.statusChanged(
           tx,
@@ -121,6 +120,9 @@ export class BookingLifecycleService {
           reversalReason,
           this.optionalReason(dto.payrollNote),
         );
+        // The visit order goes last: a new one takes the brand's order number, whose counter row
+        // stays locked until commit and holds back every other sale of the brand.
+        await this.orders.syncForBooking(tx, result, actor);
         return result;
       }),
     );
@@ -147,7 +149,6 @@ export class BookingLifecycleService {
       },
       include: bookingWithItemsInclude,
     });
-    await this.orders.syncForBooking(tx, result, actor);
     await this.statusSteps.write(
       tx,
       booking.id,
@@ -160,6 +161,8 @@ export class BookingLifecycleService {
       booking.status as BookingStatus,
       actor,
     );
+    // The visit order after the history: a new one locks the brand's order counter until commit.
+    await this.orders.syncForBooking(tx, result, actor);
     this.logger.log(
       `booking status: id=${booking.id} locationId=${booking.locationId} from=${booking.status} to=${BookingStatus.COMPLETED} (payment)`,
     );
@@ -240,7 +243,6 @@ export class BookingLifecycleService {
           where: { id: booking.id },
           include: bookingWithItemsInclude,
         });
-        await this.orders.syncForBooking(tx, updated, actor);
         await this.statusSteps.write(
           tx,
           booking.id,
@@ -253,6 +255,8 @@ export class BookingLifecycleService {
           booking.status as BookingStatus,
           actor,
         );
+        // The visit order after the history: a new one locks the brand's order counter until commit.
+        await this.orders.syncForBooking(tx, updated, actor);
         return true;
       });
     } catch (error) {

@@ -457,7 +457,7 @@ describe('Auto-completion of elapsed visits (cron)', () => {
   });
 
   it('a visit that fails is logged and the others are still completed', async () => {
-    const { service, db, tx, publisher, orders } = setup();
+    const { service, db, tx, orders } = setup();
     const first = due('b1', new Date('2026-10-01T10:00:00Z'));
     const second = due('b2', new Date('2026-10-01T11:00:00Z'));
     const third = due('b3', new Date('2026-10-01T12:00:00Z'));
@@ -476,7 +476,8 @@ describe('Auto-completion of elapsed visits (cron)', () => {
     await expect(service.completeElapsed(now)).resolves.toBe(2);
 
     expect(db.$transaction).toHaveBeenCalledTimes(3);
-    expect(publisher.publish).toHaveBeenCalledTimes(2);
+    // The order goes last: the failed visit wrote its event, which its transaction rolls back.
+    expect(orders.syncForBooking).toHaveBeenCalledTimes(3);
     expect(logged).toHaveBeenCalledOnce();
     expect(logged.mock.calls[0][0]).toContain('bookingId=b2');
     logged.mockRestore();

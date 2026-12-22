@@ -30,6 +30,28 @@ import { orderProductsNet } from '../rules/order-payment-due.rules.js';
 
 const ORDER_STATUSES = [OrderStatus.ACTIVE, OrderStatus.VOIDED];
 
+/** The money fields of a line and of a return line that the order totals sum. */
+const TOTALS_MONEY_SELECT = {
+  quantity: true,
+  listUnitPrice: true,
+  customUnitPrice: true,
+  unitPrice: true,
+  lineSubtotal: true,
+  discountTotal: true,
+  lineTotal: true,
+} satisfies Prisma.OrderItemSelect & Prisma.OrderReturnItemSelect;
+
+type TotalsMoney = Pick<
+  Prisma.OrderItemGetPayload<object>,
+  keyof typeof TOTALS_MONEY_SELECT
+>;
+
+/** A line as the totals read it: an order line, or the order as a caller already has it. */
+type OrderTotalsLine = TotalsMoney & {
+  status: OrderItemStatus;
+  returnItems: (TotalsMoney & { return: { status: OrderReturnStatus } })[];
+};
+
 @Injectable()
 export class OrderPersistenceService {
   constructor(
@@ -241,7 +263,7 @@ export class OrderPersistenceService {
 
   /**
    * Stores the totals of the order lines and returns the order. `options.order`: the order
-   * as the caller already has it after its writes, so it is not read again.
+   * as the caller already has it after its writes, so its lines are not read again.
    */
   async refreshTotals(
     tx: Prisma.TransactionClient,
@@ -249,10 +271,66 @@ export class OrderPersistenceService {
     orderId: string,
     options: { incrementVersion?: boolean; order?: OrderWithItems } = {},
   ): Promise<OrderWithItems> {
-    const order =
-      options.order ?? (await this.findInTransaction(tx, locationId, orderId));
+    const lines =
+      options.order?.items ?? (await this.totalsLines(tx, locationId, orderId));
+    return tx.order.update({
+      where: { id: orderId },
+      data: this.totalsData(lines, options.incrementVersion),
+      include: orderInclude,
+    });
+  }
+
+  /**
+   * Stores the totals of the order lines when the caller does not need the order back: only the
+   * money of the lines is read, and nothing after the write.
+   */
+  async storeTotals(
+    tx: Prisma.TransactionClient,
+    locationId: string,
+    orderId: string,
+  ): Promise<void> {
+    await tx.order.update({
+      where: { id: orderId },
+      data: this.totalsData(await this.totalsLines(tx, locationId, orderId)),
+      select: { id: true },
+    });
+  }
+
+  /** The money of the order lines and their posted returns, what the totals are made of. */
+  private async totalsLines(
+    tx: Prisma.TransactionClient,
+    locationId: string,
+    orderId: string,
+  ): Promise<OrderTotalsLine[]> {
+    const order = await tx.order.findFirst({
+      where: { location: ACTIVE_LOCATION_WHERE, id: orderId, locationId },
+      select: {
+        items: {
+          where: { status: { not: OrderItemStatus.REVERSED } },
+          select: {
+            ...TOTALS_MONEY_SELECT,
+            status: true,
+            returnItems: {
+              where: { return: { status: OrderReturnStatus.POSTED } },
+              select: {
+                ...TOTALS_MONEY_SELECT,
+                return: { select: { status: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    return order.items;
+  }
+
+  private totalsData(
+    lines: readonly OrderTotalsLine[],
+    incrementVersion = true,
+  ): Prisma.OrderUpdateInput {
     const totals = this.compute.totals(
-      order.items.flatMap((item) => {
+      lines.flatMap((item) => {
         if (item.status === OrderItemStatus.REVERSED) return [];
         const saleLine = {
           listUnitPrice: item.listUnitPrice,
@@ -282,16 +360,10 @@ export class OrderPersistenceService {
         return [saleLine, ...returnLines];
       }),
     );
-    return tx.order.update({
-      where: { id: orderId },
-      data: {
-        ...totals,
-        ...(options.incrementVersion === false
-          ? {}
-          : { version: { increment: 1 } }),
-      },
-      include: orderInclude,
-    });
+    return {
+      ...totals,
+      ...(incrementVersion ? { version: { increment: 1 } } : {}),
+    };
   }
 
   /** Cost snapshots of confirmed product lines, in one statement. */
