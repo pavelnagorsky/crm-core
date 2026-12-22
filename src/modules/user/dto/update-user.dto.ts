@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { IsOptionalPhone } from '../../../shared/decorators/is-phone.decorator.js';
 
 export class UpdateUserDto {
@@ -17,9 +17,4 @@ export class UpdateUserDto {
 
   @IsOptionalPhone()
   phone?: string;
-
-  @ApiPropertyOptional({ type: String })
-  @IsOptional()
-  @IsEmail()
-  email?: string;
 }
