@@ -29,7 +29,7 @@ import { toolError, toolText } from '../../utils/tool-result.js';
 import { minutesRangeText, shortWeekdayDayText } from './day-words.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
-import { sectionPermissions } from '../../utils/tool-sections.js';
+import { sectionPermissions } from '../../utils/tool-access.js';
 
 const input = z.object({
   location_id: locationIdInput,

@@ -20,7 +20,8 @@ import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolError, toolText } from '../../utils/tool-result.js';
-import { actionPermissions } from '../../utils/tool-sections.js';
+import { actionPermissions } from '../../utils/tool-access.js';
+import { ClientNotificationsFacade } from '../../../client-notifications/client-notifications.facade.js';
 import { BookingActionSupport } from './booking-action-support.js';
 
 const input = z.object({
@@ -48,15 +49,16 @@ export class ConfirmBookingTool implements AssistantTool<Input> {
     private readonly bookings: BookingsFacade,
     private readonly access: BookingAccessService,
     private readonly support: BookingActionSupport,
+    private readonly notices: ClientNotificationsFacade,
   ) {}
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
     const location = ctx.location;
     if (!location)
       return toolError(TOOL_TEXT.locationRequired, 'LOCATION_REQUIRED');
-    const found = await this.support.find(location, input.booking_id);
-    if (found.version !== input.version)
-      return this.support.stale(location, found.id, ctx.now);
+    const shown = await this.support.findShown(location, input, ctx.now);
+    if ('refusal' in shown) return shown.refusal;
+    const found = shown.booking;
     if (found.status === BookingStatus.CONFIRMED)
       return toolText([
         `Запись уже подтверждена: ${this.support.line(found, location, ctx.now)}`,
@@ -90,18 +92,9 @@ export class ConfirmBookingTool implements AssistantTool<Input> {
       booking,
       location,
       ctx.now,
-      this.noticeText(booking, ctx.now),
+      this.notices.confirmationIsTold(current.status, booking, ctx.now)
+        ? 'Клиент получит подтверждение: письмо или SMS, как настроено в филиале.'
+        : 'Клиенту уведомление не уйдёт.',
     );
-  }
-
-  /**
-   * A confirmed request is told to the client by the CONFIRMED email and the REQUEST_CONFIRMED SMS, each when the location
-   * sends it, for a visit still ahead.
-   */
-  private noticeText(booking: BookingWithItems, now: Date): string {
-    const reachable = Boolean(booking.clientEmail || booking.clientPhone);
-    return booking.startAt > now && reachable
-      ? 'Клиент получит подтверждение: письмо или SMS, как настроено в филиале.'
-      : 'Клиенту уведомление не уйдёт.';
   }
 }

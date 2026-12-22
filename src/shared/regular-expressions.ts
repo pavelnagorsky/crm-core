@@ -26,7 +26,7 @@ const regularExpressions = {
   timeOrDayEnd: /^(?:([01]\d|2[0-3]):[0-5]\d|24:00)$/,
   // Local datetime without any timezone offset or Z — e.g. 2026-09-20T10:00:00
   localDateTime: /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/,
-  // Local datetime to the minute, as AI agent tools give and take it — e.g. 2026-09-20T10:00
+  // Local datetime to the minute, as AI agent tools give and take it - e.g. 2026-09-20T10:00
   localDateTimeMinutes: /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/,
   // Calendar day before a real-date check — e.g. 2026-10-01
   calendarDate: /^\d{4}-\d{2}-\d{2}$/,

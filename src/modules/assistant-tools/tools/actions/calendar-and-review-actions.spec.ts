@@ -3,10 +3,14 @@ import {
   ReviewStatus,
   StaffStatus,
 } from '@prisma/client';
+import { HttpStatus } from '@nestjs/common';
+import { AppException } from '../../../../shared/exceptions/app.exception.js';
+import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { testLinks } from '../../testing/test-links.js';
+import { ACTIONS_ERROR_MESSAGES } from './actions-error-messages.js';
 import { BlockTimeTool } from './block-time.tool.js';
 import { ReplyToReviewTool } from './reply-to-review.tool.js';
-import { StaffBlocks } from './staff-blocks.js';
+import { ClosedTime } from '../../services/closed-time.service.js';
 import { UnblockTimeTool } from './unblock-time.tool.js';
 import {
   LOCATION_ID,
@@ -35,11 +39,16 @@ function block(overrides: Record<string, unknown> = {}) {
 function setup(
   events: object[] = [],
   conflicts = { items: [], total: 0, sessionTotal: 0 },
+  endDateTime = new Date('2026-12-23T12:00:00.000Z'),
 ) {
   const calendar = {
     create: vi.fn(async () => [{ id: BLOCK_ID }]),
     delete: vi.fn(async () => undefined),
-    findInLocation: vi.fn(async () => ({ id: BLOCK_ID, staffId: STAFF_ID })),
+    findInLocation: vi.fn(async () => ({
+      id: BLOCK_ID,
+      staffId: STAFF_ID,
+      endDateTime,
+    })),
   };
   const calendarView = {
     getCalendar: vi.fn(async () => ({ events })),
@@ -54,7 +63,11 @@ function setup(
       { id: STAFF_ID, name: 'Мария', status: StaffStatus.ACTIVE },
     ]),
   };
-  const blocks = new StaffBlocks(calendarView as never, staff as never);
+  const blocks = new ClosedTime(
+    calendarView as never,
+    calendar as never,
+    staff as never,
+  );
   return {
     calendar,
     calendarView,
@@ -215,6 +228,23 @@ describe('unblock_time', () => {
     expect(calendar.delete).not.toHaveBeenCalled();
   });
 
+  it('leaves a block over several days to the cabinet, on any of its days', async () => {
+    const { unblockTime, calendar } = setup(
+      [block({ date: '2026-12-22', startTime: '10:00', endTime: '18:00' })],
+      undefined,
+      new Date('2026-12-25T15:00:00.000Z'),
+    );
+    const result = await unblockTime.run(
+      unblockTime.input.parse(opening),
+      writeContext(),
+    );
+    expect(result.errorCode).toBe('BLOCK_SPANS_DAYS');
+    expect(result.text).toContain(
+      'с 22 декабря 10:00 до 25 декабря 18:00 «Обед»',
+    );
+    expect(calendar.delete).not.toHaveBeenCalled();
+  });
+
   it('refuses a day the block does not close', async () => {
     const { unblockTime, calendar } = setup([]);
     const result = await unblockTime.run(
@@ -232,12 +262,14 @@ describe('reply_to_review', () => {
     status: ReviewStatus = ReviewStatus.PUBLISHED,
   ) {
     const facade = {
-      findById: vi.fn(async () => ({ id: REVIEW_ID, replyText, status })),
-      saveReply: vi.fn(async (_l: string, _i: string, text: string) => ({
-        id: REVIEW_ID,
-        replyText: text,
-        status,
-      })),
+      saveFirstReply: vi.fn(async (_l: string, _i: string, text: string) => {
+        if (replyText !== null && replyText !== text)
+          throw new AppException(
+            ErrorCode.REVIEW_ALREADY_REPLIED,
+            HttpStatus.CONFLICT,
+          );
+        return { id: REVIEW_ID, replyText: text, status };
+      }),
     };
     return {
       facade,
@@ -254,7 +286,7 @@ describe('reply_to_review', () => {
       }),
       writeContext(),
     );
-    expect(facade.saveReply).toHaveBeenCalledWith(
+    expect(facade.saveFirstReply).toHaveBeenCalledWith(
       LOCATION_ID,
       REVIEW_ID,
       'Спасибо, ждём вас снова.',
@@ -266,18 +298,26 @@ describe('reply_to_review', () => {
     expect(result.text).toContain('на странице онлайн-записи');
   });
 
-  it('keeps a reply that is already there', async () => {
-    const { facade, tool } = reviews('Спасибо!');
+  it('leaves another reply to the domain refusal, never replaces it', async () => {
+    const { tool } = reviews('Спасибо!');
+    await expect(
+      tool.run(
+        tool.input.parse({ review_id: REVIEW_ID, text: 'Другой ответ' }),
+        writeContext(),
+      ),
+    ).rejects.toMatchObject({ errorCode: 'REVIEW_ALREADY_REPLIED' });
+    expect(ACTIONS_ERROR_MESSAGES.REVIEW_ALREADY_REPLIED).toContain(
+      'Он не заменён',
+    );
+  });
+
+  it('answers a retry of the same reply as saved', async () => {
+    const { tool } = reviews('Спасибо!');
     const result = await tool.run(
-      tool.input.parse({ review_id: REVIEW_ID, text: 'Другой ответ' }),
+      tool.input.parse({ review_id: REVIEW_ID, text: 'Спасибо!' }),
       writeContext(),
     );
-    expect(result).toMatchObject({
-      isError: true,
-      errorCode: 'REVIEW_ALREADY_REPLIED',
-    });
-    expect(result.text).toContain('«Спасибо!»');
-    expect(facade.saveReply).not.toHaveBeenCalled();
+    expect(result.text).toContain('Ответ сохранён: «Спасибо!».');
   });
 
   it('says a reply to a hidden review stays in the cabinet', async () => {

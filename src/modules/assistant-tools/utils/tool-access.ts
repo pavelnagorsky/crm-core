@@ -6,7 +6,7 @@ import { TOOL_ACTIONS } from '../constants/tool-actions.js';
 import { TOOL_SECTIONS } from '../constants/tool-sections.js';
 import { AiAction } from '../enums/ai-action.enum.js';
 import { AiSection } from '../enums/ai-section.enum.js';
-import { SectionReach } from '../enums/section-reach.enum.js';
+import { AccessReach } from '../enums/access-reach.enum.js';
 import { ToolAccessRow } from '../interfaces/tool-access-row.interface.js';
 
 /** All of a row or one's own part is enough: `AssistantTool.permissions` of its tools. */
@@ -27,14 +27,14 @@ export function actionPermissions(action: AiAction): PermissionRequirement[] {
 }
 
 /** What the access covers of a section or an action in the scope: all of it, its own part, or nothing. */
-export function sectionReach(
+export function accessReach(
   user: TokenPayloadDto,
   row: ToolAccessRow,
   scope: PermissionScopeIds,
-): SectionReach | undefined {
+): AccessReach | undefined {
   if (hasRequiredPermissions(user, [[...row.full]], scope))
-    return SectionReach.FULL;
+    return AccessReach.FULL;
   if (row.own && hasRequiredPermissions(user, [[...row.own]], scope))
-    return SectionReach.OWN;
+    return AccessReach.OWN;
   return undefined;
 }

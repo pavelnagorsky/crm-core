@@ -10,6 +10,8 @@ export const TOOL_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   ...OPERATIONS_ERROR_MESSAGES,
   ...INSIGHTS_ERROR_MESSAGES,
   ...ACTIONS_ERROR_MESSAGES,
+  VALIDATION_ERROR:
+    'Неверные параметры: Klendo их не принял. Проверьте значения по описанию инструмента и повторите.',
   LOCATION_FEATURE_DISABLED:
     'В этом филиале раздел выключен. Включить его можно в настройках филиала.',
 };

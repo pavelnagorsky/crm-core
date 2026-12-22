@@ -15,9 +15,13 @@ export const ACTIONS_ERROR_MESSAGES: Readonly<Record<string, string>> = {
     'У этой записи несколько сотрудников на одном этапе: сменить их можно в кабинете Klendo.',
   BOOKING_CONCURRENT_UPDATE:
     'Запись изменилась после того, как вы её видели. Ничего не изменено. Возьмите свежую строку из list_bookings.',
+  BOOKING_GROUP_PARTICIPANT_LOCKED:
+    'Запись на групповое занятие не переносится: время и сотрудник берутся из занятия. Отмените её и запишите клиента на другое занятие.',
   GROUP_SESSION_FULL:
     'На занятии нет свободных мест. Ничего не изменено. Другие занятия - в find_free_slots.',
   GROUP_SESSION_CLOSED:
     'Запись на это занятие закрыта. Другие занятия - в find_free_slots.',
   REVIEW_NOT_FOUND: 'Такого отзыва нет. Возьмите review_id из list_reviews.',
+  REVIEW_ALREADY_REPLIED:
+    'У отзыва уже есть другой ответ. Он не заменён: изменить ответ можно в кабинете Klendo. Текущий ответ - в list_reviews.',
 };

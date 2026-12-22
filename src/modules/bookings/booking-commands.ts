@@ -110,6 +110,20 @@ export class BookingCommands {
       canAdjustStock: false,
     },
   ): Promise<BookingWithItems> {
+    return (await this.createManualOutcome(locationId, dto, actor, options))
+      .booking;
+  }
+
+  /**
+   * `createManual` that also says whether this call made the booking: `created` is false for a repeat of the
+   * same idempotency key, also one that waited on the lock while the first call wrote it.
+   */
+  async createManualOutcome(
+    locationId: string,
+    dto: ManualCreateBookingDto,
+    actor: AuditActor,
+    options: ManualCreateOptions,
+  ): Promise<{ booking: BookingWithItems; created: boolean }> {
     if (dto.anonymous === true && dto.clientId)
       throw new AppException(
         ErrorCode.BOOKING_CLIENT_CONFLICT,
@@ -124,7 +138,7 @@ export class BookingCommands {
     const replay = request
       ? await this.store.findReplay(locationId, request)
       : null;
-    if (replay) return replay;
+    if (replay) return { booking: replay, created: false };
     // A new booking has no payment to replace.
     const planned = await this.bookingPayment.plan(
       locationId,
@@ -166,7 +180,7 @@ export class BookingCommands {
       this.logger.log(
         `booking created (manual): id=${booking.id} locationId=${locationId} channel=${booking.channel} items=${booking.items.length} bundleId=${booking.bundleId ?? '-'} actor=${actor.name}`,
       );
-    return booking;
+    return { booking, created };
   }
 
   /**

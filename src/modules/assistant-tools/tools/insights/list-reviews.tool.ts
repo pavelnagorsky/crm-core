@@ -6,11 +6,11 @@ import { ReviewSearchOrderBy } from '../../../reviews/enums/review-search-order-
 import { ReviewWithVisit } from '../../../reviews/interfaces/review-with-visit.interface.js';
 import { ReviewsFacade } from '../../../reviews/reviews.facade.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
-import regularExpressions from '../../../../shared/regular-expressions.js';
 import { TOOL_PAGE_SIZE } from '../../constants/tool-limits.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
 import { clientText } from '../../format/client-text.js';
+import { flatText } from '../../format/flat-text.js';
 import { dayText } from '../../format/date-text.js';
 import { idTail } from '../../format/id-tail.js';
 import { pageText } from '../../format/page-text.js';
@@ -21,7 +21,7 @@ import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolText } from '../../utils/tool-result.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
-import { sectionPermissions } from '../../utils/tool-sections.js';
+import { sectionPermissions } from '../../utils/tool-access.js';
 import { validateDto } from '../../../../shared/validation/validate-dto.js';
 
 const input = z.object({
@@ -102,7 +102,7 @@ export class ListReviewsTool implements AssistantTool<Input> {
     ].filter(Boolean);
     const text = review.text.trim() ? clientText(review.text) : 'без текста';
     const reply = review.replyText
-      ? `Ответ салона: «${review.replyText.replace(regularExpressions.whitespaceRun, ' ').trim()}».`
+      ? `Ответ салона: «${flatText(review.replyText)}».`
       : 'Без ответа.';
     return `${facts.join(', ')}: ${text}. ${reply} ${idTail({ review_id: review.id })}`;
   }

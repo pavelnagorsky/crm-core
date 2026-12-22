@@ -2,6 +2,7 @@ import { DynamicModule, ForwardReference, Type } from '@nestjs/common';
 import { BookingsModule } from '../../../bookings/bookings.module.js';
 import { BrandModule } from '../../../brand/brand.module.js';
 import { CalendarApiModule } from '../../../calendar/api/calendar-api.module.js';
+import { CalendarModule } from '../../../calendar/calendar.module.js';
 import { GroupSessionsModule } from '../../../group-sessions/group-sessions.module.js';
 import { OccupancyModule } from '../../../occupancy/occupancy.module.js';
 import { OverviewModule } from '../../../overview/overview.module.js';
@@ -22,6 +23,7 @@ export const OPERATIONS_TOOL_IMPORTS: (
   BrandModule,
   BookingsModule,
   CalendarApiModule,
+  CalendarModule,
   GroupSessionsModule,
   OccupancyModule,
   OverviewModule,

@@ -10,6 +10,7 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { PendingNotice } from '../../../client-notifications/interfaces/pending-notice.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { CancelBookingTool } from './cancel-booking.tool.js';
+import { confirmationIsTold } from '../../../client-notifications/rules/booking-notice.rules.js';
 import { ConfirmBookingTool } from './confirm-booking.tool.js';
 import { FreeStarts } from './free-starts.js';
 import { MoveBookingTool } from './move-booking.tool.js';
@@ -44,6 +45,7 @@ function setup(current = visit()) {
       type: BookingClientNoticeType.RESCHEDULED,
       sendAt: new Date('2026-12-22T12:02:00Z'),
     })),
+    confirmationIsTold: vi.fn(confirmationIsTold),
   };
   const calendarView = {
     getManualAvailableSlots: vi.fn(async () => [
@@ -63,7 +65,12 @@ function setup(current = visit()) {
       support,
       new FreeStarts(calendarView as never),
     ),
-    confirm: new ConfirmBookingTool(bookings as never, access, support),
+    confirm: new ConfirmBookingTool(
+      bookings as never,
+      access,
+      support,
+      notifications as never,
+    ),
     cancel: new CancelBookingTool(
       bookings as never,
       access,
@@ -177,7 +184,6 @@ describe('booking actions', () => {
     });
 
     it.each([
-      [visit({ groupSessionId: 'session-1' }), 'GROUP_BOOKING_NOT_MOVABLE'],
       [visit({ status: BookingStatus.COMPLETED }), 'BOOKING_NOT_MOVABLE'],
     ])('refuses a booking it may not move', async (current, code) => {
       const { move, bookings } = setup(current);

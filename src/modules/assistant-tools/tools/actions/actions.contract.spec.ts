@@ -12,13 +12,16 @@ import { clientNoticeText } from '../../format/client-notice-text.js';
 import { testLinks } from '../../testing/test-links.js';
 import { BlockTimeTool } from './block-time.tool.js';
 import { CancelBookingTool } from './cancel-booking.tool.js';
+import { confirmationIsTold } from '../../../client-notifications/rules/booking-notice.rules.js';
+import { ManualCreateBookingDto } from '../../../bookings/dto/manual-create-booking.dto.js';
+import { validateDto } from '../../../../shared/validation/validate-dto.js';
 import { ConfirmBookingTool } from './confirm-booking.tool.js';
 import { CreateBookingRefusals } from './create-booking-refusals.js';
 import { CreateBookingTool } from './create-booking.tool.js';
 import { FreeStarts } from './free-starts.js';
 import { MoveBookingTool } from './move-booking.tool.js';
 import { ReplyToReviewTool } from './reply-to-review.tool.js';
-import { StaffBlocks } from './staff-blocks.js';
+import { ClosedTime } from '../../services/closed-time.service.js';
 import { UnblockTimeTool } from './unblock-time.tool.js';
 import {
   BOOKING_ID,
@@ -61,10 +64,14 @@ function bookingSetup(current = visit()) {
       cancelledAt: new Date('2026-12-22T12:00:00Z'),
     })),
   };
-  const commands = { createManual: vi.fn(async () => created) };
+  const commands = {
+    createManual: vi.fn(async () => created),
+    createManualOutcome: vi.fn(async () => ({ booking: created, created: true })),
+  };
   const notifications = {
     knownBooking: vi.fn(async () => ({ status: BookingStatus.CONFIRMED })),
     expectedNotice: vi.fn(async () => NOTICE),
+    confirmationIsTold: vi.fn(confirmationIsTold),
   };
   const access = bookingAccess();
   const support = actionSupport(facade);
@@ -104,7 +111,12 @@ function bookingSetup(current = visit()) {
       support,
       new FreeStarts({} as never),
     ),
-    confirm: new ConfirmBookingTool(facade as never, access, support),
+    confirm: new ConfirmBookingTool(
+      facade as never,
+      access,
+      support,
+      notifications as never,
+    ),
     cancel: new CancelBookingTool(
       facade as never,
       access,
@@ -137,18 +149,35 @@ describe('actions: route and tool contract', () => {
         ctx,
       )
     ).text;
-    const [, dto] = commands.createManual.mock.calls[0] as unknown as [
-      string,
-      never,
+    // The booking dialog sends the same visit with its own idempotency key.
+    const route = await controller.createManual(
+      LOCATION_ID,
+      validateDto(ManualCreateBookingDto, {
+        serviceIds: [SERVICE_ID],
+        startAt: '2026-12-23T13:00:00',
+        preferredStaffIds: [STAFF_ID],
+        expectedTotal: '50.00',
+        clientId: CLIENT_ID,
+        notifyClient: true,
+        idempotencyKey: '7f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b',
+      }),
+      ctx.user,
+    );
+    const [tool] = commands.createManualOutcome.mock.calls as unknown as [
+      unknown[],
     ];
-    const route = await controller.createManual(LOCATION_ID, dto, ctx.user);
+    const [cabinet] = commands.createManual.mock.calls as unknown as [
+      unknown[],
+    ];
+    const withoutKey = (dto: unknown) => ({
+      ...(dto as object),
+      idempotencyKey: undefined,
+    });
+    expect(tool[0]).toBe(cabinet[0]);
+    expect(withoutKey(tool[1])).toEqual(withoutKey(cabinet[1]));
+    expect(tool[2]).toEqual(cabinet[2]);
     // The price and stock flags only act on custom prices and products, which a tool never sends: a tool passes them
     // off, as the plan fixes.
-    const [tool, cabinet] = commands.createManual.mock.calls as unknown as [
-      unknown[],
-      unknown[],
-    ];
-    expect(tool.slice(0, 3)).toEqual(cabinet.slice(0, 3));
     expect(tool[3]).toEqual({
       ownStaffId: (cabinet[3] as { ownStaffId?: string }).ownStaffId,
       canOverridePrice: false,
@@ -186,7 +215,7 @@ describe('actions: route and tool contract', () => {
   });
 
   it('confirm_booking = PATCH bookings/:id/status', async () => {
-    const { confirm, controller, facade } = bookingSetup(
+    const { confirm, controller, facade, notifications } = bookingSetup(
       visit({ status: BookingStatus.PENDING }),
     );
     const text = (
@@ -203,6 +232,15 @@ describe('actions: route and tool contract', () => {
     );
     sameCalls(facade.updateStatus);
     expect(text).toContain(`version=${route.responseValue!.version}`);
+    // The route tells the client through BookingEventsSubscriber by this rule; the tool answers by the same one.
+    expect(notifications.confirmationIsTold).toHaveBeenCalledWith(
+      BookingStatus.PENDING,
+      expect.objectContaining({ status: BookingStatus.CONFIRMED }),
+      NOW,
+    );
+    expect(text).toContain(
+      'Клиент получит подтверждение: письмо или SMS, как настроено в филиале.',
+    );
   });
 
   it('cancel_booking = POST bookings/:id/cancel', async () => {
@@ -245,6 +283,7 @@ describe('actions: route and tool contract', () => {
         findInLocation: vi.fn(async () => ({
           id: BLOCK_ID,
           staffId: STAFF_ID,
+          endDateTime: new Date('2026-12-23T12:00:00Z'),
         })),
       };
       const calendarView = {
@@ -262,7 +301,11 @@ describe('actions: route and tool contract', () => {
           { id: STAFF_ID, name: 'Мария', status: StaffStatus.ACTIVE },
         ]),
       };
-      const blocks = new StaffBlocks(calendarView as never, staff as never);
+      const blocks = new ClosedTime(
+        calendarView as never,
+        calendar as never,
+        staff as never,
+      );
       return {
         calendar,
         controller: new CalendarController(
@@ -332,7 +375,8 @@ describe('actions: route and tool contract', () => {
     });
   });
 
-  it('reply_to_review = PUT reviews/:id/reply', async () => {
+  // The route replaces a reply, the tool writes only the first: the same arguments reach moderation.
+  it('reply_to_review = PUT reviews/:id/reply on a review without a reply', async () => {
     const review = {
       id: REVIEW_ID,
       locationId: LOCATION_ID,
@@ -345,8 +389,8 @@ describe('actions: route and tool contract', () => {
       reviewedAt: NOW,
     };
     const moderation = {
-      findById: vi.fn(async () => review),
       saveReply: vi.fn(async () => ({ ...review, replyText: 'Спасибо' })),
+      saveFirstReply: vi.fn(async () => ({ ...review, replyText: 'Спасибо' })),
     };
     const tool = new ReplyToReviewTool(
       new ReviewsFacade(
@@ -368,6 +412,8 @@ describe('actions: route and tool contract', () => {
       { text: 'Спасибо' },
       ctx.user,
     );
-    sameCalls(moderation.saveReply);
+    expect(moderation.saveFirstReply.mock.calls).toEqual(
+      moderation.saveReply.mock.calls,
+    );
   });
 });

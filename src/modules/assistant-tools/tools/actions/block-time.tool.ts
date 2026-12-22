@@ -20,9 +20,9 @@ import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { toolError, toolText } from '../../utils/tool-result.js';
-import { actionPermissions } from '../../utils/tool-sections.js';
-import { blockLine } from '../operations/block-line.js';
-import { StaffBlocks } from './staff-blocks.js';
+import { actionPermissions } from '../../utils/tool-access.js';
+import { closedTimeLine, spansDays } from '../../format/closed-time-text.js';
+import { ClosedTime } from '../../services/closed-time.service.js';
 
 const input = z
   .object({
@@ -75,7 +75,7 @@ const NAMED_VISITS = 5;
 export class BlockTimeTool implements AssistantTool<Input> {
   readonly name = 'block_time';
   readonly description =
-    'Close time of one staff member on one day so nobody books it: a break, training, a day off part. A time with bookings inside is not closed unless keep_bookings=true; the bookings then stay. The same block already there is returned, not doubled. Ask the person before calling.';
+    'Close time of one staff member on one day so nobody books it: a break, training, a day off part. Up to the end of the day is end_at at 23:59. A time with bookings inside is not closed unless keep_bookings=true; the bookings then stay. The same block already there is returned, not doubled. Ask the person before calling.';
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.WRITE;
@@ -84,7 +84,7 @@ export class BlockTimeTool implements AssistantTool<Input> {
   constructor(
     private readonly calendar: CalendarFacade,
     private readonly calendarView: CalendarViewFacade,
-    private readonly blocks: StaffBlocks,
+    private readonly closedTime: ClosedTime,
     private readonly links: CabinetLinks,
   ) {}
 
@@ -92,7 +92,7 @@ export class BlockTimeTool implements AssistantTool<Input> {
     const location = ctx.location;
     if (!location)
       return toolError(TOOL_TEXT.locationRequired, 'LOCATION_REQUIRED');
-    const member = await this.blocks.member(location, input.staff_id);
+    const member = await this.closedTime.member(location, input.staff_id);
     if (!member)
       return toolError(
         'Такого сотрудника нет в филиале. Возьмите staff_id из list_staff.',
@@ -102,17 +102,22 @@ export class BlockTimeTool implements AssistantTool<Input> {
     const endTime = input.end_at.split('T')[1];
     const when = `${member.name}, ${calendarDayText(day, location.timezone, ctx.now)}, ${startTime}-${endTime}`;
 
-    const same = (await this.blocks.ofDay(location, member.id, day)).find(
-      (block) => block.startTime === startTime && block.endTime === endTime,
+    const same = (
+      await this.closedTime.ofStaffDay(location, member.id, day)
+    ).find(
+      (closed) =>
+        !spansDays(closed) &&
+        closed.block.startTime === startTime &&
+        closed.block.endTime === endTime,
     );
     if (same)
       return toolText(
         [
           `Это время уже закрыто: ${when}.`,
-          blockLine(same),
+          closedTimeLine(same, day, location.timezone, ctx.now),
           this.links.check(this.links.calendar(location.id, day)),
         ],
-        { targetId: same.entityId ?? undefined },
+        { targetId: same.block.entityId ?? undefined },
       );
 
     const block = {

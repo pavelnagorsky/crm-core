@@ -38,7 +38,7 @@ import {
 } from './mailing-audience-input.js';
 import { countText, countWord } from './report-text.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
-import { sectionPermissions } from '../../utils/tool-sections.js';
+import { sectionPermissions } from '../../utils/tool-access.js';
 
 /** Pages of find_clients a connection may read a day: a search, never a dump of the base. */
 const FIND_CLIENTS_DAILY_PAGES = 50;

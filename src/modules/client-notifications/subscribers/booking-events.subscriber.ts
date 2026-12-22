@@ -26,6 +26,7 @@ import {
   NOTICE_ACTIVE_STATUSES,
 } from '../constants/client-notification-events.constants.js';
 import { NoticeBooking } from '../interfaces/notice-booking.interface.js';
+import { confirmationIsTold } from '../rules/booking-notice.rules.js';
 import { knownFrom } from '../rules/known-booking.rules.js';
 import { BookingEmailService } from '../services/booking-email.service.js';
 import { BookingNoticeService } from '../services/booking-notice.service.js';
@@ -117,7 +118,7 @@ export class BookingEventsSubscriber {
   async onConfirmed(event: Message<typeof BookingConfirmed>): Promise<void> {
     if (event.data.before.status !== BookingStatus.PENDING) return;
     await this.handle(event, event.data.bookingId, async (booking, tx) => {
-      if (booking.status !== BookingStatus.CONFIRMED || !isAhead(booking))
+      if (!confirmationIsTold(event.data.before.status, booking, new Date()))
         return;
       await this.emails.queueStatus(tx, booking, 'CONFIRMED');
       await this.sms.queueEvent(tx, booking, SmsMessageKind.REQUEST_CONFIRMED);

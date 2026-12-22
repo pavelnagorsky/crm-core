@@ -21,7 +21,7 @@ import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolError } from '../../utils/tool-result.js';
-import { actionPermissions } from '../../utils/tool-sections.js';
+import { actionPermissions } from '../../utils/tool-access.js';
 import { BookingActionSupport } from './booking-action-support.js';
 
 const input = z.object({
@@ -76,9 +76,9 @@ export class CancelBookingTool implements AssistantTool<Input> {
     const location = ctx.location;
     if (!location)
       return toolError(TOOL_TEXT.locationRequired, 'LOCATION_REQUIRED');
-    const found = await this.support.find(location, input.booking_id);
-    if (found.version !== input.version)
-      return this.support.stale(location, found.id, ctx.now);
+    const shown = await this.support.findShown(location, input, ctx.now);
+    if ('refusal' in shown) return shown.refusal;
+    const found = shown.booking;
     if (found.status === BookingStatus.COMPLETED)
       return toolError(
         'Завершённый визит не отменяется: это возврат денег. Его делают в кабинете Klendo.',

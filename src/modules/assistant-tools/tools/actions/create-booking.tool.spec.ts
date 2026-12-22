@@ -8,7 +8,6 @@ import { FreeStarts } from './free-starts.js';
 import {
   CLIENT_ID,
   LOCATION_ID,
-  NOW,
   SERVICE_ID,
   STAFF_ID,
   actionSupport,
@@ -28,8 +27,10 @@ const base = {
   notify_client: true,
 };
 
-function setup(created = visit({ createdAt: new Date(NOW.getTime() + 50) })) {
-  const commands = { createManual: vi.fn(async () => created) };
+function setup(booking = visit(), created = true) {
+  const commands = {
+    createManualOutcome: vi.fn(async () => ({ booking, created })),
+  };
   const notifications = {
     expectedNotice: vi.fn(async () => ({
       type: BookingClientNoticeType.CREATED,
@@ -60,7 +61,7 @@ describe('CreateBookingTool', () => {
   it('sends the dialog request with the staff and total the model saw', async () => {
     const { tool, commands } = setup();
     const result = await tool.run(tool.input.parse(base), writeContext());
-    expect(commands.createManual).toHaveBeenCalledWith(
+    expect(commands.createManualOutcome).toHaveBeenCalledWith(
       LOCATION_ID,
       expect.objectContaining({
         serviceIds: [SERVICE_ID],
@@ -93,7 +94,7 @@ describe('CreateBookingTool', () => {
       input,
       writeContext(undefined, { now: new Date('2026-12-23T12:00:00Z') }),
     );
-    const keys = commands.createManual.mock.calls.map(
+    const keys = commands.createManualOutcome.mock.calls.map(
       (call) =>
         (call as unknown as [string, { idempotencyKey: string }])[1]
           .idempotencyKey,
@@ -103,7 +104,7 @@ describe('CreateBookingTool', () => {
   });
 
   it('answers a retry with the booking made before, without a notice', async () => {
-    const { tool, notifications } = setup(visit());
+    const { tool, notifications } = setup(visit(), false);
     const result = await tool.run(tool.input.parse(base), writeContext());
     expect(result.text).toMatch(/^Запись уже есть\./);
     expect(result.text).toContain('второй не будет');
@@ -111,7 +112,7 @@ describe('CreateBookingTool', () => {
   });
 
   it('refuses a retry of a booking cancelled since', async () => {
-    const { tool } = setup(visit({ status: BookingStatus.CANCELLED }));
+    const { tool } = setup(visit({ status: BookingStatus.CANCELLED }), false);
     const result = await tool.run(tool.input.parse(base), writeContext());
     expect(result.isError).toBe(true);
     expect(result.text).toContain('уже создавалась сегодня и отменена');
@@ -127,7 +128,7 @@ describe('CreateBookingTool', () => {
       }),
       writeContext(),
     );
-    const [, dto] = commands.createManual.mock.calls[0] as unknown as [
+    const [, dto] = commands.createManualOutcome.mock.calls[0] as unknown as [
       string,
       Record<string, unknown>,
     ];
@@ -158,7 +159,7 @@ describe('CreateBookingTool', () => {
 
   it('tells a higher price and creates nothing', async () => {
     const { tool, commands } = setup();
-    commands.createManual.mockRejectedValueOnce(
+    commands.createManualOutcome.mockRejectedValueOnce(
       new AppException(ErrorCode.PRICE_CHANGED, HttpStatus.CONFLICT, {
         expectedTotal: '50.00',
         total: '55.00',
@@ -181,9 +182,34 @@ describe('CreateBookingTool', () => {
     );
   });
 
+  it('names the other staff member when the price changed with them', async () => {
+    const { tool, commands } = setup();
+    const other = '00000000-0000-4000-8000-0000000000a2';
+    commands.createManualOutcome.mockRejectedValueOnce(
+      new AppException(ErrorCode.PRICE_CHANGED, HttpStatus.CONFLICT, {
+        expectedTotal: '50.00',
+        total: '60.00',
+        items: [
+          {
+            serviceId: SERVICE_ID,
+            serviceTitle: 'Стрижка',
+            staffId: other,
+            staffName: 'Иван',
+            price: '60.00',
+          },
+        ],
+        promoCode: null,
+      }),
+    );
+    const result = await tool.run(tool.input.parse(base), writeContext());
+    expect(result.text.replace(/\u00a0/g, ' ')).toBe(
+      `Цена изменилась: было 50,00 BYN, сейчас 60,00 BYN. Сотрудник другой: Стрижка - Иван. Запись не создана. Скажите клиенту новую цену и сотрудника и, если подходит, повторите с expected_total=60.00 staff_ids=${other}.`,
+    );
+  });
+
   it('tells who is free instead of the staff member the model saw', async () => {
     const { tool, commands } = setup();
-    commands.createManual.mockRejectedValueOnce(
+    commands.createManualOutcome.mockRejectedValueOnce(
       new AppException(ErrorCode.BOOKING_STAFF_CHANGED, HttpStatus.CONFLICT, {
         expectedTotal: '50.00',
         total: '50.00',
@@ -208,7 +234,7 @@ describe('CreateBookingTool', () => {
 
   it('offers free starts of the day when the time is taken', async () => {
     const { tool, commands, calendarView } = setup();
-    commands.createManual.mockRejectedValueOnce(
+    commands.createManualOutcome.mockRejectedValueOnce(
       new AppException(ErrorCode.BOOKING_SLOT_UNAVAILABLE, HttpStatus.CONFLICT),
     );
     const result = await tool.run(tool.input.parse(base), writeContext());
@@ -232,7 +258,7 @@ describe('CreateBookingTool', () => {
       ErrorCode.GROUP_SESSION_FULL,
       HttpStatus.CONFLICT,
     );
-    commands.createManual.mockRejectedValueOnce(error);
+    commands.createManualOutcome.mockRejectedValueOnce(error);
     await expect(tool.run(tool.input.parse(base), writeContext())).rejects.toBe(
       error,
     );

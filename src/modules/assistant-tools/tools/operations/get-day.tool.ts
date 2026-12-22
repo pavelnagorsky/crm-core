@@ -10,10 +10,6 @@ import { BookingSearchOrderBy } from '../../../bookings/enums/booking-search-ord
 import { BookingStatus } from '../../../bookings/enums/booking-status.enum.js';
 import { BookingSummary } from '../../../bookings/interfaces/booking-summary.interface.js';
 import { BookingAccessService } from '../../../bookings/services/booking-access.service.js';
-import { CalendarViewFacade } from '../../../calendar/api/calendar-view.facade.js';
-import { CalendarEventItemDto } from '../../../calendar/dto/calendar-event-item.dto.js';
-import { GetCalendarRequestDto } from '../../../calendar/dto/get-calendar-request.dto.js';
-import { CalendarItemType } from '../../../calendar/enums/calendar-item-type.enum.js';
 import { CalendarLoadDay } from '../../../occupancy/interfaces/calendar-load-day.interface.js';
 import { OccupancyReadService } from '../../../occupancy/services/occupancy-read.service.js';
 import { OverviewAttentionService } from '../../../overview/services/overview-attention.service.js';
@@ -26,7 +22,10 @@ import { TOOL_TEXT } from '../../constants/tool-error-messages.js';
 import { TOOL_PAGE_SIZE } from '../../constants/tool-limits.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
+import { closedTimeLine, closedTimeText } from '../../format/closed-time-text.js';
 import { idTail } from '../../format/id-tail.js';
+import { ClosedTimeBlock } from '../../interfaces/closed-time-block.interface.js';
+import { ClosedTime } from '../../services/closed-time.service.js';
 import { moneyText } from '../../format/money-text.js';
 import { dayInput, locationIdInput } from '../../inputs/common.inputs.js';
 import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
@@ -36,12 +35,11 @@ import { toolError, toolText } from '../../utils/tool-result.js';
 import { attentionLine } from './attention-lines.js';
 import { labelOf } from '../../../../shared/i18n/label-of.js';
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
-import { blockLine } from './block-line.js';
 import { bookingLine } from './booking-line.js';
 import { durationText, weekdayDayText } from './day-words.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
-import { sectionPermissions } from '../../utils/tool-sections.js';
+import { sectionPermissions } from '../../utils/tool-access.js';
 import { validateDto } from '../../../../shared/validation/validate-dto.js';
 
 const input = z.object({
@@ -78,7 +76,7 @@ export class GetDayTool implements AssistantTool<Input> {
     private readonly occupancy: OccupancyReadService,
     private readonly overview: OverviewAttentionService,
     private readonly staff: StaffService,
-    private readonly calendarView: CalendarViewFacade,
+    private readonly closedTime: ClosedTime,
     private readonly links: CabinetLinks,
     private readonly locale: LocaleService,
   ) {}
@@ -93,7 +91,7 @@ export class GetDayTool implements AssistantTool<Input> {
     const ownStaffId = await this.access.readStaffId(ctx.user, locationId);
     const range = { startDateFrom: day, startDateTo: day };
 
-    const [summary, load, page, attention, calendar] = await Promise.all([
+    const [summary, load, page, attention, blocks] = await Promise.all([
       this.bookings.daySummary(
         locationId,
         validateDto(BookingSummaryRequestDto, range),
@@ -132,18 +130,12 @@ export class GetDayTool implements AssistantTool<Input> {
             ctx.now,
           )
         : [],
-      this.calendarView.getCalendar(
-        locationId,
-        validateDto(GetCalendarRequestDto, {
-          from: day,
-          to: day,
-          staffIds: ownStaffId ? [ownStaffId] : undefined,
-        }),
+      this.closedTime.ofDay(
+        location,
+        day,
+        ownStaffId ? [ownStaffId] : undefined,
       ),
     ]);
-    const blocks = calendar.events.filter(
-      (event) => event.type === CalendarItemType.BLOCK && event.date === day,
-    );
     const [loadDay] = load.days;
     const names = await this.staff.namesByIds(
       loadDay.staff.map((member) => member.staffId),
@@ -162,8 +154,13 @@ export class GetDayTool implements AssistantTool<Input> {
       `${location.name}, ${weekdayDayText(day, timezone, ctx.now)}${day === today ? ' (сегодня)' : ''}.`,
       ownStaffId && 'Только ваши записи: у вас доступ к своим записям.',
       ...this.summaryLines(summary, loadDay, currency, statuses),
-      ...this.locationBlockLines(blocks),
-      ...this.staffLines(loadDay, names, blocks, day >= today),
+      ...this.locationBlockLines(blocks, timezone, ctx.now),
+      ...this.staffLines(loadDay, names, blocks, {
+        day,
+        upcoming: day >= today,
+        timezone,
+        now: ctx.now,
+      }),
       summary.count > 0 && 'Записи:',
       ...page.items.map((booking) => bookingLine(booking, scope)),
       page.totalItems > shown &&
@@ -200,12 +197,14 @@ export class GetDayTool implements AssistantTool<Input> {
 
   /** Time closed for the whole location: shown, opened only in the cabinet. */
   private locationBlockLines(
-    blocks: readonly CalendarEventItemDto[],
+    blocks: readonly ClosedTimeBlock[],
+    timezone: string,
+    now: Date,
   ): string[] {
-    const whole = blocks.filter((block) => !block.staffId);
+    const whole = blocks.filter(({ block }) => !block.staffId);
     return whole.length
       ? [
-          `Закрыто для всего филиала: ${whole.map((block) => `${block.startTime}-${block.endTime}${block.title ? ` «${block.title}»` : ''}`).join(', ')}.`,
+          `Закрыто для всего филиала: ${whole.map((closed) => closedTimeText(closed, timezone, now)).join(', ')}.`,
         ]
       : [];
   }
@@ -213,9 +212,10 @@ export class GetDayTool implements AssistantTool<Input> {
   private staffLines(
     load: CalendarLoadDay,
     names: Map<string, string>,
-    blocks: readonly CalendarEventItemDto[],
-    upcoming: boolean,
+    blocks: readonly ClosedTimeBlock[],
+    view: { day: string; upcoming: boolean; timezone: string; now: Date },
   ): string[] {
+    const { day, upcoming, timezone, now } = view;
     const working = load.staff.filter((member) => member.workMinutes > 0);
     if (!working.length) return [];
     return [
@@ -229,8 +229,8 @@ export class GetDayTool implements AssistantTool<Input> {
             ? `Свободно: ${member.freeWindows.map((window) => `${window.start}-${window.end}`).join(', ')}.`
             : 'Свободных окон нет.';
         const closed = blocks
-          .filter((block) => block.staffId === member.staffId)
-          .map(blockLine);
+          .filter(({ block }) => block.staffId === member.staffId)
+          .map((block) => closedTimeLine(block, day, timezone, now));
         const closedText = closed.length
           ? ` Закрыто: ${closed.join('; ')}.`
           : '';

@@ -48,7 +48,10 @@ export class ToolRateLimiter {
     return null;
   }
 
-  /** Cancellations and moves are checked first, so a refused one does not use up a general action. */
+  /**
+   * Cancellations and moves are checked first: an agent stuck on them does not use up the actions for everything
+   * else. A call the general limit refuses keeps its cancel slot, but then nothing more goes through that day anyway.
+   */
   private async actionRefusal(
     tool: AssistantTool,
     connectionId: string,

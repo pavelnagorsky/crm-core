@@ -39,7 +39,7 @@ import { shortWeekdayDayText } from './day-words.js';
 import { SlotWindow } from './interfaces/slot-window.interface.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
-import { sectionPermissions } from '../../utils/tool-sections.js';
+import { sectionPermissions } from '../../utils/tool-access.js';
 import { validateDto } from '../../../../shared/validation/validate-dto.js';
 
 const input = z.object({

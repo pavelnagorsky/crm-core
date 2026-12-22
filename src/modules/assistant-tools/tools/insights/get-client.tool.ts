@@ -45,7 +45,7 @@ import {
   quantityText,
 } from './report-text.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
-import { sectionPermissions } from '../../utils/tool-sections.js';
+import { sectionPermissions } from '../../utils/tool-access.js';
 import { validateDto } from '../../../../shared/validation/validate-dto.js';
 
 /** Visits of each history list in the answer: the card shows the rest. */

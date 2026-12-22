@@ -5,7 +5,7 @@ import { Read, Write } from './permission.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 
 /** Who may create a manual booking in a location: they pick or add the client while booking. */
-export const MANUAL_BOOKING_CREATORS: readonly Permission[] = [
+const MANUAL_BOOKING_CREATORS: readonly Permission[] = [
   Write(Claim.BOOKING),
   Write(Claim.BOOKING_OWN),
 ];

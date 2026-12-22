@@ -10,7 +10,7 @@ import { OPERATIONS_TOOLS } from '../tools/operations/operations-tools.js';
 import {
   actionPermissions,
   sectionPermissions,
-} from '../utils/tool-sections.js';
+} from '../utils/tool-access.js';
 import { TOOL_ACTIONS } from './tool-actions.js';
 import { TOOL_SECTIONS } from './tool-sections.js';
 

@@ -47,6 +47,11 @@ function setup(existing: typeof stored | null = stored) {
       findMany: vi.fn().mockReturnValue('findMany'),
       count: vi.fn().mockReturnValue('count'),
       update: vi.fn(async ({ data }) => ({ ...stored, ...data })),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: vi.fn(async () => ({
+        ...stored,
+        replyText: 'Спасибо!',
+      })),
       delete: vi.fn().mockResolvedValue(undefined),
     },
     $transaction: vi.fn((work: unknown): unknown =>
@@ -443,6 +448,50 @@ describe('ReviewModerationService replies', () => {
     await service.saveReply('loc', 'review', 'Спасибо!', actor);
     expect(db.review.update).not.toHaveBeenCalled();
     expect(events.publish).not.toHaveBeenCalled();
+  });
+
+  it('saves the first reply only while the review has none', async () => {
+    const { db, events, service } = setup();
+    const review = await service.saveFirstReply(
+      'loc',
+      'review',
+      'Спасибо!',
+      actor,
+    );
+    expect(db.review.updateMany).toHaveBeenCalledWith({
+      where: { id: 'review', replyText: null },
+      data: expect.objectContaining({ replyText: 'Спасибо!' }),
+    });
+    expect(review.replyText).toBe('Спасибо!');
+    expect(events.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses the first reply when another one came in between', async () => {
+    const { db, events, service } = setup();
+    db.review.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(
+      service.saveFirstReply('loc', 'review', 'Спасибо!', actor),
+    ).rejects.toMatchObject({
+      errorCode: ErrorCode.REVIEW_ALREADY_REPLIED.code,
+    });
+    expect(events.publish).not.toHaveBeenCalled();
+  });
+
+  it('keeps another reply and answers the same one as saved', async () => {
+    const { db, service } = setup({ ...stored, replyText: 'Спасибо!' });
+    await expect(
+      service.saveFirstReply('loc', 'review', 'Другой', actor),
+    ).rejects.toMatchObject({
+      errorCode: ErrorCode.REVIEW_ALREADY_REPLIED.code,
+    });
+    const same = await service.saveFirstReply(
+      'loc',
+      'review',
+      'Спасибо!',
+      actor,
+    );
+    expect(same.replyText).toBe('Спасибо!');
+    expect(db.review.updateMany).not.toHaveBeenCalled();
   });
 
   it('deletes a reply', async () => {

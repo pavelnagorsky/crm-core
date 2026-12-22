@@ -2,6 +2,7 @@ import { BusinessRole, Prisma } from '@prisma/client';
 import { BookingStatus } from '../../../bookings/enums/booking-status.enum.js';
 import { booking } from '../../../bookings/testing/factories/booking.factory.js';
 import { AttentionKind } from '../../../overview/enums/attention-kind.enum.js';
+import { ClosedTime } from '../../services/closed-time.service.js';
 import { GetDayTool } from './get-day.tool.js';
 import { LOCATION_ID, runContext } from './testing/operations-tool-context.js';
 import { testLinks } from '../../testing/test-links.js';
@@ -115,13 +116,18 @@ function setup(ownStaffId?: string, count = 3) {
       ],
     })),
   };
+  const calendar = {
+    findInLocation: vi.fn(async () => ({
+      endDateTime: new Date('2026-12-22T07:00:00.000Z'),
+    })),
+  };
   const tool = new GetDayTool(
     bookings as never,
     access as never,
     occupancy as never,
     overview as never,
     staff as never,
-    calendarView as never,
+    new ClosedTime(calendarView as never, calendar as never, {} as never),
     testLinks(),
     testLocale(),
   );

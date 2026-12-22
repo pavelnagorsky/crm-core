@@ -11,7 +11,7 @@ import { TOOL_ACTIONS } from '../../constants/tool-actions.js';
 import { TOOL_SECTIONS } from '../../constants/tool-sections.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
-import { SectionReach } from '../../enums/section-reach.enum.js';
+import { AccessReach } from '../../enums/access-reach.enum.js';
 import { ToolLocations } from '../../enums/tool-locations.enum.js';
 import { timeText } from '../../format/date-text.js';
 import { idTail } from '../../format/id-tail.js';
@@ -20,7 +20,7 @@ import { ToolAccessRow } from '../../interfaces/tool-access-row.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { toolText } from '../../utils/tool-result.js';
-import { sectionReach } from '../../utils/tool-sections.js';
+import { accessReach } from '../../utils/tool-access.js';
 import { weekdayDayText } from './day-words.js';
 
 const input = z.object({});
@@ -100,9 +100,9 @@ export class GetContextTool implements AssistantTool<Input> {
     scope: PermissionScopeIds,
   ): string[] {
     return rows.flatMap((row) => {
-      const reach = sectionReach(ctx.user, row, scope);
+      const reach = accessReach(ctx.user, row, scope);
       if (!reach) return [];
-      const own = reach === SectionReach.OWN ? ', только свои' : '';
+      const own = reach === AccessReach.OWN ? ', только свои' : '';
       return [`${row.title}${own} (${row.tools.join(', ')})`];
     });
   }

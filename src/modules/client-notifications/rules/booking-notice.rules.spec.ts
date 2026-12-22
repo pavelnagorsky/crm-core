@@ -3,6 +3,7 @@ import { BookingNoticeSubject } from '../interfaces/booking-notice-subject.inter
 import { KnownBooking } from '../interfaces/known-booking.interface.js';
 import {
   CLIENT_NOTICE_DELAY_MS,
+  confirmationIsTold,
   noticeFor,
   noticeSendAt,
 } from './booking-notice.rules.js';
@@ -253,5 +254,22 @@ describe('noticeFor: booked from the waitlist', () => {
         now,
       ),
     ).toBeNull();
+  });
+});
+
+describe('confirmationIsTold', () => {
+  const { PENDING, CONFIRMED, CANCELLED: OFF } = BookingStatus;
+
+  it('tells a confirmed request of a visit ahead to a client with contacts', () => {
+    expect(confirmationIsTold(PENDING, booking(), now)).toBe(true);
+  });
+
+  it.each([
+    ['was not a request', CONFIRMED, booking()],
+    ['is not confirmed', PENDING, booking({ status: OFF })],
+    ['has started', PENDING, booking({ startAt: now })],
+    ['has no contacts', PENDING, booking({ clientEmail: null, clientPhone: null })],
+  ])('stays silent when the booking %s', (_case, before, after) => {
+    expect(confirmationIsTold(before, after, now)).toBe(false);
   });
 });

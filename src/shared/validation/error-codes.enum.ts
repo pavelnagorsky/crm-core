@@ -1076,6 +1076,10 @@ export const ErrorCode = {
     code: 'REVIEW_REPLY_NOT_FOUND',
     message: 'Review has no reply',
   },
+  REVIEW_ALREADY_REPLIED: {
+    code: 'REVIEW_ALREADY_REPLIED',
+    message: 'Review already has another reply',
+  },
   REVIEW_IMPORT_FILE_MISSING: {
     code: 'REVIEW_IMPORT_FILE_MISSING',
     message: 'Import file is missing',

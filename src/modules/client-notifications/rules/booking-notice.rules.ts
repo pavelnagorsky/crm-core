@@ -1,5 +1,6 @@
 import { BookingClientNoticeType, BookingStatus } from '@prisma/client';
 import { NOTICE_ACTIVE_STATUSES } from '../constants/client-notification-events.constants.js';
+import { BookingNoticeContact } from '../interfaces/booking-notice-contact.interface.js';
 import { BookingNoticeSubject } from '../interfaces/booking-notice-subject.interface.js';
 import { KnownBooking } from '../interfaces/known-booking.interface.js';
 import { eventSendAt } from './sms-night.rules.js';
@@ -23,7 +24,7 @@ function isActive(status: BookingStatus): boolean {
  * Whether some channel can carry a message to the client. Which channel is on is decided by the
  * sender, by the settings of the location.
  */
-function canReachClient(booking: BookingNoticeSubject): boolean {
+function canReachClient(booking: BookingNoticeContact): boolean {
   return Boolean(booking.clientEmail) || Boolean(booking.clientPhone);
 }
 
@@ -59,6 +60,23 @@ export function noticeFor(
   return ledByAnother(known, now)
     ? BookingClientNoticeType.STAFF_CHANGED
     : null;
+}
+
+/**
+ * Staff confirmed a request (`PENDING -> CONFIRMED`): `BookingEventsSubscriber` tells the client at once
+ * (the CONFIRMED email and the REQUEST_CONFIRMED SMS, as the location sends them) while the visit is ahead.
+ */
+export function confirmationIsTold(
+  before: BookingStatus,
+  now: BookingNoticeContact & { status: BookingStatus },
+  at: Date,
+): boolean {
+  return (
+    before === BookingStatus.PENDING &&
+    now.status === BookingStatus.CONFIRMED &&
+    now.startAt.getTime() > at.getTime() &&
+    canReachClient(now)
+  );
 }
 
 /** A group is joined for the person who leads it; a visit of its own changes staff silently. */

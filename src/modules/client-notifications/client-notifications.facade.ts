@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
+  BookingStatus,
   Prisma,
   SmsMessage,
   SmsMessageKind,
@@ -16,6 +17,7 @@ import { BookingSmsDto } from './dto/booking-sms.dto.js';
 import { BookingSmsOutlook } from './interfaces/booking-sms-outlook.interface.js';
 import { BookingSmsSummary } from './interfaces/booking-sms-summary.interface.js';
 import { BookingNoticeBooking } from './interfaces/booking-notice-booking.interface.js';
+import { BookingNoticeContact } from './interfaces/booking-notice-contact.interface.js';
 import { BookingNoticeSubject } from './interfaces/booking-notice-subject.interface.js';
 import { KnownBooking } from './interfaces/known-booking.interface.js';
 import { PendingNotice } from './interfaces/pending-notice.interface.js';
@@ -36,6 +38,7 @@ import { composeAbonementSms } from './rules/sms-abonement-compose.rules.js';
 import { composeBonusSms } from './rules/sms-bonus-compose.rules.js';
 import { composeCertificateSms } from './rules/sms-certificate-compose.rules.js';
 import { eventSendAt } from './rules/sms-night.rules.js';
+import { confirmationIsTold } from './rules/booking-notice.rules.js';
 import { BookingNoticePreviewService } from './services/booking-notice-preview.service.js';
 import { BookingNoticeService } from './services/booking-notice.service.js';
 import { BookingShortLinkService } from './services/booking-short-link.service.js';
@@ -105,6 +108,18 @@ export class ClientNotificationsFacade {
     at: Date,
   ): Promise<PendingNotice | null> {
     return this.noticePreview.expected(known, booking, at);
+  }
+
+  /**
+   * Whether confirming the request tells the client at once: `before` is the status before the write,
+   * `booking` the confirmed one, `at` when it was written.
+   */
+  confirmationIsTold(
+    before: BookingStatus,
+    booking: BookingNoticeContact & { status: BookingStatus },
+    at: Date,
+  ): boolean {
+    return confirmationIsTold(before, booking, at);
   }
 
   /** Booking id of a short link code (`/v/<code>`); null when unknown or the booking is deleted. */

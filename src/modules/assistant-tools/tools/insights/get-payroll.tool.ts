@@ -23,7 +23,7 @@ import { INSIGHTS_TEXT } from './constants/insights-texts.js';
 import { unfinishedText } from './report-range.js';
 import { countWord } from './report-text.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
-import { sectionPermissions } from '../../utils/tool-sections.js';
+import { sectionPermissions } from '../../utils/tool-access.js';
 
 const input = z.object({
   location_id: locationIdInput,

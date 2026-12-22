@@ -17,7 +17,6 @@ import { CreateBookingTool } from './create-booking.tool.js';
 import { FreeStarts } from './free-starts.js';
 import { MoveBookingTool } from './move-booking.tool.js';
 import { ReplyToReviewTool } from './reply-to-review.tool.js';
-import { StaffBlocks } from './staff-blocks.js';
 import { UnblockTimeTool } from './unblock-time.tool.js';
 
 /** Bookings, closed time and review replies: domain modules the actions write through. */
@@ -38,7 +37,6 @@ export const ACTIONS_PROVIDERS: Type[] = [
   BookingActionSupport,
   CreateBookingRefusals,
   FreeStarts,
-  StaffBlocks,
 ];
 
 /** Tool providers of this group: WRITE connections only. */

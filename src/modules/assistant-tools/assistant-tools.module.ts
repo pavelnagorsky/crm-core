@@ -9,6 +9,7 @@ import {
 import { ASSISTANT_TOOLS } from './constants/assistant-tools.token.js';
 import { AssistantTool } from './interfaces/assistant-tool.interface.js';
 import { AiUsageService } from './services/ai-usage.service.js';
+import { ClosedTime } from './services/closed-time.service.js';
 import { ToolCallLogService } from './services/tool-call-log.service.js';
 import { ToolExecutor } from './services/tool-executor.service.js';
 import { ToolRateLimiter } from './services/tool-rate-limiter.service.js';
@@ -51,6 +52,7 @@ const TOOLS = [
     ToolRateLimiter,
     ToolCallLogService,
     AiUsageService,
+    ClosedTime,
     ...ADMIN_API_PROVIDERS,
     ...ACTIONS_PROVIDERS,
     ...TOOLS,

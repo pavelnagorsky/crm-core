@@ -15,8 +15,9 @@ import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { toolError, toolText } from '../../utils/tool-result.js';
-import { actionPermissions } from '../../utils/tool-sections.js';
-import { StaffBlocks } from './staff-blocks.js';
+import { actionPermissions } from '../../utils/tool-access.js';
+import { closedTimeText, spansDays } from '../../format/closed-time-text.js';
+import { ClosedTime } from '../../services/closed-time.service.js';
 
 const input = z.object({
   location_id: locationIdInput,
@@ -38,7 +39,7 @@ type Input = z.infer<typeof input>;
 export class UnblockTimeTool implements AssistantTool<Input> {
   readonly name = 'unblock_time';
   readonly description =
-    'Open closed time of one staff member on one day: block_id and date from get_day or block_time. A repeating block opens on this day only. A block of the whole location is opened in the cabinet. Ask the person before calling.';
+    'Open closed time of one staff member on one day: block_id and date from get_day or block_time. A repeating block opens on this day only. A block of the whole location or one over several days is opened in the cabinet. Ask the person before calling.';
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.WRITE;
@@ -46,7 +47,7 @@ export class UnblockTimeTool implements AssistantTool<Input> {
 
   constructor(
     private readonly calendar: CalendarFacade,
-    private readonly blocks: StaffBlocks,
+    private readonly closedTime: ClosedTime,
     private readonly links: CabinetLinks,
   ) {}
 
@@ -64,14 +65,20 @@ export class UnblockTimeTool implements AssistantTool<Input> {
         'BLOCK_OF_LOCATION',
       );
     const day = calendarDayText(input.date, location.timezone, ctx.now);
-    const occurrence = (
-      await this.blocks.ofDay(location, event.staffId, input.date)
-    ).find((block) => block.entityId === event.id);
-    if (!occurrence)
+    const closed = (
+      await this.closedTime.ofStaffDay(location, event.staffId, input.date)
+    ).find(({ block }) => block.entityId === event.id);
+    if (!closed)
       return toolError(
         `${day} это время не закрыто. Закрытое время по дням - в get_day.`,
         'BLOCK_NOT_ON_DAY',
       );
+    if (spansDays(closed))
+      return toolError(
+        `Это время закрыто на несколько дней: ${closedTimeText(closed, location.timezone, ctx.now)}. Открыть его можно в календаре кабинета Klendo.`,
+        'BLOCK_SPANS_DAYS',
+      );
+    const occurrence = closed.block;
 
     await this.calendar.delete(
       location.id,

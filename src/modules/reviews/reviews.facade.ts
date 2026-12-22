@@ -38,19 +38,17 @@ export class ReviewsFacade {
     return this.moderation.search(locationId, dto);
   }
 
-  /** One review of the location with its visit, hidden ones included; REVIEW_NOT_FOUND otherwise. */
-  findById(locationId: string, id: string): Promise<ReviewWithVisit> {
-    return this.moderation.findById(locationId, id);
-  }
-
-  /** PUT reviews/:id/reply: saves the reply or replaces the current one. */
-  saveReply(
+  /**
+   * The reply of an AI agent: saved only while the review has none, REVIEW_ALREADY_REPLIED otherwise; the same text
+   * again is the saved reply. The cabinet route (`PUT reviews/:id/reply`) replaces a reply.
+   */
+  saveFirstReply(
     locationId: string,
     id: string,
     text: string,
     actor: AuditActor,
   ): Promise<ReviewWithVisit> {
-    return this.moderation.saveReply(locationId, id, text, actor);
+    return this.moderation.saveFirstReply(locationId, id, text, actor);
   }
 
   submitForBooking(

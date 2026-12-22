@@ -154,6 +154,32 @@ export class ReviewModerationService {
     );
   }
 
+  /**
+   * The first reply only: refused with REVIEW_ALREADY_REPLIED when the review has another one, also one saved
+   * between this read and the write. The same text again is the saved reply.
+   */
+  async saveFirstReply(
+    locationId: string,
+    id: string,
+    text: string,
+    actor: AuditActor,
+  ): Promise<ReviewWithVisit> {
+    const before = await this.findOwned(locationId, id);
+    if (before.replyText === text) return this.withVisit(before);
+    if (before.replyText != null) throw this.alreadyReplied();
+    return this.withVisit(
+      await this.apply(
+        before,
+        { replyText: text, repliedAt: new Date(), repliedByName: actor.name },
+        ReviewReplied,
+        { reviewId: id },
+        AuditEvent.REVIEW_REPLIED,
+        actor,
+        { replyText: null },
+      ),
+    );
+  }
+
   async deleteReply(
     locationId: string,
     id: string,
@@ -206,22 +232,36 @@ export class ReviewModerationService {
     await this.aggregates.invalidateLocation(locationId);
   }
 
+  /** `guard`: the write happens only while the review still matches it, REVIEW_ALREADY_REPLIED otherwise. */
   private async apply<TData>(
     before: ReviewWithStaff,
-    data: Prisma.ReviewUpdateInput,
+    data: Prisma.ReviewUpdateManyMutationInput,
     event: DomainEventType<TData>,
     eventData: TData,
     eventType: AuditEvent,
     actor: AuditActor,
+    guard?: Prisma.ReviewWhereInput,
   ): Promise<ReviewWithStaff> {
     let review: ReviewWithStaff;
     try {
       review = await this.db.$transaction(async (tx) => {
-        const updated = await tx.review.update({
-          where: { id: before.id },
-          data,
-          include: { staff: true },
-        });
+        if (guard) {
+          const { count } = await tx.review.updateMany({
+            where: { id: before.id, ...guard },
+            data,
+          });
+          if (count === 0) throw this.alreadyReplied();
+        }
+        const updated = guard
+          ? await tx.review.findUniqueOrThrow({
+              where: { id: before.id },
+              include: { staff: true },
+            })
+          : await tx.review.update({
+              where: { id: before.id },
+              data,
+              include: { staff: true },
+            });
         await this.publisher.publish(
           tx,
           event,
@@ -240,6 +280,13 @@ export class ReviewModerationService {
     }
     await this.aggregates.invalidateLocation(review.locationId);
     return review;
+  }
+
+  private alreadyReplied(): AppException {
+    return new AppException(
+      ErrorCode.REVIEW_ALREADY_REPLIED,
+      HttpStatus.CONFLICT,
+    );
   }
 
   private async findOwned(

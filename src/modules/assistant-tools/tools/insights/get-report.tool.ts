@@ -29,7 +29,7 @@ import { StaffReportSection } from './report/staff-report.section.js';
 import { WeekReportSection } from './report/week-report.section.js';
 import { countText } from './report-text.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
-import { sectionPermissions } from '../../utils/tool-sections.js';
+import { sectionPermissions } from '../../utils/tool-access.js';
 
 /** Locations one overview compares at most. */
 const OVERVIEW_LOCATIONS_MAX = 20;

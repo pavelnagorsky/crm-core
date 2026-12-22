@@ -8,7 +8,7 @@ import { BrandService } from '../../brand/services/brand.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { TOOL_ACTIONS } from '../../assistant-tools/constants/tool-actions.js';
 import { TOOL_SECTIONS } from '../../assistant-tools/constants/tool-sections.js';
-import { sectionReach } from '../../assistant-tools/utils/tool-sections.js';
+import { accessReach } from '../../assistant-tools/utils/tool-access.js';
 import { ConsentBrandOption } from '../interfaces/consent-brand-option.interface.js';
 import { ConsentLocationOption } from '../interfaces/consent-location-option.interface.js';
 import { narrowClaims } from '../utils/narrow-claims.js';
@@ -110,10 +110,10 @@ export class AiConsentAccessService {
       id: location.id,
       name: location.name,
       sections: TOOL_SECTIONS.filter((row) =>
-        sectionReach(reader, row, { brandId, locationId: location.id }),
+        accessReach(reader, row, { brandId, locationId: location.id }),
       ).map((row) => row.section),
       actions: TOOL_ACTIONS.filter((row) =>
-        sectionReach(writer, row, { brandId, locationId: location.id }),
+        accessReach(writer, row, { brandId, locationId: location.id }),
       ).map((row) => row.action),
     };
   }
