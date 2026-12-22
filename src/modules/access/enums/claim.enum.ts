@@ -9,6 +9,7 @@ export enum Claim {
   ACCESS_MANAGER = 'access.manager',
   ACCESS_OWNER = 'access.owner',
   ACCESS_POLICY = 'access.policy',
+  AI_CONNECTION = 'ai.connection',
   CALENDAR_BLOCKS = 'calendar.blocks',
   GROUP_SESSION = 'group-session',
   BOOKING = 'booking',

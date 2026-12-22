@@ -81,6 +81,15 @@ export const PERMISSION_REGISTRY: Readonly<
       [PermissionAccess.WRITE]: action(),
     },
   },
+  [Claim.AI_CONNECTION]: {
+    scope: PermissionScope.BRAND_OR_LOCATION,
+    actions: {
+      [PermissionAccess.WRITE]: action([
+        BusinessRole.MANAGER,
+        BusinessRole.STAFF,
+      ]),
+    },
+  },
   [Claim.CALENDAR_BLOCKS]: {
     scope: PermissionScope.LOCATION,
     actions: {

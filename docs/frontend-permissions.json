@@ -165,6 +165,24 @@
         }
       }
     },
+    "ai.connection": {
+      "scope": "B/L",
+      "group": "Бизнес и доступы",
+      "actions": {
+        "write": {
+          "label": "Подключать ИИ-агентов",
+          "defaultRoles": [
+            "OWNER",
+            "MANAGER"
+          ],
+          "configurableRoles": [
+            "MANAGER",
+            "STAFF"
+          ],
+          "dependencies": []
+        }
+      }
+    },
     "calendar.blocks": {
       "scope": "L",
       "group": "Записи и календарь",

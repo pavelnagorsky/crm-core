@@ -1,0 +1,42 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/crates/oxc_linter/src/rules.rs",
+  "rules": {
+    "@typescript-eslint/no-explicit-any": "off",
+    "@typescript-eslint/no-floating-promises": "warn",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "**/modules/assistant-tools/**",
+              "**/assistant-tools/**",
+              "**/modules/mcp/**",
+              "**/mcp/**",
+              "**/modules/oauth-server/**",
+              "**/oauth-server/**"
+            ],
+            "message": "AI agent modules (assistant-tools, mcp, oauth-server) are channels over the domains: domain modules never import them."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/modules/assistant-tools/**",
+        "src/modules/mcp/**",
+        "src/modules/oauth-server/**",
+        "src/app.module.ts",
+        "test/**"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ],
+  "env": {
+    "node": true
+  }
+}

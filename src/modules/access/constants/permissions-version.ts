@@ -1,1 +1,1 @@
-export const PERMISSIONS_VERSION = 7;
+export const PERMISSIONS_VERSION = 8;
