@@ -11,7 +11,11 @@ import { UnansweredReviewOverview } from './interfaces/unanswered-review-overvie
 import { ReviewableBooking } from './interfaces/reviewable-booking.interface.js';
 import { SubmitReviewInput } from './interfaces/submit-review-input.interface.js';
 import { SubmitReviewResult } from './interfaces/submit-review-result.interface.js';
+import { ReviewSearchRequestDto } from './dto/review-search-request.dto.js';
+import { ReviewPage } from './interfaces/review-page.interface.js';
+import { ReviewWithVisit } from './interfaces/review-with-visit.interface.js';
 import { ReviewAggregatesService } from './services/review-aggregates.service.js';
+import { ReviewModerationService } from './services/review-moderation.service.js';
 import { ReviewImportStoreService } from './services/review-import-store.service.js';
 import { isBookingReviewable } from './rules/review-eligibility.rules.js';
 import { ReviewsService } from './services/reviews.service.js';
@@ -23,7 +27,16 @@ export class ReviewsFacade {
     private readonly reviews: ReviewsService,
     private readonly aggregates: ReviewAggregatesService,
     private readonly importStore: ReviewImportStoreService,
+    private readonly moderation: ReviewModerationService,
   ) {}
+
+  /** The staff list of reviews of a location: filters, order and a page, hidden ones included. */
+  search(
+    locationId: string,
+    dto: ReviewSearchRequestDto,
+  ): Promise<ReviewPage<ReviewWithVisit>> {
+    return this.moderation.search(locationId, dto);
+  }
 
   submitForBooking(
     booking: ReviewableBooking,

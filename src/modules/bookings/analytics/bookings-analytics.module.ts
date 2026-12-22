@@ -35,5 +35,11 @@ import { BookingsReportService } from './services/bookings-report.service.js';
     SourcesReportFactory,
     SourcesReportService,
   ],
+  exports: [
+    BookingsReportFactory,
+    BookingsReportService,
+    SourcesReportFactory,
+    SourcesReportService,
+  ],
 })
 export class BookingsAnalyticsModule {}

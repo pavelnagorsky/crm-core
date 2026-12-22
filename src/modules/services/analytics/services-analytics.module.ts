@@ -21,5 +21,6 @@ import { ServicesReportService } from './services/services-report.service.js';
     ServicesReportFactory,
     ServicesReportService,
   ],
+  exports: [ServicesReportFactory, ServicesReportService],
 })
 export class ServicesAnalyticsModule {}

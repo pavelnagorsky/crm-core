@@ -142,6 +142,7 @@ describe.skipIf(!url)('Pay for a group session on PostgreSQL', () => {
       {} as never,
       placement,
       compensation,
+      {} as never,
     );
     const reads: Pick<
       BookingReadService,

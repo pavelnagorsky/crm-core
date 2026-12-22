@@ -9,6 +9,8 @@ import { LockedPayrollRange } from './periods/interfaces/locked-payroll-range.in
 import { EarningPlacementPolicy } from './periods/services/earning-placement.policy.js';
 import { PayrollPeriodService } from './periods/services/payroll-period.service.js';
 import { StaffCompensationService } from './compensation/services/staff-compensation.service.js';
+import { StaffPayrollSummary } from './periods/interfaces/staff-payroll-summary.interface.js';
+import { StaffPayrollSummaryService } from './periods/services/staff-payroll-summary.service.js';
 
 /** What other modules may ask of payroll. */
 @Injectable()
@@ -18,7 +20,18 @@ export class PayrollFacade {
     private readonly periods: PayrollPeriodService,
     private readonly placement: EarningPlacementPolicy,
     private readonly compensation: StaffCompensationService,
+    private readonly summaries: StaffPayrollSummaryService,
   ) {}
+
+  /** Accrued for [from, to] (location days, both included) and the last paid period of a staff member. */
+  staffSummary(
+    locationId: string,
+    staffId: string,
+    from: string,
+    to: string,
+  ): Promise<StaffPayrollSummary> {
+    return this.summaries.summary(locationId, staffId, from, to);
+  }
 
   /** Some staff member of the location has a pay scheme. */
   hasCompensationPlans(locationId: string): Promise<boolean> {

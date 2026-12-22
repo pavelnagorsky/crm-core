@@ -115,6 +115,7 @@ describe.skipIf(!url)('Payroll uncounted earnings on PostgreSQL', () => {
       {} as never,
       placement,
       compensation,
+      {} as never,
     );
     const locale = async (id: string) => {
       const row = await tx.location.findUniqueOrThrow({ where: { id } });

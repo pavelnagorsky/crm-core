@@ -20,5 +20,6 @@ import { ClientStatsService } from './services/client-stats.service.js';
   ],
   controllers: [ClientStatsController],
   providers: [ClientStatsService],
+  exports: [ClientStatsService],
 })
 export class ClientStatsModule {}

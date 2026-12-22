@@ -58,6 +58,10 @@ import { FinanceSummaryService } from './services/finance-summary.service.js';
   exports: [
     AnalyticsDataSinceService,
     AnalyticsKpiFactory,
+    AnalyticsOverviewFactory,
+    AnalyticsOverviewService,
+    AnalyticsWeekService,
+    FinanceSummaryService,
     DashboardRangeService,
     DashboardBucketFactory,
     DashboardMetricFactory,

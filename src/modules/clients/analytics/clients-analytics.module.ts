@@ -28,5 +28,6 @@ import { ClientsAnalyticsService } from './services/clients-analytics.service.js
     ClientsReportFactory,
     ClientsReportService,
   ],
+  exports: [ClientsReportFactory, ClientsReportService],
 })
 export class ClientsAnalyticsModule {}

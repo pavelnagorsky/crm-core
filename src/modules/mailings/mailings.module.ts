@@ -87,5 +87,6 @@ import { MailingTestService } from './services/mailing-test.service.js';
     MailingStatsService,
     MailingTestService,
   ],
+  exports: [MailingAudienceService],
 })
 export class MailingsModule {}

@@ -21,5 +21,6 @@ import { ClientHistoryService } from './services/client-history.service.js';
   ],
   controllers: [ClientHistoryController],
   providers: [ClientHistoryService, ClientHistoryAccessService],
+  exports: [ClientHistoryService],
 })
 export class ClientHistoryModule {}
