@@ -1,5 +1,5 @@
 import { corsConfig } from './cors.config.js';
-import { corsFor, isPublicApiPath } from './public-cors.js';
+import { corsFor, isMcpPath, isPublicApiPath } from './public-cors.js';
 
 describe('public api cors', () => {
   it('allows any origin on guest routes and keeps the allowlist everywhere else', () => {
@@ -35,5 +35,27 @@ describe('public api cors', () => {
     expect(open.origin).toBe(true);
     expect(open.credentials).toBe(true);
     expect(corsFor('/auth/refresh')).toBe(corsConfig);
+  });
+
+  it('answers any origin without credentials on the MCP host routes', () => {
+    expect(isMcpPath('/mcp')).toBe(true);
+    expect(isMcpPath('/MCP/oauth/token')).toBe(true);
+    expect(isMcpPath('/mcp/.well-known/oauth-protected-resource')).toBe(true);
+    expect(isMcpPath('/.well-known/oauth-authorization-server/mcp')).toBe(true);
+    expect(isMcpPath('/mcpx')).toBe(false);
+    expect(isMcpPath('/oauth/requests/1')).toBe(false);
+
+    const mcp = corsFor('/mcp');
+    expect(mcp.origin).toBe(true);
+    expect(mcp.credentials).toBe(false);
+    expect(mcp.allowedHeaders).toEqual(
+      expect.arrayContaining([
+        'Authorization',
+        'Content-Type',
+        'MCP-Protocol-Version',
+        'Mcp-Method',
+        'Mcp-Name',
+      ]),
+    );
   });
 });

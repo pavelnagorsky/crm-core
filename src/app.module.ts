@@ -64,6 +64,7 @@ import { RedisModule } from './shared/redis/redis.module.js';
 import { ThrottlerStorageModule } from './shared/throttling/throttler-storage.module.js';
 import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.js';
 import { LocationSetupModule } from './modules/location-setup/location-setup.module.js';
+import { McpModule } from './modules/mcp/mcp.module.js';
 
 @Module({
   imports: [
@@ -100,6 +101,7 @@ import { LocationSetupModule } from './modules/location-setup/location-setup.mod
     StaffInsightsModule,
     OverviewModule,
     LocationSetupModule,
+    McpModule,
     ServicesModule,
     CalendarApiModule,
     ClientsModule,

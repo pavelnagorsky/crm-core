@@ -135,6 +135,15 @@ export class BillingFacade {
     return resource === UsageResource.STAFF ? limits.staff : limits.locations;
   }
 
+  /**
+   * AI agent tool calls: work of the brand is stopped (EXPIRED or SUSPENDED). Always false while enforcement is off,
+   * as on stage.
+   */
+  async isBrandBlocked(brandId: string, now = new Date()): Promise<boolean> {
+    const state = await this.access.state(brandId, now);
+    return state.view.isBlocked;
+  }
+
   /** Booking setup and public booking creation (plan section 6.2). */
   isOnlineBookingOpen(brandId: string): Promise<boolean> {
     return this.access.isOnlineBookingOpen(brandId);
