@@ -30,10 +30,7 @@ export const AI_SECTION_RULES: readonly AiSectionRule[] = [
     section: AiSection.CLIENTS,
     isVisible: (token, brandId) => canReadBrandClients(token, brandId),
   },
-  byPermissions(AiSection.ANALYTICS, [
-    Read(Claim.ANALYTICS_LOCATION),
-    Read(Claim.ANALYTICS_BRAND),
-  ]),
+  byPermissions(AiSection.ANALYTICS, Read(Claim.ANALYTICS_LOCATION)),
   byPermissions(AiSection.PAYROLL, [
     Read(Claim.PAYROLL),
     Read(Claim.PAYROLL_OWN),

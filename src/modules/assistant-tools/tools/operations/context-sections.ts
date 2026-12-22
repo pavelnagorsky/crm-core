@@ -24,7 +24,7 @@ export const CONTEXT_SECTIONS: readonly ContextSection[] = [
   {
     title: 'отчёты',
     tools: ['get_report'],
-    full: [[Read(Claim.ANALYTICS_LOCATION), Read(Claim.ANALYTICS_BRAND)]],
+    full: [Read(Claim.ANALYTICS_LOCATION)],
   },
   {
     title: 'клиенты',

@@ -155,6 +155,7 @@ describe('OAuthTokenService: authorization code', () => {
       secret: MCP_SECRET,
       audience: MCP_URL,
       issuer: MCP_URL,
+      clockTimestamp: Math.floor(NOW.getTime() / 1000),
     });
     expect(payload).toMatchObject({ sub: 'user-1', cid: db.connections[0].id });
     expect(db.connections[0].refreshTokenHash).toBe(
