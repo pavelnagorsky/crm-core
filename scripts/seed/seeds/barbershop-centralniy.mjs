@@ -13,7 +13,7 @@ import { createRng } from '../lib/random.mjs';
 import { commission, dailySalaryShare, decimal as D, guaranteedTopUp, quantize } from '../lib/money.mjs';
 import {
   addDaysStr, dateOnly, dateOnlyStr, daysInUtcMonth, enumerateDates, hhmmToMinutes, localToUtc,
-  minutesToHHmm, parseTimeToDbTime, toZonedParts, zonedDateStr,
+  minutesToHHmm, toZonedParts, zonedDateStr,
 } from '../lib/time.mjs';
 import {
   ADDONS, BRAND, CANCEL_REASONS, FEMALE_NAMES, INTERNAL_NOTES, LOCATION, MALE_NAMES, NOTES, OPEN, OPEN_DAYS,
@@ -139,7 +139,18 @@ const docSnapshot = (doc) => {
     }));
 };
 
-export async function seed(prisma) {
+/**
+ * `options` lets another script reuse the demo under its own name: `brandName`, `ownerEmail`, `pageSlug`,
+ * `bookingSlug`, and `withFiles: false` to skip images (no bucket needed). Returns the ids it wrote.
+ */
+export async function seed(prisma, options = {}) {
+  const {
+    brandName = BRAND.name,
+    ownerEmail = process.env.SEED_OWNER_EMAIL ?? 'pavelnagorsky047@gmail.com',
+    pageSlug = 'centralniy-gomel',
+    bookingSlug = 'centralniy',
+    withFiles = true,
+  } = options;
   const rng = createRng(1526001);
   const now = new Date();
   const tz = LOCATION.timezone;
@@ -160,16 +171,15 @@ export async function seed(prisma) {
   const BOOKINGS_OPEN_AT = atHm(addDaysStr(HISTORY_FROM, -5), '10:00');
 
   // ─── Owner + cleanup ─────────────────────────────────────────────────────────
-  const ownerEmail = process.env.SEED_OWNER_EMAIL ?? 'pavelnagorsky047@gmail.com';
   const ownerUser = await prisma.user.findFirst({ where: { email: ownerEmail } });
   if (!ownerUser) throw new Error(`Owner ${ownerEmail} not found`);
   const owner = { id: ownerUser.id, name: [ownerUser.firstName, ownerUser.lastName].filter(Boolean).join(' ') || ownerEmail };
   const ownerActor = { actorId: owner.id, actorName: owner.name, actorRole: 'OWNER' };
   const systemActor = { actorId: null, actorName: 'System', actorRole: 'SYSTEM' };
 
-  const bucketName = process.env.GOOGLE_BUCKET_NAME;
-  if (!bucketName) throw new Error('GOOGLE_BUCKET_NAME is not set');
-  const bucket = new Storage({ projectId: process.env.GOOGLE_PROJECT_ID }).bucket(bucketName);
+  const bucketName = withFiles ? process.env.GOOGLE_BUCKET_NAME : null;
+  if (withFiles && !bucketName) throw new Error('GOOGLE_BUCKET_NAME is not set');
+  const bucket = withFiles ? new Storage({ projectId: process.env.GOOGLE_PROJECT_ID }).bucket(bucketName) : null;
 
   // ─── Brand, location, files ──────────────────────────────────────────────────
   const brandId = randomUUID();
@@ -179,6 +189,7 @@ export async function seed(prisma) {
 
   const files = [];
   const fileFor = (relPath, createdAt) => {
+    if (!withFiles) return null;
     const buf = readFileSync(resolve(ASSETS, relPath));
     const ext = relPath.split('.').pop();
     const id = randomUUID();
@@ -193,12 +204,12 @@ export async function seed(prisma) {
     return id;
   };
 
-  const brand = { id: brandId, name: BRAND.name, logoFileId: fileFor('logo.jpg', BRAND_AT), createdAt: BRAND_AT, updatedAt: BRAND_AT };
+  const brand = { id: brandId, name: brandName, logoFileId: fileFor('logo.jpg', BRAND_AT), createdAt: BRAND_AT, updatedAt: BRAND_AT };
   const { coordinates, ...locationFields } = LOCATION;
   const location = {
     id: locationId, brandId, ...locationFields,
-    latitude: coordinates.lat, longitude: coordinates.lon, bookingSlug: 'centralniy',
-    bookingVisibility: 'PUBLIC', isBookingConfirmationRequired: false, reviewsEnabled: true, notifyClientOnStaffChanges: true,
+    latitude: coordinates.lat, longitude: coordinates.lon, bookingSlug,
+    bookingVisibility: 'PUBLIC', isBookingConfirmationRequired: false, reviewsEnabled: true,
     createdAt: plus(BRAND_AT, 2 * MIN), updatedAt: plus(BRAND_AT, 2 * MIN),
   };
   addAudit({ locationId: null, entityType: 'BRAND', entityId: brandId, eventType: 'BRAND_CREATED', actionType: 'CREATE', occurredAt: BRAND_AT, ...ownerActor, payload: { name: brand.name } });
@@ -218,7 +229,7 @@ export async function seed(prisma) {
     return {
       key: s.key,
       row: {
-        id: randomUUID(), locationId, categoryId: categoryByName.get(s.category).id, imageFileId: s.image ? fileFor(s.image, createdAt) : null,
+        id: randomUUID(), locationId, performerKind: 'PERSON', durationMode: 'FIXED', categoryId: categoryByName.get(s.category).id, imageFileId: s.image ? fileFor(s.image, createdAt) : null,
         title: s.title, description: s.description, price: D(s.price), durationMinutes: s.duration, bufferMinutes: s.duration >= 30 ? 5 : 0,
         status: 'ACTIVE', sortOrder: order, createdAt, updatedAt: createdAt,
       },
@@ -240,13 +251,13 @@ export async function seed(prisma) {
   const staff = STAFF.map((s, i) => {
     const createdAt = s.activeFrom ? atHm(addDaysStr(s.activeFrom, -5), '12:00') : plus(BRAND_AT, (25 + i * 3) * MIN);
     const row = {
-      id: randomUUID(), locationId, userId: null, avatarFileId: fileFor(s.avatar, createdAt), name: s.name, phone: null, email: null,
+      id: randomUUID(), locationId, kind: 'PERSON', userId: null, avatarFileId: fileFor(s.avatar, createdAt), name: s.name, phone: null, email: null,
       roleTitle: s.roleTitle, description: s.description, status: 'ACTIVE', employmentType: s.employmentType, taxId: null,
       employeeNumber: pad(i + 1, 3), payoutMethod: s.payoutMethod, payoutNote: null, createdAt, updatedAt: createdAt,
     };
     staffRows.push(row);
     const keys = s.services === 'all' ? SERVICES.map((x) => x.key) : s.services;
-    for (const k of keys) staffServiceRows.push({ staffId: row.id, serviceId: serviceByKey.get(k).id });
+    for (const k of keys) staffServiceRows.push({ staffId: row.id, serviceId: serviceByKey.get(k).id, kind: 'PERSON' });
     const effectiveFrom = s.activeFrom ?? OPEN_DAY;
     const plan = {
       id: randomUUID(), locationId, staffId: row.id, effectiveFrom: dateOnly(effectiveFrom), effectiveTo: null,
@@ -283,7 +294,7 @@ export async function seed(prisma) {
       if (!works) continue;
       const [start, end] = s.schedule.hours?.[wd] ?? s.schedule.default;
       s.shifts.set(ds, { start: hhmmToMinutes(start), end: hhmmToMinutes(end) });
-      shiftRows.push({ id: randomUUID(), staffId: s.row.id, date: dateOnly(ds), startTime: parseTimeToDbTime(start), endTime: parseTimeToDbTime(end), createdAt: plus(s.row.createdAt, 10 * MIN), updatedAt: plus(s.row.createdAt, 10 * MIN) });
+      shiftRows.push({ id: randomUUID(), staffId: s.row.id, date: dateOnly(ds), startMinute: hhmmToMinutes(start), endMinute: hhmmToMinutes(end), createdAt: plus(s.row.createdAt, 10 * MIN), updatedAt: plus(s.row.createdAt, 10 * MIN) });
     }
     addAudit({ entityType: 'STAFF', entityId: s.row.id, eventType: 'STAFF_SHIFTS_UPDATED', actionType: 'MODIFY', occurredAt: plus(s.row.createdAt, 10 * MIN), ...ownerActor, payload: { startDate: from, endDate: SHIFTS_TO } });
 
@@ -373,7 +384,7 @@ export async function seed(prisma) {
 
   // ─── Booking channels ────────────────────────────────────────────────────────
   const page = {
-    id: randomUUID(), locationId, title: 'Основная страница записи', heading: 'Барбершоп «Центральный»', slug: 'centralniy-gomel', status: 'PUBLISHED',
+    id: randomUUID(), locationId, title: 'Основная страница записи', heading: 'Барбершоп «Центральный»', slug: pageSlug, status: 'PUBLISHED',
     tagline: 'Мужские стрижки и борода в центре Гомеля',
     html: [
       '<h2>Барбершоп «Центральный»</h2>',
@@ -387,7 +398,7 @@ export async function seed(prisma) {
     ].join('\n'),
     metaTitle: 'Барбершоп «Центральный» — онлайн-запись, Гомель',
     metaDescription: 'Мужские стрижки, оформление бороды и камуфляж седины в центре Гомеля. Ул. Карповича, 35. Вт–Вс 10:00–21:00. Запишитесь онлайн.',
-    gtmId: null, yandexMetrikaId: null, coverFileId: fileFor('cover.jpg', PAGE_CREATED_AT), palette: 'OBSIDIAN',
+    googleAnalyticsId: null, yandexMetrikaId: null, coverFileId: fileFor('cover.jpg', PAGE_CREATED_AT), palette: 'OBSIDIAN',
     customBackground: null, customSurface: null, customText: null, customMuted: null, customAccent: null, customAccentText: null,
     headline: 'Онлайн-запись', caption: 'Выберите услугу, барбера и удобное время', showStaff: true, showBranding: true,
     publishedAt: PUBLISHED_AT, createdAt: PAGE_CREATED_AT, updatedAt: PUBLISHED_AT,
@@ -397,7 +408,7 @@ export async function seed(prisma) {
     id: randomUUID(), locationId, title: widgetTitle, titleKey: widgetTitle.trim().toLowerCase(), status: 'PUBLISHED', placement: 'DIALOG',
     trigger: 'FLOATING_BUTTON', buttonPosition: 'BOTTOM_RIGHT',
     buttonAppearance: { text: 'Записаться', variant: 'SOLID', format: 'ICON_TEXT', size: 'MEDIUM', radius: 'PILL', icon: 'CALENDAR', color: '#151515', textColor: '#FFFFFF', shadow: true, fullWidth: false, mobileIconOnly: true, offset: 24 },
-    gtmId: null, yandexMetrikaId: null, palette: 'MONO',
+    googleAnalyticsId: null, yandexMetrikaId: null, palette: 'MONO',
     customBackground: null, customSurface: null, customText: null, customMuted: null, customAccent: null, customAccentText: null,
     headline: 'Запись в «Центральный»', caption: 'Стрижка и борода в центре Гомеля', showStaff: true, showBranding: true,
     publishedAt: plus(PUBLISHED_AT, 20 * MIN), createdAt: plus(PUBLISHED_AT, -40 * MIN), updatedAt: plus(PUBLISHED_AT, 20 * MIN),
@@ -444,7 +455,7 @@ export async function seed(prisma) {
   const seen = (c, t) => { if (!c.firstSeen || t < c.firstSeen) c.firstSeen = t; };
 
   // ─── Bookings, orders, earnings ──────────────────────────────────────────────
-  const out = { calendarEvents: [], bookings: [], bookingItems: [], orders: [], orderItems: [], earnings: [], reviews: [], reviewStaff: [] };
+  const out = { bookings: [], bookingItems: [], orders: [], orderItems: [], earnings: [], reviews: [], reviewStaff: [] };
   const saleLines = [];
   const stats = {};
   const bump = (k) => { stats[k] = (stats[k] ?? 0) + 1; };
@@ -494,8 +505,6 @@ export async function seed(prisma) {
     createdAt = secs(createdAt);
     const channel = createdAt < PUBLISHED_AT ? 'MANUAL' : rng.weighted([['PUBLIC_PAGE', 40], ['WIDGET', 15], ['MANUAL', 45]]);
     const [trafficSource, trafficSourceDetail] = rng.weighted(channel === 'MANUAL' ? MANUAL_TRAFFIC_WEIGHTS : ONLINE_TRAFFIC_WEIGHTS);
-    const lead = startAt - createdAt;
-    const due = lead > 24 * HOUR ? new Date(startAt - 24 * HOUR) : lead > 6 * HOUR ? new Date(startAt - 2 * HOUR) : null;
     // Emails only on bookings of elapsed days: nothing for the stage crons to send.
     const email = ds < todayStr ? client.email : null;
     const isCancelled = status === 'CANCELLED';
@@ -506,23 +515,17 @@ export async function seed(prisma) {
       cancelledAt = secs(new Date(latest <= earliest ? earliest : earliest + rng.float() * (latest - earliest)));
       if (cancelledAt > now) cancelledAt = secs(new Date(now.getTime() - 5 * MIN));
     }
-    let reminderDueAt = null;
-    let reminderSentAt = null;
-    if (past && due) {
-      if (isCancelled) { if (email && cancelledAt > due) reminderSentAt = new Date(due.getTime() + 4); }
-      else if (email) reminderSentAt = new Date(due.getTime() + 4);
-      else reminderDueAt = due;
-    }
     const cancelledBy = isCancelled ? (rng.chance(0.65) ? 'CLIENT' : 'STAFF') : null;
     const bookingId = randomUUID();
     const completedAt = new Date(endAt.getTime() + rng.int(1, 9) * MIN + rng.int(0, 59) * 1000);
     const booking = {
-      id: bookingId, locationId, clientId: client.id, startAt, endAt, executionMode: 'SEQUENTIAL', status, channel, trafficSource, trafficSourceDetail, isCustomTime: false,
+      id: bookingId, locationId, clientId: client.id, startAt, endAt, status, channel, trafficSource, trafficSourceDetail, isCustomTime: false,
       bookingPageId: channel === 'PUBLIC_PAGE' ? page.id : null, bookingWidgetId: channel === 'WIDGET' ? widget.id : null,
       clientFirstName: client.firstName, clientLastName: client.lastName, clientPhone: client.phone, clientEmail: email,
       notes: channel !== 'MANUAL' && rng.chance(0.2) ? rng.pick(NOTES) : null, internalNotes: rng.chance(0.1) ? rng.pick(INTERNAL_NOTES) : null,
       cancellationReason: isCancelled ? rng.pick(CANCEL_REASONS) : null, cancelledBy, cancelledAt,
-      reminderDueAt, reminderSentAt, reviewRequestSentAt: null, createdAt,
+      cancellationInitiator: cancelledBy ? (cancelledBy === 'CLIENT' ? 'CLIENT' : 'SALON') : null,
+      reviewRequestSentAt: null, createdAt,
       updatedAt: isCancelled ? cancelledAt : status === 'COMPLETED' ? completedAt : status === 'NO_SHOW' ? plus(endAt, 25 * MIN) : createdAt,
     };
     if (status === 'COMPLETED' && email) booking.reviewRequestSentAt = new Date(endAt.getTime() + 2 * HOUR + rng.int(1, 9) * MIN);
@@ -532,17 +535,13 @@ export async function seed(prisma) {
     const customMain = rng.chance(0.06);
     const items = parts.map((p, i) => {
       const customPrice = i === 0 && customMain ? quantize(p.svc.price.mul(0.9)) : null;
-      const calendarEventId = isCancelled ? null : randomUUID();
       const itStart = at(ds, p.start);
       const itEnd = at(ds, p.end);
-      if (calendarEventId) out.calendarEvents.push({
-        id: calendarEventId, locationId, staffId: s.row.id, type: 'BOOKING', repeatType: 'NONE', startDateTime: itStart, endDateTime: itEnd, createdAt, updatedAt: createdAt,
-      });
       const item = {
         id: randomUUID(), bookingId, locationId, serviceId: p.svc.id, staffId: s.row.id, sortOrder: i, stage: i, startAt: itStart, endAt: itEnd,
-        serviceTitle: p.svc.title, serviceDuration: p.svc.durationMinutes, basePrice: p.svc.price, staffPrice: p.svc.price,
+        staffKind: 'PERSON', serviceTitle: p.svc.title, serviceDuration: p.svc.durationMinutes, basePrice: p.svc.price, staffPrice: p.svc.price,
         listPrice: p.svc.price, discountTotal: ZERO, chargedPrice: p.svc.price, customPrice,
-        staffName: s.name, calendarEventId,
+        staffName: s.name,
       };
       out.bookingItems.push(item);
       return item;
@@ -984,7 +983,7 @@ export async function seed(prisma) {
   const widgetStats = { widgetId: widget.id, views: widgetBookings * rng.int(7, 10), formOpens: widgetBookings * 2 + rng.int(0, widgetBookings) };
 
   // ─── Sanity ──────────────────────────────────────────────────────────────────
-  if (out.bookings.some((b) => b.startAt > now && (b.clientEmail || b.reminderDueAt || b.reminderSentAt))) throw new Error('future booking with email/reminder');
+  if (out.bookings.some((b) => b.startAt > now && b.clientEmail)) throw new Error('future booking with email');
   if (out.earnings.some((e) => !e.payrollResultId && e.earnedOn <= dateOnly(todayStr))) throw new Error('unattached earning');
   if (out.reviews.some((r) => r.reviewedAt > now)) throw new Error('future review');
 
@@ -1000,17 +999,33 @@ export async function seed(prisma) {
   if (process.env.SEED_DRY_RUN) { console.log('Dry run: nothing written.'); return; }
 
   // ─── Write ───────────────────────────────────────────────────────────────────
-  await removePrevious(prisma, bucket, owner.id);
+  await removePrevious(prisma, bucket, owner.id, brandName);
   const prefix = `brands/${brandId}/`;
-  await Promise.all(files.map(({ buf, row }) => bucket.file(row.storageKey).save(buf, { metadata: { contentType: row.mimeType, cacheControl: CACHE_CONTROL }, resumable: false })));
-  console.log(`uploaded ${files.length} files to gs://${bucketName}/${prefix}`);
+  if (bucket) {
+    await Promise.all(files.map(({ buf, row }) => bucket.file(row.storageKey).save(buf, { metadata: { contentType: row.mimeType, cacheControl: CACHE_CONTROL }, resumable: false })));
+    console.log(`uploaded ${files.length} files to gs://${bucketName}/${prefix}`);
+  }
   const chunk = async (list, size, fn) => { for (let i = 0; i < list.length; i += size) await fn(list.slice(i, i + size)); };
   const strip = ({ items, ...rest }) => rest;
+  // Serial numbers of the brand in creation order, as BrandCounter hands them out at runtime.
+  const numberRows = (rows, at) => [...rows].sort((x, y) => x[at] - y[at]).forEach((row, i) => { row.number = i + 1; });
+  numberRows(out.bookings, 'createdAt');
+  numberRows(out.orders, 'createdAt');
+  numberRows(allDocs, 'createdAt');
+  const counters = [['BOOKING', out.bookings.length], ['ORDER', out.orders.length], ['INVENTORY_DOCUMENT', allDocs.length]]
+    .map(([kind, value]) => ({ brandId, kind, value }));
+  for (const r of results) r.groupSessionTotal ??= ZERO;
+  for (const i of out.orderItems) i.locationId ??= locationId;
+  for (const e of out.earnings) {
+    if (e.source === 'BOOKING') e.lineKey = `booking-item:${e.bookingItemId}`;
+    else if (e.source === 'PRODUCT_SALE') e.lineKey = `order-item:${e.orderItemId}`;
+  }
   try {
     await prisma.$transaction(async (tx) => {
       await tx.file.createMany({ data: files.map((f) => f.row) });
       await tx.brand.create({ data: brand });
       await tx.accessState.create({ data: { brandId, revision: 0 } });
+      await tx.brandCounter.createMany({ data: counters });
       await tx.brandMembership.create({ data: { userId: owner.id, brandId, role: 'OWNER', createdAt: BRAND_AT, updatedAt: BRAND_AT } });
       await tx.location.create({ data: location });
       await tx.serviceCategory.createMany({ data: categoryRows });
@@ -1031,7 +1046,6 @@ export async function seed(prisma) {
       await tx.bookingWidget.create({ data: widget });
       await tx.bookingWidgetStats.create({ data: widgetStats });
       await chunk(clientRows, 500, (d) => tx.client.createMany({ data: d }));
-      await chunk(out.calendarEvents, 500, (d) => tx.calendarEvent.createMany({ data: d }));
       await chunk(out.bookings, 500, (d) => tx.booking.createMany({ data: d }));
       await chunk(out.bookingItems, 500, (d) => tx.bookingItem.createMany({ data: d }));
       await chunk(out.orders, 500, (d) => tx.order.createMany({ data: d }));
@@ -1043,28 +1057,29 @@ export async function seed(prisma) {
       await chunk(movements, 300, (d) => tx.inventoryMovement.createMany({ data: d }));
       await tx.payrollPeriod.createMany({ data: periods });
       await tx.payrollResult.createMany({ data: results });
-      const originals = out.earnings.filter((e) => !e.reversesEarningId);
-      await chunk(originals, 500, (d) => tx.staffEarning.createMany({ data: d }));
-      await tx.staffEarning.createMany({ data: out.earnings.filter((e) => e.reversesEarningId) });
+      // Return corrections no longer point at the original row: StaffEarning has no reversesEarningId now.
+      const earningRow = ({ reversesEarningId, orderReturnItemId, ...row }) => row;
+      await chunk(out.earnings.map(earningRow), 500, (d) => tx.staffEarning.createMany({ data: d }));
       await chunk(out.reviews, 500, (d) => tx.review.createMany({ data: d }));
       await chunk(out.reviewStaff, 500, (d) => tx.reviewStaff.createMany({ data: d }));
       await chunk(audit.sort((a, b) => a.occurredAt - b.occurredAt).map((a) => ({ ...a, createdAt: a.occurredAt })), 500, (d) => tx.auditLog.createMany({ data: d }));
     }, { timeout: 600_000, maxWait: 30_000 });
   } catch (err) {
-    await bucket.deleteFiles({ prefix }).catch(() => {});
+    await bucket?.deleteFiles({ prefix }).catch(() => {});
     throw err;
   }
   console.log(`brand ${brandId}, location ${locationId}, page /${page.slug}`);
+  return { brandId, locationId, ownerId: owner.id };
 }
 
-async function removePrevious(prisma, bucket, ownerId) {
-  const brands = await prisma.brand.findMany({ where: { name: BRAND.name, brandMemberships: { some: { userId: ownerId } } }, select: { id: true } });
+/** Deletes the earlier copies of the demo brand of this owner; `bucket` null skips the images. */
+export async function removePrevious(prisma, bucket, ownerId, brandName = BRAND.name) {
+  const brands = await prisma.brand.findMany({ where: { name: brandName, brandMemberships: { some: { userId: ownerId } } }, select: { id: true } });
   for (const { id: brandId } of brands) {
     const locs = (await prisma.location.findMany({ where: { brandId }, select: { id: true } })).map((l) => l.id);
     await prisma.$transaction(async (tx) => {
       const L = { locationId: { in: locs } };
       await tx.auditLog.deleteMany({ where: { brandId } });
-      await tx.staffEarning.updateMany({ where: { ...L, reversesEarningId: { not: null } }, data: { reversesEarningId: null } });
       await tx.staffEarning.deleteMany({ where: L });
       await tx.payrollPeriod.deleteMany({ where: L });
       await tx.inventoryMovement.updateMany({ where: { ...L, reversedMovementId: { not: null } }, data: { reversedMovementId: null } });
@@ -1079,7 +1094,7 @@ async function removePrevious(prisma, bucket, ownerId) {
       await tx.brand.delete({ where: { id: brandId } });
       await tx.file.deleteMany({ where: { storageKey: { startsWith: `brands/${brandId}/` } } });
     }, { timeout: 300_000, maxWait: 30_000 });
-    await bucket.deleteFiles({ prefix: `brands/${brandId}/` }).catch(() => {});
+    await bucket?.deleteFiles({ prefix: `brands/${brandId}/` }).catch(() => {});
     console.log(`removed previous demo brand ${brandId}`);
   }
 }

@@ -107,7 +107,7 @@ type Input = z.infer<typeof input>;
 export class FindClientsTool implements AssistantTool<Input> {
   readonly name = 'find_clients';
   readonly description =
-    'Find clients of the salon by name or phone, or list clients by a segment or by the filters of a mailing: service, staff member, last visit dates, future booking, ending abonement. Several matches are all returned, ask the person which one. Each line ends with client_id for get_client. 20 per page, limited pages a day.';
+    'Find clients of the salon by name or phone, or list clients by a segment or by the filters of a mailing: service, staff member, last visit dates, future booking, ending abonement. "Who came to a staff member for a service" is staff_ids plus service_ids, over all time unless the person names dates: never rebuild it from bookings. Name the clients of the page in the answer, with the total. Several matches of a name are all returned, ask the person which one. Each line ends with client_id for get_client. 20 per page, limited pages a day.';
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
