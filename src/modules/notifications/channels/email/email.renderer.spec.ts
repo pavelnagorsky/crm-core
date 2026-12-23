@@ -39,13 +39,30 @@ describe('EmailRenderer', () => {
       variant: 'REQUESTED',
     });
     expect(email.subject).toBe(
-      'Салон - Новая заявка на сб, 14 ноября в 15:00 - подтвердите',
+      'Новая заявка на сб, 14 ноября в 15:00',
     );
     expect(email.html).toContain('>Новая заявка на запись</h1>');
     expect(email.html).toContain('+375291112233');
     expect(email.html).toContain(`href="${visit.bookingUrl}"`);
     expect(email.html).toContain('Суббота, 14 ноября');
     expect(email.html).toContain('15:00 - 16:00');
+  });
+
+  it('gives the inbox a preview line of its own, not the heading again', () => {
+    const preview = (html: string) =>
+      /mso-hide: all;">(.*?)&#847;/.exec(html)?.[1];
+    const invitation = renderer.render(EmailTemplate.ACCESS_INVITATION, {
+      brandName: 'Салон <Лето>',
+      invitationLink: 'https://example.test/i',
+    });
+    expect(preview(invitation.html)).toBe(
+      'Вас приглашают в Салон &lt;Лето&gt; в Klendo.',
+    );
+    const staff = renderer.render(EmailTemplate.STAFF_BOOKING_EVENT, {
+      ...visit,
+      variant: 'CANCELLED_BY_CLIENT',
+    });
+    expect(preview(staff.html)).toBe('Время освободилось.');
   });
 
   it('shows the old time of a move and the year of a visit next year', () => {
@@ -76,7 +93,7 @@ describe('EmailRenderer', () => {
       variant: 'REVIEW',
       rating: 4,
     });
-    expect(review.subject).toBe('Салон - Новый отзыв: 4 из 5');
+    expect(review.subject).toBe('Новый отзыв: 4 из 5');
     const unassigned = renderer.render(EmailTemplate.STAFF_BOOKING_EVENT, {
       ...visit,
       variant: 'UNASSIGNED',
@@ -97,7 +114,7 @@ describe('EmailRenderer', () => {
       error: 'NO_MONEY',
       settingsUrl: 'https://app.example.test/app/locations/loc/notifications',
     });
-    expect(email.subject).toBe('Салон - SMS-сервис не работает');
+    expect(email.subject).toBe('SMS-сервис не работает');
     expect(email.html).toContain('SMS клиентам не уходят');
     expect(email.html).toContain('RocketSMS');
     expect(email.html).toContain('На балансе нет денег');
@@ -128,7 +145,7 @@ describe('EmailRenderer', () => {
       moreCount: 0,
       stockUrl,
     });
-    expect(one.subject).toBe('Салон - Заканчивается Шампунь');
+    expect(one.subject).toBe('Заканчивается Шампунь');
     expect(one.html).toContain('осталось 2 шт · минимум 5');
     // Handlebars escapes «=», the browser reads the entity back.
     expect(one.html).toContain(
@@ -153,7 +170,7 @@ describe('EmailRenderer', () => {
       moreCount: 3,
       stockUrl,
     });
-    expect(many.subject).toBe('Салон - Заканчиваются товары на складе');
+    expect(many.subject).toBe('Заканчиваются товары на складе');
     expect(many.html).toContain('осталось 150 мл');
     expect(many.html).toContain('И ещё товаров: 3');
     expect(many.html).toContain('Центр');
@@ -184,7 +201,7 @@ describe('EmailRenderer', () => {
         calendarUrl:
           'https://klendo.by/app/locations/loc/calendar?date=2026-12-04',
       });
-      expect(many.subject).toBe('Салон - Заявки без ответа: 3 за 4 дек');
+      expect(many.subject).toBe('Заявки без ответа: 3 за 4 дек');
       expect(text(many.html)).toContain(
         'Клиенты записались, но им никто не ответил, а время визита уже прошло. Позвоните им и предложите другое время.',
       );
@@ -202,7 +219,7 @@ describe('EmailRenderer', () => {
         calendarUrl:
           'https://klendo.by/app/locations/loc/calendar?date=2026-12-04',
       });
-      expect(one.subject).toBe('Салон - Заявка без ответа: 4 дек');
+      expect(one.subject).toBe('Заявка без ответа: 4 дек');
       expect(text(one.html)).toContain(
         'Клиент записался, но ему никто не ответил, а время визита уже прошло. Позвоните ему и предложите другое время.',
       );
@@ -234,7 +251,7 @@ describe('EmailRenderer', () => {
         staff: lines,
         scheduleUrl: 'https://klendo.by/app/locations/loc/staff',
       });
-      expect(many.subject).toBe('Салон - Заканчивается график: Ольга, Дмитрий');
+      expect(many.subject).toBe('Заканчивается график: Ольга, Дмитрий');
       expect(text(many.html)).toContain('Ольга последняя смена 11 дек');
       expect(text(many.html)).toContain('Перейти к сотрудникам');
       const own = renderer.render(EmailTemplate.STAFF_SCHEDULE_ENDING, {
@@ -247,7 +264,7 @@ describe('EmailRenderer', () => {
         scheduleUrl:
           'https://klendo.by/app/locations/loc/staff/s-olga?tab=shifts',
       });
-      expect(own.subject).toBe('Салон - Ваш график заканчивается 11 дек');
+      expect(own.subject).toBe('Ваш график заканчивается 11 дек');
       expect(text(own.html)).toContain('Открыть график');
       const more = renderer.render(EmailTemplate.STAFF_SCHEDULE_ENDING, {
         ...staff,
@@ -259,7 +276,7 @@ describe('EmailRenderer', () => {
         scheduleUrl: 'https://klendo.by/app/locations/loc/staff',
       });
       expect(more.subject).toBe(
-        'Салон - Заканчивается график: Анна, Ольга, Дмитрий и ещё 2',
+        'Заканчивается график: Анна, Ольга, Дмитрий и ещё 2',
       );
     });
 
@@ -271,7 +288,7 @@ describe('EmailRenderer', () => {
         balance: '210 SMS',
         settingsUrl: 'https://klendo.by/app/locations/loc/notifications',
       });
-      expect(days.subject).toBe('Салон - SMS хватит примерно на 5 дней');
+      expect(days.subject).toBe('SMS хватит примерно на 5 дней');
       expect(text(days.html)).toContain('Хватит примерно на 5 дней');
       expect(text(days.html)).toContain('Осталось: 210 SMS');
       expect(text(days.html)).toContain('Открыть настройки SMS');
@@ -282,7 +299,7 @@ describe('EmailRenderer', () => {
         balance: null,
         settingsUrl: 'https://klendo.by/app/locations/loc/notifications',
       });
-      expect(soon.subject).toBe('Салон - SMS скоро закончатся');
+      expect(soon.subject).toBe('SMS скоро закончатся');
       expect(text(soon.html)).not.toContain('Хватит примерно');
       expect(text(soon.html)).not.toContain('Осталось');
     });
@@ -296,7 +313,7 @@ describe('EmailRenderer', () => {
         untilLabel: '18 дек',
         certificatesUrl: 'https://klendo.by/app/brands/brand/loyalty',
       });
-      expect(many.subject).toBe('Салон - Сертификаты истекают: 2 до 18 дек');
+      expect(many.subject).toBe('Сертификаты истекают: 2 до 18 дек');
       expect(text(many.html)).toContain('Сертификатов: 2');
       expect(text(many.html)).toContain('Общий остаток: 150,00 BYN');
       expect(text(many.html)).toContain('Действуют до: 18 дек');
@@ -309,7 +326,7 @@ describe('EmailRenderer', () => {
         untilLabel: '18 дек',
         certificatesUrl: 'https://klendo.by/app/brands/brand/loyalty',
       });
-      expect(one.subject).toBe('Салон - Сертификат истекает 18 дек');
+      expect(one.subject).toBe('Сертификат истекает 18 дек');
       expect(text(one.html)).toContain('Действует до: 18 дек');
       expect(text(one.html)).not.toContain('Сертификатов');
     });
@@ -372,7 +389,7 @@ describe('EmailRenderer', () => {
         cancellationReason: null,
       });
       expect(email.subject).toBe(
-        'Салон - Запись перенесена на сб, 14 ноября в 15:00',
+        'Запись перенесена на сб, 14 ноября в 15:00',
       );
       expect(email.html).toContain('>Запись перенесена</h1>');
       expect(email.html).toContain('<s>пятница, 13 ноября в 12:00</s>');
@@ -391,7 +408,7 @@ describe('EmailRenderer', () => {
         manageLink: null,
       });
       expect(email.subject).toBe(
-        'Салон - Запись отменена - сб, 14 ноября в 15:00',
+        'Запись отменена - сб, 14 ноября в 15:00',
       );
       expect(email.html).toContain('Мастер заболел');
       expect(email.html).toContain('+375291234567');
@@ -442,7 +459,7 @@ describe('EmailRenderer', () => {
         canChange: true,
       });
       expect(email.subject).toBe(
-        'Салон - Занятие проведёт Мария - сб, 14 ноября в 15:00',
+        'Замена на занятии - сб, 14 ноября в 15:00',
       );
       expect(email.html).toContain('>Занятие проведёт Мария</h1>');
       expect(email.html).not.toContain('line-through');
@@ -459,7 +476,7 @@ describe('EmailRenderer', () => {
         manageLink: null,
       });
       expect(email.subject).toBe(
-        'Салон - Занятие отменено - сб, 14 ноября в 15:00',
+        'Занятие отменено - сб, 14 ноября в 15:00',
       );
       expect(text(email.html)).toContain('Извините, занятие не состоится.');
       expect(email.html).toContain('Тренер заболел');
@@ -484,7 +501,7 @@ describe('EmailRenderer', () => {
         over: false,
       };
       const enrolled = renderer.render(EmailTemplate.GROUP_SERIES, series);
-      expect(enrolled.subject).toBe('Салон - Вы записаны на «Хатха-йога»');
+      expect(enrolled.subject).toBe('Вы записаны на «Хатха-йога»');
       expect(text(enrolled.html)).toContain('По четвергам в 19:00');
       expect(text(enrolled.html)).toMatch(/С какого дня Четверг, 17 декабря/i);
       expect(text(enrolled.html)).toContain('До какого дня 4 марта');
@@ -498,7 +515,7 @@ describe('EmailRenderer', () => {
         endsOn: null,
         reason: 'Тренер уезжает',
       });
-      expect(ended.subject).toBe('Салон - Занятия отменены: «Хатха-йога»');
+      expect(ended.subject).toBe('Занятия отменены: «Хатха-йога»');
       expect(text(ended.html)).toContain('Тренер уезжает');
       expect(text(ended.html)).not.toContain('Анна Соколова');
       expect(ended.html).toContain('>Выбрать другое время</a>');
@@ -522,7 +539,7 @@ describe('EmailRenderer', () => {
         manageLink: null,
       });
       expect(email.subject).toBe(
-        'Салон - Запись отменена - сб, 14 ноября в 15:00',
+        'Запись отменена - сб, 14 ноября в 15:00',
       );
       expect(email.html).toContain('>Вы отменили запись</h1>');
       expect(email.html).not.toContain('К сожалению');
@@ -536,7 +553,7 @@ describe('EmailRenderer', () => {
         locationPhone: null,
       });
       expect(email.subject).toBe(
-        'Салон - Запись подтверждена - сб, 14 ноября в 15:00',
+        'Запись подтверждена - сб, 14 ноября в 15:00',
       );
       expect(email.html).not.toContain('Адрес');
       expect(email.html).not.toContain('>Телефон</td>');
@@ -560,7 +577,7 @@ describe('EmailRenderer', () => {
         lastDay: new Date('2026-12-13T12:00:00Z'),
       });
       expect(email.subject).toBe(
-        'Klendo - Пробный период Салон <Лето> закончится через 7 дн.',
+        'Пробный период закончится через 7 дней',
       );
       expect(email.html).toContain('Салон &lt;Лето&gt;');
       expect(email.html).not.toContain('Салон <Лето>');
@@ -626,7 +643,7 @@ describe('EmailRenderer', () => {
           instructions: 'Реквизиты:\nр/с 123',
         },
       );
-      expect(email.subject).toBe('Klendo - Заявка KL-000123 на оплату Klendo');
+      expect(email.subject).toBe('Заявка KL-000123 на оплату Klendo');
       expect(email.html).toContain('свяжемся с вами');
       expect(email.html).toContain('590.00 BYN');
       expect(email.html).toContain('Год');
@@ -658,7 +675,7 @@ describe('EmailRenderer', () => {
           billingPeriod: 'YEAR',
         },
       );
-      expect(email.subject).toContain('Оплата получена, Klendo работает до');
+      expect(email.subject).toContain('Klendo оплачен до');
       expect(email.subject).toContain('13 декабря');
     });
 
@@ -676,7 +693,7 @@ describe('EmailRenderer', () => {
         },
       );
       expect(email.subject).toBe(
-        'Klendo - Новая заявка KL-000123: Салон <Лето>',
+        'Новая заявка KL-000123: Салон <Лето>',
       );
       expect(email.html).toContain('owner@example.test');
       expect(email.html).toContain('Позвоните после 18:00');
@@ -700,7 +717,7 @@ describe('EmailRenderer', () => {
         ...customPlan,
         comment: '12 мастеров к весне',
       });
-      expect(email.subject).toBe('Klendo - Заявка на «Сеть»: Салон <Лето>');
+      expect(email.subject).toBe('Заявка на «Сеть»: Салон <Лето>');
       expect(email.html).toContain('Владелец бренда оставил заявку');
       for (const text of [
         'Анна Петрова',
@@ -720,7 +737,7 @@ describe('EmailRenderer', () => {
         ...customPlan,
         variant: 'NEEDED',
       });
-      expect(email.subject).toBe('Klendo - Салон <Лето> нужна «Сеть»');
+      expect(email.subject).toBe('Салон <Лето> нужна «Сеть»');
       expect(email.html).toContain('Бренду нужна «Сеть»');
       expect(email.html).toContain('Напишите владельцу и пришлите счёт');
       expect(email.html).not.toContain('>Комментарий</td>');
@@ -740,7 +757,7 @@ describe('EmailRenderer', () => {
 
     it('shows the name, the visits left, the last day, where it works and the button', () => {
       const email = renderer.render(EmailTemplate.ABONEMENT_EXPIRING, abonement);
-      expect(email.subject).toBe('Салон - У вас 3 визита по абонементу до 18 декабря 2026');
+      expect(email.subject).toBe('Абонемент: 3 визита до 18 декабря 2026');
       expect(email.html).toContain('Массаж спины x10');
       expect(email.html).toContain('3 визита');
       expect(email.html).toContain('Центр');
@@ -772,7 +789,7 @@ describe('EmailRenderer', () => {
         visits: 7,
         untilLabel: '18 дек',
       });
-      expect(many.subject).toBe('Салон - Абонементы истекают: 3 до 18 дек');
+      expect(many.subject).toBe('Абонементы истекают: 3 до 18 дек');
       expect(many.html).toContain('Открыть абонементы');
       const one = renderer.render(EmailTemplate.STAFF_ABONEMENTS_EXPIRING, {
         ...staff,
@@ -781,7 +798,7 @@ describe('EmailRenderer', () => {
         visits: 2,
         untilLabel: '18 дек',
       });
-      expect(one.subject).toBe('Салон - Абонемент истекает 18 дек');
+      expect(one.subject).toBe('Абонемент истекает 18 дек');
     });
   });
 
@@ -804,7 +821,7 @@ describe('EmailRenderer', () => {
         EmailTemplate.CERTIFICATE_LINK,
         certificate,
       );
-      expect(email.subject).toBe('Салон - Подарочный сертификат на 50 BYN');
+      expect(email.subject).toBe('Подарочный сертификат на 50 BYN');
       expect(email.html).toContain('K7M-4QX2');
       expect(email.html).toContain('24 мая 2027');
       expect(email.html).toContain('href="https://klendo.by/c/Ab3dE7kLm2"');
@@ -835,7 +852,7 @@ describe('EmailRenderer', () => {
         ...certificate,
         amount: '15 BYN',
       });
-      expect(email.subject).toBe('Салон - Сертификатом оплачено 15 BYN');
+      expect(email.subject).toBe('Сертификатом оплачено 15 BYN');
       expect(email.html).toContain('15 BYN');
       expect(email.html).toContain('35 BYN');
       expect(email.html).toContain('Остаток можно потратить в следующий раз.');
@@ -858,9 +875,9 @@ describe('EmailRenderer', () => {
         certificate,
       );
       expect(email.subject).toBe(
-        'Салон - Успейте потратить сертификат до 24 мая 2027',
+        'Сертификат действует до 24 мая 2027',
       );
-      expect(email.html).toContain('Сертификат действует до 24 мая 2027');
+      expect(email.html).toContain('>Успейте потратить сертификат</h1>');
     });
   });
 
@@ -878,7 +895,7 @@ describe('EmailRenderer', () => {
         balance: '320 бонусов',
         balanceMoney: '3,20 BYN',
       });
-      expect(email.subject).toBe('Салон - Вам начислено 45 бонусов');
+      expect(email.subject).toBe('Вам начислено 45 бонусов');
       expect(email.html).toContain('320 бонусов');
       expect(email.html).toContain('3,20 BYN');
       expect(email.html).toContain('href="https://klendo.by/b/salon"');
@@ -905,7 +922,7 @@ describe('EmailRenderer', () => {
         balance: '420 бонусов',
         balanceMoney: '4,20 BYN',
       });
-      expect(email.subject).toBe('Салон - Дарим вам 100 бонусов за рекомендацию');
+      expect(email.subject).toBe('Дарим вам 100 бонусов за рекомендацию');
       expect(email.html).toContain('Мария');
     });
 
@@ -916,7 +933,7 @@ describe('EmailRenderer', () => {
         balanceMoney: '3,20 BYN',
         date: '18 декабря 2026',
       });
-      expect(email.subject).toBe('Салон - У вас 320 бонусов до 18 декабря 2026');
+      expect(email.subject).toBe('У вас 320 бонусов до 18 декабря 2026');
       expect(email.html).toContain('Успейте до 18 декабря 2026');
     });
 
@@ -927,7 +944,7 @@ describe('EmailRenderer', () => {
         reward: 'скидка 5% на услуги',
         date: '18 декабря 2027',
       });
-      expect(up.subject).toBe('Салон - Ваш новый уровень - Золото');
+      expect(up.subject).toBe('Ваш новый уровень - Золото');
       expect(up.html).toContain('скидка 5% на услуги');
       const expiring = renderer.render(EmailTemplate.LEVEL_EXPIRING, {
         ...base,
@@ -936,7 +953,7 @@ describe('EmailRenderer', () => {
         remaining: '120 BYN',
         date: '18 декабря 2027',
       });
-      expect(expiring.subject).toBe('Салон - Сохраните уровень Золото до 18 декабря 2027');
+      expect(expiring.subject).toBe('Сохраните уровень Золото до 18 декабря 2027');
       expect(expiring.html).toContain('120 BYN');
     });
   });

@@ -184,9 +184,10 @@ export class EmailRenderer implements OnModuleInit {
       buttonColor: isPlatform ? PLATFORM_BUTTON_COLOR : BRAND_BUTTON_COLOR,
     };
     const texts = this.texts(template, data.variant);
-    const title = texts.subject ? this.text(texts.subject, ctx) : template;
-    const subject = `${senderName} - ${title}`;
-    const heading = texts.heading ? this.text(texts.heading, ctx) : title;
+    // Without the sender name: the inbox shows it as From.
+    const subject = texts.subject ? this.text(texts.subject, ctx) : template;
+    const heading = texts.heading ? this.text(texts.heading, ctx) : subject;
+    const preheader = texts.preheader ? this.text(texts.preheader, ctx) : null;
     const tone =
       EMAIL_CHIP_TONES[`${template}.${String(data.variant)}`] ??
       EMAIL_CHIP_TONES[template];
@@ -204,6 +205,7 @@ export class EmailRenderer implements OnModuleInit {
     const content = contentTemplate(ctx);
     const html = this.layoutTemplate({
       subject,
+      preheader,
       heading,
       chip,
       senderName,
@@ -258,6 +260,7 @@ export class EmailRenderer implements OnModuleInit {
     variant: unknown,
   ): {
     subject?: string;
+    preheader?: string;
     heading?: string;
     chip?: string;
     footerNote?: string;
@@ -274,6 +277,8 @@ export class EmailRenderer implements OnModuleInit {
     };
     return {
       subject: pick('subject'),
+      // The line the inbox shows next to the subject; the body unless it would repeat the subject.
+      preheader: pick('preheader') ?? pick('body'),
       heading: pick('heading'),
       chip: pick('chip'),
       footerNote: pick('footerNote'),

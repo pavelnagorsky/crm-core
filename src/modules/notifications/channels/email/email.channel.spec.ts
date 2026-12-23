@@ -107,7 +107,7 @@ describe('Email branding', () => {
         name: 'Klendo',
         address: 'mail@klendo.example',
       });
-      expect(mail.subject).toMatch(/^Klendo - /);
+      expect(mail.subject).not.toContain('Klendo - ');
       expect(mail.html).toContain('src="cid:klendo-logo"');
       expect(mail.html).not.toContain(
         'Онлайн-запись работает на <a href="https://klendo.by/"',
@@ -151,7 +151,7 @@ describe('Email branding', () => {
       name: 'Studio Brand',
       address: 'mail@klendo.example',
     });
-    expect(mail.subject).toMatch(/^Studio Brand - /);
+    expect(mail.subject).not.toContain('Studio Brand');
     expect(mail.html).toContain('src="https://cdn.example.com/brand.png"');
     expect(mail.html).toContain(
       'Онлайн-запись работает на <a href="https://klendo.by/"',
@@ -199,7 +199,7 @@ describe('Email branding', () => {
 
     const mail = sendMail.mock.calls[0][0];
     expect(mail.from.name).toBe('Inviting Brand');
-    expect(mail.subject).toMatch(/^Inviting Brand - /);
+    expect(mail.subject).toBe('Приглашение в команду');
     expect(mail.html).toContain('>Inviting Brand</td>');
     expect(mail.html).toContain(
       'src="https://cdn.example.com/inviting-brand.png"',
@@ -232,7 +232,7 @@ describe('Email branding', () => {
       new ReviewRequestNotification(booking, 'https://example.com/manage'),
     );
     const mail = sendMail.mock.calls[0][0];
-    expect(mail.subject).toBe('Studio Brand - Оцените ваш визит');
+    expect(mail.subject).toBe('Оцените ваш визит');
     expect(mail.html).toContain('href="https://example.com/manage"');
     expect(mail.html).toContain('Оставить отзыв');
     expect(mail.html).toContain('Haircut');
@@ -400,7 +400,7 @@ describe('Email senders', () => {
       address: 'support@klendo.example',
     });
     expect(mail.replyTo).toBeUndefined();
-    expect(mail.subject).toMatch(/^Klendo .+ Получили ваше обращение$/);
+    expect(mail.subject).toMatch(/^Получили ваше обращение$/);
     expect(mail.html).toContain('Здравствуйте! Поддержка Klendo ответит');
     expect(mail.html).toContain('Не работает &lt;b&gt;запись&lt;/b&gt;');
     expect(mail.html).toContain(
@@ -456,7 +456,7 @@ describe('Email senders', () => {
       address: 'sales@klendo.example',
     });
     expect(mail).not.toHaveProperty('replyTo');
-    expect(mail.subject).toMatch(/^Klendo .+ Получили вашу заявку на демо$/);
+    expect(mail.subject).toMatch(/^Получили вашу заявку на демо$/);
     expect(mail.html).toContain(
       'Здравствуйте, <strong style="font-weight: 600; color: #1C252E;">Pavel</strong>! Скоро свяжемся с вами',
     );
