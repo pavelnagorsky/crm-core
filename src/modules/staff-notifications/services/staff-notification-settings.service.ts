@@ -150,6 +150,7 @@ export class StaffNotificationSettingsService {
       tomorrowSchedule:
         access?.master && access.bookings ? preferences.tomorrowSchedule : null,
       daySummary: analytics ? preferences.daySummary : null,
+      weekSummary: analytics ? preferences.weekSummary : null,
       topics: (access ? availableTopics(access) : []).map(
         ({ topic, email }) => ({
           topic,
@@ -172,7 +173,8 @@ export class StaffNotificationSettingsService {
     locationId: string,
     input: StaffNotificationSettingsInput,
   ): Promise<StaffNotificationSettingsView> {
-    const { scope, topics, tomorrowSchedule, daySummary } = input;
+    const { scope, topics, tomorrowSchedule, daySummary, weekSummary } =
+      input;
     const access = await this.access.staffNotificationAccess(
       userId,
       locationId,
@@ -204,6 +206,7 @@ export class StaffNotificationSettingsService {
         ...merged,
         tomorrowSchedule: tomorrowSchedule ?? current.tomorrowSchedule,
         daySummary: daySummary ?? current.daySummary,
+        weekSummary: weekSummary ?? current.weekSummary,
       };
       await tx.staffNotificationSettings.upsert({
         where: { userId_locationId: { userId, locationId } },

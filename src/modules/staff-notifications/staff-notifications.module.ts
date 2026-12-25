@@ -12,6 +12,7 @@ import { DashboardModule } from '../dashboard/dashboard.module.js';
 import { LocationModule } from '../location/location.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { OccupancyModule } from '../occupancy/occupancy.module.js';
+import { StaffInsightsModule } from '../staff-insights/staff-insights.module.js';
 import { StaffModule } from '../staff/staff.module.js';
 import { TelegramSettings } from '../telegram/services/telegram-settings.service.js';
 import { TelegramModule } from '../telegram/telegram.module.js';
@@ -20,6 +21,7 @@ import { StaffNotificationsController } from './controllers/staff-notifications.
 import { TelegramNoticeCardsController } from './controllers/telegram-notice-cards.controller.js';
 import { StaffDailyCardsCron } from './jobs/staff-daily-cards.cron.js';
 import { StaffNotificationRetentionCron } from './jobs/staff-notification-retention.cron.js';
+import { WeekSummaryCron } from './jobs/week-summary.cron.js';
 import { StaffDailyCardAccess } from './services/staff-daily-card-access.service.js';
 import { StaffDailyCardsService } from './services/staff-daily-cards.service.js';
 import { StaffDaySummaryCardBuilder } from './services/staff-day-summary-card.builder.js';
@@ -37,12 +39,15 @@ import { StaffNotificationService } from './services/staff-notification.service.
 import { StaffTomorrowCardBuilder } from './services/staff-tomorrow-card.builder.js';
 import { TelegramCardDetailsService } from './services/telegram-card-details.service.js';
 import { TelegramRequestCardsService } from './services/telegram-request-cards.service.js';
+import { WeekSummaryReader } from './services/week-summary-reader.service.js';
+import { WeekSummaryRunService } from './services/week-summary-run.service.js';
+import { WeekSummaryService } from './services/week-summary.service.js';
 import { BookingCardsSubscriber } from './subscribers/booking-cards.subscriber.js';
 import { StaffNotificationsSubscriber } from './subscribers/staff-notifications.subscriber.js';
 
 /**
  * Staff notifications: domain events turned into the bell feed, emails and Telegram cards by the definitions, «Мои»
- * settings, colleague-change folding, delivery, the two daily messages of the bot. Builds what the cards say; the
+ * settings, colleague-change folding, delivery, the two daily messages of the bot, the weekly email. Builds what the cards say; the
  * telegram module links people and sends. Nothing is exported: other modules publish events.
  */
 @Module({
@@ -60,6 +65,7 @@ import { StaffNotificationsSubscriber } from './subscribers/staff-notifications.
     LocationModule,
     NotificationsModule,
     OccupancyModule,
+    StaffInsightsModule,
     StaffModule,
     TelegramModule,
     UserModule,
@@ -87,7 +93,11 @@ import { StaffNotificationsSubscriber } from './subscribers/staff-notifications.
     StaffDaySummaryCardBuilder,
     TelegramCardDetailsService,
     TelegramRequestCardsService,
+    WeekSummaryReader,
+    WeekSummaryRunService,
+    WeekSummaryService,
     StaffDailyCardsCron,
+    WeekSummaryCron,
     StaffNotificationRetentionCron,
   ],
 })

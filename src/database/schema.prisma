@@ -982,6 +982,7 @@ model Brand {
   loyaltyPurchases              LoyaltyPurchase[]
   loyaltyExpiryReminderRequests LoyaltyExpiryReminderRequest[]
   staffNotifications            StaffNotification[]
+  weekSummaryRuns               WeekSummaryRun[]
   counters                      BrandCounter[]
   mailingSettings               MailingSettings?
   mailingScenarios              MailingScenario[]
@@ -3309,6 +3310,8 @@ model StaffNotificationSettings {
   tomorrowSchedule Boolean                  @default(true)
   /// Telegram at 22:00: the totals of the location's day.
   daySummary       Boolean                  @default(true)
+  /// Email on Monday at 9:00: the past week of the location, in one letter for the brand.
+  weekSummary      Boolean                  @default(true)
   updatedAt        DateTime                 @updatedAt
 
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -3316,6 +3319,19 @@ model StaffNotificationSettings {
 
   @@id([userId, locationId])
   @@index([locationId])
+}
+
+/// «Итоги недели» of the brand are done for the week: written in one transaction with the emails, so none goes twice.
+model WeekSummaryRun {
+  brandId   String
+  /// Monday of the week the emails are sent in.
+  monday    DateTime @db.Date
+  createdAt DateTime @default(now())
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@id([brandId, monday])
+  @@index([createdAt])
 }
 
 /// Up to three SMS reminders of a location.

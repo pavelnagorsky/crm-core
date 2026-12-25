@@ -11,6 +11,8 @@ export interface StaffNotificationSettingsView {
   tomorrowSchedule: boolean | null;
   /** «Итоги дня» in Telegram; null: the person does not see the analytics of the location. */
   daySummary: boolean | null;
+  /** «Итоги недели» by email; null: the person does not see the analytics of the location. */
+  weekSummary: boolean | null;
   /** Only the topics the person can get, in the order of StaffNotificationTopic. */
   topics: StaffNotificationTopicSetting[];
 }

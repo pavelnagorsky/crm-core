@@ -25,6 +25,8 @@ export const STAFF_NOTIFICATION_WORKER_CONCURRENCY = 3;
 export const STAFF_CHANGE_DELAY_MS = 2 * 60_000;
 /** Notifications are read within days; the audit log keeps the history. */
 export const STAFF_NOTIFICATION_RETENTION_DAYS = 14;
+/** A mark of a sent weekly summary matters only on its Monday. */
+export const WEEK_SUMMARY_RUN_RETENTION_DAYS = 60;
 
 /** The domain events queue of staff notifications: its own retries, apart from other subscribers. */
 export const STAFF_NOTIFICATION_EVENTS_QUEUE = 'staff-notifications.events';

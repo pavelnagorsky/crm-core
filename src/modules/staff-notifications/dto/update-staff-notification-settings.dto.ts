@@ -54,4 +54,13 @@ export class UpdateStaffNotificationSettingsDto {
   @IsOptional()
   @IsBoolean()
   daySummary?: boolean;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    description:
+      'The location is in the weekly summary email; without it the saved value stays',
+  })
+  @IsOptional()
+  @IsBoolean()
+  weekSummary?: boolean;
 }

@@ -74,6 +74,82 @@ describe('EmailRenderer', () => {
     expect(email.html).toContain('href="https://klendo.by/app"');
   });
 
+  describe('the weekly summary', () => {
+    const week = {
+      brandName: 'STUDIO 12',
+      periodLabel: '14-20 декабря',
+      locationName: null,
+      locationCount: 1,
+      revenues: [
+        {
+          amount: '4 280,00 BYN',
+          change: { direction: 'MORE', percent: 12 },
+          avgCheck: '49,77 BYN',
+        },
+      ],
+      visits: 86,
+      visitsChange: '+9',
+      visitsGrew: true,
+      load: 0,
+      newClients: 14,
+      cancelled: 5,
+      noShow: 0,
+      staffTitle: 'Мастера',
+      staff: [{ name: 'Ольга', revenue: '1 640,00 BYN' }],
+      moreStaff: 0,
+      locations: [],
+      aheadBookings: 52,
+      aheadLoad: 41,
+      analyticsUrl: 'https://klendo.by/app/locations/center/analytics',
+      settingsUrl:
+        'https://klendo.by/app/locations/center/notifications?tab=mine',
+    };
+    const text = (html: string) =>
+      html
+        .slice(html.indexOf('<h1'))
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/\s+/g, ' ');
+
+    it('one location: zeros are shown, the button leads to the analytics', () => {
+      const email = renderer.render(EmailTemplate.STAFF_WEEK_SUMMARY, week);
+      expect(email.subject).toBe('Итоги недели, 14-20 декабря · STUDIO 12');
+      expect(email.senderName).toBe('Klendo');
+      const body = text(email.html);
+      expect(body).toContain('На 12% больше, чем неделей раньше');
+      expect(body).toContain('Визиты +9 86');
+      expect(body).toContain('Загрузка 0%');
+      expect(body).toContain('Неявки 0');
+      expect(body).toContain('Мастера Ольга 1 640,00 BYN');
+      expect(body).toContain('52 записи · загрузка 41%');
+      expect(body).toContain('Открыть аналитику');
+      expect(body).not.toMatch(/undefined|null|Филиалы/);
+      expect(email.html).toContain('Выручка 4 280,00 BYN, визиты: 86');
+    });
+
+    it('several locations: a link for each and no button', () => {
+      const email = renderer.render(EmailTemplate.STAFF_WEEK_SUMMARY, {
+        ...week,
+        locationCount: 2,
+        load: null,
+        staff: [],
+        analyticsUrl: null,
+        revenues: [{ ...week.revenues[0], change: null }],
+        locations: [
+          { name: 'Центр', url: 'https://k.by/c', revenue: '10,00 BYN', visits: 1, load: 64 },
+          { name: 'Север', url: 'https://k.by/n', revenue: '0,00 BYN', visits: 0, load: null },
+        ],
+      });
+      const body = text(email.html);
+      expect(body).toContain('14-20 декабря, 2 филиала');
+      expect(body).toContain('Центр 1 визит · 64% 10,00 BYN');
+      expect(body).toContain('Север 0 визитов 0,00 BYN');
+      expect(body).not.toContain('неделей раньше');
+      expect(body).not.toContain('Открыть аналитику');
+      expect(email.html).toContain('href="https://k.by/n"');
+    });
+  });
+
   it('shows the old time of a move and the year of a visit next year', () => {
     const email = renderer.render(EmailTemplate.STAFF_BOOKING_EVENT, {
       ...visit,

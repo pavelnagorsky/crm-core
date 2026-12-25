@@ -9,12 +9,12 @@ import {
 } from '../rules/staff-principal.rules.js';
 import { StaffNotificationSettingsService } from './staff-notification-settings.service.js';
 
-type DailyMessage = keyof Pick<
+type SummaryMessage = keyof Pick<
   StaffNotificationPreferences,
-  'tomorrowSchedule' | 'daySummary'
+  'tomorrowSchedule' | 'daySummary' | 'weekSummary'
 >;
 
-/** Who has a daily message on and may read it now. */
+/** Who has a daily message or the weekly email on and may read it now. */
 @Injectable()
 export class StaffDailyCardAccess {
   constructor(
@@ -32,7 +32,7 @@ export class StaffDailyCardAccess {
   async wanting(
     userIds: string[],
     locationId: string,
-    message: DailyMessage,
+    message: SummaryMessage,
   ): Promise<string[]> {
     if (!userIds.length) return [];
     const saved = await this.settings.findMany(userIds, locationId);
@@ -50,7 +50,7 @@ export class StaffDailyCardAccess {
   private async may(
     userId: string,
     locationId: string,
-    message: DailyMessage,
+    message: SummaryMessage,
   ): Promise<boolean> {
     if (message === 'tomorrowSchedule')
       return !!(await this.access.staffNotificationAccess(userId, locationId))

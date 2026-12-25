@@ -34,6 +34,7 @@ const PLATFORM_TEMPLATES: ReadonlySet<EmailTemplate> = new Set([
   EmailTemplate.PHONE_SMS_ALERT,
   EmailTemplate.AI_PLATFORM_CONNECTED,
   EmailTemplate.TELEGRAM_CONNECTED,
+  EmailTemplate.STAFF_WEEK_SUMMARY,
   EmailTemplate.AI_STOPPED,
   EmailTemplate.AI_PAUSED,
   EmailTemplate.SUPPORT_REQUEST_RECEIVED,
@@ -196,7 +197,7 @@ export class EmailRenderer implements OnModuleInit {
       EMAIL_CHIP_TONES[template];
     const chip =
       texts.chip && tone
-        ? { label: texts.chip, ...EMAIL_CHIP_COLORS[tone] }
+        ? { label: this.text(texts.chip, ctx), ...EMAIL_CHIP_COLORS[tone] }
         : null;
     const contact =
       isPlatform || TEAM_TEMPLATES.has(template)
@@ -323,6 +324,9 @@ export class EmailRenderer implements OnModuleInit {
     );
 
     this.hbs.registerHelper('eq', (a: unknown, b: unknown) => a === b);
+
+    // For numbers: a zero is a value, unlike in {{#if}}.
+    this.hbs.registerHelper('hasValue', (value: unknown) => value != null);
 
     // A link from parts, e.g. (concat "tel:" phone); the result is escaped where it is printed.
     this.hbs.registerHelper('concat', (...rawArgs: unknown[]) =>

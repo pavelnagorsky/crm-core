@@ -54,6 +54,6 @@ import { StaffStatusImpactService } from './services/staff-status-impact.service
     StaffReportService,
     StaffStatusImpactService,
   ],
-  exports: [StaffReportFactory, StaffReportService],
+  exports: [StaffPerformanceService, StaffReportFactory, StaffReportService],
 })
 export class StaffInsightsModule {}

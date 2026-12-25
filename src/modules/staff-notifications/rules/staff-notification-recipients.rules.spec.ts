@@ -77,6 +77,7 @@ function settings(
     telegram: [...STAFF_TELEGRAM_DEFAULT_TOPICS],
     tomorrowSchedule: true,
     daySummary: true,
+    weekSummary: true,
     updatedAt: new Date(),
     ...overrides,
   };

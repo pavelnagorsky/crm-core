@@ -21,6 +21,7 @@ export enum EmailTemplate {
   LEVEL_UP = 'level-up',
   LEVEL_EXPIRING = 'level-expiring',
   STAFF_LOW_STOCK = 'staff-low-stock',
+  STAFF_WEEK_SUMMARY = 'staff-week-summary',
   STAFF_REQUESTS_UNANSWERED = 'staff-requests-unanswered',
   STAFF_SCHEDULE_ENDING = 'staff-schedule-ending',
   STAFF_SMS_BALANCE_LOW = 'staff-sms-balance-low',

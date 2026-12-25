@@ -53,6 +53,7 @@ function row(
     telegram: [...STAFF_TELEGRAM_DEFAULT_TOPICS],
     tomorrowSchedule: true,
     daySummary: true,
+    weekSummary: true,
     updatedAt: new Date(),
     ...overrides,
   };
@@ -377,13 +378,21 @@ describe('StaffNotificationSettingsService', () => {
 
   it('the daily messages are offered to who can get them', async () => {
     const mine = await setup().service.view('olga', 'loc');
-    expect(mine).toMatchObject({ tomorrowSchedule: true, daySummary: null });
+    expect(mine).toMatchObject({
+      tomorrowSchedule: true,
+      daySummary: null,
+      weekSummary: null,
+    });
     const owner = await setup(null, manager, [], {
       [`${PermissionScope.LOCATION}:loc`]: {
         [Claim.ANALYTICS_LOCATION]: PermissionAccess.READ,
       },
     }).service.view('maria', 'loc');
-    expect(owner).toMatchObject({ tomorrowSchedule: null, daySummary: true });
+    expect(owner).toMatchObject({
+      tomorrowSchedule: null,
+      daySummary: true,
+      weekSummary: true,
+    });
   });
 
   it.each([
@@ -446,5 +455,6 @@ describe('StaffNotificationSettingsService', () => {
     expect(ofField('telegram')).toBe(`[${defaults.telegram.join(', ')}])`);
     expect(ofField('tomorrowSchedule')).toBe(`${defaults.tomorrowSchedule})`);
     expect(ofField('daySummary')).toBe(`${defaults.daySummary})`);
+    expect(ofField('weekSummary')).toBe(`${defaults.weekSummary})`);
   });
 });

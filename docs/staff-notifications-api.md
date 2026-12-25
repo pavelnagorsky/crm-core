@@ -488,6 +488,7 @@ type StaffNotificationSettingsDto = {
   telegramConnected: boolean; // бот подключён
   tomorrowSchedule: boolean | null; // «Расписание на завтра»; null - смен быть не может
   daySummary: boolean | null; // «Итоги дня»; null - нет analytics.location read
+  weekSummary: boolean | null; // письмо «Итоги недели», филиал входит в него; null - нет analytics.location read
   topics: {
     topic: StaffNotificationTopic;
     inApp: boolean;
@@ -504,18 +505,23 @@ type StaffNotificationSettingsDto = {
 
 `PUT /locations/:locationId/staff-notification-settings` - тело
 `{ scope?: StaffNotificationScope; topics: { topic; inApp: boolean; email: boolean | null; telegram?: boolean | null }[];
-tomorrowSchedule?: boolean; daySummary?: boolean }`, ответ - `StaffNotificationSettingsDto`.
+tomorrowSchedule?: boolean; daySummary?: boolean; weekSummary?: boolean }`, ответ - `StaffNotificationSettingsDto`.
 
 - `topics` - любое подмножество тем, без повторов (повтор - 400, валидация DTO).
 - Не переданные и недоступные темы сохраняют прежние значения (или умолчание - включены).
 - `email` у темы без письма и `email: null` не меняют сохранённое значение.
-- `telegram` темы, `tomorrowSchedule` и `daySummary` без значения или с `null` не меняют сохранённое.
+- `telegram` темы, `tomorrowSchedule`, `daySummary` и `weekSummary` без значения или с `null` не меняют сохранённое.
 - `scope` без значения не меняется: переключатель «Итоги дня» шлёт только своё поле.
 - Сохранения одного человека идут по очереди (advisory-блокировка), поэтому форма, переключатель и вторая вкладка не стирают
   изменения друг друга.
 - `scope` выбирает только тот, у кого `canChooseScope`. Остальные отправляют свой или ничего: `ALL` при `booking` read
   (не мастер), `OWN` без него. Другое значение - 400 `STAFF_NOTIFICATION_SCOPE_FORBIDDEN`.
 - Темы бренда сохраняются во все филиалы бренда, где у человека есть доступ.
+
+### Письмо «Итоги недели»
+
+Приходит в понедельник в 9:00 по времени филиалов, одно на человека и бренд, шаблон `staff-week-summary`. Telegram для
+него не нужен. Правила и состав - `weekly-summary-plan.md`.
 
 ## SMS-сервис не работает
 
