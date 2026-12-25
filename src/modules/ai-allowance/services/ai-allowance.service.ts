@@ -80,8 +80,8 @@ export class AiAllowanceService {
     if (isUncounted(person)) return null;
     const access = await this.billing.aiAccess(brandId, feature, now);
     if (!access.on) throw aiOff(brandId);
-    const isTrial = access.renewsOn === null;
-    if (await this.spending.isOver(feature, { isTrial }, tx, now))
+    const { hasPaid } = access;
+    if (await this.spending.isOver(feature, { hasPaid }, tx, now))
       throw new AppException(ErrorCode.AI_PAUSED, HttpStatus.TOO_MANY_REQUESTS);
     if (free) return null;
     const { period, limit, renewsOn } = access;

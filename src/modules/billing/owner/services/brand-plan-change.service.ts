@@ -6,6 +6,7 @@ import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calcul
 import { PlanConversionCalculator } from '../../compute/plan-conversion.calculator.js';
 import { PlanOfferResolver } from '../../compute/plan-offer.resolver.js';
 import { BillingActors } from '../../constants/billing-actors.js';
+import { CUSTOM_TERMS_RESET } from '../../constants/custom-terms-reset.js';
 import { PlanChangeRequestDto } from '../../dto/plan-change-request.dto.js';
 import { BrandSubscriptionDetails } from '../../interfaces/brand-subscription-details.interface.js';
 import { PlanChangeQuote } from '../../interfaces/plan-change-quote.interface.js';
@@ -48,7 +49,7 @@ export class BrandPlanChangeService {
     const paidUntilAfter = PlanConversionCalculator.convertedPaidUntil(
       subscription,
       plan,
-      { ...subscription, planId: plan.id },
+      { ...subscription, ...CUSTOM_TERMS_RESET, planId: plan.id },
       plans,
       state.settings.defaultCountryCode,
       now,
@@ -58,7 +59,12 @@ export class BrandPlanChangeService {
         ErrorCode.BILLING_PLAN_PRICE_MISSING,
         HttpStatus.CONFLICT,
       );
-    const limits = EffectiveLimitsCalculator.compute({ ...subscription, plan });
+    if (PlanConversionCalculator.isTooShort(subscription, paidUntilAfter, now))
+      throw new AppException(
+        ErrorCode.SUBSCRIPTION_NO_PAID_PERIOD,
+        HttpStatus.CONFLICT,
+      );
+    const limits = EffectiveLimitsCalculator.onPlan(subscription, plan);
     return {
       plan,
       billingPeriod: subscription.billingPeriod ?? BillingPeriod.MONTH,
@@ -89,7 +95,7 @@ export class BrandPlanChangeService {
         now,
       );
       this.usage.assertFits(
-        EffectiveLimitsCalculator.compute({ ...subscription, plan }),
+        EffectiveLimitsCalculator.onPlan(subscription, plan),
         usage,
       );
       await this.requests.cancelPending(

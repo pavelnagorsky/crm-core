@@ -10,6 +10,8 @@ export interface PaymentQuote {
   price: SubscriptionPrice;
   periodStart: Date;
   periodEnd: Date;
+  /** The paid days of the current plan as days of the chosen one; null: nothing to convert. */
+  converted: { paidUntilBefore: Date; paidUntilAfter: Date } | null;
   /** Limits of the chosen plan for this subscription. */
   limits: EffectiveLimits;
   usage: BillingUsage;

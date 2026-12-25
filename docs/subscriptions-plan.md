@@ -534,11 +534,13 @@ await this.billing.startSubscription(brand.id, userId, { countryCode: location.c
 - `paidAt` — по умолчанию сегодня, не в будущем, не раньше заявки;
 - `method`, `reference`, `adminNote`.
 
-Подтверждать можно `PENDING`, `EXPIRED`, `CANCELED`. Сумма не меняется. Пришла другая сумма — отменить заявку и зачесть оплату вручную.
+Подтверждать можно `PENDING`, `EXPIRED`, `CANCELED`. Сумма не меняется. Пришла другая сумма — отменить заявку и записать оплату вручную.
+
+Тариф бренда с тех пор сменился, и старый или новый тариф - «Сеть»: подтвердить нельзя (`BILLING_PLAN_NOT_AVAILABLE`), иначе старая заявка сотрёт согласованные условия. Админ назначает тариф и жмёт «Записать оплату». Приостановленный бренд заявку создать не может (`SUBSCRIPTION_SUSPENDED`).
 
 #### Действия админа без заявки
 
-- **«Зачесть оплату»** — `OFFLINE`, `createdByRole = ADMIN`: тариф, период, сумма, валюта, `paidAt`. Создаётся и сразу применяется. Для «Сети» и договорённостей.
+- **«Записать оплату»** — `OFFLINE`, `createdByRole = ADMIN`: тариф, период, сумма, валюта, `paidAt`. Создаётся и сразу применяется. «Сеть» - только если она уже назначена: условия согласуют раньше оплаты.
 - **«Продлить без оплаты»** — `COMPLIMENTARY`, `amount = 0`, `method = NONE`, событие `PERIOD_EXTENDED`.
 
 #### Применение оплаты
@@ -549,7 +551,7 @@ await this.billing.startSubscription(brand.id, userId, { countryCode: location.c
 PaymentConfirmationService.confirm(paymentId, { paidAt, method, externalId?, reference?, amount, currency, actor })
   amount / currency ≠ снимок → PAYMENT_MISMATCH, logger.error, не применяем
 
-  lock Subscription FOR UPDATE
+  lock Subscription FOR NO KEY UPDATE
   UPDATE SubscriptionPayment SET status = PAID, paidAt, confirmedAt = now, method, externalId, reference, confirmedById
     WHERE id = :id AND status IN (PENDING, CANCELED, EXPIRED, FAILED)
     → 0 строк: уже PAID, выходим (идемпотентно)
@@ -562,7 +564,10 @@ PaymentConfirmationService.confirm(paymentId, { paidAt, method, externalId?, ref
     Subscription: planId, billingPeriod, billingAnchorDay = anchor, paidUntil = end, accessEndsAt = max(trialEndsAt, end)
     Payment:      periodStart = start, periodEnd = end
     Event PAYMENT_APPLIED
+  другая открытая заявка бренда → CANCELED, paid_otherwise (кроме подаренных дней)
 ```
+
+Тариф сменился - личные лимиты и цены (`custom*`) обнуляются: их согласовали для прежнего тарифа. Нет цены в той же валюте - остаток не пересчитан, в событии `conversionFailed`, админ видит это в истории.
 
 После коммита — сброс кэша и письмо `subscription-payment-received`. Если тариф заархивирован или бренд вырос, пока заявка ждала, оплата всё равно применяется, подписка попадает в превышение (5.4).
 
@@ -601,7 +606,7 @@ remaining     = paidUntil − paidFrom
 oldDailyPrice = price(oldPlan, billingPeriod, pricingCountry) / days(billingPeriod)
 newDailyPrice = price(newPlan, billingPeriod, pricingCountry) / days(billingPeriod)
 newPaidUntil  = paidFrom + remaining × oldDailyPrice / newDailyPrice
-                до границы местных суток, половина дня — вверх
+                вниз до границы местных суток
 ```
 
 - Пример: 20 дней «Мастера» (29/мес) → ~10 дней «Команды» (59/мес), и наоборот.
@@ -609,6 +614,9 @@ newPaidUntil  = paidFrom + remaining × oldDailyPrice / newDailyPrice
 - Открытая заявка отменяется.
 - Расчёт до подтверждения — `GET …/subscription/plan-change-quote`.
 - `billingAnchorDay` = день нового `paidUntil` (2.4).
+- Остатка не хватает на день нового тарифа, а был хотя бы один - `SUBSCRIPTION_NO_PAID_PERIOD`, тариф выбирают при следующей оплате.
+- Личные лимиты и цены обнуляются: они согласованы для прежнего тарифа.
+- Расчёт оплаты другого тарифа отдаёт `converted` - до какого дня был оплачен старый и до какого станет.
 - Событие `PLAN_CHANGED` с `paidUntil` до и после.
 - `CUSTOM` меняет только админ, владельцу — `SUBSCRIPTION_PLAN_MANAGED_BY_SUPPORT`.
 
@@ -905,7 +913,7 @@ type PaymentNextAction =
 | POST | `…/:brandId/extend-trial` | `{ days, reason }` |
 | PUT | `…/:brandId/ai/:feature` | `{ monthlyLimit, reason }`: свой лимит запросов к ИИ в месяц, `null` - как в тарифе, 0 - ИИ выключен. Тариф и платежи не меняются |
 | POST | `…/:brandId/extend` | `{ days \| until, reason }` → `COMPLIMENTARY` |
-| POST | `…/:brandId/payments` | Зачесть оплату `{ planCode, billingPeriod, amount, currency, paidAt, method, reference?, adminNote? }` |
+| POST | `…/:brandId/payments` | Записать оплату `{ planCode, billingPeriod, amount, currency, paidAt, method, reference?, adminNote? }` |
 | PUT | `…/:brandId/plan` | `{ planCode, billingPeriod?, customStaffLimit?, customLocationLimit?, customCurrency?, customMonthlyPrice?, customYearlyPrice?, convertRemaining, reason }` |
 | PUT | `…/:brandId/country` | `{ countryCode, reason }` |
 | POST | `…/:brandId/suspend` | `{ reason }` |
@@ -1168,11 +1176,36 @@ interface PaymentProvider {
 - `SubscriptionPaymentsCron`: сверка `PENDING` старше 10 минут у провайдеров с `statusPolling`.
 - Конфиг: `billing.bepaid.shopId`, `secretKey`, `publicKey`, `checkoutUrl`, `gatewayUrl`, `testMode`.
 - Подключение: провайдер bePaid стоит в списке `PAYMENT_PROVIDERS` раньше офлайн-заявки, и владелец платит онлайн: оплата прошла - тариф включился сам. Настройки «Способ оплаты» нет (решено 2026-12-25).
-- Оплатили не онлайн (счёт, перевод, наличные) - админ жмёт «Зачесть оплату», тариф включается сразу. Кнопка работает всегда. При этом открытую онлайн-оплату бренда надо отменить, чтобы не заплатили дважды.
+- Оплатили не онлайн (счёт, перевод, наличные) - админ жмёт «Записать оплату», тариф включается сразу. Кнопка работает всегда. При этом открытую онлайн-оплату бренда надо отменить, чтобы не заплатили дважды.
 - Открытые офлайн-заявки подтверждаются как раньше.
 - Для RUB и KZT может понадобиться отдельный магазин: `shopId` по валюте (уточнить).
 
 **Фронтенд:** ветка `REDIRECT`; экран возврата `?payment=:id` опрашивает `GET …/payments/:id` до 60 секунд: «Оплачено», «Не прошло, попробовать ещё раз», «Обрабатывается, пришлём письмо».
+
+#### Что сделать вместе с провайдером
+
+Найдено на ревью 2026-12-25. Сейчас ошибок нет: `REDIRECT` ни один провайдер не отдаёт. До включения bePaid закрыть всё.
+
+1. `start()` вызывается при каждом чтении заявки. Страницу оплаты создаём один раз, токен храним в `providerData`, чтение только собирает `nextAction`. `confirm()` дополняет `providerData`, а не заменяет.
+2. Вторая транзакция по уже оплаченной заявке: записать событие и показать админу, деньги вернуть.
+3. Кнопка «Проверить оплату» и сверка недавно отменённых и истёкших онлайн-заявок: оплата может прийти позже.
+4. Онлайн-заявка не обещает «Мы свяжемся с вами», живёт часы, а не дни. Счётчик в админке считает только `adminConfirmable`.
+5. Экран возврата `?payment=:id`: опрос, сброс кэша подписки и расхода ИИ.
+6. Заявку отменили - событие `billing.payment-canceled`, провайдер закрывает страницу оплаты.
+7. Поздняя онлайн-оплата не снимает «Сеть». Кнопке админа мы отказываем, вебхуку нельзя: деньги уже списаны. Записать оплату и позвать админа.
+8. Вебхук: сырое тело (`rawBody`) для подписи, без общего лимита запросов, `FAILED` не окончательный.
+9. Мелочи: `paidAt` провайдера не позже «сейчас», одно событие на одно расхождение суммы, порядок блокировок в `expireDue`, письмо админу только для `INSTRUCTIONS`, валюты по провайдерам, возвраты отдельным событием и `refundedAt`.
+
+#### Платные ИИ-боты для клиентов
+
+Отдельная покупка рядом с тарифом: у платежа появляется назначение, `planId` и `billingPeriod` становятся необязательными, таблица `SubscriptionAddon` хранит срок, лимиты - по функциям, одна открытая заявка - на назначение. Потолок расхода на ИИ общий. Подробности: `crm-frontend/docs/team-bot-tech-plan.md`.
+
+#### Осознанно оставлено
+
+- «Записать оплату» дважды создаёт два платежа: админ видит историю. Проверку одинакового номера документа добавим с онлайн-оплатой.
+- Заявку на «Сеть» закрывает назначение тарифа, кнопки «Закрыть заявку» нет.
+- «Подарить дни» даёт бренду права оплатившего, в том числе запросы к ИИ по тарифу.
+- Несколько вопросов к ИИ, начатых разом, могут превысить дневной потолок примерно на 2 USD.
 
 ### 11.3 Автопродление
 

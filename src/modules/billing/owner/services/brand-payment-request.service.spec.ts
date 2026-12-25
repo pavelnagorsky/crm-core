@@ -122,6 +122,37 @@ describe('BrandPaymentRequestService', () => {
       expect(requests.create).not.toHaveBeenCalled();
     });
 
+    it('refuses a suspended brand: money does not lift it', async () => {
+      const { service, requests } = setup({
+        subscription: subscription({ suspendedAt: NOW }),
+      });
+
+      const error = await rejection(
+        service.request('brand-1', dto, 'user-1', NOW),
+      );
+
+      expect(error.errorCode).toBe(ErrorCode.SUBSCRIPTION_SUSPENDED.code);
+      expect(requests.create).not.toHaveBeenCalled();
+    });
+
+    it('takes the limits of the new plan, not the own ones of the current', async () => {
+      const { service, requests } = setup({
+        subscription: subscription({
+          planId: 'other',
+          customStaffLimit: 20,
+          customLocationLimit: 4,
+        }),
+        usage: { staff: 5, locations: 1 },
+      });
+
+      const error = await rejection(
+        service.request('brand-1', dto, 'user-1', NOW),
+      );
+
+      expect(error.errorCode).toBe(ErrorCode.PLAN_USAGE_EXCEEDS_LIMITS.code);
+      expect(requests.create).not.toHaveBeenCalled();
+    });
+
     it('lets a blocked brand pay without the limit check', async () => {
       const { service, requests } = setup({
         subscription: subscription(EXPIRED),

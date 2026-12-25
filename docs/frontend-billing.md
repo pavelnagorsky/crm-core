@@ -75,7 +75,7 @@
 
 - Только активные публичные тарифы, уже отсортированы по `position`.
 - `staffLimit` / `locationLimit` = `null` — без ограничений.
-- `pricingMode: 'CUSTOM'` (`prices: null`) — «индивидуально», кнопка «Связаться» на `sales@klendo.by`.
+- `pricingMode: 'CUSTOM'` (`prices: null`) — «индивидуально», кнопка «Связаться» на `support@klendo.by`.
 - Описания и списки преимуществ тарифов остаются на фронтенде, ключ — `code`. Округление «от 24 BYN» — на фронтенде.
 - `upcomingPrices` можно показать как «с 1 января — 35 BYN» или не показывать.
 - Неверный формат `country` → `400`. Сайт пока всегда передаёт `BY`.
@@ -179,7 +179,7 @@ Backend API кабинета **не закрывает**: блокирует т�
   limits: { staff: number | null, locations: number | null }, // действующие сейчас, null — без лимита
   usage: { staff: number, locations: number },
   overLimit: boolean,
-  needsCustomPlan: boolean,       // ни один стандартный тариф не вмещает бренд → «Сеть», sales@klendo.by
+  needsCustomPlan: boolean,       // ни один стандартный тариф не вмещает бренд → «Сеть», support@klendo.by
   pendingPayment: SubscriptionPayment | null,
   customPrices: { currency, MONTH: string | null, YEAR: string | null } | null, // для тарифа CUSTOM
   enforcementEnabled: boolean,
@@ -284,7 +284,7 @@ responseValue: {
   resource: 'STAFF' | 'LOCATION',
   limit: number, used: number,
   planCode: string | null,
-  suggestedPlanCode: string | null, // ближайший подходящий тариф; null → «Сеть», sales@klendo.by
+  suggestedPlanCode: string | null, // ближайший подходящий тариф; null → «Сеть», support@klendo.by
 }
 ```
 
@@ -303,7 +303,7 @@ responseValue: {
 
 - После создания заявки: «**Мы свяжемся с вами**». Реквизиты присылает менеджер; когда подключим онлайн-оплату, владелец заплатит сразу (`REDIRECT`).
 - Вопросы по оплате и `SUSPENDED`: **support@klendo.by**.
-- Тариф «Сеть», `needsCustomPlan`, `suggestedPlanCode: null`: **sales@klendo.by**.
+- Тариф «Сеть», `needsCustomPlan`, `suggestedPlanCode: null`: **support@klendo.by**.
 - Клиентам салона (публичная запись) — никаких упоминаний подписки.
 
 Остальные тексты, тон, иконки и цвета — на усмотрение фронтенда.

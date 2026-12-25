@@ -8,6 +8,7 @@ import { AiSpendingService } from './ai-spending.service.js';
 
 const paid = {
   on: true,
+  hasPaid: true,
   period: '2026-12',
   limit: 1_000,
   renewsOn: '2027-01-01',
@@ -32,14 +33,15 @@ function setup({
     aiAccess: vi.fn().mockResolvedValue(access),
   } as unknown as BillingFacade;
   const notices = { requestsUsed: vi.fn() };
+  const isOver = vi.fn().mockResolvedValue(over);
   const service = new AiAllowanceService(
     db,
     billing,
     { enabled } as AiSettings,
     notices as unknown as AiNoticesService,
-    { isOver: async () => over } as unknown as AiSpendingService,
+    { isOver } as unknown as AiSpendingService,
   );
-  return { service, db, notices };
+  return { service, db, notices, isOver };
 }
 
 const person = { permissions: {} };
@@ -92,6 +94,20 @@ describe('take', () => {
       db,
     );
   });
+
+  it.each([true, false])(
+    'tells the day ceiling whether the business has paid: %s',
+    async (hasPaid) => {
+      const { service, db, isOver } = setup({ access: { ...paid, hasPaid } });
+      await service.take(person, scope, counted, db);
+      expect(isOver).toHaveBeenCalledWith(
+        scope.feature,
+        { hasPaid },
+        db,
+        expect.any(Date),
+      );
+    },
+  );
 
   it.each([
     ['a free one', person, { free: true }],

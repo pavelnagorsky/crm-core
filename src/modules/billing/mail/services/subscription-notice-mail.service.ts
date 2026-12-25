@@ -89,12 +89,18 @@ export class SubscriptionNoticeMailService {
           actionLink,
         };
     const lastDay = BillingEmailFormat.lastMoment(subscription.accessEndsAt);
+    // Not the threshold: the period may have become shorter since it passed.
+    const daysLeft = SubscriptionStateCalculator.calendarDaysBetween(
+      now,
+      subscription.accessEndsAt,
+      subscription.timezone,
+    );
 
     let create: SubscriptionNotificationFactory;
     switch (due.kind) {
       case SubscriptionNoticeKind.TRIAL_ENDING:
         create = (to, d) => new SubscriptionTrialEndingNotification(to, d);
-        data.daysLeft = due.daysBefore;
+        data.daysLeft = daysLeft;
         data.lastDay = lastDay;
         if (pending) break;
         if (subscription.customPlanRequestedAt) {
@@ -105,7 +111,7 @@ export class SubscriptionNoticeMailService {
         break;
       case SubscriptionNoticeKind.PERIOD_ENDING:
         create = (to, d) => new SubscriptionPeriodEndingNotification(to, d);
-        data.daysLeft = due.daysBefore;
+        data.daysLeft = daysLeft;
         data.lastDay = lastDay;
         if (!pending) await this.addRenewal(subscription, data, now);
         break;

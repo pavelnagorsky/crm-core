@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import { ComplimentaryLength } from '../../interfaces/complimentary-length.type.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
+import { CUSTOM_TERMS_RESET } from '../../constants/custom-terms-reset.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import {
   BILLING_SETTINGS,
@@ -102,6 +103,7 @@ describe('SubscriptionPeriodService', () => {
           billingAnchorDay: 1,
           paidUntil: minsk('2027-01-01'),
           accessEndsAt: minsk('2027-01-01'),
+          ...CUSTOM_TERMS_RESET,
           graceExtendedUntil: null,
           graceExtendedFor: null,
         },
@@ -185,20 +187,23 @@ describe('SubscriptionPeriodService', () => {
         now,
       );
 
-      // 30 days × 29 / 59 ≈ 14.75 days → rounded to 17.12.
+      // 30 days × 29 / 59 ≈ 14.75 days → rounded down to 16.12.
       expect(result).toEqual({
-        periodStart: minsk('2026-12-17'),
-        periodEnd: minsk('2027-01-17'),
-        anchorDay: 17,
+        periodStart: minsk('2026-12-16'),
+        periodEnd: minsk('2027-01-16'),
+        anchorDay: 16,
       });
       expect(events()[0].payload).toMatchObject({
-        convertedPaidUntil: minsk('2026-12-17').toISOString(),
+        convertedPaidUntil: minsk('2026-12-16').toISOString(),
         paidUntilBefore: minsk('2027-01-01').toISOString(),
       });
       expect(tx.subscription.update.mock.calls[0][0].data).toMatchObject({
         planId: PRO.id,
-        paidUntil: minsk('2027-01-17'),
-        accessEndsAt: minsk('2027-01-17'),
+        paidUntil: minsk('2027-01-16'),
+        accessEndsAt: minsk('2027-01-16'),
+        // Own terms were agreed for the plan before.
+        customStaffLimit: null,
+        customMonthlyPrice: null,
       });
     });
 
@@ -228,7 +233,10 @@ describe('SubscriptionPeriodService', () => {
         periodStart: minsk('2027-01-01'),
         periodEnd: minsk('2027-02-01'),
       });
-      expect(events()[0].payload).toMatchObject({ convertedPaidUntil: null });
+      expect(events()[0].payload).toMatchObject({
+        convertedPaidUntil: null,
+        conversionFailed: true,
+      });
       warn.mockRestore();
     });
 

@@ -1,11 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { BillingPlanStatus, Prisma } from '@prisma/client';
+import { BillingPlanStatus, Prisma, Subscription } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import { AssignSubscriptionPlanDto } from '../../dto/assign-subscription-plan.dto.js';
 import { ExtendSubscriptionDto } from '../../dto/extend-subscription.dto.js';
 import { RecordSubscriptionPaymentDto } from '../../dto/record-subscription-payment.dto.js';
+import { AssignPlanInput } from '../../interfaces/assign-plan-input.interface.js';
 import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-details.interface.js';
 import { ManualPaymentService } from '../../payments/services/manual-payment.service.js';
 import { PaymentRequestService } from '../../payments/services/payment-request.service.js';
@@ -26,7 +27,7 @@ export class AdminSubscriptionBillingService {
     private readonly query: AdminSubscriptionsQueryService,
   ) {}
 
-  /** Plan and custom terms (PUT .../plan). A plan change cancels the open request. */
+  /** Plan and custom terms (PUT .../plan). Another plan or price cancels the open request. */
   async assignPlan(
     brandId: string,
     dto: AssignSubscriptionPlanDto,
@@ -42,11 +43,16 @@ export class AdminSubscriptionBillingService {
           ErrorCode.BILLING_PLAN_NOT_AVAILABLE,
           HttpStatus.CONFLICT,
         );
-      if (planChanged)
+      const terms = {
+        customCurrency: dto.customCurrency,
+        customMonthlyPrice: decimal(dto.customMonthlyPrice),
+        customYearlyPrice: decimal(dto.customYearlyPrice),
+      };
+      if (planChanged || pricesChange(subscription, terms))
         await this.requests.cancelPending(
           subscription,
           actor,
-          'plan_changed',
+          planChanged ? 'plan_changed' : 'terms_changed',
           tx,
         );
       return this.subscriptionPlans.assignPlan(
@@ -56,9 +62,7 @@ export class AdminSubscriptionBillingService {
           billingPeriod: dto.billingPeriod,
           customStaffLimit: dto.customStaffLimit,
           customLocationLimit: dto.customLocationLimit,
-          customCurrency: dto.customCurrency,
-          customMonthlyPrice: decimal(dto.customMonthlyPrice),
-          customYearlyPrice: decimal(dto.customYearlyPrice),
+          ...terms,
           convertRemaining: dto.convertRemaining,
           reason: dto.reason,
         },
@@ -70,7 +74,7 @@ export class AdminSubscriptionBillingService {
     return this.query.findSubscription(brandId, now);
   }
 
-  /** «Зачесть оплату»: created PAID and applied at once. */
+  /** «Записать оплату»: created PAID and applied at once. */
   async recordPayment(
     brandId: string,
     dto: RecordSubscriptionPaymentDto,
@@ -119,4 +123,23 @@ function decimal(
   return value === undefined || value === null
     ? value
     : new Prisma.Decimal(value);
+}
+
+type PriceTerms = Pick<
+  AssignPlanInput,
+  'customCurrency' | 'customMonthlyPrice' | 'customYearlyPrice'
+>;
+
+/** The open request has the amount agreed before. */
+function pricesChange(current: Subscription, terms: PriceTerms): boolean {
+  const differs = (
+    next: Prisma.Decimal | null | undefined,
+    now: Prisma.Decimal | null,
+  ) => next !== undefined && (next && now ? !next.eq(now) : next !== now);
+  return (
+    differs(terms.customMonthlyPrice, current.customMonthlyPrice) ||
+    differs(terms.customYearlyPrice, current.customYearlyPrice) ||
+    (terms.customCurrency !== undefined &&
+      (terms.customCurrency?.toUpperCase() ?? null) !== current.customCurrency)
+  );
 }

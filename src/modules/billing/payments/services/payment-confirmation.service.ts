@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import {
   BillingActorRole,
+  BillingPlanPricingMode,
   SubscriptionEventType,
   SubscriptionPayment,
   SubscriptionPaymentStatus,
@@ -86,9 +87,22 @@ export class PaymentConfirmationService {
       // Read again under the lock: a concurrent confirmation may have applied it already.
       const current = await tx.subscriptionPayment.findUniqueOrThrow({
         where: { id },
+        include: { plan: { select: { pricingMode: true } } },
       });
       if (!CONFIRMABLE_STATUSES.includes(current.status))
         return { payment: current, applied: false };
+      // The terms of «Сеть» are agreed by hand: an old request must neither erase them nor bring the plan back without them.
+      if (
+        byAdmin &&
+        current.planId !== locked.planId &&
+        [current.plan, locked.plan].some(
+          (plan) => plan?.pricingMode === BillingPlanPricingMode.CUSTOM,
+        )
+      )
+        throw new AppException(
+          ErrorCode.BILLING_PLAN_NOT_AVAILABLE,
+          HttpStatus.CONFLICT,
+        );
       const persist: PaymentToApply['persist'] = (period) =>
         tx.subscriptionPayment.update({
           where: { id, status: { in: CONFIRMABLE_STATUSES } },

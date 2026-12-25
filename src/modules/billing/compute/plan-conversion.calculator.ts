@@ -4,7 +4,6 @@ import {
   Prisma,
   Subscription,
 } from '@prisma/client';
-import { TimeUtils } from '../../../shared/time/time.utils.js';
 import { BillingPlanWithPrices } from '../interfaces/billing-plan-with-prices.interface.js';
 import { SubscriptionWithPlan } from '../interfaces/subscription-with-plan.interface.js';
 import { BillingPeriodCalculator } from './billing-period.calculator.js';
@@ -36,9 +35,10 @@ export class PlanConversionCalculator {
   }
 
   /**
-   * newPaidUntil = paidFrom + remaining × oldPrice / newPrice, rounded to the
-   * nearest local midnight (half a day rounds up), at least one day after paidFrom.
-   * Both prices are for the same billing period, so the period length cancels out.
+   * newPaidUntil = paidFrom + remaining × oldPrice / newPrice, rounded down to the local
+   * midnight, so changing there and back never adds a day. Less than a day of the new plan
+   * leaves nothing after paidFrom. Both prices are for the same billing period, so the
+   * period length cancels out.
    */
   static convert(
     subscription: ConvertedSubscription,
@@ -55,27 +55,16 @@ export class PlanConversionCalculator {
       paidUntil.getTime() - paidFrom.getTime(),
     );
     const convertedMs = remainingMs.mul(oldPrice).div(newPrice).round();
-    const raw = new Date(paidFrom.getTime() + convertedMs.toNumber());
-
-    const tz = subscription.timezone;
-    const floor = BillingPeriodCalculator.dayStart(raw, tz);
-    const ceil = TimeUtils.addDaysInTz(floor, 1, tz);
-    const rounded =
-      raw.getTime() - floor.getTime() >= (ceil.getTime() - floor.getTime()) / 2
-        ? ceil
-        : floor;
-    const minimum = TimeUtils.addDaysInTz(
-      BillingPeriodCalculator.dayStart(paidFrom, tz),
-      1,
-      tz,
+    return BillingPeriodCalculator.dayStart(
+      new Date(paidFrom.getTime() + convertedMs.toNumber()),
+      subscription.timezone,
     );
-    return rounded < minimum ? minimum : rounded;
   }
 
   /**
-   * The remainder in days of the new plan, priced for the current billing period.
-   * `newTerms` are the subscription terms after the change (custom prices of the
-   * new plan). Null when either price is missing.
+   * The remainder in days of the new plan, by the billing period both plans have a price for:
+   * the one after the change first. `newTerms` are the subscription terms after the change
+   * (custom prices of the new plan). Null when there is no such period or the currencies differ.
    */
   static convertedPaidUntil(
     subscription: SubscriptionWithPlan,
@@ -85,25 +74,48 @@ export class PlanConversionCalculator {
     defaultCountryCode: string,
     now: Date,
   ): Date | null {
-    if (!subscription.plan) return null;
-    const period = subscription.billingPeriod ?? BillingPeriod.MONTH;
-    const price = (terms: Subscription, plan: BillingPlan) =>
-      PricingCountryResolver.subscriptionPrice(
-        terms,
-        plan,
-        period,
-        plans,
-        defaultCountryCode,
-        now,
-      );
-    const oldPrice = price(subscription, subscription.plan);
-    const newPrice = price(newTerms, newPlan);
-    if (!oldPrice || !newPrice || newPrice.amount.lte(0)) return null;
-    return PlanConversionCalculator.convert(
-      subscription,
-      oldPrice.amount,
-      newPrice.amount,
-      now,
+    const oldPlan = subscription.plan;
+    if (!oldPlan) return null;
+    const preferred = newTerms.billingPeriod ?? BillingPeriod.MONTH;
+    const other =
+      preferred === BillingPeriod.MONTH
+        ? BillingPeriod.YEAR
+        : BillingPeriod.MONTH;
+    for (const period of [preferred, other]) {
+      const price = (terms: Subscription, plan: BillingPlan) =>
+        PricingCountryResolver.subscriptionPrice(
+          terms,
+          plan,
+          period,
+          plans,
+          defaultCountryCode,
+          now,
+        );
+      const oldPrice = price(subscription, oldPlan);
+      const newPrice = price(newTerms, newPlan);
+      if (
+        oldPrice &&
+        newPrice?.amount.gt(0) &&
+        oldPrice.currency === newPrice.currency
+      )
+        return PlanConversionCalculator.convert(
+          subscription,
+          oldPrice.amount,
+          newPrice.amount,
+          now,
+        );
+    }
+    return null;
+  }
+
+  /** The remainder is worth less than a day of the new plan. */
+  static isTooShort(
+    subscription: ConvertedSubscription,
+    convertedPaidUntil: Date,
+    now: Date,
+  ): boolean {
+    return (
+      convertedPaidUntil <= PlanConversionCalculator.paidFrom(subscription, now)
     );
   }
 }

@@ -6,6 +6,7 @@ const paid = {
   on: true,
   period: '2026-12',
   limit: 1_000,
+  isOwnLimit: false,
   renewsOn: '2027-01-01',
 };
 
@@ -33,7 +34,12 @@ describe('AssistantUsageService', () => {
     ]);
     await expect(service.ofBrand('b')).resolves.toEqual({
       feature,
-      requests: { used: 13, limit: 1_000, renewsOn: '2027-01-01' },
+      requests: {
+        used: 13,
+        limit: 1_000,
+        isOwnLimit: false,
+        renewsOn: '2027-01-01',
+      },
       people: [
         { userId: 'olga', name: 'Ольга', requests: 9 },
         { userId: 'nameless', name: 'Без имени', requests: 4 },

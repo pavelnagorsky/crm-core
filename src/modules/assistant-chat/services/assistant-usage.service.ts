@@ -22,12 +22,12 @@ export class AssistantUsageService {
   async ofBrand(brandId: string, now = new Date()): Promise<AiUsage> {
     const access = await this.billing.aiAccess(brandId, feature, now);
     if (!access.on) return { feature, requests: null, people: [] };
-    const { period, limit, renewsOn } = access;
+    const { period, limit, isOwnLimit, renewsOn } = access;
     const [used, people] = await Promise.all([
       this.allowance.used({ brandId, feature }, period),
       this.people(brandId, period),
     ]);
-    return { feature, requests: { used, limit, renewsOn }, people };
+    return { feature, requests: { used, limit, isOwnLimit, renewsOn }, people };
   }
 
   private async people(

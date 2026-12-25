@@ -56,6 +56,14 @@ IMAGE_TAG=<sha> bash scripts/deploy/deploy.sh
 Логи приложения идут в stdout и собираются в Loki. Как искать ошибку по `requestId` - в
 [инструкции по логам](logging.md).
 
+## Сеть бота
+
+Telegram-бот команды (репозиторий `klendo-bots`) работает рядом своим compose-проектом. Общая с ним сеть - `BOTS_NETWORK` из
+`.env` (`klendo-bots-stage`), в ней только `api` (имя `klendo-api`), `worker` и бот. Redis и остальное боту не видны. Сеть
+создаёт этот `compose.yaml`, поэтому ядро выкатывается первым. Переменные `TELEGRAM_BOT_KEY`, `BOT_OUTBOX_KEY`,
+`BOT_OUTBOX_URL`, `TELEGRAM_BOT_USERNAME` - все четыре или ни одной, иначе приложение не стартует. Выкладка бота:
+`klendo-bots/docs/deployment.md`.
+
 ## Сервер стейджа
 
 `45.87.219.81` - общий хост под ISPmanager (на нём же прод другого проекта: чужие контейнеры,

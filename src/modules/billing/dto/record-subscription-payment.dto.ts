@@ -12,7 +12,7 @@ import { IsPrice } from '../../../shared/decorators/is-price.decorator.js';
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { TrimString } from '../../../shared/transforms/trim-string.transform.js';
 
-/** «Зачесть оплату»: a payment without a request, applied at once. */
+/** «Записать оплату»: a payment without a request, applied at once. */
 export class RecordSubscriptionPaymentDto {
   @ApiProperty({ example: 'team', maxLength: 50 })
   @TrimString()

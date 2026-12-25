@@ -30,7 +30,6 @@ const GROUPS = {
     'resolveInvitationProfile',
     'bindAccessProfile',
     'releaseAccessProfile',
-    'findLinkedUserIds',
     'createInitialOwner',
   ],
   /** Mixed readers: the scope or the kind filter is required. */

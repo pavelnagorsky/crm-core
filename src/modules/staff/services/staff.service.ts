@@ -1005,19 +1005,6 @@ export class StaffService {
     });
   }
 
-  /** Accounts linked to these staff members of the location; staff without an account are skipped. */
-  async findLinkedUserIds(
-    locationId: string,
-    staffIds: string[],
-  ): Promise<string[]> {
-    if (!staffIds.length) return [];
-    const rows = await this.db.staff.findMany({
-      where: { locationId, id: { in: staffIds }, userId: { not: null } },
-      select: { userId: true },
-    });
-    return [...new Set(rows.flatMap((row) => row.userId ?? []))];
-  }
-
   async findById(
     staffId: string,
     tx: Prisma.TransactionClient = this.db,

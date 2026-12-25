@@ -10,6 +10,8 @@ import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { AccessDatesCalculator } from '../../compute/access-dates.calculator.js';
 import { PlanConversionCalculator } from '../../compute/plan-conversion.calculator.js';
+import { PricingCountryResolver } from '../../compute/pricing-country.resolver.js';
+import { CUSTOM_TERMS_RESET } from '../../constants/custom-terms-reset.js';
 import { GRACE_EXTENSION_RESET } from '../../constants/grace-extension-reset.js';
 import { AssignPlanInput } from '../../interfaces/assign-plan-input.interface.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
@@ -49,27 +51,25 @@ export class SubscriptionPlanService {
         ErrorCode.SUBSCRIPTION_NO_PAID_PERIOD,
         HttpStatus.CONFLICT,
       );
+    const terms = { ...CUSTOM_TERMS_RESET, planId: newPlan.id };
     const paidUntil = await this.convertedPaidUntil(
       subscription,
       newPlan,
-      { ...subscription, planId: newPlan.id },
+      { ...subscription, ...terms },
       tx,
       now,
     );
-    return this.write(
-      subscription,
-      { planId: newPlan.id, paidUntil },
-      actor,
-      tx,
-      {
-        planIdBefore: subscription.planId,
-        planId: newPlan.id,
-        planCode: newPlan.code,
-      },
-    );
+    return this.write(subscription, { ...terms, paidUntil }, actor, tx, {
+      planIdBefore: subscription.planId,
+      planId: newPlan.id,
+      planCode: newPlan.code,
+    });
   }
 
-  /** Admin assignment of a plan and custom terms (PUT .../plan). */
+  /**
+   * Admin assignment of a plan and custom terms (PUT .../plan). An omitted term keeps its value
+   * on the same plan and is empty on another one.
+   */
   async assignPlan(
     subscription: SubscriptionWithPlan,
     input: AssignPlanInput,
@@ -77,31 +77,34 @@ export class SubscriptionPlanService {
     tx: Tx,
     now = new Date(),
   ): Promise<Subscription> {
+    const planChanges = subscription.planId !== input.plan.id;
+    const current = planChanges ? CUSTOM_TERMS_RESET : subscription;
     const terms = {
       planId: input.plan.id,
       billingPeriod: input.billingPeriod ?? subscription.billingPeriod,
-      customStaffLimit: keep(
-        input.customStaffLimit,
-        subscription.customStaffLimit,
-      ),
+      customStaffLimit: keep(input.customStaffLimit, current.customStaffLimit),
       customLocationLimit: keep(
         input.customLocationLimit,
-        subscription.customLocationLimit,
+        current.customLocationLimit,
       ),
       customCurrency: keep(
         input.customCurrency?.toUpperCase(),
-        subscription.customCurrency,
+        current.customCurrency,
       ),
       customMonthlyPrice: keep(
         input.customMonthlyPrice,
-        subscription.customMonthlyPrice,
+        current.customMonthlyPrice,
       ),
       customYearlyPrice: keep(
         input.customYearlyPrice,
-        subscription.customYearlyPrice,
+        current.customYearlyPrice,
       ),
     };
-    const planChanges = subscription.planId !== input.plan.id;
+    if (
+      !terms.customCurrency &&
+      (terms.customMonthlyPrice || terms.customYearlyPrice)
+    )
+      terms.customCurrency = await this.pricingCurrency(subscription, tx, now);
     const paidUntil =
       input.convertRemaining &&
       planChanges &&
@@ -137,6 +140,27 @@ export class SubscriptionPlanService {
     );
   }
 
+  /** Own prices without a currency are in the currency the brand pays in. */
+  private async pricingCurrency(
+    { countryCode }: Subscription,
+    tx: Tx,
+    now: Date,
+  ): Promise<string> {
+    const [settings, plans] = await Promise.all([
+      this.settings.read(tx),
+      this.plans.findAllCached(),
+    ]);
+    return PricingCountryResolver.currency(
+      plans,
+      PricingCountryResolver.pricingCountry(
+        plans,
+        countryCode,
+        settings.defaultCountryCode,
+        now,
+      ),
+    );
+  }
+
   /** paidUntil of the remainder in days of the new plan; both prices must exist. */
   private async convertedPaidUntil(
     subscription: SubscriptionWithPlan,
@@ -157,6 +181,11 @@ export class SubscriptionPlanService {
     if (!paidUntil)
       throw new AppException(
         ErrorCode.BILLING_PLAN_PRICE_MISSING,
+        HttpStatus.CONFLICT,
+      );
+    if (PlanConversionCalculator.isTooShort(subscription, paidUntil, now))
+      throw new AppException(
+        ErrorCode.SUBSCRIPTION_NO_PAID_PERIOD,
         HttpStatus.CONFLICT,
       );
     return paidUntil;

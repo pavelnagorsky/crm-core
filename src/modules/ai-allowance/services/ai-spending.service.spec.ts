@@ -58,18 +58,18 @@ describe('AiSpendingService', () => {
   });
 
   it.each([
-    [null, 10, false, false],
-    ['9.999999', 10, false, false],
-    ['10', 10, false, true],
-    ['4.999999', 10, true, false],
-    ['5', 10, true, true],
-    [null, 0, false, true],
+    [null, 10, true, false],
+    ['9.999999', 10, true, false],
+    ['10', 10, true, true],
+    ['4.999999', 10, false, false],
+    ['5', 10, false, true],
+    [null, 0, true, true],
   ])(
-    'spent %s of %i, trial %s: paused %s',
-    async (sum, limit, isTrial, over) => {
+    'spent %s of %i, paid %s: paused %s',
+    async (sum, limit, hasPaid, over) => {
       const { service, db } = setup({ sum, limit });
       await expect(
-        service.isOver(scope.feature, { isTrial }, db as never, NOW),
+        service.isOver(scope.feature, { hasPaid }, db as never, NOW),
       ).resolves.toBe(over);
       expect(db.aiSpendingDaily.aggregate.mock.calls[0][0].where).toEqual({
         day,

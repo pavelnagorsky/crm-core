@@ -37,6 +37,7 @@ x-app: &app
       condition: service_healthy
   volumes:
     - ./secrets:/run/secrets:ro
+  networks: [default, bots]
   logging:
     driver: json-file
     options:
@@ -112,6 +113,11 @@ services:
       target: runtime
     deploy:
       replicas: ${API_REPLICAS:-2}
+    networks:
+      default:
+      # The name the bot calls: `api` could mean another project once the network is shared.
+      bots:
+        aliases: [klendo-api]
 
   worker:
     <<: *app
@@ -327,6 +333,12 @@ services:
     oom_score_adj: 500
     logging: *log-rotation
     restart: unless-stopped
+
+networks:
+  # Shared with the Telegram bot (repository klendo-bots): only the api, the worker and the bot are in it. Redis has no
+  # password and must stay out of its reach. The bot joins this network as an external one.
+  bots:
+    name: ${BOTS_NETWORK:-klendo-bots}
 
 volumes:
   postgres-data:

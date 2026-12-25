@@ -31,8 +31,8 @@ export class PlanOfferResolver {
   }
 
   /**
-   * A self-serve plan, or the current CUSTOM plan with an individual price.
-   * Limits: the custom limits of the subscription, else those of the plan.
+   * A self-serve plan, or the current CUSTOM plan with an individual price. From a CUSTOM
+   * plan only support moves the brand.
    */
   static offer(
     subscription: SubscriptionWithPlan,
@@ -43,9 +43,10 @@ export class PlanOfferResolver {
     now: Date,
   ): PlanOffer {
     const plan = PlanOfferResolver.byCode(plans, planCode);
+    const isCurrent = subscription.planId === plan.id;
+    if (!isCurrent) PlanOfferResolver.assertNotManaged(subscription);
     const currentCustom =
-      plan.pricingMode === BillingPlanPricingMode.CUSTOM &&
-      subscription.planId === plan.id;
+      plan.pricingMode === BillingPlanPricingMode.CUSTOM && isCurrent;
     if (!EffectiveLimitsCalculator.isSelfServe(plan) && !currentCustom)
       throw new AppException(
         ErrorCode.BILLING_PLAN_NOT_AVAILABLE,
@@ -67,7 +68,7 @@ export class PlanOfferResolver {
     return {
       plan,
       price,
-      limits: EffectiveLimitsCalculator.compute({ ...subscription, plan }),
+      limits: EffectiveLimitsCalculator.onPlan(subscription, plan),
     };
   }
 
@@ -78,11 +79,7 @@ export class PlanOfferResolver {
     plans: readonly BillingPlanWithPrices[],
     now: Date,
   ): BillingPlan {
-    if (subscription.plan?.pricingMode === BillingPlanPricingMode.CUSTOM)
-      throw new AppException(
-        ErrorCode.SUBSCRIPTION_PLAN_MANAGED_BY_SUPPORT,
-        HttpStatus.CONFLICT,
-      );
+    PlanOfferResolver.assertNotManaged(subscription);
     const plan = PlanOfferResolver.byCode(plans, planCode);
     if (plan.id === subscription.planId)
       throw new BadRequestException('The subscription is already on this plan');
@@ -100,5 +97,13 @@ export class PlanOfferResolver {
         HttpStatus.CONFLICT,
       );
     return plan;
+  }
+
+  private static assertNotManaged(subscription: SubscriptionWithPlan): void {
+    if (subscription.plan?.pricingMode === BillingPlanPricingMode.CUSTOM)
+      throw new AppException(
+        ErrorCode.SUBSCRIPTION_PLAN_MANAGED_BY_SUPPORT,
+        HttpStatus.CONFLICT,
+      );
   }
 }

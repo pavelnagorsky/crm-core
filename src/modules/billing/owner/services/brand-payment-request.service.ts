@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { SubscriptionPayment } from '@prisma/client';
+import { AppException } from '../../../../shared/exceptions/app.exception.js';
+import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { EffectiveLimitsCalculator } from '../../compute/effective-limits.calculator.js';
 import { PaymentProjectionCalculator } from '../../compute/payment-projection.calculator.js';
 import { PlanOfferResolver } from '../../compute/plan-offer.resolver.js';
@@ -49,7 +51,7 @@ export class BrandPaymentRequestService {
       state.settings.defaultCountryCode,
       now,
     );
-    const { period } = PaymentProjectionCalculator.project(
+    const { period, convertedPaidUntil } = PaymentProjectionCalculator.project(
       subscription,
       { plan: offer.plan, billingPeriod: dto.billingPeriod, paidAt: now },
       plans,
@@ -63,6 +65,10 @@ export class BrandPaymentRequestService {
       price: offer.price,
       periodStart: period.periodStart,
       periodEnd: period.periodEnd,
+      converted: convertedPaidUntil && {
+        paidUntilBefore: subscription.paidUntil!,
+        paidUntilAfter: convertedPaidUntil,
+      },
       limits: offer.limits,
       usage,
       fits,
@@ -84,6 +90,12 @@ export class BrandPaymentRequestService {
     const payment = await this.subscriptions.withLock(
       brandId,
       async (subscription, tx) => {
+        // Money does not lift a suspension.
+        if (subscription.suspendedAt)
+          throw new AppException(
+            ErrorCode.SUBSCRIPTION_SUSPENDED,
+            HttpStatus.CONFLICT,
+          );
         const settings = await this.settings.read(tx);
         const offer = PlanOfferResolver.offer(
           subscription,

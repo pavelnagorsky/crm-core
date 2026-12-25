@@ -13,6 +13,7 @@ import {
 } from '../interfaces/ai-model.interface.js';
 import { AiModel } from '../model/ai-model.js';
 import { AssistantContextService } from './assistant-context.service.js';
+import { AiRefusal } from '../model/ai-model.js';
 import { AssistantDialogService } from './assistant-dialog.service.js';
 
 const usage = { inputTokens: 10, outputTokens: 1, cost: 0.5 };
@@ -359,9 +360,16 @@ describe('AssistantDialogService', () => {
 
   it('counts nothing when the service refused', async () => {
     const run = setup([says('Трое')]);
-    run.complete.mockRejectedValue(new Error('ai model answered 401'));
+    run.complete.mockRejectedValue(new AiRefusal('ai model answered 401'));
     await expect(run.answer()).rejects.toThrow('401');
     expect(run.spending.cost).toBe(0);
+  });
+
+  it('counts an answer lost on the way', async () => {
+    const run = setup([says('Трое')]);
+    run.complete.mockRejectedValue(new TypeError('terminated'));
+    await expect(run.answer()).rejects.toThrow('terminated');
+    expect(run.spending.cost).toBeGreaterThan(0);
   });
 
   it('gives an admin of the platform the whole API and time to find the operation', async () => {

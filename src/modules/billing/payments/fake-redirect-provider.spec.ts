@@ -343,7 +343,7 @@ describe('Fake REDIRECT provider through the shared payment flow', () => {
       payments,
       subscriptions,
       events,
-      new PaymentApplicationService(periods, publisher as never),
+      new PaymentApplicationService(periods, requests, publisher as never),
       registry,
     );
   };

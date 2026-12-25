@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import {
   BillingActorRole,
   BillingPeriod,
+  BillingPlanPricingMode,
   Prisma,
   SubscriptionPaymentMethod,
   SubscriptionPaymentProvider,
@@ -11,7 +12,6 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { BillingActors } from '../../constants/billing-actors.js';
 import {
   APPLIED_PERIOD,
-  createPaymentRequestService,
   minsk,
   paidSubscription,
   PaymentMocks,
@@ -33,7 +33,6 @@ describe('ManualPaymentService', () => {
     m = paymentMocks();
     service = new ManualPaymentService(
       m.subscriptions as never,
-      createPaymentRequestService(m),
       m.application,
       m.settings as never,
       m.plans as never,
@@ -87,23 +86,32 @@ describe('ManualPaymentService', () => {
       });
     });
 
-    it('keeps the open request when the plan is the same', async () => {
-      await service.recordPayment('brand-1', input(), now);
-      expect(m.tx.subscriptionPayment.findFirst).not.toHaveBeenCalled();
-    });
-
-    it('cancels the open request when the plan changes', async () => {
+    it.each([START_PLAN, PRO_PLAN])('closes the open request', async (plan) => {
       m.tx.subscriptionPayment.findFirst.mockResolvedValue(
         pendingPayment({ id: 'pay-old' }),
       );
-      await service.recordPayment('brand-1', input({ plan: PRO_PLAN }), now);
+      await service.recordPayment('brand-1', input({ plan }), now);
       expect(m.tx.subscriptionPayment.update).toHaveBeenCalledWith({
         where: { id: 'pay-old' },
         data: {
           status: SubscriptionPaymentStatus.CANCELED,
-          failureReason: 'plan_changed',
+          failureReason: 'paid_otherwise',
         },
       });
+    });
+
+    it('refuses «Сеть» before its terms are agreed', async () => {
+      const plan = {
+        ...PRO_PLAN,
+        id: 'network',
+        pricingMode: BillingPlanPricingMode.CUSTOM,
+      };
+      await expect(
+        service.recordPayment('brand-1', input({ plan }), now),
+      ).rejects.toMatchObject({
+        errorCode: ErrorCode.BILLING_PLAN_NOT_AVAILABLE.code,
+      });
+      expect(m.tx.subscriptionPayment.create).not.toHaveBeenCalled();
     });
 
     it('rejects a zero amount and a future date', async () => {
@@ -161,6 +169,7 @@ describe('ManualPaymentService', () => {
     });
 
     it('creates a zero COMPLIMENTARY payment and extends by days', async () => {
+      m.tx.subscriptionPayment.findFirst.mockResolvedValue(pendingPayment());
       await service.extendComplimentary(
         'brand-1',
         { days: 10, reason: 'outage', actor: admin },
@@ -181,6 +190,8 @@ describe('ManualPaymentService', () => {
       });
       expect(m.periods.project.mock.calls[0][4]).toEqual({ days: 10 });
       expect(data.amount.toFixed(2)).toBe('0.00');
+      // A gift leaves the open request: it is still to be paid.
+      expect(m.tx.subscriptionPayment.update).not.toHaveBeenCalled();
       expect(m.periods.applyPayment.mock.calls[0][5]).toEqual({ days: 10 });
       expect(m.publisher.publish.mock.calls[0][2]).toMatchObject({
         data: { complimentary: true },

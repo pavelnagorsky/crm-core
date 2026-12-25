@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, Subscription } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
@@ -35,11 +35,14 @@ export class SubscriptionService {
 
   // ─── Locking ─────────────────────────────────────────────────────────────
 
-  /** Locks the row for the rest of the transaction; null in FREE. */
+  /**
+   * Locks the row for the rest of the transaction; null in FREE. NO KEY: rows that only point
+   * at the subscription (events of the hourly job) do not wait for it, so nothing deadlocks.
+   */
   async lock(brandId: string, tx: Tx): Promise<SubscriptionWithPlan | null> {
     const rows = await tx.$queryRaw<
       { id: string }[]
-    >`SELECT "id" FROM "Subscription" WHERE "brandId" = ${brandId} FOR UPDATE`;
+    >`SELECT "id" FROM "Subscription" WHERE "brandId" = ${brandId} FOR NO KEY UPDATE`;
     if (!rows.length) return null;
     return this.findByBrand(brandId, tx);
   }

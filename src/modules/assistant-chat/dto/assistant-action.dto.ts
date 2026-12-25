@@ -4,6 +4,15 @@ import { TelegramActionView } from '../../telegram/interfaces/telegram-action-vi
 import { StaffNotificationTextDto } from '../../staff-notifications/dto/staff-notification-text.dto.js';
 import { actionView } from '../rules/action-view.js';
 
+/** The same action once more, with something else. */
+class AssistantActionOtherDto {
+  @ApiProperty({ type: String })
+  label: string;
+
+  @ApiProperty({ type: String, format: 'uuid' })
+  request: string;
+}
+
 export class AssistantActionDto implements TelegramActionView {
   @ApiProperty({ type: String, format: 'uuid' })
   id: string;
@@ -27,15 +36,7 @@ export class AssistantActionDto implements TelegramActionView {
   })
   confirm: TelegramActionView['confirm'];
 
-  @ApiProperty({
-    type: 'object',
-    nullable: true,
-    properties: {
-      label: { type: 'string' },
-      request: { type: 'string', format: 'uuid' },
-    },
-    required: ['label', 'request'],
-  })
+  @ApiProperty({ type: () => AssistantActionOtherDto, nullable: true })
   other: TelegramActionView['other'];
 
   @ApiProperty({ type: String })

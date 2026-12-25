@@ -19,11 +19,11 @@ const sub = (trialEndsAt: string, paidUntil: string | null) => ({
 describe('PlanConversionCalculator (plan 4.4)', () => {
   describe('upgrade and downgrade', () => {
     it('20 days of Master (29) become ~10 days of Team (59)', () => {
-      // 20 × 29 / 59 = 9.83 days → rounds up to the 11th local midnight.
+      // 20 × 29 / 59 = 9.83 days → rounds down to the 10th local midnight.
       const s = sub('2026-12-14', '2027-01-21');
       expect(
         PlanConversionCalculator.convert(s, MASTER, TEAM, at('2027-01-01')),
-      ).toEqual(at('2027-01-11'));
+      ).toEqual(at('2027-01-10'));
     });
 
     it('10 days of Team (59) become ~20 days of Master (29)', () => {
@@ -76,8 +76,29 @@ describe('PlanConversionCalculator (plan 4.4)', () => {
   });
 
   describe('rounding to local midnight', () => {
-    it('half a day rounds up', () => {
-      // 3 days × 1/2 = 1.5 days → day 2.
+    it('there and back never adds a day', () => {
+      const s = sub('2026-12-14', '2026-12-28');
+      const now = at('2026-12-25T02:00:00');
+      const paidUntil = PlanConversionCalculator.convert(s, MASTER, TEAM, now);
+      const back = PlanConversionCalculator.convert(
+        { ...s, paidUntil },
+        TEAM,
+        MASTER,
+        now,
+      );
+      expect(back.getTime()).toBeLessThanOrEqual(at('2026-12-28').getTime());
+    });
+
+    it('less than a day of the new plan leaves nothing', () => {
+      const s = sub('2026-12-14', '2026-12-26');
+      const now = at('2026-12-25T15:00:00');
+      const converted = PlanConversionCalculator.convert(s, MASTER, TEAM, now);
+      expect(converted).toEqual(at('2026-12-25'));
+      expect(PlanConversionCalculator.isTooShort(s, converted, now)).toBe(true);
+    });
+
+    it('half a day rounds down', () => {
+      // 3 days × 1/2 = 1.5 days → day 1.
       const s = sub('2026-12-14', '2027-01-04');
       expect(
         PlanConversionCalculator.convert(
@@ -86,7 +107,7 @@ describe('PlanConversionCalculator (plan 4.4)', () => {
           dec('2'),
           at('2027-01-01'),
         ),
-      ).toEqual(at('2027-01-03'));
+      ).toEqual(at('2027-01-02'));
     });
 
     it('less than half a day rounds down', () => {

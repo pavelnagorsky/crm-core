@@ -30,13 +30,15 @@ describe('SubscriptionService', () => {
       expect(tx.subscription.findUnique).not.toHaveBeenCalled();
     });
 
-    it('lock reads the row after FOR UPDATE in the same transaction', async () => {
+    it('lock reads the row after FOR NO KEY UPDATE in the same transaction', async () => {
       tx.$queryRaw.mockResolvedValue([{ id: 'sub-1' }]);
       tx.subscription.findUnique.mockResolvedValue(subscription());
       await expect(service.lock('brand-1', tx as never)).resolves.toMatchObject(
         { id: 'sub-1' },
       );
-      expect(tx.$queryRaw.mock.calls[0][0].join('?')).toContain('FOR UPDATE');
+      expect(tx.$queryRaw.mock.calls[0][0].join('?')).toContain(
+        'FOR NO KEY UPDATE',
+      );
       expect(tx.$queryRaw.mock.calls[0][1]).toBe('brand-1');
     });
   });

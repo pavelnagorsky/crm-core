@@ -5,7 +5,6 @@ import {
   BillingPlanStatus,
   BillingSettings,
   Prisma,
-  SubscriptionPaymentProvider,
 } from '@prisma/client';
 import { BillingPlanWithPrices } from '../interfaces/billing-plan-with-prices.interface.js';
 import { SubscriptionWithPlan } from '../interfaces/subscription-with-plan.interface.js';

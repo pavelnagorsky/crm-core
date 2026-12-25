@@ -10,7 +10,13 @@ export interface AiPersonUsage {
 export interface AiUsage {
   feature: AiFeature;
   /** Of the current period; null: the AI is off. */
-  requests: { used: number; limit: number; renewsOn: string | null } | null;
+  requests: {
+    used: number;
+    limit: number;
+    /** The limit is set for this brand, not by its plan. */
+    isOwnLimit: boolean;
+    renewsOn: string | null;
+  } | null;
   /** Who used the requests of the period, the most active first. */
   people: AiPersonUsage[];
 }

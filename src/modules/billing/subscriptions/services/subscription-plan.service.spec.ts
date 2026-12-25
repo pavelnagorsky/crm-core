@@ -88,6 +88,24 @@ describe('SubscriptionPlanService', () => {
       });
     });
 
+    it('own prices without a currency are in the currency of the country', async () => {
+      await service.assignPlan(
+        requested,
+        {
+          ...input,
+          plan: NETWORK,
+          customCurrency: null,
+          customMonthlyPrice: new Prisma.Decimal('120'),
+        },
+        BillingActors.admin('admin-1'),
+        tx as never,
+        minsk('2026-11-20'),
+      );
+      expect(tx.subscription.update.mock.calls[0][0].data).toMatchObject({
+        customCurrency: 'BYN',
+      });
+    });
+
     it('a standard plan keeps the request open', async () => {
       await service.assignPlan(
         requested,

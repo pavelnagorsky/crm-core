@@ -33,8 +33,8 @@ const NOTICES: Record<
   },
   [SubscriptionNoticeKind.ACCESS_ENDED]: {
     tone: 'bad',
-    title: 'Доступ закончился',
-    line: 'Оплатите подписку, чтобы вернуть доступ',
+    title: 'Подписка закончилась',
+    line: 'Оплатите её, чтобы не потерять доступ',
     until: false,
   },
 };

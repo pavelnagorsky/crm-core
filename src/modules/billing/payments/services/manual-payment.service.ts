@@ -1,6 +1,7 @@
 import { BadRequestException, HttpStatus, Injectable } from '@nestjs/common';
 import {
   BillingPeriod,
+  BillingPlanPricingMode,
   SubscriptionPayment,
   SubscriptionPaymentMethod,
   SubscriptionPaymentProvider,
@@ -19,20 +20,18 @@ import { BillingPlanService } from '../../plans/services/billing-plan.service.js
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
 import { PaymentApplicationService } from './payment-application.service.js';
-import { PaymentRequestService } from './payment-request.service.js';
 
 /** Payments an admin creates already PAID: an offline payment or a free extension. */
 @Injectable()
 export class ManualPaymentService {
   constructor(
     private readonly subscriptions: SubscriptionService,
-    private readonly requests: PaymentRequestService,
     private readonly application: PaymentApplicationService,
     private readonly settings: BillingSettingsService,
     private readonly plans: BillingPlanService,
   ) {}
 
-  /** «Зачесть оплату»: an OFFLINE payment created PAID and applied at once. */
+  /** «Записать оплату»: an OFFLINE payment created PAID and applied at once. */
   async recordPayment(
     brandId: string,
     input: AdminPaymentInput,
@@ -49,13 +48,19 @@ export class ManualPaymentService {
         ErrorCode.SUBSCRIPTION_PAYMENT_DATE_INVALID,
         HttpStatus.BAD_REQUEST,
       );
+    const [settings, plans] = await Promise.all([
+      this.settings.get(),
+      this.plans.findAllCached(),
+    ]);
     return this.subscriptions.withLock(brandId, async (subscription, tx) => {
-      if (input.plan.id !== subscription.planId)
-        await this.requests.cancelPending(
-          subscription,
-          input.actor,
-          'plan_changed',
-          tx,
+      // The price and the limits of «Сеть» are agreed first, by assigning the plan.
+      if (
+        input.plan.pricingMode === BillingPlanPricingMode.CUSTOM &&
+        input.plan.id !== subscription.planId
+      )
+        throw new AppException(
+          ErrorCode.BILLING_PLAN_NOT_AVAILABLE,
+          HttpStatus.CONFLICT,
         );
       const persist: PaymentToApply['persist'] = (period) =>
         tx.subscriptionPayment.create({
@@ -66,7 +71,12 @@ export class ManualPaymentService {
             planId: input.plan.id,
             planName: input.plan.name,
             billingPeriod: input.billingPeriod,
-            countryCode: subscription.countryCode,
+            countryCode: PricingCountryResolver.pricingCountry(
+              plans,
+              subscription.countryCode,
+              settings.defaultCountryCode,
+              now,
+            ),
             currency: input.currency.toUpperCase(),
             amount,
             provider: SubscriptionPaymentProvider.OFFLINE,
@@ -133,7 +143,7 @@ export class ManualPaymentService {
             planId: plan.id,
             planName: plan.name,
             billingPeriod,
-            countryCode: subscription.countryCode,
+            countryCode: pricingCountry,
             currency:
               subscription.customCurrency ??
               PricingCountryResolver.currency(plans, pricingCountry),

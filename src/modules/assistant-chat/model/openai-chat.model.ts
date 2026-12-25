@@ -8,12 +8,21 @@ import {
   AiMessage,
   AiUsage,
 } from '../interfaces/ai-model.interface.js';
-import { estimateCost } from '../rules/estimate-usage.js';
-import { AiModel } from './ai-model.js';
+import { estimateCost, lostUsage } from '../rules/estimate-usage.js';
+import { AiModel, AiRefusal } from './ai-model.js';
 
 /** An answer itself is under 1 500. */
 const MAX_OUTPUT_TOKENS = 2_000;
 const RETRY_PAUSE_MS = 1_000;
+/** The connection was never made, so the service has nothing to charge for. */
+const NOT_REACHED = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
 
 interface ChatAnswer {
   error?: { message?: unknown };
@@ -52,19 +61,19 @@ export class OpenAiChatModel extends AiModel {
     }
     if (!response.ok) {
       await response.body?.cancel();
-      throw new Error(`ai model answered ${response.status}`);
+      throw new AiRefusal(`ai model answered ${response.status}`);
     }
-    return readAnswer((await response.json()) as ChatAnswer);
+    return readAnswer((await response.json()) as ChatAnswer, input);
   }
 
-  private request({
+  private async request({
     messages,
     tools,
     mayCallTools,
     signal,
   }: AiCompletionInput): Promise<Response> {
     const { config } = this.settings;
-    if (!config) throw new Error('ai model is not configured');
+    if (!config) throw new AiRefusal('ai model is not configured');
     const base = config.baseUrl.replace(regularExpressions.trailingSlashes, '');
     return fetch(`${base}/chat/completions`, {
       method: 'POST',
@@ -86,8 +95,20 @@ export class OpenAiChatModel extends AiModel {
         reasoning: { effort: 'none' },
       }),
       signal,
+    }).catch((error: unknown) => {
+      const code = connectionCode(error);
+      if (code && NOT_REACHED.has(code))
+        throw new AiRefusal(`ai model is not reached: ${code}`);
+      throw error;
     });
   }
+}
+
+/** fetch hides the reason of the network in `cause`. */
+function connectionCode(error: unknown): string | undefined {
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (!(cause instanceof Error) || !('code' in cause)) return undefined;
+  return typeof cause.code === 'string' ? cause.code : undefined;
 }
 
 function toChatMessage(message: AiMessage): Record<string, unknown> {
@@ -114,7 +135,10 @@ function toChatMessage(message: AiMessage): Record<string, unknown> {
  * Some services answer 200 with an error inside, also next to the part said before it: an empty answer then, so it is asked
  * once more, and what was spent is counted all the same.
  */
-function readAnswer({ error, choices, usage }: ChatAnswer): AiCompletion {
+function readAnswer(
+  { error, choices, usage }: ChatAnswer,
+  input: AiCompletionInput,
+): AiCompletion {
   const first = choices?.[0];
   const failed = error || first?.error || first?.finish_reason === 'error';
   const choice = failed ? undefined : first;
@@ -127,13 +151,15 @@ function readAnswer({ error, choices, usage }: ChatAnswer): AiCompletion {
       name: call.function?.name ?? '',
       arguments: call.function?.arguments ?? '',
     })),
-    usage: readUsage(usage),
+    usage: readUsage(usage) ?? lostUsage(input),
   };
 }
 
-function readUsage(usage: ChatAnswer['usage']): AiUsage {
+/** null: the service told nothing, but it was paid. */
+function readUsage(usage: ChatAnswer['usage']): AiUsage | null {
   const inputTokens = Math.trunc(amount(usage?.prompt_tokens));
   const outputTokens = Math.trunc(amount(usage?.completion_tokens));
+  if (!inputTokens && !outputTokens && !amount(usage?.cost)) return null;
   return {
     inputTokens,
     outputTokens,

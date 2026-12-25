@@ -13,18 +13,20 @@ import { ComplimentaryLength } from '../../interfaces/complimentary-length.type.
 import { PaymentToApply } from '../../interfaces/payment-to-apply.interface.js';
 import { SubscriptionWithPlan } from '../../interfaces/subscription-with-plan.interface.js';
 import { SubscriptionPeriodService } from '../../subscriptions/services/subscription-period.service.js';
+import { PaymentRequestService } from './payment-request.service.js';
 
 type Tx = Prisma.TransactionClient;
 
 /**
  * Makes a payment PAID on the locked subscription: projects the period it buys, writes the row
- * PAID with that period, moves the subscription and publishes `billing.payment-received`, all
- * in the same transaction.
+ * PAID with that period, closes another open payment, moves the subscription and publishes
+ * `billing.payment-received`, all in the same transaction.
  */
 @Injectable()
 export class PaymentApplicationService {
   constructor(
     private readonly periods: SubscriptionPeriodService,
+    private readonly requests: PaymentRequestService,
     private readonly publisher: DomainEventPublisher,
   ) {}
 
@@ -45,6 +47,14 @@ export class PaymentApplicationService {
     );
     const { periodStart, periodEnd } = projection.period;
     const payment = await pending.persist({ periodStart, periodEnd });
+    // Money has come: an open payment left beside it would be taken a second time.
+    if (payment.provider !== SubscriptionPaymentProvider.COMPLIMENTARY)
+      await this.requests.cancelPending(
+        subscription,
+        actor,
+        'paid_otherwise',
+        tx,
+      );
     await this.periods.applyPayment(
       subscription,
       payment,

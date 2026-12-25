@@ -1,5 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
-import { BillingActorRole, BillingPlanStatus } from '@prisma/client';
+import { BillingActorRole, BillingPlanStatus, Prisma } from '@prisma/client';
 import { AppException } from '../../../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { SubscriptionService } from '../../subscriptions/services/subscription.service.js';
@@ -115,6 +115,36 @@ describe('AdminSubscriptionBillingService', () => {
         NOW,
       );
       expect(ctx.invalidate).toHaveBeenCalledWith('brand-1');
+    });
+
+    it.each([
+      [{ customMonthlyPrice: '150' }, true],
+      [{ customCurrency: 'USD' }, true],
+      [{ customMonthlyPrice: '200.00', customCurrency: 'byn' }, false],
+      [{ customStaffLimit: 7 }, false],
+    ])('same plan with %j: closes the request %s', async (terms, closes) => {
+      const ctx = setup();
+      const network = plan({ id: 'network', code: 'network' });
+      ctx.plans.findByCode.mockResolvedValue(network);
+      ctx.lockOrThrow.mockResolvedValue(
+        subscription('brand-1', {
+          planId: network.id,
+          plan: network,
+          customCurrency: 'BYN',
+          customMonthlyPrice: new Prisma.Decimal(200),
+        }),
+      );
+
+      await ctx.service.assignPlan('brand-1', { ...dto, ...terms }, 'a', NOW);
+
+      expect(ctx.requests.cancelPending).toHaveBeenCalledTimes(closes ? 1 : 0);
+      if (closes)
+        expect(ctx.requests.cancelPending).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          'terms_changed',
+          TX,
+        );
     });
 
     it('cancels the pending request when the plan changes', async () => {

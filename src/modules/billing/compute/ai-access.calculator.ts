@@ -35,6 +35,8 @@ export class AiAccessCalculator {
           subscription.trialEndsAt > subscription.trialStartedAt
             ? trialLimit
             : 0,
+        isOwnLimit: false,
+        hasPaid: false,
         period: AI_TRIAL_PERIOD,
         renewsOn: null,
       };
@@ -42,6 +44,8 @@ export class AiAccessCalculator {
     return {
       on: true,
       limit: own ?? AiAccessCalculator.planLimit(feature, subscription.plan),
+      isOwnLimit: own !== null,
+      hasPaid: subscription.paidUntil !== null,
       period: today.slice(0, 7),
       renewsOn: firstOfNextMonth(today),
     };

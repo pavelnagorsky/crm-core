@@ -6,6 +6,7 @@ import { PaymentQuote } from '../interfaces/payment-quote.interface.js';
 import { BillingLimitsDto } from './billing-limits.dto.js';
 import { BillingPlanSummaryDto } from './billing-plan-summary.dto.js';
 import { BillingUsageDto } from './billing-usage.dto.js';
+import { ConvertedRemainderDto } from './converted-remainder.dto.js';
 
 /** What a payment made today buys (plan sections 4.2, 4.3). */
 export class PaymentQuoteResponseDto {
@@ -29,6 +30,14 @@ export class PaymentQuoteResponseDto {
 
   @ApiProperty({ type: String, format: 'date-time', description: 'Exclusive' })
   periodEnd: Date;
+
+  @ApiProperty({
+    type: () => ConvertedRemainderDto,
+    nullable: true,
+    description:
+      'Paid days of the current plan as days of the chosen one; null: nothing to convert',
+  })
+  converted: ConvertedRemainderDto | null;
 
   @ApiProperty({
     type: () => BillingLimitsDto,
@@ -57,6 +66,7 @@ export class PaymentQuoteResponseDto {
       amount: MoneyUtils.format(quote.price.amount),
       periodStart: quote.periodStart,
       periodEnd: quote.periodEnd,
+      converted: quote.converted,
       limits: BillingLimitsDto.fromEntity(quote.limits),
       usage: BillingUsageDto.fromEntity(quote.usage),
       fits: quote.fits,

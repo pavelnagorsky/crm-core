@@ -13,7 +13,6 @@ import { PaymentNextActionType } from '../../enums/payment-next-action-type.enum
 import {
   createPaymentRequestService,
   minsk,
-  PAYMENT_SETTINGS,
   paidSubscription,
   PaymentMocks,
   paymentMocks,

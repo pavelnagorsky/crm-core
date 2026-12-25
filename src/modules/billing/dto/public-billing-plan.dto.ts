@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { BillingPlanPricingMode } from '@prisma/client';
+import { AiFeature, BillingPlanPricingMode } from '@prisma/client';
+import { AiAccessCalculator } from '../compute/ai-access.calculator.js';
 import { ResolvedPlanPricing } from '../interfaces/resolved-plan-pricing.interface.js';
 import { BillingPlanPricesDto } from './billing-plan-prices.dto.js';
 import { BillingUpcomingPriceDto } from './billing-upcoming-price.dto.js';
@@ -26,6 +27,9 @@ export class PublicBillingPlanDto {
   @ApiProperty({ type: Number, nullable: true, description: 'null: unlimited' })
   locationLimit: number | null;
 
+  @ApiProperty({ description: 'Requests to the AI of the team a month' })
+  aiMonthlyRequests: number;
+
   @ApiProperty({
     type: () => BillingPlanPricesDto,
     nullable: true,
@@ -45,6 +49,10 @@ export class PublicBillingPlanDto {
       pricingMode: item.plan.pricingMode,
       staffLimit: item.plan.staffLimit,
       locationLimit: item.plan.locationLimit,
+      aiMonthlyRequests: AiAccessCalculator.planLimit(
+        AiFeature.TEAM_ASSISTANT,
+        item.plan,
+      ),
       prices: item.prices ? BillingPlanPricesDto.fromEntity(item.prices) : null,
       upcomingPrices: item.upcoming.map(BillingUpcomingPriceDto.fromEntity),
     });

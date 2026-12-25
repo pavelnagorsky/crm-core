@@ -1,5 +1,6 @@
 import { Logger, NotFoundException } from '@nestjs/common';
 import {
+  BillingPlanPricingMode,
   SubscriptionEventType,
   SubscriptionPaymentMethod,
   SubscriptionPaymentProvider,
@@ -15,6 +16,8 @@ import {
   PaymentMocks,
   paymentMocks,
   pendingPayment,
+  PRO_PLAN,
+  START_PLAN,
 } from '../../testing/payment.fixtures.js';
 import { PaymentConfirmationService } from './payment-confirmation.service.js';
 
@@ -116,6 +119,29 @@ describe('PaymentConfirmationService', () => {
       ).resolves.toMatchObject({
         applied: true,
       });
+    });
+
+    const custom = {
+      ...PRO_PLAN,
+      pricingMode: BillingPlanPricingMode.CUSTOM,
+    };
+    it.each([
+      ['the brand is on «Сеть» now', START_PLAN, custom],
+      ['the request was for «Сеть»', custom, START_PLAN],
+    ])('an old request is refused when %s', async (_, requested, now_) => {
+      m.tx.subscriptionPayment.findUniqueOrThrow.mockResolvedValue({
+        ...pendingPayment({ planId: requested.id }),
+        plan: requested,
+      });
+      m.subscriptions.withLock.mockImplementation((_brandId, work) =>
+        work(paidSubscription({ planId: now_.id, plan: now_ }), m.tx),
+      );
+      await expect(
+        service.confirm('pay-1', input(), now),
+      ).rejects.toMatchObject({
+        errorCode: ErrorCode.BILLING_PLAN_NOT_AVAILABLE.code,
+      });
+      expect(m.periods.applyPayment).not.toHaveBeenCalled();
     });
 
     it('a second admin confirmation is rejected', async () => {

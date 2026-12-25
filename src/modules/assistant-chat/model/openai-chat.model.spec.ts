@@ -1,5 +1,6 @@
 import { AiSettings } from '../../ai-allowance/services/ai-settings.service.js';
 import { AiCompletionInput } from '../interfaces/ai-model.interface.js';
+import { AiRefusal } from './ai-model.js';
 import { OpenAiChatModel } from './openai-chat.model.js';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn() }));
@@ -118,6 +119,16 @@ describe('OpenAiChatModel', () => {
     });
   });
 
+  it('estimates the money when the service tells nothing', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({ choices: [{ message: { content: 'Да' } }] }),
+      ),
+    );
+    const { usage } = await new OpenAiChatModel(settings).complete(input());
+    expect(usage.cost).toBeGreaterThan(0);
+  });
+
   it('repeats once when the service is busy', async () => {
     fetchMock
       .mockResolvedValueOnce(new Response('', { status: 429 }))
@@ -132,6 +143,21 @@ describe('OpenAiChatModel', () => {
       new OpenAiChatModel(settings).complete(input()),
     ).rejects.toThrow('answered 401');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells a service it never reached from one that broke off', async () => {
+    const failure = (code: string) =>
+      new TypeError('fetch failed', {
+        cause: Object.assign(new Error(code), { code }),
+      });
+    fetchMock.mockRejectedValueOnce(failure('ECONNREFUSED'));
+    await expect(
+      new OpenAiChatModel(settings).complete(input()),
+    ).rejects.toBeInstanceOf(AiRefusal);
+    fetchMock.mockRejectedValueOnce(failure('ECONNRESET'));
+    await expect(
+      new OpenAiChatModel(settings).complete(input()),
+    ).rejects.not.toBeInstanceOf(AiRefusal);
   });
 
   const usage = { prompt_tokens: 10, completion_tokens: 2, cost: 0.001 };

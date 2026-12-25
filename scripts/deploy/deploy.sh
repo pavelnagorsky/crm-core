@@ -77,10 +77,12 @@ if ! docker compose up -d --no-deps --wait --wait-timeout 180 worker; then
   exit 1
 fi
 
-LIVE_TAG="$(grep -E '^IMAGE_TAG=' .env | tail -n 1 | cut -d= -f2- || true)"
+# Not from .env: the workflow has just replaced the whole file.
+LIVE_TAG="$(cat .deploy-state/live-tag 2>/dev/null || true)"
 if [ -n "$LIVE_TAG" ] && [ "$LIVE_TAG" != "$IMAGE_TAG" ]; then
   echo "$LIVE_TAG" > .deploy-state/previous-tag
 fi
+echo "$IMAGE_TAG" > .deploy-state/live-tag
 sed -i '/^IMAGE_TAG=/d' .env
 printf 'IMAGE_TAG=%s\n' "$IMAGE_TAG" >> .env
 

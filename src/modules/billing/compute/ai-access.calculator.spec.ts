@@ -32,6 +32,8 @@ describe('AiAccessCalculator', () => {
     expect(compute()).toEqual({
       on: true,
       limit: 1_000,
+      hasPaid: true,
+      isOwnLimit: false,
       period: '2026-12',
       renewsOn: '2027-01-01',
     });
@@ -44,6 +46,8 @@ describe('AiAccessCalculator', () => {
     expect(compute({ paidUntil: null })).toEqual({
       on: true,
       limit: 100,
+      hasPaid: false,
+      isOwnLimit: false,
       period: 'trial',
       renewsOn: null,
     });
@@ -62,9 +66,12 @@ describe('AiAccessCalculator', () => {
   it('an own limit wins over the plan and the trial; 0 turns the AI off', () => {
     expect(compute({ aiMonthlyRequests: 5_000 })).toMatchObject({
       limit: 5_000,
+      isOwnLimit: true,
     });
     expect(compute({ aiMonthlyRequests: 50, paidUntil: null })).toMatchObject({
       limit: 50,
+      isOwnLimit: true,
+      hasPaid: false,
       period: '2026-12',
     });
     expect(compute({ aiMonthlyRequests: 0 })).toEqual({ on: false });

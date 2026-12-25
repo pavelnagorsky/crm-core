@@ -1176,6 +1176,10 @@ export const ErrorCode = {
     code: 'SUBSCRIPTION_PLAN_MANAGED_BY_SUPPORT',
     message: 'This plan is managed by support',
   },
+  SUBSCRIPTION_SUSPENDED: {
+    code: 'SUBSCRIPTION_SUSPENDED',
+    message: 'The brand is suspended by support, a payment does not lift it',
+  },
   SUBSCRIPTION_PLAN_REQUIRED: {
     code: 'SUBSCRIPTION_PLAN_REQUIRED',
     message: 'The subscription needs a plan for this action',

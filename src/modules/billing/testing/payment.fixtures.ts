@@ -218,7 +218,8 @@ export function paymentMocks() {
 
   const publisher = { publish: vi.fn().mockResolvedValue(undefined) };
 
-  return {
+  const payments = new SubscriptionPaymentService(db as never);
+  const base = {
     db,
     tx,
     subscriptions,
@@ -227,10 +228,15 @@ export function paymentMocks() {
     settings,
     plans,
     providers,
-    payments: new SubscriptionPaymentService(db as never),
+    payments,
     publisher,
+  };
+
+  return {
+    ...base,
     application: new PaymentApplicationService(
       periods as never,
+      createPaymentRequestService(base),
       publisher as never,
     ),
     /** Types of the domain events published through DomainEventPublisher. */
@@ -243,8 +249,19 @@ export function paymentMocks() {
 
 export type PaymentMocks = ReturnType<typeof paymentMocks>;
 
+interface RequestMocks {
+  db: unknown;
+  payments: SubscriptionPaymentService;
+  subscriptions: unknown;
+  events: unknown;
+  periods: unknown;
+  settings: unknown;
+  providers: PaymentProviderRegistry;
+  publisher: unknown;
+}
+
 export function createPaymentRequestService(
-  m: PaymentMocks,
+  m: RequestMocks,
 ): PaymentRequestService {
   return new PaymentRequestService(
     m.db as never,

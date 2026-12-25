@@ -37,6 +37,16 @@ export class EffectiveLimitsCalculator {
     return { staff: plan.staffLimit, locations: plan.locationLimit };
   }
 
+  /** Limits after a move to `plan`: the custom ones belong to the current plan. */
+  static onPlan(
+    subscription: LimitedSubscription & Pick<Subscription, 'planId'>,
+    plan: PlanLimits & Pick<BillingPlan, 'id'>,
+  ): EffectiveLimits {
+    return subscription.planId === plan.id
+      ? EffectiveLimitsCalculator.compute({ ...subscription, plan })
+      : EffectiveLimitsCalculator.ofPlan(plan);
+  }
+
   static fitsLimit(limit: number | null, used: number): boolean {
     return limit === null || used <= limit;
   }

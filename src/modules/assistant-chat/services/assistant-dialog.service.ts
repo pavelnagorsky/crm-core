@@ -30,7 +30,7 @@ import {
   AssistantAnswer,
   AssistantSpending,
 } from '../interfaces/assistant-answer.interface.js';
-import { AiModel } from '../model/ai-model.js';
+import { AiModel, AiRefusal } from '../model/ai-model.js';
 import { assistantPrompt } from '../rules/assistant-prompt.js';
 import { lostUsage } from '../rules/estimate-usage.js';
 import { hasHiddenContacts, hideContacts } from '../rules/hide-contacts.js';
@@ -164,7 +164,8 @@ export class AssistantDialogService {
     for (let attempt = 1; attempt <= 2; attempt++) {
       input.signal.throwIfAborted();
       const said = await this.model.complete(input).catch((error: unknown) => {
-        if (input.signal.aborted) spend(spending, lostUsage(input));
+        // Broken off on the way: the service may have answered, so it is counted as paid for.
+        if (!(error instanceof AiRefusal)) spend(spending, lostUsage(input));
         throw error;
       });
       spend(spending, said.usage);

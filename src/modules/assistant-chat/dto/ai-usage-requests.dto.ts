@@ -8,6 +8,11 @@ export class AiUsageRequestsDto {
   limit: number;
 
   @ApiProperty({
+    description: 'The limit is set for this brand, not by its plan',
+  })
+  isOwnLimit: boolean;
+
+  @ApiProperty({
     type: String,
     format: 'date',
     nullable: true,

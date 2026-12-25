@@ -10,6 +10,7 @@ import { AccessDatesCalculator } from '../../compute/access-dates.calculator.js'
 import { EventPayload } from '../../compute/event-payload.js';
 import { PaymentProjectionCalculator } from '../../compute/payment-projection.calculator.js';
 import { SubscriptionStateCalculator } from '../../compute/subscription-state.calculator.js';
+import { CUSTOM_TERMS_RESET } from '../../constants/custom-terms-reset.js';
 import { GRACE_EXTENSION_RESET } from '../../constants/grace-extension-reset.js';
 import { SubscriptionState } from '../../enums/subscription-state.enum.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
@@ -74,7 +75,7 @@ export class SubscriptionPeriodService {
   async applyPayment(
     subscription: SubscriptionWithPlan,
     payment: SubscriptionPayment,
-    { period, convertedPaidUntil }: PaymentProjection,
+    { period, convertedPaidUntil, conversionFailed }: PaymentProjection,
     actor: BillingActor,
     tx: Tx,
     complimentary?: ComplimentaryLength,
@@ -84,6 +85,7 @@ export class SubscriptionPeriodService {
       data: {
         planId: payment.planId,
         billingPeriod: payment.billingPeriod,
+        ...(payment.planId !== subscription.planId && CUSTOM_TERMS_RESET),
         billingAnchorDay: period.anchorDay,
         paidUntil: period.periodEnd,
         accessEndsAt: AccessDatesCalculator.accessEndsAt(
@@ -106,6 +108,7 @@ export class SubscriptionPeriodService {
         periodEnd: period.periodEnd,
         paidUntilBefore: subscription.paidUntil,
         convertedPaidUntil,
+        conversionFailed: conversionFailed || undefined,
         adminNote: complimentary ? payment.adminNote : undefined,
       },
       tx,

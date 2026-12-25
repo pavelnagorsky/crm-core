@@ -14,7 +14,7 @@ import { AiSpent } from '../interfaces/ai-spending.interface.js';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** Of the ceiling: brands that have not paid yet can never stop those that have. */
-const TRIAL_SHARE = 0.5;
+const UNPAID_SHARE = 0.5;
 
 /**
  * What the model costs Klendo and the ceiling of a day: many businesses at once must not spend our money, whatever each
@@ -47,14 +47,14 @@ export class AiSpendingService {
         cost: { increment: cost },
       },
     });
-    if (await this.isOver(feature, { isTrial: false }, this.db, now))
+    if (await this.isOver(feature, { hasPaid: true }, this.db, now))
       await this.tellPaused(feature, day);
   }
 
-  /** The feature is paused until midnight: for trials first, then for everybody but the administrators of Klendo. */
+  /** The feature is paused until midnight: for brands that have not paid first, then for everybody but the administrators of Klendo. */
   async isOver(
     feature: AiFeature,
-    { isTrial }: { isTrial: boolean },
+    { hasPaid }: { hasPaid: boolean },
     tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<boolean> {
@@ -64,13 +64,15 @@ export class AiSpendingService {
       _sum: { cost: true },
     });
     return (_sum.cost ?? new Prisma.Decimal(0)).gte(
-      aiDailySpendingLimit * (isTrial ? TRIAL_SHARE : 1),
+      aiDailySpendingLimit * (hasPaid ? 1 : UNPAID_SHARE),
     );
   }
 
   private async tellPaused(feature: AiFeature, day: Date): Promise<void> {
     const date = day.toISOString().slice(0, 10);
     const { aiDailySpendingLimit } = await this.settings.get();
+    // Turned off by an administrator, there is nothing to tell.
+    if (!aiDailySpendingLimit) return;
     // A raised limit is told about again.
     const key = `ai-paused:${feature}:${date}:${aiDailySpendingLimit}`;
     if (!(await this.limits.tryAcquire(key, 1, DAY_MS))) return;
