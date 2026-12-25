@@ -6,12 +6,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import {
-  AiAccessLevel,
-  AiConnectionKind,
-  Location,
-  UserRole,
-} from '@prisma/client';
+import { AiAccessLevel, UserRole } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { hasRequiredPermissions } from '../../access/utils/has-required-permissions.js';
@@ -19,6 +14,8 @@ import { LocationService } from '../../location/services/location.service.js';
 import { AppException } from '../../../shared/exceptions/app.exception.js';
 import { ASSISTANT_TOOLS } from '../constants/assistant-tools.token.js';
 import {
+  INTERNAL_ERROR,
+  RATE_LIMITED,
   TOOL_ERROR_MESSAGES,
   TOOL_TEXT,
 } from '../constants/tool-error-messages.js';
@@ -26,11 +23,24 @@ import { ToolAudience } from '../enums/tool-audience.enum.js';
 import { ToolKind } from '../enums/tool-kind.enum.js';
 import { ToolLocations } from '../enums/tool-locations.enum.js';
 import { AssistantTool } from '../interfaces/assistant-tool.interface.js';
+import { ToolPreview } from '../interfaces/tool-preview.interface.js';
 import { ToolContext } from '../interfaces/tool-context.interface.js';
+import { ToolRunContext } from '../interfaces/tool-run-context.interface.js';
 import { ToolResult } from '../interfaces/tool-result.interface.js';
-import { toolError } from '../utils/tool-result.js';
+import {
+  locationNotConnected,
+  locationRequired,
+  toolError,
+  toolRefusal,
+} from '../utils/tool-result.js';
 import { ToolCallLogService } from './tool-call-log.service.js';
 import { ToolRateLimiter } from './tool-rate-limiter.service.js';
+
+interface Admitted {
+  input: unknown;
+  locationId: string | undefined;
+  readableLocationIds: string[];
+}
 
 const RU_ERRORS = z.locales.ru().localeError;
 
@@ -70,6 +80,7 @@ export class ToolExecutor {
     const result = await this.run(tool, rawInput ?? {}, ctx);
     await this.log.record({
       connectionId: ctx.connectionId,
+      userId: ctx.user.sub,
       brandId: ctx.brandId,
       clientName: ctx.clientName,
       tool: tool.name,
@@ -84,15 +95,51 @@ export class ToolExecutor {
     return result;
   }
 
+  /**
+   * What an action would do, checked as the call itself but without its limits and the log: nothing is done. `input` is
+   * the full input for `execute` later: with the location and what the person was shown.
+   */
+  async preview(
+    name: string,
+    rawInput: unknown,
+    ctx: ToolContext,
+  ): Promise<
+    | { preview: ToolPreview; input: Record<string, unknown> }
+    | { refusal: ToolResult }
+  > {
+    const tool = this.tools.get(name);
+    if (!tool?.preview || !this.isVisible(tool, ctx))
+      return { refusal: toolError(TOOL_TEXT.unknownTool, 'UNKNOWN_TOOL') };
+    const admitted = this.admit(tool, rawInput ?? {}, ctx);
+    if ('refusal' in admitted) return admitted;
+    const { input, locationId } = admitted;
+    try {
+      const result = await tool.preview(
+        input,
+        await this.runContext(admitted, ctx),
+      );
+      if ('refusal' in result) return result;
+      return {
+        preview: result.preview,
+        input: {
+          ...(input as Record<string, unknown>),
+          ...result.pinned,
+          ...(locationId && { location_id: locationId }),
+        },
+      };
+    } catch (error) {
+      return { refusal: this.translate(error, tool.name, randomUUID()) };
+    }
+  }
+
   private isVisible(tool: AssistantTool, ctx: ToolContext): boolean {
     if (tool.kind === ToolKind.WRITE && ctx.level !== AiAccessLevel.WRITE)
       return false;
-    if (tool.audience === ToolAudience.PLATFORM)
-      return (
-        ctx.kind === AiConnectionKind.PLATFORM &&
-        ctx.user.role === UserRole.ADMIN
-      );
-    return ctx.kind === AiConnectionKind.BRAND;
+    if (!ctx.audiences.includes(tool.audience)) return false;
+    return (
+      tool.audience !== ToolAudience.PLATFORM ||
+      ctx.user.role === UserRole.ADMIN
+    );
   }
 
   private async run(
@@ -100,24 +147,58 @@ export class ToolExecutor {
     rawInput: unknown,
     ctx: ToolContext,
   ): Promise<ToolResult> {
+    const admitted = this.admit(tool, rawInput, ctx);
+    if ('refusal' in admitted) return admitted.refusal;
+
+    const limit = await this.limiter.refusal(tool, ctx);
+    if (limit) return toolRefusal(limit, RATE_LIMITED);
+
+    const callId = randomUUID();
+    try {
+      return await tool.run(
+        admitted.input,
+        await this.runContext(admitted, ctx),
+      );
+    } catch (error) {
+      return this.translate(error, tool.name, callId);
+    }
+  }
+
+  private async runContext(
+    { locationId, readableLocationIds }: Admitted,
+    ctx: ToolContext,
+  ): Promise<ToolRunContext> {
+    const location = locationId
+      ? await this.locations.findById(locationId)
+      : undefined;
+    return { ...ctx, location, readableLocationIds };
+  }
+
+  /** The input is right and the person may do it there. */
+  private admit(
+    tool: AssistantTool,
+    rawInput: unknown,
+    ctx: ToolContext,
+  ): Admitted | { refusal: ToolResult } {
     const parsed = tool.input.safeParse(rawInput, { error: RU_ERRORS });
     if (!parsed.success) {
       const lines = parsed.error.issues.map(
         (issue) => `${issue.path.join('.') || 'вход'}: ${issue.message}`,
       );
-      return toolError(
-        `${TOOL_TEXT.invalidInput}. ${lines.join('; ')}.`,
-        'INVALID_INPUT',
-      );
+      return {
+        refusal: toolError(
+          `${TOOL_TEXT.invalidInput}. ${lines.join('; ')}.`,
+          'INVALID_INPUT',
+        ),
+      };
     }
     const input = parsed.data;
 
     const named = this.namedLocation(input);
     if (named && !ctx.locationIds.includes(named))
-      return toolError(
-        TOOL_TEXT.locationNotConnected,
-        'LOCATION_NOT_CONNECTED',
-      );
+      return {
+        refusal: locationNotConnected(),
+      };
     const many = tool.locations === ToolLocations.MANY;
     const locationId =
       named ??
@@ -125,21 +206,13 @@ export class ToolExecutor {
 
     const readableLocationIds = this.readableLocations(tool, ctx, locationId);
     if (!this.allowed(tool, ctx, locationId, readableLocationIds))
-      return !locationId && !many && ctx.locationIds.length > 1
-        ? toolError(TOOL_TEXT.locationRequired, 'LOCATION_REQUIRED')
-        : toolError(TOOL_TEXT.forbidden, 'FORBIDDEN');
-
-    const refusal = await this.limiter.refusal(tool, ctx);
-    if (refusal) return toolError(refusal, 'RATE_LIMITED');
-
-    const callId = randomUUID();
-    try {
-      let location: Location | undefined;
-      if (locationId) location = await this.locations.findById(locationId);
-      return await tool.run(input, { ...ctx, location, readableLocationIds });
-    } catch (error) {
-      return this.translate(error, tool.name, callId);
-    }
+      return {
+        refusal:
+          !locationId && !many && ctx.locationIds.length > 1
+            ? locationRequired()
+            : toolRefusal(TOOL_TEXT.forbidden, 'FORBIDDEN'),
+      };
+    return { input, locationId, readableLocationIds };
   }
 
   /** Where the person has the tool's permissions: the one location of the call, or every connected one for MANY. */
@@ -186,23 +259,28 @@ export class ToolExecutor {
 
   private translate(error: unknown, tool: string, callId: string): ToolResult {
     if (error instanceof AppException) {
-      const text = TOOL_ERROR_MESSAGES[error.errorCode];
-      if (text) return toolError(text, error.errorCode);
+      const message = TOOL_ERROR_MESSAGES[error.errorCode];
+      if (typeof message === 'string')
+        return toolError(message, error.errorCode);
+      if (message)
+        return toolRefusal(message.text, error.errorCode, message.advice);
       this.logger.warn(
         `tool error without a Russian text: ${tool} ${error.errorCode} call=${callId}`,
       );
-      return toolError(TOOL_TEXT.failed, error.errorCode);
+      return toolRefusal(TOOL_TEXT.failed, error.errorCode);
     }
     if (error instanceof ForbiddenException)
-      return toolError(TOOL_TEXT.forbidden, 'FORBIDDEN');
+      return toolRefusal(TOOL_TEXT.forbidden, 'FORBIDDEN');
     if (error instanceof NotFoundException)
       return toolError(TOOL_TEXT.notFound, 'NOT_FOUND');
     const code =
-      error instanceof HttpException ? `HTTP_${error.getStatus()}` : 'INTERNAL';
+      error instanceof HttpException
+        ? `HTTP_${error.getStatus()}`
+        : INTERNAL_ERROR;
     this.logger.error(
       `tool failed: ${tool} call=${callId}`,
       error instanceof Error ? error.stack : String(error),
     );
-    return toolError(TOOL_TEXT.failed, code);
+    return toolRefusal(TOOL_TEXT.failed, code);
   }
 }

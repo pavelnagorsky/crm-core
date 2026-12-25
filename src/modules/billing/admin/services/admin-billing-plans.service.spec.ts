@@ -5,7 +5,10 @@ function setup(
   usage: Record<string, { staff: number; locations: number }> = {},
 ) {
   const plans = { update: vi.fn() };
-  const subscriptions = { findManyByPlan: vi.fn() };
+  const subscriptions = {
+    findManyByPlan: vi.fn(),
+    invalidateMany: vi.fn(),
+  };
   const billingUsage = {
     usageByBrands: vi.fn(
       async (ids: string[]) =>
@@ -51,6 +54,11 @@ describe('AdminBillingPlansService', () => {
       expect(ctx.subscriptions.findManyByPlan).toHaveBeenCalledWith(
         'plan-solo',
       );
+      expect(ctx.subscriptions.invalidateMany).toHaveBeenCalledWith([
+        'a',
+        'b',
+        'c',
+      ]);
       expect(result.overLimitSubscriptions).toBe(1);
       expect(result.subscriptions).toBe(3);
       expect(result.plan).toBe(updated);

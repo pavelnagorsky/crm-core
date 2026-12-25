@@ -54,18 +54,22 @@ export class ApiDescribeTool implements AssistantTool<z.infer<typeof input>> {
       operation.description,
       blocked && `Закрыто для ИИ-агента: ${blocked.reason}.`,
       `Параметры: ${JSON.stringify(
-        this.operations.parameters(row).map((parameter) => ({
-          name: parameter.name,
-          in: parameter.in,
-          required: parameter.required ?? false,
-          schema: parameter.schema,
-          description: parameter.description,
-        })),
+        // A header is sent by the client itself.
+        this.operations
+          .parameters(row)
+          .filter((parameter) => parameter.in !== 'header')
+          .map((parameter) => ({
+            name: parameter.name,
+            in: parameter.in,
+            required: parameter.required ?? false,
+            schema: parameter.schema,
+            description: parameter.description,
+          })),
       )}`,
       operation.requestBody &&
         `Тело: ${JSON.stringify(this.operations.resolve(operation.requestBody, API_DESCRIBE_DEPTH))}`,
       `Ответ: ${JSON.stringify(responses)}`,
-      'Ответы обёрнуты: { isSuccess, responseCode, responseMessage, responseValue }. api_call возвращает responseValue.',
+      'Ответы обёрнуты: { isSuccess, responseCode, responseMessage, responseValue }. api_read и api_call возвращают responseValue.',
     ]);
   }
 }

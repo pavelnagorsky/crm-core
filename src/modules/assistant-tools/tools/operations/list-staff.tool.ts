@@ -10,11 +10,10 @@ import { StaffAccessService } from '../../../staff/services/staff-access.service
 import { StaffScheduleService } from '../../../staff/services/staff-schedule.service.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
-import { TOOL_TEXT } from '../../constants/tool-error-messages.js';
 import { TOOL_PAGE_SIZE } from '../../constants/tool-limits.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
-import { periodText } from '../../format/date-text.js';
+import { periodText } from '../../../../shared/time/date-text.js';
 import { idTail } from '../../format/id-tail.js';
 import { pageText } from '../../format/page-text.js';
 import {
@@ -25,7 +24,7 @@ import {
 import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
-import { toolError, toolText } from '../../utils/tool-result.js';
+import { locationRequired, toolText } from '../../utils/tool-result.js';
 import { minutesRangeText, shortWeekdayDayText } from './day-words.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
@@ -69,8 +68,7 @@ export class ListStaffTool implements AssistantTool<Input> {
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
     const location = ctx.location;
-    if (!location)
-      return toolError(TOOL_TEXT.locationRequired, 'LOCATION_REQUIRED');
+    if (!location) return locationRequired();
     const { id: locationId, timezone } = location;
     const from = input.from ?? TimeUtils.zonedDateStr(ctx.now, timezone);
     const to = TimeUtils.addDaysStr(from, input.days - 1);

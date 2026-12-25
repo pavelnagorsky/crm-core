@@ -28,6 +28,9 @@ function setup() {
   const staff = {
     resolveStaffForService: vi.fn(async (_location, _service, id) => [{ id }]),
     findById: vi.fn(async (id) => ({ id, name: id })),
+    namesByIds: vi.fn(
+      async (ids: string[]) => new Map(ids.map((id) => [id, `имя ${id}`])),
+    ),
   };
   const calendar = { findUnavailableSlot: vi.fn(async () => null) };
   const db = {
@@ -234,5 +237,66 @@ describe('Parallel booking rescheduling', () => {
     ]);
     expect(db.$transaction).not.toHaveBeenCalled();
     expect(db.bookingItem.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('moveTargets', () => {
+  /** Who performs each service: the answer the move itself gets for a chosen person. */
+  function withPerformers(performers: Record<string, string[]>) {
+    const context = setup();
+    context.staff.resolveStaffForService.mockImplementation(
+      async (_location, serviceId: string, id?: string) =>
+        performers[serviceId]
+          .filter((staffId) => !id || staffId === id)
+          .map((staffId) => ({ id: staffId })),
+    );
+    return context;
+  }
+  const visit = (items: { id: string; serviceId: string }[]) => {
+    const parts = items.map((item, index) =>
+      booking({
+        item: {
+          ...item,
+          sortOrder: index,
+          startAt: new Date(Date.UTC(2026, 8, 24, 10 + index)),
+          endAt: new Date(Date.UTC(2026, 8, 24, 11 + index)),
+        },
+      }),
+    );
+    return booking({
+      items: parts.map((part) => part.items[0]),
+      endAt: parts.at(-1)!.items[0].endAt,
+    });
+  };
+
+  it('one visit: everyone who performs all its services, by name', async () => {
+    const { service } = withPerformers({
+      a: ['carol', 'anna', 'boris'],
+      b: ['anna', 'carol'],
+    });
+    await expect(
+      service.moveTargets(
+        visit([
+          { id: 'first', serviceId: 'a' },
+          { id: 'second', serviceId: 'b' },
+        ]),
+      ),
+    ).resolves.toEqual([
+      { id: 'anna', name: 'имя anna' },
+      { id: 'carol', name: 'имя carol' },
+    ]);
+  });
+
+  it('is what the move accepts: the target passes, the rest is refused', async () => {
+    const { service } = withPerformers({ a: ['anna', 'carol'] });
+    const old = visit([{ id: 'first', serviceId: 'a' }]);
+    const targets = (await service.moveTargets(old)).map((item) => item.id);
+    const accepts = (staffId: string) =>
+      service.planMove(old, { staffId }).then(
+        () => true,
+        () => false,
+      );
+    for (const staffId of ['anna', 'boris', 'carol'])
+      await expect(accepts(staffId)).resolves.toBe(targets.includes(staffId));
   });
 });

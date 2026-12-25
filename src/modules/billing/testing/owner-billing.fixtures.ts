@@ -29,12 +29,10 @@ export function billingSettings(
     trialDays: 30,
     graceDays: 3,
     reminderDaysBefore: [7, 3, 1],
-    paymentProvider: SubscriptionPaymentProvider.OFFLINE,
     paymentRequestTtlDays: 14,
     pendingRequestGraceDays: 3,
-    offlinePaymentInstructions: 'Pay by ERIP',
-    adminNotifyEmail: null,
     enforcementEnabled: true,
+    aiDailySpendingLimit: 10,
     updatedAt: NOW,
     updatedById: null,
     ...overrides,
@@ -75,6 +73,7 @@ function plan(
     pricingMode: BillingPlanPricingMode.STANDARD,
     staffLimit: 2,
     locationLimit: 1,
+    aiMonthlyRequests: null,
     createdAt: NOW,
     updatedAt: NOW,
     updatedById: null,
@@ -97,6 +96,7 @@ export const TEAM = plan(
     position: 2,
     staffLimit: 10,
     locationLimit: 3,
+    aiMonthlyRequests: null,
   },
   [price('plan-team', 'BY', '60', '2026-01-01T00:00:00Z')],
 );
@@ -109,6 +109,7 @@ export const CUSTOM = plan({
   pricingMode: BillingPlanPricingMode.CUSTOM,
   staffLimit: null,
   locationLimit: null,
+  aiMonthlyRequests: null,
 });
 export const PLANS = [SOLO, TEAM, CUSTOM];
 
@@ -140,6 +141,7 @@ export function subscription(
     suspendReason: null,
     customPlanRequestedAt: null,
     customPlanRequestComment: null,
+    aiMonthlyRequests: null,
     createdAt: NOW,
     updatedAt: NOW,
     plan: SOLO,

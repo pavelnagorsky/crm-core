@@ -48,9 +48,10 @@ export class AdminBillingPlansService {
   ): Promise<BillingPlanUpdateResult> {
     const plan = await this.plans.update(id, dto, actorId);
     const subscriptions = await this.subscriptions.findManyByPlan(id);
-    const usage = await this.usage.usageByBrands(
-      subscriptions.map((s) => s.brandId),
-    );
+    const brandIds = subscriptions.map((s) => s.brandId);
+    // Their cached state holds the limits of the plan.
+    await this.subscriptions.invalidateMany(brandIds);
+    const usage = await this.usage.usageByBrands(brandIds);
     const overLimitSubscriptions = subscriptions.filter((s) =>
       EffectiveLimitsCalculator.isOverLimit(
         EffectiveLimitsCalculator.compute({ ...s, plan }),

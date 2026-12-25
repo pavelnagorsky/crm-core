@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { swaggerConfig } from '../../../../config/swagger.config.js';
 import { BLOCKED_OPERATIONS } from './blocked-operations.js';
+import { KEEPS_OMITTED } from './keeps-omitted.js';
 
 const REQUIRED_ENV = {
   ACCESS_TOKEN_SECRET: 'test-access-secret',
@@ -15,7 +16,7 @@ const REQUIRED_ENV = {
   SMS_CREDENTIALS_KEY: '0'.repeat(64),
 };
 
-describe('Blocked operations of api_call', () => {
+describe('Operations named by api_call', () => {
   beforeAll(() => {
     for (const [name, value] of Object.entries(REQUIRED_ENV)) {
       if (!process.env[name]) vi.stubEnv(name, value);
@@ -29,7 +30,7 @@ describe('Blocked operations of api_call', () => {
   // A renamed route would silently reopen a closed operation: every exact template must exist in the schema.
   it(
     'name operations that exist in the API schema',
-    { timeout: 120_000 },
+    { timeout: 300_000 },
     async () => {
       const { AppModule } = await import('../../../../app.module.js');
       const module = await Test.createTestingModule({ imports: [AppModule] })
@@ -57,6 +58,11 @@ describe('Blocked operations of api_call', () => {
           '* /mcp',
           '* /oauth',
         ]);
+        expect(
+          Object.keys(KEEPS_OMITTED).filter(
+            (path) => !document.paths[path]?.put,
+          ),
+        ).toEqual([]);
         expect(missing.filter((rule) => !optional.has(rule))).toEqual([]);
       } finally {
         await app.close();

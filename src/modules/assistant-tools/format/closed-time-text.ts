@@ -1,5 +1,5 @@
 import { ClosedTimeBlock } from '../interfaces/closed-time-block.interface.js';
-import { calendarDayText } from './date-text.js';
+import { calendarDayText } from '../../../shared/time/date-text.js';
 import { idTail } from './id-tail.js';
 
 /** The block spans more than one day: opened only in the cabinet. */

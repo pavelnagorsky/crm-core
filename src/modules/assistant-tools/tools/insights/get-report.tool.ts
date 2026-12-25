@@ -6,13 +6,18 @@ import { TOOL_TEXT } from '../../constants/tool-error-messages.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
 import { ToolLocations } from '../../enums/tool-locations.enum.js';
-import { periodText } from '../../format/date-text.js';
+import { periodText } from '../../../../shared/time/date-text.js';
 import { resolvePeriod } from '../../format/resolve-period.js';
 import { locationIdInput, periodInput } from '../../inputs/common.inputs.js';
 import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
-import { toolError, toolText } from '../../utils/tool-result.js';
+import {
+  locationNotConnected,
+  locationRequired,
+  toolError,
+  toolText,
+} from '../../utils/tool-result.js';
 import { INSIGHTS_TEXT } from './constants/insights-texts.js';
 import { ReportSection } from './enums/report-section.enum.js';
 import { ReportRequest } from './interfaces/report-request.interface.js';
@@ -111,13 +116,8 @@ export class GetReportTool implements AssistantTool<Input> {
       input.location_id ??
       input.location_ids?.[0] ??
       (ctx.locationIds.length === 1 ? ctx.locationIds[0] : undefined);
-    if (!locationId)
-      return toolError(TOOL_TEXT.locationRequired, 'LOCATION_REQUIRED');
-    if (!ctx.locationIds.includes(locationId))
-      return toolError(
-        TOOL_TEXT.locationNotConnected,
-        'LOCATION_NOT_CONNECTED',
-      );
+    if (!locationId) return locationRequired();
+    if (!ctx.locationIds.includes(locationId)) return locationNotConnected();
     if (!ctx.readableLocationIds.includes(locationId))
       return toolError(TOOL_TEXT.forbidden, 'FORBIDDEN');
     const location =
@@ -137,10 +137,7 @@ export class GetReportTool implements AssistantTool<Input> {
     ctx: ToolRunContext,
   ): Promise<ToolResult> {
     if (ids.some((id) => !ctx.locationIds.includes(id)))
-      return toolError(
-        TOOL_TEXT.locationNotConnected,
-        'LOCATION_NOT_CONNECTED',
-      );
+      return locationNotConnected();
     const allowed = ids.filter((id) => ctx.readableLocationIds.includes(id));
     if (!allowed.length) return toolError(TOOL_TEXT.forbidden, 'FORBIDDEN');
     const locations = await Promise.all(

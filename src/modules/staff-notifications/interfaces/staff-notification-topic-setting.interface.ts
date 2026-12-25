@@ -5,4 +5,5 @@ export interface StaffNotificationTopicSetting {
   inApp: boolean;
   /** Null: the topic has no email. */
   email: boolean | null;
+  telegram: boolean;
 }

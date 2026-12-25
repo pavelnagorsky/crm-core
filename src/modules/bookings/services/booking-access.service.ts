@@ -18,6 +18,7 @@ import { canReadBrandClients } from '../../access/utils/can-read-brand-clients.j
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { StaffAccessService } from '../../staff/services/staff-access.service.js';
 import { BookingStatus } from '../enums/booking-status.enum.js';
+import { BookingParticipation } from '../interfaces/booking-participation.interface.js';
 import { BookingWithItems } from '../interfaces/booking-with-items.interface.js';
 
 @Injectable()
@@ -38,7 +39,7 @@ export class BookingAccessService {
 
   async assertRead(
     token: TokenPayloadDto,
-    booking: BookingWithItems,
+    booking: BookingParticipation,
   ): Promise<void> {
     this.assertParticipant(
       booking,
@@ -84,7 +85,7 @@ export class BookingAccessService {
 
   async assertManage(
     token: TokenPayloadDto,
-    booking: BookingWithItems,
+    booking: BookingParticipation,
   ): Promise<void> {
     await this.assertManageParticipant(token, booking);
   }
@@ -96,7 +97,7 @@ export class BookingAccessService {
    */
   async assertManageParticipant(
     token: TokenPayloadDto,
-    booking: BookingWithItems,
+    booking: BookingParticipation,
   ): Promise<string | undefined> {
     const staffId = await this.staffAccess.resolveStaffId(
       token,
@@ -106,6 +107,20 @@ export class BookingAccessService {
     );
     this.assertParticipant(booking, staffId);
     return staffId;
+  }
+
+  /** As `assertManage`, for a view that only hides what the caller may not do. */
+  async canManage(
+    token: TokenPayloadDto,
+    booking: BookingParticipation,
+  ): Promise<boolean> {
+    try {
+      await this.assertManage(token, booking);
+      return true;
+    } catch (error) {
+      if (error instanceof ForbiddenException) return false;
+      throw error;
+    }
   }
 
   async assertEdit(
@@ -244,7 +259,7 @@ export class BookingAccessService {
   }
 
   private assertParticipant(
-    booking: BookingWithItems,
+    booking: BookingParticipation,
     staffId: string | undefined,
   ): void {
     if (staffId && !booking.items.some((item) => item.staffId === staffId)) {

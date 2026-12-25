@@ -1,8 +1,45 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { AuditActorRole } from '../../../audit/enums/audit-actor-role.enum.js';
 import { locationTerms } from '../../../location/terms/rules/location-terms.rules.js';
 import { DatabaseService } from '../../../../database/database.service.js';
+import { BookingStaffNoticeCardRow } from '../../interfaces/booking-staff-notice-card-row.interface.js';
 import { BookingStaffNoticeRow } from '../../interfaces/booking-staff-notice-row.interface.js';
-import { BOOKING_ITEM_HOURLY_SELECT, withHourly } from '../../utils/booking-item-hourly.js';
+import {
+  BOOKING_ITEM_HOURLY_SELECT,
+  withHourly,
+} from '../../utils/booking-item-hourly.js';
+
+const NOTICE_SELECT = {
+  id: true,
+  locationId: true,
+  status: true,
+  deletedAt: true,
+  startAt: true,
+  endAt: true,
+  clientFirstName: true,
+  clientLastName: true,
+  location: {
+    select: { businessType: true, personTerm: true, resourceTerm: true },
+  },
+  items: {
+    select: {
+      staffId: true,
+      staffName: true,
+      staffKind: true,
+      serviceId: true,
+      serviceTitle: true,
+      stage: true,
+      people: true,
+      serviceDuration: true,
+      ...BOOKING_ITEM_HOURLY_SELECT,
+      staff: { select: { userId: true } },
+    },
+    orderBy: { sortOrder: 'asc' },
+  },
+} satisfies Prisma.BookingSelect;
+
+type NoticeRow = Prisma.BookingGetPayload<{ select: typeof NOTICE_SELECT }>;
 
 /** Read model of a booking for staff notifications. Read-only. */
 @Injectable()
@@ -13,44 +50,73 @@ export class BookingStaffNoticeReadService {
   async find(id: string): Promise<BookingStaffNoticeRow | null> {
     const row = await this.db.booking.findUnique({
       where: { id },
+      select: NOTICE_SELECT,
+    });
+    return row && noticeRow(row);
+  }
+
+  /** The same of several bookings; missing ones are absent, the order is not kept. */
+  async findMany(ids: string[]): Promise<BookingStaffNoticeRow[]> {
+    if (!ids.length) return [];
+    const rows = await this.db.booking.findMany({
+      where: { id: { in: ids } },
+      select: NOTICE_SELECT,
+    });
+    return rows.map(noticeRow);
+  }
+
+  /** One booking with the state a live card shows. */
+  async findCard(id: string): Promise<BookingStaffNoticeCardRow | null> {
+    const row = await this.db.booking.findUnique({
+      where: { id },
       select: {
-        id: true,
-        locationId: true,
-        status: true,
-        deletedAt: true,
-        startAt: true,
-        endAt: true,
-        clientFirstName: true,
-        clientLastName: true,
-        location: {
-          select: { businessType: true, personTerm: true, resourceTerm: true },
-        },
-        items: {
+        ...NOTICE_SELECT,
+        version: true,
+        clientId: true,
+        notes: true,
+        phoneUnverified: true,
+        cancelledBy: true,
+        cancellationReason: true,
+        groupSessionId: true,
+        statusSteps: {
           select: {
-            staffId: true,
-            staffName: true,
-            staffKind: true,
-            serviceId: true,
-            serviceTitle: true,
-            stage: true,
-            people: true,
-            serviceDuration: true,
-            ...BOOKING_ITEM_HOURLY_SELECT,
-            staff: { select: { userId: true } },
+            status: true,
+            at: true,
+            actorName: true,
+            actorRole: true,
+            automatic: true,
           },
-          orderBy: { sortOrder: 'asc' },
+          orderBy: [{ at: 'asc' }, { id: 'asc' }],
         },
       },
     });
     if (!row) return null;
-    const { location, ...booking } = row;
+    const { statusSteps, ...booking } = row;
     return {
-      ...booking,
-      resourceTerm: locationTerms(location).resource,
-      items: row.items.map(({ staff, ...item }) => ({
-        ...withHourly(item),
-        staffUserId: staff.userId,
+      ...noticeRow(booking),
+      version: row.version,
+      clientId: row.clientId,
+      notes: row.notes,
+      phoneUnverified: row.phoneUnverified,
+      cancelledBy: row.cancelledBy,
+      cancellationReason: row.cancellationReason,
+      groupSessionId: row.groupSessionId,
+      steps: statusSteps.map((step) => ({
+        ...step,
+        actorRole: step.actorRole as AuditActorRole,
       })),
     };
   }
+}
+
+function noticeRow(row: NoticeRow): BookingStaffNoticeRow {
+  const { location, items, ...booking } = row;
+  return {
+    ...booking,
+    resourceTerm: locationTerms(location).resource,
+    items: items.map(({ staff, ...item }) => ({
+      ...withHourly(item),
+      staffUserId: staff.userId,
+    })),
+  };
 }

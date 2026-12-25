@@ -122,6 +122,13 @@ function setup(found: StaffNotification) {
     }),
   };
   const notifications = { enqueue: vi.fn() };
+  const cards = {
+    liveLinks: vi.fn().mockResolvedValue(new Map()),
+    create: vi.fn().mockResolvedValue(1),
+  };
+  const places = {
+    find: vi.fn().mockResolvedValue({ timezone: 'Europe/Minsk' }),
+  };
   const service = new StaffNotificationDeliveryService(
     rows as never,
     settings as never,
@@ -130,9 +137,11 @@ function setup(found: StaffNotification) {
     users as never,
     locations as never,
     notifications as never,
+    cards as never,
+    places as never,
     { get: () => ({ domain: 'https://app.example.com' }) } as never,
   );
-  return { service, rows, settings, saved, access, notifications, tx };
+  return { service, rows, settings, saved, access, notifications, cards, tx };
 }
 
 describe('StaffNotificationDeliveryService', () => {
@@ -219,6 +228,7 @@ describe('StaffNotificationDeliveryService', () => {
       scope: StaffNotificationScope.ALL,
       inApp: [],
       email: [StaffNotificationTopic.LOW_STOCK],
+      telegram: [],
       updatedAt: NOW,
     };
     await service.process('n1', NOW);
@@ -231,6 +241,64 @@ describe('StaffNotificationDeliveryService', () => {
       variant: 'ONE',
       productName: 'Шампунь',
       stockUrl: 'https://app.example.com/app/locations/loc/inventory?stock=low',
+    });
+  });
+
+  describe('Telegram', () => {
+    const requested = {
+      kind: StaffNotificationKind.BOOKING_REQUESTED,
+      byClient: true,
+      payload: { kind: StaffNotificationKind.BOOKING_REQUESTED },
+    };
+    const only = (telegram: StaffNotificationTopic[]) => ({
+      userId: 'olga',
+      locationId: 'loc',
+      scope: StaffNotificationScope.ALL,
+      inApp: [],
+      email: [],
+      telegram,
+    });
+
+    it('«only Telegram»: one card in the transaction, no bell row and no email', async () => {
+      const { service, rows, saved, notifications, cards, tx } = setup(
+        row(requested),
+      );
+      saved.current = only([StaffNotificationTopic.REQUESTED]);
+      cards.liveLinks.mockResolvedValue(
+        new Map([['olga', { linkId: 'link', userId: 'olga' }]]),
+      );
+      await service.process('n1', NOW);
+      expect(rows.consume).toHaveBeenCalledWith(expect.anything(), tx);
+      expect(rows.markDelivered).not.toHaveBeenCalled();
+      expect(notifications.enqueue).not.toHaveBeenCalled();
+      const [[draft], inTx] = cards.create.mock.calls[0];
+      expect(inTx).toBe(tx);
+      expect(draft).toMatchObject({
+        linkId: 'link',
+        dedupeKey: 'link:n1',
+        bookingId: 'b1',
+        silent: false,
+        // No row in the bell: nothing to mark read by the link.
+        payload: { notificationId: null },
+      });
+    });
+
+    it('«only Telegram» without a connected one: nothing comes', async () => {
+      const { service, rows, saved, cards } = setup(row(requested));
+      saved.current = only([StaffNotificationTopic.REQUESTED]);
+      await service.process('n1', NOW);
+      expect(rows.discard).toHaveBeenCalled();
+      expect(cards.create).not.toHaveBeenCalled();
+    });
+
+    it('a row taken by another worker sends no card', async () => {
+      const { service, rows, cards } = setup(row(requested));
+      cards.liveLinks.mockResolvedValue(
+        new Map([['olga', { linkId: 'link', userId: 'olga' }]]),
+      );
+      rows.markDelivered.mockResolvedValue(false);
+      await service.process('n1', NOW);
+      expect(cards.create).not.toHaveBeenCalled();
     });
   });
 

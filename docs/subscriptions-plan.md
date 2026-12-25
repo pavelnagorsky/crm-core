@@ -11,7 +11,7 @@
 - **`payment-quote` и `applyPayment` считают период одной функцией** `PaymentProjectionCalculator.project` (пересчёт остатка + период 4.3), поэтому сумма и даты в предпросмотре совпадают с применённой оплатой. `nextAction` строит `PaymentNextActionService` через `PaymentProviderRegistry.nextAction` по провайдеру платежа.
 - Владелец и админ получают разные DTO одного платежа: у владельца нет `adminNote`, `providerData`, `actorId`.
 - **Ссылки в письмах**: владельцу — `{FRONTEND}/app/brands/:brandId/billing`, админу — `{FRONTEND}/admin/billing/payments?search=KL-…`.
-- **Вопрос 16.1 закрыт:** контакт по оплате и приостановке - `support@klendo.by` (в текстах писем). Для «Сети» клиент никому не пишет: заявка в один клик (5.2.1), константа `BILLING_CONTACTS` удалена 2026-12-15. Реквизиты после юрлица — в `BillingSettings.offlinePaymentInstructions`.
+- **Вопрос 16.1 закрыт:** контакт по оплате и приостановке - `support@klendo.by` (в текстах писем). Для «Сети» клиент никому не пишет: заявка в один клик (5.2.1), константа `BILLING_CONTACTS` удалена 2026-12-15. Реквизиты присылает менеджер, в кабинете их нет (решено 2026-12-25). Дополнительной почты в настройках нет: пересылку с почты поддержки настраивают в самом ящике.
 
 
 Модуль биллинга целиком: тарифы и цены по странам с кэшем, публичный API цен, подписка бренда с пробным месяцем, офлайн-оплата с подтверждением админом, платёжный слой под будущий bePaid, смена тарифа, лимиты, блокировка после просрочки, напоминания, админка платформы.
@@ -23,7 +23,7 @@
 - Цены задаются по стране в её валюте. Сейчас только BY / BYN, налог включён. Страна без своих цен платит по ценам BY.
 - Изменение цены — новая версия с датой начала. Оплаченные периоды не меняются.
 - **Триал 30 дней** без тарифа, лимитов и карты. Один на пользователя-владельца.
-- **Оплата сейчас только офлайн.** Владелец создаёт **запрос на продление** с зафиксированной суммой и номером `KL-000123`. Админ связывается, получает деньги и нажимает «Оплачено». Юрлица пока нет, поэтому текст после запроса — «Мы свяжемся с вами». После юрлица там будут реквизиты.
+- **Оплата сейчас только офлайн.** Владелец создаёт **запрос на продление** с зафиксированной суммой и номером `KL-000123`. Админ связывается, получает деньги и нажимает «Оплачено». Юрлица пока нет, поэтому текст после запроса — «Мы свяжемся с вами». Реквизиты присылает менеджер, потом будет онлайн-оплата.
 - **bePaid позже** — ещё один `PaymentProvider`. Модель платежа, API владельца, правила продления и фронтенд не меняются (10.2, 11).
 - Автосписаний нет. Не оплатил — доступ не продлевается, долга нет.
 - После окончания доступа — **3 льготных дня** с полным доступом. Это отсрочка, а не бесплатные дни: оплата в них считается от даты окончания доступа (4.3).
@@ -249,6 +249,7 @@ enum SubscriptionEventType {
   PLAN_CHANGED
   PERIOD_EXTENDED      // продление без оплаты
   CUSTOM_TERMS_CHANGED
+  AI_LIMIT_CHANGED     // свой лимит запросов к ИИ
   COUNTRY_CHANGED
   SUSPENDED
   RESUMED
@@ -315,11 +316,8 @@ model BillingSettings {
   trialDays                  Int                         @default(30) @db.SmallInt
   graceDays                  Int                         @default(3) @db.SmallInt
   reminderDaysBefore         Int[]                       @default([7, 3, 1])
-  paymentProvider            SubscriptionPaymentProvider @default(OFFLINE) // провайдер заявок владельцев
   paymentRequestTtlDays      Int                         @default(14) @db.SmallInt
   pendingRequestGraceDays    Int                         @default(3) @db.SmallInt  // продление льготного периода запросом
-  offlinePaymentInstructions String?                     @db.VarChar(5000) // текст после запроса
-  adminNotifyEmail           String?                     @db.VarChar(254)
   enforcementEnabled         Boolean                     @default(false)   // выключатель лимитов и блокировки
   updatedAt                  DateTime                    @updatedAt
   updatedById                String?
@@ -443,7 +441,7 @@ model SubscriptionNotice {
 
 SQL в миграциях:
 
-- `BillingSettings`: `CHECK (id = 1)`, строка по умолчанию, `CHECK ("paymentProvider" <> 'COMPLIMENTARY')`.
+- `BillingSettings`: `CHECK (id = 1)`, строка по умолчанию.
 - `BillingPlanPrice`: `CHECK (amount > 0)`.
 - `SubscriptionPayment`: `CHECK (amount >= 0)`, `CHECK ((provider = 'COMPLIMENTARY') = (amount = 0))`.
 - `Subscription`: `CHECK ("accessEndsAt" >= "trialEndsAt")`, `CHECK ("paidUntil" IS NULL OR "accessEndsAt" >= "paidUntil")`.
@@ -502,11 +500,9 @@ await this.billing.startSubscription(brand.id, userId, { countryCode: location.c
 - сумма и тариф зафиксированы;
 - номер `KL-000123` для назначения платежа;
 - очередь и письмо админу;
-- API уже такое, как будет с юрлицом и bePaid: меняются текст и провайдер, а не код.
+- API уже такое, как будет с юрлицом и bePaid: меняется провайдер, а не код.
 
-`offlinePaymentInstructions` меняется без деплоя:
-- сейчас: «Мы получили запрос и свяжемся с вами в течение рабочего дня» и контакты;
-- после юрлица: реквизиты и «укажите в назначении платежа KL-000123».
+Реквизиты владельцу присылает менеджер. Когда подключим онлайн-оплату, владелец заплатит сразу.
 
 `POST /brands/:brandId/subscription/payments { planCode, billingPeriod, comment? }` из раздела «Подписка» или со страницы блокировки:
 
@@ -516,7 +512,7 @@ await this.billing.startSubscription(brand.id, userId, { countryCode: location.c
    - использование помещается в лимиты (5.3), иначе `PLAN_USAGE_EXCEEDS_LIMITS`. **Исключение — заблокированный бренд:** отключить лишних сотрудников он не может, поэтому проверка пропускается, а после оплаты он попадает в мягкое превышение (5.4). Админ видит такие бренды по фильтру `overLimit`.
 2. В транзакции:
    - открытая `PENDING` заявка → `CANCELED`;
-   - создаётся платёж: `provider = settings.paymentProvider`, снимок тарифа, страны, валюты, суммы, `expiresAt = now + paymentRequestTtlDays`; событие `PAYMENT_CREATED`;
+   - создаётся платёж: `provider` - чем владелец платит сейчас (`PaymentProviderRegistry.forOwners`), снимок тарифа, страны, валюты, суммы, `expiresAt = now + paymentRequestTtlDays`; событие `PAYMENT_CREATED`;
    - **продление льготного периода**, если состояние `PAST_DUE`, `provider.capabilities.adminConfirmable` и `graceExtendedFor ≠ accessEndsAt`:
      - `graceExtendedUntil = addDaysInTz(обычный graceEndsAt, pendingRequestGraceDays, tz)`;
      - `graceExtendedFor = accessEndsAt`;
@@ -525,9 +521,9 @@ await this.billing.startSubscription(brand.id, userId, { countryCode: location.c
      Один раз за цикл: отмена и повторный запрос второй раз не продлевают. Запрос в `EXPIRED` не разблокирует, иначе он стал бы способом бесплатно работать.
 3. После коммита `provider.start(payment)` → `nextAction`. Для `OFFLINE`:
    ```ts
-   { type: 'INSTRUCTIONS', instructions, reference: 'KL-000123', amount: '590.00', currency: 'BYN', expiresAt }
+   { type: 'INSTRUCTIONS', reference: 'KL-000123', amount: '590.00', currency: 'BYN', expiresAt }
    ```
-4. Письма: владельцам `subscription-payment-requested`, админу на `adminNotifyEmail` — `admin-subscription-payment-requested`.
+4. Письма: владельцам `subscription-payment-requested`, на почту поддержки (`SUPPORT_EMAIL`) - `admin-subscription-payment-requested`.
 5. Ответ `{ payment, nextAction }`.
 
 Владелец может отменить свою заявку. Крон переводит просроченные `PENDING` в `EXPIRED`. Просроченную заявку по старой цене может подтвердить только админ.
@@ -672,7 +668,7 @@ null — без ограничения. Для филиалов так же.
 - `PUT /admin/billing/subscriptions/:brandId/plan` с CUSTOM-тарифом закрывает заявку в той же транзакции.
 - Админка: `customPlanRequestedAt` в строке и карточке, `customPlanRequestComment` в карточке, фильтр
   `customPlanRequested=true`.
-- Письма на `adminNotifyEmail` (`admin-custom-plan-requested`): заявка владельца и вариант `NEEDED`, когда
+- Письма на почту поддержки (`admin-custom-plan-requested`): заявка владельца и вариант `NEEDED`, когда
   `TRIAL_ENDING` ушло с вариантом `DISCUSS` (заявки нет): сигнал написать первыми. В письме бренд, владелец, почта,
   телефон, сотрудники, филиалы, последний день, комментарий и ссылка на карточку подписки.
 - `TRIAL_ENDING` владельцу: `PENDING` (открытая оплата) > `REQUESTED` (открытая заявка, «Открыть подписку») >
@@ -837,7 +833,7 @@ await this.billing.assertUsageIncreaseAllowed(brandId, UsageResource.STAFF, () =
 
 ```ts
 type PaymentNextAction =
-  | { type: 'INSTRUCTIONS'; instructions: string | null; reference: string; amount: string; currency: string; expiresAt: string } // OFFLINE
+  | { type: 'INSTRUCTIONS'; reference: string; amount: string; currency: string; expiresAt: string } // OFFLINE
   | { type: 'REDIRECT'; url: string; expiresAt: string } // онлайн-провайдер, позже
   | { type: 'NONE' };                                     // платёж не PENDING
 ```
@@ -895,8 +891,8 @@ type PaymentNextAction =
 
 | Метод | Путь | Описание |
 | --- | --- | --- |
-| GET | `/admin/billing/settings` | Настройки и доступные провайдеры |
-| PUT | `/admin/billing/settings` | `defaultCountryCode`, `trialDays`, `graceDays`, `reminderDaysBefore`, `paymentProvider`, `paymentRequestTtlDays`, `pendingRequestGraceDays`, `offlinePaymentInstructions`, `adminNotifyEmail`, `enforcementEnabled`. |
+| GET | `/admin/billing/settings` | Настройки |
+| PUT | `/admin/billing/settings` | `defaultCountryCode`, `trialDays`, `graceDays`, `reminderDaysBefore`, `paymentRequestTtlDays`, `pendingRequestGraceDays`, `enforcementEnabled`, `aiDailySpendingLimit` (долларов в день на функцию ИИ, без поля не меняется). |
 
 **Подписки**
 
@@ -907,6 +903,7 @@ type PaymentNextAction =
 | POST | `…/:brandId/start` | `{ trialEndsOn }` — бренду без подписки (4.1) |
 | POST | `/admin/billing/subscriptions/extend-trials` | `{ until, reason, dryRun? }`: подпискам без оплат (`paidUntil = null`) в `TRIAL`, `PAST_DUE`, `EXPIRED` — `trialEndsAt = max(trialEndsAt, until)`. `TRIAL_EXTENDED` с `bulk = true`. `dryRun` возвращает число брендов |
 | POST | `…/:brandId/extend-trial` | `{ days, reason }` |
+| PUT | `…/:brandId/ai/:feature` | `{ monthlyLimit, reason }`: свой лимит запросов к ИИ в месяц, `null` - как в тарифе, 0 - ИИ выключен. Тариф и платежи не меняются |
 | POST | `…/:brandId/extend` | `{ days \| until, reason }` → `COMPLIMENTARY` |
 | POST | `…/:brandId/payments` | Зачесть оплату `{ planCode, billingPeriod, amount, currency, paidAt, method, reference?, adminNote? }` |
 | PUT | `…/:brandId/plan` | `{ planCode, billingPeriod?, customStaffLimit?, customLocationLimit?, customCurrency?, customMonthlyPrice?, customYearlyPrice?, convertRemaining, reason }` |
@@ -1119,7 +1116,7 @@ flowchart LR
 2. Одна точка подтверждения — `confirm()` (4.2): кнопка админа и вебхук зовут одно и то же.
 3. `applyPayment` не знает о провайдере.
 4. Специфичное для провайдера — только `externalId` и `providerData`.
-5. API владельца не зависит от провайдера: всегда `{ payment, nextAction }`, провайдер — `settings.paymentProvider`.
+5. API владельца не зависит от провайдера: всегда `{ payment, nextAction }`, провайдер — первый в списке `PAYMENT_PROVIDERS`, доступный владельцу.
 6. Фронтенд ветвится по `nextAction.type`.
 7. Суммы — `Decimal` в основной валюте, копейки — забота провайдера.
 
@@ -1127,7 +1124,7 @@ flowchart LR
 interface PaymentProvider {
   readonly code: SubscriptionPaymentProvider;
   readonly capabilities: {
-    ownerInitiated: boolean;   // можно выбрать в settings.paymentProvider
+    ownerInitiated: boolean;   // владелец может начать оплату сам
     adminConfirmable: boolean; // подтверждает админ (OFFLINE)
     webhooks: boolean;
     statusPolling: boolean;
@@ -1141,7 +1138,7 @@ interface PaymentProvider {
 ```
 
 - `PaymentProviderRegistry` собирает реализации через multi-provider токен `PAYMENT_PROVIDERS`. Провайдер без конфига в реестр не попадает.
-- `OfflinePaymentProvider.start` → `INSTRUCTIONS` из настроек.
+- `OfflinePaymentProvider.start` → `INSTRUCTIONS`: номер, сумма, срок.
 - `ComplimentaryPaymentProvider` ничего не начинает: админ создаёт и сразу подтверждает.
 
 ## 11. Как потом подключить онлайн-оплату
@@ -1170,8 +1167,9 @@ interface PaymentProvider {
   4. `200` после обработки, `5xx` только при наших временных ошибках.
 - `SubscriptionPaymentsCron`: сверка `PENDING` старше 10 минут у провайдеров с `statusPolling`.
 - Конфиг: `billing.bepaid.shopId`, `secretKey`, `publicKey`, `checkoutUrl`, `gatewayUrl`, `testMode`.
-- Переключение — `paymentProvider = BEPAID` в админке. Открытые офлайн-заявки подтверждаются как раньше.
-- Выбор способа владельцем — необязательное поле `provider` в заявке, `settings.paymentProvider` становится значением по умолчанию.
+- Подключение: провайдер bePaid стоит в списке `PAYMENT_PROVIDERS` раньше офлайн-заявки, и владелец платит онлайн: оплата прошла - тариф включился сам. Настройки «Способ оплаты» нет (решено 2026-12-25).
+- Оплатили не онлайн (счёт, перевод, наличные) - админ жмёт «Зачесть оплату», тариф включается сразу. Кнопка работает всегда. При этом открытую онлайн-оплату бренда надо отменить, чтобы не заплатили дважды.
+- Открытые офлайн-заявки подтверждаются как раньше.
 - Для RUB и KZT может понадобиться отдельный магазин: `shopId` по валюте (уточнить).
 
 **Фронтенд:** ветка `REDIRECT`; экран возврата `?payment=:id` опрашивает `GET …/payments/:id` до 60 секунд: «Оплачено», «Не прошло, попробовать ещё раз», «Обрабатывается, пришлём письмо».
@@ -1205,7 +1203,7 @@ interface PaymentProvider {
 - Использование: «Сотрудники 3 из 5», «Филиалы 1 из 1», превышение.
 - Выбор тарифа: карточки из `GET /public/billing/plans?country={pricingCountry}`, месяц / год (по умолчанию год), «Обсудить условия» для «Сети».
 - Диалог «Продлить»: тариф, период, сумма, «оплата продлит доступ до …» из `payment-quote`, комментарий.
-- `PaymentNextActionView` по `type`: `INSTRUCTIONS` — номер, сумма, текст из настроек, «Скопировать», «Доступ продлится, когда мы получим оплату»; `REDIRECT` — переход (позже).
+- `PaymentNextActionView` по `type`: `INSTRUCTIONS` — номер, сумма, «Скопировать», «Доступ продлится, когда мы получим оплату»; `REDIRECT` — переход (позже).
 - Открытая заявка — карточка вверху, «Отменить заявку».
 - Смена тарифа: `plan-change-quote` и подтверждение.
 - История платежей и событий.
@@ -1244,7 +1242,7 @@ interface PaymentProvider {
 - Стенд (stage): бренды, существовавшие на 2026-11-15, получили триал до 2026-12-15 одноразовым скриптом; скрипт, флаг `launchedAt` и код бэкфилла удалены (код остался в коммите `35c60b9`).
 - Бренды из сидов создаются мимо `BrandService.create` и остаются в `FREE`; подписку им при необходимости даёт админ (`POST …/:brandId/start`).
 - Блокировки и лимиты включает админ флагом `enforcementEnabled` (по умолчанию `false`). Без него триал и оплаты идут, баннеры и письма приходят, но ничего не блокируется.
-- Перед открытием прода: заполнить `adminNotifyEmail`, назначить, кто разбирает очередь запросов, обновить юридические тексты (12.5).
+- Перед открытием прода: проверить `SUPPORT_EMAIL`, назначить, кто разбирает очередь запросов, обновить юридические тексты (12.5).
 
 ## 14. Фазы
 

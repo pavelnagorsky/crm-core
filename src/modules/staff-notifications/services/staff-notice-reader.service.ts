@@ -1,14 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Location } from '@prisma/client';
 import { DatabaseService } from '../../../database/database.service.js';
+import { BookingStaffNoticeRow } from '../../bookings/interfaces/booking-staff-notice-row.interface.js';
 import { BookingStaffNoticeReadService } from '../../bookings/services/read/booking-staff-notice-read.service.js';
+import { StaffNoticeCardBooking } from '../interfaces/staff-notice-card-booking.interface.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
 import { StaffNoticeReview } from '../interfaces/staff-notice-review.interface.js';
 import { StaffNoticeTransfer } from '../interfaces/staff-notice-transfer.interface.js';
 
 /**
- * Read-only view of reviews, staff accounts, stock documents and location brands for
- * staff notifications.
+ * Read-only view of reviews, staff accounts, stock documents, location brands and keys of Telegram
+ * cards for staff notifications.
  * The subscriber needs a few columns of other domains as of the delivery of an event; this reads
  * them and never writes them, so the module depends on none of those modules.
  */
@@ -23,29 +25,47 @@ export class StaffNoticeReader {
   async booking(id: string): Promise<StaffNoticeBooking | null> {
     const row = await this.bookings.find(id);
     if (!row) return null;
+    return noticeBooking(row);
+  }
+
+  /** Several at once in the order of `ids`; missing ones are left out. */
+  async bookingList(ids: string[]): Promise<StaffNoticeBooking[]> {
+    const rows = await this.bookings.findMany(ids);
+    const found = new Map(rows.map((row) => [row.id, noticeBooking(row)]));
+    return ids.flatMap((id) => found.get(id) ?? []);
+  }
+
+  /** One booking with the current state a live card shows. */
+  async cardBooking(id: string): Promise<StaffNoticeCardBooking | null> {
+    const row = await this.bookings.findCard(id);
+    if (!row) return null;
     return {
-      id: row.id,
-      locationId: row.locationId,
-      status: row.status,
-      deleted: row.deletedAt !== null,
-      startAt: row.startAt,
-      endAt: row.endAt,
-      clientFirstName: row.clientFirstName,
-      clientLastName: row.clientLastName,
-      resourceTerm: row.resourceTerm,
-      items: row.items.map((item) => ({
-        staffId: item.staffId,
-        staffName: item.staffName,
-        staffKind: item.staffKind,
-        staffUserId: item.staffUserId,
-        serviceId: item.serviceId,
-        serviceTitle: item.serviceTitle,
-        stage: item.stage,
-        people: item.people,
-        serviceDuration: item.serviceDuration,
-        hourly: item.hourly,
-      })),
+      ...noticeBooking(row),
+      version: row.version,
+      clientId: row.clientId,
+      notes: row.notes,
+      phoneUnverified: row.phoneUnverified,
+      cancelledBy: row.cancelledBy,
+      cancellationReason: row.cancellationReason,
+      groupSessionId: row.groupSessionId,
+      steps: row.steps,
     };
+  }
+
+  /** What the client wrote in a review; null when nothing or the review is gone. */
+  async reviewForCard(
+    id: string,
+  ): Promise<{ text: string | null; unanswered: boolean } | null> {
+    const row = await this.db.review.findUnique({
+      where: { id },
+      select: { text: true, replyText: true },
+    });
+    return (
+      row && {
+        text: row.text?.trim() || null,
+        unanswered: row.replyText === null,
+      }
+    );
   }
 
   /** Accounts of the staff members of the location; staff without one add nobody. */
@@ -107,6 +127,21 @@ export class StaffNoticeReader {
     };
   }
 
+  /** Of these `dedupeKey`s the ones that already have a card. */
+  async takenCardKeys(keys: string[]): Promise<Set<string>> {
+    if (!keys.length) return new Set();
+    const rows = await this.db.telegramCard.findMany({
+      where: { dedupeKey: { in: keys } },
+      select: { dedupeKey: true },
+    });
+    return new Set(rows.flatMap((row) => row.dedupeKey ?? []));
+  }
+
+  /** The location even when it is deleted: cards already in a chat still name it. */
+  location(id: string): Promise<Location | null> {
+    return this.db.location.findUnique({ where: { id } });
+  }
+
   /** Brand of each location, deleted locations too; unknown ids are absent. */
   async locationBrands(locationIds: string[]): Promise<Map<string, string>> {
     if (!locationIds.length) return new Map();
@@ -116,4 +151,30 @@ export class StaffNoticeReader {
     });
     return new Map(rows.map((row) => [row.id, row.brandId]));
   }
+}
+
+function noticeBooking(row: BookingStaffNoticeRow): StaffNoticeBooking {
+  return {
+    id: row.id,
+    locationId: row.locationId,
+    status: row.status,
+    deleted: row.deletedAt !== null,
+    startAt: row.startAt,
+    endAt: row.endAt,
+    clientFirstName: row.clientFirstName,
+    clientLastName: row.clientLastName,
+    resourceTerm: row.resourceTerm,
+    items: row.items.map((item) => ({
+      staffId: item.staffId,
+      staffName: item.staffName,
+      staffKind: item.staffKind,
+      staffUserId: item.staffUserId,
+      serviceId: item.serviceId,
+      serviceTitle: item.serviceTitle,
+      stage: item.stage,
+      people: item.people,
+      serviceDuration: item.serviceDuration,
+      hourly: item.hourly,
+    })),
+  };
 }

@@ -66,7 +66,10 @@ function bookingSetup(current = visit()) {
   };
   const commands = {
     createManual: vi.fn(async () => created),
-    createManualOutcome: vi.fn(async () => ({ booking: created, created: true })),
+    createManualOutcome: vi.fn(async () => ({
+      booking: created,
+      created: true,
+    })),
   };
   const notifications = {
     knownBooking: vi.fn(async () => ({ status: BookingStatus.CONFIRMED })),
@@ -103,11 +106,13 @@ function bookingSetup(current = visit()) {
       notifications as never,
       support,
       new CreateBookingRefusals(access, new FreeStarts({} as never)),
+      {} as never,
     ),
     move: new MoveBookingTool(
       facade as never,
       access,
       notifications as never,
+      {} as never,
       support,
       new FreeStarts({} as never),
     ),

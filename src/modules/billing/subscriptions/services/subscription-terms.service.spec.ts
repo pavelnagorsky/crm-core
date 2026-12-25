@@ -1,4 +1,4 @@
-import { SubscriptionEventType } from '@prisma/client';
+import { AiFeature, SubscriptionEventType } from '@prisma/client';
 import { BillingActors } from '../../constants/billing-actors.js';
 import {
   minsk,
@@ -71,6 +71,36 @@ describe('SubscriptionTermsService', () => {
         accessEndsAt: minsk('2027-01-01'),
       });
     });
+  });
+
+  describe('setAiLimit', () => {
+    it.each([5_000, 0, null])(
+      'writes %s and leaves the plan alone',
+      async (to) => {
+        tx.subscription.findUnique.mockResolvedValue(
+          subscription({ aiMonthlyRequests: 50 }),
+        );
+        await service.setAiLimit(
+          'brand-1',
+          AiFeature.TEAM_ASSISTANT,
+          { monthlyLimit: to, reason: 'договор 7' },
+          actor,
+        );
+        expect(tx.subscription.update.mock.calls[0][0].data).toEqual({
+          aiMonthlyRequests: to,
+        });
+        expect(events()[0]).toMatchObject({
+          type: SubscriptionEventType.AI_LIMIT_CHANGED,
+          payload: {
+            feature: AiFeature.TEAM_ASSISTANT,
+            from: 50,
+            to,
+            reason: 'договор 7',
+          },
+        });
+        expect(cache.invalidate).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 
   describe('suspension', () => {

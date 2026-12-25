@@ -3,7 +3,10 @@ import { Prisma } from '@prisma/client';
 import { MoneyUtils } from '../../../../../shared/money/money.utils.js';
 import { TimeUtils } from '../../../../../shared/time/time.utils.js';
 import { AnalyticsWeekService } from '../../../../dashboard/services/analytics-week.service.js';
-import { calendarDayText, periodText } from '../../../format/date-text.js';
+import {
+  calendarDayText,
+  periodText,
+} from '../../../../../shared/time/date-text.js';
 import { moneyText } from '../../../format/money-text.js';
 import { CabinetLinks } from '../../../services/cabinet-links.service.js';
 import { ReportSection } from '../enums/report-section.enum.js';

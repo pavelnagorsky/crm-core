@@ -63,6 +63,20 @@ export default () => {
       publicUrl: process.env['MCP_PUBLIC_URL'],
       accessTokenSecret: process.env['MCP_ACCESS_TOKEN_SECRET'],
     },
+    // The Telegram bot of the team (docs/telegram-bot-api.md). None set: the feature is off; only some set: the app does not start.
+    telegram: {
+      botKey: process.env['TELEGRAM_BOT_KEY']?.trim() || undefined,
+      outboxKey: process.env['BOT_OUTBOX_KEY']?.trim() || undefined,
+      outboxUrl: process.env['BOT_OUTBOX_URL']?.trim() || undefined,
+      botUsername: process.env['TELEGRAM_BOT_USERNAME']?.trim() || undefined,
+    },
+    // The AI of Klendo (docs/telegram-bot-api.md): any service with OpenAI Chat Completions. No key or model: it is off.
+    ai: {
+      baseUrl:
+        process.env['AI_BASE_URL']?.trim() || 'https://openrouter.ai/api/v1',
+      apiKey: process.env['AI_API_KEY']?.trim() || undefined,
+      model: process.env['AI_MODEL']?.trim() || undefined,
+    },
     emailConfig: {
       email: process.env['EMAIL'],
       // Same SMTP server and password; unset means the default mailbox (a dev machine with one test mailbox).

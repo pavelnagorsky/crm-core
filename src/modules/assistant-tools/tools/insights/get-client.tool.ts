@@ -15,7 +15,6 @@ import { LocationService } from '../../../location/services/location.service.js'
 import { LoyaltyFacade } from '../../../loyalty/loyalty.facade.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
-import { TOOL_TEXT } from '../../constants/tool-error-messages.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
 import { ToolLocations } from '../../enums/tool-locations.enum.js';
@@ -24,14 +23,18 @@ import {
   calendarDayText,
   dateTimeText,
   dayText,
-} from '../../format/date-text.js';
+} from '../../../../shared/time/date-text.js';
 import { idTail } from '../../format/id-tail.js';
 import { moneyText } from '../../format/money-text.js';
 import { locationIdInput } from '../../inputs/common.inputs.js';
 import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
-import { toolError, toolText } from '../../utils/tool-result.js';
+import {
+  locationNotConnected,
+  toolError,
+  toolText,
+} from '../../utils/tool-result.js';
 import { ClientBookingLine } from './interfaces/client-booking-line.interface.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { clientLine } from './client-line.js';
@@ -103,11 +106,7 @@ export class GetClientTool implements AssistantTool<Input> {
     const connected = (await this.locationService.listByBrand(brandId)).filter(
       (location) => ctx.locationIds.includes(location.id),
     );
-    if (!connected.length)
-      return toolError(
-        TOOL_TEXT.locationNotConnected,
-        'LOCATION_NOT_CONNECTED',
-      );
+    if (!connected.length) return locationNotConnected();
     const here = ctx.location ?? connected[0];
     const client = await this.clients.findInBrand(brandId, input.client_id);
     const stats = await this.stats.getStats(
@@ -163,9 +162,7 @@ export class GetClientTool implements AssistantTool<Input> {
     const next = stats.nextBooking;
     if (!next) return ['Будущих записей нет.'];
     if (!ctx.locationIds.includes(next.locationId))
-      return [
-        'Следующая запись - в филиале, который не подключён к ИИ-агенту.',
-      ];
+      return ['Следующая запись - в филиале, который здесь не подключён.'];
     const facts = [
       dateTimeText(next.startAt, next.timezone, ctx.now),
       next.services.join(', '),
@@ -174,7 +171,7 @@ export class GetClientTool implements AssistantTool<Input> {
       next.total !== null && moneyText(next.total, next.currency),
     ].filter(Boolean);
     return [
-      `Следующая запись: ${facts.join(', ')} ${idTail({ booking_id: next.id })}`,
+      `Следующая запись: ${facts.join(', ')} ${idTail({ booking_id: next.id, version: next.version })}`,
     ];
   }
 
@@ -290,7 +287,7 @@ export class GetClientTool implements AssistantTool<Input> {
       .map(({ row, locationName, timezone }) => ({
         status: row.status,
         day: TimeUtils.zonedDateStr(row.startAt, timezone),
-        text: `${dateTimeText(row.startAt, timezone, ctx.now)}, ${[row.services.join(', '), row.staff.join(', '), locationName].filter(Boolean).join(', ')}, ${moneyText(row.amount, row.currency)} ${idTail({ booking_id: row.id })}`,
+        text: `${dateTimeText(row.startAt, timezone, ctx.now)}, ${[row.services.join(', '), row.staff.join(', '), locationName].filter(Boolean).join(', ')}, ${moneyText(row.amount, row.currency)} ${idTail({ booking_id: row.id, version: row.version })}`,
       }));
   }
 }

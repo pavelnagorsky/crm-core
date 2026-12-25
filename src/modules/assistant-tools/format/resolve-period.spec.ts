@@ -1,5 +1,5 @@
 import { ToolPeriod } from '../enums/tool-period.enum.js';
-import { periodText } from './date-text.js';
+import { periodText } from '../../../shared/time/date-text.js';
 import { resolvePeriod } from './resolve-period.js';
 
 // Tuesday 22 December 2026, 01:30 in Minsk (still Monday 21st in UTC).

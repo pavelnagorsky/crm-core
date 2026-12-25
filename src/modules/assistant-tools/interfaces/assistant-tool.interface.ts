@@ -3,6 +3,7 @@ import { PermissionRequirement } from '../../access/interfaces/permission-requir
 import { ToolAudience } from '../enums/tool-audience.enum.js';
 import { ToolKind } from '../enums/tool-kind.enum.js';
 import { ToolLocations } from '../enums/tool-locations.enum.js';
+import { ToolPreviewResult } from './tool-preview.interface.js';
 import { ToolResult } from './tool-result.interface.js';
 import { ToolRunContext } from './tool-run-context.interface.js';
 
@@ -13,7 +14,7 @@ import { ToolRunContext } from './tool-run-context.interface.js';
 export interface AssistantTool<I = unknown> {
   /** snake_case, unique: get_report. */
   name: string;
-  /** English, for the model: what the tool answers and when to call it. */
+  /** English, for the model: what the tool answers and when to call it. Asking the person first is up to the adapter. */
   description: string;
   /** zod object; `location_id` is optional when the connection has one location. */
   input: ZodType<I>;
@@ -32,4 +33,6 @@ export interface AssistantTool<I = unknown> {
   /** A cancellation or a move: counts toward the smaller daily limit of write tools. */
   cancelsOrMoves?: boolean;
   run(input: I, ctx: ToolRunContext): Promise<ToolResult>;
+  /** What `run` would do, nothing is written. Salon tools of kind WRITE have it: the dialogue shows it with a button. */
+  preview?(input: I, ctx: ToolRunContext): Promise<ToolPreviewResult>;
 }

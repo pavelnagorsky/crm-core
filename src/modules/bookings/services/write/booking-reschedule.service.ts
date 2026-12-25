@@ -7,7 +7,10 @@ import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { hasStaffOverlap } from '../../../calendar/rules/has-staff-overlap.js';
 import { stageIntervals } from '../../../calendar/rules/stage-layout.js';
-import { resolveItemStaffAssignments } from '../../../calendar/rules/resolve-item-staff-assignments.js';
+import {
+  resolveItemStaffAssignments,
+  visitStaffLines,
+} from '../../../calendar/rules/resolve-item-staff-assignments.js';
 import { AuditActor } from '../../../audit/interfaces/audit-actor.interface.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { OrdersFacade } from '../../../orders/orders.facade.js';
@@ -32,6 +35,7 @@ import { BookingStatusStepWriter } from './booking-status-step.writer.js';
 import { BookingEventsService } from '../booking-events.service.js';
 import { BookingWriteLockService } from '../booking-write-lock.service.js';
 import { BookingRepricingService } from './booking-repricing.service.js';
+import { isSessionParticipant } from '../../rules/group-participant.rules.js';
 import { isNewItem } from '../../rules/booking-composition.rules.js';
 import { BookingComposition } from '../../interfaces/booking-composition.interface.js';
 
@@ -134,6 +138,32 @@ export class BookingRescheduleService {
       clientInitiated,
       removedIds: composition?.removedIds ?? [],
     };
+  }
+
+  /**
+   * Everyone the whole visit may be moved to (`staffId` of PUT bookings/:id), by name, whatever the time: the same
+   * lines and the same check as the move itself. A service has performers of one kind only, so a room moves to rooms.
+   */
+  async moveTargets(
+    booking: BookingWithItems,
+  ): Promise<{ id: string; name: string }[]> {
+    const lines = visitStaffLines(booking.items);
+    if (isSessionParticipant(booking) || !lines) return [];
+    const services = [...new Set(lines.map((line) => line.serviceId))];
+    const [first = [], ...rest] = await Promise.all(
+      services.map((serviceId) =>
+        this.performers(booking.locationId, serviceId),
+      ),
+    );
+    const ids = first
+      .map((member) => member.id)
+      .filter((id) =>
+        rest.every((members) => members.some((member) => member.id === id)),
+      );
+    const names = await this.staffService.namesByIds(ids);
+    return ids
+      .map((id) => ({ id, name: names.get(id) ?? '' }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   }
 
   /**
@@ -337,7 +367,7 @@ export class BookingRescheduleService {
     tx?: Prisma.TransactionClient,
   ): Promise<void> {
     if (!staffId) return;
-    const candidates = await this.staffService.resolveStaffForService(
+    const candidates = await this.performers(
       locationId,
       serviceId,
       staffId,
@@ -348,6 +378,20 @@ export class BookingRescheduleService {
         ErrorCode.BOOKING_STAFF_NOT_FOUND,
         HttpStatus.NOT_FOUND,
       );
+  }
+
+  private performers(
+    locationId: string,
+    serviceId: string,
+    staffId?: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<{ id: string }[]> {
+    return this.staffService.resolveStaffForService(
+      locationId,
+      serviceId,
+      staffId,
+      tx,
+    );
   }
 
   private async saveItemSchedule(

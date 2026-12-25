@@ -1,10 +1,13 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { AccessService } from '../../access/services/access.service.js';
+import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
 import {
   DomainEventSubscriber,
   OnDomainEvent,
 } from '../../domain-events/decorators/on-domain-event.decorator.js';
 import type { DomainEventMessage } from '../../domain-events/interfaces/domain-event-message.interface.js';
+import { DomainEventInbox } from '../../domain-events/services/domain-event-inbox.service.js';
 import {
   STAFF_CHANGE_DELAY_MS,
   STAFF_NOTIFICATION_EVENTS_QUEUE,
@@ -12,6 +15,7 @@ import {
 import { StaffCoalescedNotificationDefinition } from '../interfaces/staff-coalesced-notification-definition.interface.js';
 import { StaffInstantNotificationDefinition } from '../interfaces/staff-instant-notification-definition.interface.js';
 import { StaffNoticeBaseline } from '../interfaces/staff-notice-baseline.interface.js';
+import { StaffNotificationDefinitionBase } from '../interfaces/staff-notification-definition-base.interface.js';
 import {
   bookingLink,
   staffUserIds,
@@ -30,8 +34,9 @@ import { StaffNotificationService } from '../services/staff-notification.service
 /**
  * Turns domain events into staff notifications by the definitions (`definitions/`): event →
  * definitions with that `on` → recipients by audience, access and settings → rows and delivery
- * jobs. Delivered at least once: rows carry the event id, a repeat creates nothing. A failure
- * throws, and pg-boss retries the event.
+ * jobs. Delivered at least once: each definition claims the event in the transaction of its rows, so a
+ * repeat creates nothing, even when a row is gone because the person's bell is off. A failure throws, and
+ * pg-boss retries the event.
  */
 @Injectable()
 @DomainEventSubscriber(STAFF_NOTIFICATION_EVENTS_QUEUE)
@@ -39,11 +44,13 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
   private readonly logger = new Logger(StaffNotificationsSubscriber.name);
 
   constructor(
+    private readonly inbox: DomainEventInbox,
     private readonly rows: StaffNotificationService,
     private readonly settings: StaffNotificationSettingsService,
     private readonly reader: StaffNoticeReader,
     private readonly access: AccessService,
     private readonly queue: StaffNotificationQueueService,
+    private readonly cards: TelegramCardsService,
   ) {}
 
   onModuleInit(): void {
@@ -77,12 +84,16 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
     const readers = draft.locationId
       ? await this.access.staffNotificationReaders(draft.locationId, extra)
       : await this.access.staffNotificationBrandReaders(brandId, extra);
-    const settings = await this.settings.findForTopic(
-      [...readers.keys()],
-      draft.locationId,
-      brandId,
-      definition.spec.topic,
-    );
+    const userIds = [...readers.keys()];
+    const [settings, telegram] = await Promise.all([
+      this.settings.findForTopic(
+        userIds,
+        draft.locationId,
+        brandId,
+        definition.spec.topic,
+      ),
+      this.cards.liveLinks(userIds),
+    ]);
     const addressed = staffNotificationRecipients({
       reach: definition.reach,
       topic: definition.spec.topic,
@@ -91,6 +102,7 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
       actorUserId: definition.notifyActor ? null : (event.actor.id ?? null),
       readers,
       settings,
+      telegram,
     }).flatMap((viewer) => {
       const content = draft.content(viewer);
       return content ? [{ userId: viewer.userId, ...content }] : [];
@@ -98,6 +110,7 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
     if (!addressed.length) return;
     const now = new Date();
     const created = await this.rows.transaction(async (tx) => {
+      if (!(await this.claim(tx, definition, event))) return 0;
       const rows = await this.rows.createRows(
         draft,
         {
@@ -123,9 +136,7 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
 
   /**
    * A colleague's change: each master before and after gets one row that later changes fold into,
-   * delivered 2 minutes after the last of them; the author is left out. A repeated event finds
-   * its rows by the event id and does nothing. A repeat of an event that only postponed a row
-   * postpones it again: at most 2 more minutes of waiting.
+   * delivered 2 minutes after the last of them; the author is left out.
    */
   private async fold(
     definition: StaffCoalescedNotificationDefinition,
@@ -163,12 +174,10 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
     const deliverAt = new Date(Date.now() + STAFF_CHANGE_DELAY_MS);
     const touched = await this.rows.transaction(async (tx) => {
       await this.rows.lockBooking(booking.id, tx);
-      const done = await this.rows.usersWithSource(event.id, userIds, tx);
-      const pending = userIds.filter((userId) => !done.has(userId));
-      if (!pending.length) return 0;
+      if (!(await this.claim(tx, definition, event))) return 0;
       const waiting = await this.rows.findWaitingChanges(
         booking.id,
-        pending,
+        userIds,
         tx,
       );
       await this.rows.postpone(
@@ -185,7 +194,7 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
         );
       const waitingUsers = new Set(waiting.map((row) => row.userId));
       const created = await Promise.all(
-        pending
+        userIds
           .filter((userId) => !waitingUsers.has(userId))
           .map((userId) =>
             this.rows.createChange(
@@ -217,5 +226,18 @@ export class StaffNotificationsSubscriber implements OnModuleInit {
       this.logger.log(
         `staff change folded: eventId=${event.id} bookingId=${booking.id} rows=${touched}`,
       );
+  }
+
+  /** Definitions of one event commit apart, so each claims it for itself. */
+  private claim(
+    tx: Prisma.TransactionClient,
+    { name }: StaffNotificationDefinitionBase,
+    event: DomainEventMessage,
+  ): Promise<boolean> {
+    return this.inbox.claim(
+      tx,
+      event,
+      `${STAFF_NOTIFICATION_EVENTS_QUEUE}:${name}`,
+    );
   }
 }

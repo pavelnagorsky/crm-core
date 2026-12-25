@@ -1,11 +1,22 @@
+import { readFileSync } from 'node:fs';
 import {
   StaffNotificationScope,
   StaffNotificationSettings,
   StaffNotificationTopic,
+  UserRole,
 } from '@prisma/client';
+import { Claim } from '../../access/enums/claim.enum.js';
+import { PermissionAccess } from '../../access/enums/permission-access.enum.js';
+import { PermissionScope } from '../../access/enums/permission-scope.enum.js';
+import { staffNotificationPreferences } from '../rules/staff-notification-settings.rules.js';
 import { StaffNotificationAccess } from '../../access/interfaces/staff-notification-access.interface.js';
-import { STAFF_NOTIFICATION_TOPICS } from '../constants/staff-notification-topics.constants.js';
+import {
+  STAFF_NOTIFICATION_TOPICS,
+  STAFF_TELEGRAM_DEFAULT_TOPICS,
+} from '../constants/staff-notification-topics.constants.js';
 import { StaffNotificationSettingsService } from './staff-notification-settings.service.js';
+
+const TG = new Set<StaffNotificationTopic>(STAFF_TELEGRAM_DEFAULT_TOPICS);
 
 function access(
   overrides: Partial<StaffNotificationAccess>,
@@ -39,6 +50,9 @@ function row(
     scope: StaffNotificationScope.OWN,
     inApp: [...STAFF_NOTIFICATION_TOPICS],
     email: [...STAFF_NOTIFICATION_TOPICS],
+    telegram: [...STAFF_TELEGRAM_DEFAULT_TOPICS],
+    tomorrowSchedule: true,
+    daySummary: true,
     updatedAt: new Date(),
     ...overrides,
   };
@@ -48,10 +62,21 @@ function setup(
   saved: StaffNotificationSettings | null = null,
   who: StaffNotificationAccess | null = master,
   inBrand: StaffNotificationSettings[] = saved ? [saved] : [],
+  permissions: Record<string, Record<string, string>> = {},
 ) {
+  const other = { saved: null as StaffNotificationSettings | null };
   const tx = {
+    $executeRaw: vi.fn(),
     staffNotificationSettings: {
-      findUnique: vi.fn().mockResolvedValue(null),
+      findUnique: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { userId_locationId: { locationId: string } };
+        }) =>
+          where.userId_locationId.locationId === 'loc' ? saved : other.saved,
+      ),
+      findMany: vi.fn().mockResolvedValue(inBrand),
       upsert: vi.fn(),
     },
   };
@@ -67,6 +92,9 @@ function setup(
   const accessService = {
     staffNotificationAccess: vi.fn().mockResolvedValue(who),
     userAccess: vi.fn().mockResolvedValue({
+      role: UserRole.USER,
+      permissions,
+      brandMemberships: [],
       locationMemberships: [
         { locationId: 'loc', brandId: 'brand' },
         { locationId: 'north', brandId: 'brand' },
@@ -82,15 +110,19 @@ function setup(
   const reader = {
     locationBrands: vi.fn().mockResolvedValue(new Map([['loc', 'brand']])),
   };
+  const links = new Map<string, unknown>();
   return {
     service: new StaffNotificationSettingsService(
       db as never,
       accessService as never,
       users as never,
       reader as never,
+      { liveLinks: vi.fn(async () => links) } as never,
     ),
+    links,
     db,
     tx,
+    other,
   };
 }
 
@@ -125,10 +157,30 @@ describe('StaffNotificationSettingsService', () => {
     const view = await service.view('pavel', 'loc');
     expect(view.canChooseScope).toBe(false);
     expect(view.topics).toEqual([
-      { topic: StaffNotificationTopic.SMS_SERVICE, inApp: true, email: true },
-      { topic: StaffNotificationTopic.SMS_BALANCE, inApp: true, email: true },
-      { topic: StaffNotificationTopic.LOW_STOCK, inApp: true, email: true },
-      { topic: StaffNotificationTopic.TRANSFERS, inApp: true, email: null },
+      {
+        topic: StaffNotificationTopic.SMS_SERVICE,
+        inApp: true,
+        email: true,
+        telegram: TG.has(StaffNotificationTopic.SMS_SERVICE),
+      },
+      {
+        topic: StaffNotificationTopic.SMS_BALANCE,
+        inApp: true,
+        email: true,
+        telegram: TG.has(StaffNotificationTopic.SMS_BALANCE),
+      },
+      {
+        topic: StaffNotificationTopic.LOW_STOCK,
+        inApp: true,
+        email: true,
+        telegram: TG.has(StaffNotificationTopic.LOW_STOCK),
+      },
+      {
+        topic: StaffNotificationTopic.TRANSFERS,
+        inApp: true,
+        email: null,
+        telegram: TG.has(StaffNotificationTopic.TRANSFERS),
+      },
     ]);
   });
 
@@ -158,6 +210,7 @@ describe('StaffNotificationSettingsService', () => {
       topic: StaffNotificationTopic.SUBSCRIPTION,
       inApp: false,
       email: null,
+      telegram: true,
     });
     expect(topic(StaffNotificationTopic.NEW)?.inApp).toBe(true);
   });
@@ -166,11 +219,14 @@ describe('StaffNotificationSettingsService', () => {
     const { service, tx } = setup(
       row({ email: [StaffNotificationTopic.LOW_STOCK] }),
     );
-    await service.save('olga', 'loc', StaffNotificationScope.OWN, [
-      { topic: StaffNotificationTopic.NEW, inApp: false, email: true },
-      // Not available to a master: ignored.
-      { topic: StaffNotificationTopic.LOW_STOCK, inApp: false, email: false },
-    ]);
+    await service.save('olga', 'loc', {
+      scope: StaffNotificationScope.OWN,
+      topics: [
+        { topic: StaffNotificationTopic.NEW, inApp: false, email: true },
+        // Not available to a master: ignored.
+        { topic: StaffNotificationTopic.LOW_STOCK, inApp: false, email: false },
+      ],
+    });
     const data = tx.staffNotificationSettings.upsert.mock.calls[0][0].update;
     expect(data.inApp).not.toContain(StaffNotificationTopic.NEW);
     expect(data.inApp).toContain(StaffNotificationTopic.LOW_STOCK);
@@ -180,25 +236,27 @@ describe('StaffNotificationSettingsService', () => {
   });
 
   it('a brand topic is saved to every location of the brand, other topics there stay', async () => {
-    const { service, tx } = setup(
+    const { service, tx, other } = setup(
       null,
       access({ bookings: 'ALL', owner: true }),
     );
-    tx.staffNotificationSettings.findUnique.mockResolvedValue(
-      row({
-        userId: 'irina',
-        locationId: 'north',
-        inApp: [
-          StaffNotificationTopic.NEW,
-          StaffNotificationTopic.SUBSCRIPTION,
-        ],
-        email: [StaffNotificationTopic.NEW],
-      }),
-    );
-    await service.save('irina', 'loc', StaffNotificationScope.ALL, [
-      { topic: StaffNotificationTopic.SUBSCRIPTION, inApp: false, email: null },
-      { topic: StaffNotificationTopic.CANCELLED, inApp: false, email: false },
-    ]);
+    other.saved = row({
+      userId: 'irina',
+      locationId: 'north',
+      inApp: [StaffNotificationTopic.NEW, StaffNotificationTopic.SUBSCRIPTION],
+      email: [StaffNotificationTopic.NEW],
+    });
+    await service.save('irina', 'loc', {
+      scope: StaffNotificationScope.ALL,
+      topics: [
+        {
+          topic: StaffNotificationTopic.SUBSCRIPTION,
+          inApp: false,
+          email: null,
+        },
+        { topic: StaffNotificationTopic.CANCELLED, inApp: false, email: false },
+      ],
+    });
     const calls = tx.staffNotificationSettings.upsert.mock.calls.map(
       ([call]) => call,
     );
@@ -221,9 +279,16 @@ describe('StaffNotificationSettingsService', () => {
       null,
       access({ bookings: 'ALL', owner: true }),
     );
-    await service.save('irina', 'loc', StaffNotificationScope.ALL, [
-      { topic: StaffNotificationTopic.SUBSCRIPTION, inApp: false, email: null },
-    ]);
+    await service.save('irina', 'loc', {
+      scope: StaffNotificationScope.ALL,
+      topics: [
+        {
+          topic: StaffNotificationTopic.SUBSCRIPTION,
+          inApp: false,
+          email: null,
+        },
+      ],
+    });
     const north = tx.staffNotificationSettings.upsert.mock.calls[1][0];
     expect(north.create.inApp).toContain(StaffNotificationTopic.NEW);
     expect(north.create.inApp).not.toContain(
@@ -234,7 +299,10 @@ describe('StaffNotificationSettingsService', () => {
   it('«Все записи филиала» needs booking read', async () => {
     const { service } = setup();
     await expect(
-      service.save('olga', 'loc', StaffNotificationScope.ALL, []),
+      service.save('olga', 'loc', {
+        scope: StaffNotificationScope.ALL,
+        topics: [],
+      }),
     ).rejects.toMatchObject({ status: 400 });
   });
 
@@ -260,12 +328,123 @@ describe('StaffNotificationSettingsService', () => {
     });
   });
 
+  it('a switch of a daily message keeps the scope and the topics saved by then', async () => {
+    const saved = row({ inApp: [StaffNotificationTopic.NEW] });
+    const { service, tx } = setup(saved, ownerMaster);
+    await service.save('irina', 'loc', { topics: [], daySummary: false });
+    expect(tx.$executeRaw).toHaveBeenCalledBefore(
+      tx.staffNotificationSettings.findUnique,
+    );
+    expect(
+      tx.staffNotificationSettings.upsert.mock.calls[0][0].update,
+    ).toMatchObject({
+      scope: StaffNotificationScope.OWN,
+      inApp: [StaffNotificationTopic.NEW],
+      tomorrowSchedule: true,
+      daySummary: false,
+    });
+  });
+
   it('someone who is not a master cannot save «Только мои», only the scope they have', async () => {
     const { service, tx } = setup(null, manager);
     await expect(
-      service.save('maria', 'loc', StaffNotificationScope.OWN, []),
+      service.save('maria', 'loc', {
+        scope: StaffNotificationScope.OWN,
+        topics: [],
+      }),
     ).rejects.toMatchObject({ status: 400 });
-    await service.save('maria', 'loc', StaffNotificationScope.ALL, []);
+    await service.save('maria', 'loc', {
+      scope: StaffNotificationScope.ALL,
+      topics: [],
+    });
     expect(tx.staffNotificationSettings.upsert).toHaveBeenCalled();
+  });
+
+  it('Telegram: connected or not, and the column of each topic', async () => {
+    const { service, links } = setup(
+      row({ telegram: [StaffNotificationTopic.CHANGED] }),
+    );
+    await expect(service.view('olga', 'loc')).resolves.toMatchObject({
+      telegramConnected: false,
+    });
+    links.set('olga', { linkId: 'link', userId: 'olga' });
+    const view = await service.view('olga', 'loc');
+    expect(view.telegramConnected).toBe(true);
+    expect(
+      view.topics.filter((item) => item.telegram).map((item) => item.topic),
+    ).toEqual([StaffNotificationTopic.CHANGED]);
+  });
+
+  it('the daily messages are offered to who can get them', async () => {
+    const mine = await setup().service.view('olga', 'loc');
+    expect(mine).toMatchObject({ tomorrowSchedule: true, daySummary: null });
+    const owner = await setup(null, manager, [], {
+      [`${PermissionScope.LOCATION}:loc`]: {
+        [Claim.ANALYTICS_LOCATION]: PermissionAccess.READ,
+      },
+    }).service.view('maria', 'loc');
+    expect(owner).toMatchObject({ tomorrowSchedule: null, daySummary: true });
+  });
+
+  it.each([
+    ['without the Telegram fields', {}],
+    ['with null for Telegram', { telegram: null }],
+  ])('a save %s keeps the saved values', async (_name, fields) => {
+    const { service, tx } = setup(
+      row({
+        telegram: [StaffNotificationTopic.CHANGED],
+        tomorrowSchedule: false,
+      }),
+    );
+    await service.save('olga', 'loc', {
+      scope: StaffNotificationScope.OWN,
+      topics: [StaffNotificationTopic.NEW, StaffNotificationTopic.CHANGED].map(
+        (topic) => ({ topic, inApp: false, email: true, ...fields }),
+      ),
+    });
+    expect(
+      tx.staffNotificationSettings.upsert.mock.calls[0][0].update,
+    ).toMatchObject({
+      telegram: [StaffNotificationTopic.CHANGED],
+      tomorrowSchedule: false,
+      daySummary: true,
+    });
+  });
+
+  it('Telegram of a brand topic goes to every location of the brand', async () => {
+    const { service, tx } = setup(
+      null,
+      access({ bookings: 'ALL', owner: true }),
+    );
+    await service.save('irina', 'loc', {
+      scope: StaffNotificationScope.ALL,
+      topics: [
+        {
+          topic: StaffNotificationTopic.SUBSCRIPTION,
+          inApp: true,
+          email: null,
+          telegram: false,
+        },
+      ],
+    });
+    const north = tx.staffNotificationSettings.upsert.mock.calls[1][0];
+    expect(north.create.telegram).not.toContain(
+      StaffNotificationTopic.SUBSCRIPTION,
+    );
+  });
+
+  it('the defaults of someone without a row are those of the database', () => {
+    const schema = readFileSync('src/database/schema.prisma', 'utf8');
+    const [, model] = schema.split('model StaffNotificationSettings {');
+    const ofField = (name: string) =>
+      model
+        .split('\n')
+        .find((line) => line.trim().startsWith(`${name} `))!
+        .split('@default(')[1]
+        .trim();
+    const defaults = staffNotificationPreferences(null, manager);
+    expect(ofField('telegram')).toBe(`[${defaults.telegram.join(', ')}])`);
+    expect(ofField('tomorrowSchedule')).toBe(`${defaults.tomorrowSchedule})`);
+    expect(ofField('daySummary')).toBe(`${defaults.daySummary})`);
   });
 });

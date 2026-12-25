@@ -61,4 +61,18 @@ export class UpdateBillingPlanDto {
   @Min(1)
   @Max(100000)
   locationLimit?: number | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    minimum: 1,
+    description:
+      'Requests to the AI of the team a month; null: 300, or 3000 for CUSTOM',
+  })
+  @ValidateIf((_, value) => value !== undefined && value !== null)
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  aiMonthlyRequests?: number | null;
 }

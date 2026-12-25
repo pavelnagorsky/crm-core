@@ -5,4 +5,7 @@ export interface StaffNotificationPreferences {
   scope: StaffNotificationScope;
   inApp: StaffNotificationTopic[];
   email: StaffNotificationTopic[];
+  telegram: StaffNotificationTopic[];
+  tomorrowSchedule: boolean;
+  daySummary: boolean;
 }

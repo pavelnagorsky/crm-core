@@ -81,28 +81,41 @@ export class JobQueueService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
-   * Puts every job of the watched dead-letter queues back into its queue with the same data, on
-   * start and every hour with the domain event dead letters. Returns how many went back.
+   * Puts every job of the watched dead-letter queues back into its queue with the same data and
+   * singleton key (pg-boss keeps the key of the source job on the dead letter), on start and every
+   * hour with the domain event dead letters. Returns how many went back.
    */
   async replayDeadLetters(): Promise<number> {
     if (!this.isReady) return 0;
     let replayed = 0;
     for (const [deadLetter, queue] of this.deadLetters) {
       // Read first, then move: a page cursor must name a job that still exists.
-      const jobs: { id: string; data: object }[] = [];
-      for (;;) {
-        const page = await this.boss.findJobs<object>(deadLetter, {
-          queued: true,
-          limit: DEAD_LETTER_PAGE,
-          ...(jobs.length ? { after: jobs[jobs.length - 1].id } : {}),
-        });
-        jobs.push(...page);
-        if (page.length < DEAD_LETTER_PAGE) break;
+      const jobs: { id: string; data: object; singletonKey: string | null }[] =
+        [];
+      try {
+        for (;;) {
+          const page = await this.boss.findJobs<object>(deadLetter, {
+            queued: true,
+            limit: DEAD_LETTER_PAGE,
+            ...(jobs.length ? { after: jobs[jobs.length - 1].id } : {}),
+          });
+          jobs.push(...page);
+          if (page.length < DEAD_LETTER_PAGE) break;
+        }
+      } catch (error) {
+        // A queue of a new feature may not exist yet on the first start: the others go on.
+        this.logger.warn(
+          `dead letters not read: queue=${queue} error=${error instanceof Error ? error.message : String(error)}`,
+        );
       }
       let sent = 0;
       for (const job of jobs) {
         try {
-          await this.boss.send(queue, job.data);
+          if (job.singletonKey)
+            await this.boss.send(queue, job.data, {
+              singletonKey: job.singletonKey,
+            });
+          else await this.boss.send(queue, job.data);
         } catch (error) {
           // Stays in the dead-letter queue for the next run.
           this.logger.warn(

@@ -186,9 +186,22 @@ bookings. План: [companies-groups-tech](../companies-groups-tech.md), кон
 
 Иерархия модулей и восстановление SQL view: [services-catalog.md](./services-catalog.md).
 
-## ИИ-агенты (MCP)
+## Telegram-бот команды
 
-Модули-каналы поверх доменов: `mcp` -> `assistant-tools`, `oauth-server` (фасад). Доменные модули их не импортируют,
+`TelegramModule` не знает, как получаются уведомления, карточки записей и ответы ИИ: владельцы регистрируют сборщик, а он
+показывает готовое и остаток запросов к ИИ. Контракт с ботом -
+[telegram-bot-api.md](../telegram-bot-api.md).
+
+| Компонент | Ответственность |
+| --- | --- |
+| [TelegramCardsService](../../src/modules/telegram/services/telegram-cards.service.ts) | Единственный экспорт: живые связи людей, регистрация сборщиков, создание карточек с задачами в одной транзакции, перерисовка карточек записи, своя карточка. |
+| TelegramConnectService / TelegramLinksService | Подключение по одноразовой ссылке (блокировки: человек, потом Telegram), замена, отключение, текущий бизнес. Связь мертва после сброса пароля. Администратор платформы выбирает любой бизнес. |
+| TelegramSessionService | Всё для одного обновления бота: токен на 10 минут, бизнесы, филиалы и права. Причина закрытия - `BillingFacade.closedReason`. |
+| TelegramCardQueueService / TelegramCardSender / TelegramOutboxClient | Очередь `telegram-card` (одна задача на карточку одновременно), решение отправить, исправить или закрыть, вызов бота. |
+
+## ИИ: агенты (MCP) и диалог в Telegram
+
+Модули-каналы поверх доменов: `mcp` -> `assistant-tools`, `oauth-server` (фасад); `assistant-chat` -> `assistant-tools`, `ai-allowance`, `telegram`. Доменные модули их не импортируют,
 это проверяет правило `no-restricted-imports` в `.oxlintrc.json`. API - [mcp-api.md](../mcp-api.md).
 
 | Компонент | Ответственность |
@@ -201,3 +214,10 @@ bookings. План: [companies-groups-tech](../companies-groups-tech.md), кон
 | McpAuthGuard / McpContextService | `mcp`: токен MCP (свой секрет, `aud` и `iss` = `MCP_PUBLIC_URL`), живые права человека, урезанные по подключению; остановленный бренд (`BillingFacade.isBrandBlocked`). |
 | McpProtocolService | `mcp`: протокол на SDK без сессий, `tools/list` и `tools/call` через `ToolExecutor`. |
 | ToolExecutor / ToolRateLimiter | `assistant-tools`: видимость, вход, права, лимиты (чтение - в минуту и в сутки; изменения - 100 в сутки на подключение, из них 30 отмен и переносов), журнал. Инструменты-действия (`tools/actions`) пишут через входы доменов с теми же правилами, что кабинет: `BookingCommands.createManualOutcome`, `BookingsFacade` (перенос, статус, отмена), `CalendarFacade`, `ReviewsFacade.saveFirstReply`; читают через `CalendarViewFacade`, `StaffService`, `ClientNotificationsFacade`. [assistant-tools.md](../assistant-tools.md). |
+| AssistantAskService / AssistantRequestsService | `assistant-chat`: вопрос (слова, право, расход, задание в очередь одной транзакцией) и его жизнь дальше: взят, отвечен, остановлен, брошен. Конец пишется один раз, вопрос без ответа возвращается в лимит. |
+| AssistantWorkerService / AssistantDialogService | `assistant-chat`: очередь вопросов; шаги модели и инструменты с правами человека. Поставщик ИИ - за `AiModel` (`OpenAiChatModel`), телефоны и почта модели не показываются (`hideContacts`). |
+| AssistantActionsService | `assistant-chat`: действие, которое ИИ предложил, и нажатия под ним. Выполняется один раз с правами на момент нажатия. |
+| AiAllowanceService / AiSettings | `ai-allowance`: вход ко всем функциям ИИ: можно ли, сколько осталось, взять запрос и вернуть. Администратор Klendo не считается. |
+| AiSpendingService / AiSpendingReportService | `ai-allowance`: сколько стоил ИИ, пауза функции на дневном потолке (событие `ai.paused`), отчёт для Админки. |
+| AiNoticesService | `ai-allowance`: предупреждения владельцу, что запросы к ИИ кончаются, каждое один раз. Событие `ai.notice-due` слушают `staff-notifications` и письма (`AiNoticeMailSubscriber`). |
+| AssistantUsageService | `assistant-chat`: расход запросов бизнеса по людям. |

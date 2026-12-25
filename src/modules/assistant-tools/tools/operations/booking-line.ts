@@ -2,14 +2,11 @@ import { BookingWithItems } from '../../../bookings/interfaces/booking-with-item
 import { labelOf } from '../../../../shared/i18n/label-of.js';
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { clientText } from '../../format/client-text.js';
-import { dayText, timeText } from '../../format/date-text.js';
+import { dayText, timeText } from '../../../../shared/time/date-text.js';
 import { idTail } from '../../format/id-tail.js';
+import { namesText } from '../../format/names-text.js';
 import { moneyText } from '../../format/money-text.js';
 import { BookingLineScope } from './interfaces/booking-line-scope.interface.js';
-
-function unique(values: readonly string[]): string[] {
-  return [...new Set(values)];
-}
 
 /**
  * «15:00-16:00 Анна Ковалёва; стрижка, укладка; Мария; Подтверждена; 45,00 BYN [booking_id=... version=4
@@ -32,8 +29,8 @@ export function bookingLine(
   );
   const parts = [
     `${when} ${client}`,
-    unique(booking.items.map((item) => item.serviceTitle)).join(', '),
-    unique(booking.items.map((item) => item.staffName)).join(', '),
+    namesText(booking.items.map((item) => item.serviceTitle)),
+    namesText(booking.items.map((item) => item.staffName)),
     labelOf(statuses, booking.status),
     moneyText(total, currency),
   ];

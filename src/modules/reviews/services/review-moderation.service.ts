@@ -289,6 +289,15 @@ export class ReviewModerationService {
     );
   }
 
+  async findUnanswered(
+    locationId: string,
+    id: string,
+  ): Promise<ReviewWithStaff> {
+    const review = await this.findOwned(locationId, id);
+    if (review.replyText != null) throw this.alreadyReplied();
+    return review;
+  }
+
   private async findOwned(
     locationId: string,
     id: string,

@@ -28,10 +28,16 @@ export class SubscriptionEventDto {
   @ApiProperty({ type: String, format: 'date-time' })
   createdAt: Date;
 
-  /** Owner view: the admin note stays with the platform. */
+  /**
+   * Owner view: the admin note and the reason stay with the platform, the admin forms promise it.
+   * The reason of a suspension reaches the owner through the subscription itself.
+   */
   static fromEntity(event: SubscriptionEvent): SubscriptionEventDto {
-    const { adminNote: _adminNote, ...payload } =
-      SubscriptionEventDto.payload(event);
+    const {
+      adminNote: _adminNote,
+      reason: _reason,
+      ...payload
+    } = SubscriptionEventDto.payload(event);
     return SubscriptionEventDto.build(
       new SubscriptionEventDto(),
       event,

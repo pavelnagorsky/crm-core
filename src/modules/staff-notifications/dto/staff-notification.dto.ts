@@ -2,7 +2,9 @@ import { ApiExtraModels, ApiProperty, getSchemaPath } from '@nestjs/swagger';
 import { StaffNotification, StaffNotificationKind } from '@prisma/client';
 import { StaffNotificationLinkType } from '../enums/staff-notification-link-type.enum.js';
 import type { StaffNotificationData } from '../interfaces/staff-notification-data.type.js';
+import type { TelegramCardText } from '../../telegram/interfaces/telegram-card-text.interface.js';
 import type { StaffNotificationLink } from '../interfaces/staff-notification-link.type.js';
+import { StaffNotificationAiDataDto } from './staff-notification-ai-data.dto.js';
 import { StaffNotificationBillingLinkDto } from './staff-notification-billing-link.dto.js';
 import { StaffNotificationBookingDataDto } from './staff-notification-booking-data.dto.js';
 import { StaffNotificationBookingLinkDto } from './staff-notification-booking-link.dto.js';
@@ -25,12 +27,13 @@ import { StaffNotificationSmsServiceDataDto } from './staff-notification-sms-ser
 import { StaffNotificationStaffScheduleLinkDto } from './staff-notification-staff-schedule-link.dto.js';
 import { StaffNotificationSubscriptionDataDto } from './staff-notification-subscription-data.dto.js';
 import { StaffNotificationTeamMemberLinkDto } from './staff-notification-team-member-link.dto.js';
+import { StaffNotificationTextDto } from './staff-notification-text.dto.js';
 import { StaffNotificationTransferDataDto } from './staff-notification-transfer-data.dto.js';
 import { StaffNotificationRequestsUnansweredDataDto } from './staff-notification-requests-unanswered-data.dto.js';
 
 const BOOKING_DATA = getSchemaPath(StaffNotificationBookingDataDto);
 
-/** A row of the bell feed; the front builds the text from `kind`, `byClient` and `data`. */
+/** A row of the bell feed: `text` has the ready words, `data` what they were made from. */
 @ApiExtraModels(
   StaffNotificationBookingDataDto,
   StaffNotificationReviewDataDto,
@@ -38,6 +41,7 @@ const BOOKING_DATA = getSchemaPath(StaffNotificationBookingDataDto);
   StaffNotificationSmsServiceDataDto,
   StaffNotificationLowStockDataDto,
   StaffNotificationSubscriptionDataDto,
+  StaffNotificationAiDataDto,
   StaffNotificationRequestsUnansweredDataDto,
   StaffNotificationScheduleEndingDataDto,
   StaffNotificationSmsBalanceDataDto,
@@ -147,6 +151,7 @@ export class StaffNotificationDto {
       { $ref: getSchemaPath(StaffNotificationSmsServiceDataDto) },
       { $ref: getSchemaPath(StaffNotificationLowStockDataDto) },
       { $ref: getSchemaPath(StaffNotificationSubscriptionDataDto) },
+      { $ref: getSchemaPath(StaffNotificationAiDataDto) },
       { $ref: getSchemaPath(StaffNotificationRequestsUnansweredDataDto) },
       { $ref: getSchemaPath(StaffNotificationScheduleEndingDataDto) },
       { $ref: getSchemaPath(StaffNotificationSmsBalanceDataDto) },
@@ -180,6 +185,9 @@ export class StaffNotificationDto {
         [StaffNotificationKind.SUBSCRIPTION_NOTICE]: getSchemaPath(
           StaffNotificationSubscriptionDataDto,
         ),
+        [StaffNotificationKind.AI_NOTICE]: getSchemaPath(
+          StaffNotificationAiDataDto,
+        ),
         [StaffNotificationKind.REQUESTS_UNANSWERED]: getSchemaPath(
           StaffNotificationRequestsUnansweredDataDto,
         ),
@@ -209,6 +217,9 @@ export class StaffNotificationDto {
   })
   data: StaffNotificationData;
 
+  @ApiProperty({ type: () => StaffNotificationTextDto })
+  text: StaffNotificationTextDto;
+
   @ApiProperty({ type: String, format: 'date-time' })
   deliveredAt: string;
 
@@ -216,7 +227,10 @@ export class StaffNotificationDto {
   readAt: string | null;
 
   /** Rows of the feed are delivered: they have a kind and data. */
-  static fromEntity(row: StaffNotification): StaffNotificationDto {
+  static fromEntity(
+    row: StaffNotification,
+    text: TelegramCardText,
+  ): StaffNotificationDto {
     return {
       id: row.id,
       kind: row.kind!,
@@ -224,6 +238,7 @@ export class StaffNotificationDto {
       locationId: row.locationId,
       link: row.link as unknown as StaffNotificationLink,
       data: row.payload as unknown as StaffNotificationData,
+      text,
       deliveredAt: row.deliveredAt!.toISOString(),
       readAt: row.readAt?.toISOString() ?? null,
     };

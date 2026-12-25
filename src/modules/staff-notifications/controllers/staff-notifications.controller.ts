@@ -34,6 +34,7 @@ import { StaffNotificationUnreadDto } from '../dto/staff-notification-unread.dto
 import { UpdateStaffNotificationSettingsDto } from '../dto/update-staff-notification-settings.dto.js';
 import { StaffNotificationFeedService } from '../services/staff-notification-feed.service.js';
 import { StaffNotificationSettingsService } from '../services/staff-notification-settings.service.js';
+import { StaffNotificationTextService } from '../services/staff-notification-text.service.js';
 
 /** The bell of the cabinet and the «Мои» tab of the «Уведомления» section. */
 @ApiTags('Staff notifications')
@@ -42,6 +43,7 @@ export class StaffNotificationsController {
   constructor(
     private readonly feed: StaffNotificationFeedService,
     private readonly settings: StaffNotificationSettingsService,
+    private readonly texts: StaffNotificationTextService,
   ) {}
 
   @ApiOperation({
@@ -59,9 +61,16 @@ export class StaffNotificationsController {
     @TokenPayload() token: TokenPayloadDto,
   ): Promise<BaseResponseDto<StaffNotificationListDto>> {
     assertLocationAccess(token, locationId);
+    const page = await this.feed.page(
+      token.sub,
+      locationId,
+      dto.cursor,
+      dto.limit,
+    );
     return BaseResponseDto.success(
       StaffNotificationListDto.fromPage(
-        await this.feed.page(token.sub, locationId, dto.cursor, dto.limit),
+        page,
+        await this.texts.ofFeed(locationId, page.items),
       ),
     );
   }
@@ -164,7 +173,7 @@ export class StaffNotificationsController {
     assertLocationAccess(token, locationId);
     return BaseResponseDto.success(
       StaffNotificationSettingsDto.fromView(
-        await this.settings.save(token.sub, locationId, dto.scope, dto.topics),
+        await this.settings.save(token.sub, locationId, dto),
       ),
     );
   }

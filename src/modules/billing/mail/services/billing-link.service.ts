@@ -24,6 +24,10 @@ export class BillingLinkService {
     return url.toString();
   }
 
+  adminSettings(): string {
+    return new URL('/admin/billing/settings', this.domain).toString();
+  }
+
   adminSubscription(brandId: string): string {
     return new URL(
       `/admin/billing/subscriptions/${brandId}`,

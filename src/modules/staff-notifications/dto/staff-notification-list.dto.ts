@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { TelegramCardText } from '../../telegram/interfaces/telegram-card-text.interface.js';
 import { StaffNotificationPage } from '../interfaces/staff-notification-page.interface.js';
 import { StaffNotificationDto } from './staff-notification.dto.js';
 
@@ -13,9 +14,15 @@ export class StaffNotificationListDto {
   })
   nextCursor: string | null;
 
-  static fromPage(page: StaffNotificationPage): StaffNotificationListDto {
+  /** `texts` by row id. */
+  static fromPage(
+    page: StaffNotificationPage,
+    texts: ReadonlyMap<string, TelegramCardText>,
+  ): StaffNotificationListDto {
     return {
-      items: page.items.map(StaffNotificationDto.fromEntity),
+      items: page.items.map((row) =>
+        StaffNotificationDto.fromEntity(row, texts.get(row.id)!),
+      ),
       nextCursor: page.nextCursor,
     };
   }

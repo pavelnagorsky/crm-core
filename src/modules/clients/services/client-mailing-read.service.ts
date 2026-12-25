@@ -92,12 +92,13 @@ export class ClientMailingReadService {
             }
           : {}),
       },
-      select: { clientId: true, lastVisitLocationId: true },
+      select: { clientId: true, lastVisitLocationId: true, lastVisitAt: true },
       orderBy: { clientId: 'asc' },
     });
     return rows.map((row) => ({
       clientId: row.clientId,
       lastVisitLocationId: row.lastVisitLocationId!,
+      lastVisitAt: row.lastVisitAt!,
     }));
   }
 

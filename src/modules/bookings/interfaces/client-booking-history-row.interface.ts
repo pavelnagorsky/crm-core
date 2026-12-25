@@ -5,6 +5,7 @@ import { BookingStatus } from '../enums/booking-status.enum.js';
 /** A booking of a client in the history list. */
 export interface ClientBookingHistoryRow {
   id: string;
+  version: number;
   locationId: string;
   currency: string;
   startAt: Date;

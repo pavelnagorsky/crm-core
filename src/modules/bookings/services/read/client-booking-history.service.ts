@@ -140,6 +140,7 @@ export class ClientBookingHistoryService {
       const summary = summaries.get(booking.id);
       return {
         id: booking.id,
+        version: booking.version,
         locationId: booking.locationId,
         currency: row.currency,
         startAt: booking.startAt,

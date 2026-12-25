@@ -9,7 +9,7 @@ import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
 import { ToolPeriod } from '../../enums/tool-period.enum.js';
-import { dayText, periodText } from '../../format/date-text.js';
+import { dayText, periodText } from '../../../../shared/time/date-text.js';
 import { idTail } from '../../format/id-tail.js';
 import { moneyText } from '../../format/money-text.js';
 import { resolvePeriod } from '../../format/resolve-period.js';

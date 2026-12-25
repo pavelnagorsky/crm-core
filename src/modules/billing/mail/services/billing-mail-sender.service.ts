@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { IMailerConfig } from '../../../../config/interfaces/mailer-config.interface.js';
 import { AccessService } from '../../../access/services/access.service.js';
 import { SubscriptionEmailData } from '../../../notifications/interfaces/subscription-email-data.interface.js';
 import { UserService } from '../../../user/services/user.service.js';
@@ -9,10 +11,21 @@ import { SubscriptionNotificationFactory } from '../../interfaces/subscription-n
 /** Who gets billing emails and what each of them gets: one notification per recipient. */
 @Injectable()
 export class BillingMailSender {
+  private readonly supportEmail: string;
+
   constructor(
     private readonly accessService: AccessService,
     private readonly users: UserService,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.supportEmail =
+      config.getOrThrow<IMailerConfig>('emailConfig').supportEmail;
+  }
+
+  /** Klendo itself: the support mailbox. */
+  admins(): MailRecipient[] {
+    return [{ email: this.supportEmail, firstName: null }];
+  }
 
   /** Owners with a confirmed email, at the moment of sending (plan section 9.3). */
   async owners(brandId: string): Promise<MailRecipient[]> {

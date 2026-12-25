@@ -1,19 +1,14 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { SubscriptionPaymentProvider } from '@prisma/client';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
-  IsEmail,
-  IsEnum,
   IsInt,
-  IsString,
+  IsOptional,
   Matches,
   Max,
-  MaxLength,
   Min,
-  ValidateIf,
 } from 'class-validator';
 import regularExpressions from '../../../shared/regular-expressions.js';
 import { TrimString } from '../../../shared/transforms/trim-string.transform.js';
@@ -53,14 +48,6 @@ export class UpdateBillingSettingsDto {
   @Max(60, { each: true })
   reminderDaysBefore: number[];
 
-  @ApiProperty({
-    enum: SubscriptionPaymentProvider,
-    enumName: 'SubscriptionPaymentProvider',
-    description: 'Provider of owner requests; must be owner-initiated',
-  })
-  @IsEnum(SubscriptionPaymentProvider)
-  paymentProvider: SubscriptionPaymentProvider;
-
   @ApiProperty({ minimum: 1, maximum: 90, example: 14 })
   @Type(() => Number)
   @IsInt()
@@ -81,32 +68,22 @@ export class UpdateBillingSettingsDto {
   pendingRequestGraceDays: number;
 
   @ApiProperty({
-    type: String,
-    nullable: true,
-    maxLength: 5000,
-    description: 'Text the owner sees after an offline request',
-  })
-  @TrimString()
-  @ValidateIf((_, value) => value !== null)
-  @IsString()
-  @MaxLength(5000)
-  offlinePaymentInstructions: string | null;
-
-  @ApiProperty({
-    type: String,
-    nullable: true,
-    maxLength: 254,
-    description: 'Where new requests are announced',
-  })
-  @TrimString()
-  @ValidateIf((_, value) => value !== null)
-  @IsEmail()
-  @MaxLength(254)
-  adminNotifyEmail: string | null;
-
-  @ApiProperty({
     description: 'Turns on limits and the block after grace days',
   })
   @IsBoolean()
   enforcementEnabled: boolean;
+
+  @ApiPropertyOptional({
+    minimum: 0,
+    maximum: 1000,
+    example: 10,
+    description:
+      'US dollars a day the model may cost in each feature of the AI; over it the feature pauses until midnight, 0 pauses it now. Left out: stays',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  aiDailySpendingLimit?: number;
 }

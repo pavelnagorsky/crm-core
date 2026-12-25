@@ -7,6 +7,7 @@ import {
 import { DatabaseService } from '../../../database/database.service.js';
 import { AuditEntity } from '../../audit/enums/audit-entity.enum.js';
 import { withSubjectLock } from '../../domain-events/with-subject-lock.js';
+import { BOOKING_CARD_KINDS } from '../rules/staff-notice-card.rules.js';
 import { StaffNotificationAddressed } from '../interfaces/staff-notification-addressed.interface.js';
 import { StaffNoticeBaseline } from '../interfaces/staff-notice-baseline.interface.js';
 import { StaffNotificationCursor } from '../interfaces/staff-notification-cursor.interface.js';
@@ -33,8 +34,8 @@ export class StaffNotificationService {
   }
 
   /**
-   * Rows of one event, one per recipient with what they read. A redelivered event finds its rows
-   * (sourceEventId, userId, kind) and creates nothing: only the rows created now are returned.
+   * Rows of one event, one per recipient with what they read. Only the rows created now are returned: a person has one
+   * row of an event and a kind.
    */
   createRows(
     place: StaffNotificationPlace,
@@ -59,19 +60,6 @@ export class StaffNotificationService {
       })),
       skipDuplicates: true,
     });
-  }
-
-  /** People who already have a row of the event: it was delivered to this subscriber before. */
-  async usersWithSource(
-    sourceEventId: string,
-    userIds: string[],
-    tx: Db,
-  ): Promise<Set<string>> {
-    const rows = await tx.staffNotification.findMany({
-      where: { sourceEventId, userId: { in: userIds } },
-      select: { userId: true },
-    });
-    return new Set(rows.map((row) => row.userId));
   }
 
   /** Undelivered colleague-change rows of the booking, one per person at most. */
@@ -283,6 +271,28 @@ export class StaffNotificationService {
     });
     if (count) return true;
     return (await this.db.staffNotification.count({ where })) > 0;
+  }
+
+  /**
+   * The person acted on the booking at `at`: what they had been told about it by then is read. What was told later
+   * stays, so the order of the events does not matter.
+   */
+  async markBookingRead(
+    userId: string,
+    bookingId: string,
+    at: Date,
+    tx: Db,
+  ): Promise<void> {
+    await tx.staffNotification.updateMany({
+      where: {
+        userId,
+        bookingId,
+        kind: { in: BOOKING_CARD_KINDS },
+        deliveredAt: { not: null, lte: at },
+        readAt: null,
+      },
+      data: { readAt: at },
+    });
   }
 
   /** Brand rows are read once: reading them in one location reads them in all. */

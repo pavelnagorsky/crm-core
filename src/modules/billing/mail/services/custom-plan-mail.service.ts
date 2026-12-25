@@ -5,7 +5,6 @@ import { BrandService } from '../../../brand/services/brand.service.js';
 import { AdminCustomPlanRequestedNotification } from '../../../notifications/messages/admin-custom-plan-requested.notification.js';
 import { UserService } from '../../../user/services/user.service.js';
 import { BillingEmail } from '../../interfaces/billing-email.type.js';
-import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 import { BillingUsageService } from '../../usage/services/billing-usage.service.js';
 import { BillingEmailFormat } from '../billing-email-format.js';
 import { BillingLinkService } from './billing-link.service.js';
@@ -14,13 +13,12 @@ import { BillingMailSender } from './billing-mail-sender.service.js';
 /** Variant of the admin email when the brand needs «Сеть» and has not asked yet. */
 const NEEDED_VARIANT = 'NEEDED';
 
-/** Emails to the platform admin address about the «Сеть» plan. */
+/** Emails to Klendo about the «Сеть» plan. */
 @Injectable()
 export class CustomPlanMailService {
   constructor(
     private readonly sender: BillingMailSender,
     private readonly links: BillingLinkService,
-    private readonly settings: BillingSettingsService,
     private readonly brands: BrandService,
     private readonly users: UserService,
     private readonly usage: BillingUsageService,
@@ -47,19 +45,18 @@ export class CustomPlanMailService {
     extra: { variant?: string; comment?: string | null },
   ): Promise<BillingEmail[]> {
     const brandId = subscription.brandId;
-    const [settings, brandName, usage, ownerId] = await Promise.all([
-      this.settings.get(),
+    const [brandName, usage, ownerId] = await Promise.all([
       this.brands.findName(brandId),
       this.usage.usage(brandId),
       ownerUserId ?? this.firstOwnerId(brandId),
     ]);
-    if (!settings.adminNotifyEmail || !brandName) return [];
+    if (!brandName) return [];
     const owner = ownerId ? await this.users.findById(ownerId) : null;
     const ownerName = [owner?.firstName, owner?.lastName]
       .filter(Boolean)
       .join(' ');
     return this.sender.build(
-      [{ email: settings.adminNotifyEmail, firstName: null }],
+      this.sender.admins(),
       {
         brandId,
         brandName,

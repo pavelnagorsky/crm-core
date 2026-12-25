@@ -7,7 +7,7 @@ import { ErrorCode } from '../../../../shared/validation/error-codes.enum.js';
 import { moneyText } from '../../format/money-text.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
-import { toolError } from '../../utils/tool-result.js';
+import { toolRefusal } from '../../utils/tool-result.js';
 import { FreeStarts } from './free-starts.js';
 
 type Recount = ReturnType<typeof recountedServices>;
@@ -72,9 +72,10 @@ export class CreateBookingRefusals {
     const staff = swapped.length
       ? ` Сотрудник другой: ${swapped.map((item) => `${item.serviceTitle} - ${item.staffName}`).join(', ')}.`
       : '';
-    return toolError(
-      `Цена изменилась: ${was}сейчас ${moneyText(recount.total, location.currency)}.${staff} Запись не создана. Скажите клиенту новую цену${staff ? ' и сотрудника' : ''} и, если подходит, повторите с expected_total=${recount.total} staff_ids=${this.staffIds(recount)}.`,
+    return toolRefusal(
+      `Цена изменилась: ${was}сейчас ${moneyText(recount.total, location.currency)}.${staff}`,
       ErrorCode.PRICE_CHANGED.code,
+      `Скажите клиенту новую цену${staff ? ' и сотрудника' : ''} и, если подходит, повторите с expected_total=${recount.total} staff_ids=${this.staffIds(recount)}.`,
     );
   }
 
@@ -82,9 +83,10 @@ export class CreateBookingRefusals {
     const team = recount.items
       .map((item) => `${item.serviceTitle} - ${item.staffName}`)
       .join(', ');
-    return toolError(
-      `Сотрудник, которого вы видели, уже занят в это время. Свободны: ${team}, цена ${moneyText(recount.total, location.currency)}. Запись не создана. Если клиенту подходит, повторите с staff_ids=${this.staffIds(recount)} expected_total=${recount.total}.`,
+    return toolRefusal(
+      `Сотрудник, которого вы видели, уже занят в это время. Свободны: ${team}, цена ${moneyText(recount.total, location.currency)}.`,
       ErrorCode.BOOKING_STAFF_CHANGED.code,
+      `Если клиенту подходит, повторите с staff_ids=${this.staffIds(recount)} expected_total=${recount.total}.`,
     );
   }
 
@@ -94,10 +96,10 @@ export class CreateBookingRefusals {
     location: Location,
     ctx: ToolRunContext,
   ): Promise<ToolResult> {
-    const [day, time] = input.start_at!.split('T');
+    const time = input.start_at!.split('T')[1];
     const starts = await this.freeStarts.around(
       location,
-      day,
+      input.start_at!,
       { serviceIds: input.service_ids },
       await this.access.readStaffId(ctx.user, location.id),
       ctx.now,
@@ -106,9 +108,10 @@ export class CreateBookingRefusals {
       code === ErrorCode.BOOKING_NO_STAFF_AVAILABLE.code
         ? `В ${time} нет свободного сотрудника для этих услуг.`
         : `${time} уже занято.`;
-    return toolError(
-      `${reason} Запись не создана. ${this.freeStarts.text(starts)} Сотрудника и цену для записи даст find_free_slots.`,
+    return toolRefusal(
+      `${reason} ${this.freeStarts.text(starts)}`,
       code,
+      'Сотрудника и цену для записи даст find_free_slots.',
     );
   }
 

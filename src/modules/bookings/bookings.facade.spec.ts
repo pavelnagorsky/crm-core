@@ -75,6 +75,7 @@ import { BookingLifecycleService } from './services/write/booking-lifecycle.serv
 import { BookingMutationService } from './services/write/booking-mutation.service.js';
 import { BookingClientLinkService } from './services/write/booking-client-link.service.js';
 import { GroupSeatsService } from './services/write/group-seats.service.js';
+import { SessionSeatsReader } from './services/read/session-seats.service.js';
 import { VisitGuards } from './services/write/visit-guards.service.js';
 import { ClientsService } from '../clients/services/clients.service.js';
 import { BookingRescheduleService } from './services/write/booking-reschedule.service.js';
@@ -228,6 +229,7 @@ describe('BookingLifecycleService.completeElapsed', () => {
         },
         BookingLifecycleService,
         { provide: GroupSeatsService, useValue: {} },
+        { provide: SessionSeatsReader, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -433,6 +435,7 @@ describe('BookingsFacade.updateStatus transactionality', () => {
         },
         BookingLifecycleService,
         { provide: GroupSeatsService, useValue: {} },
+        { provide: SessionSeatsReader, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -564,6 +567,7 @@ describe('BookingsFacade.search', () => {
         },
         BookingLifecycleService,
         { provide: GroupSeatsService, useValue: {} },
+        { provide: SessionSeatsReader, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -1251,6 +1255,7 @@ describe('BookingsFacade catalog selection', () => {
         },
         BookingLifecycleService,
         { provide: GroupSeatsService, useValue: {} },
+        { provide: SessionSeatsReader, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -1587,6 +1592,7 @@ describe('BookingsFacade.update details and item prices', () => {
         },
         BookingLifecycleService,
         { provide: GroupSeatsService, useValue: {} },
+        { provide: SessionSeatsReader, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -2216,6 +2222,7 @@ describe('BookingsFacade.update manual interval', () => {
         },
         BookingLifecycleService,
         { provide: GroupSeatsService, useValue: {} },
+        { provide: SessionSeatsReader, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -2580,6 +2587,7 @@ describe('BookingsFacade.addProduct', () => {
         },
         BookingLifecycleService,
         { provide: GroupSeatsService, useValue: {} },
+        { provide: SessionSeatsReader, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,
@@ -2741,6 +2749,7 @@ describe('BookingsFacade.cancel draft product cleanup', () => {
         },
         BookingLifecycleService,
         { provide: GroupSeatsService, useValue: {} },
+        { provide: SessionSeatsReader, useValue: {} },
         { provide: PaymentsFacade, useValue: { paidAmount: vi.fn() } },
         BookingWriteLockService,
         BookingEventsService,

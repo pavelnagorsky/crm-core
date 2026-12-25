@@ -72,7 +72,7 @@ export class BillingMailSubscriber {
     await this.queue(message, emails, `notice ${data.kind}`);
   }
 
-  /** The owner asked to pay: instructions to the owners, the request to the admin address. */
+  /** The owner asked to pay: a confirmation to the owners, the request to the admin address. */
   @OnDomainEvent(SubscriptionPaymentRequested)
   async onPaymentRequested(
     message: DomainEventMessage<PaymentRequested>,

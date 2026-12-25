@@ -54,7 +54,7 @@ export class PaymentRequestService {
     now = new Date(),
   ): Promise<SubscriptionPayment> {
     const settings = await this.settings.read(tx);
-    const provider = this.providers.getOwnerInitiated(settings.paymentProvider);
+    const provider = this.providers.forOwners();
     await this.cancelPending(subscription, input.actor, 'replaced', tx);
     const payment = await tx.subscriptionPayment.create({
       data: {

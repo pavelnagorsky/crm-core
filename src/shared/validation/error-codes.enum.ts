@@ -1655,4 +1655,37 @@ export const ErrorCode = {
     message:
       'The AI agent connection request expired, is finished or belongs to another account',
   },
+  AI_OFF: {
+    code: 'AI_OFF',
+    message:
+      'The AI does not work for this business: it is blocked or its limit is 0',
+  },
+  AI_ALLOWANCE_OVER: {
+    code: 'AI_ALLOWANCE_OVER',
+    message: 'The business has used all its requests to the AI in this period',
+  },
+  AI_PAUSED: {
+    code: 'AI_PAUSED',
+    message: 'The AI is paused for everybody until midnight',
+  },
+  AI_DAILY_LIMIT: {
+    code: 'AI_DAILY_LIMIT',
+    message: 'The person has used all their requests to the AI for today',
+  },
+  AI_BUTTON_OLD: {
+    code: 'AI_BUTTON_OLD',
+    message: 'The answer with this button is too old or of another business',
+  },
+  AI_BUSY: {
+    code: 'AI_BUSY',
+    message: 'The previous question of the person has no answer yet',
+  },
+  TELEGRAM_NOT_CONNECTED: {
+    code: 'TELEGRAM_NOT_CONNECTED',
+    message: 'This Telegram is not connected to a Klendo user',
+  },
+  TELEGRAM_BRAND_CLOSED: {
+    code: 'TELEGRAM_BRAND_CLOSED',
+    message: 'The business is closed: its subscription does not work now',
+  },
 } as const satisfies Record<string, ErrorCodeEntry>;

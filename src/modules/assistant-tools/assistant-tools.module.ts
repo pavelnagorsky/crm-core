@@ -36,7 +36,7 @@ const TOOLS = [
 
 /**
  * Tools of AI agents over the domain services, one file per tool, and the one path of a call (`ToolExecutor`).
- * Only channel modules import it: `mcp` now, a bot later. Domain modules never import it.
+ * Only channel modules import it: `mcp` and `assistant-chat`. Domain modules never import it.
  */
 @Module({
   imports: [

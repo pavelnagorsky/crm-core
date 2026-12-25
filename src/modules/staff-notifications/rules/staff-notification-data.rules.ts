@@ -1,24 +1,12 @@
 import { StaffKind } from '@prisma/client';
 import { groupLinesForText } from '../../bookings/rules/booking-lines-text.rules.js';
+import { shortClientName } from '../../clients/rules/client-short-name.rules.js';
 import { performerNames } from '../../staff/rules/performer-lines.rules.js';
 import { StaffNotificationLinkType } from '../enums/staff-notification-link-type.enum.js';
 import { StaffNoticeBooking } from '../interfaces/staff-notice-booking.interface.js';
 import { StaffNotificationBookingData } from '../interfaces/staff-notification-booking-data.interface.js';
 import { StaffNotificationBookingKind } from '../interfaces/staff-notification-booking-kind.type.js';
 import { StaffNotificationBookingLink } from '../interfaces/staff-notification-booking-link.interface.js';
-
-/** «Анна К.»: the first name and the initial of the last name, no full name in notifications. */
-export function shortClientName(
-  firstName: string | null,
-  lastName: string | null,
-): string | null {
-  const first = firstName?.trim() ?? '';
-  const initial = Array.from(lastName?.trim() ?? '')[0];
-  const name = [first, initial ? `${initial.toUpperCase()}.` : '']
-    .filter(Boolean)
-    .join(' ');
-  return name || null;
-}
 
 /** The visit as a notification shows it, as of now. */
 export function visitFields(booking: StaffNoticeBooking): {
@@ -76,10 +64,4 @@ function kindNames(
   kind: StaffKind,
 ): string | null {
   return performerNames(booking.items, kind).join(', ') || null;
-}
-
-/** «Анна К.» from a full name as one string («Анна Козлова»); null for an empty one. */
-export function shortFullName(name: string | null): string | null {
-  const [first, ...rest] = (name ?? '').trim().split(/\s+/);
-  return shortClientName(first || null, rest.join(' ') || null);
 }

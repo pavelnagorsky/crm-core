@@ -11,13 +11,13 @@ Figma, страница CRM, секция «Уведомления сотруд�
 ## Модули
 
 - `src/modules/staff-notifications` - подписчик событий домена, реестр уведомлений, настройки, лента, склейка действий
-  коллег, доставка (очередь pg-boss), письма, очистка старых строк. Модуль ничего не экспортирует: другие модули
+  коллег, доставка (очередь pg-boss), письма, карточки Telegram, очистка старых строк. Модуль ничего не экспортирует: другие модули
   только публикуют события (`DomainEventPublisher`), фасада больше нет.
 - Каталог событий (контракт): `bookings/events/booking.events.ts`, `reviews/events/review.events.ts`,
   `inventory/events/inventory.events.ts`, `sms-connection/events/sms-connection.events.ts`,
   `client-notifications/events/client-notifications.events.ts`, `billing/events/billing.events.ts`,
   `staff/events/staff.events.ts`, `access/events/access.events.ts`,
-  `loyalty-certificates/events/loyalty-certificates.events.ts`.
+  `loyalty-certificates/events/loyalty-certificates.events.ts`, `ai-allowance/events/ai-allowance.events.ts`.
 
 ## Подписчик и реестр
 
@@ -74,6 +74,11 @@ defineStaffNotification({
 - При старте реестр проверяется: вид (`kind`) создаётся сразу только одним определением, склеивающее определение одно,
   у определений бренда нет писем (письмо называет филиал).
 
+`BookingCardsSubscriber` - `@DomainEventSubscriber('staff-notifications.booking-cards')`, свои повторы. Слушает
+`BOOKING_STATE_EVENTS` и `booking.paid` (всё, что меняет версию записи). На каждое событие отмечает прочитанным то, что
+автору события успели сказать о записи к `occurredAt`, и просит обновить карточки записи в Telegram. Карточка рисуется
+заново по базе, поэтому повтор и порядок событий ничего не меняют.
+
 ### Определения
 
 | Определение | Событие | Условие | Вид | Тема | Кому |
@@ -90,6 +95,7 @@ defineStaffNotification({
 | `sms-service-failed` | `sms.service-failed` | | `SMS_SERVICE_FAILED` | `SMS_SERVICE` | `location.settings` write |
 | `low-stock` | `inventory.stock-fell` | есть товары | `LOW_STOCK` | `LOW_STOCK` | `inventory` read, автор тоже |
 | `subscription-notice` | `billing.subscription-notice-due` | | `SUBSCRIPTION_NOTICE` | `SUBSCRIPTION` | владельцы бренда; строка бренда |
+| `ai-notice` | `ai.notice-due` | | `AI_NOTICE` | `SUBSCRIPTION` | владельцы бренда; строка бренда |
 | `requests-unanswered` | `booking.requests-unanswered` | есть заявки | `REQUESTS_UNANSWERED` | `REQUESTS_UNANSWERED` | мастера (свои заявки) + «Все записи» (все) |
 | `schedule-ending` | `staff.schedule-ending` | есть мастера | `SCHEDULE_ENDING` | `SCHEDULE_ENDING` | `staff` write (все) + сам мастер (своя строка) |
 | `sms-balance-low` | `sms.balance-low` | | `SMS_BALANCE_LOW` | `SMS_BALANCE` | `location.settings` write |
@@ -107,16 +113,10 @@ defineStaffNotification({
 
 Событие доставляется не меньше одного раза и без порядка.
 
-- **Сразу.** Строка хранит `sourceEventId` (id события), уникальный индекс (`sourceEventId`, `userId`, `kind`).
-  Строки создаются `createManyAndReturn({ skipDuplicates: true })`: повтор события не создаёт ничего, задачи
-  доставки ставятся только для строк, созданных сейчас.
-- **Склейка.** Под advisory-блокировкой записи: если у человека уже есть строка с этим `sourceEventId` (событие
-  создало её раньше), он пропускается. Повтор события, которое только сдвинуло ожидающую строку, сдвигает её ещё раз:
-  самое большее ещё 2 минуты ожидания. Если такая строка уже доставлена, повтор создаёт новую строку от `before`
-  события; при доставке она сравнивает `before` с текущей записью. Это возможно только при падении процесса между
-  фиксацией и подтверждением задачи; принимаем.
-- Строка, ушедшая только письмом (колокольчик выключен), удаляется после отправки. Повтор события после этого
-  отправит письмо ещё раз: то же окно падения процесса; принимаем.
+- Каждое определение отмечает событие в `DomainEventInbox` (consumer - очередь и имя определения) в той же транзакции,
+  что и свои строки. Повтор события не создаёт строк, не сдвигает ожидающие и ничего не шлёт. Это верно и тогда, когда
+  строки уже нет: при выключенном колокольчике она удаляется после письма или карточки.
+- Уникальный индекс (`sourceEventId`, `userId`, `kind`) остаётся: у человека одна строка на событие и вид.
 
 ## Получатели
 
@@ -194,6 +194,7 @@ enum StaffNotificationKind {      // бывший StaffNotificationEvent, зна
   SMS_SERVICE_FAILED
   LOW_STOCK
   SUBSCRIPTION_NOTICE
+  AI_NOTICE
   REQUESTS_UNANSWERED
   SCHEDULE_ENDING
   SMS_BALANCE_LOW
@@ -220,7 +221,7 @@ enum StaffNotificationTopic {     // строки настроек
   SCHEDULE_ENDING  // со staff write или с booking/booking.own read (свой график)
   CERTIFICATES     // CERTIFICATES_EXPIRING, только с loyalty read
   TEAM             // INVITATION_ACCEPTED, тема бренда; владельцы и кто может приглашать
-  SUBSCRIPTION     // SUBSCRIPTION_NOTICE, тема бренда; владельцы
+  SUBSCRIPTION     // SUBSCRIPTION_NOTICE, AI_NOTICE, тема бренда; владельцы
 }
 
 model StaffNotification {
@@ -254,8 +255,10 @@ model StaffNotification {
 запись, иначе - отзывы).
 
 Строки без внешних ключей на запись и отзыв. Связи на `User`, `Brand` и `Location` с `onDelete: Cascade`.
-`StaffNotificationSettings` не менялась: нет строки - умолчание: `scope = ALL` при `booking` read, иначе `OWN`; все
-темы в обоих каналах. Миграция этапа B дописала новые темы в `inApp` и `email` сохранённых строк (новые темы
+`StaffNotificationSettings`: нет строки - умолчание: `scope = ALL` при `booking` read, иначе `OWN`; все
+темы в колокольчике и письмах. В Telegram по умолчанию включено то, что не ждёт: `NEW`, `REQUESTED`,
+`REQUESTS_UNANSWERED`, `CHANGED`, `CANCELLED`, `REVIEW`, `SMS_FAILED`, `SMS_SERVICE`, `SMS_BALANCE`, `SUBSCRIPTION`, и оба
+ежедневных сообщения (миграция `20261224130000_telegram_bot`). Миграция этапа B дописала новые темы в `inApp` и `email` сохранённых строк (новые темы
 включены, как по умолчанию); отдельной миграцией, потому что новые значения enum можно использовать только после
 фиксации миграции, которая их добавила.
 
@@ -265,7 +268,7 @@ model StaffNotification {
 доступ, читается один раз (прочитана в одном филиале - прочитана во всех), в `total` колокольчика есть, в
 `count` (точки переключателя филиалов) нет.
 
-- **Определение** - `scope: 'brand'` (`subscription-notice`, `invitation-accepted`). Источник без филиала даёт строку
+- **Определение** - `scope: 'brand'` (`subscription-notice`, `ai-notice`, `invitation-accepted`). Источник без филиала даёт строку
   бренда, с филиалом - строку филиала (приглашение в филиал).
 - **Получатели** - `staffNotificationBrandReaders`: владельцы бренда и названные люди (кто пригласил) с правами в
   бренде. Дальше - то же правило аудитории.
@@ -292,6 +295,26 @@ model StaffNotification {
   недоступна).
 - Cron раз в сутки удаляет строки с `createdAt` старше 14 дней.
 
+## Telegram
+
+Третий канал рядом с колокольчиком и письмом. Связь человека с ботом, отправка и обновление сообщений - модуль
+`telegram`, контракт - [telegram-bot-api](./telegram-bot-api.md). Без настроек бота канала нет.
+
+- **Доставка.** Тема включена в `telegram` и у человека есть живая связь - в одной транзакции со строкой ленты
+  создаётся карточка `NOTICE` (`dedupeKey` - связь и id строки). Тема включена только в Telegram: строка ленты
+  удаляется, карточка остаётся, всё нужное есть в её `payload`. С 21:00 до 9:00 филиала карточка приходит без звука.
+  Не ушла за 24 часа - закрывается.
+- **Карточка записи** (`BOOKING_CREATED`, `BOOKING_REQUESTED`, `BOOKING_CHANGED`, `BOOKING_CANCELLED`,
+  `WAITLIST_ENROLLED`) показывает запись как она есть сейчас. На заявке с ответом видно, кто ответил: первый шаг статуса
+  после последнего ожидания. Завершение визита и неявка ответом не считаются. Имени нет, если ответили клиент или
+  система и если решение потом отменили. Визиты клиента видны только до начала активной записи.
+- **Нет прав.** Карточка, которая уже в чате, остаётся без кнопок и ссылки: время, услуга, мастер и клиент - из
+  `payload`, из текущей записи только состояние (заголовок и тон).
+- **Крон, каждые 15 минут.** «Расписание на завтра» - в 20:00 филиала тем, у кого завтра смена: одна карточка на бренд и
+  часовой пояс. «Итоги дня» - в 22:00 тем, у кого есть `analytics.location` read: карточка на филиал. `dedupeKey` не
+  даёт второй карточки, у кого она уже есть - тех пропускают до чтения смен и прав. Заявки показывают только тому, кто
+  может на них ответить: в итогах нужно `booking` write, в своём расписании хватает `booking.own` write.
+
 ## API
 
 ### Лента филиала
@@ -312,8 +335,20 @@ type StaffNotificationDto = {
   locationId: string | null;      // null - уведомление всего бренда
   link: StaffNotificationLink;    // куда ведёт клик
   data: StaffNotificationData;    // данные текста на момент события, по kind
+  text: StaffNotificationText;    // готовые слова, те же, что в Telegram
   deliveredAt: string;
   readAt: string | null;
+};
+
+type StaffNotificationText = {
+  tone: 'good' | 'wait' | 'bad' | 'check'; // хорошо, ждёт решения, отменено или сломалось, нейтрально
+  title: string; // «Перенесена клиентом, ждёт подтверждения»
+  subject: string | null; // кто или что: «Анна К.»
+  when: string | null;
+  changes: { label: string; value: string }[]; // «Было», «Стало»
+  lines: string[];
+  quote: string | null; // слова клиента
+  place: string | null; // филиал
 };
 
 // oneOf, discriminator `type`
@@ -366,6 +401,11 @@ type StaffNotificationData =
     }
   | { kind: 'SUBSCRIPTION_NOTICE'; notice: SubscriptionNoticeKind; endsAt: string | null }
   | {
+      kind: 'AI_NOTICE';
+      notice: AiNoticeKind;
+      requests: { used: number; limit: number; renewsOn: string | null }; // null: пробные, не обновятся
+    }
+  | {
       kind: 'REQUESTS_UNANSWERED';
       day: string;                    // день филиала, YYYY-MM-DD
       count: number;                  // заявки, которые видит этот человек
@@ -394,7 +434,8 @@ type StaffNotificationData =
 ```
 
 В OpenAPI `link` и `data` - `oneOf` с `discriminator` и `mapping` (все виды записи ведут на одну схему
-`StaffNotificationBookingDataDto`). Текст собирает фронт по `kind`, `byClient` и `data`, время - по часам филиала.
+`StaffNotificationBookingDataDto`). Текст собирает бэкенд (`text`), время - по часам филиала. `data`
+остаётся для иконок и старого фронта.
 
 ### Непрочитанное
 
@@ -444,10 +485,14 @@ type StaffNotificationSettingsDto = {
   scope: StaffNotificationScope;
   canChooseScope: boolean;   // booking read и активный мастер филиала; иначе scope задан правами
   emailAvailable: boolean;   // у пользователя есть email
+  telegramConnected: boolean; // бот подключён
+  tomorrowSchedule: boolean | null; // «Расписание на завтра»; null - смен быть не может
+  daySummary: boolean | null; // «Итоги дня»; null - нет analytics.location read
   topics: {
     topic: StaffNotificationTopic;
     inApp: boolean;
     email: boolean | null;   // null - у темы нет письма
+    telegram: boolean;
   }[];                       // только доступные темы, в порядке enum
 };
 ```
@@ -458,13 +503,17 @@ type StaffNotificationSettingsDto = {
 (`TEAM` - у тех, кто может приглашать). Темы бренда (`SUBSCRIPTION`, `TEAM`) - см. «Уведомления бренда». Флагов `canManageSms`, `canSeeInventory` больше нет. Фронт может прятать `SMS_FAILED` при `scope = OWN`.
 
 `PUT /locations/:locationId/staff-notification-settings` - тело
-`{ scope: StaffNotificationScope; topics: { topic; inApp: boolean; email: boolean | null }[] }`, ответ -
-`StaffNotificationSettingsDto`.
+`{ scope?: StaffNotificationScope; topics: { topic; inApp: boolean; email: boolean | null; telegram?: boolean | null }[];
+tomorrowSchedule?: boolean; daySummary?: boolean }`, ответ - `StaffNotificationSettingsDto`.
 
 - `topics` - любое подмножество тем, без повторов (повтор - 400, валидация DTO).
 - Не переданные и недоступные темы сохраняют прежние значения (или умолчание - включены).
 - `email` у темы без письма и `email: null` не меняют сохранённое значение.
-- `scope` выбирает только тот, у кого `canChooseScope`. Остальные отправляют свой: `ALL` при `booking` read
+- `telegram` темы, `tomorrowSchedule` и `daySummary` без значения или с `null` не меняют сохранённое.
+- `scope` без значения не меняется: переключатель «Итоги дня» шлёт только своё поле.
+- Сохранения одного человека идут по очереди (advisory-блокировка), поэтому форма, переключатель и вторая вкладка не стирают
+  изменения друг друга.
+- `scope` выбирает только тот, у кого `canChooseScope`. Остальные отправляют свой или ничего: `ALL` при `booking` read
   (не мастер), `OWN` без него. Другое значение - 400 `STAFF_NOTIFICATION_SCOPE_FORBIDDEN`.
 - Темы бренда сохраняются во все филиалы бренда, где у человека есть доступ.
 
@@ -503,6 +552,10 @@ type StaffNotificationSettingsDto = {
 
 - **Подписка** (`SUBSCRIPTION_NOTICE`, тема `SUBSCRIPTION`). В те же моменты, что письма биллинга. Строка бренда,
   владельцам. Без письма: письма биллинга уже уходят. `link` - `BILLING`.
+- **ИИ** (`AI_NOTICE`, тема `SUBSCRIPTION`). Запросы израсходованы на 80% и полностью. Каждое предупреждение - один раз за
+  период и лимит (`AiNotice` в `ai-allowance`). Строка бренда, владельцам. Письмо, когда запросы закончились, шлёт
+  `ai-allowance` через `BillingMailSender`, от настроек оно не зависит. `link` - `BILLING`, на карточке в Telegram ещё
+  «Написать нам», кроме пробных запросов: их становится больше после оплаты тарифа.
 - **Заявки без ответа** (`REQUESTS_UNANSWERED`). В 22:00 по часам филиала: заявки этого дня (`PENDING`), время
   которых уже наступило. Сами заявки не отменяются и не завершаются, клиенту надо позвонить. Одна строка на человека:
   мастер - о своих заявках, «Все записи филиала» - обо всех (как у темы `REQUESTED`). Мастер без своих заявок в
@@ -544,13 +597,14 @@ type StaffNotificationSettingsDto = {
 
 - `STAFF_NOTIFICATION_NOT_FOUND` (404)
 - `STAFF_NOTIFICATION_SCOPE_FORBIDDEN` (400)
+- `TELEGRAM_NOT_CONNECTED` (404), `TELEGRAM_BRAND_CLOSED` (409) - `POST /telegram/cards`
 
 ## Фронт
 
 - `entities/staff-notification`: API, ключи (`staffNotificationKeys.list(locationId)`, `.unread()`,
   `.settings(locationId)`), хуки ленты (бесконечная), непрочитанного (опрос 30 с и при возврате на вкладку),
   прочитать, прочитать все, настройки.
-- На каждый `kind`: текст, иконка, цвет из `data`. На каждый `link.type`: маршрут из `paths`
+- Слова уведомления - из `text`, на каждый `kind` - иконка. На каждый `link.type`: маршрут из `paths`
   (`BOOKING` - `paths.app.locationRoot(locationId).booking(bookingId)`, `REVIEWS` - отзывы филиала,
   `INVENTORY_LOW_STOCK` - склад с фильтром «Мало», `SMS_CONNECTION` - `paths.app.locationRoot(locationId).notifications`,
   `BILLING` - `paths.app.brandRoot(brandId).billing`, `CALENDAR_DAY` - `calendarDay(day)`, `STAFF_SCHEDULE` -

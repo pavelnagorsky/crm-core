@@ -84,6 +84,7 @@
 | `POST /admin/billing/subscriptions/:brandId/payments` | `recordPayment` | P: администратор платформы | — |
 | `PUT /admin/billing/subscriptions/:brandId/plan` | `assignPlan` | P: администратор платформы | — |
 | `PUT /admin/billing/subscriptions/:brandId/country` | `changeCountry` | P: администратор платформы | — |
+| `PUT /admin/billing/subscriptions/:brandId/ai/:feature` | `setAiLimit` | P: администратор платформы | — |
 | `POST /admin/billing/subscriptions/:brandId/suspend` | `suspend` | P: администратор платформы | — |
 | `POST /admin/billing/subscriptions/:brandId/resume` | `resume` | P: администратор платформы | — |
 | `GET /admin/billing/payments` | `search` | P: администратор платформы | — |
@@ -242,6 +243,8 @@
 | `GET /locations/:locationId/calendar/slot-check` | `checkManualSlot` | L: `booking:read` или `booking.own:read` | Показывает только интервал препятствия, без данных чужой записи. |
 | `GET /locations/:locationId/calendar` | `getCalendar` | L: `booking:read` или `booking.own:read` | При own-чтении свой календарь и общие блокировки; чужой блок по ID закрыт. Исключение событий при переносе требует участия в редактируемой записи. |
 | `GET /locations/:locationId/calendar/load` | `getLoad` | L: `booking:read` или `booking.own:read` | Загрузка по дням без повторяющихся блокировок; период до 62 дней. |
+| `GET /locations/:locationId/day-board` | `getDayBoard` | L: `booking:read` или `booking.own:read` | [DayBoardController](../../src/modules/calendar/api/controllers/day-board.controller.ts), для бота. При own-чтении только своя колонка. |
+| `GET /locations/:locationId/bookings/:bookingId/move-preview` | `getMovePreview` | L: `booking:write` или `booking.own:write` | Там же. При own-записи требует участия в записи, как сам перенос. |
 | `GET /locations/:locationId/calendar/:eventId` | `getEvent` | L: `booking:read` или `booking.own:read` | При own-чтении свой календарь и общие блокировки; чужой блок по ID закрыт. Исключение событий при переносе требует участия в редактируемой записи. |
 | `GET /locations/:locationId/calendar/block-conflicts` | `getBlockConflicts` | L: `calendar.blocks:write` | Записи, которые пересекает блокировка до сохранения: до 20 строк и общее число. |
 | `POST /locations/:locationId/calendar` | `create` | L: `calendar.blocks:write` | — |
@@ -872,3 +875,30 @@
 | --- | --- | --- | --- |
 | `GET /users/me` | `me` | U: `own-account` | — |
 | `PUT /users/me` | `updateMe` | U: `own-account` | — |
+
+## telegram
+
+[Кабинет](../../src/modules/telegram/controllers/user-telegram.controller.ts), [бот](../../src/modules/telegram/controllers/telegram-bot.controller.ts), [карточки](../../src/modules/telegram/controllers/telegram-card-refresh.controller.ts). Контракт: [telegram-bot-api](../telegram-bot-api.md).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `GET /users/me/telegram` | `state` | U: `own-account` | - |
+| `POST /users/me/telegram/link-token` | `linkToken` | U: `own-account` | Для любого пользователя кабинета. |
+| `DELETE /users/me/telegram` | `disconnect` | U: `own-account` | - |
+| `PUT /users/me/telegram/brand` | `chooseBrand` | U: `accessible-brands` | Бизнес без доступа - 403. |
+| `POST /telegram/links`, `POST /telegram/session`, `POST /telegram/links/blocked` | `connect`, `session`, `blocked` | P: ключ бота `X-Bot-Key` | Снаружи закрыто в nginx. Связь должна быть живой: после сброса пароля её нет. |
+| `POST /telegram/cards/:id/refresh` | `refresh` | U: своя карточка | Чужая или удалённая - 404. |
+| `GET /telegram/cards/:id` | `getCard` | U: своя карточка | [TelegramNoticeCardsController](../../src/modules/staff-notifications/controllers/telegram-notice-cards.controller.ts). Запись и действия - по правам сейчас, чужая карточка - 404. |
+| `POST /telegram/cards` | `sendRequests` | L: `booking:write` или `booking.own:write`, проверяет сервис | Там же. При own-записи только свои заявки. Без права - 403, бот не подключён - 404. |
+
+## assistant-chat
+
+[Вопросы](../../src/modules/assistant-chat/controllers/assistant-chat.controller.ts), [действия](../../src/modules/assistant-chat/controllers/assistant-actions.controller.ts). Контракт: [telegram-bot-api](../telegram-bot-api.md#the-ai-token-of-the-person).
+
+| API | Метод | Проверка | Уточнение |
+| --- | --- | --- | --- |
+| `POST /assistant/messages` | `ask` | U: `accessible-brands` | Бизнес без доступа - 403. Данные инструменты читают по правам человека, `invite` проверяет филиал, `reviewCard` - карточку и отзыв. |
+| `POST /assistant/stop` | `stop` | U: свой вопрос | Чужой или законченный ничего не меняет. |
+| `POST /assistant/actions/:id/confirm`, `drop`, `check` | `confirm`, `drop`, `check` | U: своё действие | Чужое - 404. Права на само действие проверяются в момент нажатия. |
+| `GET /brands/:brandId/ai-usage` | `find` | B: `billing:read` | Без текстов вопросов: число запросов по людям. |
+| `GET /admin/ai-spending?month=YYYY-MM` | `spending` | P: администратор платформы | - |

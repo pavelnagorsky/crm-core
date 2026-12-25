@@ -115,27 +115,12 @@ describe('PaymentRequestService', () => {
       );
     });
 
-    it('a provider owners cannot use is rejected before anything is written', async () => {
-      m.settings.read.mockResolvedValue({
-        ...PAYMENT_SETTINGS,
-        paymentProvider: SubscriptionPaymentProvider.COMPLIMENTARY,
-      });
-      await expect(
-        service.create(paidSubscription(), input, m.tx as never, now),
-      ).rejects.toMatchObject({
-        errorCode: ErrorCode.BILLING_PROVIDER_NOT_AVAILABLE.code,
-      });
-      expect(m.tx.subscriptionPayment.create).not.toHaveBeenCalled();
-    });
-
-    it('OFFLINE next action is the instructions with the payment number', async () => {
+    it('OFFLINE next action carries the payment number and amount', async () => {
       const action = await m.providers.nextAction(pendingPayment(), {
-        settings: PAYMENT_SETTINGS as never,
         returnUrl: 'https://app/billing',
       });
       expect(action).toEqual({
         type: PaymentNextActionType.INSTRUCTIONS,
-        instructions: 'IBAN BY00 0000',
         reference: 'KL-000042',
         amount: '29.00',
         currency: 'BYN',
@@ -145,7 +130,6 @@ describe('PaymentRequestService', () => {
         m.providers.nextAction(
           pendingPayment({ status: SubscriptionPaymentStatus.PAID }),
           {
-            settings: PAYMENT_SETTINGS as never,
             returnUrl: '',
           },
         ),

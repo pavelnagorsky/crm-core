@@ -17,4 +17,7 @@ export class StaffNotificationTopicSettingDto {
     description: 'Null: the topic has no email',
   })
   email: boolean | null;
+
+  @ApiProperty({ type: Boolean, description: 'The Telegram bot of the team' })
+  telegram: boolean;
 }

@@ -4,7 +4,6 @@ import {
   Prisma,
   ServiceKind,
 } from '@prisma/client';
-import { CalendarItemType } from '../../../calendar/enums/calendar-item-type.enum.js';
 import { FindFreeSlotsTool } from './find-free-slots.tool.js';
 import { LOCATION_ID, runContext } from './testing/operations-tool-context.js';
 import { testLinks } from '../../testing/test-links.js';
@@ -32,17 +31,11 @@ function setup(ownStaffId?: string, slots = ['14:30', '15:30', '16:00']) {
     getManualAvailableSlots: vi.fn(async () => [
       { date: '2026-12-22', slots: slots.map((time) => ({ time })) },
     ]),
-    getCalendar: vi.fn(async () => ({
-      events: [
-        {
-          type: CalendarItemType.GROUP_SESSION,
-          entityId: SESSION,
-          seatsTaken: 7,
-        },
-      ],
-    })),
   };
   const bookings = {
+    sessionSeats: vi.fn(
+      async () => new Map([[SESSION, { seatsLeft: 5, heldForWaitlist: 0 }]]),
+    ),
     previewPrice: vi.fn(async (_l: string, dto: { serviceIds: string[] }) => ({
       serviceTotal: new Prisma.Decimal(
         dto.serviceIds.length === 2 ? '95' : '45',
@@ -151,6 +144,26 @@ describe('FindFreeSlotsTool', () => {
     expect(result.text).toContain('Только ваше время');
   });
 
+  it('keeps only the asked hours', async () => {
+    const { tool, bookings } = setup(undefined, ['16:00', '17:00', '18:30']);
+    const result = await tool.run(
+      {
+        ...base,
+        service_ids: [HAIRCUT],
+        time_from: '17:00',
+        time_to: '18:00',
+      },
+      runContext(),
+    );
+    expect(bookings.previewPrice).toHaveBeenCalledOnce();
+    expect(result.text).toContain('22 декабря 17:00');
+    const morning = await tool.run(
+      { ...base, service_ids: [YOGA], time_to: '12:00' },
+      runContext(),
+    );
+    expect(morning.text).not.toContain('group_session_id');
+  });
+
   it('says there is no free time', async () => {
     const { tool, bookings } = setup(undefined, []);
     const result = await tool.run(
@@ -159,6 +172,21 @@ describe('FindFreeSlotsTool', () => {
     );
     expect(bookings.previewPrice).not.toHaveBeenCalled();
     expect(result.text).toContain('Свободного времени нет.');
+  });
+
+  it.each([
+    [0, 'мест нет, все 12 заняты'],
+    [1, 'мест нет: свободные ждут людей из листа ожидания'],
+  ])('offers no seat of a full class, %d held', async (held, words) => {
+    const { tool, bookings } = setup();
+    bookings.sessionSeats.mockResolvedValue(
+      new Map([[SESSION, { seatsLeft: 0, heldForWaitlist: held }]]),
+    );
+    const result = await tool.run(
+      { ...base, service_ids: [YOGA] },
+      runContext(),
+    );
+    expect(result.text).toContain(words);
   });
 
   it('lists the future sessions of a class with free seats', async () => {
@@ -171,7 +199,7 @@ describe('FindFreeSlotsTool', () => {
       expect.objectContaining({ locationId: LOCATION_ID, serviceId: YOGA }),
     );
     expect(result.text).toContain(
-      `вт 22 декабря 19:00-20:00, ведёт Анна: свободно 5 из 12 мест. [group_session_id=${SESSION} start_at=2026-12-22T19:00 staff_id=${MARIA} service_id=${YOGA}]`,
+      `вт 22 декабря 19:00-20:00, ведёт Анна: свободно 5 из 12 мест. [group_session_id=${SESSION}]`,
     );
     expect(result.text).not.toContain('past');
   });

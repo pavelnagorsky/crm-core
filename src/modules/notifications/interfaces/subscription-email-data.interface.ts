@@ -24,7 +24,6 @@ export interface SubscriptionEmailData {
   lastDay?: Date | null;
   /** A moment within the last day of the grace period. */
   graceLastDay?: Date | null;
-  instructions?: string | null;
   comment?: string | null;
   ownerEmail?: string | null;
   /** «Анна Петрова»; admin emails about the «Сеть» plan. */

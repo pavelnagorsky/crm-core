@@ -4,6 +4,14 @@ import { ErrorCode } from '../../../shared/validation/error-codes.enum.js';
 import { BookingItemStaffAssignment } from '../interfaces/booking-item-staff-assignment.interface.js';
 import { hasSharedStage } from './stage-layout.js';
 
+/** The lines one member for the visit takes: those of the contact; null when two of them go at once. */
+export function visitStaffLines<
+  T extends { stage: number; clientShare: boolean },
+>(items: readonly T[]): T[] | null {
+  const own = items.filter((item) => item.clientShare);
+  return hasSharedStage(own.map((item) => item.stage)) ? null : own;
+}
+
 /**
  * Resolves only explicit replacements; omitted items keep their saved staff. One member for
  * the visit (`staffId`) takes the contact's lines; it cannot take two lines of one stage.
@@ -13,8 +21,8 @@ export function resolveItemStaffAssignments(
   staffId?: string | null,
   assignments?: readonly BookingItemStaffAssignment[] | null,
 ): Map<string, string> {
-  const own = items.filter((item) => item.clientShare);
-  if (staffId && hasSharedStage(own.map((item) => item.stage))) {
+  const own = visitStaffLines(items);
+  if (staffId && !own) {
     throw new AppException(
       ErrorCode.BOOKING_STAFF_ASSIGNMENT_INVALID,
       HttpStatus.BAD_REQUEST,
@@ -41,7 +49,7 @@ export function resolveItemStaffAssignments(
     requested.set(assignment.bookingItemId, assignment.staffId);
   }
   if (staffId) {
-    for (const item of own) requested.set(item.id, staffId);
+    for (const item of own ?? []) requested.set(item.id, staffId);
   }
   return requested;
 }

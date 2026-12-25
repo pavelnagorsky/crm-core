@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { AdminSubscriptionDetails } from '../interfaces/admin-subscription-details.interface.js';
+import { AdminSubscriptionAiDto } from './admin-subscription-ai.dto.js';
 import { AdminSubscriptionEventDto } from './admin-subscription-event.dto.js';
 import { AdminSubscriptionItemDto } from './admin-subscription-item.dto.js';
 import { AdminSubscriptionPaymentDto } from './admin-subscription-payment.dto.js';
@@ -23,6 +24,9 @@ export class AdminSubscriptionDetailsResponseDto extends AdminSubscriptionItemDt
     description: 'Owner comment of the open network plan request',
   })
   customPlanRequestComment: string | null;
+
+  @ApiProperty({ type: () => AdminSubscriptionAiDto, isArray: true })
+  ai: AdminSubscriptionAiDto[];
 
   @ApiProperty({
     type: () => AdminSubscriptionPaymentDto,
@@ -54,6 +58,10 @@ export class AdminSubscriptionDetailsResponseDto extends AdminSubscriptionItemDt
         graceExtendedUntil: details.subscription.graceExtendedUntil,
         customPlanRequestComment:
           details.subscription.customPlanRequestComment ?? null,
+        ai: AdminSubscriptionAiDto.listOf(
+          details.subscription,
+          details.view.isBlocked,
+        ),
         payments: details.payments.map((p) =>
           AdminSubscriptionPaymentDto.fromAdmin(p, details.brandName),
         ),

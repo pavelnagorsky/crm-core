@@ -1,7 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { BillingSettings, SubscriptionPaymentProvider } from '@prisma/client';
-import { PaymentProvider } from '../interfaces/payment-provider.interface.js';
-import { PaymentProviderDto } from './payment-provider.dto.js';
+import { BillingSettings } from '@prisma/client';
 
 export class BillingSettingsResponseDto {
   @ApiProperty({ example: 'BY' })
@@ -16,50 +14,35 @@ export class BillingSettingsResponseDto {
   @ApiProperty({ type: [Number], example: [7, 3, 1] })
   reminderDaysBefore: number[];
 
-  @ApiProperty({
-    enum: SubscriptionPaymentProvider,
-    enumName: 'SubscriptionPaymentProvider',
-  })
-  paymentProvider: SubscriptionPaymentProvider;
-
   @ApiProperty()
   paymentRequestTtlDays: number;
 
   @ApiProperty()
   pendingRequestGraceDays: number;
 
-  @ApiProperty({ type: String, nullable: true })
-  offlinePaymentInstructions: string | null;
-
-  @ApiProperty({ type: String, nullable: true })
-  adminNotifyEmail: string | null;
-
   @ApiProperty()
   enforcementEnabled: boolean;
+
+  @ApiProperty({
+    description:
+      'US dollars a day the model may cost in each feature of the AI',
+  })
+  aiDailySpendingLimit: number;
 
   @ApiProperty({ type: String, format: 'date-time' })
   updatedAt: Date;
 
-  @ApiProperty({ type: () => PaymentProviderDto, isArray: true })
-  providers: PaymentProviderDto[];
-
-  static fromEntity(
-    settings: BillingSettings,
-    providers: PaymentProvider[],
-  ): BillingSettingsResponseDto {
+  static fromEntity(settings: BillingSettings): BillingSettingsResponseDto {
     return Object.assign(new BillingSettingsResponseDto(), {
       defaultCountryCode: settings.defaultCountryCode,
       trialDays: settings.trialDays,
       graceDays: settings.graceDays,
       reminderDaysBefore: settings.reminderDaysBefore,
-      paymentProvider: settings.paymentProvider,
       paymentRequestTtlDays: settings.paymentRequestTtlDays,
       pendingRequestGraceDays: settings.pendingRequestGraceDays,
-      offlinePaymentInstructions: settings.offlinePaymentInstructions,
-      adminNotifyEmail: settings.adminNotifyEmail,
       enforcementEnabled: settings.enforcementEnabled,
+      aiDailySpendingLimit: settings.aiDailySpendingLimit,
       updatedAt: settings.updatedAt,
-      providers: providers.map(PaymentProviderDto.fromEntity),
     });
   }
 }

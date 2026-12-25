@@ -24,9 +24,7 @@ export const minsk = (date: string) =>
 
 export const PAYMENT_SETTINGS = {
   defaultCountryCode: 'BY',
-  paymentProvider: SubscriptionPaymentProvider.OFFLINE,
   paymentRequestTtlDays: 14,
-  offlinePaymentInstructions: 'IBAN BY00 0000',
 };
 
 /** The period of APPLIED_PROJECTION. */
@@ -53,6 +51,7 @@ export const START: BillingPlanWithPrices = {
   pricingMode: BillingPlanPricingMode.STANDARD,
   staffLimit: 3,
   locationLimit: 1,
+  aiMonthlyRequests: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
   updatedAt: new Date('2026-01-01T00:00:00Z'),
   updatedById: null,
@@ -102,6 +101,7 @@ export function paidSubscription(
     suspendReason: null,
     customPlanRequestedAt: null,
     customPlanRequestComment: null,
+    aiMonthlyRequests: null,
     createdAt: minsk('2026-10-01'),
     updatedAt: minsk('2026-10-01'),
     plan: START_PLAN,

@@ -28,3 +28,6 @@ export const STAFF_NOTIFICATION_RETENTION_DAYS = 14;
 
 /** The domain events queue of staff notifications: its own retries, apart from other subscribers. */
 export const STAFF_NOTIFICATION_EVENTS_QUEUE = 'staff-notifications.events';
+
+/** Cards of a booking in Telegram follow it: apart from the notifications, so neither waits for the other. */
+export const STAFF_BOOKING_CARDS_QUEUE = 'staff-notifications.booking-cards';

@@ -6,11 +6,10 @@ import { hasPermission } from '../../../access/utils/assert-permission.js';
 import { Write } from '../../../access/utils/permission.js';
 import { BookingsFacade } from '../../../bookings/bookings.facade.js';
 import { BookingPricingRequestDto } from '../../../bookings/dto/booking-pricing-request.dto.js';
+import { SessionSeats } from '../../../bookings/interfaces/session-seats.interface.js';
 import { BookingAccessService } from '../../../bookings/services/booking-access.service.js';
 import { CalendarViewFacade } from '../../../calendar/api/calendar-view.facade.js';
-import { GetCalendarRequestDto } from '../../../calendar/dto/get-calendar-request.dto.js';
 import { ManualAvailableSlotsRequestDto } from '../../../calendar/dto/manual-available-slots-request.dto.js';
-import { CalendarItemType } from '../../../calendar/enums/calendar-item-type.enum.js';
 import { GroupSessionsFacade } from '../../../group-sessions/group-sessions.facade.js';
 import { ServiceWithStaffCount } from '../../../services/catalog/interfaces/service-with-staff-count.interface.js';
 import { ServiceCatalogFacade } from '../../../services/catalog/service-catalog.facade.js';
@@ -18,11 +17,11 @@ import { MULTI_SERVICE_MAX_ITEMS } from '../../../services/constants/multi-servi
 import { MoneyUtils } from '../../../../shared/money/money.utils.js';
 import { russianPlural } from '../../../../shared/i18n/russian-plural.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
-import { TOOL_TEXT } from '../../constants/tool-error-messages.js';
+import regularExpressions from '../../../../shared/regular-expressions.js';
 import { TOOL_PAGE_SIZE } from '../../constants/tool-limits.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
-import { periodText, timeText } from '../../format/date-text.js';
+import { periodText, timeText } from '../../../../shared/time/date-text.js';
 import { idTail } from '../../format/id-tail.js';
 import { moneyText } from '../../format/money-text.js';
 import { pageText } from '../../format/page-text.js';
@@ -34,13 +33,21 @@ import {
 import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
-import { toolError, toolText } from '../../utils/tool-result.js';
+import {
+  locationRequired,
+  toolError,
+  toolText,
+} from '../../utils/tool-result.js';
 import { shortWeekdayDayText } from './day-words.js';
 import { SlotWindow } from './interfaces/slot-window.interface.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
 import { sectionPermissions } from '../../utils/tool-access.js';
 import { validateDto } from '../../../../shared/validation/validate-dto.js';
+
+const timeInput = z
+  .string()
+  .regex(regularExpressions.time, 'Время в формате ЧЧ:ММ');
 
 const input = z.object({
   location_id: locationIdInput,
@@ -67,6 +74,12 @@ const input = z.object({
     .max(7)
     .default(1)
     .describe('How many days from date, 1-7. Default 1.'),
+  time_from: timeInput
+    .optional()
+    .describe('Starts not earlier than HH:mm: 17:00 for the evening.'),
+  time_to: timeInput
+    .optional()
+    .describe('Starts not later than HH:mm: 12:00 for the morning.'),
   page: pageInput,
 });
 
@@ -80,7 +93,7 @@ type Input = z.infer<typeof input>;
 export class FindFreeSlotsTool implements AssistantTool<Input> {
   readonly name = 'find_free_slots';
   readonly description =
-    'Free start times in one location for one or several services in a row: each line has the time, the staff member who would take it and the total price with surcharges and promotions, 20 per page. Ends with start_at, staff_id, service_id and total: keep them as they are for a booking. For a group class: its sessions with free seats.';
+    'Free start times in one location for one or several services in a row: each line has the time, the staff member who would take it and the total price with surcharges and promotions, 20 per page. Ends with start_at, staff_id, service_id and total: keep them as they are for a booking. For a group class: its sessions with free seats and group_session_id.';
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
@@ -97,8 +110,7 @@ export class FindFreeSlotsTool implements AssistantTool<Input> {
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
     const location = ctx.location;
-    if (!location)
-      return toolError(TOOL_TEXT.locationRequired, 'LOCATION_REQUIRED');
+    if (!location) return locationRequired();
     const services = await Promise.all(
       input.service_ids.map((id) =>
         this.catalog.findServiceById(location.id, id),
@@ -152,11 +164,12 @@ export class FindFreeSlotsTool implements AssistantTool<Input> {
       .flatMap((day) => day.slots.map((slot) => `${day.date}T${slot.time}`))
       .filter(
         (start) =>
-          TimeUtils.localToUtc(`${start}:00`, location.timezone) > ctx.now,
+          TimeUtils.localToUtc(`${start}:00`, location.timezone) > ctx.now &&
+          inHours(start.split('T')[1], input),
       );
     if (!starts.length)
       return [
-        'Свободного времени нет. Попробуйте другие дни (date, days до 7) или другого сотрудника.',
+        'Свободного времени нет. Попробуйте другие дни (date, days до 7), другие часы или другого сотрудника.',
       ];
     const offset = (input.page - 1) * TOOL_PAGE_SIZE;
     const page = starts.slice(offset, offset + TOOL_PAGE_SIZE);
@@ -214,7 +227,7 @@ export class FindFreeSlotsTool implements AssistantTool<Input> {
     ];
   }
 
-  /** Scheduled sessions of the class from now on, with the seats the calendar shows. */
+  /** Scheduled sessions of the class from now on, with the seats a booking may take. */
   private async sessionLines(
     service: ServiceWithStaffCount,
     input: Input,
@@ -222,53 +235,50 @@ export class FindFreeSlotsTool implements AssistantTool<Input> {
     ctx: ToolRunContext,
   ): Promise<string[]> {
     const { timezone } = location;
-    const [listed, calendar] = await Promise.all([
-      this.groupSessions.listForStaff({
-        locationId: location.id,
-        startAt: TimeUtils.zonedDateStart(from, timezone),
-        endAt: TimeUtils.zonedDateStart(TimeUtils.addDaysStr(to, 1), timezone),
-        serviceId: service.id,
-        staffId: ownStaffId ?? input.staff_id,
-      }),
-      this.calendarView.getCalendar(
-        location.id,
-        validateDto(GetCalendarRequestDto, {
-          from,
-          to,
-          staffIds: ownStaffId ? [ownStaffId] : undefined,
-        }),
-      ),
-    ]);
-    const taken = new Map(
-      calendar.events
-        .filter((event) => event.type === CalendarItemType.GROUP_SESSION)
-        .map((event) => [event.entityId, event.seatsTaken ?? 0]),
+    const listed = await this.groupSessions.listForStaff({
+      locationId: location.id,
+      startAt: TimeUtils.zonedDateStart(from, timezone),
+      endAt: TimeUtils.zonedDateStart(TimeUtils.addDaysStr(to, 1), timezone),
+      serviceId: service.id,
+      staffId: ownStaffId ?? input.staff_id,
+    });
+    const sessions = listed.filter(
+      (session) =>
+        session.startAt > ctx.now &&
+        inHours(timeText(session.startAt, timezone), input),
     );
-    const sessions = listed.filter((session) => session.startAt > ctx.now);
     if (!sessions.length)
       return [
-        'Занятий в эти дни нет. Попробуйте другие дни (date, days до 7).',
+        'Занятий в эти дни нет. Попробуйте другие дни (date, days до 7) или часы.',
       ];
     const offset = (input.page - 1) * TOOL_PAGE_SIZE;
     const page = sessions.slice(offset, offset + TOOL_PAGE_SIZE);
+    const seatsOf = await this.bookings.sessionSeats(page, ctx.now);
     return [
       ...page.map((session) => {
-        const free = Math.max(session.seats - (taken.get(session.id) ?? 0), 0);
-        const seats = free
-          ? `свободно ${free} из ${session.seats} ${russianPlural(session.seats, 'места', 'мест', 'мест')}`
-          : `мест нет, все ${session.seats} заняты`;
+        const seats = seatsText(session.seats, seatsOf.get(session.id)!);
         const day = TimeUtils.zonedDateStr(session.startAt, timezone);
         const time = timeText(session.startAt, timezone);
-        return `${shortWeekdayDayText(day, timezone, ctx.now)} ${time}-${timeText(session.endAt, timezone)}, ведёт ${session.staffName}: ${seats}. ${idTail(
-          {
-            group_session_id: session.id,
-            start_at: `${day}T${time}`,
-            staff_id: session.staffId,
-            service_id: service.id,
-          },
-        )}`;
+        return `${shortWeekdayDayText(day, timezone, ctx.now)} ${time}-${timeText(session.endAt, timezone)}, ведёт ${session.staffName}: ${seats}. ${idTail({ group_session_id: session.id })}`;
       }),
       pageText(input.page, page.length, sessions.length),
     ];
   }
 }
+
+function seatsText(
+  all: number,
+  { seatsLeft, heldForWaitlist }: SessionSeats,
+): string {
+  if (seatsLeft)
+    return `свободно ${seatsLeft} из ${all} ${russianPlural(all, 'места', 'мест', 'мест')}`;
+  return heldForWaitlist
+    ? 'мест нет: свободные ждут людей из листа ожидания'
+    : `мест нет, все ${all} заняты`;
+}
+
+/** HH:mm strings compare as times. */
+const inHours = (
+  time: string,
+  { time_from: from, time_to: to }: Pick<Input, 'time_from' | 'time_to'>,
+) => (!from || time >= from) && (!to || time <= to);

@@ -18,11 +18,13 @@ import { StaffScope } from '../../../staff/enums/staff-scope.enum.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
-import { TOOL_TEXT } from '../../constants/tool-error-messages.js';
 import { TOOL_PAGE_SIZE } from '../../constants/tool-limits.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
-import { closedTimeLine, closedTimeText } from '../../format/closed-time-text.js';
+import {
+  closedTimeLine,
+  closedTimeText,
+} from '../../format/closed-time-text.js';
 import { idTail } from '../../format/id-tail.js';
 import { ClosedTimeBlock } from '../../interfaces/closed-time-block.interface.js';
 import { ClosedTime } from '../../services/closed-time.service.js';
@@ -31,12 +33,13 @@ import { dayInput, locationIdInput } from '../../inputs/common.inputs.js';
 import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
-import { toolError, toolText } from '../../utils/tool-result.js';
+import { locationRequired, toolText } from '../../utils/tool-result.js';
 import { attentionLine } from './attention-lines.js';
 import { labelOf } from '../../../../shared/i18n/label-of.js';
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
 import { bookingLine } from './booking-line.js';
-import { durationText, weekdayDayText } from './day-words.js';
+import { weekdayDayText } from '../../../../shared/time/date-text.js';
+import { durationText } from './day-words.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
 import { sectionPermissions } from '../../utils/tool-access.js';
@@ -83,8 +86,7 @@ export class GetDayTool implements AssistantTool<Input> {
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
     const location = ctx.location;
-    if (!location)
-      return toolError(TOOL_TEXT.locationRequired, 'LOCATION_REQUIRED');
+    if (!location) return locationRequired();
     const { id: locationId, timezone, currency } = location;
     const today = TimeUtils.zonedDateStr(ctx.now, timezone);
     const day = input.date ?? today;

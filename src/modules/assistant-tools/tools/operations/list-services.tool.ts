@@ -12,7 +12,6 @@ import { ServiceStatus } from '../../../services/enums/service-status.enum.js';
 import { StaffService } from '../../../staff/services/staff.service.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { russianPlural } from '../../../../shared/i18n/russian-plural.js';
-import { TOOL_TEXT } from '../../constants/tool-error-messages.js';
 import { TOOL_PAGE_SIZE } from '../../constants/tool-limits.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
@@ -23,7 +22,7 @@ import { locationIdInput, pageInput } from '../../inputs/common.inputs.js';
 import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
-import { toolError, toolText } from '../../utils/tool-result.js';
+import { locationRequired, toolText } from '../../utils/tool-result.js';
 import { durationText } from './day-words.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { AiSection } from '../../enums/ai-section.enum.js';
@@ -49,7 +48,7 @@ type Input = z.infer<typeof input>;
 export class ListServicesTool implements AssistantTool<Input> {
   readonly name = 'list_services';
   readonly description =
-    'Active services and bundles of one location: price list price, length, who performs each, 20 per page by category. Ends with service_id or bundle_id. For the exact price with a staff member and time call find_free_slots.';
+    'Active services and bundles of one location: price list price, length, who performs each, 20 per page by category. A service ends with service_id; a bundle is booked only in the cabinet. For the exact price with a staff member and time call find_free_slots.';
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
@@ -63,8 +62,7 @@ export class ListServicesTool implements AssistantTool<Input> {
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
     const location = ctx.location;
-    if (!location)
-      return toolError(TOOL_TEXT.locationRequired, 'LOCATION_REQUIRED');
+    if (!location) return locationRequired();
     const [{ items, totalItems }, staff] = await Promise.all([
       this.catalog.search(
         location.id,
@@ -134,6 +132,6 @@ export class ListServicesTool implements AssistantTool<Input> {
   }
 
   private bundleText(item: ServiceCatalogBundleItem, currency: string): string {
-    return `Комплекс «${item.title}»: ${item.itemTitles.join(', ')} - ${moneyText(item.price, currency)}, ${durationText(item.durationMinutes)}. ${idTail({ bundle_id: item.id })}`;
+    return `Комплекс «${item.title}»: ${item.itemTitles.join(', ')} - ${moneyText(item.price, currency)}, ${durationText(item.durationMinutes)}. Записать на комплекс можно в кабинете Klendo.`;
   }
 }

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Booking, CancelledBy, Prisma } from '@prisma/client';
+import { Booking, CancelledBy, GroupSession, Prisma } from '@prisma/client';
 import { PaginatedResult } from '../../shared/interfaces/paginated-result.interface.js';
 import { AuditActor } from '../audit/interfaces/audit-actor.interface.js';
 import { LocationService } from '../location/services/location.service.js';
@@ -13,6 +13,8 @@ import { UpdateBookingStatusDto } from './dto/update-booking-status.dto.js';
 import { BookingStatus } from './enums/booking-status.enum.js';
 import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
 import { SessionAttendance } from './interfaces/session-attendance.interface.js';
+import { SessionSeats } from './interfaces/session-seats.interface.js';
+import { SessionSeatsReader } from './services/read/session-seats.service.js';
 import { BookingMutationService } from './services/write/booking-mutation.service.js';
 import { BookingLifecycleService } from './services/write/booking-lifecycle.service.js';
 import { BookingReadService } from './services/read/booking-read.service.js';
@@ -46,6 +48,7 @@ import { BookingSummaryReadService } from './services/read/booking-summary-read.
 import { BookingPricingRequestDto } from './dto/booking-pricing-request.dto.js';
 import { BookingPricingAccess } from './interfaces/booking-pricing-access.interface.js';
 import { BookingPricingResult } from './interfaces/booking-pricing-result.interface.js';
+import { BookingRescheduleService } from './services/write/booking-reschedule.service.js';
 import { BookingSelectionService } from './services/booking-selection.service.js';
 
 @Injectable()
@@ -66,7 +69,17 @@ export class BookingsFacade {
     private readonly abonementReads: BookingAbonementReadService,
     private readonly summaries: BookingSummaryReadService,
     private readonly selection: BookingSelectionService,
+    private readonly reschedule: BookingRescheduleService,
+    private readonly seats: SessionSeatsReader,
   ) {}
+
+  /** Seats of classes by session id, those held for the waitlist told apart. */
+  sessionSeats(
+    sessions: readonly GroupSession[],
+    now: Date,
+  ): Promise<Map<string, SessionSeats>> {
+    return this.seats.read(sessions, undefined, now);
+  }
 
   /** Totals of the bookings list for its filters, as GET bookings/summary. */
   daySummary(
@@ -110,6 +123,13 @@ export class BookingsFacade {
     dto: UpdateBookingDto,
   ): Promise<BookingWithItems> {
     return this.drafts.update(old, dto);
+  }
+
+  /** Everyone PUT bookings/:id would accept as `staffId` of the visit, by name. */
+  moveTargets(
+    booking: BookingWithItems,
+  ): Promise<{ id: string; name: string }[]> {
+    return this.reschedule.moveTargets(booking);
   }
 
   /** The booking as PATCH bookings/:id/status would leave it, in memory. */

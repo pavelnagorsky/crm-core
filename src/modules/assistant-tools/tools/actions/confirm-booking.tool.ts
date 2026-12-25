@@ -8,7 +8,6 @@ import { BookingWithItems } from '../../../bookings/interfaces/booking-with-item
 import { atShownVersion } from '../../../bookings/rules/at-shown-version.rules.js';
 import { BookingAccessService } from '../../../bookings/services/booking-access.service.js';
 import { validateDto } from '../../../../shared/validation/validate-dto.js';
-import { TOOL_TEXT } from '../../constants/tool-error-messages.js';
 import { AiAction } from '../../enums/ai-action.enum.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
@@ -17,12 +16,20 @@ import {
   locationIdInput,
 } from '../../inputs/common.inputs.js';
 import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
+import { ToolPreviewResult } from '../../interfaces/tool-preview.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
-import { toolError, toolText } from '../../utils/tool-result.js';
+import {
+  locationRequired,
+  toolRefusal,
+  toolText,
+} from '../../utils/tool-result.js';
 import { actionPermissions } from '../../utils/tool-access.js';
 import { ClientNotificationsFacade } from '../../../client-notifications/client-notifications.facade.js';
-import { BookingActionSupport } from './booking-action-support.js';
+import {
+  BookingActionSupport,
+  CheckedBooking,
+} from './booking-action-support.js';
 
 const input = z.object({
   location_id: locationIdInput,
@@ -39,7 +46,7 @@ type Input = z.infer<typeof input>;
 export class ConfirmBookingTool implements AssistantTool<Input> {
   readonly name = 'confirm_booking';
   readonly description =
-    'Confirm a booking request (status «Ожидает»: an online booking waiting for the salon). Pass booking_id and version from the booking line. The answer says whether the client is notified. Ask the person before calling.';
+    'Confirm a booking request (status «Ожидает»: an online booking waiting for the salon). Pass booking_id and version from the booking line. The answer says whether the client is notified.';
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.WRITE;
@@ -52,29 +59,33 @@ export class ConfirmBookingTool implements AssistantTool<Input> {
     private readonly notices: ClientNotificationsFacade,
   ) {}
 
-  async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
-    const location = ctx.location;
-    if (!location)
-      return toolError(TOOL_TEXT.locationRequired, 'LOCATION_REQUIRED');
-    const shown = await this.support.findShown(location, input, ctx.now);
-    if ('refusal' in shown) return shown.refusal;
-    const found = shown.booking;
-    if (found.status === BookingStatus.CONFIRMED)
-      return toolText([
-        `Запись уже подтверждена: ${this.support.line(found, location, ctx.now)}`,
-      ]);
-    if (found.status !== BookingStatus.PENDING)
-      return toolError(
-        `Подтвердить можно только запись со статусом «Ожидает». Эта: ${this.support.line(found, location, ctx.now)}`,
-        'BOOKING_NOT_PENDING',
-      );
+  async preview(input: Input, ctx: ToolRunContext): Promise<ToolPreviewResult> {
+    const checked = await this.check(input, ctx);
+    if ('refusal' in checked) return checked;
+    const { location, current, dto } = checked;
+    const confirmed = this.bookings.draftStatus(current, dto.status);
+    return {
+      preview: {
+        titles: {
+          ask: 'Подтвердить запись?',
+          done: 'Запись подтверждена',
+          notDone: 'Запись не подтверждена',
+        },
+        ...this.support.facts(current, location, ctx.now),
+        changes: [],
+        quote: null,
+        notice: this.told(current.status, confirmed, ctx.now),
+        confirm: [{ label: 'Подтвердить', danger: false }],
+        drop: 'Не сейчас',
+        other: null,
+      },
+    };
+  }
 
-    const dto = validateDto(StaffUpdateBookingStatusDto, {
-      expectedVersion: input.version,
-      status: BookingStatus.CONFIRMED,
-    });
-    const current = atShownVersion(found, dto);
-    await this.access.assertStatusChange(ctx.user, current, dto.status);
+  async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
+    const checked = await this.check(input, ctx);
+    if ('refusal' in checked) return checked.refusal;
+    const { location, current, dto } = checked;
     let booking: BookingWithItems;
     try {
       booking = await this.bookings.updateStatus(
@@ -84,7 +95,7 @@ export class ConfirmBookingTool implements AssistantTool<Input> {
       );
     } catch (error) {
       if (this.support.isStale(error))
-        return this.support.stale(location, current.id, ctx.now);
+        return this.support.stale(ctx.user, location, current.id, ctx.now);
       throw error;
     }
     return this.support.done(
@@ -92,9 +103,54 @@ export class ConfirmBookingTool implements AssistantTool<Input> {
       booking,
       location,
       ctx.now,
-      this.notices.confirmationIsTold(current.status, booking, ctx.now)
-        ? 'Клиент получит подтверждение: письмо или SMS, как настроено в филиале.'
-        : 'Клиенту уведомление не уйдёт.',
+      this.told(current.status, booking, ctx.now),
     );
+  }
+
+  private async check(
+    input: Input,
+    ctx: ToolRunContext,
+  ): Promise<CheckedBooking<StaffUpdateBookingStatusDto>> {
+    const location = ctx.location;
+    if (!location) return { refusal: locationRequired() };
+    const shown = await this.support.findShown(
+      ctx.user,
+      location,
+      input,
+      ctx.now,
+    );
+    if ('refusal' in shown) return shown;
+    const found = shown.booking;
+    if (found.status === BookingStatus.CONFIRMED)
+      return {
+        refusal: toolText([
+          `Запись уже подтверждена: ${this.support.line(found, location, ctx.now)}`,
+        ]),
+      };
+    if (found.status !== BookingStatus.PENDING)
+      return {
+        refusal: toolRefusal(
+          'Подтвердить можно только запись со статусом «Ожидает».',
+          'BOOKING_NOT_PENDING',
+          `Эта: ${this.support.line(found, location, ctx.now)}`,
+        ),
+      };
+    const dto = validateDto(StaffUpdateBookingStatusDto, {
+      expectedVersion: input.version,
+      status: BookingStatus.CONFIRMED,
+    });
+    const current = atShownVersion(found, dto);
+    await this.access.assertStatusChange(ctx.user, current, dto.status);
+    return { location, current, dto };
+  }
+
+  private told(
+    before: BookingStatus,
+    booking: BookingWithItems,
+    now: Date,
+  ): string {
+    return this.notices.confirmationIsTold(before, booking, now)
+      ? 'Клиент получит подтверждение: письмо или SMS, как настроено в филиале.'
+      : 'Клиенту уведомление не уйдёт.';
   }
 }

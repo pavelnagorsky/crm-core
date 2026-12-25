@@ -47,6 +47,7 @@ const plan = (
   pricingMode,
   staffLimit: null,
   locationLimit: null,
+  aiMonthlyRequests: null,
   createdAt: PAST,
   updatedAt: PAST,
   updatedById: null,

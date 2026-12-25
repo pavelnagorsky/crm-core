@@ -7,6 +7,8 @@ import { ClientNotificationsModule } from '../../../client-notifications/client-
 import { ReviewsModule } from '../../../reviews/reviews.module.js';
 import { StaffModule } from '../../../staff/staff.module.js';
 import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
+import { ClientsModule } from '../../../clients/clients.module.js';
+import { GroupSessionsModule } from '../../../group-sessions/group-sessions.module.js';
 import { InsightsSectionsModule } from '../insights/insights-sections.module.js';
 import { BlockTimeTool } from './block-time.tool.js';
 import { BookingActionSupport } from './booking-action-support.js';
@@ -26,6 +28,8 @@ export const ACTIONS_TOOL_IMPORTS: (Type | DynamicModule | ForwardReference)[] =
     CalendarApiModule,
     CalendarModule,
     ClientNotificationsModule,
+    ClientsModule,
+    GroupSessionsModule,
     I18nModule,
     InsightsSectionsModule,
     ReviewsModule,

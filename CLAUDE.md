@@ -161,6 +161,11 @@ Every write transaction takes its locks in this order. It may skip a step, never
 - Mailings take only their own advisory locks, after any of the steps above: `mailing-settings` (brand id) in a
   scenario or settings save, `mailing-client` (client id) per message. A campaign batch locks its clients in client
   id order; a scenario occasion is one client per transaction.
+- A Telegram connection takes only its own locks: `telegram-link` of the person (`user`), then of the Telegram
+  (`telegram`). A card written in someone's transaction takes the link row FOR KEY SHARE, after any of the steps above.
+- A question to the AI writes its own request row, then takes the brand subscription, then the allowance row of the period.
+  A press under an action starts it by a single update outside of any transaction; the action takes the locks of its
+  operation.
 - Booking channels take only their own locks, after any of the steps above: a page write takes
   `booking-page-limits` (brand id), then the page row (FOR UPDATE); a widget write takes only the widget row. A channel
   write takes no other lock. The draft page of a new location takes `booking-page-limits` after its location subject

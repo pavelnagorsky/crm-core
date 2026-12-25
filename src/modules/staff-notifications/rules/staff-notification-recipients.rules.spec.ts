@@ -4,7 +4,10 @@ import {
   StaffNotificationTopic,
 } from '@prisma/client';
 import { StaffNotificationAccess } from '../../access/interfaces/staff-notification-access.interface.js';
-import { STAFF_NOTIFICATION_TOPICS } from '../constants/staff-notification-topics.constants.js';
+import {
+  STAFF_NOTIFICATION_TOPICS,
+  STAFF_TELEGRAM_DEFAULT_TOPICS,
+} from '../constants/staff-notification-topics.constants.js';
 import { clientBookingCancelled } from '../definitions/client-booking-cancelled.definition.js';
 import { clientBookingRequested } from '../definitions/client-booking-requested.definition.js';
 import { colleagueBookingChange } from '../definitions/colleague-booking-change.definition.js';
@@ -71,6 +74,9 @@ function settings(
     scope: StaffNotificationScope.ALL,
     inApp: [...STAFF_NOTIFICATION_TOPICS],
     email: [...STAFF_NOTIFICATION_TOPICS],
+    telegram: [...STAFF_TELEGRAM_DEFAULT_TOPICS],
+    tomorrowSchedule: true,
+    daySummary: true,
     updatedAt: new Date(),
     ...overrides,
   };
@@ -84,6 +90,7 @@ function viewers(
     actorUserId?: string | null;
     people?: Map<string, StaffNotificationAccess>;
     namedUserIds?: string[];
+    telegram?: Set<string>;
   } = {},
 ): StaffNotificationViewer[] {
   return staffNotificationRecipients({
@@ -94,6 +101,7 @@ function viewers(
     actorUserId: options.actorUserId ?? null,
     readers: options.people ?? readers,
     settings: options.saved ?? new Map(),
+    telegram: options.telegram ?? new Set(),
   }).sort((a, b) => a.userId.localeCompare(b.userId));
 }
 
@@ -127,6 +135,7 @@ describe('staffNotificationRecipients by the definitions', () => {
         actorUserId: 'maria',
         readers,
         settings: new Map(),
+        telegram: new Set(),
       }).map((viewer) => viewer.userId),
     ).toEqual(['dmitry']);
   });
@@ -185,6 +194,23 @@ describe('staffNotificationRecipients by the definitions', () => {
       ],
     ]);
     expect(recipients(lowStock, [], saved)).toEqual(['irina', 'pavel']);
+  });
+
+  it('Telegram alone brings a topic, but only to someone whose Telegram is connected', () => {
+    const saved = new Map([
+      [
+        'maria',
+        settings('maria', {
+          inApp: [],
+          email: [],
+          telegram: [StaffNotificationTopic.LOW_STOCK],
+        }),
+      ],
+    ]);
+    const reached = (telegram: Set<string>) =>
+      viewers(lowStock, [], { saved, telegram }).map((item) => item.userId);
+    expect(reached(new Set(['maria']))).toContain('maria');
+    expect(reached(new Set(['pavel']))).not.toContain('maria');
   });
 
   it('a master of the booking who also follows the location gets it once', () => {

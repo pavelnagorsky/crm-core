@@ -1,6 +1,7 @@
 import type { Response } from 'express';
 import { z } from 'zod';
-import { AiAccessLevel, AiConnectionKind } from '@prisma/client';
+import { AiAccessLevel } from '@prisma/client';
+import { ToolAudience } from '../../assistant-tools/enums/tool-audience.enum.js';
 import { ToolKind } from '../../assistant-tools/enums/tool-kind.enum.js';
 import { ToolExecutor } from '../../assistant-tools/services/tool-executor.service.js';
 import { BRAND_BLOCKED_TEXT } from '../constants/mcp.constants.js';
@@ -33,8 +34,9 @@ function mcp(blocked = false): McpCallContext {
         brandMemberships: [],
         locationMemberships: [],
       },
+      callerId: 'connection-1',
       connectionId: 'connection-1',
-      kind: AiConnectionKind.BRAND,
+      audiences: [ToolAudience.SALON],
       level: AiAccessLevel.READ,
       clientName: 'ChatGPT',
       brandId: 'brand-1',

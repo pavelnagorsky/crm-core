@@ -68,7 +68,6 @@ export function ownerBillingHarness(
   };
   const nextActions = new PaymentNextActionService(
     new PaymentProviderRegistry([new OfflinePaymentProvider()]),
-    settingsService as never,
     links as never,
   );
 

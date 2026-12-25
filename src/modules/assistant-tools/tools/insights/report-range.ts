@@ -3,7 +3,10 @@ import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { DashboardRangeDto } from '../../../dashboard/dto/dashboard-range.dto.js';
 import { DashboardPeriod } from '../../../dashboard/enums/dashboard-period.enum.js';
 import { ResolvedRange } from '../../../dashboard/interfaces/resolved-range.interface.js';
-import { calendarDayText, periodText } from '../../format/date-text.js';
+import {
+  calendarDayText,
+  periodText,
+} from '../../../../shared/time/date-text.js';
 import { ToolPeriod } from '../../enums/tool-period.enum.js';
 import { ResolvedPeriod } from '../../interfaces/resolved-period.interface.js';
 import { ReportRequest } from './interfaces/report-request.interface.js';

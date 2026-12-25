@@ -36,7 +36,7 @@ export const createBookingInput = z
       .uuid()
       .optional()
       .describe(
-        'A group class: group_session_id from find_free_slots. Then no service_ids, start_at, staff_ids or expected_total.',
+        'A group class: group_session_id from find_free_slots. Then no service_ids; start_at and staff_ids only to be sure that the class was not moved.',
       ),
     client_id: z
       .uuid()
@@ -84,19 +84,18 @@ export const createBookingInput = z
   })
   .superRefine((value, ctx) => {
     const group = value.group_session_id !== undefined;
-    const visit = {
+    if (group && value.service_ids)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['service_ids'],
+        message: 'Для занятия не передаётся: только group_session_id',
+      });
+    for (const [key, field] of Object.entries({
       service_ids: value.service_ids,
       start_at: value.start_at,
       staff_ids: value.staff_ids,
       expected_total: value.expected_total,
-    };
-    for (const [key, field] of Object.entries(visit)) {
-      if (group && field !== undefined)
-        ctx.addIssue({
-          code: 'custom',
-          path: [key],
-          message: 'Для занятия не передаётся: только group_session_id',
-        });
+    })) {
       if (!group && field === undefined)
         ctx.addIssue({
           code: 'custom',

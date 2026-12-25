@@ -921,7 +921,10 @@ model User {
   staffNotificationSettings StaffNotificationSettings[]
   mailingCampaigns          MailingCampaign[]
   aiConnections             AiConnection[]
+  assistantRequests         AssistantRequest[]
   oauthRequests             OAuthAuthorizationRequest[]
+  telegramLink              TelegramLink?
+  telegramLinkTokens        TelegramLinkToken[]
 }
 
 model RefreshToken {
@@ -986,7 +989,12 @@ model Brand {
   mailingSends                  MailingSend[]
   setupDismissals               SetupDismissal[]
   aiConnections                 AiConnection[]
+  assistantRequests             AssistantRequest[]
+  aiAllowanceUses               AiAllowanceUse[]
+  aiNotices                     AiNotice[]
   aiUsageDaily                  AiUsageDaily[]
+  telegramLinks                 TelegramLink[]
+  telegramCards                 TelegramCard[]
 
   @@index([deletedAt])
 }
@@ -3208,6 +3216,8 @@ enum StaffNotificationKind {
   MEMBER_ABONEMENT_ENDED
   /// A guest of the waitlist was booked for a group session by the system.
   WAITLIST_ENROLLED
+  /// The trial or the paid term of the AI ends, or its requests run out.
+  AI_NOTICE
 }
 
 /// Rows of the «Мои» settings: CANCELLED covers BOOKING_CANCELLED and BOOKING_UNASSIGNED.
@@ -3288,12 +3298,18 @@ model StaffNotification {
 
 /// A person's «Мои» settings in a location; no row means the defaults by current access.
 model StaffNotificationSettings {
-  userId     String
-  locationId String
-  scope      StaffNotificationScope
-  inApp      StaffNotificationTopic[]
-  email      StaffNotificationTopic[]
-  updatedAt  DateTime                 @updatedAt
+  userId           String
+  locationId       String
+  scope            StaffNotificationScope
+  inApp            StaffNotificationTopic[]
+  email            StaffNotificationTopic[]
+  /// Counts only while the person has a connected Telegram. The database default serves rows of the previous release.
+  telegram         StaffNotificationTopic[] @default([NEW, REQUESTED, REQUESTS_UNANSWERED, CHANGED, CANCELLED, REVIEW, SMS_FAILED, SMS_SERVICE, SMS_BALANCE, SUBSCRIPTION])
+  /// Telegram at 20:00: the person's schedule of tomorrow.
+  tomorrowSchedule Boolean                  @default(true)
+  /// Telegram at 22:00: the totals of the location's day.
+  daySummary       Boolean                  @default(true)
+  updatedAt        DateTime                 @updatedAt
 
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
@@ -4022,6 +4038,8 @@ enum SubscriptionEventType {
   SUSPENDED
   RESUMED
   CUSTOM_PLAN_REQUESTED
+  /// Until when the AI is paid and its own allowance.
+  AI_LIMIT_CHANGED
 }
 
 enum SubscriptionNoticeKind {
@@ -4039,18 +4057,20 @@ enum BillingActorRole {
 }
 
 model BillingPlan {
-  id            String                 @id @default(uuid())
-  code          String                 @unique @db.VarChar(50)
-  name          String                 @db.VarChar(100)
-  position      Int                    @db.SmallInt
-  status        BillingPlanStatus      @default(ACTIVE)
-  isPublic      Boolean                @default(true)
-  pricingMode   BillingPlanPricingMode @default(STANDARD)
-  staffLimit    Int?
-  locationLimit Int?
-  createdAt     DateTime               @default(now())
-  updatedAt     DateTime               @updatedAt
-  updatedById   String?
+  id                String                 @id @default(uuid())
+  code              String                 @unique @db.VarChar(50)
+  name              String                 @db.VarChar(100)
+  position          Int                    @db.SmallInt
+  status            BillingPlanStatus      @default(ACTIVE)
+  isPublic          Boolean                @default(true)
+  pricingMode       BillingPlanPricingMode @default(STANDARD)
+  staffLimit        Int?
+  locationLimit     Int?
+  /// Requests to the AI of the team a month; null: the default of billing.
+  aiMonthlyRequests Int?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  updatedById       String?
 
   prices        BillingPlanPrice[]
   subscriptions Subscription[]
@@ -4084,12 +4104,11 @@ model BillingSettings {
   trialDays                  Int                         @default(30) @db.SmallInt
   graceDays                  Int                         @default(3) @db.SmallInt
   reminderDaysBefore         Int[]                       @default([7, 3, 1])
-  paymentProvider            SubscriptionPaymentProvider @default(OFFLINE)
   paymentRequestTtlDays      Int                         @default(14) @db.SmallInt
   pendingRequestGraceDays    Int                         @default(3) @db.SmallInt
-  offlinePaymentInstructions String?                     @db.VarChar(5000)
-  adminNotifyEmail           String?                     @db.VarChar(254)
   enforcementEnabled         Boolean                     @default(false)
+  /// US dollars a day the model may cost in each feature of the AI; over it the feature pauses until midnight.
+  aiDailySpendingLimit       Int                         @default(10)
   updatedAt                  DateTime                    @updatedAt
   updatedById                String?
 }
@@ -4116,6 +4135,9 @@ model Subscription {
   customCurrency      String?  @db.VarChar(3)
   customMonthlyPrice  Decimal? @db.Decimal(10, 2)
   customYearlyPrice   Decimal? @db.Decimal(10, 2)
+
+  /// Own requests to the AI of the team a month; null: as in the plan, 0: the AI is off.
+  aiMonthlyRequests Int?
 
   suspendedAt   DateTime?
   suspendReason String?   @db.VarChar(500)
@@ -4987,7 +5009,9 @@ model AiConnectionLocation {
 /// One tool call of an AI agent. Kept 90 days; daily totals go to AiUsageDaily first.
 model AssistantToolCall {
   id           String   @id @default(uuid())
-  connectionId String
+  /// Null: the AI of Klendo itself (assistant-chat), then `userId` says who asked.
+  connectionId String?
+  userId       String?
   /// Copied from the connection: the daily totals group by brand and program. Empty for PLATFORM.
   brandId      String?
   clientName   String   @db.VarChar(200)
@@ -5000,7 +5024,7 @@ model AssistantToolCall {
   durationMs   Int
   createdAt    DateTime @default(now())
 
-  connection AiConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  connection AiConnection? @relation(fields: [connectionId], references: [id], onDelete: Cascade)
 
   @@index([connectionId, createdAt])
   @@index([createdAt])
@@ -5021,4 +5045,220 @@ model AiUsageDaily {
 
   @@id([day, brandId, clientName, tool])
   @@index([day])
+}
+
+enum TelegramCardStatus {
+  PENDING
+  /// Shown in the chat; may still be edited.
+  SENT
+  /// Not needed any more (late, no access, nothing to say) or refused by Telegram: never sent.
+  CLOSED
+}
+
+/// A person's Telegram: one per person and one person per Telegram. Deleted on disconnect. A link older than
+/// User.sessionsRevokedAt counts as absent everywhere.
+model TelegramLink {
+  id             String   @id @default(uuid())
+  userId         String   @unique
+  telegramUserId BigInt   @unique
+  chatId         BigInt
+  /// Without «@».
+  username       String?  @db.VarChar(64)
+  name           String   @db.VarChar(130)
+  /// The business of the schedule, free time and AI answers; null: not chosen or lost.
+  currentBrandId String?
+  connectedAt    DateTime @default(now())
+
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentBrand Brand?         @relation(fields: [currentBrandId], references: [id], onDelete: SetNull)
+  cards        TelegramCard[]
+}
+
+/// A one-time link of 10 minutes that connects a Telegram.
+model TelegramLinkToken {
+  id        String    @id @default(uuid())
+  userId    String
+  /// sha256 of the token.
+  tokenHash String    @unique @db.VarChar(64)
+  expiresAt DateTime
+  usedAt    DateTime?
+  /// Telegram user that used it: the same one may repeat.
+  usedBy    BigInt?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// One message of the bot in a chat: what to send and what is shown already. Kept 14 days.
+model TelegramCard {
+  id         String             @id @default(uuid())
+  linkId     String
+  /// Names the builder of the view, TelegramCardKind.
+  kind       String             @db.VarChar(40)
+  /// Stops a second card about the same thing; null for cards made by a press.
+  dedupeKey  String?            @unique @db.VarChar(250)
+  brandId    String
+  locationId String?
+  bookingId  String?
+  /// What the card is about besides a booking: a notification, a request to the AI.
+  sourceId   String?
+  /// Facts the owner of the kind needs to build the view.
+  payload    Json
+  messageId  Int?
+  /// sha256 of the view shown now.
+  sentHash   String?            @db.VarChar(64)
+  silent     Boolean            @default(false)
+  status     TelegramCardStatus @default(PENDING)
+  sendAt     DateTime           @default(now())
+  /// Not sent for the first time after this moment.
+  expiresAt  DateTime?
+  createdAt  DateTime           @default(now())
+
+  link  TelegramLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  brand Brand        @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@index([linkId])
+  @@index([createdAt])
+}
+
+enum AssistantRequestStatus {
+  QUEUED
+  RUNNING
+  /// The person pressed «stop», the worker has not noticed it yet.
+  STOPPING
+  DONE
+  STOPPED
+  FAILED
+}
+
+/// One question to the AI with its answer. The texts are erased after 30 days, the figures stay for the admin panel.
+/// A partial unique index allows one active request of a person.
+model AssistantRequest {
+  id         String                 @id @default(uuid())
+  brandId    String
+  userId     String
+  /// Of the channel: a repeat of the same message never asks twice.
+  externalId String                 @db.VarChar(120)
+  /// Of the growing message in the chat; «stop» names the request by it.
+  draftId    Int
+  text       String?
+  answer     String?
+  /// Up to 6 short next questions or variants under the answer.
+  choices    String[]
+  /// The choices were asked for: the answer is a question back to the person.
+  clarifies  Boolean                @default(false)
+  /// Of a button: when the request of its message was asked. The talk it goes on with ends there.
+  talkUntil  DateTime?
+  /// A press under it is not counted, once: it asked to make the question clear, or was free itself and failed.
+  nextIsFree Boolean                @default(false)
+  status     AssistantRequestStatus @default(QUEUED)
+  /// Period of AiAllowanceUse it was counted in; null: free or given back.
+  period     String?                @db.VarChar(10)
+
+  model        String? @db.VarChar(120)
+  steps        Int     @default(0)
+  inputTokens  Int     @default(0)
+  outputTokens Int     @default(0)
+  /// US dollars, as the provider tells.
+  cost         Decimal @default(0) @db.Decimal(12, 6)
+  errorCode    String? @db.VarChar(64)
+
+  createdAt  DateTime  @default(now())
+  startedAt  DateTime?
+  finishedAt DateTime?
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  action AssistantAction?
+
+  @@unique([userId, externalId], map: "AssistantRequest_asked_key")
+  @@index([userId, brandId, createdAt])
+  @@index([brandId, createdAt])
+  @@index([status, createdAt])
+}
+
+enum AssistantActionStatus {
+  WAITING
+  RUNNING
+  DONE
+  FAILED
+  DROPPED
+}
+
+/// What the AI offered to do: nothing happens until the person presses the button under it.
+model AssistantAction {
+  id        String                @id @default(uuid())
+  requestId String                @unique
+  tool      String                @db.VarChar(64)
+  /// The full input of the tool.
+  input     Json
+  /// ToolPreview: what the person saw.
+  preview   Json
+  status    AssistantActionStatus @default(WAITING)
+  /// For the person: what the client gets, or why it was not done.
+  result    String?
+  expiresAt DateTime
+  startedAt DateTime?
+  createdAt DateTime              @default(now())
+
+  request AssistantRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+}
+
+/// What the AI of Klendo does for a brand. Each has its own access, allowance and spending.
+enum AiFeature {
+  /// Answers the people of the team in Telegram; part of every plan.
+  TEAM_ASSISTANT
+}
+
+enum AiNoticeKind {
+  REQUESTS_LOW
+  REQUESTS_OVER
+}
+
+/// What the owners were told about the AI: each once.
+model AiNotice {
+  brandId   String
+  feature   AiFeature
+  kind      AiNoticeKind
+  /// «period:limit»: a raised allowance is told about again.
+  subject   String       @db.VarChar(40)
+  createdAt DateTime     @default(now())
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@id([brandId, feature, kind, subject])
+}
+
+/// Requests to the AI spent by a brand in a period.
+model AiAllowanceUse {
+  brandId String
+  feature AiFeature
+  /// 2026-12 or «trial».
+  period  String @db.VarChar(10)
+  used    Int    @default(0)
+
+  brand Brand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@id([brandId, feature, period])
+}
+
+/// What the model costs Klendo, by days of Minsk: the ceiling and the statistics. No relation: money stays spent when
+/// the brand is gone.
+model AiSpendingDaily {
+  day          DateTime  @db.Date
+  feature      AiFeature
+  brandId      String
+  requests     Int       @default(0)
+  inputTokens  Int       @default(0)
+  outputTokens Int       @default(0)
+  /// US dollars, as the provider tells.
+  cost         Decimal   @default(0) @db.Decimal(12, 6)
+
+  @@id([day, feature, brandId])
 }

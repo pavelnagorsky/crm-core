@@ -7,12 +7,11 @@ import { BookingStatus } from '../../../bookings/enums/booking-status.enum.js';
 import { BookingAccessService } from '../../../bookings/services/booking-access.service.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
-import { TOOL_TEXT } from '../../constants/tool-error-messages.js';
 import { TOOL_PAGE_SIZE } from '../../constants/tool-limits.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
 import { ToolPeriod } from '../../enums/tool-period.enum.js';
-import { periodText } from '../../format/date-text.js';
+import { periodText } from '../../../../shared/time/date-text.js';
 import { pageText } from '../../format/page-text.js';
 import { resolvePeriod } from '../../format/resolve-period.js';
 import {
@@ -23,7 +22,11 @@ import {
 import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
-import { toolError, toolText } from '../../utils/tool-result.js';
+import {
+  locationRequired,
+  toolError,
+  toolText,
+} from '../../utils/tool-result.js';
 import { labelOf } from '../../../../shared/i18n/label-of.js';
 import { LocaleService } from '../../../../shared/i18n/locale.service.js';
 import { bookingLine } from './booking-line.js';
@@ -36,9 +39,9 @@ const input = z.object({
   location_id: locationIdInput,
   period: z
     .enum(ToolPeriod)
-    .default(ToolPeriod.TODAY)
+    .optional()
     .describe(
-      'Visit days. Weeks start on Monday; this_week and this_month include future days. "custom" needs from and to.',
+      'Visit days. Default: today, and with search, client_id or status PENDING everything from today on. Weeks start on Monday; this_week and this_month include future days. "custom" needs from and to.',
     ),
   from: dayInput
     .optional()
@@ -46,7 +49,12 @@ const input = z.object({
   to: dayInput
     .optional()
     .describe('Last visit day of "custom", inclusive, YYYY-MM-DD.'),
-  status: z.enum(BookingStatus).optional().describe('Only this status.'),
+  status: z
+    .enum(BookingStatus)
+    .optional()
+    .describe(
+      'Only this status. PENDING: requests that wait for an answer of the salon (заявки).',
+    ),
   staff_id: z.uuid().optional().describe('Only visits of this staff member.'),
   client_id: z.uuid().optional().describe('Only visits of this client.'),
   search: z
@@ -66,7 +74,7 @@ type Input = z.infer<typeof input>;
 export class ListBookingsTool implements AssistantTool<Input> {
   readonly name = 'list_bookings';
   readonly description =
-    'Bookings of one location by visit day (default today), status, staff, client or a search by client name or phone, 20 per page, by start time. Each line ends with booking_id, version and client_id.';
+    'Bookings of one location by visit day, status, staff, client or a search by client name or phone, 20 per page, by start time, with the total: to count or compare a period ask for the whole period at once, never day by day. Each line ends with booking_id, version and client_id.';
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
@@ -81,16 +89,32 @@ export class ListBookingsTool implements AssistantTool<Input> {
 
   async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
     const location = ctx.location;
-    if (!location)
-      return toolError(TOOL_TEXT.locationRequired, 'LOCATION_REQUIRED');
+    if (!location) return locationRequired();
     const { id: locationId, timezone, currency } = location;
-    const period = resolvePeriod(input, timezone, ctx.now, true);
+    // Asked about a client or the unanswered requests without a day, a person means the visits ahead, not only today.
+    const asked =
+      input.period ?? (input.from || input.to ? ToolPeriod.CUSTOM : undefined);
+    const isAhead =
+      !asked &&
+      !!(
+        input.search ||
+        input.client_id ||
+        input.status === BookingStatus.PENDING
+      );
+    const period = resolvePeriod(
+      { ...input, period: asked ?? ToolPeriod.TODAY },
+      timezone,
+      ctx.now,
+      true,
+    );
     if (!period)
       return toolError(
         'Для period=custom укажите from и to в формате ГГГГ-ММ-ДД, from не позже to.',
         'INVALID_INPUT',
       );
-    const lastDay = TimeUtils.addDaysStr(period.toExclusive, -1);
+    const lastDay = isAhead
+      ? undefined
+      : TimeUtils.addDaysStr(period.toExclusive, -1);
     const ownStaffId = await this.access.readStaffId(ctx.user, locationId);
     const { items, totalItems } = await this.bookings.search(
       locationId,
@@ -109,7 +133,9 @@ export class ListBookingsTool implements AssistantTool<Input> {
       ownStaffId,
     );
 
-    const days = periodText(period.from, period.toExclusive, timezone, ctx.now);
+    const days = isAhead
+      ? 'с сегодняшнего дня'
+      : periodText(period.from, period.toExclusive, timezone, ctx.now);
     const statuses = this.locale.get().assistantBookingStatus;
     const filters = [
       input.status && `статус «${labelOf(statuses, input.status)}»`,
@@ -127,7 +153,8 @@ export class ListBookingsTool implements AssistantTool<Input> {
     return toolText([
       `Записи, ${location.name}, ${days}${filters.length ? `, ${filters.join(', ')}` : ''}.`,
       ownStaffId && 'Только ваши записи: у вас доступ к своим записям.',
-      totalItems === 0 ? 'Записей нет.' : null,
+      totalItems === 0 &&
+        `Записей нет.${isAhead ? ' Прошедшие - с period=custom, from и to.' : ''}`,
       ...items.map((booking) => bookingLine(booking, scope)),
       totalItems > 0 && pageText(input.page, items.length, totalItems),
       this.links.check(this.links.bookings(locationId)),

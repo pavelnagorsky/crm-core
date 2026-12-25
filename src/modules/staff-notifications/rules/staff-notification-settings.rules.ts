@@ -4,7 +4,10 @@ import {
   StaffNotificationTopic,
 } from '@prisma/client';
 import { StaffNotificationAccess } from '../../access/interfaces/staff-notification-access.interface.js';
-import { STAFF_NOTIFICATION_TOPICS } from '../constants/staff-notification-topics.constants.js';
+import {
+  STAFF_NOTIFICATION_TOPICS,
+  STAFF_TELEGRAM_DEFAULT_TOPICS,
+} from '../constants/staff-notification-topics.constants.js';
 import { StaffNotificationPreferences } from '../interfaces/staff-notification-preferences.interface.js';
 
 /**
@@ -31,7 +34,7 @@ export function impliedScope(
 
 /**
  * Settings in force. Without a saved row: every booking with `booking` read, else own ones, all
- * topics in both channels. The saved scope counts only for someone who chooses it (`canChooseScope`):
+ * topics in the bell and by email, and in Telegram those that cannot wait. The saved scope counts only for someone who chooses it (`canChooseScope`):
  * a non-master with `booking` read gets every booking whatever is saved, and without `booking` read
  * a saved «Все записи филиала» is limited to own bookings.
  */
@@ -46,15 +49,23 @@ export function staffNotificationPreferences(
     scope,
     inApp: saved ? saved.inApp : [...STAFF_NOTIFICATION_TOPICS],
     email: saved ? saved.email : [...STAFF_NOTIFICATION_TOPICS],
+    telegram: saved ? saved.telegram : [...STAFF_TELEGRAM_DEFAULT_TOPICS],
+    tomorrowSchedule: saved?.tomorrowSchedule ?? true,
+    daySummary: saved?.daySummary ?? true,
   };
 }
 
-/** The topic comes at all: the bell or email has it on. */
+/** The topic comes at all: the bell, email or Telegram has it on; Telegram counts only when connected. */
 export function wantsTopic(
   preferences: StaffNotificationPreferences,
   topic: StaffNotificationTopic,
+  telegramConnected: boolean,
 ): boolean {
-  return preferences.inApp.includes(topic) || preferences.email.includes(topic);
+  return (
+    preferences.inApp.includes(topic) ||
+    preferences.email.includes(topic) ||
+    (telegramConnected && preferences.telegram.includes(topic))
+  );
 }
 
 /** The bell shows the topic. */
@@ -70,6 +81,13 @@ export function wantsEmail(
   topic: StaffNotificationTopic,
 ): boolean {
   return preferences.email.includes(topic);
+}
+
+export function wantsTelegram(
+  preferences: StaffNotificationPreferences,
+  topic: StaffNotificationTopic,
+): boolean {
+  return preferences.telegram.includes(topic);
 }
 
 /**
@@ -90,8 +108,9 @@ export function withBrandTopics(
     ...from.filter((topic) => topics.has(topic)),
   ];
   return {
-    scope: preferences.scope,
+    ...preferences,
     inApp: merge(preferences.inApp, source.inApp),
     email: merge(preferences.email, source.email),
+    telegram: merge(preferences.telegram, source.telegram),
   };
 }

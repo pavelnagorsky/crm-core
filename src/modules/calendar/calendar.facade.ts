@@ -197,7 +197,7 @@ export class CalendarFacade {
   }
 
   /**
-   * The re-check under the staff-day slot locks (bookings, inside its write transaction): the
+   * The re-check under the staff-day slot locks (bookings, inside its write transaction; without `tx` - for a draft): the
    * first item whose time is taken by a shift end, another visit or a block, or null. Items
    * with an `id` (a move or restore) do not block themselves.
    */
@@ -205,7 +205,7 @@ export class CalendarFacade {
     locationId: string,
     items: readonly T[],
     timezone: string,
-    tx: Prisma.TransactionClient,
+    tx?: Prisma.TransactionClient,
   ): Promise<T | null> {
     return this.availability.findUnavailableSlot(
       locationId,

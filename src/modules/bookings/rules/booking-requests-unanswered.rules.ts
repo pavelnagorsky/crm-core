@@ -1,4 +1,5 @@
 import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { shortClientName } from '../../clients/rules/client-short-name.rules.js';
 import { UnansweredRequest } from '../interfaces/unanswered-request.interface.js';
 import { UnansweredRequestCandidate } from '../interfaces/unanswered-request-candidate.interface.js';
 
@@ -6,19 +7,6 @@ import { UnansweredRequestCandidate } from '../interfaces/unanswered-request-can
 export const REQUESTS_UNANSWERED_HOUR = 22;
 /** Requests that started this long ago at most can still belong to the location day. */
 export const REQUESTS_UNANSWERED_LOOKBACK_MS = 26 * 60 * 60 * 1000;
-
-/** «Анна К.»: the first name and the initial of the last name. */
-export function shortClientName(
-  firstName: string | null,
-  lastName: string | null,
-): string | null {
-  const first = firstName?.trim() ?? '';
-  const initial = Array.from(lastName?.trim() ?? '')[0];
-  const name = [first, initial ? `${initial.toUpperCase()}.` : '']
-    .filter(Boolean)
-    .join(' ');
-  return name || null;
-}
 
 /**
  * The location day to announce at `now`, or null. The cron runs at minute 0 of every UTC hour,

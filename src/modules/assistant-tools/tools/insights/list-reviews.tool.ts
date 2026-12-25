@@ -10,8 +10,8 @@ import { TOOL_PAGE_SIZE } from '../../constants/tool-limits.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
 import { clientText } from '../../format/client-text.js';
-import { flatText } from '../../format/flat-text.js';
-import { dayText } from '../../format/date-text.js';
+import { shortText } from '../../format/short-text.js';
+import { dayText } from '../../../../shared/time/date-text.js';
 import { idTail } from '../../format/id-tail.js';
 import { pageText } from '../../format/page-text.js';
 import { locationIdInput, pageInput } from '../../inputs/common.inputs.js';
@@ -100,9 +100,11 @@ export class ListReviewsTool implements AssistantTool<Input> {
       staff.length > 0 && `сотрудник ${staff.join(', ')}`,
       review.status === ReviewStatus.HIDDEN && 'скрыт со страницы записи',
     ].filter(Boolean);
-    const text = review.text.trim() ? clientText(review.text) : 'без текста';
+    const text = review.text.trim()
+      ? clientText(shortText(review.text))
+      : 'без текста';
     const reply = review.replyText
-      ? `Ответ салона: «${flatText(review.replyText)}».`
+      ? `Ответ салона: «${shortText(review.replyText)}».`
       : 'Без ответа.';
     return `${facts.join(', ')}: ${text}. ${reply} ${idTail({ review_id: review.id })}`;
   }

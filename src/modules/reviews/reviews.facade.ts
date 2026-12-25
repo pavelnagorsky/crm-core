@@ -38,6 +38,11 @@ export class ReviewsFacade {
     return this.moderation.search(locationId, dto);
   }
 
+  /** The review waiting for its first reply; fails as `saveFirstReply` would when there is one. */
+  findUnanswered(locationId: string, id: string): Promise<ReviewWithStaff> {
+    return this.moderation.findUnanswered(locationId, id);
+  }
+
   /**
    * The reply of an AI agent: saved only while the review has none, REVIEW_ALREADY_REPLIED otherwise; the same text
    * again is the saved reply. The cabinet route (`PUT reviews/:id/reply`) replaces a reply.

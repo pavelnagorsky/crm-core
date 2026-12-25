@@ -9,13 +9,15 @@ import { API_SEARCH_LIMIT } from '../constants/admin-api-limits.js';
 import { OpenApiOperationsService } from '../services/openapi-operations.service.js';
 import { blockedOperation } from '../utils/blocked-operation.js';
 
+const FIELDS_SHOWN = 6;
+
 const input = z.object({
   query: z
     .string()
     .min(2)
     .max(200)
     .describe(
-      'Words to look for in paths, summaries, descriptions and tags, e.g. "subscription plan".',
+      'Words to look for in paths, summaries, descriptions, tags and names of the body fields, e.g. "subscription plan".',
     ),
 });
 
@@ -23,7 +25,7 @@ const input = z.object({
 export class ApiSearchTool implements AssistantTool<z.infer<typeof input>> {
   readonly name = 'api_search';
   readonly description =
-    'Platform admin only. Finds Klendo API operations by words (path, summary, description, tags). Returns up to 10 matches: method, path template, summary. Then call api_describe for one of them.';
+    'Platform admin only. Finds Klendo API operations by words (path, summary, description, tags, fields of the body). Returns up to 10 matches: method, path template, summary, matching fields. Then call api_describe for one of them; api_read reads a GET operation, api_call does the others.';
   readonly input = input;
   readonly audience = ToolAudience.PLATFORM;
   readonly kind = ToolKind.READ;
@@ -45,7 +47,10 @@ export class ApiSearchTool implements AssistantTool<z.infer<typeof input>> {
         const summary = row.operation.summary
           ? ` - ${row.operation.summary}`
           : '';
-        return `${row.method} ${row.template}${summary}${closed}`;
+        const fields = row.matchedFields.length
+          ? `; поля: ${row.matchedFields.slice(0, FIELDS_SHOWN).join(', ')}`
+          : '';
+        return `${row.method} ${row.template}${summary}${fields}${closed}`;
       }),
     );
   }

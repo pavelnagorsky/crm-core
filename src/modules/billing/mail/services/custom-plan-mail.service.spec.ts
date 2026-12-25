@@ -12,7 +12,7 @@ const OWNER = {
   phone: '+375291234567',
 };
 
-function setup(adminNotifyEmail: string | null = 'sales@klendo.example') {
+function setup() {
   const users = { findById: vi.fn().mockResolvedValue(OWNER) };
   const accessService = {
     findOwnerIdsByBrands: vi
@@ -20,11 +20,16 @@ function setup(adminNotifyEmail: string | null = 'sales@klendo.example') {
       .mockResolvedValue(new Map([['brand-1', ['owner-1', 'owner-2']]])),
   };
   const service = new CustomPlanMailService(
-    new BillingMailSender({} as never, {} as never),
+    new BillingMailSender(
+      {} as never,
+      {} as never,
+      {
+        getOrThrow: () => ({ supportEmail: 'support@klendo.example' }),
+      } as never,
+    ),
     new BillingLinkService({
       get: () => ({ domain: 'https://klendo.by' }),
     } as never),
-    { get: vi.fn().mockResolvedValue({ adminNotifyEmail }) } as never,
     { findName: vi.fn().mockResolvedValue('Лето') } as never,
     users as never,
     { usage: vi.fn().mockResolvedValue({ staff: 7, locations: 2 }) } as never,
@@ -36,7 +41,7 @@ function setup(adminNotifyEmail: string | null = 'sales@klendo.example') {
 describe('CustomPlanMailService', () => {
   const sub = subscription({ accessEndsAt: minsk('2026-12-01') });
 
-  it('sends the owner request to the admin address with the owner and the team', async () => {
+  it('sends the owner request to the support mailbox with the owner and the team', async () => {
     const ctx = setup();
 
     const [email, ...rest] = await ctx.service.requested(
@@ -48,7 +53,7 @@ describe('CustomPlanMailService', () => {
     expect(rest).toEqual([]);
     expect(email.emailTemplate).toBe(EmailTemplate.ADMIN_CUSTOM_PLAN_REQUESTED);
     expect(email.toEmail()).toEqual({
-      to: 'sales@klendo.example',
+      to: 'support@klendo.example',
       data: expect.objectContaining({
         brandName: 'Лето',
         actionLink: 'https://klendo.by/admin/billing/subscriptions/brand-1',
@@ -75,11 +80,5 @@ describe('CustomPlanMailService', () => {
       ownerName: 'Анна Петрова',
     });
     expect(ctx.users.findById).toHaveBeenCalledWith('owner-1');
-  });
-
-  it('sends nothing without the admin address', async () => {
-    const ctx = setup(null);
-
-    await expect(ctx.service.needed(sub)).resolves.toEqual([]);
   });
 });

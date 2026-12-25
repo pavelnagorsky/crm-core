@@ -96,7 +96,6 @@ describe('BrandPaymentRequestService', () => {
 
       expect(result.nextAction).toEqual({
         type: PaymentNextActionType.INSTRUCTIONS,
-        instructions: 'Pay by ERIP',
         reference: 'KL-000123',
         amount: '25.00',
         currency: 'BYN',
@@ -150,7 +149,7 @@ describe('BrandPaymentRequestService', () => {
       expect(requests.create).not.toHaveBeenCalled();
     });
 
-    it('returns the payment with the instructions to follow', async () => {
+    it('returns the payment with the next action', async () => {
       const { service } = setup();
 
       const result = await service.request('brand-1', dto, 'user-1', NOW);

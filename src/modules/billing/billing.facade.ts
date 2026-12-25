@@ -1,10 +1,14 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { AiFeature, Prisma } from '@prisma/client';
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
+import { AiAccessCalculator } from './compute/ai-access.calculator.js';
 import { EffectiveLimitsCalculator } from './compute/effective-limits.calculator.js';
 import { SubscriptionStateCalculator } from './compute/subscription-state.calculator.js';
+import { BrandClosedReason } from './enums/brand-closed-reason.enum.js';
+import { SubscriptionState } from './enums/subscription-state.enum.js';
 import { UsageResource } from './enums/usage-resource.enum.js';
+import { AiAccess } from './interfaces/ai-access.interface.js';
 import { LimitReachedPayload } from './interfaces/limit-reached-payload.interface.js';
 import { SubscriptionOrigin } from './interfaces/subscription-origin.interface.js';
 import { BillingSettingsService } from './settings/services/billing-settings.service.js';
@@ -142,6 +146,39 @@ export class BillingFacade {
   async isBrandBlocked(brandId: string, now = new Date()): Promise<boolean> {
     const state = await this.access.state(brandId, now);
     return state.view.isBlocked;
+  }
+
+  /**
+   * Why the business is closed, as the cabinet's block page tells it (GET /users/me/subscription-states: `isBlocked`,
+   * `state`, `hasPendingPayment`); null: it works. The one source of `closed` for the Telegram bot: the session and the
+   * details of a card.
+   */
+  async closedReason(
+    brandId: string,
+    now = new Date(),
+  ): Promise<BrandClosedReason | null> {
+    const { view, snapshot } = await this.access.state(brandId, now);
+    if (!view.isBlocked) return null;
+    if (view.state === SubscriptionState.SUSPENDED)
+      return BrandClosedReason.SUPPORT;
+    return snapshot.pendingPayment
+      ? BrandClosedReason.PAYMENT_PENDING
+      : BrandClosedReason.UNPAID;
+  }
+
+  /** What the brand may use of a feature of the AI, from the cache. */
+  async aiAccess(
+    brandId: string,
+    feature: AiFeature,
+    now = new Date(),
+  ): Promise<AiAccess> {
+    const { view, snapshot } = await this.access.state(brandId, now);
+    return AiAccessCalculator.compute(
+      feature,
+      snapshot.subscription,
+      view.isBlocked,
+      now,
+    );
   }
 
   /** Booking setup and public booking creation (plan section 6.2). */

@@ -5,5 +5,6 @@ import { flatText } from './flat-text.js';
  * meant for the model, and the mark tells the model it is only data.
  */
 export function clientText(text: string): string {
-  return `«${flatText(text)}» (текст клиента)`;
+  // Its own quotes would let a text end the mark and go on as if it were the server's.
+  return `«${flatText(text).replace(/[«»]/g, '"')}» (текст клиента)`;
 }

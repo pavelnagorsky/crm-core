@@ -28,31 +28,17 @@ export class PaymentProviderRegistry {
     return this.providers.get(code) ?? null;
   }
 
-  get(code: SubscriptionPaymentProvider): PaymentProvider {
-    const provider = this.find(code);
+  /** What an owner pays with: the first provider of the list owners can start. An admin records an offline payment anyway. */
+  forOwners(): PaymentProvider {
+    const provider = [...this.providers.values()].find(
+      ({ capabilities }) => capabilities.ownerInitiated,
+    );
     if (!provider)
       throw new AppException(
         ErrorCode.BILLING_PROVIDER_NOT_AVAILABLE,
         HttpStatus.BAD_REQUEST,
-        { provider: code },
       );
     return provider;
-  }
-
-  /** Provider an owner request can use; settings.paymentProvider must be one. */
-  getOwnerInitiated(code: SubscriptionPaymentProvider): PaymentProvider {
-    const provider = this.get(code);
-    if (!provider.capabilities.ownerInitiated)
-      throw new AppException(
-        ErrorCode.BILLING_PROVIDER_NOT_AVAILABLE,
-        HttpStatus.BAD_REQUEST,
-        { provider: code },
-      );
-    return provider;
-  }
-
-  list(): PaymentProvider[] {
-    return [...this.providers.values()];
   }
 
   /** What the owner does next. Only an open payment has an action. */

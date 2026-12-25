@@ -47,7 +47,7 @@ export class McpProtocolService {
     const node = Object.assign(request, {
       auth: {
         token: '',
-        clientId: mcp.tool.connectionId,
+        clientId: mcp.tool.callerId,
         scopes: [],
         extra: { mcp },
       },
@@ -75,7 +75,11 @@ export class McpProtocolService {
     return {
       tools: this.executor.visible(mcp.tool).map((tool) => ({
         name: tool.name,
-        description: tool.description,
+        // The dialogue of Klendo shows a button instead; an outside agent has to ask with words.
+        description:
+          tool.kind === ToolKind.WRITE
+            ? `${tool.description} Ask the person before calling.`
+            : tool.description,
         inputSchema: z.toJSONSchema(tool.input, {
           io: 'input',
           unrepresentable: 'any',

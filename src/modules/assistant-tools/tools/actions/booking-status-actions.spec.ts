@@ -62,6 +62,7 @@ function setup(current = visit()) {
       bookings as never,
       access,
       notifications as never,
+      {} as never,
       support,
       new FreeStarts(calendarView as never),
     ),
@@ -178,9 +179,7 @@ describe('booking actions', () => {
         expect.objectContaining({ bookingId: BOOKING_ID, from: '2026-12-23' }),
         undefined,
       );
-      expect(result.text).toBe(
-        'Это время занято. Запись не перенесена. Свободно в этот день: 16:00.',
-      );
+      expect(result.text).toBe('Это время занято. Ближайшее свободное: 16:00.');
     });
 
     it.each([

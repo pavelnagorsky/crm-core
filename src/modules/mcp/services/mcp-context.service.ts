@@ -3,6 +3,7 @@ import { AiConnectionKind } from '@prisma/client';
 import { AccessService } from '../../access/services/access.service.js';
 import { TokenPayloadDto } from '../../auth/dto/token-payload.dto.js';
 import { BillingFacade } from '../../billing/billing.facade.js';
+import { ToolAudience } from '../../assistant-tools/enums/tool-audience.enum.js';
 import { ActiveConnection } from '../../oauth-server/interfaces/active-connection.interface.js';
 import { OAuthConnectionsFacade } from '../../oauth-server/services/oauth-connections.facade.js';
 import { McpCallContext } from '../interfaces/mcp-call-context.interface.js';
@@ -40,8 +41,13 @@ export class McpContextService {
     return {
       tool: {
         user: this.connections.actingUser(connection, live),
+        callerId: connection.id,
         connectionId: connection.id,
-        kind: connection.kind,
+        audiences: [
+          connection.kind === AiConnectionKind.PLATFORM
+            ? ToolAudience.PLATFORM
+            : ToolAudience.SALON,
+        ],
         level: connection.level,
         clientName: connection.clientName,
         brandId,

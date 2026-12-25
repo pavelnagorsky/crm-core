@@ -70,12 +70,15 @@ export const EMAIL_SENDER_RULES: Record<EmailTemplate, EmailSenderRule> = {
   [EmailTemplate.SUBSCRIPTION_ACCESS_LIMITED]: SALES,
   [EmailTemplate.SUBSCRIPTION_PAYMENT_REQUESTED]: SALES,
   [EmailTemplate.SUBSCRIPTION_PAYMENT_RECEIVED]: SALES,
+  [EmailTemplate.AI_STOPPED]: SALES,
   [EmailTemplate.ADMIN_SUBSCRIPTION_PAYMENT_REQUESTED]: NOREPLY,
   [EmailTemplate.ADMIN_CUSTOM_PLAN_REQUESTED]: NOREPLY,
   [EmailTemplate.SMTP_TEST]: NOREPLY,
   [EmailTemplate.PHONE_SMS_ALERT]: NOREPLY,
+  [EmailTemplate.AI_PAUSED]: NOREPLY,
   /** To the admin who connected: a reply reaches support. */
   [EmailTemplate.AI_PLATFORM_CONNECTED]: NOREPLY_TO_SUPPORT,
+  [EmailTemplate.TELEGRAM_CONNECTED]: NOREPLY_TO_SUPPORT,
   /** Sent by support, as helpdesks do: the reply joins the request. */
   [EmailTemplate.SUPPORT_REQUEST_RECEIVED]: {
     from: EmailMailbox.SUPPORT,

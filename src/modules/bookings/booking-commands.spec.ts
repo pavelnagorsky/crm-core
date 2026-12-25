@@ -1274,6 +1274,39 @@ describe('BookingCommands custom time', () => {
     },
   );
 
+  it('drafts a manual visit as it would be created, and writes nothing', async () => {
+    const { service, tx, db, publisher } = customTimeSetup();
+    const args = [
+      'business-1',
+      { ...dto, startAt: '2099-09-20T10:00:00' },
+      { id: 'user-1', name: 'Olga', role: AuditActorRole.OWNER },
+      { canOverridePrice: false, canAdjustStock: false },
+    ] as const;
+
+    const draft = await service.draftManual(...args);
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(tx.booking.create).not.toHaveBeenCalled();
+    expect(publisher.publish).not.toHaveBeenCalled();
+
+    const created = await service.createManual(...args);
+    expect(draft.startAt).toEqual(created.startAt);
+    expect(draft.endAt).toEqual(created.endAt);
+    expect(draft).toMatchObject({
+      status: created.status,
+      notifyClient: true,
+      clientPhone: created.clientPhone,
+      clientEmail: created.clientEmail,
+      createdByUserId: 'user-1',
+    });
+    const priced = (items: typeof draft.items | typeof created.items) =>
+      items.map(({ serviceId, staffId, chargedPrice }) => [
+        serviceId,
+        staffId,
+        chargedPrice.toString(),
+      ]);
+    expect(priced(draft.items)).toEqual(priced(created.items));
+  });
+
   it('records who created a manual visit: the user and their staff profile here (A6)', async () => {
     const { service, tx, staff } = customTimeSetup();
     Object.assign(staff, {

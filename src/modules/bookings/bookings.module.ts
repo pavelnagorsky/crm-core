@@ -225,6 +225,7 @@ import { JwtWaitlistClientStrategy } from './strategies/jwt-waitlist-client.stra
     BookingsFacade,
     BookingAccessService,
     BookingClientService,
+    BookingHistoryReadService,
     ClientBookingHistoryService,
     GroupWaitlistJoinService,
     WaitlistGuestService,

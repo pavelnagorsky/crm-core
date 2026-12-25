@@ -71,7 +71,11 @@ export class MailingAudienceService {
         if (ending && !ending.has(clientId)) return false;
         return true;
       })
-      .map(({ clientId, lastVisitLocationId }) => ({ clientId, locationId: lastVisitLocationId }));
+      .map(({ clientId, lastVisitLocationId, lastVisitAt }) => ({
+        clientId,
+        locationId: lastVisitLocationId,
+        lastVisitAt,
+      }));
   }
 
   /** Whether a client is on one of the levels; a client without a bonus account is on the first one. */

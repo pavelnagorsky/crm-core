@@ -1,9 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, Subscription, SubscriptionEventType } from '@prisma/client';
+import {
+  AiFeature,
+  Prisma,
+  Subscription,
+  SubscriptionEventType,
+} from '@prisma/client';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
 import { AccessDatesCalculator } from '../../compute/access-dates.calculator.js';
 import { BillingPeriodCalculator } from '../../compute/billing-period.calculator.js';
+import { AI_FEATURES } from '../../constants/ai-features.js';
 import { GRACE_EXTENSION_RESET } from '../../constants/grace-extension-reset.js';
 import { BillingActor } from '../../interfaces/billing-actor.interface.js';
 import { SubscriptionEventService } from './subscription-event.service.js';
@@ -11,7 +17,7 @@ import { SubscriptionService } from './subscription.service.js';
 
 type Tx = Prisma.TransactionClient;
 
-/** Admin changes outside payments: trial end, country, suspension (plan section 8.3). */
+/** Admin changes outside payments: trial end, country, suspension (plan section 8.3), the own limits of the AI. */
 @Injectable()
 export class SubscriptionTermsService {
   constructor(
@@ -99,6 +105,35 @@ export class SubscriptionTermsService {
         SubscriptionEventType.COUNTRY_CHANGED,
         actor,
         { from: subscription.countryCode, to: countryCode, reason },
+        tx,
+      );
+      return result;
+    });
+  }
+
+  /** Own requests a month of the brand in a feature of the AI; null: as in the plan. */
+  setAiLimit(
+    brandId: string,
+    feature: AiFeature,
+    { monthlyLimit, reason }: { monthlyLimit: number | null; reason: string },
+    actor: BillingActor,
+  ): Promise<Subscription> {
+    const { limitField } = AI_FEATURES[feature];
+    return this.subscriptions.withLock(brandId, async (subscription, tx) => {
+      const result = await tx.subscription.update({
+        where: { id: subscription.id },
+        data: { [limitField]: monthlyLimit },
+      });
+      await this.events.record(
+        subscription,
+        SubscriptionEventType.AI_LIMIT_CHANGED,
+        actor,
+        {
+          feature,
+          from: subscription[limitField],
+          to: monthlyLimit,
+          reason,
+        },
         tx,
       );
       return result;

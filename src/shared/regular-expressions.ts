@@ -1,4 +1,6 @@
 const regularExpressions = {
+  // Telegram user id in the X-Bot-User header
+  telegramUserId: /^\d{1,20}$/,
   requestId: /^[\w.-]{1,64}$/,
   slugPattern: /^[a-z0-9-]*$/,
   password: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[a-zA-Z\d]{8,}$/,
@@ -144,6 +146,8 @@ const regularExpressions = {
   regexpSpecialChars: /[.*+?^${}()|[\]\\]/g,
   // A {name} placeholder of an OpenAPI path template as a separate part of the split template
   openApiPathParamSplit: /(\{[^}]+\})/,
+  // The same placeholders one by one, with the name
+  pathParam: /\{([^}]+)\}/g,
 };
 
 export default regularExpressions;

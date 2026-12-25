@@ -1,4 +1,14 @@
-import { TimeUtils } from '../../../shared/time/time.utils.js';
+import { TimeUtils } from './time.utils.js';
+
+const WEEKDAYS = [
+  'понедельник',
+  'вторник',
+  'среда',
+  'четверг',
+  'пятница',
+  'суббота',
+  'воскресенье',
+];
 
 const MONTHS = [
   'января',
@@ -37,6 +47,17 @@ export function calendarDayText(
   const current = TimeUtils.toZonedParts(now, timezone).year;
   const label = `${date} ${MONTHS[month - 1]}`;
   return year === current ? label : `${label} ${year}`;
+}
+
+/** «вторник, 22 декабря» for a calendar day YYYY-MM-DD. */
+export function weekdayDayText(
+  day: string,
+  timezone: string,
+  now: Date,
+): string {
+  const [year, month, date] = day.split('-').map(Number);
+  const weekday = WEEKDAYS[TimeUtils.isoWeekday(year, month, date) - 1];
+  return `${weekday}, ${calendarDayText(day, timezone, now)}`;
 }
 
 /** «15:00» in the location time zone. */

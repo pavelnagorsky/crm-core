@@ -64,7 +64,11 @@ import { RedisModule } from './shared/redis/redis.module.js';
 import { ThrottlerStorageModule } from './shared/throttling/throttler-storage.module.js';
 import { THROTTLER_STORAGE } from './shared/throttling/throttler-storage.token.js';
 import { LocationSetupModule } from './modules/location-setup/location-setup.module.js';
+import { AiNoticesModule } from './modules/ai-allowance/ai-notices.module.js';
+import { AiSpendingReportModule } from './modules/ai-allowance/ai-spending-report.module.js';
+import { AssistantChatModule } from './modules/assistant-chat/assistant-chat.module.js';
 import { McpModule } from './modules/mcp/mcp.module.js';
+import { TelegramModule } from './modules/telegram/telegram.module.js';
 
 @Module({
   imports: [
@@ -141,6 +145,10 @@ import { McpModule } from './modules/mcp/mcp.module.js';
     ClientLoyaltyNoticesModule,
     CertificateLookupModule,
     LoyaltyPublicModule,
+    TelegramModule,
+    AiNoticesModule,
+    AiSpendingReportModule,
+    AssistantChatModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })

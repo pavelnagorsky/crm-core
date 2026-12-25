@@ -2,7 +2,7 @@ import { russianPlural } from '../../../../shared/i18n/russian-plural.js';
 import { AttentionItemDto } from '../../../overview/dto/attention-item.dto.js';
 import { AttentionKind } from '../../../overview/enums/attention-kind.enum.js';
 import { clientText } from '../../format/client-text.js';
-import { dateTimeText, dayText } from '../../format/date-text.js';
+import { dateTimeText, dayText } from '../../../../shared/time/date-text.js';
 
 function count(value: number, one: string, few: string, many: string): string {
   return `${value} ${russianPlural(value, one, few, many)}`;

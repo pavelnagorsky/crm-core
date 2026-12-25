@@ -2,7 +2,12 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JobQueueService } from './job-queue.service.js';
 
-function queueWith(deadJobs: Record<string, { id: string; data: object }[]>) {
+function queueWith(
+  deadJobs: Record<
+    string,
+    { id: string; data: object; singletonKey?: string | null }[]
+  >,
+) {
   const service = new JobQueueService(
     new ConfigService({ database: { url: 'postgresql://x:x@127.0.0.1:1/x' } }),
   );
@@ -39,6 +44,23 @@ describe('JobQueueService.replayDeadLetters', () => {
     expect(boss.deleteJob.mock.calls).toEqual([
       ['deliver-failed', 'j1'],
       ['deliver-failed', 'j2'],
+    ]);
+  });
+
+  it('keeps the singleton key: a replayed job never runs beside another one of its key', async () => {
+    const { service, boss } = queueWith({
+      'deliver-failed': [
+        { id: 'j1', data: { cardId: 'c1' }, singletonKey: 'c1' },
+        { id: 'j2', data: { cardId: 'c2' }, singletonKey: null },
+      ],
+    });
+    service.watchDeadLetter('deliver', 'deliver-failed');
+
+    await expect(service.replayDeadLetters()).resolves.toBe(2);
+
+    expect(boss.send.mock.calls).toEqual([
+      ['deliver', { cardId: 'c1' }, { singletonKey: 'c1' }],
+      ['deliver', { cardId: 'c2' }],
     ]);
   });
 

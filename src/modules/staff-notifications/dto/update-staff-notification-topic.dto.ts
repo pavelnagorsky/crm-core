@@ -1,6 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { StaffNotificationTopic } from '@prisma/client';
-import { IsBoolean, IsEnum, ValidateIf } from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional, ValidateIf } from 'class-validator';
 
 export class UpdateStaffNotificationTopicDto {
   @ApiProperty({
@@ -23,4 +23,13 @@ export class UpdateStaffNotificationTopicDto {
   @ValidateIf((_row, value) => value !== null)
   @IsBoolean()
   email: boolean | null;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    nullable: true,
+    description: 'Without it or with null the saved value stays',
+  })
+  @IsOptional()
+  @IsBoolean()
+  telegram?: boolean | null;
 }

@@ -1,9 +1,5 @@
-import {
-  AiAccessLevel,
-  AiConnectionKind,
-  BusinessRole,
-  Location,
-} from '@prisma/client';
+import { AiAccessLevel, BusinessRole, Location } from '@prisma/client';
+import { ToolAudience } from '../../../enums/tool-audience.enum.js';
 import { tokenPayload } from '../../../../auth/testing/factories/token-payload.factory.js';
 import { ToolRunContext } from '../../../interfaces/tool-run-context.interface.js';
 
@@ -30,8 +26,9 @@ export function runContext(
 ): ToolRunContext {
   return {
     user: tokenPayload(role, LOCATION_ID, BRAND_ID),
+    callerId: 'conn-1',
     connectionId: 'conn-1',
-    kind: AiConnectionKind.BRAND,
+    audiences: [ToolAudience.SALON],
     level: AiAccessLevel.READ,
     clientName: 'Claude',
     brandId: BRAND_ID,

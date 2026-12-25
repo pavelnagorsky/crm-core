@@ -128,6 +128,21 @@ export class VisitGuards {
     return session;
   }
 
+  /** What the session would refuse in the transaction, read without its lock: for a draft. */
+  async checkSeats(
+    db: Prisma.TransactionClient,
+    { session, client, scheduled, allowOverbook }: PreparedBookingCreate,
+  ): Promise<void> {
+    if (!session) return;
+    await this.seats.assertClientFree(db, session.id, client.known.id);
+    await this.seats.assertRoom(db, session, {
+      seats: partySizeOf(scheduled.items),
+      held: 0,
+      allowOverbook,
+      fromWaitlist: false,
+    });
+  }
+
   /** A guest of the waitlist leaves it with the booking just written. */
   async leaveWaitlist(
     tx: Prisma.TransactionClient,

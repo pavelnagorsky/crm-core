@@ -2,4 +2,5 @@
 export interface ClientMailingAudienceEntry {
   clientId: string;
   lastVisitLocationId: string;
+  lastVisitAt: Date;
 }

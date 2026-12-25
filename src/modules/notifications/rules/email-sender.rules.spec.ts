@@ -26,6 +26,7 @@ describe('resolveEmailSender', () => {
     EmailTemplate.SUBSCRIPTION_ACCESS_LIMITED,
     EmailTemplate.SUBSCRIPTION_PAYMENT_REQUESTED,
     EmailTemplate.SUBSCRIPTION_PAYMENT_RECEIVED,
+    EmailTemplate.AI_STOPPED,
     EmailTemplate.FEEDBACK_RECEIVED,
   ])('sends %s from sales without Reply-To', (template) => {
     expect(resolveEmailSender(template, {}, MAILBOXES)).toEqual({
@@ -80,6 +81,7 @@ describe('resolveEmailSender', () => {
     EmailTemplate.REVIEW_REQUEST,
     EmailTemplate.ADMIN_SUBSCRIPTION_PAYMENT_REQUESTED,
     EmailTemplate.ADMIN_CUSTOM_PLAN_REQUESTED,
+    EmailTemplate.AI_PAUSED,
     EmailTemplate.SMTP_TEST,
   ])('sends %s from noreply without Reply-To', (template) => {
     expect(

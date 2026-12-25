@@ -372,7 +372,7 @@ export class CalendarAvailabilityService {
     locationId: string,
     items: readonly T[],
     timezone: string,
-    tx: Prisma.TransactionClient,
+    tx?: Prisma.TransactionClient,
   ): Promise<T | null> {
     if (items.length === 0) return null;
     const dates = items

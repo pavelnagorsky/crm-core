@@ -1,194 +1,422 @@
-import { AiAccessLevel, AiConnectionKind, UserRole } from '@prisma/client';
 import { OpenAPIObject } from '@nestjs/swagger';
 import { OpenApiDocumentStore } from '../../../../shared/openapi/openapi-document.store.js';
-import { tokenPayload } from '../../../auth/testing/factories/token-payload.factory.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
-import { ApiCallResponse } from '../interfaces/api-call-response.interface.js';
 import { AdminApiClient } from '../services/admin-api-client.service.js';
+import { AdminApiService } from '../services/admin-api.service.js';
 import { OpenApiOperationsService } from '../services/openapi-operations.service.js';
 import { ApiCallTool } from './api-call.tool.js';
 
-const UUID = '0b9c0f9e-1111-4111-8111-111111111111';
-const uuidParam = (name: string) => ({
+const BRAND = '0b9c0f9e-1111-4111-8111-111111111111';
+const LOCATION = '0b9c0f9e-2222-4222-8222-222222222222';
+const SERVICE = '0b9c0f9e-3333-4333-8333-333333333333';
+
+const param = (name: string) => ({
   name,
   in: 'path',
   required: true,
   schema: { type: 'string', format: 'uuid' },
+});
+const json = (name: string) => ({
+  content: {
+    'application/json': { schema: { $ref: `#/components/schemas/${name}` } },
+  },
 });
 const document = {
   openapi: '3.0.0',
   info: { title: 't', version: '1' },
   paths: {
     '/brands/{brandId}': {
-      get: {
-        summary: 'Get brand',
-        parameters: [uuidParam('brandId')],
-        responses: {},
+      delete: { summary: 'Delete brand', parameters: [param('brandId')] },
+    },
+    '/brands/{brandId}/locations': {
+      post: {
+        summary: 'Create a location',
+        parameters: [param('brandId')],
+        requestBody: json('LocationDto'),
       },
+    },
+    '/locations/{locationId}/services/{serviceId}': {
+      parameters: [param('locationId'), param('serviceId')],
+      get: { summary: 'Get a service' },
+      patch: { summary: 'Update a service', requestBody: json('ServiceDto') },
+      put: { summary: 'Save a service', requestBody: json('WholeServiceDto') },
+      delete: { summary: 'Delete a service' },
+    },
+    '/locations/{locationId}/services/{serviceId}/archive': {
+      post: {
+        summary: 'Archive a service',
+        parameters: [param('locationId'), param('serviceId')],
+      },
+    },
+    '/locations/{locationId}/services/{id}/prices': {
+      put: {
+        summary: 'Save prices',
+        parameters: [param('locationId'), param('id')],
+      },
+    },
+    '/brands/{brandId}/policies/{role}': {
       delete: {
-        summary: 'Delete brand',
-        parameters: [uuidParam('brandId')],
-        responses: {},
+        summary: 'Reset a role',
+        parameters: [
+          param('brandId'),
+          {
+            name: 'role',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', enum: ['OWNER', 'STAFF'] },
+          },
+        ],
       },
     },
-    '/brands/{brandId}/export': {
-      get: { parameters: [uuidParam('brandId')], responses: {} },
+    '/locations/{locationId}/product-import': {
+      post: {
+        summary: 'Import products',
+        parameters: [param('locationId')],
+        requestBody: { content: { 'multipart/form-data': {} } },
+      },
     },
-    '/auth/login': { post: { responses: {} } },
+  },
+  components: {
+    schemas: {
+      LocationDto: {
+        type: 'object',
+        required: ['name'],
+        properties: { name: { type: 'string' } },
+      },
+      WholeServiceDto: {
+        type: 'object',
+        required: ['name', 'price'],
+        properties: {
+          name: { type: 'string' },
+          price: { type: 'number' },
+          staff: { type: 'array', items: { type: 'string' } },
+          imageFileId: { type: 'string' },
+        },
+      },
+      ServiceDto: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          price: { type: 'number' },
+          note: { type: 'string', nullable: true },
+        },
+      },
+    },
   },
 } as unknown as OpenAPIObject;
 
-function setup(response: Partial<ApiCallResponse> = {}) {
+function setup() {
   const store = new OpenApiDocumentStore();
   store.set(document);
-  const client = {
-    send: vi.fn(async (_request: unknown) => ({
-      status: 200,
-      contentType: 'application/json',
-      json: { isSuccess: true, responseValue: { id: UUID, name: 'Локон' } },
-      size: 10,
-      ...response,
-    })),
-  };
+  const send = vi.fn(async (_request: { method: string; body?: unknown }) => ({
+    status: 200,
+    contentType: 'application/json',
+    json: {
+      isSuccess: true,
+      responseValue: {
+        name: 'Стрижка',
+        price: 40,
+        note: null,
+        staff: [{ id: 's' }],
+      },
+    },
+    size: 10,
+  }));
   const tool = new ApiCallTool(
-    new OpenApiOperationsService(store),
-    client as unknown as AdminApiClient,
+    new AdminApiService(new OpenApiOperationsService(store), {
+      send,
+    } as unknown as AdminApiClient),
+    { findById: async () => ({ name: 'Локон' }) } as never,
+    {
+      findWithBrand: async () => ({
+        name: 'Центр',
+        brand: { name: 'Локон' },
+      }),
+    } as never,
   );
-  const ctx = {
-    user: { ...tokenPayload(), sub: 'admin-1', role: UserRole.ADMIN },
-    connectionId: 'c1',
-    kind: AiConnectionKind.PLATFORM,
-    level: AiAccessLevel.WRITE,
-    clientName: 'Claude Code',
-    locationIds: [],
-    readableLocationIds: [],
-    now: new Date(),
-  } as ToolRunContext;
-  return { tool, client, ctx };
+  const preview = (input: Parameters<ApiCallTool['preview']>[0]) =>
+    tool.preview(input, { user: { sub: 'admin-1' } } as ToolRunContext);
+  const run = (input: Parameters<ApiCallTool['run']>[0]) =>
+    tool.run(input, {
+      user: { sub: 'admin-1' },
+      idempotencyKey: 'action-1',
+    } as ToolRunContext);
+  return { preview, run, send };
 }
 
-describe('ApiCallTool', () => {
-  it('calls the API as the admin and returns responseValue', async () => {
-    const { tool, client, ctx } = setup();
-    const result = await tool.run(
-      {
-        method: 'GET',
-        path: '/brands/{brandId}',
-        params: { brandId: UUID },
-        query: { include: ['a', 'b'] },
+const service = {
+  path: '/locations/{locationId}/services/{serviceId}',
+  params: { locationId: LOCATION, serviceId: SERVICE },
+};
+
+describe('ApiCallTool: the card of a change', () => {
+  it('shows only what changes, with the old value, and whose it is', async () => {
+    const { preview, send } = setup();
+    expect(
+      await preview({
+        ...service,
+        method: 'PATCH',
+        body: { name: 'Стрижка', price: 45 },
+        purpose: 'Поднять цену стрижки',
+      }),
+    ).toEqual({
+      preview: {
+        titles: {
+          ask: 'Выполнить?',
+          done: 'Выполнено',
+          notDone: 'Не выполнено',
+        },
+        subject: 'Стрижка',
+        when: null,
+        changes: [{ label: 'price', value: '40 → 45' }],
+        lines: [
+          'Update a service: PATCH /locations/{locationId}/services/{serviceId}',
+          `serviceId: ${SERVICE}`,
+        ],
+        quote: 'ИИ поясняет: Поднять цену стрижки',
+        place: 'Локон, Центр',
+        notice: null,
+        confirm: [{ label: 'Выполнить', danger: false }],
+        drop: 'Не делать',
+        other: null,
       },
-      ctx,
-    );
-    expect(result.text).toBe(`Статус 200.\n{"id":"${UUID}","name":"Локон"}`);
-    expect(result.details).toContain('GET /brands/{brandId}');
-    const sent = client.send.mock.calls[0]?.[0] as {
-      path: string;
-      userId: string;
-      query: URLSearchParams;
-    };
-    expect(sent.path).toBe(`/brands/${UUID}`);
-    expect(sent.userId).toBe('admin-1');
-    expect(sent.query.toString()).toBe('include=a&include=b');
+      pinned: { shown: ['Стрижка', 'price: 40 → 45'] },
+    });
+    // Nothing is written before the press.
+    expect(send.mock.calls.map(([{ method }]) => method)).toEqual(['GET']);
+  });
+
+  it('sends a whole record of a PUT and says what may be lost', async () => {
+    expect(
+      await setup().preview({ ...service, method: 'PUT', body: { price: 45 } }),
+    ).toMatchObject({
+      preview: {
+        changes: [{ label: 'price', value: '40 → 45' }],
+        lines: [
+          expect.anything(),
+          expect.anything(),
+          'Могут стереться, их нет в запросе: staff.',
+          'Не видно, что там сейчас, и может стереться: imageFileId.',
+        ],
+      },
+    });
+  });
+
+  it('warns about a deletion and names what is deleted', async () => {
+    expect(
+      await setup().preview({ ...service, method: 'DELETE' }),
+    ).toMatchObject({
+      preview: {
+        titles: { ask: 'Удалить?' },
+        subject: 'Стрижка',
+        changes: [],
+        confirm: [{ label: 'Удалить', danger: true }],
+      },
+    });
+  });
+
+  it('creates in a business without reading what is there', async () => {
+    const { preview, send } = setup();
+    expect(
+      await preview({
+        method: 'POST',
+        path: '/brands/{brandId}/locations',
+        params: { brandId: BRAND },
+        body: { name: 'Восток' },
+      }),
+    ).toMatchObject({
+      preview: {
+        place: 'Локон',
+        subject: null,
+        changes: [{ label: 'name', value: 'Восток' }],
+        quote: null,
+      },
+    });
+    expect(send).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['DELETE', '/brands/{brandId}', { brandId: UUID }],
-    ['POST', '/auth/login', {}],
-  ] as const)('refuses the closed %s %s', async (method, path, params) => {
-    const { tool, client, ctx } = setup();
-    const result = await tool.run({ method, path, params }, ctx);
-    expect(result).toMatchObject({ isError: true, errorCode: 'API_BLOCKED' });
-    expect(client.send).not.toHaveBeenCalled();
-  });
-
-  it('refuses an operation outside the schema and bad params', async () => {
-    const { tool, client, ctx } = setup();
-    expect(
-      (
-        await tool.run(
-          {
-            method: 'GET',
-            path: '/brands/{brandId}/../auth/login',
-            params: { brandId: UUID },
-          },
-          ctx,
-        )
-      ).errorCode,
-    ).toBe('API_UNKNOWN_OPERATION');
-    expect(
-      (
-        await tool.run(
-          {
-            method: 'GET',
-            path: '/brands/{brandId}',
-            params: { brandId: '%2e%2e' },
-          },
-          ctx,
-        )
-      ).errorCode,
-    ).toBe('API_BAD_PARAMS');
-    expect(client.send).not.toHaveBeenCalled();
-  });
-
-  it('passes an API error with its code', async () => {
-    const { tool, ctx } = setup({
-      status: 409,
-      json: {
-        isSuccess: false,
-        responseCode: 'BRAND_NAME_EXISTS',
-        responseMessage: 'exists',
-        responseValue: null,
-      },
-    });
-    const result = await tool.run(
-      { method: 'GET', path: '/brands/{brandId}', params: { brandId: UUID } },
-      ctx,
-    );
-    expect(result).toMatchObject({ isError: true, errorCode: 'HTTP_409' });
-    expect(result.text).toContain('"code":"BRAND_NAME_EXISTS"');
-  });
-
-  it('cuts a long answer and never passes a file', async () => {
-    const long = setup({
-      json: { isSuccess: true, responseValue: 'x'.repeat(60_000) },
-    });
-    const cut = await long.tool.run(
-      { method: 'GET', path: '/brands/{brandId}', params: { brandId: UUID } },
-      long.ctx,
-    );
-    expect(cut.text).toContain('[Ответ обрезан');
-    expect(cut.text.length).toBeLessThan(51_000);
-    const file = setup({
-      json: null,
-      contentType:
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      size: 2048,
-    });
-    const xlsx = await file.tool.run(
+    [
+      'a closed operation',
       {
-        method: 'GET',
-        path: '/brands/{brandId}/export',
-        params: { brandId: UUID },
+        method: 'DELETE' as const,
+        path: '/brands/{brandId}',
+        params: { brandId: BRAND },
       },
-      file.ctx,
-    );
-    expect(xlsx.text).toContain('2048 байт');
+      'API_BLOCKED',
+      'закрыта для ИИ',
+    ],
+    [
+      'an unknown field: the API would drop it silently',
+      { ...service, method: 'PATCH' as const, body: { cost: 45 } },
+      'API_BAD_BODY',
+      'body.cost: такого поля нет',
+    ],
+    [
+      'a missing field',
+      {
+        method: 'POST' as const,
+        path: '/brands/{brandId}/locations',
+        params: { brandId: BRAND },
+      },
+      'API_BAD_BODY',
+      'body.name: не указано',
+    ],
+    [
+      'an unknown query parameter',
+      { ...service, method: 'DELETE' as const, query: { force: true } },
+      'API_BAD_BODY',
+      'query.force: такого параметра нет',
+    ],
+    [
+      'a file',
+      {
+        method: 'POST' as const,
+        path: '/locations/{locationId}/product-import',
+        params: { locationId: LOCATION },
+      },
+      'API_BAD_BODY',
+      'принимает файл',
+    ],
+    [
+      'more data than a person reads',
+      {
+        ...service,
+        method: 'PATCH' as const,
+        body: { note: 'x'.repeat(2_001) },
+      },
+      'API_CHANGE_TOO_BIG',
+      'Слишком много данных',
+    ],
+  ])('does not offer %s', async (_, input, errorCode, text) => {
+    expect(await setup().preview(input)).toMatchObject({
+      refusal: {
+        isError: true,
+        errorCode,
+        text: expect.stringContaining(text),
+      },
+    });
   });
-});
 
-describe('AdminApiClient', () => {
-  it('never leaves the loopback origin', async () => {
-    const client = new AdminApiClient(
-      { issueShortAccessToken: vi.fn() } as never,
-      { get: () => 3000 } as never,
+  it('says that nothing would change', async () => {
+    const result = await setup().preview({
+      ...service,
+      method: 'PATCH',
+      body: { price: 40 },
+    });
+    expect(result).toEqual({
+      refusal: { text: 'Менять нечего: там уже такие значения.' },
+    });
+  });
+
+  const change = {
+    ...service,
+    method: 'PUT' as const,
+    body: { price: 45 },
+  };
+
+  it('fills a PUT from the record as it is at the press', async () => {
+    const { preview, run, send } = setup();
+    const card = await preview(change);
+    expect('pinned' in card && card.pinned).toBeTruthy();
+    const pinned = 'pinned' in card ? card.pinned : {};
+    expect((await run({ ...change, ...pinned })).isError).toBeUndefined();
+    expect(send.mock.lastCall?.[0]).toMatchObject({
+      method: 'PUT',
+      body: { name: 'Стрижка', price: 45 },
+    });
+  });
+
+  it('takes the press when the database put the fields in another order', async () => {
+    const { preview, run, send } = setup();
+    const edit = { ...service, method: 'PATCH' as const };
+    const card = await preview({ ...edit, body: { price: 45, name: 'Уход' } });
+    const pinned = 'pinned' in card ? card.pinned : {};
+    const result = await run({
+      ...edit,
+      body: { name: 'Уход', price: 45 },
+      ...pinned,
+    });
+    expect(result.isError).toBeUndefined();
+    expect(send.mock.lastCall?.[0]).toMatchObject({
+      method: 'PATCH',
+      idempotencyKey: 'action-1',
+    });
+  });
+
+  it('does nothing when the record is not the one of the card', async () => {
+    const { run, send } = setup();
+    expect(
+      await run({ ...change, shown: ['Стрижка', 'price: 38 → 45'] }),
+    ).toMatchObject({
+      isError: true,
+      errorCode: 'API_RECORD_CHANGED',
+      forPerson: expect.stringContaining('изменилась'),
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  const archive = {
+    method: 'POST' as const,
+    path: '/locations/{locationId}/services/{serviceId}/archive',
+    params: service.params,
+  };
+
+  it('names the record an action is done to', async () => {
+    const { preview, send } = setup();
+    const card = await preview(archive);
+    expect(card).toMatchObject({
+      preview: { subject: 'Стрижка', changes: [] },
+    });
+    expect(JSON.stringify(card)).not.toContain('не может показать');
+    expect(send.mock.lastCall?.[0]).toMatchObject({
+      method: 'GET',
+      path: `/locations/${LOCATION}/services/${SERVICE}`,
+    });
+  });
+
+  it('names the record though its address calls the id another way', async () => {
+    const { preview, send } = setup();
+    const card = await preview({
+      method: 'PUT',
+      path: '/locations/{locationId}/services/{id}/prices',
+      params: { locationId: LOCATION, id: SERVICE },
+    });
+    expect(card).toMatchObject({ preview: { subject: 'Стрижка' } });
+    expect(send.mock.lastCall?.[0]).toMatchObject({
+      path: `/locations/${LOCATION}/services/${SERVICE}`,
+    });
+  });
+
+  it('warns about an action to a record nobody can name', async () => {
+    const { preview, send } = setup();
+    send.mockResolvedValue({ status: 404 } as never);
+    expect(JSON.stringify(await preview(archive))).toContain(
+      'не может показать, что это за запись',
     );
-    await expect(
-      client.send({
-        method: 'GET',
-        path: '//evil.com/x',
-        query: new URLSearchParams(),
-        userId: 'u',
-      }),
-    ).rejects.toThrow(/left the API/);
+  });
+
+  it('does not take a value of a list for a record', async () => {
+    const card = await setup().preview({
+      method: 'DELETE',
+      path: '/brands/{brandId}/policies/{role}',
+      params: { brandId: BRAND, role: 'STAFF' },
+    });
+    expect(card).toMatchObject({
+      preview: { lines: [expect.anything(), 'role: STAFF'] },
+    });
+  });
+
+  it('warns when nobody can say what the record is', async () => {
+    const { preview, send } = setup();
+    send.mockResolvedValue({ status: 404 } as never);
+    expect(await preview({ ...service, method: 'DELETE' })).toMatchObject({
+      preview: {
+        subject: null,
+        lines: expect.arrayContaining([
+          expect.stringContaining('не может показать, что это за запись'),
+        ]),
+      },
+    });
   });
 });

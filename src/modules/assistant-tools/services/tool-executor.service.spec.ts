@@ -1,10 +1,5 @@
 import { ForbiddenException, HttpStatus } from '@nestjs/common';
-import {
-  AiAccessLevel,
-  AiConnectionKind,
-  BusinessRole,
-  UserRole,
-} from '@prisma/client';
+import { AiAccessLevel, BusinessRole, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { Claim } from '../../access/enums/claim.enum.js';
 import { Read, Write } from '../../access/utils/permission.js';
@@ -19,6 +14,7 @@ import { ToolLocations } from '../enums/tool-locations.enum.js';
 import { locationIdInput } from '../inputs/common.inputs.js';
 import { AssistantTool } from '../interfaces/assistant-tool.interface.js';
 import { ToolContext } from '../interfaces/tool-context.interface.js';
+import { ToolPreview } from '../interfaces/tool-preview.interface.js';
 import { toolText } from '../utils/tool-result.js';
 import { ToolExecutor } from './tool-executor.service.js';
 import { ToolRateLimiter } from './tool-rate-limiter.service.js';
@@ -59,8 +55,9 @@ function context(
   } as typeof owner;
   return {
     user: narrowClaims(full, { brandId: 'brand-1', locationIds, level }),
+    callerId: 'conn-1',
     connectionId: 'conn-1',
-    kind: AiConnectionKind.BRAND,
+    audiences: [ToolAudience.SALON],
     level,
     clientName: 'Claude',
     brandId: 'brand-1',
@@ -118,7 +115,7 @@ describe('ToolExecutor', () => {
     expect(executor.visible(context())).toEqual([]);
     const ctx: ToolContext = {
       ...context([]),
-      kind: AiConnectionKind.PLATFORM,
+      audiences: [ToolAudience.PLATFORM],
       level: AiAccessLevel.WRITE,
       brandId: undefined,
       user: { ...tokenPayload(), role: UserRole.ADMIN },
@@ -150,6 +147,7 @@ describe('ToolExecutor', () => {
     );
     expect(result).toMatchObject({
       isError: true,
+      forPerson: 'Нет доступа к этому филиалу.',
       errorCode: 'LOCATION_NOT_CONNECTED',
     });
   });
@@ -249,5 +247,65 @@ describe('ToolExecutor', () => {
     expect(log.record).toHaveBeenCalledWith(
       expect.objectContaining({ ok: false, errorCode: code }),
     );
+  });
+
+  describe('preview', () => {
+    const shown = { titles: { ask: 'Записать?' } } as ToolPreview;
+    const action = (preview: AssistantTool['preview']) =>
+      tool({ kind: ToolKind.WRITE, preview, run: vi.fn() });
+    const write = (locationIds = [LOC_1]) =>
+      context(locationIds, AiAccessLevel.WRITE);
+
+    it('does nothing, does not log and gives the full input', async () => {
+      const asked = action(vi.fn(async () => ({ preview: shown })));
+      const { executor, log } = setup([asked]);
+      expect(await executor.preview('read_bookings', {}, write())).toEqual({
+        preview: shown,
+        input: { location_id: LOC_1 },
+      });
+      expect(asked.run).not.toHaveBeenCalled();
+      expect(log.record).not.toHaveBeenCalled();
+    });
+
+    it('checks the same things as the call', async () => {
+      const preview = vi.fn(async () => ({ preview: shown }));
+      const { executor } = setup([action(preview)]);
+      const codes = await Promise.all(
+        [
+          [{}, context()] as const,
+          [{ location_id: 'x' }, write()] as const,
+          [{ location_id: LOC_X }, write()] as const,
+          [{}, write([LOC_1, LOC_2])] as const,
+        ].map(async ([input, ctx]) => {
+          const result = await executor.preview('read_bookings', input, ctx);
+          return 'refusal' in result ? result.refusal.errorCode : 'passed';
+        }),
+      );
+      expect(codes).toEqual([
+        'UNKNOWN_TOOL',
+        'INVALID_INPUT',
+        'LOCATION_NOT_CONNECTED',
+        'LOCATION_REQUIRED',
+      ]);
+      expect(preview).not.toHaveBeenCalled();
+    });
+
+    it('knows no action without a preview', async () => {
+      const { executor } = setup([tool({ kind: ToolKind.WRITE })]);
+      expect(
+        await executor.preview('read_bookings', {}, write()),
+      ).toMatchObject({ refusal: { errorCode: 'UNKNOWN_TOOL' } });
+    });
+
+    it('translates an error of the check', async () => {
+      const { executor } = setup([
+        action(async () => {
+          throw new ForbiddenException();
+        }),
+      ]);
+      expect(
+        await executor.preview('read_bookings', {}, write()),
+      ).toMatchObject({ refusal: { errorCode: 'FORBIDDEN' } });
+    });
   });
 });

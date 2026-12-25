@@ -1,21 +1,14 @@
 import { RESOURCE_TERM_FORMS } from '../../location/terms/constants/term-forms.constants.js';
-import { BookingStatus, StaffNotificationKind, StaffKind } from '@prisma/client';
+import {
+  BookingStatus,
+  StaffNotificationKind,
+  StaffKind,
+} from '@prisma/client';
 import {
   decodeStaffNotificationCursor,
   encodeStaffNotificationCursor,
 } from './staff-notification-cursor.rules.js';
-import {
-  bookingData,
-  shortClientName,
-} from './staff-notification-data.rules.js';
-
-describe('shortClientName', () => {
-  it('keeps the first name and the initial of the last name', () => {
-    expect(shortClientName('Анна', 'козлова')).toBe('Анна К.');
-    expect(shortClientName('Анна', '')).toBe('Анна');
-    expect(shortClientName(' ', null)).toBeNull();
-  });
-});
+import { bookingData } from './staff-notification-data.rules.js';
 
 describe('bookingData', () => {
   it('joins the services and masters once each and keeps the previous start', () => {

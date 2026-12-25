@@ -15,6 +15,7 @@ export class ToolCallLogService {
       await this.db.assistantToolCall.create({
         data: {
           connectionId: row.connectionId,
+          userId: row.userId,
           brandId: row.brandId ?? null,
           clientName: row.clientName.slice(0, 200),
           tool: row.tool.slice(0, 64),
@@ -27,7 +28,7 @@ export class ToolCallLogService {
       });
     } catch (error) {
       this.logger.warn(
-        `tool call log write failed: ${row.tool} ${row.connectionId} ${String(error)}`,
+        `tool call log write failed: ${row.tool} ${row.connectionId ?? row.userId} ${String(error)}`,
       );
     }
   }

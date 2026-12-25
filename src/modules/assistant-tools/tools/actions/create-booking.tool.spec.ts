@@ -53,6 +53,12 @@ function setup(booking = visit(), created = true) {
     notifications as never,
     actionSupport(bookings),
     new CreateBookingRefusals(access, new FreeStarts(calendarView as never)),
+    {
+      forBooking: async () => ({
+        startAt: new Date('2026-12-23T10:00:00Z'),
+        staffId: STAFF_ID,
+      }),
+    } as never,
   );
   return { tool, commands, notifications, calendarView };
 }
@@ -80,7 +86,7 @@ describe('CreateBookingTool', () => {
     expect(lines[1]).toContain('[booking_id=');
     expect(lines[1]).toContain('version=1');
     expect(lines[2]).toBe(
-      'Клиент получит уведомление о записи 22 декабря, 15:02: письмо или SMS, как настроено в филиале.',
+      'Клиент получит уведомление о записи через пару минут: письмо или SMS, как настроено в филиале.',
     );
     expect(result.targetId).toBeDefined();
   });
@@ -118,6 +124,21 @@ describe('CreateBookingTool', () => {
     expect(result.text).toContain('уже создавалась сегодня и отменена');
   });
 
+  it.each([
+    ['a visit', base],
+    ['a class', { group_session_id: SERVICE_ID, client_id: CLIENT_ID }],
+  ])('never writes %s of the past', async (_, value) => {
+    const { tool, commands } = setup();
+    const late = { now: new Date('2026-12-23T10:00:00Z') };
+    const input = tool.input.parse(value);
+    const result = await tool.run(input, writeContext(undefined, late));
+    expect(result.errorCode).toBe('BOOKING_TIME_PASSED');
+    expect(commands.createManualOutcome).not.toHaveBeenCalled();
+    expect(
+      await tool.preview(input, writeContext(undefined, late)),
+    ).toMatchObject({ refusal: { errorCode: 'BOOKING_TIME_PASSED' } });
+  });
+
   it('books a group class by its session only', async () => {
     const { tool, commands } = setup();
     await tool.run(
@@ -139,6 +160,24 @@ describe('CreateBookingTool', () => {
     });
     expect(dto.serviceIds).toBeUndefined();
     expect(dto.expectedTotal).toBeUndefined();
+  });
+
+  it.each([
+    [{ start_at: '2026-12-23T13:00', staff_ids: [STAFF_ID] }, false],
+    [{ start_at: '2026-12-23T12:00', staff_ids: [STAFF_ID] }, true],
+    [{ start_at: '2026-12-23T13:00', staff_ids: [OTHER_STAFF] }, true],
+  ])('books a class only as the person saw it: %j', async (seen, isMoved) => {
+    const { tool, commands } = setup();
+    const result = await tool.run(
+      tool.input.parse({
+        group_session_id: SERVICE_ID,
+        client_id: CLIENT_ID,
+        ...seen,
+      }),
+      writeContext(),
+    );
+    expect(result.errorCode).toBe(isMoved ? 'GROUP_SESSION_MOVED' : undefined);
+    expect(commands.createManualOutcome).toHaveBeenCalledTimes(isMoved ? 0 : 1);
   });
 
   it.each([
@@ -178,7 +217,7 @@ describe('CreateBookingTool', () => {
     const result = await tool.run(tool.input.parse(base), writeContext());
     expect(result).toMatchObject({ isError: true, errorCode: 'PRICE_CHANGED' });
     expect(result.text.replace(/\u00a0/g, ' ')).toBe(
-      `Цена изменилась: было 50,00 BYN, сейчас 55,00 BYN. Запись не создана. Скажите клиенту новую цену и, если подходит, повторите с expected_total=55.00 staff_ids=${STAFF_ID}.`,
+      `Цена изменилась: было 50,00 BYN, сейчас 55,00 BYN. Скажите клиенту новую цену и, если подходит, повторите с expected_total=55.00 staff_ids=${STAFF_ID}.`,
     );
   });
 
@@ -203,7 +242,7 @@ describe('CreateBookingTool', () => {
     );
     const result = await tool.run(tool.input.parse(base), writeContext());
     expect(result.text.replace(/\u00a0/g, ' ')).toBe(
-      `Цена изменилась: было 50,00 BYN, сейчас 60,00 BYN. Сотрудник другой: Стрижка - Иван. Запись не создана. Скажите клиенту новую цену и сотрудника и, если подходит, повторите с expected_total=60.00 staff_ids=${other}.`,
+      `Цена изменилась: было 50,00 BYN, сейчас 60,00 BYN. Сотрудник другой: Стрижка - Иван. Скажите клиенту новую цену и сотрудника и, если подходит, повторите с expected_total=60.00 staff_ids=${other}.`,
     );
   });
 
@@ -248,7 +287,7 @@ describe('CreateBookingTool', () => {
       undefined,
     );
     expect(result.text).toBe(
-      '13:00 уже занято. Запись не создана. Свободно в этот день: 14:00, 14:30. Сотрудника и цену для записи даст find_free_slots.',
+      '13:00 уже занято. Ближайшее свободное: 14:00, 14:30. Сотрудника и цену для записи даст find_free_slots.',
     );
   });
 

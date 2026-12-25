@@ -213,12 +213,12 @@ Backend API кабинета **не закрывает**: блокирует т�
 
    ```ts
    type PaymentNextAction =
-     | { type: 'INSTRUCTIONS'; instructions: string | null; reference: string; amount: string; currency: string; expiresAt: string | null }
+     | { type: 'INSTRUCTIONS'; reference: string; amount: string; currency: string; expiresAt: string | null }
      | { type: 'REDIRECT'; url: string; expiresAt: string | null }
      | { type: 'NONE' };
    ```
 
-   - `INSTRUCTIONS` (сейчас всегда, офлайн-оплата): показать «Запрос {reference} отправлен. **Мы свяжемся с вами**». Если `instructions` не `null`, показать их как есть (позже там будут реквизиты). Контакты для вопросов: support@klendo.by.
+   - `INSTRUCTIONS` (сейчас всегда, офлайн-оплата): показать «Запрос {reference} отправлен. **Мы свяжемся с вами**». Реквизиты присылает менеджер. Контакты для вопросов: support@klendo.by.
    - `REDIRECT` (будущая онлайн-оплата): `window.location.href = url`. После возврата перечитать `GET .../payments/:id`.
    - `NONE`: платёж уже не ждёт действий (оплачен, отменён, истёк), показать его статус.
 
@@ -301,7 +301,7 @@ responseValue: {
 
 ## 8. Обязательные тексты и контакты
 
-- После создания заявки: «**Мы свяжемся с вами**». Юрлица пока нет, поэтому реквизитов нет; когда появятся, они придут в `nextAction.instructions` без изменений фронтенда.
+- После создания заявки: «**Мы свяжемся с вами**». Реквизиты присылает менеджер; когда подключим онлайн-оплату, владелец заплатит сразу (`REDIRECT`).
 - Вопросы по оплате и `SUSPENDED`: **support@klendo.by**.
 - Тариф «Сеть», `needsCustomPlan`, `suggestedPlanCode: null`: **sales@klendo.by**.
 - Клиентам салона (публичная запись) — никаких упоминаний подписки.
@@ -357,11 +357,11 @@ responseValue: {
 
 ### 10.2 «Настройки»
 
-`GET` / `PUT /admin/billing/settings` → один плоский объект: поля настроек и `providers`.
+`GET` / `PUT /admin/billing/settings` → один плоский объект: поля настроек.
 
-Поля: `defaultCountryCode`, `trialDays`, `graceDays`, `reminderDaysBefore` (например `[7, 3, 1]`), `paymentProvider`, `paymentRequestTtlDays`, `pendingRequestGraceDays`, `offlinePaymentInstructions` (текст в `nextAction.instructions`), `adminNotifyEmail` (кому письма о новых заявках), `enforcementEnabled`, а также только для чтения `updatedAt`.
+Поля: `defaultCountryCode`, `trialDays`, `graceDays`, `reminderDaysBefore` (например `[7, 3, 1]`), `paymentRequestTtlDays`, `pendingRequestGraceDays`, `enforcementEnabled`, а также только для чтения `updatedAt`.
 
-`providers`: `[{ code, ownerInitiated, adminConfirmable, webhooks, statusPolling, recurring }]` — варианты для выбора `paymentProvider`. `PUT` принимает все поля настроек целиком (не частично), кроме `updatedAt` и `providers`. По умолчанию: `trialDays` 30, `graceDays` 3, `reminderDaysBefore` `[7, 3, 1]`, `paymentRequestTtlDays` 14, `pendingRequestGraceDays` 3, `enforcementEnabled` `false`.
+`PUT` принимает все поля настроек целиком (не частично), кроме `updatedAt`. По умолчанию: `trialDays` 30, `graceDays` 3, `reminderDaysBefore` `[7, 3, 1]`, `paymentRequestTtlDays` 14, `pendingRequestGraceDays` 3, `enforcementEnabled` `false`.
 
 ### 10.3 «Подписки»
 

@@ -1,14 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { AiConnectionKind } from '@prisma/client';
 import type { SlidingWindowStore } from '../../../shared/rate-limit/interfaces/sliding-window-store.interface.js';
 import { SLIDING_WINDOW_STORE } from '../../../shared/rate-limit/sliding-window-store.token.js';
 import { TOOL_LIMITS } from '../constants/tool-limits.js';
 import { TOOL_TEXT } from '../constants/tool-error-messages.js';
+import { ToolAudience } from '../enums/tool-audience.enum.js';
 import { ToolKind } from '../enums/tool-kind.enum.js';
 import { AssistantTool } from '../interfaces/assistant-tool.interface.js';
 import { ToolContext } from '../interfaces/tool-context.interface.js';
 
-/** Limits per connection, not per IP: ChatGPT and Claude call from shared addresses. */
+/** Limits per caller, not per IP: ChatGPT and Claude call from shared addresses. */
 @Injectable()
 export class ToolRateLimiter {
   constructor(
@@ -17,10 +17,10 @@ export class ToolRateLimiter {
 
   /** Null when the call may go on, otherwise the refusal text. */
   async refusal(tool: AssistantTool, ctx: ToolContext): Promise<string | null> {
-    if (ctx.kind === AiConnectionKind.PLATFORM) {
+    if (tool.audience === ToolAudience.PLATFORM) {
       const { limit, windowMs } = TOOL_LIMITS.platformPerHour;
       const ok = await this.store.tryAcquire(
-        `ai-tool:hour:${ctx.connectionId}`,
+        `ai-tool:hour:${ctx.callerId}`,
         limit,
         windowMs,
       );
@@ -28,18 +28,18 @@ export class ToolRateLimiter {
     }
     const { limit, windowMs } = TOOL_LIMITS.salonPerMinute;
     const ok = await this.store.tryAcquire(
-      `ai-tool:minute:${ctx.connectionId}`,
+      `ai-tool:minute:${ctx.callerId}`,
       limit,
       windowMs,
     );
     if (!ok) return TOOL_TEXT.perMinute(limit);
     if (tool.kind === ToolKind.WRITE) {
-      const refusal = await this.actionRefusal(tool, ctx.connectionId);
+      const refusal = await this.actionRefusal(tool, ctx.callerId);
       if (refusal) return refusal;
     }
     if (tool.dailyLimit) {
       const daily = await this.store.tryAcquire(
-        `ai-tool:day:${tool.name}:${ctx.connectionId}`,
+        `ai-tool:day:${tool.name}:${ctx.callerId}`,
         tool.dailyLimit,
         TOOL_LIMITS.dayWindowMs,
       );
@@ -54,20 +54,20 @@ export class ToolRateLimiter {
    */
   private async actionRefusal(
     tool: AssistantTool,
-    connectionId: string,
+    callerId: string,
   ): Promise<string | null> {
     const { actionsPerDay, cancelsOrMovesPerDay, dayWindowMs } = TOOL_LIMITS;
     if (
       tool.cancelsOrMoves &&
       !(await this.store.tryAcquire(
-        `ai-tool:cancels-or-moves:${connectionId}`,
+        `ai-tool:cancels-or-moves:${callerId}`,
         cancelsOrMovesPerDay,
         dayWindowMs,
       ))
     )
       return TOOL_TEXT.cancelsOrMovesPerDay(cancelsOrMovesPerDay);
     const ok = await this.store.tryAcquire(
-      `ai-tool:actions:${connectionId}`,
+      `ai-tool:actions:${callerId}`,
       actionsPerDay,
       dayWindowMs,
     );

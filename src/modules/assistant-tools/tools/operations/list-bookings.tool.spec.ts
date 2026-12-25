@@ -87,6 +87,64 @@ describe('ListBookingsTool', () => {
     expect(result.text).toContain('\n10:00-11:00 Анна');
   });
 
+  it('looks for a client from today on, and says how to see the past', async () => {
+    const { tool, bookings } = setup(undefined, 0);
+    const result = await tool.run({ ...base, search: 'Ольга' }, runContext());
+    expect(bookings.search).toHaveBeenCalledWith(
+      LOCATION_ID,
+      expect.objectContaining({
+        startDateFrom: '2026-12-22',
+        startDateTo: undefined,
+      }),
+      undefined,
+    );
+    expect(result.text).toContain('с сегодняшнего дня, поиск «Ольга»');
+    expect(result.text).toContain('Прошедшие - с period=custom');
+  });
+
+  it('looks for unanswered requests from today on', async () => {
+    const { tool, bookings } = setup();
+    await tool.run({ ...base, status: BookingStatus.PENDING }, runContext());
+    expect(bookings.search).toHaveBeenCalledWith(
+      LOCATION_ID,
+      expect.objectContaining({
+        startDateFrom: '2026-12-22',
+        startDateTo: undefined,
+        status: BookingStatus.PENDING,
+      }),
+      undefined,
+    );
+  });
+
+  it('takes the days although period is left out', async () => {
+    const { tool, bookings } = setup();
+    await tool.run(
+      { ...base, client_id: STAFF_ID, from: '2026-12-01', to: '2026-12-10' },
+      runContext(),
+    );
+    expect(bookings.search).toHaveBeenCalledWith(
+      LOCATION_ID,
+      expect.objectContaining({
+        startDateFrom: '2026-12-01',
+        startDateTo: '2026-12-10',
+      }),
+      undefined,
+    );
+  });
+
+  it('shows one day without a period and a client', async () => {
+    const { tool, bookings } = setup();
+    await tool.run(base, runContext());
+    expect(bookings.search).toHaveBeenCalledWith(
+      LOCATION_ID,
+      expect.objectContaining({
+        startDateFrom: '2026-12-22',
+        startDateTo: '2026-12-22',
+      }),
+      undefined,
+    );
+  });
+
   it('says so when nothing matches and refuses a broken custom period', async () => {
     const { tool } = setup(undefined, 0);
     const empty = await tool.run(

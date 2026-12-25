@@ -7,10 +7,8 @@ import { AssistantTool } from '../interfaces/assistant-tool.interface.js';
 import { ACTIONS_TOOLS } from '../tools/actions/actions-tools.js';
 import { INSIGHTS_TOOLS } from '../tools/insights/insights-tools.js';
 import { OPERATIONS_TOOLS } from '../tools/operations/operations-tools.js';
-import {
-  actionPermissions,
-  sectionPermissions,
-} from '../utils/tool-access.js';
+import { actionPermissions, sectionPermissions } from '../utils/tool-access.js';
+import { ACTIONS_ERROR_MESSAGES } from '../tools/actions/actions-error-messages.js';
 import { TOOL_ACTIONS } from './tool-actions.js';
 import { TOOL_SECTIONS } from './tool-sections.js';
 
@@ -37,6 +35,19 @@ describe('tool sections', () => {
     const names = TOOLS.map((tool) => tool.name);
     expect(new Set(names).size).toBe(names.length);
     expect(names.every((name) => name === name.toLowerCase())).toBe(true);
+  });
+
+  it('shows every action of a salon to the person before it is done', () => {
+    const blind = TOOLS.filter(
+      ({ audience, kind, preview }) =>
+        audience === ToolAudience.SALON && kind === ToolKind.WRITE && !preview,
+    );
+    expect(blind.map(({ name }) => name)).toEqual([]);
+  });
+
+  it('refuses the person without technical words', () => {
+    for (const { text } of Object.values(ACTIONS_ERROR_MESSAGES))
+      expect(text).not.toMatch(/[a-z]+_[a-z]+/);
   });
 
   it('has one row per section', () => {

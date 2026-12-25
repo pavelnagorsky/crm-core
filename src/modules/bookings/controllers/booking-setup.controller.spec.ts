@@ -5,6 +5,7 @@ import { BookingPriceAnalyticsService } from '../services/read/booking-price-ana
 import { PricingContextService } from '../../pricing/services/pricing-context.service.js';
 import { PromotionPublicService } from '../../pricing/services/promotion-public.service.js';
 import { BookingSelectionService } from '../services/booking-selection.service.js';
+import { BookingRescheduleService } from '../services/write/booking-reschedule.service.js';
 import { BookingSchedulingService } from '../services/booking-scheduling.service.js';
 import { INestApplication, NotFoundException } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
@@ -42,6 +43,7 @@ import { createPricingFacadeStub } from '../../pricing/testing/pricing-facade.st
 import { BookingHistoryReadService } from '../services/read/booking-history-read.service.js';
 import { BookingPaymentReadService } from '../services/read/booking-payment-read.service.js';
 import { BookingPriceRuleStatsService } from '../services/read/booking-price-rule-stats.service.js';
+import { SessionSeatsReader } from '../services/read/session-seats.service.js';
 import { BookingStaffingPreviewService } from '../services/booking-staffing-preview.service.js';
 import { BookingPaymentService } from '../services/write/booking-payment.service.js';
 import { BookingLifecycleService } from '../services/write/booking-lifecycle.service.js';
@@ -139,6 +141,7 @@ describe('Public booking setup products (HTTP)', () => {
           useValue: { plan: vi.fn().mockResolvedValue(null), publish: vi.fn() },
         },
         { provide: BookingPriceRuleStatsService, useValue: {} },
+        { provide: SessionSeatsReader, useValue: {} },
         { provide: BookingStaffingPreviewService, useValue: {} },
         { provide: BookingAbonementReleaseService, useValue: {} },
         { provide: BookingChangeDraftService, useValue: {} },
@@ -165,6 +168,7 @@ describe('Public booking setup products (HTTP)', () => {
         },
         { provide: BillingFacade, useValue: createBillingFacadeStub() },
         { provide: BookingSelectionService, useValue: {} },
+        { provide: BookingRescheduleService, useValue: {} },
         { provide: BookingSchedulingService, useValue: {} },
         { provide: ProductsService, useValue: products },
         { provide: ServiceCatalogFacade, useValue: catalog },

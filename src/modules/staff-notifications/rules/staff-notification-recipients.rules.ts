@@ -16,7 +16,7 @@ import {
  * and those subscribed to the whole location (`toAll`) get it whole; masters (`own`) and people
  * the event names (`named`) get their part. Masters need some booking read now, the location
  * subscription needs `booking` read. Never the author (unless the definition says so), never
- * someone who switched the topic off in both channels.
+ * someone who switched the topic off everywhere; Telegram counts only when connected.
  */
 export function staffNotificationRecipients(input: {
   reach: StaffNotificationReach;
@@ -27,6 +27,8 @@ export function staffNotificationRecipients(input: {
   actorUserId: string | null;
   readers: ReadonlyMap<string, StaffNotificationAccess>;
   settings: ReadonlyMap<string, StaffNotificationSettings>;
+  /** People with the Telegram bot connected. */
+  telegram: { has(userId: string): boolean };
 }): StaffNotificationViewer[] {
   const { reach } = input;
   const own = new Set(reach.own ? input.ownUserIds : []);
@@ -38,7 +40,8 @@ export function staffNotificationRecipients(input: {
       input.settings.get(userId) ?? null,
       access,
     );
-    if (!wantsTopic(preferences, input.topic)) continue;
+    if (!wantsTopic(preferences, input.topic, input.telegram.has(userId)))
+      continue;
     const whole =
       (reach.byAccess?.(access) ?? false) ||
       (reach.toAll && preferences.scope === StaffNotificationScope.ALL);

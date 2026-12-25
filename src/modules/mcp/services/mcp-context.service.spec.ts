@@ -77,7 +77,7 @@ describe('McpContextService', () => {
   it('narrows a brand connection to its locations and level, without the platform role', async () => {
     const ctx = (await setup().build(connection))!;
     expect(ctx.tool).toMatchObject({
-      kind: 'BRAND',
+      audiences: ['salon'],
       brandId: 'brand-1',
       locationIds: ['loc-1'],
       clientName: 'ChatGPT',
@@ -122,6 +122,7 @@ describe('McpContextService', () => {
       level: AiAccessLevel.WRITE,
     }))!;
     expect(ctx.tool.user.role).toBe(UserRole.ADMIN);
+    expect(ctx.tool.audiences).toEqual(['platform']);
     expect(ctx.tool.locationIds).toEqual([]);
     expect(ctx.blocked).toBe(false);
   });

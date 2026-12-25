@@ -1,0 +1,4 @@
+{{> greeting name=recipientFirstName body=(tv "body")}}
+<p style="margin: 0 0 28px; font-size: 16px; line-height: 26px; color: #637381;">{{t "email" "ai-stopped" "business"}}: <strong style="color: #1C252E;">{{brandName}}</strong>.</p>
+{{> button href=actionLink label=(tv "action")}}
+{{> linkFallback href=actionLink}}

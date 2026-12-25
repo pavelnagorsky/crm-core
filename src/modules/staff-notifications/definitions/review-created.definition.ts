@@ -1,3 +1,4 @@
+import { shortClientName } from '../../clients/rules/client-short-name.rules.js';
 import { StaffNotificationKind, StaffNotificationTopic } from '@prisma/client';
 import { StaffBookingEvent } from '../../notifications/enums/staff-booking-event.enum.js';
 import { ReviewCreated } from '../../reviews/events/review.events.js';
@@ -6,7 +7,6 @@ import { StaffNotificationLinkType } from '../enums/staff-notification-link-type
 import { StaffNoticeReviewSource } from '../interfaces/staff-notice-review-source.interface.js';
 import {
   bookingLink,
-  shortClientName,
   staffUserIds,
   visitFields,
 } from '../rules/staff-notification-data.rules.js';

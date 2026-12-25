@@ -1,0 +1,367 @@
+# Telegram bot of the team: contract between crm-core and klendo-bots
+
+Status: 2026-12-24, steps 2-4 of `../crm-frontend/docs/team-bot-tech-plan.md`. The AI answers questions and offers
+actions, the person does them by a button. This file is the single source for both sides: a change of an address or a
+field changes it in the same commit.
+
+`day` is `2026-12-05`, `time` is `14:00`, both in the time zone of the location. Every answer of crm-core is wrapped in
+`BaseResponseDto`; addresses below show `data`.
+
+## Changes and releases
+
+crm-core is released first. A change only adds: a new field, a new `kind`. The bot ignores fields it does not know and gives
+new ones a default; an unknown `kind` or a broken known field is 400, and the queue keeps the message until the bot is
+updated. A field is removed only after the bot stopped reading it.
+
+## Keys
+
+- `TELEGRAM_BOT_KEY`: the bot sends it as `X-Bot-Key` with **every** request, with `X-Bot-User: <telegramUserId>`. With a
+  right key the throttler counts by the person, otherwise by IP. `/telegram/links` and `/telegram/session` require the key.
+- `BOT_OUTBOX_KEY`: crm-core sends it as `X-Bot-Key` to `BOT_OUTBOX_URL` + `/outbox`.
+- `TELEGRAM_BOT_USERNAME`: for the `t.me` link. Without all four settings the feature is off: the tab says so
+  (`available: false`), nothing is queued, `/telegram/*` answers 404. Tests of CI run without them. With only some of them
+  crm-core does not start and names the missing ones.
+- `/telegram/*` is closed on the public nginx (`docker/nginx/lb.conf`).
+
+## The cabinet (token of the person)
+
+| Address                                      | Answer                                                                                                                                                |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /users/me/telegram`                     | `{ available, connection: { name, username, connectedAt } \| null }`                                                                                  |
+| `POST /users/me/telegram/link-token`         | `{ url, expiresAt }`                                                                                                                                  |
+| `DELETE /users/me/telegram`                  | 204                                                                                                                                                   |
+| `PUT /users/me/telegram/brand` `{ brandId }` | 204; the current business of the bot; 403 for a business without access; an administrator of Klendo chooses any one, found with `GET /brands?search=` |
+
+Settings of «Мои уведомления» (`staff-notifications` settings) get: `telegramConnected`, a `telegram` boolean per topic,
+`tomorrowSchedule: boolean | null` (null - no shifts can come: hide), `daySummary: boolean | null` (null - no
+`analytics.location`). In an update `telegram` of a topic, `tomorrowSchedule` and `daySummary` are optional: absent or
+`null` keeps the saved value.
+
+## The bot (its key)
+
+`POST /telegram/links` `{ token, telegramUserId, chatId, username | null, name }` ->
+`{ status: 'CONNECTED' | 'EXPIRED' | 'TAKEN', session: Session | null }`. `session` only with `CONNECTED`. The same link
+from the same Telegram answers `CONNECTED` again.
+
+`POST /telegram/session` `{ telegramUserId, chatId, username | null, name }` -> `Session`; no live link - 404
+`TELEGRAM_NOT_CONNECTED`. Updates `chatId`, `username` and `name` when they changed.
+
+`POST /telegram/links/blocked` `{ telegramUserId }` -> 204: the person blocked the bot, the link is deleted.
+
+```ts
+interface Session {
+  accessToken: string; // 10 minutes, for this update only
+  person: { firstName: string; name: string };
+  admin: boolean; // an administrator of Klendo: any business may be chosen, the chosen one is in `brands`, none is closed
+  brands: {
+    id: string;
+    name: string;
+    owner: boolean;
+    /** null - works. */
+    closed: 'UNPAID' | 'PAYMENT_PENDING' | 'SUPPORT' | null;
+    billingUrl: string; // where this business is paid for
+  }[];
+  /** Name of the business the person lost and had chosen; the bot asks again. Kept until a business is chosen; when
+   *  only one is left, it is chosen by itself and the loss is said once. */
+  lostBrand: string | null;
+  /** null - several businesses and none chosen, or none at all. A single business is chosen by itself. */
+  currentBrandId: string | null;
+  /** Of the current business, where the person may see bookings or has any other access. Empty for a closed business. */
+  locations: {
+    id: string;
+    name: string;
+    timezone: string;
+    today: string; // day
+    can: {
+      /** all bookings, own bookings, none */
+      bookings: 'ALL' | 'OWN' | null;
+      /** own shifts here and may close own time */
+      closeOwnTime: boolean;
+      /** analytics.location */
+      revenue: boolean;
+      /** list of clients */
+      clients: boolean;
+      /** creates and changes bookings, at least own ones */
+      book: boolean;
+    };
+    /** The calendar of the branch in the cabinet, absolute; the bot adds `?date=<day>`. */
+    calendarUrl: string;
+    /** The person's staff card in this location. */
+    staffId: string | null;
+  }[];
+  /** The AI of the chosen business; `allowance` is null when it is off and for an administrator: not counted. */
+  assistant: {
+    on: boolean;
+    allowance: { used: number; limit: number; renewsOn: string | null } | null;
+  };
+  /** Pages of the cabinet, absolute. */
+  links: {
+    cabinet: string;
+    notifications: string;
+    support: string;
+  };
+}
+```
+
+## Cards (token of the person)
+
+| Address                                      | Answer                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /telegram/cards/:id`                    | `CardDetails`; someone else's or older than 14 days - 404                                                                                                                                                                                                                                                            |
+| `POST /telegram/cards/:id/refresh`           | 202: the card is drawn again without comparing the hash                                                                                                                                                                                                                                                              |
+| `POST /telegram/cards` `{ locationId, day }` | 201 `{ count }`: a new card for every request of the day that waits for an answer and that the person may answer, the first 50 by time; no right to answer requests - 403; no live link - 404 `TELEGRAM_NOT_CONNECTED`; a closed business - 409 `TELEGRAM_BRAND_CLOSED` with `{ brandId }`, not for an administrator |
+
+```ts
+interface CardDetails {
+  id: string;
+  brandId: string;
+  /** The branch of the card, with its own clock: the card may be about another business than the current one. */
+  location: {
+    id: string;
+    name: string;
+    timezone: string;
+    today: string;
+  } | null;
+  url: string | null;
+  booking: {
+    id: string;
+    version: number;
+    client: string; // «Анна К.»
+    service: string; // «Маникюр с покрытием, 1 ч 30 мин»
+    day: string;
+    time: string;
+    endTime: string;
+    /** The master, or the room or table; null when there are several. */
+    staff: { id: string; name: string; kind: 'PERSON' | 'RESOURCE' } | null;
+    /** Everyone this person may move the booking to: exactly those `PUT bookings/:id` would accept. `staff` is not there
+     *  when they stopped doing the service. */
+    moveTo: { id: string; name: string }[];
+    actions: ('confirm' | 'move' | 'cancel')[];
+  } | null;
+}
+```
+
+## The AI (token of the person)
+
+The dialogue lives in `src/modules/assistant-chat`; what a business may spend - in `ai-allowance` over `billing`. The AI is
+on only with `AI_API_KEY` and `AI_MODEL`. The service is OpenRouter; `AI_BASE_URL` replaces it with any other that speaks
+OpenAI Chat Completions.
+
+| Address                    | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /assistant/messages` | 202 `{ id, draftId }`. Body: `{ externalId }` and exactly one of `text` (up to 2000) with `brandId`, `choice` `{ requestId, index }`, `retry` (id of a failed request), `invite` `{ locationId, day }` («Кого позвать?»), `reviewCard` (id of the card, «Ответить с ИИ»). The same `externalId` asks once. A button asks about the business of its own message, not the chosen one. For `choice` the answer has `pressed` `{ chosen, answer, action }`: the message with the button as it is now |
+| `POST /assistant/stop`     | 204. Body: `{ draftId }`. A finished or unknown one changes nothing                                                                                                                                                                                                                                                                                                                                                                                                                              |
+
+| Refusal                      | When                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------ |
+| 402 `AI_OFF`                 | no key, or the limit of the business is 0; payload `{ brandId }`         |
+| 429 `AI_PAUSED`              | the AI cost Klendo as much as a day may cost: paused till midnight       |
+| 409 `TELEGRAM_BRAND_CLOSED`  | the business is closed, not for an administrator; payload `{ brandId }`  |
+| 402 `AI_ALLOWANCE_OVER`      | the business used all requests; payload `{ brandId, limit, renewsOn }`   |
+| 429 `AI_DAILY_LIMIT`         | the person asked 200 times in 24 hours                                   |
+| 409 `AI_BUSY`                | the previous question of the person has no answer yet                    |
+| 410 `AI_BUTTON_OLD`          | the button is from a message that is not kept any more                   |
+| 409 `REVIEW_ALREADY_REPLIED` | `reviewCard`: somebody has answered the review                           |
+| 403                          | the business, its location (`invite`) or the review is not of the person |
+| 400                          | none or several of the fields of the question                            |
+
+One request takes one from the allowance, whatever the number of steps. It is given back when the answer failed or was
+stopped before the start; the press of a button under a clarifying question is free, once
+(words typed instead of the press are counted), and so is the retry of a free request that failed. While the answer is made, crm-core sends what
+the AI is doing to `POST /draft` of the bot; the end comes through the outbox as `answer`, `answerStopped` or
+`answerFailed`. One answer takes at most 60 seconds and 6 steps of the model. Texts are erased in 30 days.
+
+### Actions
+
+The AI never changes anything itself. A tool that writes is only checked (`AssistantTool.preview`), and the person gets the
+screen `action` with the words of crm-core and the buttons. The press does it with the rights the person has then.
+
+| Address                               | What                                                                                  |
+| ------------------------------------- | ------------------------------------------------------------------------------------- |
+| `POST /assistant/actions/:id/confirm` | Body: `{ index }`, the place of the button in `confirm`. Does it once                 |
+| `POST /assistant/actions/:id/drop`    | «Не записывать»                                                                       |
+| `POST /assistant/actions/:id/check`   | An `expired` action is checked again and gets fresh buttons; any other stays as it is |
+
+Each answers the action as it is now, so a second press shows the same end. A foreign or unknown id is 404. An action
+waits 15 minutes; a refusal of the domain is a `final` view with its reason, not an HTTP error. A person who has lost the
+business gets 403, a closed business - 409 `TELEGRAM_BRAND_CLOSED`, and the action stays as it was. An action that
+is still running, or was cut off in the middle, is `unclear` for up to two minutes, then `final` with the words that nobody knows whether it was saved.
+
+## New addresses of the domain (token of the person)
+
+| Address                                                                       | Answer                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /locations/:locationId/day-board?day=`                                   | `DayBoard`                                                                                                                                                                                                                                           |
+| `GET /locations/:locationId/bookings/:bookingId/move-preview?startAt&staffId` | `{ available, notifiesClient }`; `startAt` is local time without an offset, as in the calendar. `available` is false for a taken time and for a start that is not after now, although `available-slots` of the cabinet has the passed hours of today |
+
+```ts
+interface DayBoard {
+  day: string;
+  /** Who the person may see: everyone with `ALL`, only themselves with `OWN`. Masters first, then rooms and tables. */
+  staff: {
+    id: string;
+    name: string;
+    kind: 'PERSON' | 'RESOURCE';
+    /** null - no shift. */
+    shift: { from: string; to: string } | null;
+    bookings: DayBooking[];
+    /** `freeWindows` of `calendar/load`; today the first one starts at the current moment rounded up to 5 minutes. */
+    free: { from: string; to: string }[];
+  }[];
+}
+
+interface DayBooking {
+  visit: string; // the same for every master of one visit: a visit is counted once
+  time: string;
+  title: string; // client, or the name of a group class
+  note: string; // service, or «6 из 10 мест»
+  waiting: boolean; // a request without an answer; in `tomorrow` only when the person may answer it
+  past: boolean;
+}
+```
+
+The rest are existing addresses: status, `cancel-preview`, `cancel`, `calendar/available-slots`, `PUT bookings/:id`,
+`calendar/load`, `block-conflicts`, `POST calendar`, `DELETE calendar/:eventId`.
+
+## Outbox: crm-core -> bot
+
+`POST /outbox` `{ chatId, messageId | null, silent, screen }`. The bot answers `{ status }`:
+
+| Status                 | What crm-core does                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| `sent` `{ messageId }` | saves `messageId` and the hash                                                           |
+| `blocked`              | deletes the link                                                                         |
+| `gone`                 | the message is deleted by the person: closes the card                                    |
+| `retry` `{ after }`    | Telegram refused for its limit: puts the job off for so many seconds                     |
+| `rejected`             | closes the card, an error in the log                                                     |
+| not 200                | an error or no clear answer of Telegram (502): the queue repeats a few times with pauses |
+
+`POST /draft` `{ chatId, draftId, text }`, the same key: the growing message with the «stop» button. Telegram hides it after 30
+seconds, so it is repeated. The bot answers 204; a lost one is not repeated.
+
+`screen` is `{ kind, data }`:
+
+```ts
+/** A notification or a booking. */
+interface CardScreen {
+  kind: 'card';
+  data: {
+    id: string;
+    version: string | null; // of the booking
+    text: CardText;
+    actions: ('confirm' | 'move' | 'cancel' | 'reviewReply' | 'invite')[]; // the last two come with the AI
+    phoneUnverified: boolean;
+    url: string | null;
+    supportUrl: string | null; // «Написать нам», only on the notices about the AI
+    freed: { location: string; day: string } | null;
+  };
+}
+
+/** The bell shows the same words. */
+interface CardText {
+  tone: 'good' | 'wait' | 'bad' | 'check';
+  title: string;
+  subject: string | null;
+  when: string | null;
+  changes: { label: string; value: string }[];
+  lines: string[];
+  quote: string | null;
+  place: string | null;
+}
+
+/** 20:00, schedule of tomorrow. */
+interface TomorrowScreen {
+  kind: 'tomorrow';
+  data: {
+    day: string;
+    brand: string | null; // a name, when the person has several businesses
+    shifts: {
+      location: { id: string; name: string };
+      hours: { from: string; to: string };
+      bookings: DayBooking[];
+    }[];
+    canInvite: boolean;
+    calendarUrl: string;
+  };
+}
+
+/** 22:00, totals of the day. */
+interface DaySummaryScreen {
+  kind: 'daySummary';
+  data: {
+    day: string;
+    brand: string | null;
+    location: { id: string; name: string };
+    revenue: string; // «1 240,00 BYN»
+    visits: number;
+    newClients: number;
+    cancelled: number;
+    tomorrow: {
+      bookings: number;
+      loadPercent: number;
+      requests: number;
+    } | null; // null - closed; requests: 0 when the person may not answer them
+    canInvite: boolean;
+  };
+}
+
+/** The end of a request to the AI. */
+interface AnswerScreen {
+  kind: 'answer';
+  data: { request: string; markdown: string; choices: string[] }; // up to 6 buttons, `choice.index` is the place
+}
+interface AnswerStoppedScreen {
+  kind: 'answerStopped';
+  data: {};
+}
+interface AnswerFailedScreen {
+  kind: 'answerFailed';
+  data: { request: string }; // for `retry`
+}
+
+/** What the AI offers to do; the same view answers a press under it. */
+interface ActionScreen {
+  kind: 'action';
+  data: {
+    id: string;
+    state: 'waiting' | 'expired' | 'unclear' | 'final';
+    text: CardText;
+    notice: string | null; // «Клиент узнает о записи из SMS»
+    confirm: { label: string; danger: boolean }[]; // empty unless `waiting`
+    other: { label: string; request: string } | null; // «Другое время»: `choice` `{ requestId: request, index: 0 }`
+    drop: string; // «Не записывать»
+  };
+}
+
+/** To the previous chat after another Telegram was connected. */
+interface ReplacedScreen {
+  kind: 'replaced';
+  data: { account: string; url: string };
+}
+```
+
+`replaced` has no card: the old link and its cards are deleted, so the job itself carries the chat and the text.
+
+## Inside crm-core
+
+`TelegramModule` owns `TelegramLink`, `TelegramLinkToken`, `TelegramCard` and does not know how notifications,
+bookings and answers of the AI are made: it shows them, and what is left of the AI allowance. Owners of a kind register a builder and create cards:
+
+```ts
+telegramCards.registerBuilder(kind, builder); // in onModuleInit of the owner
+telegramCards.liveLinks(userIds): Promise<Map<userId, TelegramRecipient>>;
+telegramCards.create(drafts, tx): Promise<number>; // rows and jobs in one transaction, a repeated dedupeKey is skipped
+telegramCards.refreshBooking(bookingId, tx): Promise<void>; // jobs for open cards of the booking, not sent yet too
+telegramCards.showDraft(userId, draftId, text): Promise<void>; // the growing message, past the queue
+telegramCards.findOwn(cardId, userId): Promise<TelegramCard | null>; // null: someone else's, deleted or the link is dead
+```
+
+A card is sent and edited by one job at a time (queue `telegram-card`, the key is the card). The job builds the view again
+and does nothing when its hash is the one shown. Without `messageId` it closes the card instead of sending it when the link
+is dead, `expiresAt` has passed, the business is closed or `build` gave null; a sent card stays as it is. A builder with
+`sendsWhenClosed` lets a card of a closed business through: the notice about the subscription, a card the person asked for, the end
+of a request to the AI. The notices about the AI are not sent then.
+
+`closed` of a business in the session is `BillingFacade.closedReason(brandId)`.
+
+Interfaces are in `src/modules/telegram/interfaces`.

@@ -131,7 +131,6 @@ function setup(current: StaffNoticeBooking | null = booking('dmitry')) {
   const rows = {
     transaction: vi.fn(async (work: (value: typeof tx) => unknown) => work(tx)),
     lockBooking: vi.fn(),
-    usersWithSource: vi.fn().mockResolvedValue(new Set()),
     findWaitingChanges: vi.fn().mockResolvedValue([]),
     postpone: vi.fn(),
     rebase: vi.fn(),
@@ -146,6 +145,14 @@ function setup(current: StaffNoticeBooking | null = booking('dmitry')) {
         addressed: StaffNotificationAddressed[],
       ) => addressed.map(({ userId }) => ({ id: `row-${userId}`, userId })),
     ),
+  };
+  const claimed = new Set<string>();
+  const inbox = {
+    claim: vi.fn(async (_tx: unknown, { id }: { id: string }, by: string) => {
+      const isNew = !claimed.has(`${id} ${by}`);
+      claimed.add(`${id} ${by}`);
+      return isNew;
+    }),
   };
   const settings = { findForTopic: vi.fn().mockResolvedValue(new Map()) };
   const reader = {
@@ -165,11 +172,13 @@ function setup(current: StaffNoticeBooking | null = booking('dmitry')) {
   };
   const queue = { send: vi.fn() };
   const subscriber = new StaffNotificationsSubscriber(
+    inbox as never,
     rows as never,
     settings as never,
     reader as never,
     accessService as never,
     queue as never,
+    { liveLinks: vi.fn().mockResolvedValue(new Map()) } as never,
   );
   return { subscriber, rows, reader, queue, tx, accessService, settings };
 }
@@ -279,15 +288,31 @@ describe('StaffNotificationsSubscriber', () => {
     expect(rows.createChange).not.toHaveBeenCalled();
   });
 
-  it('a redelivered change finds its rows by the event and does nothing', async () => {
+  it('a redelivered change does nothing', async () => {
     const { subscriber, rows, queue } = setup();
-    rows.usersWithSource.mockResolvedValue(new Set(['olga', 'dmitry']));
-    await subscriber.handle(
-      event('booking.updated', { bookingId: 'b1', before }, maria),
-    );
-    expect(rows.findWaitingChanges).not.toHaveBeenCalled();
+    const change = event('booking.updated', { bookingId: 'b1', before }, maria);
+    await subscriber.handle(change);
+    expect(queue.send).toHaveBeenCalledTimes(1);
+    rows.createChange.mockClear();
+    await subscriber.handle(change);
     expect(rows.createChange).not.toHaveBeenCalled();
-    expect(queue.send).not.toHaveBeenCalled();
+    expect(queue.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('a redelivered event sends nothing again, though a row is gone with the bell off', async () => {
+    const { subscriber, rows, queue } = setup();
+    const created = event(
+      'booking.created',
+      { bookingId: 'b1', status: BookingStatus.CONFIRMED },
+      maria,
+    );
+    await subscriber.handle(created);
+    const sent = queue.send.mock.calls.length;
+    expect(sent).toBeGreaterThan(0);
+    const { length } = rows.createRows.mock.calls;
+    await subscriber.handle(created);
+    expect(rows.createRows.mock.calls).toHaveLength(length);
+    expect(queue.send.mock.calls).toHaveLength(sent);
   });
 
   it('a price edit or a confirmed request tells the masters nothing', async () => {

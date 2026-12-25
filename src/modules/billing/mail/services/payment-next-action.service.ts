@@ -3,20 +3,17 @@ import { SubscriptionPayment } from '@prisma/client';
 import { PaymentNextAction } from '../../interfaces/payment-next-action.type.js';
 import { BillingLinkService } from './billing-link.service.js';
 import { PaymentProviderRegistry } from '../../payments/payment-provider.registry.js';
-import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
 
-/** What the owner does next with a payment: read instructions, follow a redirect, wait. */
+/** What the owner does next with a payment: wait for a manager, follow a redirect, nothing. */
 @Injectable()
 export class PaymentNextActionService {
   constructor(
     private readonly providers: PaymentProviderRegistry,
-    private readonly settings: BillingSettingsService,
     private readonly links: BillingLinkService,
   ) {}
 
-  async forPayment(payment: SubscriptionPayment): Promise<PaymentNextAction> {
+  forPayment(payment: SubscriptionPayment): Promise<PaymentNextAction> {
     return this.providers.nextAction(payment, {
-      settings: await this.settings.get(),
       returnUrl: this.links.billing(payment.brandId),
     });
   }

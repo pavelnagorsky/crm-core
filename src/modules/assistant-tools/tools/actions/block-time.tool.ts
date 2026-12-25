@@ -8,21 +8,30 @@ import { BlockConflictsRequestDto } from '../../../calendar/dto/block-conflicts-
 import { CreateCalendarEventDto } from '../../../calendar/dto/create-calendar-event.dto.js';
 import { BlockConflicts } from '../../../calendar/interfaces/block-conflicts.interface.js';
 import { validateDto } from '../../../../shared/validation/validate-dto.js';
-import { TOOL_TEXT } from '../../constants/tool-error-messages.js';
 import { AiAction } from '../../enums/ai-action.enum.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
-import { calendarDayText, timeText } from '../../format/date-text.js';
+import {
+  calendarDayText,
+  weekdayDayText,
+  timeText,
+} from '../../../../shared/time/date-text.js';
 import { idTail } from '../../format/id-tail.js';
 import { locationIdInput, startAtInput } from '../../inputs/common.inputs.js';
 import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
+import { ToolPreviewResult } from '../../interfaces/tool-preview.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
-import { toolError, toolText } from '../../utils/tool-result.js';
+import {
+  locationRequired,
+  toolRefusal,
+  toolText,
+} from '../../utils/tool-result.js';
 import { actionPermissions } from '../../utils/tool-access.js';
 import { closedTimeLine, spansDays } from '../../format/closed-time-text.js';
 import { ClosedTime } from '../../services/closed-time.service.js';
+import { cardWhen } from './booking-action-support.js';
 
 const input = z
   .object({
@@ -42,12 +51,16 @@ const input = z
       .min(1)
       .max(100)
       .optional()
-      .describe('Shown on the calendar: «Обед», «Учёба».'),
-    keep_bookings: z
-      .boolean()
-      .default(false)
       .describe(
-        'Close the time even with bookings inside: they stay where they are. Only after the person agreed.',
+        'Leave it out unless the person named a reason. Shown on the calendar: «Обед», «Учёба».',
+      ),
+    bookings_inside: z
+      .number()
+      .int()
+      .min(0)
+      .default(0)
+      .describe(
+        'How many bookings inside the person agreed to leave where they are: the number from the refusal.',
       ),
   })
   .refine(
@@ -67,6 +80,25 @@ type Input = z.infer<typeof input>;
 /** How many visits inside the block the refusal names. */
 const NAMED_VISITS = 5;
 
+/** What the action works with, or why there is nothing to do. */
+type Checked =
+  | { refusal: ToolResult }
+  | {
+      location: Location;
+      member: { id: string; name: string };
+      day: string;
+      startTime: string;
+      endTime: string;
+      when: string;
+      block: {
+        startDateTime: string;
+        endDateTime: string;
+        staffIds: string[];
+        repeatType: CalendarEventRepeatType;
+      };
+      inside: number;
+    };
+
 /**
  * POST locations/:id/calendar for one staff member, once: the editor's conflict check first, and the same block
  * already there is the answer instead of a second one.
@@ -75,7 +107,7 @@ const NAMED_VISITS = 5;
 export class BlockTimeTool implements AssistantTool<Input> {
   readonly name = 'block_time';
   readonly description =
-    'Close time of one staff member on one day so nobody books it: a break, training, a day off part. Up to the end of the day is end_at at 23:59. A time with bookings inside is not closed unless keep_bookings=true; the bookings then stay. The same block already there is returned, not doubled. Ask the person before calling.';
+    'Close time of one staff member on one day so nobody books it: a break, training, a day off part. Up to the end of the day is end_at at 23:59. A time with bookings inside is not closed until the person agrees and bookings_inside says how many; the bookings then stay. The same block already there is returned, not doubled.';
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.WRITE;
@@ -88,54 +120,46 @@ export class BlockTimeTool implements AssistantTool<Input> {
     private readonly links: CabinetLinks,
   ) {}
 
-  async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
-    const location = ctx.location;
-    if (!location)
-      return toolError(TOOL_TEXT.locationRequired, 'LOCATION_REQUIRED');
-    const member = await this.closedTime.member(location, input.staff_id);
-    if (!member)
-      return toolError(
-        'Такого сотрудника нет в филиале. Возьмите staff_id из list_staff.',
-        'STAFF_NOT_FOUND',
-      );
-    const [day, startTime] = input.start_at.split('T');
-    const endTime = input.end_at.split('T')[1];
-    const when = `${member.name}, ${calendarDayText(day, location.timezone, ctx.now)}, ${startTime}-${endTime}`;
-
-    const same = (
-      await this.closedTime.ofStaffDay(location, member.id, day)
-    ).find(
-      (closed) =>
-        !spansDays(closed) &&
-        closed.block.startTime === startTime &&
-        closed.block.endTime === endTime,
-    );
-    if (same)
-      return toolText(
-        [
-          `Это время уже закрыто: ${when}.`,
-          closedTimeLine(same, day, location.timezone, ctx.now),
-          this.links.check(this.links.calendar(location.id, day)),
+  async preview(input: Input, ctx: ToolRunContext): Promise<ToolPreviewResult> {
+    const checked = await this.check(input, ctx);
+    if ('refusal' in checked) return checked;
+    const { location, member, day, startTime, endTime, inside } = checked;
+    return {
+      preview: {
+        titles: {
+          ask: 'Закрыть время?',
+          done: 'Время закрыто',
+          notDone: 'Время не закрыто',
+        },
+        subject: member.name,
+        when: cardWhen(
+          weekdayDayText(day, location.timezone, ctx.now),
+          startTime,
+          endTime,
+        ),
+        changes: [],
+        lines: [
+          ...(input.reason ? [`Причина: ${input.reason}`] : []),
+          inside > 0
+            ? `Внутри останутся записи: ${inside}. Перенесите или отмените их отдельно.`
+            : 'Записаться на это время будет нельзя.',
         ],
-        { targetId: same.block.entityId ?? undefined },
-      );
-
-    const block = {
-      startDateTime: `${input.start_at}:00`,
-      endDateTime: `${input.end_at}:00`,
-      staffIds: [member.id],
-      repeatType: CalendarEventRepeatType.NONE,
+        quote: null,
+        place: location.name,
+        notice: null,
+        confirm: [{ label: 'Закрыть время', danger: false }],
+        drop: 'Не закрывать',
+        other: null,
+      },
+      // A visit booked after the card was shown stops the press.
+      pinned: { bookings_inside: inside },
     };
-    const conflicts = await this.calendarView.blockConflicts(
-      location.id,
-      validateDto(BlockConflictsRequestDto, block),
-    );
-    const inside = conflicts.total + conflicts.sessionTotal;
-    if (inside > 0 && !input.keep_bookings)
-      return toolError(
-        `${when}: в это время есть записи. Время не закрыто. ${this.visits(conflicts, location)} Если всё равно закрыть, повторите с keep_bookings=true: записи останутся на месте, перенести или отменить их нужно отдельно.`,
-        'BLOCK_HAS_BOOKINGS',
-      );
+  }
+
+  async run(input: Input, ctx: ToolRunContext): Promise<ToolResult> {
+    const checked = await this.check(input, ctx);
+    if ('refusal' in checked) return checked.refusal;
+    const { location, day, when, block, inside } = checked;
 
     const [event] = await this.calendar.create(
       location.id,
@@ -151,6 +175,64 @@ export class BlockTimeTool implements AssistantTool<Input> {
       ],
       { targetId: event.id },
     );
+  }
+
+  private async check(input: Input, ctx: ToolRunContext): Promise<Checked> {
+    const location = ctx.location;
+    if (!location) return { refusal: locationRequired() };
+    const member = await this.closedTime.member(location, input.staff_id);
+    if (!member)
+      return {
+        refusal: toolRefusal(
+          'Такого сотрудника нет в филиале.',
+          'STAFF_NOT_FOUND',
+          'Возьмите staff_id из list_staff.',
+        ),
+      };
+    const [day, startTime] = input.start_at.split('T');
+    const endTime = input.end_at.split('T')[1];
+    const when = `${member.name}, ${calendarDayText(day, location.timezone, ctx.now)}, ${startTime}-${endTime}`;
+
+    const same = (
+      await this.closedTime.ofStaffDay(location, member.id, day)
+    ).find(
+      (closed) =>
+        !spansDays(closed) &&
+        closed.block.startTime === startTime &&
+        closed.block.endTime === endTime,
+    );
+    if (same)
+      return {
+        refusal: toolText(
+          [
+            `Это время уже закрыто: ${when}.`,
+            closedTimeLine(same, day, location.timezone, ctx.now),
+            this.links.check(this.links.calendar(location.id, day)),
+          ],
+          { targetId: same.block.entityId ?? undefined },
+        ),
+      };
+
+    const block = {
+      startDateTime: `${input.start_at}:00`,
+      endDateTime: `${input.end_at}:00`,
+      staffIds: [member.id],
+      repeatType: CalendarEventRepeatType.NONE,
+    };
+    const conflicts = await this.calendarView.blockConflicts(
+      location.id,
+      validateDto(BlockConflictsRequestDto, block),
+    );
+    const inside = conflicts.total + conflicts.sessionTotal;
+    if (inside > input.bookings_inside)
+      return {
+        refusal: toolRefusal(
+          `${when}: в это время есть записи (${inside}).`,
+          'BLOCK_HAS_BOOKINGS',
+          `${this.visits(conflicts, location)} Если всё равно закрыть, повторите с bookings_inside=${inside}: записи останутся на месте, перенести или отменить их нужно отдельно.`,
+        ),
+      };
+    return { location, member, day, startTime, endTime, when, block, inside };
   }
 
   /** «Записи внутри: 14:00 Анна Ковалёва [booking_id=...]; ...» and the classes. */

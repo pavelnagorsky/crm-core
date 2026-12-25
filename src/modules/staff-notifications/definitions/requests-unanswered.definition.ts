@@ -3,7 +3,7 @@ import { BookingRequestsUnanswered } from '../../bookings/events/booking.events.
 import { STAFF_UNANSWERED_REQUESTS_NAMES } from '../constants/staff-notification-summary.constants.js';
 import { staffRequestsUnansweredEmail } from '../emails/staff-requests-unanswered.email.js';
 import { StaffNotificationLinkType } from '../enums/staff-notification-link-type.enum.js';
-import { shortFullName } from '../rules/staff-notification-data.rules.js';
+import { shortFullName } from '../../clients/rules/client-short-name.rules.js';
 import { defineStaffNotification } from './define-staff-notification.js';
 import { locationSource } from './staff-notification-sources.js';
 

@@ -45,11 +45,26 @@ function setup() {
   };
   const clients = {
     contactsInBrand: vi.fn(
-      async () => new Map([['c1', anna('c1', '+375291112233', 'Ковалёва')]]),
+      async () =>
+        new Map([
+          ['c1', anna('c1', '+375291112233', 'Ковалёва')],
+          ['c2', anna('c2', '+375297778899', 'Петрова')],
+        ]),
     ),
   };
   const mailingAudience = {
-    audience: vi.fn(async () => [{ clientId: 'c1', locationId: LOC_1 }]),
+    audience: vi.fn(async () => [
+      {
+        clientId: 'c1',
+        locationId: LOC_1,
+        lastVisitAt: new Date('2026-09-10T09:00:00Z'),
+      },
+      {
+        clientId: 'c2',
+        locationId: LOC_1,
+        lastVisitAt: new Date('2026-06-01T09:00:00Z'),
+      },
+    ]),
   };
   const tool = new FindClientsTool(
     locationService as never,
@@ -136,9 +151,15 @@ describe('find_clients', () => {
       ctx,
     );
     expect(plain(result.text)).toContain(
-      'Клиентов под эти условия: 1. Считаем клиентов с завершённым визитом',
+      'Клиентов под эти условия: 2. Считаем клиентов с завершённым визитом',
     );
-    expect(result.text).toContain('[client_id=c1]');
+    const lines = plain(result.text)
+      .split('\n')
+      .filter((line) => line.includes('client_id='));
+    expect(lines).toEqual([
+      expect.stringMatching(/Петрова.*последний визит 1 июня/),
+      expect.stringMatching(/Ковалёва.*последний визит 10 сентября/),
+    ]);
     const [context, filters] = mailingAudience.audience.mock
       .calls[0]! as never as [
       { locations: { id: string }[] },
@@ -154,14 +175,25 @@ describe('find_clients', () => {
     });
   });
 
-  it('refuses a segment together with filters, and an empty request', async () => {
+  it.each([{ segment: 'gone' }, { query: 'Анна' }])(
+    'refuses %o together with filters',
+    async (search) => {
+      const { tool } = setup();
+      const mixed = await tool.run(
+        tool.input.parse({ ...search, future_booking: 'no' }),
+        insightsContext(),
+      );
+      expect(mixed.errorCode).toBe('INVALID_INPUT');
+    },
+  );
+
+  it('only counts the clients without a query', async () => {
     const { tool } = setup();
-    const mixed = await tool.run(
-      tool.input.parse({ segment: 'gone', future_booking: 'no' }),
+    const { text, errorCode } = await tool.run(
+      tool.input.parse({}),
       insightsContext(),
     );
-    expect(mixed.errorCode).toBe('INVALID_INPUT');
-    const empty = await tool.run(tool.input.parse({}), insightsContext());
-    expect(empty.errorCode).toBe('INVALID_INPUT');
+    expect(errorCode).toBeUndefined();
+    expect(text).toMatch(/^Всего клиентов в базе бизнеса: \d+\./);
   });
 });

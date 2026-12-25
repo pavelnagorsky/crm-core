@@ -35,6 +35,6 @@ import { BillingMailSubscriber } from './subscribers/billing-mail.subscriber.js'
     SubscriptionNoticeMailService,
     BillingMailSubscriber,
   ],
-  exports: [BillingLinkService, PaymentNextActionService],
+  exports: [BillingLinkService, BillingMailSender, PaymentNextActionService],
 })
 export class BillingMailModule {}

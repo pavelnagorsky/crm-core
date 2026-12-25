@@ -1,0 +1,130 @@
+import { ForbiddenException } from '@nestjs/common';
+import { BusinessRole, TelegramLink, UserRole } from '@prisma/client';
+import { linkRow } from '../testing/telegram-rows.js';
+import { TelegramLinksService } from './telegram-links.service.js';
+
+function setup(
+  links: TelegramLink[],
+  revoked: Record<string, number | null> = {},
+) {
+  const brands = {
+    findActiveIds: vi.fn(
+      async (ids: string[]) =>
+        new Set(ids.filter((id) => id !== 'brand-deleted')),
+    ),
+  };
+  const telegramLink = {
+    findUnique: vi.fn(
+      async ({ where }: { where: Partial<TelegramLink> }) =>
+        links.find(
+          (link) =>
+            link.userId === where.userId ||
+            link.telegramUserId === where.telegramUserId,
+        ) ?? null,
+    ),
+    findMany: vi.fn(async () => links),
+    updateMany: vi.fn(async () => ({ count: 1 })),
+    deleteMany: vi.fn(async () => ({ count: 1 })),
+  };
+  const access = {
+    userAccess: vi.fn(async (userId: string) => ({
+      role: UserRole.USER,
+      sessionsRevokedAt: revoked[userId] ?? null,
+    })),
+  };
+  return {
+    telegramLink,
+    service: new TelegramLinksService(
+      { telegramLink } as never,
+      access as never,
+      brands as never,
+    ),
+  };
+}
+
+const user = (brandId: string) => ({
+  sub: 'user-1',
+  role: UserRole.USER,
+  brandMemberships: [],
+  locationMemberships: [
+    { brandId, locationId: 'location-1', role: BusinessRole.STAFF },
+  ],
+});
+const REVOKED_LATER = Date.parse('2026-12-21T00:00:00Z');
+
+describe('TelegramLinksService', () => {
+  it('gives a live link and hides one from before a password reset', async () => {
+    const link = linkRow();
+    await expect(setup([link]).service.findByUser('user-1')).resolves.toBe(
+      link,
+    );
+    const { service } = setup([link], { 'user-1': REVOKED_LATER });
+    await expect(service.findByUser('user-1')).resolves.toBeNull();
+    await expect(service.findByTelegram(100n)).resolves.toBeNull();
+  });
+
+  it('keeps only live links of several people', async () => {
+    const other = linkRow({ id: 'link-2', userId: 'user-2' });
+    const { service } = setup([linkRow(), other], { 'user-1': REVOKED_LATER });
+    await expect(service.findByUsers(['user-1', 'user-2'])).resolves.toEqual([
+      other,
+    ]);
+    await expect(service.findByUsers([])).resolves.toEqual([]);
+  });
+
+  it('writes the contact only when it changed, and cuts a long name by characters', async () => {
+    const { service, telegramLink } = setup([]);
+    const link = linkRow();
+    const same = {
+      telegramUserId: 100n,
+      chatId: 100n,
+      username: 'olga',
+      name: 'Ольга',
+    };
+    await expect(service.updateContact(link, same)).resolves.toBe(link);
+    expect(telegramLink.updateMany).not.toHaveBeenCalled();
+
+    const next = await service.updateContact(link, {
+      ...same,
+      username: null,
+      name: '😀'.repeat(200),
+    });
+    expect(next).toMatchObject({ username: null, name: '😀'.repeat(130) });
+    expect(telegramLink.updateMany).toHaveBeenCalledOnce();
+  });
+
+  it('chooses only a business the person has', async () => {
+    const { service, telegramLink } = setup([linkRow()]);
+    await expect(
+      service.chooseBrand(user('brand-1'), 'brand-2'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await service.chooseBrand(user('brand-1'), 'brand-1');
+    expect(telegramLink.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'link-1' },
+      data: { currentBrandId: 'brand-1' },
+    });
+  });
+
+  it('lets an administrator of Klendo choose any business that is not deleted', async () => {
+    const { service, telegramLink } = setup([linkRow()]);
+    const admin = {
+      ...user('brand-1'),
+      role: UserRole.ADMIN,
+      permissions: { '*': ['*'] as ['*'] },
+    };
+    await expect(
+      service.chooseBrand(admin, 'brand-deleted'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await service.chooseBrand(admin, 'brand-2');
+    expect(telegramLink.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'link-1' },
+      data: { currentBrandId: 'brand-2' },
+    });
+  });
+
+  it('has no business to choose for without a link', async () => {
+    await expect(
+      setup([]).service.chooseBrand(user('brand-1'), 'brand-1'),
+    ).rejects.toMatchObject({ errorCode: 'TELEGRAM_NOT_CONNECTED' });
+  });
+});

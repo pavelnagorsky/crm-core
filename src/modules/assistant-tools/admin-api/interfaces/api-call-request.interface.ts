@@ -6,4 +6,6 @@ export interface ApiCallRequest {
   query: URLSearchParams;
   body?: unknown;
   userId: string;
+  /** Some operations refuse to work without one. */
+  idempotencyKey?: string;
 }

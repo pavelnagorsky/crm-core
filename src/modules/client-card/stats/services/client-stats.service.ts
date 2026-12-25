@@ -166,6 +166,7 @@ export class ClientStatsService {
     const unique = (values: string[]) => [...new Set(values)];
     return {
       id: booking.id,
+      version: booking.version,
       locationId: location.id,
       locationName: location.name,
       timezone: location.timezone,

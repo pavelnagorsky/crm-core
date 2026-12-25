@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import {
+  AiFeature,
   BillingPlan,
   BillingPlanPricingMode,
   BillingPlanStatus,
@@ -7,6 +8,7 @@ import {
 import { AppException } from '../../shared/exceptions/app.exception.js';
 import { ErrorCode } from '../../shared/validation/error-codes.enum.js';
 import { BillingFacade } from './billing.facade.js';
+import { BrandClosedReason } from './enums/brand-closed-reason.enum.js';
 import { UsageResource } from './enums/usage-resource.enum.js';
 import { SubscriptionWithPlan } from './interfaces/subscription-with-plan.interface.js';
 import { SubscriptionAccessService } from './subscriptions/services/subscription-access.service.js';
@@ -25,6 +27,7 @@ function plan(overrides: Partial<BillingPlan> = {}): BillingPlan {
     pricingMode: BillingPlanPricingMode.STANDARD,
     staffLimit: 2,
     locationLimit: 1,
+    aiMonthlyRequests: null,
     createdAt: NOW,
     updatedAt: NOW,
     updatedById: null,
@@ -60,6 +63,7 @@ function subscription(
     suspendReason: null,
     customPlanRequestedAt: null,
     customPlanRequestComment: null,
+    aiMonthlyRequests: null,
     createdAt: NOW,
     updatedAt: NOW,
     plan: plan(),
@@ -317,5 +321,83 @@ describe('BillingFacade.isBrandBlocked', () => {
     await expect(
       blocked(subscription({ suspendedAt: NOW }), false),
     ).resolves.toBe(false);
+  });
+});
+
+describe('BillingFacade.closedReason', () => {
+  function reason(
+    current: SubscriptionWithPlan | null,
+    pendingPayment: object | null = null,
+    enforcementEnabled = true,
+  ) {
+    const access = {
+      state: vi.fn(async (_brandId: string, now: Date) =>
+        SubscriptionAccessService.prototype.compose.call(
+          { limits: SubscriptionAccessService.prototype.limits },
+          { subscription: current, pendingPayment } as never,
+          { enforcementEnabled, graceDays: 3 } as never,
+          now,
+        ),
+      ),
+    };
+    return new BillingFacade(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      access as never,
+    ).closedReason('brand-1', NOW);
+  }
+  const expired = subscription({
+    paidUntil: new Date('2026-06-01T00:00:00Z'),
+    accessEndsAt: new Date('2026-06-01T00:00:00Z'),
+  });
+  const payment = { id: 'payment-1' };
+
+  it('tells an unpaid business from one whose payment waits for a confirmation', async () => {
+    await expect(reason(expired)).resolves.toBe(BrandClosedReason.UNPAID);
+    await expect(reason(expired, payment)).resolves.toBe(
+      BrandClosedReason.PAYMENT_PENDING,
+    );
+  });
+
+  it('names support for a suspended business even with a waiting payment', async () => {
+    await expect(
+      reason(subscription({ suspendedAt: NOW }), payment),
+    ).resolves.toBe(BrandClosedReason.SUPPORT);
+  });
+
+  it('is null for a working business and while enforcement is off', async () => {
+    await expect(reason(subscription(), payment)).resolves.toBeNull();
+    await expect(reason(null)).resolves.toBeNull();
+    await expect(reason(expired, null, false)).resolves.toBeNull();
+  });
+});
+
+describe('BillingFacade.aiAccess', () => {
+  it.each([
+    ['a trial', subscription({ paidUntil: null }), false, 'trial'],
+    ['a paid brand', subscription({ paidUntil: NOW }), false, '2026-06'],
+    ['a closed one', subscription({ paidUntil: NOW }), true, undefined],
+    ['none', null, false, undefined],
+  ])('%s', async (_, current, isBlocked, period) => {
+    const facade = new BillingFacade(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {
+        state: async () => ({
+          view: { isBlocked },
+          snapshot: { subscription: current },
+        }),
+      } as never,
+    );
+    const access = await facade.aiAccess(
+      'brand-1',
+      AiFeature.TEAM_ASSISTANT,
+      NOW,
+    );
+    expect(access.on && access.period).toBe(period ?? false);
   });
 });

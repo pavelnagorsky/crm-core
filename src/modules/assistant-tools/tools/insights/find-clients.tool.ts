@@ -17,18 +17,21 @@ import regularExpressions from '../../../../shared/regular-expressions.js';
 import { OrderDirection } from '../../../../shared/enums/order-direction.enum.js';
 import { isPhoneSearchable } from '../../../../shared/phone/phone-search-patterns.js';
 import { TimeUtils } from '../../../../shared/time/time.utils.js';
-import { TOOL_TEXT } from '../../constants/tool-error-messages.js';
 import { TOOL_PAGE_SIZE } from '../../constants/tool-limits.js';
 import { ToolAudience } from '../../enums/tool-audience.enum.js';
 import { ToolKind } from '../../enums/tool-kind.enum.js';
 import { ToolLocations } from '../../enums/tool-locations.enum.js';
-import { dayText } from '../../format/date-text.js';
+import { dayText } from '../../../../shared/time/date-text.js';
 import { pageText } from '../../format/page-text.js';
 import { dayInput, pageInput } from '../../inputs/common.inputs.js';
 import { AssistantTool } from '../../interfaces/assistant-tool.interface.js';
 import { ToolResult } from '../../interfaces/tool-result.interface.js';
 import { ToolRunContext } from '../../interfaces/tool-run-context.interface.js';
-import { toolError, toolText } from '../../utils/tool-result.js';
+import {
+  locationNotConnected,
+  toolError,
+  toolText,
+} from '../../utils/tool-result.js';
 import { CabinetLinks } from '../../services/cabinet-links.service.js';
 import { clientLine } from './client-line.js';
 import { INSIGHTS_TEXT } from './constants/insights-texts.js';
@@ -107,7 +110,7 @@ type Input = z.infer<typeof input>;
 export class FindClientsTool implements AssistantTool<Input> {
   readonly name = 'find_clients';
   readonly description =
-    'Find clients of the salon by name or phone, or list clients by a segment or by the filters of a mailing: service, staff member, last visit dates, future booking, ending abonement. "Who came to a staff member for a service" is staff_ids plus service_ids, over all time unless the person names dates: never rebuild it from bookings. Name the clients of the page in the answer, with the total. Several matches of a name are all returned, ask the person which one. Each line ends with client_id for get_client. 20 per page, limited pages a day.';
+    'Find clients of the salon by name or phone, or list clients by a segment or by the filters of a mailing: service, staff member, last visit dates, future booking, ending abonement; by filters the longest away come first with the day of the last visit. "Who came to a staff member for a service" is staff_ids plus service_ids, over all time unless the person names dates: never rebuild it from bookings. Name the clients of the page in the answer, with the total. Without any input: only how many clients there are in all. Several matches of a name are all returned, ask the person which one. Each line ends with client_id for get_client. 20 per page, limited pages a day.';
   readonly input = input;
   readonly audience = ToolAudience.SALON;
   readonly kind = ToolKind.READ;
@@ -136,29 +139,31 @@ export class FindClientsTool implements AssistantTool<Input> {
       !!input.future_booking ||
       !!input.abonement_ending;
     if (
-      (filtered || input.segment) &&
+      (filtered || input.segment || !input.query) &&
       !hasPermission(ctx.user, Read(Claim.CLIENT), brandId)
     )
       return toolError(INSIGHTS_TEXT.clientFiltersForbidden, 'FORBIDDEN');
     if (filtered && input.segment)
       return toolError(INSIGHTS_TEXT.segmentWithFilters, 'INVALID_INPUT');
-    if (!filtered && !input.segment && !input.query)
-      return toolError(
-        'Укажите query (имя или телефон), segment или фильтр.',
-        'INVALID_INPUT',
-      );
+    if (filtered && input.query)
+      return toolError(INSIGHTS_TEXT.queryWithFilters, 'INVALID_INPUT');
+    if (!filtered && !input.segment && !input.query) return this.total(brandId);
 
     const connected = (await this.locationService.listByBrand(brandId)).filter(
       (location) => ctx.locationIds.includes(location.id),
     );
-    if (!connected.length)
-      return toolError(
-        TOOL_TEXT.locationNotConnected,
-        'LOCATION_NOT_CONNECTED',
-      );
+    if (!connected.length) return locationNotConnected();
     return filtered
       ? this.byFilters(input, connected, ctx)
       : this.bySearch(input, connected[0], ctx);
+  }
+
+  /** «Сколько у нас клиентов?» */
+  private async total(brandId: string): Promise<ToolResult> {
+    const { totalItems } = await this.clientList.page(brandId, {}, 1, 1);
+    return toolText(
+      `Всего клиентов в базе бизнеса: ${totalItems}. Чтобы увидеть их, укажите query (имя или телефон), segment или фильтр.`,
+    );
   }
 
   /** The client list: a typed name or phone, or a tab; brand clients, as in the booking dialog. */
@@ -236,16 +241,31 @@ export class FindClientsTool implements AssistantTool<Input> {
         'Под эти условия клиентов нет. Считаем клиентов с завершённым визитом, последний визит - в подключённых филиалах.',
       );
     const start = (input.page - 1) * TOOL_PAGE_SIZE;
-    const pageIds = entries
-      .slice(start, start + TOOL_PAGE_SIZE)
-      .map((entry) => entry.clientId);
-    const contacts = await this.clients.contactsInBrand(brandId, pageIds);
-    const lines = pageIds.flatMap((id) => {
-      const client = contacts.get(id);
-      return client ? [clientLine(client)] : [];
+    const page = entries
+      .sort(
+        (a, b) =>
+          a.lastVisitAt.getTime() - b.lastVisitAt.getTime() ||
+          (a.clientId < b.clientId ? -1 : 1),
+      )
+      .slice(start, start + TOOL_PAGE_SIZE);
+    const contacts = await this.clients.contactsInBrand(
+      brandId,
+      page.map((entry) => entry.clientId),
+    );
+    const timezones = new Map(connected.map((row) => [row.id, row.timezone]));
+    const lines = page.flatMap(({ clientId, locationId, lastVisitAt }) => {
+      const client = contacts.get(clientId);
+      const timezone = timezones.get(locationId) ?? connected[0].timezone;
+      return client
+        ? [
+            clientLine(client, [
+              `последний визит ${dayText(lastVisitAt, timezone, ctx.now)}`,
+            ]),
+          ]
+        : [];
     });
     return toolText([
-      `Клиентов под эти условия: ${countText(entries.length)}. Считаем клиентов с завершённым визитом, последний визит - в подключённых филиалах.`,
+      `Клиентов под эти условия: ${countText(entries.length)}. Считаем клиентов с завершённым визитом, последний визит - в подключённых филиалах. Сначала те, кто не был дольше.`,
       ...lines,
       pageText(input.page, lines.length, entries.length),
     ]);

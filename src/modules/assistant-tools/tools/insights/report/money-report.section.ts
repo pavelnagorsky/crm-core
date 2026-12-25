@@ -7,7 +7,10 @@ import { AnalyticsRevenueService } from '../../../../dashboard/services/analytic
 import { FinanceSummaryService } from '../../../../dashboard/services/finance-summary.service.js';
 import { PaymentTrackingMode } from '../../../../location/enums/payment-tracking-mode.enum.js';
 import { LocationService } from '../../../../location/services/location.service.js';
-import { calendarDayText, periodText } from '../../../format/date-text.js';
+import {
+  calendarDayText,
+  periodText,
+} from '../../../../../shared/time/date-text.js';
 import { moneyText } from '../../../format/money-text.js';
 import { CabinetLinks } from '../../../services/cabinet-links.service.js';
 import { ReportSection } from '../enums/report-section.enum.js';

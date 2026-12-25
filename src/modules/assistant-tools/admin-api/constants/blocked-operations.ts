@@ -30,6 +30,10 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     prefix: true,
     reason: SIGN_IN,
   },
+  // The dialogue itself: it must not press its own buttons.
+  { method: '*', template: '/assistant', prefix: true, reason: SERVICE },
+  // A link of `/users/me/telegram/link-token` would tie the admin's bot to a stranger.
+  { method: 'POST', template: '/users/me', prefix: true, reason: ACCOUNT },
   { method: 'PUT', template: '/users/me', prefix: true, reason: ACCOUNT },
   { method: 'PATCH', template: '/users/me', prefix: true, reason: ACCOUNT },
   { method: 'DELETE', template: '/users/me', prefix: true, reason: ACCOUNT },
@@ -113,6 +117,12 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
   {
     method: 'POST',
     template: '/locations/{locationId}/sms-connection/check',
+    reason: SECRETS,
+  },
+  // The answer holds a token that manages the booking.
+  {
+    method: 'GET',
+    template: '/public/booking-links/{code}',
     reason: SECRETS,
   },
   { method: '*', template: '/private-files', prefix: true, reason: SECRETS },

@@ -4,6 +4,7 @@ import {
   Get,
   Header,
   Param,
+  ParseEnumPipe,
   ParseUUIDPipe,
   Post,
   Put,
@@ -17,8 +18,10 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
+import { AiFeature } from '@prisma/client';
 import { ApiResponse } from '../../../../shared/dto/api-response.dto.js';
 import { BaseResponseDto } from '../../../../shared/dto/base-response.dto.js';
 import { Auth } from '../../../auth/decorators/auth.decorator.js';
@@ -37,6 +40,7 @@ import { ExtendTrialDto } from '../../dto/extend-trial.dto.js';
 import { ExtendTrialsResponseDto } from '../../dto/extend-trials-response.dto.js';
 import { ExtendTrialsDto } from '../../dto/extend-trials.dto.js';
 import { RecordSubscriptionPaymentDto } from '../../dto/record-subscription-payment.dto.js';
+import { SetAiLimitDto } from '../../dto/set-ai-limit.dto.js';
 import { StartSubscriptionDto } from '../../dto/start-subscription.dto.js';
 import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-details.interface.js';
 import { AdminSubscriptionBillingService } from '../services/admin-subscription-billing.service.js';
@@ -205,6 +209,25 @@ export class AdminSubscriptionsController {
   ): Promise<BaseResponseDto<AdminSubscriptionDetailsResponseDto>> {
     return this.details(
       this.lifecycle.changeCountry(brandId, dto, payload.sub),
+    );
+  }
+
+  @Put(':brandId/ai/:feature')
+  @ApiOperation({
+    summary: 'Set the own limit of the AI for a brand',
+    description: 'The plan, its term and payments stay.',
+  })
+  @ApiParam({ name: 'feature', enum: AiFeature, enumName: 'AiFeature' })
+  @ApiOkResponse({ type: ApiResponse(AdminSubscriptionDetailsResponseDto) })
+  @ApiNotFoundResponse({ description: 'Subscription not found' })
+  async setAiLimit(
+    @Param('brandId', ParseUUIDPipe) brandId: string,
+    @Param('feature', new ParseEnumPipe(AiFeature)) feature: AiFeature,
+    @Body() dto: SetAiLimitDto,
+    @TokenPayload() payload: TokenPayloadDto,
+  ): Promise<BaseResponseDto<AdminSubscriptionDetailsResponseDto>> {
+    return this.details(
+      this.lifecycle.setAiLimit(brandId, feature, dto, payload.sub),
     );
   }
 

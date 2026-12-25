@@ -14,12 +14,34 @@ export class StaffNotificationSettingsDto {
   @ApiProperty({
     type: Boolean,
     description:
-      'Has booking read in the location; otherwise scope is always OWN',
+      'A master who sees every booking of the location; for others the scope follows from their access',
   })
   canChooseScope: boolean;
 
   @ApiProperty({ type: Boolean, description: 'The user has an email' })
   emailAvailable: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    description: 'The user has the Telegram bot connected',
+  })
+  telegramConnected: boolean;
+
+  @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description:
+      'The schedule for tomorrow in Telegram; null: the user has no shifts in the location',
+  })
+  tomorrowSchedule: boolean | null;
+
+  @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description:
+      'The summary of the day in Telegram; null: no analytics.location read',
+  })
+  daySummary: boolean | null;
 
   @ApiProperty({
     type: () => StaffNotificationTopicSettingDto,
@@ -36,10 +58,14 @@ export class StaffNotificationSettingsDto {
       scope: view.scope,
       canChooseScope: view.canChooseScope,
       emailAvailable: view.emailAvailable,
-      topics: view.topics.map(({ topic, inApp, email }) => ({
+      telegramConnected: view.telegramConnected,
+      tomorrowSchedule: view.tomorrowSchedule,
+      daySummary: view.daySummary,
+      topics: view.topics.map(({ topic, inApp, email, telegram }) => ({
         topic,
         inApp,
         email,
+        telegram,
       })),
     };
   }

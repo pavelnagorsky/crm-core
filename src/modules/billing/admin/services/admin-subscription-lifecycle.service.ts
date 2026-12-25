@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { AiFeature } from '@prisma/client';
 import { BrandService } from '../../../brand/services/brand.service.js';
 import { LocationService } from '../../../location/services/location.service.js';
 import { BillingOrigin } from '../../compute/billing-origin.js';
@@ -6,6 +7,7 @@ import { BillingActors } from '../../constants/billing-actors.js';
 import { ChangeSubscriptionCountryDto } from '../../dto/change-subscription-country.dto.js';
 import { ExtendTrialDto } from '../../dto/extend-trial.dto.js';
 import { ExtendTrialsDto } from '../../dto/extend-trials.dto.js';
+import { SetAiLimitDto } from '../../dto/set-ai-limit.dto.js';
 import { StartSubscriptionDto } from '../../dto/start-subscription.dto.js';
 import { AdminSubscriptionDetails } from '../../interfaces/admin-subscription-details.interface.js';
 import { BillingSettingsService } from '../../settings/services/billing-settings.service.js';
@@ -13,7 +15,7 @@ import { SubscriptionStartService } from '../../subscriptions/services/subscript
 import { SubscriptionTermsService } from '../../subscriptions/services/subscription-terms.service.js';
 import { AdminSubscriptionsQueryService } from './admin-subscriptions-query.service.js';
 
-/** Admin actions on the subscription itself: pilot start, trial, country, suspension. */
+/** Admin actions on the subscription itself: pilot start, trial, country, the AI, suspension. */
 @Injectable()
 export class AdminSubscriptionLifecycleService {
   constructor(
@@ -81,6 +83,21 @@ export class AdminSubscriptionLifecycleService {
       brandId,
       dto.countryCode,
       dto.reason,
+      BillingActors.admin(actorId),
+    );
+    return this.query.findSubscription(brandId);
+  }
+
+  async setAiLimit(
+    brandId: string,
+    feature: AiFeature,
+    dto: SetAiLimitDto,
+    actorId: string,
+  ): Promise<AdminSubscriptionDetails> {
+    await this.terms.setAiLimit(
+      brandId,
+      feature,
+      dto,
       BillingActors.admin(actorId),
     );
     return this.query.findSubscription(brandId);

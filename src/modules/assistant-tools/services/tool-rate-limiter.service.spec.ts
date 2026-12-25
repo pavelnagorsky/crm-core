@@ -1,4 +1,4 @@
-import { AiAccessLevel, AiConnectionKind } from '@prisma/client';
+import { AiAccessLevel } from '@prisma/client';
 import { MemorySlidingWindowStore } from '../../../shared/rate-limit/stores/memory-sliding-window.store.js';
 import { ToolKind } from '../enums/tool-kind.enum.js';
 import { AssistantTool } from '../interfaces/assistant-tool.interface.js';
@@ -6,8 +6,8 @@ import { ToolContext } from '../interfaces/tool-context.interface.js';
 import { ToolRateLimiter } from './tool-rate-limiter.service.js';
 
 const ctx = {
+  callerId: 'conn-1',
   connectionId: 'conn-1',
-  kind: AiConnectionKind.BRAND,
   level: AiAccessLevel.WRITE,
 } as ToolContext;
 

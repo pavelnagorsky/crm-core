@@ -98,7 +98,7 @@ describe('ListServicesTool', () => {
       'Йога - 45,00 BYN, 1 ч. Групповое занятие, 12 мест. Выполняют: Мария. [service_id=svc-3]',
     );
     expect(text).toContain(
-      'Комплекс «Образ»: Стрижка, Укладка - 80,00 BYN, 1 ч 30 мин. [bundle_id=bnd-1]',
+      'Комплекс «Образ»: Стрижка, Укладка - 80,00 BYN, 1 ч 30 мин. Записать на комплекс можно в кабинете Klendo.',
     );
     expect(text).toContain('Показано 4 из 4.');
     expect(text).toContain(`/app/locations/${LOCATION_ID}/services`);

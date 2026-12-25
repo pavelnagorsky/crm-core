@@ -6,6 +6,9 @@ import { StaffNotificationAccess } from '../../access/interfaces/staff-notificat
 import { AccessService } from '../../access/services/access.service.js';
 import { LocationService } from '../../location/services/location.service.js';
 import { NotificationsService } from '../../notifications/services/notifications.service.js';
+import { TelegramCardDraft } from '../../telegram/interfaces/telegram-card-draft.interface.js';
+import { TelegramRecipient } from '../../telegram/interfaces/telegram-recipient.interface.js';
+import { TelegramCardsService } from '../../telegram/services/telegram-cards.service.js';
 import { UserService } from '../../user/services/user.service.js';
 import { StaffNoticeBaseline } from '../interfaces/staff-notice-baseline.interface.js';
 import { StaffNotificationData } from '../interfaces/staff-notification-data.type.js';
@@ -19,6 +22,7 @@ import {
   bookingState,
   coalescedOutcome,
 } from '../rules/staff-notice-coalesce.rules.js';
+import { noticeCardDraft } from '../rules/staff-notice-card.rules.js';
 import { bookingData } from '../rules/staff-notification-data.rules.js';
 import {
   deliverySpec,
@@ -28,10 +32,12 @@ import {
   staffNotificationPreferences,
   wantsEmail,
   wantsInApp,
+  wantsTelegram,
   wantsTopic,
 } from '../rules/staff-notification-settings.rules.js';
 import { capitalizeTerm } from '../../location/terms/rules/location-terms.rules.js';
 import { StaffNoticeReader } from './staff-notice-reader.service.js';
+import { StaffNotificationPlaceService } from './staff-notification-place.service.js';
 import { StaffNotificationSettingsService } from './staff-notification-settings.service.js';
 import { StaffNotificationService } from './staff-notification.service.js';
 
@@ -43,7 +49,7 @@ interface Content {
 
 /**
  * Delivers a due notification: checks access again, works out what folded colleague changes add
- * up to, puts the row into the feed and queues the email the person wants. What a kind needs comes
+ * up to, puts the row into the feed and queues the email and the Telegram card the person wants. What a kind needs comes
  * from its definition.
  */
 @Injectable()
@@ -59,6 +65,8 @@ export class StaffNotificationDeliveryService {
     private readonly users: UserService,
     private readonly locations: LocationService,
     private readonly notifications: NotificationsService,
+    private readonly cards: TelegramCardsService,
+    private readonly places: StaffNotificationPlaceService,
     config: ConfigService,
   ) {
     this.frontendDomain = config.get<IFrontendConfig>('frontend')!.domain;
@@ -88,7 +96,8 @@ export class StaffNotificationDeliveryService {
     );
     if (!mayReceive(definition.reach, access))
       return this.drop(row, 'no access');
-    if (!wantsTopic(preferences, spec.topic))
+    const link = (await this.cards.liveLinks([row.userId])).get(row.userId);
+    if (!wantsTopic(preferences, spec.topic, !!link))
       return this.drop(row, 'switched off');
     const email =
       // Brand rows have no email (checked at start).
@@ -103,18 +112,23 @@ export class StaffNotificationDeliveryService {
           )
         : null;
     const inApp = wantsInApp(preferences, spec.topic);
+    const card =
+      link && wantsTelegram(preferences, spec.topic)
+        ? await this.card(row, data, link, inApp, now)
+        : null;
     const delivered = await this.rows.transaction(async (tx) => {
-      // Bell off, email on: nothing for the feed, only the email.
+      // Bell off: nothing for the feed, only the other channels.
       const taken = inApp
         ? await this.rows.markDelivered(row, spec.kind, data, !!email, now, tx)
         : await this.rows.consume(row, tx);
       if (!taken) return false;
       if (email) await this.notifications.enqueue(email, tx);
+      if (card) await this.cards.create([card], tx);
       return true;
     });
     if (delivered)
       this.logger.log(
-        `staff notification delivered: id=${row.id} userId=${row.userId} kind=${spec.kind} email=${!!email} bell=${inApp}`,
+        `staff notification delivered: id=${row.id} userId=${row.userId} kind=${spec.kind} email=${!!email} bell=${inApp} telegram=${!!card}`,
       );
   }
 
@@ -141,6 +155,28 @@ export class StaffNotificationDeliveryService {
       ...found,
       data: bookingData(outcome.kind, booking, outcome.previousStartAt),
     };
+  }
+
+  /** Null when the location is gone: there is nothing to open any more. */
+  private async card(
+    row: StaffNotification,
+    data: StaffNotificationData,
+    { linkId }: TelegramRecipient,
+    inBell: boolean,
+    now: Date,
+  ): Promise<TelegramCardDraft | null> {
+    const place = await this.places.find(row);
+    return (
+      place &&
+      noticeCardDraft({
+        row,
+        data,
+        linkId,
+        timezone: place.timezone,
+        inBell,
+        now,
+      })
+    );
   }
 
   /** Null when the person has no email or the notification has nothing to send. */

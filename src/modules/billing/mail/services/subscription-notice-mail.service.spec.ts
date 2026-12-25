@@ -1,4 +1,7 @@
-import { SubscriptionNoticeKind, SubscriptionPaymentStatus } from '@prisma/client';
+import {
+  SubscriptionNoticeKind,
+  SubscriptionPaymentStatus,
+} from '@prisma/client';
 import { EmailTemplate } from '../../../notifications/enums/email-template.enum.js';
 import { BillingEmail } from '../../interfaces/billing-email.type.js';
 import {
@@ -49,7 +52,13 @@ function setup() {
   const payments = { findPendingByBrand: vi.fn().mockResolvedValue(null) };
   const customPlanMail = { needed: vi.fn().mockResolvedValue([NEEDED_EMAIL]) };
   const service = new SubscriptionNoticeMailService(
-    new BillingMailSender(accessService as never, users as never),
+    new BillingMailSender(
+      accessService as never,
+      users as never,
+      {
+        getOrThrow: () => ({ supportEmail: 'support@klendo.example' }),
+      } as never,
+    ),
     links,
     { findName: vi.fn().mockResolvedValue('Лето') } as never,
     usage as never,

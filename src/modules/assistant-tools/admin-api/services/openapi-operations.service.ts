@@ -7,32 +7,57 @@ import {
 import regularExpressions from '../../../../shared/regular-expressions.js';
 import { OpenApiDocumentStore } from '../../../../shared/openapi/openapi-document.store.js';
 import { ApiOperation } from '../interfaces/api-operation.interface.js';
+import { FoundOperation } from '../interfaces/found-operation.interface.js';
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
+/** The body itself and what is nested in it. */
+const FIELDS_DEPTH = 2;
+
+/** An operation with what the search looks through. */
+interface IndexedOperation extends ApiOperation {
+  /** Names of the fields of the body: a setting is often named only there. */
+  fields: string[];
+  /** Path, summary, description, tags, operationId and the fields, in lower case. */
+  text: string;
+}
 
 /** Operations of the running API's schema: search, one by method and template, `$ref` resolution. */
 @Injectable()
 export class OpenApiOperationsService {
   private indexed: {
     document: OpenAPIObject;
-    operations: ApiOperation[];
+    operations: IndexedOperation[];
   } | null = null;
 
   constructor(private readonly store: OpenApiDocumentStore) {}
 
-  all(): ApiOperation[] {
+  all(): IndexedOperation[] {
     const document = this.store.get();
     if (this.indexed?.document !== document) {
-      const operations: ApiOperation[] = [];
+      const operations: IndexedOperation[] = [];
       for (const [template, item] of Object.entries(document.paths)) {
         for (const method of METHODS) {
           const operation = item[method];
-          if (operation)
-            operations.push({
-              method: method.toUpperCase(),
+          if (!operation) continue;
+          const fields = [
+            ...fieldNames(this.resolve(operation.requestBody, FIELDS_DEPTH)),
+          ];
+          operations.push({
+            method: method.toUpperCase(),
+            template,
+            operation,
+            fields,
+            text: [
               template,
-              operation,
-            });
+              operation.summary,
+              operation.description,
+              operation.operationId,
+              ...(operation.tags ?? []),
+              ...fields,
+            ]
+              .join(' ')
+              .toLowerCase(),
+          });
         }
       }
       this.indexed = { document, operations };
@@ -47,33 +72,49 @@ export class OpenApiOperationsService {
     );
   }
 
-  /** Operations with the most query words in the path, summary, description, tags or operationId. */
-  search(query: string, limit: number): ApiOperation[] {
+  /** `/services/{serviceId}` and `/services/{id}` are one address; the same names win. */
+  findSameShape(method: string, template: string): ApiOperation | undefined {
+    const shape = (path: string) =>
+      path.replace(regularExpressions.pathParam, '{}');
+    return (
+      this.find(method, template) ??
+      this.all().find(
+        (row) =>
+          row.method === method && shape(row.template) === shape(template),
+      )
+    );
+  }
+
+  /** Operations with the query words in the text or in the fields of the body. A rare word weighs more. */
+  search(query: string, limit: number): FoundOperation[] {
+    const rows = this.all();
     const words = query
       .toLowerCase()
       .split(regularExpressions.nonLetterOrDigit)
       .filter((word) => word.length > 1);
-    if (!words.length) return [];
-    return this.all()
-      .map((row) => {
-        const text = [
-          row.template,
-          row.operation.summary,
-          row.operation.description,
-          row.operation.operationId,
-          ...(row.operation.tags ?? []),
-        ]
-          .join(' ')
-          .toLowerCase();
-        return {
-          row,
-          score: words.filter((word) => text.includes(word)).length,
-        };
-      })
+    const weights = new Map(
+      words.map((word) => {
+        const count = rows.filter(({ text }) => text.includes(word)).length;
+        return [word, Math.log(1 + rows.length / Math.max(count, 1))];
+      }),
+    );
+    return rows
+      .map((row) => ({
+        row,
+        score: [...weights].reduce(
+          (sum, [word, weight]) => sum + (row.text.includes(word) ? weight : 0),
+          0,
+        ),
+      }))
       .filter(({ score }) => score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, limit)
-      .map(({ row }) => row);
+      .map(({ row }) => ({
+        ...row,
+        matchedFields: row.fields.filter((name) =>
+          words.some((word) => name.toLowerCase().includes(word)),
+        ),
+      }));
   }
 
   /** Parameters of an operation with path-level ones, `$ref` resolved. */
@@ -115,4 +156,15 @@ export class OpenApiOperationsService {
     }
     return node;
   }
+}
+
+/** Names of the properties of a schema, nested ones too. */
+function fieldNames(schema: unknown, names = new Set<string>()): Set<string> {
+  if (!schema || typeof schema !== 'object') return names;
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === 'properties' && value && typeof value === 'object')
+      for (const name of Object.keys(value as object)) names.add(name);
+    fieldNames(value, names);
+  }
+  return names;
 }

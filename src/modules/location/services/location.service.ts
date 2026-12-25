@@ -248,6 +248,28 @@ export class LocationService {
     });
   }
 
+  /** Time zones where an active location works. */
+  async activeTimezones(): Promise<string[]> {
+    const rows = await this.db.location.findMany({
+      where: ACTIVE_LOCATION_WHERE,
+      distinct: ['timezone'],
+      select: { timezone: true },
+    });
+    return rows.map((row) => row.timezone);
+  }
+
+  /** The active locations of the time zones. */
+  async listInTimezones(
+    timezones: readonly string[],
+  ): Promise<Pick<Location, 'id' | 'brandId' | 'timezone'>[]> {
+    if (timezones.length === 0) return [];
+    return this.db.location.findMany({
+      where: { timezone: { in: [...timezones] }, ...ACTIVE_LOCATION_WHERE },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, brandId: true, timezone: true },
+    });
+  }
+
   /** Features of the active locations among `locationIds`; unknown and deleted ones are absent. */
   async findFeatures(
     locationIds: readonly string[],

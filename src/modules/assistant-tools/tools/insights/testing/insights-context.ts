@@ -1,10 +1,10 @@
 import {
   AiAccessLevel,
-  AiConnectionKind,
   BusinessRole,
   Location,
   UserRole,
 } from '@prisma/client';
+import { ToolAudience } from '../../../enums/tool-audience.enum.js';
 import { AnalyticsKpiDto } from '../../../../dashboard/dto/analytics-kpi.dto.js';
 import { MetricUnit } from '../../../../dashboard/enums/metric-unit.enum.js';
 import { SeriesGranularity } from '../../../../dashboard/enums/series-granularity.enum.js';
@@ -61,8 +61,9 @@ export function insightsContext(
       locationIds: connected,
       level,
     }),
+    callerId: 'conn-1',
     connectionId: 'conn-1',
-    kind: AiConnectionKind.BRAND,
+    audiences: [ToolAudience.SALON],
     level,
     clientName: 'Claude',
     brandId: BRAND,

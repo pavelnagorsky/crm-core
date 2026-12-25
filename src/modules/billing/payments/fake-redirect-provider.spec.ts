@@ -97,6 +97,7 @@ const START: BillingPlanWithPrices = {
   pricingMode: BillingPlanPricingMode.STANDARD,
   staffLimit: null,
   locationLimit: null,
+  aiMonthlyRequests: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
   updatedAt: new Date('2026-01-01T00:00:00Z'),
   updatedById: null,
@@ -143,6 +144,7 @@ function initialSubscription(
     suspendReason: null,
     customPlanRequestedAt: null,
     customPlanRequestComment: null,
+    aiMonthlyRequests: null,
     createdAt: minsk('2026-10-01'),
     updatedAt: minsk('2026-10-01'),
     ...overrides,
@@ -281,8 +283,8 @@ function memoryDb(subscription: Subscription, clock: { now: Date }) {
 describe('Fake REDIRECT provider through the shared payment flow', () => {
   const provider = new FakeRedirectProvider();
   const registry = new PaymentProviderRegistry([
-    new OfflinePaymentProvider(),
     provider,
+    new OfflinePaymentProvider(),
   ]);
   const billingSettings = {
     id: 1,
@@ -290,17 +292,14 @@ describe('Fake REDIRECT provider through the shared payment flow', () => {
     trialDays: 30,
     graceDays: 3,
     reminderDaysBefore: [7, 3, 1],
-    paymentProvider: FAKE,
     paymentRequestTtlDays: 14,
     pendingRequestGraceDays: 3,
-    offlinePaymentInstructions: null,
-    adminNotifyEmail: null,
     enforcementEnabled: true,
+    aiDailySpendingLimit: 10,
     updatedAt: new Date('2026-10-01T00:00:00Z'),
     updatedById: null,
   };
   const ctx = {
-    settings: billingSettings,
     returnUrl: 'https://app.klendo.by/billing',
   };
 

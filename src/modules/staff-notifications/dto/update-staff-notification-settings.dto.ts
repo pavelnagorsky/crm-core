@@ -1,25 +1,28 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { StaffNotificationScope } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsEnum,
+  IsOptional,
   ValidateNested,
 } from 'class-validator';
 import { STAFF_NOTIFICATION_TOPICS } from '../constants/staff-notification-topics.constants.js';
 import { UpdateStaffNotificationTopicDto } from './update-staff-notification-topic.dto.js';
 
 export class UpdateStaffNotificationSettingsDto {
-  @ApiProperty({
+  @ApiPropertyOptional({
     enum: StaffNotificationScope,
     enumName: 'StaffNotificationScope',
     description:
-      'ALL needs booking read, else STAFF_NOTIFICATION_SCOPE_FORBIDDEN',
+      'ALL needs booking read, else STAFF_NOTIFICATION_SCOPE_FORBIDDEN; without it the saved value stays',
   })
+  @IsOptional()
   @IsEnum(StaffNotificationScope)
-  scope: StaffNotificationScope;
+  scope?: StaffNotificationScope;
 
   @ApiProperty({
     type: () => UpdateStaffNotificationTopicDto,
@@ -33,4 +36,22 @@ export class UpdateStaffNotificationSettingsDto {
   @ValidateNested({ each: true })
   @Type(() => UpdateStaffNotificationTopicDto)
   topics: UpdateStaffNotificationTopicDto[];
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    description:
+      'The schedule for tomorrow in Telegram; without it the saved value stays',
+  })
+  @IsOptional()
+  @IsBoolean()
+  tomorrowSchedule?: boolean;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    description:
+      'The summary of the day in Telegram; without it the saved value stays',
+  })
+  @IsOptional()
+  @IsBoolean()
+  daySummary?: boolean;
 }

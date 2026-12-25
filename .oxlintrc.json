@@ -14,9 +14,11 @@
               "**/modules/mcp/**",
               "**/mcp/**",
               "**/modules/oauth-server/**",
-              "**/oauth-server/**"
+              "**/oauth-server/**",
+              "**/modules/assistant-chat/**",
+              "**/assistant-chat/**"
             ],
-            "message": "AI agent modules (assistant-tools, mcp, oauth-server) are channels over the domains: domain modules never import them."
+            "message": "AI agent modules (assistant-tools, assistant-chat, mcp, oauth-server) are channels over the domains: domain modules never import them."
           }
         ]
       }
@@ -26,6 +28,7 @@
     {
       "files": [
         "src/modules/assistant-tools/**",
+        "src/modules/assistant-chat/**",
         "src/modules/mcp/**",
         "src/modules/oauth-server/**",
         "src/app.module.ts",
@@ -45,6 +48,10 @@
           "error",
           {
             "patterns": [
+              {
+                "group": ["**/assistant-chat/**"],
+                "message": "The dialogue of the bot sits on top: assistant-chat imports assistant-tools, never the reverse."
+              },
               {
                 "group": ["**/modules/mcp/**", "**/mcp/**"],
                 "message": "The MCP channel sits on top: mcp imports assistant-tools and the OAuth server facade, never the reverse."

@@ -42,6 +42,9 @@ export class AdminApiClient {
       headers: {
         Authorization: `Bearer ${token}`,
         'X-Request-Id': `ai-${randomUUID()}`,
+        ...(request.method !== 'GET' && {
+          'Idempotency-Key': request.idempotencyKey ?? randomUUID(),
+        }),
         ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
       },
       body: hasBody ? JSON.stringify(request.body) : undefined,

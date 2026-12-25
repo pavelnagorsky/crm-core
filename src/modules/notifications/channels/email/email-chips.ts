@@ -58,6 +58,9 @@ export const EMAIL_CHIP_TONES: Record<string, EmailChipTone> = {
   'smtp-test': EmailChipTone.SUCCESS,
   'phone-sms-alert': EmailChipTone.WARNING,
   'ai-platform-connected': EmailChipTone.WARNING,
+  'telegram-connected': EmailChipTone.WARNING,
+  'ai-stopped': EmailChipTone.WARNING,
+  'ai-paused': EmailChipTone.ERROR,
   'support-request-forwarded': EmailChipTone.INFO,
   'feedback-forwarded': EmailChipTone.SUCCESS,
 };

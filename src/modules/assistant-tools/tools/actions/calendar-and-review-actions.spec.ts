@@ -127,7 +127,7 @@ describe('block_time', () => {
     expect(result.text).toContain(`block_id=${BLOCK_ID}`);
   });
 
-  it('keeps bookings safe: names them and closes only with keep_bookings', async () => {
+  it('keeps bookings safe: names them and closes only with their number', async () => {
     const conflicts = {
       items: [
         {
@@ -154,7 +154,7 @@ describe('block_time', () => {
     expect(calendar.create).not.toHaveBeenCalled();
 
     const kept = await blockTime.run(
-      blockTime.input.parse({ ...closing, keep_bookings: true }),
+      blockTime.input.parse({ ...closing, bookings_inside: 2 }),
       writeContext(),
     );
     expect(calendar.create).toHaveBeenCalled();
@@ -306,7 +306,7 @@ describe('reply_to_review', () => {
         writeContext(),
       ),
     ).rejects.toMatchObject({ errorCode: 'REVIEW_ALREADY_REPLIED' });
-    expect(ACTIONS_ERROR_MESSAGES.REVIEW_ALREADY_REPLIED).toContain(
+    expect(ACTIONS_ERROR_MESSAGES.REVIEW_ALREADY_REPLIED.text).toContain(
       'Он не заменён',
     );
   });

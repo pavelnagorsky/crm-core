@@ -65,5 +65,10 @@ export function bookingAccess(ownStaffId = STAFF_ID): BookingAccessService {
 
 /** The support of the actions over a bookings mock: find and versionOf. */
 export function actionSupport(bookings: object): BookingActionSupport {
-  return new BookingActionSupport(bookings as never, testLocale(), testLinks());
+  return new BookingActionSupport(
+    bookings as never,
+    bookingAccess(),
+    testLocale(),
+    testLinks(),
+  );
 }

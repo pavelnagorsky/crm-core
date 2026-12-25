@@ -331,6 +331,8 @@ tx:
 | `BookingEventsSubscriber` | created, rescheduled, confirmed, restored, status, review | `before.startAt`, `previousServicesTotal`, `data.status`, `actor.role` | claim + lock (lock добавлен) | нет: каждое событие шлёт по текущей записи и проверяет статус и время; повтор закрыт claim; тесты на «после отмены ничего не шлёт» в spec | добавлены lock и продвижение `known` |
 | `StaffNotificationsSubscriber` | `handle` (свёртка) | `before` (база свёртки), `subject.version` | claim по `sourceEventId`, lock записи | да, тест на базовую версию в spec | база свёртки брала `before` первого пришедшего события; теперь строка хранит `baselineVersion`, меньшая версия заменяет базу |
 | `StaffNotificationsSubscriber` | `handle` (мгновенные) | `data` события | строка на событие (`sourceEventId`) | не нужен: набор строк не зависит от порядка | нет |
+| `BookingCardsSubscriber` | `onBookingChanged` | `occurredAt`, `actor.id` (что прочитано) | нет (идемпотентно) | да, в spec: 4 события, с `booking.paid` | новый: карточки Telegram рисуются заново по базе |
+| `AiNoticeMailSubscriber` | `onNoticeDue` | `data` события, состояние ИИ сейчас | claim в транзакции с письмом | не нужен: письма о разном не зависят друг от друга, о сроке - только если ИИ всё ещё выключен | новый |
 | `BookingPendingEmailsSubscriber` | `onBookingChanged` | `occurredAt` | нет (идемпотентно) | не нужен: отменяет письма, поставленные до `occurredAt`; объединение по событиям не зависит от порядка | нет |
 | `BookingReminderScheduler` | `onBookingChanged` | нет | lock | не нужен: пересчёт строки по базе | нет |
 | `BookingReminderSender` | `onDue` | `sendAt` | claim + lock | не нужен: сверка с `sendAt` строки, ключ напоминания в журнале SMS | нет |

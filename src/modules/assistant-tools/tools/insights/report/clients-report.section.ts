@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ClientsReportFactory } from '../../../../clients/analytics/factories/clients-report.factory.js';
 import { ClientsReportService } from '../../../../clients/analytics/services/clients-report.service.js';
-import { dayText } from '../../../format/date-text.js';
+import { dayText } from '../../../../../shared/time/date-text.js';
 import { idTail } from '../../../format/id-tail.js';
 import { moneyText } from '../../../format/money-text.js';
 import { CabinetLinks } from '../../../services/cabinet-links.service.js';

@@ -5,7 +5,6 @@ import { AppCacheService } from '../../../../shared/cache/app-cache.service.js';
 import { CacheDependency } from '../../../../shared/cache/cache-dependency.js';
 import { BILLING_SETTINGS_CACHE } from '../../cache/billing-settings.cache.js';
 import { UpdateBillingSettingsDto } from '../../dto/update-billing-settings.dto.js';
-import { PaymentProviderRegistry } from '../../payments/payment-provider.registry.js';
 
 const SETTINGS_ID = 1;
 
@@ -15,7 +14,6 @@ export class BillingSettingsService {
   constructor(
     private readonly db: DatabaseService,
     private readonly cache: AppCacheService,
-    private readonly providers: PaymentProviderRegistry,
   ) {}
 
   get(): Promise<BillingSettings> {
@@ -31,7 +29,6 @@ export class BillingSettingsService {
     dto: UpdateBillingSettingsDto,
     actorId: string,
   ): Promise<BillingSettings> {
-    this.providers.getOwnerInitiated(dto.paymentProvider);
     const settings = await this.db.billingSettings.update({
       where: { id: SETTINGS_ID },
       data: {
@@ -41,12 +38,10 @@ export class BillingSettingsService {
         reminderDaysBefore: [...new Set(dto.reminderDaysBefore)].sort(
           (a, b) => b - a,
         ),
-        paymentProvider: dto.paymentProvider,
         paymentRequestTtlDays: dto.paymentRequestTtlDays,
         pendingRequestGraceDays: dto.pendingRequestGraceDays,
-        offlinePaymentInstructions: dto.offlinePaymentInstructions || null,
-        adminNotifyEmail: dto.adminNotifyEmail?.toLowerCase() || null,
         enforcementEnabled: dto.enforcementEnabled,
+        aiDailySpendingLimit: dto.aiDailySpendingLimit,
         updatedById: actorId,
       },
     });

@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 
 export interface ClientNextBookingStats {
   id: string;
+  version: number;
   locationId: string;
   locationName: string;
   timezone: string;

@@ -16,6 +16,7 @@ import { ManualCreateBookingDto } from './dto/manual-create-booking.dto.js';
 import { PublicCreateBookingDto } from './dto/public-create-booking.dto.js';
 import { TrafficSource } from '../booking-traffic/enums/traffic-source.enum.js';
 import { BookingChannel } from './enums/booking-channel.enum.js';
+import { BookingCreateDraft } from './interfaces/booking-create-draft.interface.js';
 import { BookingCreateInput } from './interfaces/booking-create-input.interface.js';
 import { BookingCreationRequest } from './interfaces/booking-creation-request.interface.js';
 import { BookingWithItems } from './interfaces/booking-with-items.interface.js';
@@ -27,7 +28,10 @@ import { PreparedBookingCreate } from './interfaces/prepared-booking-create.inte
 import { PublicBookingRequestContext } from './interfaces/public-booking-request-context.interface.js';
 import { ResolvedBookingChannel } from './interfaces/resolved-booking-channel.interface.js';
 import { bookingRequestHash } from './rules/booking-request-hash.js';
-import { manualTraffic } from './rules/booking-create-request.rules.js';
+import {
+  manualTraffic,
+  recountedServices,
+} from './rules/booking-create-request.rules.js';
 import { memberBookingRequest } from './rules/member-booking-request.rules.js';
 import { manualBookingRequestHash } from './rules/manual-booking-request-hash.js';
 import { PublicBookingRateLimiter } from './services/public-booking-rate-limiter.js';
@@ -150,7 +154,68 @@ export class BookingCommands {
       },
       false,
     );
-    const input: BookingCreateInput = {
+    const paymentPlan = planned && {
+      ...planned,
+      stock: stockOptions(
+        dto.adjustMissingStock,
+        options.canAdjustStock,
+        actor,
+      ),
+    };
+    const { booking, created } = await this.prepareAndWrite(
+      locationId,
+      this.manualInput(dto, actor, options, paymentPlan),
+      request,
+    );
+    if (created)
+      this.logger.log(
+        `booking created (manual): id=${booking.id} locationId=${locationId} channel=${booking.channel} items=${booking.items.length} bundleId=${booking.bundleId ?? '-'} actor=${actor.name}`,
+      );
+    return { booking, created };
+  }
+
+  /**
+   * What `createManual` would write now, in memory, or the error it would throw: the same preparation and the checks of
+   * the transaction without its locks. Nothing is written. Payment and products are not looked at.
+   */
+  async draftManual(
+    locationId: string,
+    dto: ManualCreateBookingDto,
+    actor: AuditActor,
+    options: ManualCreateOptions,
+  ): Promise<BookingCreateDraft> {
+    const prepared = await this.preparation.prepare(
+      locationId,
+      this.manualInput(dto, actor, options, null),
+    );
+    await this.guards.checkSeats(this.db, prepared);
+    const { startAt, endAt, status, notifyClient, session } = prepared;
+    const client = prepared.client.known;
+    const { items } = prepared.scheduled;
+    return {
+      locationId,
+      client,
+      clientEmail: prepared.clientEmailToFill ?? client.email,
+      clientPhone: client.phone,
+      startAt,
+      endAt,
+      status,
+      notifyClient,
+      createdByUserId: actor.id ?? null,
+      fromWaitlist: false,
+      groupSessionId: session?.id ?? null,
+      items,
+      total: recountedServices(null, items, null).total,
+    };
+  }
+
+  private manualInput(
+    dto: ManualCreateBookingDto,
+    actor: AuditActor,
+    options: ManualCreateOptions,
+    paymentPlan: BookingCreateInput['paymentPlan'],
+  ): BookingCreateInput {
+    return {
       attribution: {
         channel: BookingChannel.MANUAL,
         bookingPageId: null,
@@ -160,27 +225,10 @@ export class BookingCommands {
       actor,
       dto,
       ownStaffId: options.ownStaffId,
-      paymentPlan: planned && {
-        ...planned,
-        stock: stockOptions(
-          dto.adjustMissingStock,
-          options.canAdjustStock,
-          actor,
-        ),
-      },
+      paymentPlan,
       canOverridePrice: options.canOverridePrice,
       ip: 'unknown',
     };
-    const { booking, created } = await this.prepareAndWrite(
-      locationId,
-      input,
-      request,
-    );
-    if (created)
-      this.logger.log(
-        `booking created (manual): id=${booking.id} locationId=${locationId} channel=${booking.channel} items=${booking.items.length} bundleId=${booking.bundleId ?? '-'} actor=${actor.name}`,
-      );
-    return { booking, created };
   }
 
   /**
