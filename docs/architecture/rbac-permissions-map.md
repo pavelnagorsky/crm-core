@@ -634,7 +634,7 @@
 | `GET /locations/:locationId/payroll/periods/:id/earnings` | `listPeriodEarnings` | L: `payroll:read` | — |
 | `GET /locations/:locationId/payroll/periods/:id/uncounted-earnings` | `uncounted` | L: `payroll:read` | Начисления дней периода, записанные после расчёта. Пусто, если период не `CALCULATED`. |
 | `GET /locations/:locationId/payroll/periods/:id/export/vedomost` | `exportVedomost` | L: `payroll.export:read` | — |
-| `GET /locations/:locationId/payroll/periods/:id/export/payslips` | `exportPayslips` | L: `payroll.export:read` | Необязательный `staffId`: расчётный лист одного мастера. |
+| `GET /locations/:locationId/payroll/periods/:id/export/payslips` | `exportPayslips` | L: `payroll.export:read` или `payroll.own:read` | Необязательный `staffId`: расчётный лист одного мастера. Own: `staffId` обязателен и только свой, иначе 403; период без своего результата - 404. |
 | `POST /locations/:locationId/payroll/periods/:id/calculate` | `calculate` | L: `payroll:write` | — |
 | `POST /locations/:locationId/payroll/periods/:id/approve` | `approve` | L: `payroll:write` | — |
 | `POST /locations/:locationId/payroll/periods/:id/pay` | `pay` | L: `payroll:write` | — |

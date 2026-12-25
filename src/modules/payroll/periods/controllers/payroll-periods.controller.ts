@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -33,6 +34,7 @@ import { auditActorFromToken } from '../../../audit/utils/audit-actor-from-token
 import { Permissions } from '../../../auth/decorators/permissions.decorator.js';
 import { TokenPayload } from '../../../auth/decorators/token-payload.decorator.js';
 import { TokenPayloadDto } from '../../../auth/dto/token-payload.dto.js';
+import { StaffAccessService } from '../../../staff/services/staff-access.service.js';
 import { PayrollPeriodEarningsRequestDto } from '../../earnings/dto/payroll-period-earnings-request.dto.js';
 import { StaffEarningResponseDto } from '../../earnings/dto/staff-earning-response.dto.js';
 import { StaffEarningSearchResponseDto } from '../../earnings/dto/staff-earning-search-response.dto.js';
@@ -59,6 +61,7 @@ export class PayrollPeriodsController {
     private readonly payroll: PayrollPeriodService,
     private readonly reports: PayrollReportService,
     private readonly earnings: StaffEarningsService,
+    private readonly access: StaffAccessService,
   ) {}
 
   @ApiOperation({ summary: 'Create a payroll period' })
@@ -253,20 +256,31 @@ export class PayrollPeriodsController {
 
   @ApiOperation({
     summary: 'Export payslips as XLSX',
-    description: 'staffId: the payslip of one member only.',
+    description:
+      'staffId: the payslip of one member only. Without payroll.export:read a member gets only their own payslip: staffId has to be their card in this location, otherwise 403. A period without a result of theirs answers 404.',
   })
   @ApiProduces(XlsxUtils.mimeType)
-  @Permissions(Read(Claim.PAYROLL_EXPORT))
+  @Permissions([Read(Claim.PAYROLL_EXPORT), Read(Claim.PAYROLL_OWN)])
   @Get('periods/:id/export/payslips')
   async exportPayslips(
     @Param('locationId', ParseUUIDPipe) locationId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: ExportPayslipsRequestDto,
+    @TokenPayload() token: TokenPayloadDto,
     @Res({ passthrough: true })
     res: { setHeader: (name: string, value: string) => void },
   ): Promise<StreamableFile> {
+    const ownId = await this.access.resolveStaffId(
+      token,
+      locationId,
+      Read(Claim.PAYROLL_EXPORT),
+      Read(Claim.PAYROLL_OWN),
+    );
+    if (ownId && query.staffId !== ownId)
+      throw new ForbiddenException('Access denied');
     const period = await this.payroll.findById(id);
     this.assertPeriodInLocation(period, locationId);
+    if (ownId) this.assertStaffInPeriod(period, ownId);
     const { stream, filename } = await this.reports.exportPayslips(
       id,
       undefined,
@@ -393,6 +407,16 @@ export class PayrollPeriodsController {
     locationId: string,
   ): void {
     if (period.locationId !== locationId) {
+      throw new NotFoundException('Payroll period not found');
+    }
+  }
+
+  /** The own pay tab lists only periods with a result of the member; any other one stays unknown. */
+  private assertStaffInPeriod(
+    period: { results: { staffId: string }[] },
+    staffId: string,
+  ): void {
+    if (!period.results.some((result) => result.staffId === staffId)) {
       throw new NotFoundException('Payroll period not found');
     }
   }
