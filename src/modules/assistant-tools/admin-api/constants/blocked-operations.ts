@@ -6,11 +6,13 @@ const ACCESS = 'передача и выдача доступа';
 const SECRETS = 'секреты';
 const MONEY = 'деньги и удаление';
 const SERVICE = 'служебное';
+const GUEST = 'действия гостя на странице записи';
 
 /**
  * Closed to the platform admin's AI agent whatever it is asked: it reads other people's texts (support requests,
  * reviews, brand names), and an injected command could ask for one of these. Checked by template and by the final
- * path; every non-prefix template exists in the schema (spec).
+ * path; every non-prefix template exists in the schema (spec). A new operation that changes something goes here or to
+ * `testing/open-operations.ts`, otherwise the spec fails.
  */
 export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
   { method: '*', template: '/auth', prefix: true, reason: SIGN_IN },
@@ -30,6 +32,8 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     prefix: true,
     reason: SIGN_IN,
   },
+  // Of the bot itself: it signs people in and ties their Telegram.
+  { method: '*', template: '/telegram', prefix: true, reason: SERVICE },
   // The dialogue itself: it must not press its own buttons.
   { method: '*', template: '/assistant', prefix: true, reason: SERVICE },
   // A link of `/users/me/telegram/link-token` would tie the admin's bot to a stranger.
@@ -119,6 +123,11 @@ export const BLOCKED_OPERATIONS: readonly BlockedOperation[] = [
     template: '/locations/{locationId}/sms-connection/check',
     reason: SECRETS,
   },
+  // What a guest does on the booking page: codes by SMS, bookings in the name of a client.
+  { method: 'POST', template: '/public', prefix: true, reason: GUEST },
+  { method: 'PUT', template: '/public', prefix: true, reason: GUEST },
+  { method: 'PATCH', template: '/public', prefix: true, reason: GUEST },
+  { method: 'DELETE', template: '/public', prefix: true, reason: GUEST },
   // The answer holds a token that manages the booking.
   {
     method: 'GET',

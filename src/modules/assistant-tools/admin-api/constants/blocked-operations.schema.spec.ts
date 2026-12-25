@@ -2,6 +2,8 @@ import { SwaggerModule } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
 import { DatabaseService } from '../../../../database/database.service.js';
 import { swaggerConfig } from '../../../../config/swagger.config.js';
+import { OPEN_OPERATIONS } from '../testing/open-operations.js';
+import { blockedOperation } from '../utils/blocked-operation.js';
 import { BLOCKED_OPERATIONS } from './blocked-operations.js';
 import { KEEPS_OMITTED } from './keeps-omitted.js';
 
@@ -16,6 +18,8 @@ const REQUIRED_ENV = {
   SMS_CREDENTIALS_KEY: '0'.repeat(64),
 };
 
+const CHANGING_METHODS = ['post', 'put', 'patch', 'delete'] as const;
+
 describe('Operations named by api_call', () => {
   beforeAll(() => {
     for (const [name, value] of Object.entries(REQUIRED_ENV)) {
@@ -29,7 +33,7 @@ describe('Operations named by api_call', () => {
 
   // A renamed route would silently reopen a closed operation: every exact template must exist in the schema.
   it(
-    'name operations that exist in the API schema',
+    'exist in the API schema, and every change is open or closed on purpose',
     { timeout: 300_000 },
     async () => {
       const { AppModule } = await import('../../../../app.module.js');
@@ -64,6 +68,23 @@ describe('Operations named by api_call', () => {
           ),
         ).toEqual([]);
         expect(missing.filter((rule) => !optional.has(rule))).toEqual([]);
+        const changes = Object.entries(document.paths).flatMap(([path, item]) =>
+          CHANGING_METHODS.filter((method) => item[method]).map(
+            (method) => `${method.toUpperCase()} ${path}`,
+          ),
+        );
+        const open = changes.filter((change) => {
+          const [method, path] = change.split(' ');
+          return !blockedOperation(method, path);
+        });
+        expect(
+          open.filter((change) => !OPEN_OPERATIONS.has(change)),
+          'Decide whether the AI of a Klendo admin may do it: yes - testing/open-operations.ts, no - constants/blocked-operations.ts',
+        ).toEqual([]);
+        expect(
+          [...OPEN_OPERATIONS].filter((change) => !open.includes(change)),
+          'Closed, renamed or deleted: remove from testing/open-operations.ts',
+        ).toEqual([]);
       } finally {
         await app.close();
       }

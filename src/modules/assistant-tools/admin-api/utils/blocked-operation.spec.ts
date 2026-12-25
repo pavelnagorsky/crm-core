@@ -19,6 +19,10 @@ describe('blockedOperation', () => {
     ['POST', '/users/me/telegram/link-token'],
     ['POST', '/assistant/actions/a1/confirm'],
     ['GET', '/public/booking-links/abc'],
+    ['POST', '/telegram/session'],
+    ['GET', '/telegram/cards/c1'],
+    ['POST', '/public/locations/l1/phone-verifications'],
+    ['DELETE', '/public/bookings/me/mailings-opt-out'],
     ['DELETE', '/brands/0b9c0f9e-1111-4111-8111-111111111111'],
     ['POST', '/brands/b1/access/invitations'],
     ['GET', '/brands/b1/access/invitations/i1/link'],
@@ -38,6 +42,8 @@ describe('blockedOperation', () => {
 
   it.each([
     ['GET', '/users/me'],
+    ['GET', '/users/me/telegram'],
+    ['GET', '/public/billing/plans'],
     ['GET', '/brands/b1'],
     ['PUT', '/brands/b1'],
     ['GET', '/brands/b1/access/memberships'],
