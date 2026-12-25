@@ -40,7 +40,7 @@ export class SmsLengthContextDto {
 
   @ApiProperty({
     type: String,
-    example: 'https://klendo.by/c/Ab3dE7kLmN',
+    example: 'https://klendo.by/c/Ab3dE7kLmNp',
     description:
       'A link to the public page of a certificate of the real length, for {link} of the certificate texts',
   })

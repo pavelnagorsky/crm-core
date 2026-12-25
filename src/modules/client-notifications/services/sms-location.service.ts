@@ -20,8 +20,8 @@ import { BOOKING_PAGE_PATH } from '../loyalty/constants/loyalty-notices.constant
 import { bookingPageLink } from '../loyalty/rules/abonement-notice.rules.js';
 import { BookingShortLinkService } from './booking-short-link.service.js';
 
-/** A public token of the real length (10 characters), for the worst-case length of `{link}` of a certificate. */
-const CERTIFICATE_LINK_SAMPLE_TOKEN = 'Ab3dE7kLmN';
+/** A public token of the real length (11 characters), for the worst-case length of `{link}` of a certificate. */
+const CERTIFICATE_LINK_SAMPLE_TOKEN = 'Ab3dE7kLmNp';
 
 /** Location values SMS texts are rendered and measured with; read through the cached profiles. */
 @Injectable()

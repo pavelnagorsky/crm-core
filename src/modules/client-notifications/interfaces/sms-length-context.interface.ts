@@ -13,7 +13,7 @@ export interface SmsLengthContext {
    * `klendo.by/b/salon` or `klendo.by/b/network/centr`; the short link sample without a page.
    */
   bookingPageLink: string;
-  /** A link to the public page of a certificate of the real length: `https://klendo.by/c/Ab3dE7kLmN`. */
+  /** A link to the public page of a certificate of the real length: `https://klendo.by/c/Ab3dE7kLmNp`. */
   certificateLink: string;
   /** Currency of the location: `{amount}` and `{balance}` carry it. */
   currency: string;

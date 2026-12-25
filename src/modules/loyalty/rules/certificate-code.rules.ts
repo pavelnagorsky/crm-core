@@ -33,7 +33,7 @@ export function generateCertificateCode(
   );
 }
 
-/** 10 random characters of [0-9A-Za-z] for the public page link. */
+/** Random characters of the public alphabet for the public page link. */
 export function generatePublicToken(random: RandomIndex = randomInt): string {
   return randomString(PUBLIC_TOKEN_ALPHABET, PUBLIC_TOKEN_LENGTH, random);
 }
