@@ -8,4 +8,5 @@ export interface StaffNotificationPreferences {
   telegram: StaffNotificationTopic[];
   tomorrowSchedule: boolean;
   daySummary: boolean;
+  weekSummary: boolean;
 }

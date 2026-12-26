@@ -52,6 +52,7 @@ export function staffNotificationPreferences(
     telegram: saved ? saved.telegram : [...STAFF_TELEGRAM_DEFAULT_TOPICS],
     tomorrowSchedule: saved?.tomorrowSchedule ?? true,
     daySummary: saved?.daySummary ?? true,
+    weekSummary: saved?.weekSummary ?? true,
   };
 }
 

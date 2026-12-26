@@ -1,0 +1,67 @@
+{{#*inline "row"}}
+<tr>
+<td style="padding: 8px 0; border-bottom: 1px solid #E8EDEF; font-size: 15px; line-height: 22px; color: #637381;">{{label}}</td>
+<td style="padding: 8px 0 8px 12px; border-bottom: 1px solid #E8EDEF; font-size: 15px; line-height: 22px; font-weight: 600; color: #1C252E; text-align: right; white-space: nowrap;">{{#if note}}<span style="font-size: 13px; font-weight: 400; color: {{#if grew}}#118D57{{else}}#637381{{/if}};">{{note}}</span>&nbsp; {{/if}}{{value}}{{#if percent}}%{{/if}}</td>
+</tr>
+{{/inline}}
+{{#*inline "title"}}
+<p style="margin: 0 0 4px; font-size: 17px; line-height: 24px; font-weight: 700; color: #1C252E;">{{text}}</p>
+{{/inline}}
+<p style="margin: 0 0 20px; font-size: 16px; line-height: 26px; color: #637381;">{{periodLabel}}{{#if locationName}}, {{locationName}}{{/if}}{{#if locations}}, {{plural locationCount (tv "branches")}}{{/if}}</p>
+<p style="margin: 0; font-size: 14px; line-height: 22px; color: #637381;">{{tv "revenue"}}</p>
+{{#each revenues}}
+<p style="margin: 0; font-size: 32px; line-height: 40px; font-weight: 800; color: #1C252E;">{{amount}}</p>
+{{#if change}}
+<p style="margin: 0 0 8px; font-size: 14px; line-height: 22px; font-weight: 500; color: {{#if (eq change.direction "MORE")}}#118D57{{else}}#637381{{/if}};">{{#if (eq change.direction "SAME")}}{{tv "same"}}{{else}}{{tv "on"}} {{change.percent}}% {{#if (eq change.direction "MORE")}}{{tv "more"}}{{else}}{{tv "less"}}{{/if}}{{/if}}</p>
+{{/if}}
+{{/each}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 8px 0 24px; border-collapse: collapse;">
+{{> row label=(tv "visits") value=visits note=visitsChange grew=visitsGrew}}
+{{#each revenues}}
+{{#if avgCheck}}
+{{> row label=(tv "avgCheck") value=avgCheck}}
+{{/if}}
+{{/each}}
+{{#if (hasValue load)}}
+{{> row label=(tv "load") value=load percent=true}}
+{{/if}}
+{{> row label=(tv "newClients") value=newClients}}
+{{> row label=(tv "cancelled") value=cancelled}}
+{{> row label=(tv "noShow") value=noShow}}
+</table>
+{{#if staff}}
+{{> title text=staffTitle}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 0 0 24px; border-collapse: collapse;">
+{{#each staff}}
+{{> row label=name value=revenue}}
+{{/each}}
+{{#if moreStaff}}
+<tr>
+<td colspan="2" style="padding: 8px 0; font-size: 14px; line-height: 22px; color: #637381;">{{tv "moreStaff"}} {{moreStaff}}</td>
+</tr>
+{{/if}}
+</table>
+{{/if}}
+{{#if locations}}
+{{> title text=(tv "locations")}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 0 0 24px; border-collapse: collapse;">
+{{#each locations}}
+<tr>
+<td style="padding: 8px 0; border-bottom: 1px solid #E8EDEF; font-size: 15px; line-height: 22px;"><a href="{{url}}" target="_blank" style="font-weight: 600; color: #1C252E; text-decoration: underline;">{{name}}</a><br /><span style="font-size: 13px; line-height: 20px; color: #637381;">{{plural visits (tv "visitForms")}}{{#if (hasValue load)}} · {{load}}%{{/if}}</span></td>
+<td style="padding: 8px 0 8px 12px; border-bottom: 1px solid #E8EDEF; font-size: 15px; line-height: 22px; font-weight: 600; color: #1C252E; text-align: right; vertical-align: top; white-space: nowrap;">{{revenue}}</td>
+</tr>
+{{/each}}
+</table>
+{{/if}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 0 0 24px;">
+<tr>
+<td class="panel" bgcolor="#F4F6F8" style="background: #F4F6F8; border-radius: 12px; padding: 16px 20px;">
+<p style="margin: 0 0 4px; font-size: 14px; line-height: 22px; color: #637381;">{{tv "ahead"}}</p>
+<p style="margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: #1C252E;">{{plural aheadBookings (tv "bookingForms")}}{{#if (hasValue aheadLoad)}} · {{tv "aheadLoad"}} {{aheadLoad}}%{{/if}}</p>
+</td>
+</tr>
+</table>
+{{#if analyticsUrl}}
+{{> button href=analyticsUrl label=(tv "action")}}
+{{/if}}
+<p style="margin: 0; font-size: 13px; line-height: 20px; color: #919EAB;">{{tv "settings"}} <a href="{{settingsUrl}}" target="_blank" style="color: #637381; text-decoration: underline;">{{tv "settingsLink"}}</a>.</p>

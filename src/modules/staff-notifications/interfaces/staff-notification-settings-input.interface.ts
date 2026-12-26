@@ -7,4 +7,5 @@ export interface StaffNotificationSettingsInput {
   topics: StaffNotificationTopicInput[];
   tomorrowSchedule?: boolean;
   daySummary?: boolean;
+  weekSummary?: boolean;
 }

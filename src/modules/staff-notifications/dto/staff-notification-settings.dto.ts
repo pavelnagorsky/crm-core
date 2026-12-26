@@ -44,6 +44,14 @@ export class StaffNotificationSettingsDto {
   daySummary: boolean | null;
 
   @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description:
+      'The location is in the weekly summary email; null: no analytics.location read',
+  })
+  weekSummary: boolean | null;
+
+  @ApiProperty({
     type: () => StaffNotificationTopicSettingDto,
     isArray: true,
     description:
@@ -61,6 +69,7 @@ export class StaffNotificationSettingsDto {
       telegramConnected: view.telegramConnected,
       tomorrowSchedule: view.tomorrowSchedule,
       daySummary: view.daySummary,
+      weekSummary: view.weekSummary,
       topics: view.topics.map(({ topic, inApp, email, telegram }) => ({
         topic,
         inApp,
